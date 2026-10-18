@@ -1,25 +1,34 @@
 # Meilensteinplan und Abnahme-Gates
 
-**Prinzip:** Ein Meilenstein wird erst abgeschlossen, wenn seine überprüfbaren Kriterien erfüllt sind. Kein Frontend-Ausbau vor nachgewiesener Vision-Baseline.
+**Prinzip:** Ein Meilenstein wird erst abgeschlossen, wenn seine überprüfbaren Kriterien erfüllt sind. Kein Frontend-Ausbau vor nachgewiesener Vision-Baseline. Die Laufzeit des Produkts ist in jedem Meilenstein vollständig lokal und offline.
+
+**Änderung 18.10.2026 (M0-Review):** Reihenfolge präzisiert und neu nummeriert. Aufnahme/Replay (M1a), isolierter Baseline-Test (M2) und eine messwertbasierte Vision-Architekturentscheidung (M3) stehen jetzt **vor** der Integration in die eigene Anwendung. Zuordnung alt → neu: M1 → M1b, M2 → M4, M3 → M5, M4 → M6, M5 → M7, M6 → M8, M7 → M9, M8 → M10.
 
 | Phase | Ziel | Liefergegenstand / Gate |
 |---|---|---|
-| M0 | Repository-/Lizenz-Audit | Vergleichsmatrix, dokumentierte Build-/Lizenzlage, bevorzugte klassische Vision-Baseline; **Freigabe vor Integration** |
-| M1 | Hardware- und USB-Diagnose | 3 Kameras parallel auf Ziel-PC; FPS/Frame-Drops/USB-Stabilität/CPU/RAM protokolliert; Strom-/Hub-Risiken bewertet |
-| M2 | Kalibrierung | automatische Kalibrierung versucht und gemessen; optionale Fixpunkte, gespeicherte Wiederverwendung, Kamera-Zuordnung und Testbilder |
-| M3 | Klassische Treffererkennung | reproduzierbare Einzelwurf-/Dreiwurf-Datensätze; Segmentklassifikation, Fusion, Unsicherheit, Board-Leer-Erkennung; erste Fehlermatrix |
-| M4 | Robustheit Vision | Deduplizierung, verdeckte Spitzen, Herausziehen, Bounce-outs, Wiederverbindung, Diagnoseframes; Messwerte und Regressionstests |
-| M5 | 501-Spiel-Engine | alle In-/Out-Regeln, Solo/2–4, Profile/Teams, Legs/Sets, Bust, Korrektur, Eventlog, Replay; Unit-Tests |
-| M6 | Minimaler End-to-End-MVP | Vision→Backend→responsive Scoreboard, TV/PC/Mobil-Korrektur, Schnellstart, Checkout-Hilfe, Basisstatistik |
-| M7 | Windows-Betrieb | Autostart, lokaler Netzwerkzugriff, SSH/RDP, Recovery, Backup, kontrollierte Updates und Rollback |
-| M8 | Feldtest und MVP-Abnahme | reale Spielserien, Messung gegen vereinbarte Schwellen, Usability- und Ausfalltests, Dokumentation und Release |
+| M0 | Repository-Audit und technische Bestandsaufnahme | Dokumentenprüfung, Vergleichsmatrix, vorläufige Lizenzbewertung, empfohlene Test-Baseline, Risiken/offene Fragen, vorbereitete Experimente. **Ohne** Hardwaremessungen, Benchmarks, Genauigkeitsnachweise oder Integration fremder Komponenten. Abschluss nach Dokumentationsprüfung und Freigabe durch den Nutzer. |
+| M1a | Minimale Aufnahme-/Replay-Grundlage | Aufnahme von bis zu 3 Kamerastreams mit Kamerazuordnung, Zeitstempeln und Aufnahmeparametern; Wiedergabe und reproduzierbare Übergabe an eine Erkennungspipeline; plattformübergreifendes Datenformat; automatisierte Tests auf macOS (Plan: `docs/m0/06-m1a-aufnahme-replay-plan.md`) |
+| M1b | Hardware- und USB-Diagnose auf dem Dell | 3 × OV9732 parallel über Hub und aktive Verlängerung; Auflösungen/Formate, MJPEG, tatsächliche FPS, Frame-Drops, CPU/RAM, Stabilität, Kamerazuordnung protokolliert; Strom-/Hub-Risiken bewertet; erster Datensatz mit dem M1a-Werkzeug |
+| M2 | ThrowVision als isolierte Baseline testen | festgehaltener Commit in separater Testumgebung (ADR-0002, D-2); klassische und hybride Erkennung vergleichen, soweit die Implementierung es zulässt; Kalibrierung, Genauigkeit, Latenz, CPU-/Inferenzlast gemessen; Messprotokoll mit Datensatzreferenz |
+| M3 | Vision-Architekturentscheidung | ADR auf Basis der M1b/M2-Messwerte: Wiederverwendung von ThrowVision-Komponenten vs. eigene Pipeline; Fusionsverfahren; Lizenzprüfung der zu übernehmenden Teile |
+| M4 | Kalibrierung in der eigenen Anwendung | automatische Kalibrierung mit optionalen Fixpunkten, gespeicherte Wiederverwendung, Kamera-Zuordnung; Messwerte |
+| M5 | Treffererkennung (klassisch/ML/hybrid) | reproduzierbare Einzelwurf-/Dreiwurf-Datensätze; Segmentklassifikation, Fusion, Unsicherheit, Board-Leer-Erkennung; erste Fehlermatrix; bei ML gemessene CPU-Inferenzzeit |
+| M6 | Robustheit Vision | Deduplizierung, verdeckte Spitzen, Herausziehen, Bounce-outs, Wiederverbindung, Diagnoseframes; Messwerte und Regressionstests (Replay aus M1a) |
+| M7 | 501-Spiel-Engine | alle In-/Out-Regeln, Solo/2–4, Profile/Teams, Legs/Sets, Bust, Korrektur, Eventlog, Replay; Unit-Tests |
+| M8 | Minimaler End-to-End-MVP | Vision→Backend→responsive Scoreboard, TV/PC/Mobil-Korrektur, Schnellstart, Checkout-Hilfe, Basisstatistik |
+| M9 | Windows-Betrieb | Autostart, lokaler Netzwerkzugriff, SSH/RDP, Recovery, Backup, kontrollierte Updates und Rollback |
+| M10 | Feldtest und MVP-Abnahme | reale Spielserien, Messung gegen vereinbarte Schwellen, Usability- und Ausfalltests, Dokumentation und Release |
 | P1 | Nach MVP | historische Legs auswählbar, Ghost-Gegner-Replay, erweiterte Auswertungen und zusätzliche Themes nach separater Planung |
 
 ## Wichtige Abhängigkeiten
-- Ohne Hardware sind M1–M4 nicht vollständig abnehmbar; bis dahin synthetische/öffentliche Beispiele nur als Vorarbeit kennzeichnen.
-- M5 kann unabhängig von Kameras mit simulierten Dart-Ereignissen getestet werden, soll aber Vision nicht verdrängen.
-- Vor M8 müssen **messbare Akzeptanzschwellen** für Erkennungsquote, Falschbuchungen, Latenz und Stabilität anhand M3/M4-Baseline abgestimmt sein.
-- Vor Teammodus-Implementierung Teamregeln klären; vor Ghost-Gegner-Implementierung Replay-Semantik klären.
+- M1a ist auf macOS durchführbar (plattformunabhängig). M1b, M2 und M4–M6 sind ohne Zielhardware nicht abnehmbar; Vorarbeiten mit synthetischen/öffentlichen Daten nur als Vorarbeit kennzeichnen. macOS-Ergebnisse gelten nicht als Windows-Nachweis.
+- Die Integration in die eigene Anwendung (ab M4) beginnt erst nach der Architekturentscheidung M3.
+- M7 kann unabhängig von Kameras mit simulierten Dart-Ereignissen getestet werden, soll aber Vision nicht verdrängen.
+- Vor M10 müssen **messbare Akzeptanzschwellen** für Erkennungsquote, Falschbuchungen, Latenz und Stabilität anhand der Baselines aus M2 und M5/M6 abgestimmt sein.
+- Vor Teammodus-Implementierung Teamregeln klären (Pflichtenheft §5, O-07); vor Ghost-Gegner-Implementierung Replay-Semantik klären.
+
+## Entwicklungsumgebung
+Aktuell macOS (MacBook), später zusätzlich ein Windows-11-Haupt-PC; Wechsel ausschließlich über das gemeinsame Git-Repository. Produktivsystem: Dell OptiPlex 3090 SFF, Windows 11 Pro. Fremdsoftwaretests (M2) laufen in einer separaten Testumgebung außerhalb des Projekt-Repositorys.
 
 ## Git-Workflow
-Feature-Branches, kleine nachvollziehbare Commits, automatische Checks vor Merge, Release-Tags für freigegebene Dell-Versionen. Git-Repository enthält keinen produktiven SQLite-Datenbestand, keine Kamera-Diagnosebilder und keine privaten Konfigurationswerte.
+Feature-Branches, kleine nachvollziehbare Commits, automatische Checks vor Merge, Release-Tags für freigegebene Dell-Versionen. Git-Repository enthält keinen produktiven SQLite-Datenbestand, keine Kamera-Diagnosebilder oder Aufnahmen, keine Fremdmodellgewichte und keine privaten Konfigurationswerte.

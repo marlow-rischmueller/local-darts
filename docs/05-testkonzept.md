@@ -13,13 +13,16 @@ Auf realer Hardware Datensätze mit **drei synchron zuordenbaren Kameraperspekti
 - **Kalibrierung:** Erfolgsquote, Zeit, Stabilität nach Neustart/Verstellen.
 - **Board-Leer-Erkennung:** falsch/zu spät erkannt, Doppelbuchungen beim Herausziehen.
 - **Systemlast:** FPS pro Kamera, Frame-Drops, CPU, RAM, USB-Disconnects auf Dell.
+- **Inferenz (bei ML-Komponenten):** Inferenzzeit je Aufruf (Median, P95) auf i3-10100, Aufrufe pro Dart, Backend/Gerät (CPU/iGPU), Modellversion.
 
-**Keine erfundenen Schwellenwerte:** M3 ermittelt die Baseline, danach werden messbare Mindestwerte gemeinsam freigegeben. Datensätze in Training/Entwicklung und unabhängige Abnahmefälle trennen, auch ohne ML, um Overfitting durch manuelle Parameteroptimierung zu verhindern.
+**Keine erfundenen Schwellenwerte:** M2 (ThrowVision, isoliert) und M5/M6 (eigene Integration) ermitteln die Baselines, danach werden messbare Mindestwerte gemeinsam freigegeben. Datensätze in Training/Entwicklung und unabhängige Abnahmefälle trennen – bei klassischen Verfahren gegen Overfitting durch manuelle Parameteroptimierung, bei ML-Modellen zusätzlich strikt in Trainings-, Validierungs- und Abnahmedaten *(präzisiert 18.10.2026, ADR-0001)*.
 
 ## 3. Automatische Tests
 - **Unit:** 501, In-/Out-Regeln, Bull, Bust, Checkout, Legs/Sets, Solo/Teams, Revisionen, Average.
 - **Integration:** Vision-Event→Spielstand; Wiederholung/Deduplizierung; Reconnect; Datenbankmigration; Wiederherstellung nach Absturz.
-- **Vision-Regression:** identische Frames/Clips → erwartete Segmentkandidaten, Kalibrierung und Board-Leer-Zustände; toleranzbewusste Geometrieprüfung.
+- **Vision-Regression:** identische Frames/Clips → erwartete Segmentkandidaten, Kalibrierung und Board-Leer-Zustände; toleranzbewusste Geometrieprüfung. Datenquelle ist das Aufnahme-/Replay-Format aus M1a.
+- **Plattformen:** Plattformunabhängige Tests laufen auf macOS und Windows. Kamera-, Treiber-, USB- und Performancetests gelten nur auf Windows bzw. dem Zielsystem; ein erfolgreicher macOS-Test ist **kein** Nachweis der Windows-Kompatibilität.
+- **Fremdsoftware:** Tests fremder Projekte (z. B. ThrowVision in M2) laufen in einer separaten Testumgebung mit festgehaltenem Commit; Ergebnisse werden getrennt von Tests der eigenen Software dokumentiert.
 - **Browser/E2E:** Responsive Layouts in Hoch-/Quer-/Teilfenster/Mobil; Spielstart, Korrektur Dart 1–3, Bedienbarkeit über Maus und Touch, Mehrgeräte-Synchronisierung.
 - **Betrieb:** Offline-Start, Autostart, Update, Datenbackup und Rollback, Firewall-/LAN-Beschränkung.
 

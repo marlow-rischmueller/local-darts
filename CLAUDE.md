@@ -1,18 +1,19 @@
 # Arbeitsregeln für Claude Code
 
 ## Auftrag
-Baue eine lokale, offlinefähige, benutzerfreundliche Steel-Darts-Anwendung. Drei OV9732-Kameras und **klassische Bildverarbeitung** sind verbindliche Zielrichtung. Prüfe zuerst bewährte Open-Source-Lösungen; entwickle nicht neu, was zuverlässig und lizenzkonform übernommen werden kann.
+Baue eine lokale, offlinefähige, benutzerfreundliche Steel-Darts-Anwendung. Drei OV9732-Kameras und eine **lokal auf der Ziel-CPU laufende Treffererkennung** (klassische Bildverarbeitung, geometrische Verfahren, kompakte ML-Modelle oder hybride Kombinationen) sind verbindliche Zielrichtung *(präzisiert am 18.10.2026, siehe `docs/adr/ADR-0001-erkennungsverfahren-ml-zulaessig.md`)*. Prüfe zuerst bewährte Open-Source-Lösungen; entwickle nicht neu, was zuverlässig und lizenzkonform übernommen werden kann.
 
 ## Unverhandelbare Leitplanken
-- **Vision first:** Repository-Audit → gleichzeitiger Kamerabetrieb → Kalibrierung → reproduzierbare Treffererkennung → Spiel-Engine → UI.
-- Kein ML-/KI-Modell für die Treffererkennung ohne explizite neue Nutzerentscheidung.
+- **Vision first:** Repository-Audit (M0) → Aufnahme-/Replay-Grundlage (M1a) → Kamerabetrieb auf dem Zielsystem (M1b) → isolierter Baseline-Test (M2) → Vision-Architekturentscheidung (M3) → Kalibrierung/Erkennung in eigener Anwendung (M4–M6) → Spiel-Engine → UI (siehe `docs/04-entwicklungsplan.md`).
+- Erkennungsverfahren: klassisch, geometrisch, kompaktes ML (z. B. YOLO über ONNX Runtime/OpenVINO) oder hybrid – gleichberechtigt nach technischer Eignung. **Ausgeschlossen:** Cloud-KI-Dienste, große generative oder Vision-Language-Modelle, zwingende dedizierte GPU/TPU, unnötig ressourcenintensive Lösungen. Modelle müssen offline auf dem i3-10100 ohne dedizierte GPU laufen; Gewichte nur mit geprüfter Herkunft und Lizenz. *(Bewusste Präzisierung vom 18.10.2026, ADR-0001.)*
 - Lokal/offline zur Laufzeit; keine verpflichtende Cloud, kein Konto, keine Telemetrie.
-- Windows 11 Pro auf Dell OptiPlex 3090 SFF als Zielsystem; Entwicklung auf separatem Windows-PC.
+- Windows 11 Pro auf Dell OptiPlex 3090 SFF als Zielsystem. Entwicklung aktuell auf macOS (MacBook), später zusätzlich auf einem Windows-11-Haupt-PC; Wechsel über das gemeinsame Git-Repository *(korrigiert 18.10.2026, D-5)*. macOS-Tests gelten nicht als Nachweis der Windows-Kompatibilität; Hardwaretests mit den OV9732 erfolgen am Zielsystem.
 - Drei OV9732 USB 720p/30fps/100° Kameras; tatsächliche Betriebsparameter, Treiber und Hub prüfen.
 - TV/PC und Mobilbrowser sind gleichberechtigte, responsive Bedienoberflächen.
 - Jeder Dart des aktuellen Durchgangs ist bis zur Board-Leer-Erkennung individuell korrigierbar; Spielstand danach deterministisch neu berechnen.
 - Jede akzeptierte Wurfentscheidung, Korrektur und Zustandsänderung persistieren; Wiederherstellung nach Absturz ermöglichen.
 - Quellcode und Lizenzbedingungen fremder Projekte vor Übernahme prüfen; keine fremden Dateien ungeprüft kopieren.
+- Fremdsoftware (z. B. ThrowVision) nur in einer separaten, dokumentierten Testumgebung mit festgehaltenem Commit ausführen; kein Fremdcode und keine Modellgewichte ins eigene Repository; Fremdsoftwaretests klar von eigener Entwicklung trennen (ADR-0002, D-2).
 - Keine ungefragten Architekturwechsel, größeren Abhängigkeiten, GPL-/Lizenzbindungen, Cloud-Dienste oder riskanten Updates.
 
 ## Vorgehensweise pro Meilenstein
@@ -31,10 +32,11 @@ Baue eine lokale, offlinefähige, benutzerfreundliche Steel-Darts-Anwendung. Dre
 - Deterministische X01-Regeln inklusive Bust, In-/Out-Regeln und rückwirkender Korrekturen testen.
 - Diagnosebilder optional, begrenzt, lokal, abschaltbar; standardmäßig keine dauerhafte Videoaufnahme.
 - Keine Secrets, Kamerabilder, Datenbanken, Profile oder Maschinenkonfigurationen in Git.
+- Plattformunabhängig entwickeln: keine fest codierten betriebssystemspezifischen Pfade; Datenverzeichnisse konfigurierbar und außerhalb des Repositorys.
 - Updates nur nach manueller Freigabe, mit Backup, Health-Check und Rollback.
 
 ## Dokumentationspflicht
 Architekturentscheidungen als ADRs, API-/Eventänderungen versionieren, Lizenz- und Herkunftsnachweise pflegen, Installations- und Wiederherstellungsschritte reproduzierbar halten. Bei widersprüchlichen Anforderungen erst Konflikt und Optionen darstellen.
 
 ## Startanweisung
-**Beginne ausschließlich mit M0 (Repository-/Lizenz-/Machbarkeitsaudit) aus `docs/04-entwicklungsplan.md`.** Präsentiere eine Bewertungsmatrix, technische Risiken, den bevorzugten klassischen Vision-Ansatz und einen minimalen Kameratestplan. Implementiere noch kein umfangreiches Frontend.
+M0 (Repository-/Lizenz-/Machbarkeitsaudit) ist **abgeschlossen und am 18.10.2026 vom Nutzer abgenommen** (Ergebnisse unter `docs/m0/`); die Entscheidungen D-1 bis D-6 sind in `docs/m0/README.md` festgehalten. **Der nächste Meilenstein M1a (Aufnahme-/Replay-Grundlage, Plan: `docs/m0/06-m1a-aufnahme-replay-plan.md`) beginnt erst nach ausdrücklicher Freigabe durch den Nutzer.** Implementiere noch kein umfangreiches Frontend.

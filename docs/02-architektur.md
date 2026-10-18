@@ -1,7 +1,7 @@
 # Referenzarchitektur und Datenkonzept
 
 ## 1. Grundsatz
-Bevorzugt **Python/OpenCV Vision-Service**, **Node.js/TypeScript Backend**, **React/TypeScript/Vite Web-App**, **SQLite**. Diese Auswahl ist eine begründbare Ausgangsbasis, **kein Dogma**. Eine bestehende, funktionierende C++-Erkennung darf nach Audit integriert werden. Das Vision-Verfahren bleibt klassisch.
+Bevorzugter Stack: **Python/OpenCV Vision-Service**, **Node.js/TypeScript Backend**, **React/TypeScript/Vite Web-App**, **SQLite**. Begründete Abweichungen sind zulässig, müssen aber **vor grundlegenden Architekturänderungen mit dem Nutzer abgestimmt** und als ADR dokumentiert werden *(vereinheitlicht 18.10.2026, M0-Review)*. Plattformunabhängige Komponenten sollen auf macOS und Windows entwickel- und testbar sein; keine fest codierten betriebssystemspezifischen Pfade; die Laufzeit ist vollständig lokal und offline. Eine bestehende, funktionierende Erkennung (Python, C++, klassisch, ML-basiert oder hybrid) darf nach Audit integriert werden. Das Vision-Verfahren kann klassisch, ML-basiert (kompakte Modelle, CPU-Inferenz z. B. über ONNX Runtime oder OpenVINO) oder hybrid sein; Cloud-KI, große generative/VLM-Modelle und GPU-Zwang sind ausgeschlossen. *(Bewusste Präzisierung vom 18.10.2026, `docs/adr/ADR-0001-erkennungsverfahren-ml-zulaessig.md`.)*
 
 ```text
 3× OV9732 USB ──> Vision-Service ──(Treffer-/Statusereignisse)──> Spiel-Backend
@@ -14,7 +14,9 @@ Bevorzugt **Python/OpenCV Vision-Service**, **Node.js/TypeScript Backend**, **Re
 ```
 
 ## 2. Verantwortlichkeiten
-**Vision:** Geräteerkennung, gleichzeitige Streams, geometrische Kalibrierung, Hintergrund-/Bewegungsanalyse, Dart-Lokalisierung, Fusion, Unsicherheit, Board-Leer-Zustand, Bilddiagnose. Keine 501-Regeln.
+**Vision:** Geräteerkennung, gleichzeitige Streams, geometrische Kalibrierung, Hintergrund-/Bewegungsanalyse, Dart-Lokalisierung (klassisch und/oder per lokaler Modellinferenz), Fusion, Unsicherheit, Board-Leer-Zustand, Bilddiagnose. Keine 501-Regeln.
+
+**Modellbetrieb (falls ML genutzt wird):** Modelle sind versionierte Artefakte mit Herkunfts- und Lizenznachweis; das Inferenz-Backend ist hinter einer Schnittstelle austauschbar; keine Modell-Downloads zur Laufzeit; Inferenz läuft auf der CPU (optional integrierte Intel-Grafik) und darf die Kameraerfassung nicht blockieren. Ablageort und Git-Policy für Gewichte (Größe, Lizenz) werden vor der ersten Modellintegration festgelegt.
 
 **Backend:** autoritativer Match-Zustand, regelbasierte Punktewertung, Profile, Teams, Sets/Legs, Ereignislog, Korrektur und Replays, Berechtigungen, API, Wiederherstellung. Keine kamerabezogene Segmentgeometrie.
 

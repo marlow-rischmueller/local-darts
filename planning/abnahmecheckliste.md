@@ -3,7 +3,7 @@
 - [ ] Fremdprojekt-Audit, Lizenzen und Vision-Entscheidung dokumentiert.
 - [ ] Drei OV9732-Kameras parallel und stabil auf Dell getestet.
 - [ ] Kamera-Zuordnung, Kalibrierung und Wiederverwendung nach Neustart geprüft.
-- [ ] Klassische Erkennung mit Multi-Kamera-Fusion und Unsicherheitsbehandlung nachgewiesen.
+- [ ] Lokale Erkennung (klassisch, ML oder hybrid) mit Multi-Kamera-Fusion und Unsicherheitsbehandlung auf der Ziel-CPU nachgewiesen; bei ML Modellherkunft, Gewichtslizenz und Inferenzzeit dokumentiert.
 - [ ] Board-Leer-Erkennung, Entfernen, Verdeckungen und Nicht-Treffer getestet.
 - [ ] Reproduzierbarer Datensatz und gemeinsam vereinbarte Qualitätsgrenzen vorhanden und erfüllt.
 - [ ] 501 mit Straight/Double/Master In/Out und Bust-Regeln korrekt.

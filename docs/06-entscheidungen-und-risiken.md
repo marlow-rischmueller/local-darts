@@ -2,30 +2,53 @@
 
 ## Festgelegte Entscheidungen
 - Eigene App, offline/lokal, mögliche spätere Open-Source-Veröffentlichung.
-- Klassische Bildverarbeitung; bewährte GitHub-Projekte als Baseline; keine unnötige Neuentwicklung.
+- Lokale Erkennung auf der Ziel-CPU: klassisch, geometrisch, kompaktes ML (YOLO/ONNX Runtime/OpenVINO) oder hybrid, gleichberechtigt bewertet; keine Cloud-KI, keine großen generativen/VLM-Modelle, kein GPU-Zwang *(bewusste Präzisierung vom 18.10.2026, ADR-0001; ersetzt „klassische Bildverarbeitung“)*. Bewährte GitHub-Projekte als Baseline; keine unnötige Neuentwicklung.
 - Drei OV9732-Kameras, Multi-Kamera-Fusion, möglichst automatische Kalibrierung mit optionalen Fixpunkten.
-- Automatische Buchung; einfache manuelle Korrektur jedes Darts im aktuellen Turn; Usability sehr hoch priorisiert.
+- Automatische Buchung bei hinreichend zuverlässiger Erkennung, sonst unaufdringliche Kennzeichnung ohne stille Falschbuchung; einfache manuelle Korrektur jedes Darts im aktuellen Turn; Usability sehr hoch priorisiert *(präzisiert 18.10.2026, Pflichtenheft v1.2 F-07/F-08)*.
 - 501-MVP, alle Straight/Double/Master In-/Out-Kombinationen, Solo bis 4 Spieler, Teams, Profile, Basisstatistik, Checkout-Hilfe, Legs/Sets.
 - Responsive dunkel-minimalistische Weboberfläche; TV/PC und Mobilgeräte gleichberechtigt.
 - Autostart, lokale SSH/RDP-Wartung, Recovery, manuell freigegebene Updates mit Rollback.
-- Bevorzugter Stack Python/OpenCV + Node/TS + React + SQLite; getrennte Dienste, Git-Monorepo.
+- Bevorzugter Stack Python/OpenCV + Node/TS + React + SQLite; getrennte Dienste, Git-Monorepo. Begründete Abweichungen sind zulässig, aber vor grundlegenden Architekturänderungen abzustimmen und als ADR zu dokumentieren *(vereinheitlicht 18.10.2026)*.
 - Vision-first, reproduzierbare Tests, kleine Meilensteine, Claude Code mit kontrollierter Autonomie.
+- Entwicklung auf macOS (aktuell) und Windows 11 (später) über ein gemeinsames Git-Repository; Zielsystem Dell/Windows 11 Pro; macOS-Tests sind kein Windows-Nachweis *(D-5, 18.10.2026)*.
+
+## Entscheidungen aus dem M0-Review (18.10.2026)
+| ID | Entscheidung | Dokumentation |
+|---|---|---|
+| D-1 | ThrowVision ist als bevorzugte **Test-Baseline** angenommen; die endgültige Integrationsentscheidung ist offen (M3). Die 31/50 Punkte des Audits sind eine qualitative Bewertung, kein Messergebnis. | ADR-0002 |
+| D-2 | Isolierte Ausführung von ThrowVision und Installation der dafür nötigen Abhängigkeiten in einer separaten Testumgebung sind grundsätzlich freigegeben (für M2) – kein Auftrag zur sofortigen Installation. Bedingungen in ADR-0002. | ADR-0002, `CLAUDE.md` |
+| D-3 | Lizenzstrategie des eigenen Projekts wird vorerst **nicht** festgelegt; Open-Source-Veröffentlichung bleibt möglich. Lizenzbewertung ist vorläufig. | O-13, `docs/m0/04-lizenzbewertung.md` |
+| D-4 | `tetrahOh/dartboard-system` ist derzeit nicht verfügbar (geprüft 18.10.2026, HTTP 404); keine Blockade, keine Ersatz-URL erfunden. | O-14, `docs/m0/02-repository-befunde.md` |
+| D-5 | Entwicklungsumgebung korrigiert (macOS jetzt, Windows 11 später, Git als Austausch). | Pflichtenheft v1.2, `CLAUDE.md` |
+| D-6 | Kleines Aufnahme-/Replay-Werkzeug freigegeben; zunächst nur Implementierungsplan, Umsetzung nach separater Freigabe. | `docs/m0/06-m1a-aufnahme-replay-plan.md` |
 
 ## Offene Entscheidungen vor/bei Umsetzung
 | ID | Frage | Zeitpunkt |
 |---|---|---|
-| O-01 | Welche öffentliche Vision-Baseline ist technisch und lizenzrechtlich geeignet? | M0 |
-| O-02 | Unterstützt USB-Hub samt aktiver Verlängerung 3×720p/30fps stabil? | M1 |
-| O-03 | Sind Kameraidentitäten stabil, und ist Zahlenring-Erkennung für Zuordnung robust? | M1–M2 |
-| O-04 | Welche realistischen Genauigkeits-/Latenzschwellen gelten? | Nach M3/M4 |
-| O-05 | Was gilt bei Nicht-Treffer/Bounce-out, Dart fällt heraus, Grenztreffer und uneindeutigen Frames? | M3–M5 |
-| O-06 | Exakte Master-In/Out-Bull-Regeln und Checkout-Tabellen? | M5 |
-| O-07 | Teamformat, Zugreihenfolge, gemeinsame Punkte und Statistikregeln? | Vor Teamimplementierung M5 |
-| O-08 | Definition von „Best of X Sets“ und Legs pro Set; sinnvolle Standardwerte? | M5 |
-| O-09 | Einzelspieler-Leg-Abschluss, Pause, Abbruch und Wiederaufnahme? | M5 |
-| O-10 | Authentisierung und Berechtigungen für lokale Steuerung/Admin-API? | M6–M7 |
-| O-11 | Exakte Regeln für automatische Turn-Wechsel bei unsicherem Board-Leer-Zustand? | M4/M6 |
+Meilensteinangaben nach der Neunummerierung vom 18.10.2026 (`docs/04-entwicklungsplan.md`).
+
+| ID | Frage | Zeitpunkt |
+|---|---|---|
+| O-01 | Welche öffentliche Vision-Baseline ist technisch und lizenzrechtlich geeignet? *(Teilweise beantwortet: ThrowVision als Test-Baseline angenommen (D-1); Integrationsentscheidung offen – ADR-0002)* | M3 |
+| O-02 | Unterstützt USB-Hub samt aktiver Verlängerung 3×720p/30fps stabil? | M1b |
+| O-03 | Sind Kameraidentitäten stabil, und ist Zahlenring-Erkennung für Zuordnung robust? | M1b–M4 |
+| O-04 | Welche realistischen Genauigkeits-/Latenzschwellen gelten? | Nach M2 und M5/M6 |
+| O-05 | Was gilt bei Nicht-Treffer/Bounce-out, Dart fällt heraus, Grenztreffer und uneindeutigen Frames? | M5–M7 |
+| O-06 | Exakte Master-In/Out-Bull-Regeln und Checkout-Tabellen? | M7 |
+| O-07 | Teamformat, Zugreihenfolge, gemeinsame Punkte und Statistikregeln? Offene Einzelregeln sind im Pflichtenheft §5 aufgelistet. | Vor Teamimplementierung M7 |
+| O-08 | Definition von „Best of X Sets“ und Legs pro Set; sinnvolle Standardwerte? | M7 |
+| O-09 | Einzelspieler-Leg-Abschluss, Pause, Abbruch und Wiederaufnahme? | M7 |
+| O-10 | Authentisierung und Berechtigungen für lokale Steuerung/Admin-API? | M8–M9 |
+| O-11 | Exakte Regeln für automatische Turn-Wechsel bei unsicherem Board-Leer-Zustand? | M6/M8 |
 | O-12 | Ghost-Gegner: Wurf-/Turn-Timing, Auswahl „beste X“, vorzeitiger Checkout? | P1 |
+| O-13 | Lizenzstrategie für eine spätere Veröffentlichung? **Bewusst offen (D-3).** Davon hängt u. a. ab, ob Ultralytics-Gewichte (AGPL-Vermerk) integriert oder weitergegeben werden können; vor Integration/Weiterverbreitung erneut prüfen. *(neu aus M0)* | vor erster Integration oder Weitergabe fremder Gewichte/Komponenten |
+| O-14 | „dartboard-system“: `tetrahOh/dartboard-system` am 18.10.2026 nicht öffentlich auffindbar (HTTP 404). **Derzeit nicht verfügbar (D-4)**; nur bei verifizierbarer alternativer URL erneut prüfen. *(neu aus M0)* | bei Bedarf |
+| O-15 | ~~Freigabe der isolierten ThrowVision-Ausführung~~ **Entschieden (D-2)**: grundsätzlich freigegeben für M2 unter den Bedingungen in ADR-0002. *(neu aus M0)* | erledigt |
+| O-16 | ~~Entwicklungsumgebung korrigieren~~ **Erledigt (D-5)**. *(neu aus M0)* | erledigt |
+| O-17 | Tatsächliche Kamera-Montagegeometrie (Winkel, Abstand, Höhe der König-Halter)? *(neu aus M0)* | M1b |
+| O-18 | Buchungspolitik: konkrete Zuverlässigkeitskriterien für automatische Buchung vs. `NEEDS_REVIEW` (Pflichtenheft F-07/F-08)? *(neu aus M0)* | nach M2-Messung, endgültig M5 |
+| O-19 | Welches Multi-Kamera-Fusionsverfahren? Kandidaten: Punktfusion mit Konfidenz-/Konsistenzprüfung; Achsenschnitt nur als **experimentelle Hypothese** (`docs/m0/03-algorithmen-kalibrierung-fusion.md` §3). *(neu aus M0-Review)* | M3 (Entscheidung), M5 (Umsetzung) |
+| O-20 | Aufnahmeformat M1a: Speicherung der Kameradaten (MJPEG-Durchreichung vs. Neukodierung vs. Einzelbilder)? *(neu aus M0-Review)* | M1a |
 
 ## Risiken und Gegenmaßnahmen
 | Risiko | Gegenmaßnahme |
@@ -35,12 +58,23 @@
 | R-03 Verdeckte Dartspitzen | Mehrkamera-Fusion, Unsicherheitsstatus, Korrektur statt Raten |
 | R-04 Bestehende Repos ungeeignet/unvollständig | Vergleich mehrerer Kandidaten; modulare Ersatzstrategie |
 | R-05 Lizenzkonflikt bei späterem Open Source | Audit vor Codeübernahme, Herkunfts-/NOTICE-Dokumentation |
-| R-06 UI wird vor Vision zu groß | Vision-Meilensteine als Gates; minimaler UI-Scope bis M6 |
+| R-06 UI wird vor Vision zu groß | Vision-Meilensteine als Gates; minimaler UI-Scope bis M8 |
 | R-07 Korrektur beschädigt Spielstand | Eventlog, deterministischer Replay, Revisionstests |
 | R-08 Ausfall während steckender Darts | Recovery-Pending und explizite Boardzustandsprüfung |
 | R-09 TV-Hochformat/Teilfenster unleserlich | Responsive E2E-Tests, Containergrößen, klare Typografieskala |
 | R-10 Dell-Wärme/Windows-Updates/Autostart | Temperatur-/Lasttest, Updatefenster, Dienstüberwachung |
 | R-11 Offene LAN-API wird missbraucht | Authentisierung, LAN-Firewall, getrennte Adminrechte |
+| R-12 Modellgewichte mit AGPL-Vermerk (Ultralytics); Rechtsfolgen nicht abschließend beurteilt *(neu aus M0)* | Gewichte nur in der isolierten Testumgebung nutzen, nicht ins Repository; vor Integration/Weiterverbreitung Lizenzlage erneut prüfen (O-13); ggf. eigene Gewichte mit permissiver Trainingskette |
+| R-13 Fremdmodelle auf fremdem Aufbau trainiert, Trainingsdaten unveröffentlicht *(neu aus M0)* | Messung auf eigenem Datensatz; klassischer Fallback; ggf. Feinabstimmung mit eigenen Daten |
+| R-14 Basisprojekt mit einem Autor und kurzer Historie (ThrowVision) *(neu aus M0)* | gepinnter Commit; Übernahme nur modular und mit eigenen Tests; Wartung einplanen |
+| R-15 Gemeinsamer USB-2.0-Bus hinter Hub: nur MJPEG realistisch, UVC-Bandbreitenreservierung *(neu aus M0)* | Kameratest K3/K4; Ports/Topologie variieren; reduzierte Modi |
+| R-16 Baugleiche Kameras ohne unterscheidbare Seriennummer → Index-Wechsel *(neu aus M0)* | Zuordnung über USB-Portpfad + visuelle Plausibilisierung (Test K6) |
+| R-17 100°-Weitwinkel-Verzeichnung verfälscht Linienfits und Homographie *(neu aus M0)* | Linsenkalibrierung je Kamera; Reprojektionsfehler messen |
+| R-18 Heuristische Fusion liefert im Zweifel trotzdem einen Treffer *(neu aus M0)* | Fusion mit Konfidenz-/Konsistenzprüfung und `NEEDS_REVIEW` (Verfahren per M3 entscheiden, O-19); Kennzahl Fehlbuchungsrate |
+| R-21 Ungeprüfte Fusionshypothese wird vorschnell zur Baseline *(neu aus M0-Review)* | Achsenschnitt nur nach mathematischer Prüfung, Simulation und Validierung auf Aufnahmen einsetzen |
+| R-22 macOS-Ergebnisse werden fälschlich als Windows-Nachweis gewertet *(neu aus M0-Review)* | Testberichte nennen Plattform; Kamera-/USB-/Performance-Nachweise nur auf Windows/Zielsystem |
+| R-19 Kamerazugriff aus Windows-Dienst/Session 0 bzw. durch Datenschutzeinstellungen blockiert *(neu aus M0)* | Test K7; Vision ggf. als Benutzerprozess per geplanter Aufgabe |
+| R-20 Keine Replay-/Testfähigkeit in den Fremdprojekten *(neu aus M0)* | eigenes Aufnahme-/Replay-Werkzeug (M1a) |
 
 ## Entscheidungsvorlage für Claude Code
 Für wesentliche Abweichungen: Ausgangsproblem, Alternativen, Auswirkungen auf Lizenz/Leistung/Wartbarkeit/Usability, Testnachweise, klare Empfehlung, benötigte Nutzerfreigabe. Entscheidung als ADR in `docs/adr/` ablegen.
