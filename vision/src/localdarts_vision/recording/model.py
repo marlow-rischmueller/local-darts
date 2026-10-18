@@ -1,6 +1,6 @@
 """Gemeinsame Datentypen und die Schnittstelle für Frame-Quellen.
 
-Alle Quellen (synthetisch, Replay, später live) liefern `Frame`-Objekte über dieselbe
+Alle Quellen (synthetisch, Replay, live) liefern `Frame`-Objekte über dieselbe
 `FrameSource`-Schnittstelle. Damit erhält eine Erkennungspipeline reproduzierbar dieselben
 Daten, egal ob sie aus Kameras oder aus einer Aufnahme stammen.
 """
@@ -151,6 +151,7 @@ class FrameSource(ABC):
 
     Vertrag:
     - Vor `read()` wird `open()` aufgerufen, am Ende `close()` (am einfachsten über `with`).
+      `close()` darf mehrfach aufgerufen werden.
     - `read()` liefert Frames aller Kameras in nicht fallender Reihenfolge von `t_mono_ns`
       und gibt `None` zurück, wenn die Quelle erschöpft ist.
     - Je Kamera ist `index` lückenlos aufsteigend ab 0; fehlende Bilder werden als Frame mit
@@ -174,6 +175,13 @@ class FrameSource(ABC):
 
     def close(self) -> None:
         """Quelle schließen; Standard: nichts zu tun."""
+
+    def capture_summary(self) -> dict[str, Any] | None:
+        """JSON-fähige Erfassungsstatistik (z. B. Lesefehler, verworfene Frames) oder `None`.
+
+        Der Recorder speichert sie als optionales Feld `capture` in `session.json`.
+        """
+        return None
 
     def __enter__(self) -> FrameSource:
         self.open()

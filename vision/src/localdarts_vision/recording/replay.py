@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 
 from .format import (
+    DIGEST_ALGORITHM,
     FORMAT_NAME,
     FORMAT_VERSION,
     INDEX_COLUMNS,
@@ -83,6 +84,9 @@ class SessionInfo:
     tool: Mapping[str, Any]
     host: Mapping[str, Any]
     notes: str
+    # Optionale Felder (Format §3a); fehlen bei älteren v1-Aufnahmen und bei Abstürzen.
+    sequence_digest: Mapping[str, str] | None = None  # camera_id -> SHA-256 (hex)
+    capture: Mapping[str, Any] | None = None
 
     @property
     def camera_ids(self) -> tuple[str, ...]:
@@ -262,6 +266,10 @@ def _load_session(session_dir: Path, allow_incomplete: bool) -> SessionInfo:
         raise RecordingFormatError(f"{where}: doppelte Kamera-IDs {ids}")
     if purpose == PURPOSE_REFERENCE and not all(c.storage["lossless"] for c in cameras):
         raise RecordingFormatError(f"{where}: Referenzaufnahme mit verlustbehafteter Speicherung")
+    digest = _parse_digest(meta.get("sequence_digest"), ids, f"{where}/sequence_digest")
+    capture = meta.get("capture")
+    if capture is not None and not isinstance(capture, dict):
+        raise RecordingFormatError(f"{where}: Feld 'capture' muss ein JSON-Objekt sein")
 
     return SessionInfo(
         format_version=version,
@@ -276,7 +284,24 @@ def _load_session(session_dir: Path, allow_incomplete: bool) -> SessionInfo:
         tool=_field(meta, "tool", dict, where),
         host=_field(meta, "host", dict, where),
         notes=_field(meta, "notes", str, where),
+        sequence_digest=digest,
+        capture=capture,
     )
+
+
+def _parse_digest(raw: Any, camera_ids: list[str], where: str) -> dict[str, str] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise RecordingFormatError(f"{where}: JSON-Objekt erwartet")
+    if raw.get("algorithm") != DIGEST_ALGORITHM:
+        raise RecordingFormatError(f"{where}: unbekannter Algorithmus {raw.get('algorithm')!r}")
+    cams = _field(raw, "cameras", dict, where)
+    if sorted(cams) != sorted(camera_ids) or not all(
+        isinstance(v, str) and len(v) == 64 for v in cams.values()
+    ):
+        raise RecordingFormatError(f"{where}: Prüfsummen passen nicht zu den Kameras")
+    return dict(cams)
 
 
 def _parse_camera(raw: Any, where: str, session_status: str) -> RecordedCamera:

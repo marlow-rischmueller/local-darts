@@ -6,8 +6,8 @@
 [project]
 name = "localdarts-vision"
 version = "0.1.0"
-description = "Local Darts – Vision-Werkzeuge (M1a: Aufnahme und Replay)"
-requires-python = ">=3.11"
+description = "Local Darts – Vision-Werkzeuge (M1a: Aufnahme, Replay, Live-Quelle, CLI)"
+requires-python = ">=3.11,<3.12"
 
 [tool.pytest.ini_options]
 minversion = "9.0"

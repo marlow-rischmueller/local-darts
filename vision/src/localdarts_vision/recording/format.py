@@ -6,6 +6,7 @@ sichere relative Pfade, PNG-Kodierung, atomares Schreiben und Zeitformate.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -38,6 +39,10 @@ PURPOSES = (PURPOSE_REFERENCE, PURPOSE_DIAGNOSTIC)
 
 STORAGE_PNG = "png"
 DEFAULT_PNG_COMPRESSION = 3
+
+# Optionale Prüfsumme je Kamera über Bildnummer, Status, Zeitstempel und Bilddaten
+# (Feld `sequence_digest` in session.json, siehe Format §3a).
+DIGEST_ALGORITHM = "sha256-frames-v1"
 
 _UTC_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 # Jeder Pfadbestandteil: konservativer, auf allen Dateisystemen gültiger Zeichensatz.
@@ -141,6 +146,39 @@ def write_bytes_atomic(path: Path, data: bytes, *, fsync: bool = False) -> None:
 def write_json_atomic(path: Path, obj: Any) -> None:
     text = json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     write_bytes_atomic(path, text.encode("utf-8"), fsync=True)
+
+
+class SequenceDigest:
+    """Laufende SHA-256-Prüfsumme je Kamera über die Frames in Bildnummernreihenfolge.
+
+    Je Frame gehen Bildnummer, Status, Zeitstempel, Form und Datentyp sowie die rohen
+    Bilddaten ein. Gleiche Prüfsumme beim Aufnehmen und beim Replay belegt also identische
+    Reihenfolge, identische Zeitstempel und bitgenau identische Bilder je Kamera. Die
+    Verschränkung der Kameras untereinander geht bewusst nicht ein (bei gleichen
+    Zeitstempeln ist sie nicht eindeutig).
+    """
+
+    algorithm = DIGEST_ALGORITHM
+
+    def __init__(self, camera_ids: Any) -> None:
+        self._hashes = {cam: hashlib.sha256() for cam in camera_ids}
+
+    def update(self, frame: Any) -> None:
+        h = self._hashes[frame.camera_id]
+        image = frame.image
+        if image is None:
+            h.update(f"{frame.index},{frame.status},{frame.t_mono_ns}\n".encode("ascii"))
+            return
+        shape = "x".join(str(n) for n in image.shape)
+        h.update(f"{frame.index},{frame.status},{frame.t_mono_ns},{shape},{image.dtype.str}\n"
+                 .encode("ascii"))
+        h.update(np.ascontiguousarray(image))
+
+    def hexdigests(self) -> dict[str, str]:
+        return {cam: h.hexdigest() for cam, h in self._hashes.items()}
+
+    def to_meta(self) -> dict[str, Any]:
+        return {"algorithm": self.algorithm, "cameras": self.hexdigests()}
 
 
 def host_info() -> dict[str, str]:

@@ -1,6 +1,6 @@
 # Aufnahmeformat v1 (`localdarts-recording`, `format_version = 1`)
 
-**Status:** Entwurf, umgesetzt in M1a Schritt 1 (18.10.2026) · **Implementierung:** `vision/src/localdarts_vision/recording/` · **Tests:** `vision/tests/`
+**Status:** Entwurf, umgesetzt in M1a Schritt 1 (18.10.2026); in Schritt 2 (18.10.2026) um optionale Felder für Live-Aufnahmen ergänzt (§3a), ohne Versionswechsel · **Implementierung:** `vision/src/localdarts_vision/recording/` · **Tests:** `vision/tests/`
 
 Das Format speichert Bildfolgen von 1–3 (technisch: beliebig vielen) Kameras samt Metadaten und Zeitstempeln, sodass sie plattformunabhängig (macOS, Windows) und bitgenau wieder an eine Erkennungspipeline übergeben werden können. Es ist bewusst **kein eigenes Videoformat**, sondern ein Verzeichnis aus Standarddateien: JSON, CSV und PNG.
 
@@ -15,7 +15,7 @@ Das Format speichert Bildfolgen von 1–3 (technisch: beliebig vielen) Kameras s
       00000001.png
       ...
 ```
-- Der Datenstamm wird immer vom Aufrufer übergeben. Im Code gibt es keinen voreingestellten oder betriebssystemspezifischen Pfad. Einen Namen für eine Umgebungsvariable legt erst der Kommandozeilen-Schritt fest (offen, siehe `docs/m1a/README.md`).
+- Der Datenstamm wird immer vom Aufrufer übergeben. Im Code gibt es keinen voreingestellten oder betriebssystemspezifischen Pfad. Die Kommandozeile liest ihn aus `--data-dir` oder, falls nicht angegeben, aus der Umgebungsvariable `LOCALDARTS_DATA_DIR`; ist beides nicht gesetzt, bricht `record` mit einer Meldung ab. Datenstämme innerhalb eines Git-Repositorys lehnt die Kommandozeile ab (siehe `vision/README.md`).
 - Ein Aufnahmeverzeichnis ist **in sich geschlossen** und lässt sich verschieben, kopieren oder zwischen macOS und Windows austauschen. Alle Pfade darin sind relativ (Abschnitt 5).
 
 ## 2. Bezeichner
@@ -24,7 +24,7 @@ Das Format speichert Bildfolgen von 1–3 (technisch: beliebig vielen) Kameras s
 | `camera_id` (logische Kamera-ID) | `^[a-z0-9][a-z0-9_-]{0,31}$`, nur Kleinbuchstaben (eindeutig auch auf Dateisystemen ohne Groß-/Kleinschreibung), keine unter Windows reservierten Namen (`con`, `nul`, `com1` …) | `cam_a`, `links` |
 | `session_id` | `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`, ebenfalls keine reservierten Namen. Standard: UTC-Startzeit + 8 Hex-Zeichen Zufall | `20261018T160312Z-3f9a1c2b` |
 
-Die logische Kamera-ID beschreibt die **Rolle** der Kamera (z. B. Montageposition), nicht das Gerät. Die Zuordnung zum Gerät (Index, Backend, USB-Pfad) steht in `device` und wird erst mit der Live-Quelle (M1a Schritt 2 / M1b) befüllt.
+Die logische Kamera-ID beschreibt die **Rolle** der Kamera (z. B. Montageposition), nicht das Gerät. Die Zuordnung zum Gerät steht in `device`. Die Live-Quelle (M1a Schritt 2) trägt dort OpenCV-Geräteindex und Backend ein (§3a); ein USB-Pfad oder Gerätename folgt frühestens in M1b, weil OpenCV ihn nicht liefert.
 
 ## 3. `session.json`
 Beispiel einer abgeschlossenen synthetischen Sitzung (gekürzt):
@@ -91,6 +91,52 @@ Beispiel einer abgeschlossenen synthetischen Sitzung (gekürzt):
 | `cameras[].storage` | object | Speicherform (Abschnitt 6) und relative Pfade `dir`, `index` |
 | `cameras[].frames` | object \| null | Zähler (`total`, `missing`) und relative Zeit des ersten und letzten Bildes; `null`, solange `status = recording` |
 | `notes` | string | freier Kommentar |
+| `sequence_digest` | object, optional | Prüfsumme je Kamera, §3a |
+| `capture` | object, optional | Erfassungsstatistik der Quelle, §3a |
+
+## 3a. Optionale Felder für Live-Aufnahmen (ab M1a Schritt 2, kein Versionswechsel)
+Die Felder sind nach §10 rückwärtskompatibel. Ältere v1-Aufnahmen ohne diese Felder bleiben gültig. Ein v1-Leser ohne Kenntnis der Felder ignoriert sie. Der aktuelle Leser prüft ihren Typ, wenn sie vorhanden sind. Beide Felder werden erst beim Schließen geschrieben und fehlen deshalb nach einem Absturz (`status = recording`).
+
+**`sequence_digest`** (vom Recorder, wenn `sequence_digest=True`; in der Kommandozeile Standard):
+```json
+"sequence_digest": { "algorithm": "sha256-frames-v1",
+                     "cameras": { "cam_a": "<64 Hex-Zeichen>" } }
+```
+SHA-256 je Kamera über alle Frames in Bildnummernreihenfolge. Je Frame gehen ein: die Zeile `"<frame_index>,<status>,<t_mono_ns>\n"` (fehlender Frame) bzw. `"<frame_index>,<status>,<t_mono_ns>,<H>x<W>[x<C>],<dtype>\n"` gefolgt von den rohen Bilddaten (C-Reihenfolge). Gleiche Prüfsumme bei Aufnahme und Replay belegt identische Reihenfolge, identische Zeitstempel und bitgenau identische Bilder je Kamera. Die Verschränkung der Kameras untereinander geht nicht ein: Bei gleichen Zeitstempeln zweier Kameras ist sie nicht eindeutig; der Replay ordnet dann nach Kamerareihenfolge.
+
+**`capture`** (von der Quelle über `FrameSource.capture_summary()`; nur Live-Quelle):
+```jsonc
+"capture": {
+  "source": "opencv-videocapture",
+  "timestamp": "Übernahmezeitpunkt in der Anwendung (Rückkehr von VideoCapture.read), nicht Belichtungszeitpunkt",
+  "stop_reason": "duration",            // frame_limit | duration | stop_requested | interrupted | error | closed
+  "error": null,                        // Fehlermeldung, wenn stop_reason = error
+  "limits": { "frames_per_camera": null, "duration_s": 2.0 },
+  "buffer": { "max_images": 60, "max_pending": 1084, "peak_images": 12, "peak_pending": 12 },
+  "cameras": { "cam_a": {
+      "read_attempts": 61,
+      "delivered": { "ok": 60, "read_failed": 1, "invalid_frame": 0, "buffer_full": 0 },
+      "delivered_total": 61,
+      "discarded_on_close": 0,          // gelesen, aber wegen Abbruch nicht mehr gespeichert
+      "lost_overrun": 0,                // Puffer auch für fehlende Frames voll → Abbruch
+      "pickup_timing": { "ok_frames": 60, "fps_measured": 29.98, "interval_ms_mean": 33.36,
+                         "interval_ms_min": 20.1, "interval_ms_max": 49.8 },
+      "released": true, "reader_stuck": false } }
+}
+```
+- `delivered` schlüsselt die Frames der Indexdatei nach Ursache auf: Alle Nicht-`ok`-Ursachen stehen in `frames.csv` als `missing`. Bei `status = complete` gilt `delivered_total = cameras[].frames.total` und `delivered.ok = total − missing`. `verify` prüft das.
+- `pickup_timing` ist aus den Übernahmezeitpunkten **gemessen**, nicht vom Treiber gemeldet. Es beschreibt den Takt, in dem Bilder in der Anwendung ankamen, nicht die Belichtung.
+
+**Live-Einträge in `cameras[]`:**
+| Feld | Inhalt bei der Live-Quelle |
+|---|---|
+| `device` | `{"kind": "opencv", "index": 0, "backend_requested": "auto", "backend": "AVFOUNDATION"}`. `backend` ist der Name, den OpenCV für das geöffnete Gerät meldet |
+| `requested` | angeforderte Werte `width`, `height`, `fps`, `fourcc`, `backend` (`null` = nicht angefordert) |
+| `parameters.reported` | vom Backend **gemeldete** Werte nach dem Anfordern (`width`, `height`, `fps`, `fourcc`, `fourcc_raw`). Das ist kein Nachweis des tatsächlichen Modus |
+| `parameters.set_accepted` | Rückgabewert von `VideoCapture.set()` je angeforderter Eigenschaft. Auch `true` beweist nicht, dass der Modus umgesetzt wurde |
+| `parameters.frame_size` | Größe des ersten tatsächlich gelesenen Bildes. Daraus stammen `width`, `height` und `pixel_format` der Kamera |
+| `parameters.probe` | Leseversuche beim Öffnen bis zum ersten gültigen Bild (das Probebild wird nicht gespeichert) |
+| `fps_nominal` | vom Backend gemeldete Bildrate (`null`, wenn ≤ 0 gemeldet) – **nicht gemessen** |
 
 ## 4. `frames.csv` (je Kamera)
 UTF-8, Trennzeichen `,`, Zeilenende `\n` (unabhängig vom Betriebssystem), Kopfzeile Pflicht:
@@ -136,8 +182,8 @@ Fehlende Frames werden **explizit** als Zeile mit `status = missing` geführt un
 | `t_mono_ns` | `frames.csv` | monotoner Zeitstempel je Bild in derselben Sitzungsuhr für **alle** Kameras einer Sitzung; Nullpunkt beliebig, nur innerhalb der Sitzung vergleichbar |
 | `t_rel_ns` | `frames.csv` | Zeit seit Sitzungsbeginn = `t_mono_ns − t0_mono_ns` |
 
-- **Uhr:** Für Live-Quellen ist `time.perf_counter_ns()` vorgesehen (`clock.source = "perf_counter_ns"`), **nicht** `time.monotonic_ns()`. Unter Windows hat `time.monotonic()` bis einschließlich Python 3.12 laut Python-Dokumentation nur ca. 15,6 ms Auflösung (GetTickCount64); erst Python 3.13 wechselt auf QueryPerformanceCounter. Bei 30 fps (≈ 33 ms je Bild) wäre das zu grob. Die tatsächlich verwendete Uhr und ihre Auflösung stehen in `clock.details`. [Doku; auf dem Dell in M1b prüfen]
-- **Bedeutung des Zeitstempels:** Zeitpunkt, an dem das Bild von der Quelle **abgeholt** wurde, nicht der Belichtungszeitpunkt. Puffer in Treiber und Kamera verschieben ihn um unbekannte, möglicherweise je Kamera unterschiedliche Beträge. Das wird in M1b gemessen.
+- **Uhr:** Live-Quellen verwenden `time.perf_counter_ns()` (`clock.source = "perf_counter_ns"`, umgesetzt in M1a Schritt 2), **nicht** `time.monotonic_ns()`. Unter Windows hat `time.monotonic()` bis einschließlich Python 3.12 laut Python-Dokumentation nur ca. 15,6 ms Auflösung (GetTickCount64); erst Python 3.13 wechselt auf QueryPerformanceCounter. Bei 30 fps (≈ 33 ms je Bild) wäre das zu grob. Die tatsächlich verwendete Uhr und ihre Auflösung stehen in `clock.details`. [Doku; auf dem Dell in M1b prüfen]
+- **Bedeutung des Zeitstempels:** Zeitpunkt, an dem das Bild von der Quelle **abgeholt** wurde, nicht der Belichtungszeitpunkt. Bei der Live-Quelle ist das der Moment unmittelbar nach der Rückkehr von `VideoCapture.read()` im Lesethread. Zeitstempel und Einreihen in den Puffer geschehen unter einer gemeinsamen Sperre; deshalb ist die Ausgabe über alle Kameras zeitlich sortiert. Puffer in Treiber und Kamera verschieben den Zeitpunkt um unbekannte, möglicherweise je Kamera unterschiedliche Beträge. Das wird in M1b gemessen. Der erste Frame nach dem Start kann ein im Treiber gepuffertes, älteres Bild sein.
 - **Ungefähre Wanduhrzeit eines Bildes:** `created_utc + t_rel_ns`. Das ist nur eine Näherung, weil die Wanduhr während der Sitzung verstellt werden kann.
 - **Keine Synchronitätsbehauptung:** Die drei Kameras haben keine Hardware-Synchronisation. Das Format speichert je Kamera unabhängige Zeitstempel und behauptet keine Gleichzeitigkeit.
 
@@ -171,5 +217,6 @@ Der Replay prüft beim Öffnen alle Metadaten und Indexdateien vollständig und 
 
 ## 11. Abgrenzung (noch nicht Teil von v1)
 - `annotations.json` für manuell annotierte Ereignisse (Treffer, Board leer, Bounce-out) aus dem M1a-Plan: Das Format wird mit dem ersten realen Datensatz festgelegt.
-- Verlustbehaftete Diagnosespeicherung und MJPEG-Durchreichung (O-20).
+- Verlustbehaftete Diagnosespeicherung und MJPEG-Durchreichung (O-20). Messwerte zum PNG-Durchsatz stehen in `docs/m1a/README.md`.
+- Ursache je fehlendem Frame in `frames.csv`: In v1 gibt es nur den Status `missing`. Die Ursachen stehen als Summen in `capture` (§3a). Eine Ursache je Zeile wäre eine neue Spalte und damit eine neue Formatversion.
 - Prüfsummen über ganze Dateien (die PNG-internen CRCs erkennen bereits Beschädigungen der Bilddaten).

@@ -1,6 +1,6 @@
 # M1a – Minimale Aufnahme- und Replay-Grundlage (Arbeitsstand)
 
-**Stand:** 18.10.2026 · **Status:** Schritt 1 umgesetzt (synthetische Quelle, Recorder, Replay, Tests). **M1a ist nicht abgeschlossen**: Live-Quelle, Kommandozeile und die Abnahmekriterien 3 und 5 sind offen. **Plattform:** nur macOS getestet. **Kein Commit** durch Claude Code; Prüfung und Commit durch den Nutzer.
+**Stand:** 18.10.2026 · **Status:** Schritt 1 (synthetische Quelle, Recorder, Replay, Tests) geprüft und freigegeben; **Schritt 2 umgesetzt** (Live-Quelle, Kommandozeile, Pufferung, PNG-Messung; §7–§11). **M1a ist nicht abgeschlossen**: Stand der Abnahmekriterien in §4. **Plattform:** nur macOS getestet. **Kein Commit** durch Claude Code; Prüfung und Commit durch den Nutzer.
 
 Grundlagen: Plan [`../m0/06-m1a-aufnahme-replay-plan.md`](../m0/06-m1a-aufnahme-replay-plan.md), Format [`../formats/recording-v1.md`](../formats/recording-v1.md), Python/Abhängigkeiten [`../adr/ADR-0003-python-3-11-und-abhaengigkeiten.md`](../adr/ADR-0003-python-3-11-und-abhaengigkeiten.md), Bedienung [`../../vision/README.md`](../../vision/README.md).
 
@@ -53,18 +53,18 @@ Der siebte Fehler (abgeschaltete Vorprüfung absoluter Pfade) verändert das Ver
 
 **Nicht getestet:** Windows; echte Kameras; Schreibdurchsatz und Dateigrößen bei 720p; Langzeitaufnahmen; Stromausfall (nur der Absturzzustand wurde nachgestellt).
 
-## 4. Abnahmekriterien M1a (Plan §7) – Stand
+## 4. Abnahmekriterien M1a (Plan §7) – Stand nach Schritt 2
 | # | Kriterium | Stand |
 |---|---|---|
-| 1 | Formatbeschreibung v1 dokumentiert | **erfüllt** (`docs/formats/recording-v1.md`) |
-| 2 | Automatisierte Tests grün auf macOS; Windows offen kennzeichnen | **macOS erfüllt** (143/143); **Windows offen** (Windows-PC noch nicht verfügbar) |
-| 3 | Live-Aufnahme mit mindestens einer Kamera auf macOS, Replay mit identischer Reihenfolge und identischen Zeitstempeln | **offen** (Live-Quelle in Schritt 2) |
-| 4 | Keine fest codierten OS-Pfade; keine Aufnahmedaten im Repository | **erfüllt** (Datenstamm wird übergeben; Tests schreiben nur in pytest-Temp-Verzeichnisse; `.gitignore` deckt `data/`, `recordings/`, `captures/` und `.venv/` ab) |
-| 5 | Abhängigkeiten mit Lizenzen dokumentiert; Bedienung beschrieben | **teilweise**: Lizenzen in ADR-0003; die Bedienung über wenige Kommandozeilenbefehle fehlt noch (CLI in Schritt 2) |
+| 1 | Formatbeschreibung v1 dokumentiert | **erfüllt** (`docs/formats/recording-v1.md`, in Schritt 2 um optionale Felder §3a ergänzt) |
+| 2 | Automatisierte Tests grün auf macOS; Windows offen kennzeichnen | **macOS erfüllt** (258/258, §9); **Windows offen** (Windows-PC noch nicht verfügbar) |
+| 3 | Live-Aufnahme mit mindestens einer Kamera auf macOS, Replay mit identischer Reihenfolge und identischen Zeitstempeln | **offen – wartet auf Kamerafreigabe unter macOS** (§10). Mit simulierten Kameras automatisiert nachgewiesen (Prüfsummenvergleich Live → Replay) |
+| 4 | Keine fest codierten OS-Pfade; keine Aufnahmedaten im Repository | **erfüllt** (Datenstamm über `--data-dir`/`LOCALDARTS_DATA_DIR`, kein Standardpfad; Datenstamm im Git-Repository wird abgelehnt; Tests schreiben nur in pytest-Temp-Verzeichnisse; `.gitignore` deckt `data/`, `recordings/`, `captures/` und `.venv/` ab) |
+| 5 | Abhängigkeiten mit Lizenzen dokumentiert; Bedienung beschrieben | **erfüllt**: keine neuen Abhängigkeiten (Lizenzen in ADR-0003); Bedienung mit vier Befehlen in `vision/README.md` |
 
 ## 5. Grenzen und bekannte Einschränkungen
-- **Keine Live-Quelle und keine Kommandozeile.** Bisher ist nur die Python-API nutzbar.
-- **Recorder ist einfädig** und kodiert PNG synchron. Ob 3 × 720p × 30 fps als PNG auf dem i3-10100 in Echtzeit schreibbar sind und welche Datenmengen dabei entstehen, ist **nicht gemessen**. Die Größenordnung (verlustfreie 720p-Bilder, je nach Bildinhalt etwa im Megabyte-Bereich pro Bild) lässt erwarten, dass PNG eher für kurze Referenzclips als für lange Mitschnitte taugt [Annahme]. Das ist der Kern der offenen Frage O-20.
+*(Schritt 1; aktualisiert nach Schritt 2. Neue Grenzen von Schritt 2 in §11.)*
+- **Recorder ist einfädig** und kodiert PNG synchron im Hauptthread. Die Live-Quelle liest davon unabhängig in eigenen Threads; ein zu langsamer Recorder führt aber bei längeren Aufnahmen zu sichtbar gezählten Verlusten (`buffer_full`). Messwerte auf dem MacBook in §10/§10a. Für den i3-10100 ist **nichts gemessen**. Das ist der Kern der offenen Frage O-20.
 - **Zeitstempel = Abholzeitpunkt** in Python, nicht der Belichtungszeitpunkt. Puffer-Latenzen je Kamera sind unbekannt (M1b).
 - **Frames vor Sitzungsbeginn** lehnt der Recorder ab. Eine Live-Aufnahmeschleife muss solche Frames vorher verwerfen.
 - **Dauerhaftigkeit:** `fsync` nur beim Schließen. Bei Stromausfall können die letzten Indexzeilen fehlen. Die Daten bleiben aber konsistent und sind mit `allow_incomplete` lesbar.
@@ -77,7 +77,8 @@ Der siebte Fehler (abgeschaltete Vorprüfung absoluter Pfade) verändert das Ver
 - **Git-Commit in den Metadaten** nur, wenn `git` verfügbar ist und aus einem Checkout gestartet wird; sonst `git: null`. `dirty` zählt auch unversionierte, nicht ignorierte Dateien.
 - **Python 3.11 endet am 31.10.2027**; numpy 2.5 unterstützt 3.11 bereits nicht mehr (ADR-0003, R-23).
 
-## 6. Offene Aufgaben für den nächsten M1a-Schritt (Vorschlag, Freigabe erforderlich)
+## 6. Offene Aufgaben nach Schritt 1 (Vorschlag aus Schritt 1, Stand nach Schritt 2)
+Die Punkte 1–4 sind in Schritt 2 umgesetzt (§7–§10). Abweichungen vom Vorschlag: Die Kommandozeile heißt `python -m localdarts_vision …` (wie im Auftrag), nicht `python -m localdarts_vision.recording …`. Die Live-Vorschau bei `record` entfällt; ein Vorschaufenster gibt es nur bei `replay --show`.
 1. **`LiveSource`** auf Basis von OpenCV `VideoCapture`:
    - ein Lesethread je Kamera, `PerfCounterClock`,
    - angeforderte vs. tatsächliche Parameter (Auflösung, FPS, FourCC, Backend AVFoundation/MSMF/DSHOW),
@@ -95,3 +96,105 @@ Der siebte Fehler (abgeschaltete Vorprüfung absoluter Pfade) verändert das Ver
 5. **Testlauf auf dem Windows-11-PC** (sobald verfügbar) mit Protokoll (pytest-Kopfzeile).
 6. Optional: Format für `annotations.json`, sobald der erste reale Datensatz geplant wird.
 7. Repo-Konfiguration: Die in M0 empfohlene `.gitattributes` ist angelegt (einheitliche Zeilenenden). Beim ersten Commit prüfen, ob die Einstellungen passen.
+
+---
+
+## 7. Schritt 2: Umfang und Abgrenzung
+| Enthalten | Nicht enthalten (bewusst) |
+|---|---|
+| `LiveSource` + `CameraSpec` (`recording/live.py`): 1–3 Kameras (technisch beliebig viele), ein Lesethread je Kamera, begrenzter Puffer, sichtbare Verluste, definierte Fehlerzustände | Geräteliste/Gerätenamen, stabile Zuordnung über USB-Merkmale (M1b) |
+| Angefordert vs. gemeldet vs. tatsächlich (Größe des ersten Bildes); Backend; Zeitstempel = Übernahmezeitpunkt | Live-Vorschau während der Aufnahme |
+| Recorder: optionale Prüfsumme je Kamera (`sequence_digest`) und Erfassungsstatistik (`capture`) beim Schließen | parallele PNG-Kodierung, MJPEG-/Diagnosespeicherung (O-20, Entscheidung offen) |
+| `verify_session()` (`recording/verify.py`): vollständige Prüfung inkl. aller Bilder, Prüfsumme, Zähler, unerwarteter Dateien | Formatversion 2 (nicht nötig, §3a ist rückwärtskompatibel) |
+| Kommandozeile (`cli.py`, argparse): `record`, `info`, `verify`, `replay`; Datenstamm `--data-dir` > `LOCALDARTS_DATA_DIR`; Strg+C geordnet | Installation als Paket (kein Build-Schritt, ADR-0003; Aufruf mit `PYTHONPATH=src`) |
+| PNG-Schreibtest `vision/tools/bench_png.py` | Messungen auf Windows/Dell (M1b) |
+| `pyproject.toml`: `requires-python = ">=3.11,<3.12"` | Änderungen an gepinnten Paketversionen |
+
+**Keine neuen Abhängigkeiten:** nur Standardbibliothek (`argparse`, `threading`, `hashlib`, `signal`), `numpy`, `opencv-python`. Kompatibilität der Pins mit `>=3.11,<3.12` geprüft (Requires-Python laut installierten Paketmetadaten: numpy 2.4.6 `>=3.11`, opencv-python 4.14.0.94 `>=3.6`, pytest 9.1.1 `>=3.10`, iniconfig/pluggy `>=3.10`, packaging/pygments `>=3.9`).
+
+## 8. Schritt 2: Entwurfsentscheidungen (klein, technisch)
+1. **Gemeinsamer begrenzter Puffer statt einer Warteschlange je Kamera.** Zeitstempel und Einreihen geschehen unter derselben Sperre. Die Ausgabe ist dadurch ohne Zusammenführungslogik über alle Kameras zeitlich sortiert. Das erfüllt den `FrameSource`-Vertrag.
+2. **Zwei Grenzen:** `buffer_frames` (Bilder, also Speicher; Standard 60 ≈ 166 MB bei 720p) und `max_pending` (Einträge inkl. fehlender Frames, Standard `buffer_frames + 1024`).
+   - Ist der Puffer voll, wird das neue Bild verworfen und als `missing` mit Zeitstempel gespeichert (`buffer_full`).
+   - Läuft auch `max_pending` über, liest der Verbraucher nicht mehr; die Erfassung endet dann mit Fehler.
+   - Ein altes Bild wird nie wiederverwendet.
+3. **Ursachen nur als Zähler.** In `frames.csv` gibt es weiterhin nur `ok`/`missing` (Format v1). Die Ursachen `read_failed`, `invalid_frame` und `buffer_full` stehen je Kamera in `capture.cameras[].delivered`. Eine Ursache je Zeile hätte Format v2 erfordert.
+4. **Lesethreads starten erst mit dem ersten `read()`.** So liegen alle Frames nach dem Sitzungsbeginn des Recorders (`t0`), und `record()` funktioniert unverändert. Ein Probebild beim Öffnen bestimmt die tatsächliche Bildgröße und wird nicht gespeichert.
+5. **Definierte Fehlerzustände:** 30 aufeinanderfolgende Lesefehler, 5 s ohne Leseergebnis einer Kamera, Pufferüberlauf.
+   - Alle bereits gepufferten Frames werden noch ausgeliefert und gespeichert.
+   - Danach endet die Quelle mit `LiveSourceError`, und der Recorder schließt mit `status = aborted`.
+6. **Freigabe genau einmal und nie parallel zu `read()`:**
+   - Der Lesethread gibt seine Kamera selbst frei (`finally`).
+   - Nie gestartete Kameras gibt `close()` frei.
+   - Hängt ein Thread, wird das gemeldet (`reader_stuck`), und die Freigabe folgt, sobald `read()` zurückkehrt.
+7. **Strg+C in der CLI:** Das erste Signal setzt nur ein Flag. Die Schleife beendet daraufhin geordnet, die Sitzung ist `complete` mit Stopgrund `interrupted`. Das zweite Signal löst den normalen `KeyboardInterrupt` aus, die Sitzung ist `aborted` (Exit-Code 130). So wird nie mitten in einem Schreibvorgang unterbrochen und danach weitergeschrieben.
+8. **Prüfsumme je Kamera statt global:** Die Verschränkung bei gleichen Zeitstempeln ist nicht eindeutig. Die Prüfsumme kostet ≈ 1,3–1,5 ms je 720p-Bild (gemessen, §10a) und ist in der CLI standardmäßig an.
+9. **Datenstamm:** `--data-dir` vor `LOCALDARTS_DATA_DIR`, sonst Abbruch mit Meldung, kein Standardpfad. Liegt der Datenstamm in einem Git-Repository, wird er abgelehnt (`--allow-inside-git` als bewusste Ausnahme).
+10. **Parameterreihenfolge beim Anfordern:** FourCC → Breite/Höhe → FPS. Manche Backends wechseln den Modus erst mit dem Format [Annahme, in M1b auf Windows prüfen].
+
+## 9. Schritt 2: Tests
+**Umgebung:** wie §3 (MacBook Pro M1 Pro, macOS 26.6, Python 3.11.17, numpy 2.4.6, opencv-python 4.14.0.94, pytest 9.1.1).
+**Befehl:** `cd vision && .venv/bin/python -m pytest` · **Ergebnis:** `258 passed` (143 bisherige + 115 neue; ≈ 7 s), mit `-W error` ebenfalls `258 passed`. Die Thread- und CLI-Tests liefen zusätzlich 40-mal hintereinander ohne Fehler (nach Behebung des unten genannten Wettlaufs).
+
+| Testdatei | Prüft (Auswahl) |
+|---|---|
+| `test_live.py` (53) | Konfigurationsprüfung (`CameraSpec`, `LiveSource`); logische ID ≠ Gerät; Reihenfolge und Werte von `set()`; angefordert/gemeldet/tatsächlich, bei Abweichung zählt das Bild; Graustufen; FourCC-Dekodierung; fehlende Kamera, Fehler bei zweiter Kamera (erste wird freigegeben), kein Probebild, nicht unterstütztes Format; neue Bilder je Frame, lückenlose Nummern, Sitzungsuhr; Start erst mit `read()`; drei parallele Lesethreads, zeitlich sortierte Ausgabe; Lesefehler und ungültige Bilder als `missing` ohne Ersatzbild; Abbruch nach aufeinanderfolgenden Lesefehlern; Ausnahme im Lesethread; hängende Kamera (Erkennung, Freigabe erst nach Rückkehr); Dauer, Framezahl, `stop()`, `stop()` vor Start; `close()` während des Laufs (Threads beendet, Freigabe genau einmal, verworfene Frames gezählt); voller Puffer (Spitze ≤ Grenze, Verluste sichtbar); Pufferüberlauf → Fehler; Stopgrund bei gleichzeitig endenden Threads; Live → Recorder → Replay identisch inkl. Prüfsumme; Fehler → `aborted` mit Statistik; Strg+C über die API → `aborted`, Kamera freigegeben, Daten gültig |
+| `test_cli.py` (45) | Kameraangaben; Vorrang `--data-dir` vor Umgebungsvariable; fehlender Datenstamm; Schutz vor Datenstamm im Git-Repository; ungültige Argumente/Werte (Exit-Code 2); `record` mit 3 simulierten Kameras inkl. Ausgabe der Parameter und anschließendem `verify`; `--no-digest`; fehlende Kamera (keine Sitzung angelegt); Kameraausfall → `aborted`, lesbar; erstes Strg+C → geordnet `complete`/`interrupted`, Signal-Handler wiederhergestellt; zweites Strg+C → 130/`aborted`; `info` (Text, `--json`, Sitzungs-ID über Umgebungsvariable, unlesbare Sitzung); `verify` (gültig, abgeschnittenes PNG, manipulierte Zähler, unvollständige Sitzung); `replay` (Zählung, `--list` in Zeitreihenfolge, Frame-Sätze, Prüfsumme identisch, veränderter Zeitstempel erkannt, beschädigtes Bild, ungültige Optionen); `python -m localdarts_vision --help` als Subprozess |
+| `test_verify.py` (17) | Prüfsumme gespeichert und gleich der Quelle; standardmäßig aus, ältere Sitzungen gültig; Prüfsumme hängt von Reihenfolge, Zeit, Status und Pixeln ab; vertauschte Bilder; alle Bildfehler gesammelt; Formatfehler; unerwartete Dateien/Verzeichnisse, `.DS_Store` nur Warnung; Reste eines Abbruchs nur Warnung; unvollständige Sitzung nur mit Flag; Zähler gegen Index; ungültige optionale Felder; verschobene Aufnahme (Pfad mit Umlaut) |
+
+**Beim Testen gefundener und behobener Fehler:** Erreichten mehrere Kameras ihr Framelimit fast gleichzeitig, konnte der Stopgrund verloren gehen. Er wurde dann fälschlich als `closed` gespeichert (in 4 von 40 Läufen). Jetzt setzt ihn der zuletzt endende Thread unter der Sperre. Regressionstest: `test_stop_reason_is_reliable_when_cameras_finish_simultaneously`.
+
+## 10. Schritt 2: Kameratest MacBook (indikativ, kein Windows-Nachweis)
+**Stand:** **ausstehend.** Der erste Versuch (`record -c cam_a=0 --duration 2`) wurde von macOS mangels Kameraberechtigung abgelehnt (`OpenCV: not authorized to capture video (status 0), requesting...`). Die Fehlerbehandlung hat dabei wie vorgesehen funktioniert: verständliche Meldung mit Hinweis auf die Systemeinstellungen, Exit-Code 1, Kamera freigegeben, kein Sitzungsverzeichnis angelegt. Der Test wird nach Freigabe durch den Nutzer wiederholt.
+
+## 10a. Schritt 2: PNG-Schreibtest
+**Befehl:** `cd vision && PYTHONPATH=src .venv/bin/python tools/bench_png.py --frames 60 --levels 0,1,3,6 --threads 1,2` · **Rechner:** MacBook Pro, Apple M1 Pro (10 Kerne), 16 GB RAM, interne SSD, macOS 26.6, Python 3.11.17, OpenCV 4.14.0 · **Je Messung:** 60 Bilder 1280 × 720 × 3 (BGR), Kodierung (`cv2.imencode`) und atomares Schreiben wie im Recorder; 10 verschiedene Bilder je Inhalt, zyklisch. CPU-Kerne = Prozess-CPU-Zeit / Wanduhrzeit.
+
+**Synthetische Bilder** (nicht repräsentativ für echte Kamerabilder):
+| Inhalt | Stufe | Threads | Bilder/s | ms/Bild | CPU-Kerne | MB/Bild | MB/s |
+|---|---|---|---|---|---|---|---|
+| Rauschen (ungünstigster Fall) | 0 | 1 | 60,5 | 16,5 | 0,99 | 2,77 | 167,5 |
+| | 1 | 1 | 16,4 | 61,1 | 1,0 | 2,77 | 45,3 |
+| | 3 | 1 | 16,3 | 61,2 | 1,0 | 2,77 | 45,3 |
+| | 3 | 2 | 32,0 | 31,3 | 1,99 | 2,77 | 88,6 |
+| | 6 | 1 | 14,9 | 66,9 | 1,0 | 2,77 | 41,4 |
+| Verlauf + Rauschen σ ≈ 2 | 0 | 1 | 63,5 | 15,8 | 1,0 | 2,77 | 175,9 |
+| | 1 | 1 | 26,5 | 37,8 | 1,0 | 1,43 | 37,9 |
+| | 1 | 2 | 51,8 | 19,3 | 1,99 | 1,43 | 74,2 |
+| | 3 | 1 | 12,7 | 79,0 | 1,0 | 1,38 | 17,4 |
+| | 3 | 2 | 24,8 | 40,3 | 2,0 | 1,38 | 34,1 |
+| | 6 | 1 | 4,7 | 214,8 | 1,0 | 1,33 | 6,2 |
+| einfarbig (günstigster Fall) | 3 | 1 | 76,2 | 13,1 | 1,0 | 0,014 | 1,0 |
+
+Prüfsumme (SHA-256) je 720p-Bild: 1,3–1,5 ms.
+
+**Echte Kamerabilder:** ausstehend (benötigt die Aufnahme aus §10; Messung mit `--session`).
+
+**Einordnung (nur für dieses MacBook):**
+- Ein Kodier-Thread mit Stufe 3 schafft bei nicht flachen Bildern nur ≈ 13–16 Bilder/s, also **weniger als 30 fps für eine einzige Kamera**. Bei Aufnahmen, die länger sind, als der Puffer überbrücken kann (60 Bilder ≈ 2 s bei 30 fps), entstehen sichtbare Verluste (`buffer_full`). Echte Kamerabilder liegen in der Komprimierbarkeit vermutlich zwischen „Verlauf“ und „Rauschen“ [Annahme, wird mit §10 gemessen].
+- Stufe 1 ist bei glatten Inhalten ≈ 2× schneller als Stufe 3 bei kaum größeren Dateien. Bei Rauschen bringt sie nichts.
+- Stufe 0 (unkomprimiert) schafft ≈ 60 Bilder/s, erzeugt aber 2,77 MB je Bild: ≈ 83 MB/s je Kamera, ≈ 250 MB/s für 3 × 30 fps.
+- Zwei Threads verdoppeln den Durchsatz nahezu (OpenCV gibt den GIL frei). Parallele Kodierung wäre also eine wirksame, kleine Recorder-Erweiterung.
+- **Keine Hochrechnung auf den Dell:** Der i3-10100 (4 Kerne/8 Threads) ist ein anderer Prozessor mit anderer Plattform und anderem Datenträger. Ob und mit welcher Stufe und Threadzahl 3 × 720p × 30 fps als PNG möglich sind, kann nur eine Messung in M1b zeigen (`tools/bench_png.py` ist dafür vorbereitet).
+
+## 11. Schritt 2: Grenzen, offene Probleme, Vorschläge (Freigabe erforderlich)
+**Grenzen**
+- **PNG-Durchsatz** reicht auf dem MacBook mit einem Thread nicht für dauerhafte 30 fps bei 720p (§10a). Verluste werden gezählt, nicht verhindert.
+- **Aufruf mit `PYTHONPATH=src`**, weil es keinen Installationsschritt gibt. Eine Alternative wäre `pip install -e .` mit Build-Backend; das ist eine Änderung an ADR-0003 und bräuchte eine Freigabe.
+- **Kameraauswahl nur über den Index**, ohne Geräteliste und ohne Gerätenamen. Die Reihenfolge kann sich nach Neustart oder Umstecken ändern.
+- **Gleiche angeforderte Parameter für alle Kameras** einer Aufnahme.
+- **Ursache je fehlendem Frame** nur als Summe in `capture`, nicht je Zeile (Format v1).
+- **Zeitstempel = Übernahmezeitpunkt.** Treiberpuffer sind unbekannt; der erste Frame nach dem Start kann ein älteres, gepuffertes Bild sein.
+- **Hängende Lesethreads** (Treiber blockiert in `read()`) werden erkannt und gemeldet, lassen sich aber nicht abbrechen. Die Kamera gibt der Thread erst frei, wenn `read()` zurückkehrt. Endet der Prozess vorher, gibt das Betriebssystem das Gerät frei.
+- `replay --show` wurde nur über die Tests ohne Fenster geprüft; das Fenster selbst ist ungetestet (auch unter Windows).
+- Windows, die Backends MSMF/DSHOW und die OV9732 sind ungetestet.
+
+**Vorschläge (je Freigabe nötig)**
+1. **O-20 / R-24 entscheiden**, sobald Messungen am Dell vorliegen (M1b). Mögliche Optionen, auch kombinierbar:
+   - (a) parallele PNG-Kodierung im Recorder (kleine Änderung, ≈ 2× je zusätzlichem Kern auf dem MacBook gemessen),
+   - (b) niedrigere Stufe (1) bzw. Stufe 0 bei schnellem Datenträger,
+   - (c) verlustbehaftete Diagnosespeicherung bzw. MJPEG-Durchreichung für lange Mitschnitte, PNG nur für kurze Referenzclips.
+
+   Empfehlung: (a) als kleiner nächster Schritt; über (c) erst nach den Messungen in M1b entscheiden.
+2. Optional: Befehl zur Geräteerkennung (Indizes 0…N probeweise öffnen), sinnvoll erst mit den OV9732 in M1b.
+3. Windows-Testlauf nach der Anleitung in `vision/README.md`.

@@ -13,7 +13,7 @@ Mit M1a entsteht der erste Python-Code (Aufnahme/Replay). Entwickelt wird auf ma
    - `vision/requirements.txt`: Laufzeit (`numpy`, `opencv-python`),
    - `vision/requirements-dev.txt`: zusätzlich `pytest` **und dessen transitive Abhängigkeiten**, ebenfalls gepinnt.
 
-   Begründung: Das ist der einfachste plattformübergreifende Weg, enthält keine weiteren Tools (kein Poetry, uv oder pip-tools) und bleibt reproduzierbar. `vision/pyproject.toml` enthält nur Metadaten und die pytest-Konfiguration; es gibt keinen Build- oder Paketierungsschritt.
+   Begründung: Das ist der einfachste plattformübergreifende Weg, enthält keine weiteren Tools (kein Poetry, uv oder pip-tools) und bleibt reproduzierbar. `vision/pyproject.toml` enthält nur Metadaten und die pytest-Konfiguration; es gibt keinen Build- oder Paketierungsschritt. Seit M1a Schritt 2 (18.10.2026) begrenzt `requires-python = ">=3.11,<3.12"` die Basis ausdrücklich auf 3.11.x (Nutzervorgabe); die gepinnten Pakete sind damit vereinbar. Die Kommandozeile wird ohne Installation mit `PYTHONPATH=src` aufgerufen (`vision/README.md`).
 4. **Gepinnte Versionen** (PyPI-Metadaten abgerufen am 18.10.2026):
 
    | Paket | Version | Lizenz (laut PyPI) | Python-3.11-Wheels | Zweck |

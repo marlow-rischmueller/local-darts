@@ -4,6 +4,8 @@ Ablauf: `open()` legt das Sitzungsverzeichnis an und schreibt `session.json` mit
 `status = "recording"`. Jeder Frame wird zuerst als PNG (atomar) und danach als Zeile in
 `<kamera>/frames.csv` geschrieben. `close()` ergänzt Zähler und Endzeit und setzt den Status
 auf `complete` (bzw. `aborted`, wenn die Aufnahme durch einen Fehler beendet wurde).
+Optional schreibt `close()` außerdem eine Prüfsumme je Kamera (`sequence_digest`) und die
+Erfassungsstatistik der Quelle (`capture`) in `session.json` (Format §3a).
 Ein Absturz hinterlässt dadurch höchstens eine unvollständige letzte CSV-Zeile und eine
 verwaiste PNG-/Temporärdatei, aber nie eine Indexzeile ohne Bild.
 """
@@ -14,7 +16,7 @@ import csv
 import itertools
 import os
 import secrets
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +38,7 @@ from .format import (
     SESSION_RECORDING,
     STORAGE_PNG,
     RecordingError,
+    SequenceDigest,
     detect_git_commit,
     encode_png,
     format_utc,
@@ -93,6 +96,7 @@ class Recorder:
         purpose: str = "reference",
         notes: str = "",
         png_compression: int = DEFAULT_PNG_COMPRESSION,
+        sequence_digest: bool = False,
         wall_clock: Callable[[], datetime] = utc_now,
     ) -> None:
         ids = [c.camera_id for c in cameras]
@@ -114,6 +118,8 @@ class Recorder:
         self._meta: dict[str, Any] = {}
         self._cams: dict[str, _CameraState] = {}
         self._t0_ns = 0
+        self._digest = SequenceDigest(ids) if sequence_digest else None
+        self._capture: dict[str, Any] | None = None
 
     @property
     def session_dir(self) -> Path:
@@ -199,6 +205,12 @@ class Recorder:
         cam.last_t_ns = frame.t_mono_ns
         if cam.first_t_ns is None:
             cam.first_t_ns = frame.t_mono_ns
+        if self._digest is not None:
+            self._digest.update(frame)
+
+    def set_capture(self, summary: Mapping[str, Any] | None) -> None:
+        """Merkt die Erfassungsstatistik der Quelle vor; sie wird beim Schließen gespeichert."""
+        self._capture = None if summary is None else dict(summary)
 
     def close(self, *, aborted: bool = False) -> None:
         if self._state != "open":
@@ -214,6 +226,10 @@ class Recorder:
                 "t_rel_first_ns": None if cam.first_t_ns is None else cam.first_t_ns - self._t0_ns,
                 "t_rel_last_ns": None if cam.last_t_ns is None else cam.last_t_ns - self._t0_ns,
             }
+        if self._digest is not None:
+            self._meta["sequence_digest"] = self._digest.to_meta()
+        if self._capture is not None:
+            self._meta["capture"] = self._capture
         self._meta["status"] = SESSION_ABORTED if aborted else SESSION_COMPLETE
         self._meta["closed_utc"] = format_utc(self._wall_clock())
         write_json_atomic(self._session_dir / SESSION_FILE, self._meta)
@@ -235,12 +251,17 @@ def record(
     **recorder_kwargs: Any,
 ) -> Path:
     """Öffnet `source`, schreibt alle (bzw. höchstens `max_frames`) Frames und gibt das
-    Sitzungsverzeichnis zurück."""
+    Sitzungsverzeichnis zurück. Die Erfassungsstatistik der Quelle wird mitgespeichert,
+    auch wenn die Aufnahme durch einen Fehler endet."""
     with source:
         recorder = Recorder(data_root, source.cameras, source.clock, **recorder_kwargs)
         with recorder:
-            for frame in itertools.islice(source, max_frames):
-                recorder.write(frame)
+            try:
+                for frame in itertools.islice(source, max_frames):
+                    recorder.write(frame)
+            finally:
+                source.close()  # erst schließen: Statistik ist dann endgültig
+                recorder.set_capture(source.capture_summary())
     return recorder.session_dir
 
 

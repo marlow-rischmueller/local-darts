@@ -1,6 +1,6 @@
 # Local Darts – Projektdokumentation
 
-Stand: 18.10.2026 · Status: M0 (Repository-Audit) abgeschlossen und am 18.10.2026 abgenommen; M1a in Arbeit – Schritt 1 (Aufnahmeformat, synthetische Quelle, Recorder, Replay, Tests auf macOS) umgesetzt, siehe `docs/m1a/README.md`.
+Stand: 18.10.2026 · Status: M0 (Repository-Audit) abgeschlossen und am 18.10.2026 abgenommen; M1a in Arbeit – Schritt 1 (Aufnahmeformat, synthetische Quelle, Recorder, Replay) freigegeben, Schritt 2 (Live-Kameraquelle, Kommandozeile, PNG-Messung) umgesetzt und zur Prüfung, siehe `docs/m1a/README.md`.
 
 ## Ziel
 Eigenständiges, lokal/offline nutzbares Steel-Darts-Autoscoring-System mit drei OV9732-USB-Kameras, lokal auf der CPU laufender Treffererkennung (klassisch, kompaktes ML oder hybrid; präzisiert 18.10.2026, siehe `docs/adr/ADR-0001-erkennungsverfahren-ml-zulaessig.md`) und möglichst geringer Bedienlast. **Zuerst bestehende öffentliche Implementierungen prüfen, dann Vision-Baseline auf echter Hardware nachweisen; keine unnötige Neuentwicklung.**
@@ -29,6 +29,6 @@ Eigenständiges, lokal/offline nutzbares Steel-Darts-Autoscoring-System mit drei
 - `docs/formats/recording-v1.md` – Aufnahmeformat v1
 
 ## Code
-- `vision/` – Python-Vision-Werkzeuge (derzeit Aufnahme/Replay); Installation und Tests in `vision/README.md`
+- `vision/` – Python-Vision-Werkzeuge (derzeit Aufnahme/Replay, Live-Kameraquelle, Kommandozeile `python -m localdarts_vision`); Installation, Bedienung und Tests in `vision/README.md`
 
 **Hinweis:** Aussagen über Fremd-Repositories, Lizenzen und Hardwarefähigkeiten sind Prüfaufträge, keine bereits verifizierten Ergebnisse.
