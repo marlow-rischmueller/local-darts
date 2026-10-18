@@ -84,12 +84,12 @@ Nur `opencv-python` (Apache-2.0), `numpy` (BSD) und die Python-Standardbibliothe
 - **Manuell auf macOS (nur indikativ):**
   - Aufnahme mit einer Kamera, z. B. der MacBook-Kamera.
   - Optional: lokale Wiedergabe der OpenDartboard-Mockvideos als Dateiquellen (nicht ins Repository übernehmen).
-- **Auf Windows/Dell:** erst in M1b. Ein macOS-Erfolg ist kein Windows-Nachweis.
+- **Auf Windows/Dell:** erst in M1b. Ein macOS-Erfolg ist kein Windows-Nachweis. *(Präzisiert 18.10.2026, D-9: Eine Funktionsprobe mit einer Kamera erfolgt schon in M1a auf dem Windows-Haupt-PC; die Messungen mit den OV9732 auf dem Dell bleiben M1b.)*
 
 ## 7. Abnahmekriterien M1a (Vorschlag)
 1. Formatbeschreibung v1 dokumentiert (z. B. `docs/formats/recording-v1.md`).
 2. Automatisierte Tests laufen grün auf macOS. Auf Windows wird nachgeprüft, sobald der Windows-PC verfügbar ist; bis dahin als offen kennzeichnen.
-3. Live-Aufnahme mit mindestens einer Kamera auf macOS und anschließende Wiedergabe liefern identische Frame-Reihenfolge und Zeitstempel.
+3. Live-Aufnahme mit mindestens einer Kamera auf macOS und anschließende Wiedergabe liefern identische Frame-Reihenfolge und Zeitstempel. *(Geändert 18.10.2026, D-9: Die MacBook-Kamera wird nicht freigegeben; die Live-Aufnahme erfolgt auf dem Windows-Haupt-PC, siehe `docs/m1a/README.md` §4.)*
 4. Keine fest codierten Betriebssystempfade; keine Aufnahmedaten im Repository.
 5. Abhängigkeiten mit Lizenzen dokumentiert; Bedienung (wenige Kommandozeilenbefehle) beschrieben.
 

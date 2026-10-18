@@ -46,9 +46,9 @@ python3.11 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
 ```
 
-## Installation unter Windows 11 (Entwicklungs-PC, später Dell)
-Noch nicht auf Windows durchgeführt. Die folgenden Schritte sind der geplante Weg und müssen beim ersten Mal geprüft werden.
-1. Python 3.11 (64 Bit) von python.org installieren. Der Launcher `py` reicht, „Add to PATH“ ist nicht nötig. Seit der Sicherheitsphase von 3.11 gibt es nur noch für ältere Patchversionen einen Windows-Installer (vermutlich 3.11.9) [Annahme]. Das ist ausreichend.
+## Installation unter Windows 11 (Windows-Haupt-PC, später Dell)
+Noch nicht auf Windows durchgeführt. Die folgenden Schritte sind der geplante Weg und müssen beim ersten Mal geprüft werden. Ausführliche Schritt-für-Schritt-Anleitung mit Fehlerbehebung: [`../docs/m1a/windows-handover.md`](../docs/m1a/windows-handover.md). Haupt-PC und Dell sind verschiedene Rechner ([`../docs/07-umgebungen.md`](../docs/07-umgebungen.md)).
+1. Python 3.11 (64 Bit) von python.org installieren (oder `winget install --id Python.Python.3.11 -e`). Der Launcher `py` reicht, „Add to PATH“ ist nicht nötig. Seit der Sicherheitsphase von 3.11 gibt es nur noch für ältere Patchversionen einen Windows-Installer (vermutlich 3.11.9) [Annahme]. Das ist ausreichend.
 2. In PowerShell:
    ```powershell
    cd vision
@@ -83,7 +83,7 @@ export LOCALDARTS_DATA_DIR="$HOME/LocalDartsData"   # Beispiel; Verzeichnis auß
 # Windows PowerShell (einmal je Sitzung)
 cd vision
 $env:PYTHONPATH = "src"
-$env:LOCALDARTS_DATA_DIR = "D:\LocalDartsData"        # Beispiel; Verzeichnis außerhalb des Repositorys
+$env:LOCALDARTS_DATA_DIR = Join-Path $HOME "LocalDartsData"   # Beispiel; Verzeichnis außerhalb des Repositorys
 .venv\Scripts\python.exe -m localdarts_vision --help
 ```
 Die Beispiele unten schreiben kurz `python -m localdarts_vision …`; gemeint ist jeweils der Python-Interpreter aus `.venv`.
@@ -194,9 +194,10 @@ $env:PYTHONPATH="src"; .venv\Scripts\python.exe tools\bench_png.py --levels 0,1,
 ```
 Ergebnisse und ihre Grenzen: [`../docs/m1a/README.md`](../docs/m1a/README.md).
 
-## Windows-Testanleitung (Entwicklungs-PC, später Dell; Protokoll aufbewahren)
+## Windows-Testanleitung (Windows-Haupt-PC, später Dell; Protokoll aufbewahren)
+Ausführliche Fassung für den Haupt-PC: [`../docs/m1a/windows-handover.md`](../docs/m1a/windows-handover.md). Ergebnisse vom Haupt-PC sind Windows-Nachweise, aber keine Dell-Messwerte.
 1. Installation wie oben; `pytest` ausführen und die Kopfzeile sowie das Ergebnis notieren.
-2. Datenstamm außerhalb des Repositorys setzen (`$env:LOCALDARTS_DATA_DIR = "D:\LocalDartsData"`).
+2. Datenstamm außerhalb des Repositorys setzen (`$env:LOCALDARTS_DATA_DIR = Join-Path $HOME "LocalDartsData"`).
 3. Kamerazugriff erlauben: Einstellungen → Datenschutz und Sicherheit → Kamera → „Desktop-Apps den Zugriff erlauben“.
 4. Kurze Aufnahme je Backend, z. B. 3 s:
    ```powershell
@@ -208,7 +209,7 @@ Ergebnisse und ihre Grenzen: [`../docs/m1a/README.md`](../docs/m1a/README.md).
 6. Strg+C während einer Aufnahme (einmal und zweimal) prüfen; danach muss die Kamera sofort wieder nutzbar sein (z. B. erneute Aufnahme).
 7. Pfad mit Umlaut/Leerzeichen als Datenstamm testen.
 8. `tools\bench_png.py` mit synthetischen und echten Bildern ausführen.
-9. **Mit OV9732 erst in M1b** (Dell, Hub, drei Kameras): MJPG-Anforderung, tatsächliche Auflösung und Bildrate, Frame-Verluste, CPU-Last.
+9. **Verbindliche Messungen mit den OV9732 erst in M1b** (Dell, Hub, drei Kameras): MJPG-Anforderung, tatsächliche Auflösung und Bildrate, Frame-Verluste, CPU-Last. Auf dem Haupt-PC ist eine Funktionsprobe mit einer einzelnen Kamera (auch einer OV9732) zulässig, die Werte sind aber nur indikativ.
 
 ## Bekannte Einschränkungen
 - **PNG-Kodierung ist einfädig** im Hauptthread. Auf dem MacBook (M1 Pro) schafft ein Thread bei 720p und Stufe 3 mit synthetischen, nicht flachen Bildern nur etwa 13–16 Bilder/s, also weniger als 30 fps. Ist der Bildinhalt ähnlich schwer komprimierbar, läuft der Puffer bei längeren Aufnahmen voll. Frames gehen dann als `buffer_full` verloren: sichtbar gezählt, aber verloren. Messwerte, auch mit echten Kamerabildern, sowie Abhilfe und Entscheidung: siehe `docs/m1a/README.md` (O-20).
@@ -216,4 +217,5 @@ Ergebnisse und ihre Grenzen: [`../docs/m1a/README.md`](../docs/m1a/README.md).
 - Die Kameraauswahl erfolgt nur über den Index. Es gibt keine Geräteliste und keine Gerätenamen.
 - Für alle Kameras einer Aufnahme gelten dieselben angeforderten Parameter.
 - `--show` braucht ein grafisches Fenster (opencv-python mit GUI); Verhalten unter Windows ungeprüft.
+- Die Ausgabe enthält Zeichen außerhalb von cp1252 (`≈`, `←`). Wird die Ausgabe unter Windows in eine Datei oder Pipe umgeleitet, kann `info` mit `UnicodeEncodeError` abbrechen [nicht unter Windows geprüft, `docs/m1a/README.md` §12 W-3]. Abhilfe: `$env:PYTHONIOENCODING = "utf-8"`.
 - Weitere Grenzen: [`../docs/m1a/README.md`](../docs/m1a/README.md).

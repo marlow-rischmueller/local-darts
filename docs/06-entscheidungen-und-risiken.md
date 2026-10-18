@@ -10,7 +10,7 @@
 - Autostart, lokale SSH/RDP-Wartung, Recovery, manuell freigegebene Updates mit Rollback.
 - Bevorzugter Stack Python/OpenCV + Node/TS + React + SQLite; getrennte Dienste, Git-Monorepo. Begründete Abweichungen sind zulässig, aber vor grundlegenden Architekturänderungen abzustimmen und als ADR zu dokumentieren *(vereinheitlicht 18.10.2026)*.
 - Vision-first, reproduzierbare Tests, kleine Meilensteine, Claude Code mit kontrollierter Autonomie.
-- Entwicklung auf macOS (aktuell) und Windows 11 (später) über ein gemeinsames Git-Repository; Zielsystem Dell/Windows 11 Pro; macOS-Tests sind kein Windows-Nachweis *(D-5, 18.10.2026)*.
+- Entwicklung auf dem MacBook (bis M1a Schritt 2) und dem Windows-11-Haupt-PC (ab der Übergabe) über ein gemeinsames Git-Repository; Zielsystem Dell/Windows 11 Pro, ein **anderer** Rechner als der Haupt-PC; macOS-Tests sind kein Windows-Nachweis, Haupt-PC-Messwerte kein Dell-Nachweis *(D-5, präzisiert durch D-9, 18.10.2026; `docs/07-umgebungen.md`)*.
 
 ## Entscheidungen aus dem M0-Review (18.10.2026)
 | ID | Entscheidung | Dokumentation |
@@ -27,6 +27,7 @@
 |---|---|---|
 | D-7 | Python 3.11.x als gemeinsame Basis (Nutzerentscheidung); isolierte `vision/.venv`; Abhängigkeiten exakt gepinnt in `vision/requirements.txt`/`requirements-dev.txt` (numpy 2.4.6, opencv-python 4.14.0.94, pytest 9.1.1). | ADR-0003 |
 | D-8 | M1a-Umsetzung freigegeben; Schritt 1 ohne Live-Quelle. Erste Speicherform sind verlustfreie PNG-Einzelbilder (Nutzervorgabe); Unterscheidung von Referenz- (`reference`, verlustfrei) und Diagnoseaufnahmen (`diagnostic`) im Format verankert. | `docs/formats/recording-v1.md`, `docs/m1a/README.md` |
+| D-9 | Drei getrennte Rechner: MacBook (bisherige Entwicklung), Windows-Haupt-PC (künftige Entwicklung und Windows-Tests, **nicht** der Dell), Dell (Zielsystem, verbindliche Hardware- und Performancetests). Die MacBook-Kamera wird bewusst nicht freigegeben (nicht erneut anfragen). Der erste echte Kameratest und M1a-Abnahmekriterium 3 erfolgen auf dem Windows-Haupt-PC statt auf macOS (Nutzervorgabe). | `docs/07-umgebungen.md`, `docs/m1a/README.md` §4/§12, `docs/m1a/windows-handover.md` |
 
 ## Offene Entscheidungen vor/bei Umsetzung
 | ID | Frage | Zeitpunkt |
@@ -79,6 +80,7 @@ Meilensteinangaben nach der Neunummerierung vom 18.10.2026 (`docs/04-entwicklung
 | R-18 Heuristische Fusion liefert im Zweifel trotzdem einen Treffer *(neu aus M0)* | Fusion mit Konfidenz-/Konsistenzprüfung und `NEEDS_REVIEW` (Verfahren per M3 entscheiden, O-19); Kennzahl Fehlbuchungsrate |
 | R-21 Ungeprüfte Fusionshypothese wird vorschnell zur Baseline *(neu aus M0-Review)* | Achsenschnitt nur nach mathematischer Prüfung, Simulation und Validierung auf Aufnahmen einsetzen |
 | R-22 macOS-Ergebnisse werden fälschlich als Windows-Nachweis gewertet *(neu aus M0-Review)* | Testberichte nennen Plattform; Kamera-/USB-/Performance-Nachweise nur auf Windows/Zielsystem |
+| R-26 Messwerte vom Windows-Haupt-PC (Bildrate, Verluste, CPU, PNG-Durchsatz, USB) werden fälschlich als Dell-Nachweis gewertet *(neu 18.10.2026, D-9)* | Protokolle nennen den Rechner; Haupt-PC-Werte als „indikativ“ kennzeichnen; verbindliche Messungen nur auf dem Dell (M1b) |
 | R-19 Kamerazugriff aus Windows-Dienst/Session 0 bzw. durch Datenschutzeinstellungen blockiert *(neu aus M0)* | Test K7; Vision ggf. als Benutzerprozess per geplanter Aufgabe |
 | R-20 Keine Replay-/Testfähigkeit in den Fremdprojekten *(neu aus M0)* | eigenes Aufnahme-/Replay-Werkzeug (M1a) |
 | R-23 Python 3.11 erreicht am 31.10.2027 das Support-Ende; numpy ≥ 2.5 unterstützt 3.11 bereits nicht mehr, weitere Bibliotheken (z. B. ONNX Runtime/OpenVINO) könnten folgen *(neu aus M1a)* | Versionen gepinnt; Code ohne versionsspezifische Eigenheiten; Wechsel auf neuere Python-Version vor M4, spätestens Mitte 2027 prüfen (ADR-0003) |

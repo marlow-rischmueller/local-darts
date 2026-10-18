@@ -21,14 +21,14 @@
 | P1 | Nach MVP | historische Legs auswählbar, Ghost-Gegner-Replay, erweiterte Auswertungen und zusätzliche Themes nach separater Planung |
 
 ## Wichtige Abhängigkeiten
-- M1a ist auf macOS durchführbar (plattformunabhängig). M1b, M2 und M4–M6 sind ohne Zielhardware nicht abnehmbar; Vorarbeiten mit synthetischen/öffentlichen Daten nur als Vorarbeit kennzeichnen. macOS-Ergebnisse gelten nicht als Windows-Nachweis.
+- M1a ist plattformunabhängig; Code und Tests entstanden auf macOS, die Windows-Prüfung und die erste echte Kameraaufnahme erfolgen auf dem Windows-Haupt-PC *(geändert 18.10.2026, D-9)*. M1b, M2 und M4–M6 sind ohne Zielhardware nicht abnehmbar; Vorarbeiten mit synthetischen/öffentlichen Daten nur als Vorarbeit kennzeichnen. macOS-Ergebnisse gelten nicht als Windows-Nachweis.
 - Die Integration in die eigene Anwendung (ab M4) beginnt erst nach der Architekturentscheidung M3.
 - M7 kann unabhängig von Kameras mit simulierten Dart-Ereignissen getestet werden, soll aber Vision nicht verdrängen.
 - Vor M10 müssen **messbare Akzeptanzschwellen** für Erkennungsquote, Falschbuchungen, Latenz und Stabilität anhand der Baselines aus M2 und M5/M6 abgestimmt sein.
 - Vor Teammodus-Implementierung Teamregeln klären (Pflichtenheft §5, O-07); vor Ghost-Gegner-Implementierung Replay-Semantik klären.
 
 ## Entwicklungsumgebung
-Aktuell macOS (MacBook), später zusätzlich ein Windows-11-Haupt-PC; Wechsel ausschließlich über das gemeinsame Git-Repository. Produktivsystem: Dell OptiPlex 3090 SFF, Windows 11 Pro. Fremdsoftwaretests (M2) laufen in einer separaten Testumgebung außerhalb des Projekt-Repositorys.
+Drei getrennte Rechner (Einzelheiten: `docs/07-umgebungen.md`): MacBook (Entwicklung bis M1a Schritt 2), **Windows-11-Haupt-PC** (Entwicklung ab der Übergabe vom 18.10.2026, Windows-Kompatibilitätstests, Funktionsproben mit einer Kamera) und **Dell OptiPlex 3090 SFF** mit Windows 11 Pro (Produktivsystem, verbindliche USB-, CPU- und Hardwaretests ab M1b). Haupt-PC und Dell sind verschiedene Rechner; Messwerte vom Haupt-PC gelten nicht für den Dell. Wechsel ausschließlich über das gemeinsame Git-Repository. Fremdsoftwaretests (M2) laufen in einer separaten Testumgebung außerhalb des Projekt-Repositorys.
 
 ## Git-Workflow
 Feature-Branches, kleine nachvollziehbare Commits, automatische Checks vor Merge, Release-Tags für freigegebene Dell-Versionen. Git-Repository enthält keinen produktiven SQLite-Datenbestand, keine Kamera-Diagnosebilder oder Aufnahmen, keine Fremdmodellgewichte und keine privaten Konfigurationswerte.

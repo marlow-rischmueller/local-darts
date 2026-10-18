@@ -21,7 +21,7 @@ Auf realer Hardware Datensätze mit **drei synchron zuordenbaren Kameraperspekti
 - **Unit:** 501, In-/Out-Regeln, Bull, Bust, Checkout, Legs/Sets, Solo/Teams, Revisionen, Average.
 - **Integration:** Vision-Event→Spielstand; Wiederholung/Deduplizierung; Reconnect; Datenbankmigration; Wiederherstellung nach Absturz.
 - **Vision-Regression:** identische Frames/Clips → erwartete Segmentkandidaten, Kalibrierung und Board-Leer-Zustände; toleranzbewusste Geometrieprüfung. Datenquelle ist das Aufnahme-/Replay-Format aus M1a.
-- **Plattformen:** Plattformunabhängige Tests laufen auf macOS und Windows. Kamera-, Treiber-, USB- und Performancetests gelten nur auf Windows bzw. dem Zielsystem; ein erfolgreicher macOS-Test ist **kein** Nachweis der Windows-Kompatibilität.
+- **Plattformen** *(präzisiert 18.10.2026, `docs/07-umgebungen.md`)*: Plattformunabhängige Tests laufen auf macOS und Windows. Ein erfolgreicher macOS-Test ist **kein** Nachweis der Windows-Kompatibilität. Windows-Kompatibilität (Tests, CLI, Pfade, Konsole, Kamera-Backends) wird auf dem **Windows-Haupt-PC** geprüft. Dortige Kamera- und Leistungswerte sind nur indikativ. **Verbindliche** USB-, CPU-, Treiber- und Performancetests finden ausschließlich auf dem **Dell** statt. Jedes Protokoll nennt den Rechner.
 - **Fremdsoftware:** Tests fremder Projekte (z. B. ThrowVision in M2) laufen in einer separaten Testumgebung mit festgehaltenem Commit; Ergebnisse werden getrennt von Tests der eigenen Software dokumentiert.
 - **Browser/E2E:** Responsive Layouts in Hoch-/Quer-/Teilfenster/Mobil; Spielstart, Korrektur Dart 1–3, Bedienbarkeit über Maus und Touch, Mehrgeräte-Synchronisierung.
 - **Betrieb:** Offline-Start, Autostart, Update, Datenbackup und Rollback, Firewall-/LAN-Beschränkung.

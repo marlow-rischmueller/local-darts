@@ -1,6 +1,6 @@
 # M1a – Minimale Aufnahme- und Replay-Grundlage (Arbeitsstand)
 
-**Stand:** 18.10.2026 · **Status:** Schritt 1 (synthetische Quelle, Recorder, Replay, Tests) geprüft und freigegeben; **Schritt 2 umgesetzt** (Live-Quelle, Kommandozeile, Pufferung, PNG-Messung; §7–§11). **M1a ist nicht abgeschlossen**: Stand der Abnahmekriterien in §4. **Plattform:** nur macOS getestet. **Kein Commit** durch Claude Code; Prüfung und Commit durch den Nutzer.
+**Stand:** 18.10.2026 · **Status:** Schritt 1 (synthetische Quelle, Recorder, Replay, Tests) geprüft und freigegeben; **Schritt 2 umgesetzt** (Live-Quelle, Kommandozeile, Pufferung, PNG-Messung; §7–§11). **M1a ist nicht abgeschlossen und nicht abgenommen**: Stand der Abnahmekriterien in §4. **Plattform:** nur macOS getestet, **ohne echte Kamera** (MacBook-Kamera bewusst nicht freigegeben). **Umgebungswechsel:** Die Entwicklung geht auf dem **Windows-Haupt-PC** weiter (nicht der Dell, siehe [`../07-umgebungen.md`](../07-umgebungen.md)). Übergabestand in §12, Anleitung in [`windows-handover.md`](windows-handover.md). **Kein Commit** durch Claude Code; Prüfung und Commit durch den Nutzer.
 
 Grundlagen: Plan [`../m0/06-m1a-aufnahme-replay-plan.md`](../m0/06-m1a-aufnahme-replay-plan.md), Format [`../formats/recording-v1.md`](../formats/recording-v1.md), Python/Abhängigkeiten [`../adr/ADR-0003-python-3-11-und-abhaengigkeiten.md`](../adr/ADR-0003-python-3-11-und-abhaengigkeiten.md), Bedienung [`../../vision/README.md`](../../vision/README.md).
 
@@ -57,8 +57,8 @@ Der siebte Fehler (abgeschaltete Vorprüfung absoluter Pfade) verändert das Ver
 | # | Kriterium | Stand |
 |---|---|---|
 | 1 | Formatbeschreibung v1 dokumentiert | **erfüllt** (`docs/formats/recording-v1.md`, in Schritt 2 um optionale Felder §3a ergänzt) |
-| 2 | Automatisierte Tests grün auf macOS; Windows offen kennzeichnen | **macOS erfüllt** (258/258, §9); **Windows offen** (Windows-PC noch nicht verfügbar) |
-| 3 | Live-Aufnahme mit mindestens einer Kamera auf macOS, Replay mit identischer Reihenfolge und identischen Zeitstempeln | **offen – wartet auf Kamerafreigabe unter macOS** (§10). Mit simulierten Kameras automatisiert nachgewiesen (Prüfsummenvergleich Live → Replay) |
+| 2 | Automatisierte Tests grün auf macOS; Windows offen kennzeichnen | **macOS erfüllt** (258/258, §9, bestätigt §12); **Windows offen** (erster Lauf auf dem Windows-Haupt-PC, `windows-handover.md` F) |
+| 3 | Live-Aufnahme mit mindestens einer Kamera ~~auf macOS~~ **auf dem Windows-Haupt-PC** *(geändert 18.10.2026, Nutzervorgabe D-9: MacBook-Kamera bewusst nicht freigegeben)*, Replay mit identischer Reihenfolge und identischen Zeitstempeln | **offen – erster echter Kameratest auf dem Windows-Haupt-PC** (`windows-handover.md` H/I). Mit simulierten Kameras automatisiert nachgewiesen (Prüfsummenvergleich Live → Replay) |
 | 4 | Keine fest codierten OS-Pfade; keine Aufnahmedaten im Repository | **erfüllt** (Datenstamm über `--data-dir`/`LOCALDARTS_DATA_DIR`, kein Standardpfad; Datenstamm im Git-Repository wird abgelehnt; Tests schreiben nur in pytest-Temp-Verzeichnisse; `.gitignore` deckt `data/`, `recordings/`, `captures/` und `.venv/` ab) |
 | 5 | Abhängigkeiten mit Lizenzen dokumentiert; Bedienung beschrieben | **erfüllt**: keine neuen Abhängigkeiten (Lizenzen in ADR-0003); Bedienung mit vier Befehlen in `vision/README.md` |
 
@@ -89,11 +89,11 @@ Die Punkte 1–4 sind in Schritt 2 umgesetzt (§7–§10). Abweichungen vom Vors
    - `info`/`verify` (Sitzung prüfen, Kennzahlen ausgeben),
    - `replay` (optional mit einfachem Vorschaufenster),
    - Namen der Umgebungsvariable für den Datenstamm festlegen (Vorschlag: `LOCALDARTS_DATA_DIR`).
-3. **Manuelle Live-Probe auf macOS** mit der MacBook-Kamera (Abnahmekriterium 3; nur indikativ, kein Windows-Nachweis).
+3. ~~**Manuelle Live-Probe auf macOS** mit der MacBook-Kamera~~ – entfällt: MacBook-Kamera bewusst nicht freigegeben (D-9). Die Live-Probe (Abnahmekriterium 3) erfolgt auf dem Windows-Haupt-PC.
 4. **Kurze Messung zu O-20:**
    - PNG-Schreibrate und -größe bei 720p mit synthetischen und echten Bildern auf dem MacBook (indikativ),
    - Entscheidung, ob in M1a zusätzlich eine `diagnostic`-Variante (MJPEG/AVI) nötig ist oder ob das bis zu den M1b-Messungen am Dell warten kann.
-5. **Testlauf auf dem Windows-11-PC** (sobald verfügbar) mit Protokoll (pytest-Kopfzeile).
+5. **Testlauf auf dem Windows-Haupt-PC** mit Protokoll (pytest-Kopfzeile); Anleitung `windows-handover.md`.
 6. Optional: Format für `annotations.json`, sobald der erste reale Datensatz geplant wird.
 7. Repo-Konfiguration: Die in M0 empfohlene `.gitattributes` ist angelegt (einheitliche Zeilenenden). Beim ersten Commit prüfen, ob die Einstellungen passen.
 
@@ -145,7 +145,9 @@ Die Punkte 1–4 sind in Schritt 2 umgesetzt (§7–§10). Abweichungen vom Vors
 **Beim Testen gefundener und behobener Fehler:** Erreichten mehrere Kameras ihr Framelimit fast gleichzeitig, konnte der Stopgrund verloren gehen. Er wurde dann fälschlich als `closed` gespeichert (in 4 von 40 Läufen). Jetzt setzt ihn der zuletzt endende Thread unter der Sperre. Regressionstest: `test_stop_reason_is_reliable_when_cameras_finish_simultaneously`.
 
 ## 10. Schritt 2: Kameratest MacBook (indikativ, kein Windows-Nachweis)
-**Stand:** **ausstehend.** Der erste Versuch (`record -c cam_a=0 --duration 2`) wurde von macOS mangels Kameraberechtigung abgelehnt (`OpenCV: not authorized to capture video (status 0), requesting...`). Die Fehlerbehandlung hat dabei wie vorgesehen funktioniert: verständliche Meldung mit Hinweis auf die Systemeinstellungen, Exit-Code 1, Kamera freigegeben, kein Sitzungsverzeichnis angelegt. Der Test wird nach Freigabe durch den Nutzer wiederholt.
+**Stand:** **entfällt auf macOS.** Der erste Versuch (`record -c cam_a=0 --duration 2`) wurde von macOS mangels Kameraberechtigung abgelehnt (`OpenCV: not authorized to capture video (status 0), requesting...`). Die Fehlerbehandlung hat dabei wie vorgesehen funktioniert: verständliche Meldung mit Hinweis auf die Systemeinstellungen, Exit-Code 1, Kamera freigegeben, kein Sitzungsverzeichnis angelegt.
+
+**Nutzerentscheidung 18.10.2026 (D-9):** Der Zugriff auf die MacBook-Kamera wird **bewusst nicht** freigegeben und soll **nicht erneut angefragt** werden. Auf macOS finden keine Kameratests statt. Der erste echte Kameratest erfolgt auf dem Windows-Haupt-PC (`windows-handover.md` H/I).
 
 ## 10a. Schritt 2: PNG-Schreibtest
 **Befehl:** `cd vision && PYTHONPATH=src .venv/bin/python tools/bench_png.py --frames 60 --levels 0,1,3,6 --threads 1,2` · **Rechner:** MacBook Pro, Apple M1 Pro (10 Kerne), 16 GB RAM, interne SSD, macOS 26.6, Python 3.11.17, OpenCV 4.14.0 · **Je Messung:** 60 Bilder 1280 × 720 × 3 (BGR), Kodierung (`cv2.imencode`) und atomares Schreiben wie im Recorder; 10 verschiedene Bilder je Inhalt, zyklisch. CPU-Kerne = Prozess-CPU-Zeit / Wanduhrzeit.
@@ -168,7 +170,7 @@ Die Punkte 1–4 sind in Schritt 2 umgesetzt (§7–§10). Abweichungen vom Vors
 
 Prüfsumme (SHA-256) je 720p-Bild: 1,3–1,5 ms.
 
-**Echte Kamerabilder:** ausstehend (benötigt die Aufnahme aus §10; Messung mit `--session`).
+**Echte Kamerabilder:** ausstehend. Es gibt noch keine echte Aufnahme (§10). Die Messung mit `--session` erfolgt zuerst auf dem Windows-Haupt-PC (indikativ, nicht für den Dell) und verbindlich in M1b auf dem Dell.
 
 **Einordnung (nur für dieses MacBook):**
 - Ein Kodier-Thread mit Stufe 3 schafft bei nicht flachen Bildern nur ≈ 13–16 Bilder/s, also **weniger als 30 fps für eine einzige Kamera**. Bei Aufnahmen, die länger sind, als der Puffer überbrücken kann (60 Bilder ≈ 2 s bei 30 fps), entstehen sichtbare Verluste (`buffer_full`). Echte Kamerabilder liegen in der Komprimierbarkeit vermutlich zwischen „Verlauf“ und „Rauschen“ [Annahme, wird mit §10 gemessen].
@@ -187,7 +189,7 @@ Prüfsumme (SHA-256) je 720p-Bild: 1,3–1,5 ms.
 - **Zeitstempel = Übernahmezeitpunkt.** Treiberpuffer sind unbekannt; der erste Frame nach dem Start kann ein älteres, gepuffertes Bild sein.
 - **Hängende Lesethreads** (Treiber blockiert in `read()`) werden erkannt und gemeldet, lassen sich aber nicht abbrechen. Die Kamera gibt der Thread erst frei, wenn `read()` zurückkehrt. Endet der Prozess vorher, gibt das Betriebssystem das Gerät frei.
 - `replay --show` wurde nur über die Tests ohne Fenster geprüft; das Fenster selbst ist ungetestet (auch unter Windows).
-- Windows, die Backends MSMF/DSHOW und die OV9732 sind ungetestet.
+- Windows, die Backends MSMF/DSHOW und die OV9732 sind ungetestet. Bisher gab es überhaupt keine Aufnahme mit einer echten Kamera (§10).
 
 **Vorschläge (je Freigabe nötig)**
 1. **O-20 / R-24 entscheiden**, sobald Messungen am Dell vorliegen (M1b). Mögliche Optionen, auch kombinierbar:
@@ -197,4 +199,44 @@ Prüfsumme (SHA-256) je 720p-Bild: 1,3–1,5 ms.
 
    Empfehlung: (a) als kleiner nächster Schritt; über (c) erst nach den Messungen in M1b entscheiden.
 2. Optional: Befehl zur Geräteerkennung (Indizes 0…N probeweise öffnen), sinnvoll erst mit den OV9732 in M1b.
-3. Windows-Testlauf nach der Anleitung in `vision/README.md`.
+3. Windows-Testlauf nach der Anleitung in `windows-handover.md` (Haupt-PC).
+
+---
+
+## 12. Übergabestand MacBook → Windows-Haupt-PC (18.10.2026)
+Letzter Arbeitsschritt auf dem MacBook. Es wurden keine Funktionen geändert, nur Dokumentation. Umgebungen: [`../07-umgebungen.md`](../07-umgebungen.md); Anleitung und Arbeitsauftrag: [`windows-handover.md`](windows-handover.md).
+
+**Implementiert (M1a Schritt 1 + 2):**
+- Format v1 mit optionalen Feldern (§3a),
+- `FrameSource`-Schnittstelle, `SyntheticSource`, `LiveSource`/`CameraSpec` (OpenCV, ein Lesethread je Kamera, begrenzter Puffer),
+- `Recorder`/`record()` (verlustfreie PNG, atomar, absturzfest, Prüfsumme je Kamera, Erfassungsstatistik),
+- `ReplaySource`, `group_by_time`/`FrameSet`, `verify_session()`,
+- Kommandozeile `python -m localdarts_vision` (`record`, `info`, `verify`, `replay`),
+- PNG-Schreibtest `vision/tools/bench_png.py`.
+
+**Erneuter Testlauf vor der Übergabe (MacBook):**
+| Merkmal | Wert |
+|---|---|
+| Rechner | MacBook Pro, Apple M1 Pro, macOS 26.6 (Darwin 25.6.0, arm64) |
+| Python | 3.11.17 (Homebrew), isolierte `vision/.venv` |
+| Pakete (`pip freeze`) | numpy 2.4.6, opencv-python 4.14.0.94, pytest 9.1.1, iniconfig 2.3.1, packaging 26.3, pluggy 1.7.0, Pygments 2.21.0 (entspricht ADR-0003) |
+| Commit | `0381bed` (Arbeitskopie ohne Codeänderungen) |
+| Befehl | `cd vision && .venv/bin/python -m pytest` bzw. zusätzlich `-W error -q` |
+| Ergebnis | **258 passed** (7,2 s); mit `-W error`: **258 passed** (7,4 s) |
+| Einschränkungen | Alle Kamera-Tests verwenden simulierte Kameras (`tests/fake_camera.py`). Keine echte Kamera, kein Windows. Erwartete `libpng error`-Meldungen auf stderr. |
+
+**Auf macOS erfolgreich:** alle 258 automatisierten Tests (Format, Recorder, Replay, Synchronisation, Pfade inkl. Windows-Pfadformen, Datenbeschädigung, Live-Quelle mit simulierten Kameras, CLI inkl. Strg+C) sowie der synthetische PNG-Schreibtest (§10a).
+
+**Noch offen bzw. fehlend:**
+| # | Was | Wo |
+|---|---|---|
+| W-1 | Testsuite unter Windows (Abnahmekriterium 2) | Haupt-PC |
+| W-2 | Erste echte Kameraaufnahme mit `verify` und `replay`, Backends MSMF und DSHOW (Abnahmekriterium 3) | Haupt-PC |
+| W-3 | **Konsolenkodierung:** Die CLI gibt Zeichen außerhalb von cp1252 aus (`≈`, `←`, `→`). Auf stderr ist das unkritisch, weil Python dort ersetzt statt abbricht. `info` schreibt `≈` aber auf **stdout**: Bei Umleitung in eine Datei oder Pipe unter Windows ist ein `UnicodeEncodeError` zu erwarten [Analyse am Code, nicht unter Windows geprüft]. Die Tests decken das nicht ab (sie fangen die Ausgabe in Python ab). Vorläufige Abhilfe: `$env:PYTHONIOENCODING = "utf-8"`. Ein Fix braucht eine Freigabe. | Haupt-PC prüfen |
+| W-4 | Strg+C-Tests (`signal.raise_signal(SIGINT)`) und echtes Strg+C in PowerShell | Haupt-PC |
+| W-5 | `os.replace` bei Virenscanner, Pfade mit Umlaut/Leerzeichen, Auflösung von `perf_counter` unter Windows (§5) | Haupt-PC; Uhr verbindlich auf dem Dell |
+| W-6 | `replay --show` (Fenster) | Haupt-PC |
+| W-7 | PNG-Schreibtest mit echten Kamerabildern (§10a) | Haupt-PC indikativ, Dell verbindlich (M1b) |
+| – | OV9732, drei Kameras, Hub, USB-Bandbreite, CPU-Last, Dauerbetrieb, O-20-Entscheidung | **nur Dell (M1b)** |
+
+**M1a ist nicht abgenommen.** Die Abnahme erfordert W-1 und W-2 sowie die Prüfung durch den Nutzer.

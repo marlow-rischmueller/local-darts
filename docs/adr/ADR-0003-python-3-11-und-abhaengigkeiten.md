@@ -4,7 +4,7 @@
 - **Betroffen:** `vision/` (erster Code im Repository), `docs/m1a/README.md`, `docs/06-entscheidungen-und-risiken.md` (D-7)
 
 ## Kontext
-Mit M1a entsteht der erste Python-Code (Aufnahme/Replay). Entwickelt wird auf macOS (MacBook), später zusätzlich auf einem Windows-11-PC; Zielsystem ist der Dell OptiPlex 3090 SFF unter Windows 11 Pro (i3-10100, keine dedizierte GPU). Der M1a-Plan (`docs/m0/06-m1a-aufnahme-replay-plan.md` §5) sieht als Abhängigkeiten nur `opencv-python`, `numpy` und für Tests `pytest` vor.
+Mit M1a entsteht der erste Python-Code (Aufnahme/Replay). Entwickelt wird auf macOS (MacBook), später zusätzlich auf einem Windows-11-Haupt-PC (ein anderer Rechner als der Dell, `docs/07-umgebungen.md`); Zielsystem ist der Dell OptiPlex 3090 SFF unter Windows 11 Pro (i3-10100, keine dedizierte GPU). Der M1a-Plan (`docs/m0/06-m1a-aufnahme-replay-plan.md` §5) sieht als Abhängigkeiten nur `opencv-python`, `numpy` und für Tests `pytest` vor.
 
 ## Entscheidung
 1. **Python 3.11.x** ist die gemeinsame Basis für macOS- und Windows-Entwicklung und das Zielsystem (Nutzerentscheidung). Begründung des Nutzers: breite Unterstützung durch OpenCV und NumPy, gute Kompatibilität mit CPU-basierten ML-Bibliotheken, bewährte Umgebung, geeignet für die Zielhardware.
@@ -43,4 +43,4 @@ Mit M1a entsteht der erste Python-Code (Aufnahme/Replay). Entwickelt wird auf ma
 
 ## Bereitstellung von Python 3.11 (Stand 18.10.2026)
 - **macOS (MacBook):** Python 3.11 war nicht vorhanden (nur System-Python 3.9.6 und ein von einem früheren `uv` hinterlassenes CPython 3.12.11). Nach Freigabe durch den Nutzer wurde es per `brew install python@3.11` (3.11.17) installiert. Homebrew legt dabei nur `python3.11` an; `python3` bleibt das System-Python 3.9.6. Rückbau: `brew uninstall python@3.11`.
-- **Windows 11:** offizieller python.org-Installer 3.11.x (64 Bit), Option „Add to PATH“ nicht nötig, Aufruf über den Launcher `py -3.11`. Schritte siehe `vision/README.md`.
+- **Windows 11 (Haupt-PC, später Dell):** offizieller python.org-Installer 3.11.x (64 Bit) oder `winget install --id Python.Python.3.11 -e`, Option „Add to PATH“ nicht nötig, Aufruf über den Launcher `py -3.11`. Schritte siehe `docs/m1a/windows-handover.md` und `vision/README.md`. Auf Windows noch nicht durchgeführt (Stand 18.10.2026).

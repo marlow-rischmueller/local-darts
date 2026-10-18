@@ -25,7 +25,7 @@ Die frühere Formulierung „ausschließlich klassische Bildverarbeitung, kein M
 - Netzwerk: lokales Heimnetz/WLAN über TP-Link Archer T3U; keine Internetabhängigkeit im Betrieb.
 - Anzeige: Samsung UE55KU6409U 55" 4K TV, Hoch- oder Querformat, auch Teilfenster; Videoanschluss/Adapter und Ausrichtung vor Ort prüfen.
 - Eingabe: Mobilbrowser, iPad, PC-Browser, Maus/Tastatur; gleichberechtigt.
-- Entwicklung *(korrigiert v1.2, D-5)*: aktuell MacBook mit macOS, später zusätzlich ein Windows-11-Haupt-PC; Wechsel zwischen beiden Rechnern über ein gemeinsames Git-Repository. Produktives Zielsystem ist der Dell (oben); die drei OV9732-Kameras werden am Zielsystem getestet. Plattformunabhängige Komponenten sollen auf macOS und Windows entwickel- und testbar sein; Windows-spezifische Hardwaretests finden auf Windows statt. Erfolgreiche macOS-Tests gelten **nicht** als Nachweis der Windows-Kompatibilität. Keine fest codierten betriebssystemspezifischen Pfade. Freigegebene Builds gelangen Git-basiert auf den Dell.
+- Entwicklung *(korrigiert v1.2, D-5)*: aktuell MacBook mit macOS, später zusätzlich ein Windows-11-Haupt-PC (**nicht** identisch mit dem Dell; präzisiert 18.10.2026, D-9, `docs/07-umgebungen.md`); Wechsel zwischen beiden Rechnern über ein gemeinsames Git-Repository. Produktives Zielsystem ist der Dell (oben); die drei OV9732-Kameras werden am Zielsystem getestet. Plattformunabhängige Komponenten sollen auf macOS und Windows entwickel- und testbar sein; Windows-spezifische Hardwaretests finden auf Windows statt. Erfolgreiche macOS-Tests gelten **nicht** als Nachweis der Windows-Kompatibilität. Keine fest codierten betriebssystemspezifischen Pfade. Freigegebene Builds gelangen Git-basiert auf den Dell.
 
 ## 3. Funktionale Anforderungen
 
