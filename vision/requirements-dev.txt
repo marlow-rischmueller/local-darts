@@ -1,0 +1,11 @@
+# Entwicklungs- und Testabhängigkeiten (zusätzlich zu requirements.txt).
+-r requirements.txt
+
+pytest==9.1.1
+
+# Transitive Abhängigkeiten von pytest – ebenfalls gepinnt für reproduzierbare Installationen.
+iniconfig==2.3.1
+packaging==26.3
+pluggy==1.7.0
+pygments==2.21.0
+colorama==0.4.6 ; sys_platform == "win32"

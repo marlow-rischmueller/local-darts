@@ -1,0 +1,17 @@
+# Projektmetadaten und Testkonfiguration der Vision-Werkzeuge.
+# Abhängigkeiten werden bewusst NICHT hier, sondern exakt gepinnt in
+# requirements.txt / requirements-dev.txt gepflegt (siehe docs/adr/ADR-0003-python-3-11-und-abhaengigkeiten.md).
+# Es gibt (noch) keinen Build-/Paketierungsschritt; pytest findet den Code über `pythonpath`.
+
+[project]
+name = "localdarts-vision"
+version = "0.1.0"
+description = "Local Darts – Vision-Werkzeuge (M1a: Aufnahme und Replay)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+xfail_strict = true

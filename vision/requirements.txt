@@ -1,0 +1,9 @@
+# Laufzeitabhängigkeiten der Vision-Werkzeuge – Basis Python 3.11.x.
+# Exakt gepinnt; Begründung, Lizenzen und Aktualisierungsregeln:
+# docs/adr/ADR-0003-python-3-11-und-abhaengigkeiten.md
+#
+# numpy 2.4.x ist die letzte Linie mit Python-3.11-Unterstützung (2.5 verlangt >= 3.12).
+numpy==2.4.6
+# Bewusst 4.x statt der neuen Hauptversion 5.0 (konservativ, keine riskanten Updates).
+# Nicht zusätzlich opencv-python-headless installieren (Paketkonflikt).
+opencv-python==4.14.0.94

@@ -22,6 +22,12 @@
 | D-5 | Entwicklungsumgebung korrigiert (macOS jetzt, Windows 11 später, Git als Austausch). | Pflichtenheft v1.2, `CLAUDE.md` |
 | D-6 | Kleines Aufnahme-/Replay-Werkzeug freigegeben; zunächst nur Implementierungsplan, Umsetzung nach separater Freigabe. | `docs/m0/06-m1a-aufnahme-replay-plan.md` |
 
+## Entscheidungen in M1a (18.10.2026)
+| ID | Entscheidung | Dokumentation |
+|---|---|---|
+| D-7 | Python 3.11.x als gemeinsame Basis (Nutzerentscheidung); isolierte `vision/.venv`; Abhängigkeiten exakt gepinnt in `vision/requirements.txt`/`requirements-dev.txt` (numpy 2.4.6, opencv-python 4.14.0.94, pytest 9.1.1). | ADR-0003 |
+| D-8 | M1a-Umsetzung freigegeben; Schritt 1 ohne Live-Quelle. Erste Speicherform sind verlustfreie PNG-Einzelbilder (Nutzervorgabe); Unterscheidung von Referenz- (`reference`, verlustfrei) und Diagnoseaufnahmen (`diagnostic`) im Format verankert. | `docs/formats/recording-v1.md`, `docs/m1a/README.md` |
+
 ## Offene Entscheidungen vor/bei Umsetzung
 | ID | Frage | Zeitpunkt |
 |---|---|---|
@@ -48,7 +54,7 @@ Meilensteinangaben nach der Neunummerierung vom 18.10.2026 (`docs/04-entwicklung
 | O-17 | Tatsächliche Kamera-Montagegeometrie (Winkel, Abstand, Höhe der König-Halter)? *(neu aus M0)* | M1b |
 | O-18 | Buchungspolitik: konkrete Zuverlässigkeitskriterien für automatische Buchung vs. `NEEDS_REVIEW` (Pflichtenheft F-07/F-08)? *(neu aus M0)* | nach M2-Messung, endgültig M5 |
 | O-19 | Welches Multi-Kamera-Fusionsverfahren? Kandidaten: Punktfusion mit Konfidenz-/Konsistenzprüfung; Achsenschnitt nur als **experimentelle Hypothese** (`docs/m0/03-algorithmen-kalibrierung-fusion.md` §3). *(neu aus M0-Review)* | M3 (Entscheidung), M5 (Umsetzung) |
-| O-20 | Aufnahmeformat M1a: Speicherung der Kameradaten (MJPEG-Durchreichung vs. Neukodierung vs. Einzelbilder)? *(neu aus M0-Review)* | M1a |
+| O-20 | Aufnahmeformat M1a: Speicherung der Kameradaten (MJPEG-Durchreichung vs. Neukodierung vs. Einzelbilder)? *(neu aus M0-Review)* **Teilweise entschieden (D-8):** v1 speichert verlustfreie PNG-Einzelbilder (Referenzaufnahmen); ob und welche kompaktere Diagnose-Speicherform ergänzt wird, wird nach Messungen mit echten Kameradaten entschieden. | M1a (PNG), M1a/M1b (kompakte Variante) |
 
 ## Risiken und Gegenmaßnahmen
 | Risiko | Gegenmaßnahme |
@@ -75,6 +81,9 @@ Meilensteinangaben nach der Neunummerierung vom 18.10.2026 (`docs/04-entwicklung
 | R-22 macOS-Ergebnisse werden fälschlich als Windows-Nachweis gewertet *(neu aus M0-Review)* | Testberichte nennen Plattform; Kamera-/USB-/Performance-Nachweise nur auf Windows/Zielsystem |
 | R-19 Kamerazugriff aus Windows-Dienst/Session 0 bzw. durch Datenschutzeinstellungen blockiert *(neu aus M0)* | Test K7; Vision ggf. als Benutzerprozess per geplanter Aufgabe |
 | R-20 Keine Replay-/Testfähigkeit in den Fremdprojekten *(neu aus M0)* | eigenes Aufnahme-/Replay-Werkzeug (M1a) |
+| R-23 Python 3.11 erreicht am 31.10.2027 das Support-Ende; numpy ≥ 2.5 unterstützt 3.11 bereits nicht mehr, weitere Bibliotheken (z. B. ONNX Runtime/OpenVINO) könnten folgen *(neu aus M1a)* | Versionen gepinnt; Code ohne versionsspezifische Eigenheiten; Wechsel auf neuere Python-Version vor M4, spätestens Mitte 2027 prüfen (ADR-0003) |
+| R-24 PNG-Referenzaufnahmen mit 3 × 720p × 30 fps sind auf dem i3-10100 möglicherweise zu langsam oder zu groß (nicht gemessen) *(neu aus M1a)* | Messung in M1a-Schritt 2/M1b; PNG nur für kurze Referenzclips; kompakte Diagnosevariante (O-20) |
+| R-25 Unter Windows hat `time.monotonic()` mit Python 3.11 nur ca. 15,6 ms Auflösung *(neu aus M1a)* | Sitzungsuhr `time.perf_counter_ns()`; tatsächliche Auflösung wird je Sitzung protokolliert und in M1b auf dem Dell geprüft |
 
 ## Entscheidungsvorlage für Claude Code
 Für wesentliche Abweichungen: Ausgangsproblem, Alternativen, Auswirkungen auf Lizenz/Leistung/Wartbarkeit/Usability, Testnachweise, klare Empfehlung, benötigte Nutzerfreigabe. Entscheidung als ADR in `docs/adr/` ablegen.

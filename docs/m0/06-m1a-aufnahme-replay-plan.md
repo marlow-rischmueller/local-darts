@@ -1,6 +1,6 @@
 # M1a – Minimaler Implementierungsplan: Aufnahme- und Replay-Grundlage
 
-**Status:** Plan (Entscheidung D-6 vom 18.10.2026). **Noch keine Implementierung** – Umsetzung erst nach ausdrücklicher Freigabe durch den Nutzer.
+**Status:** Plan (Entscheidung D-6 vom 18.10.2026). Umsetzung am 18.10.2026 freigegeben; **Schritt 1 umgesetzt** – Arbeitsstand, Abweichungen vom Plan und offene Punkte in `docs/m1a/README.md`, Format in `docs/formats/recording-v1.md`, Python-Version in ADR-0003. Dieser Plan bleibt als Ausgangsdokument unverändert.
 **Ziel:** Mit möglichst wenig Code Mehrkamera-Aufnahmen reproduzierbar erzeugen, beschreiben und identisch wieder an eine Erkennungspipeline übergeben – als Grundlage für M1b (Hardwarediagnose), M2 (ThrowVision-Test) und spätere Vision-Regressionstests. Keine umfangreiche neue Anwendung, keine Benutzeroberfläche, kein eigenes Framework.
 
 ## 1. Vorprüfung: Gibt es geeignete Funktionen in bestehenden Projekten?

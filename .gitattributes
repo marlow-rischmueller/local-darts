@@ -1,0 +1,10 @@
+# Einheitliche Zeilenenden zwischen macOS und Windows (Empfehlung aus M0, angelegt in M1a).
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binärdateien nie umwandeln
+*.png binary
+*.jpg binary
+*.avi binary
