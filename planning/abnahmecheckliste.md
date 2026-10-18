@@ -1,0 +1,21 @@
+# MVP-Abnahmecheckliste
+
+- [ ] Fremdprojekt-Audit, Lizenzen und Vision-Entscheidung dokumentiert.
+- [ ] Drei OV9732-Kameras parallel und stabil auf Dell getestet.
+- [ ] Kamera-Zuordnung, Kalibrierung und Wiederverwendung nach Neustart geprüft.
+- [ ] Klassische Erkennung mit Multi-Kamera-Fusion und Unsicherheitsbehandlung nachgewiesen.
+- [ ] Board-Leer-Erkennung, Entfernen, Verdeckungen und Nicht-Treffer getestet.
+- [ ] Reproduzierbarer Datensatz und gemeinsam vereinbarte Qualitätsgrenzen vorhanden und erfüllt.
+- [ ] 501 mit Straight/Double/Master In/Out und Bust-Regeln korrekt.
+- [ ] Solo, 2–4 Spieler, Profile, Teams und Legs/Sets funktionieren.
+- [ ] Jeder Dart des aktuellen Turns individuell per Board oder Eingabe korrigierbar.
+- [ ] Basisstatistik, Checkout-Hilfe und Schnellstart funktionieren.
+- [ ] TV/PC und Smartphone/iPad können alle Funktionen bedienen.
+- [ ] Hochformat, Querformat, halbes TV-Fenster und Mobilansicht getestet.
+- [ ] Spiel und Einstellungen vollständig offline nutzbar.
+- [ ] Autostart, LAN-Zugriff, SSH/RDP und Firewall-Konfiguration geprüft.
+- [ ] Kameraausfall, manueller Fallback und Wiederverbindung getestet.
+- [ ] Absturz-Recovery ohne Doppelbuchungen nachgewiesen.
+- [ ] Kontrolliertes Update, Backup und Rollback praktisch getestet.
+- [ ] Historische Einzelwurf-Daten für spätere Ghost-Legs ausreichend persistiert.
+- [ ] Installations-, Bedien-, Diagnose- und Wartungsdokumentation vollständig.

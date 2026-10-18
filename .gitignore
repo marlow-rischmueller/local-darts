@@ -1,0 +1,61 @@
+# macOS
+.DS_Store
+.AppleDouble
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# IDEs und Editoren
+.vscode/
+.idea/
+*.swp
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node.js / TypeScript
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Lokale Umgebungsvariablen und Zugangsdaten
+.env
+.env.*
+!.env.example
+
+# Lokale Konfiguration
+config/local/
+*.local.json
+
+# Datenbanken
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Kamerabilder, Videos und Diagnosedaten
+data/
+diagnostics/
+recordings/
+captures/
+
+# Temporäre Dateien
+tmp/
+temp/
+*.log
+
+# Systemdateien
+*.pid
