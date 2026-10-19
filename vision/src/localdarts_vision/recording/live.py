@@ -65,6 +65,12 @@ BACKENDS: dict[str, int] = {
     "v4l2": cv2.CAP_V4L2,
 }
 
+# Backends, bei denen FourCC erst nach Größe und FPS angefordert wird. DirectShow setzt beim
+# Setzen der Größe das Format auf die Voreinstellung zurück (OV9732: YUY2 mit ca. 2–6 fps statt
+# MJPG mit 30 fps; gemessen 19.10.2026, docs/m1a/README.md §16.4). Andere Backends bleiben
+# bei FourCC → Größe → FPS, weil dort keine Messung eine Änderung begründet.
+FOURCC_LAST_BACKENDS = frozenset({"dshow"})
+
 REASON_OK = "ok"
 REASON_READ_FAILED = "read_failed"
 REASON_INVALID = "invalid_frame"
@@ -476,17 +482,26 @@ class LiveSource(FrameSource):
 
     @staticmethod
     def _request(capture: CaptureLike, spec: CameraSpec) -> dict[str, bool]:
-        """Fordert Parameter an. Reihenfolge FourCC → Größe → FPS, weil manche Backends den
-        Modus erst mit dem Format wechseln [Annahme, in M1b auf Windows prüfen]."""
+        """Fordert Parameter an. Reihenfolge FourCC → Größe → FPS [Annahme für MSMF,
+        AVFoundation, V4L2], bei DirectShow Größe → FPS → FourCC (`FOURCC_LAST_BACKENDS`).
+        `accepted` enthält die Rückgabewerte von `set()` in Aufrufreihenfolge."""
         accepted: dict[str, bool] = {}
-        if spec.fourcc is not None:
-            accepted["fourcc"] = bool(capture.set(cv2.CAP_PROP_FOURCC,
-                                                  cv2.VideoWriter_fourcc(*spec.fourcc)))
+        fourcc_last = spec.backend in FOURCC_LAST_BACKENDS
+
+        def request_fourcc() -> None:
+            if spec.fourcc is not None:
+                accepted["fourcc"] = bool(capture.set(cv2.CAP_PROP_FOURCC,
+                                                      cv2.VideoWriter_fourcc(*spec.fourcc)))
+
+        if not fourcc_last:
+            request_fourcc()
         if spec.width is not None and spec.height is not None:
             accepted["width"] = bool(capture.set(cv2.CAP_PROP_FRAME_WIDTH, spec.width))
             accepted["height"] = bool(capture.set(cv2.CAP_PROP_FRAME_HEIGHT, spec.height))
         if spec.fps is not None:
             accepted["fps"] = bool(capture.set(cv2.CAP_PROP_FPS, spec.fps))
+        if fourcc_last:
+            request_fourcc()
         return accepted
 
     def _probe(self, capture: CaptureLike, where: str) -> tuple[np.ndarray, int, int]:

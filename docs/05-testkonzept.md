@@ -12,7 +12,7 @@ Auf realer Hardware Datensätze mit **drei synchron zuordenbaren Kameraperspekti
 - **Latenz:** Zeit von physischem Ereignis bis UI-Aktualisierung (Median, P95).
 - **Kalibrierung:** Erfolgsquote, Zeit, Stabilität nach Neustart/Verstellen.
 - **Board-Leer-Erkennung:** falsch/zu spät erkannt, Doppelbuchungen beim Herausziehen.
-- **Systemlast:** FPS pro Kamera, Frame-Drops, CPU, RAM, USB-Disconnects auf Dell.
+- **Systemlast:** FPS pro Kamera, Frame-Drops, CPU, RAM, USB-Disconnects auf Dell. *(Präzisiert 19.10.2026, O-21)* Bildraten immer getrennt ausweisen: **Kamera-FPS** (über Backend geliefert) und davon **verschiedene Bilder/s** (bitgleiche Wiederholungen gesondert, R-33), **Aufnahme-FPS** (dauerhaft gespeichert) und **Erkennungs-FPS** (von der Erkennung tatsächlich verarbeitet). Nachgewiesene Verluste (Lesefehler, `buffer_full`) getrennt von ungeklärten Auffälligkeiten (Wiederholungen, Schwarzbilder) berichten.
 - **Inferenz (bei ML-Komponenten):** Inferenzzeit je Aufruf (Median, P95) auf i3-10100, Aufrufe pro Dart, Backend/Gerät (CPU/iGPU), Modellversion.
 
 **Keine erfundenen Schwellenwerte:** M2 (ThrowVision, isoliert) und M5/M6 (eigene Integration) ermitteln die Baselines, danach werden messbare Mindestwerte gemeinsam freigegeben. Datensätze in Training/Entwicklung und unabhängige Abnahmefälle trennen – bei klassischen Verfahren gegen Overfitting durch manuelle Parameteroptimierung, bei ML-Modellen zusätzlich strikt in Trainings-, Validierungs- und Abnahmedaten *(präzisiert 18.10.2026, ADR-0001)*.

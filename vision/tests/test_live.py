@@ -1,5 +1,6 @@
 """LiveSource mit simulierten Kameras: Öffnen, Parameter, Fehler, Puffer, Beenden, Freigabe."""
 
+import dataclasses
 import signal
 import threading
 
@@ -102,6 +103,119 @@ def test_requested_parameters_are_set_in_order_and_recorded():
                                                "fps": True}
     assert info.parameters["reported"]["fourcc"] == "MJPG"
     assert (info.width, info.height, info.channels) == (1280, 720, 3)
+
+
+# --- Reihenfolge der Anforderung je Backend (docs/m1a/README.md §16.4, §17) -----------------
+
+MJPG = cv2.VideoWriter_fourcc(*"MJPG")
+YUY2 = cv2.VideoWriter_fourcc(*"YUY2")
+FULL_REQUEST = {"width": 1280, "height": 720, "fps": 30.0, "fourcc": "MJPG"}
+
+
+def _open_with(cap, backend, **request):
+    source, _ = _live({0: cap}, specs=[CameraSpec("cam_a", 0, backend=backend, **request)])
+    with source:
+        return source.cameras[0]
+
+
+def test_dshow_requests_fourcc_after_size_and_fps():
+    cap = FakeCapture(frame_size=(1280, 720))
+    info = _open_with(cap, "dshow", **FULL_REQUEST)
+    assert cap.set_calls == [
+        (cv2.CAP_PROP_FRAME_WIDTH, 1280),
+        (cv2.CAP_PROP_FRAME_HEIGHT, 720),
+        (cv2.CAP_PROP_FPS, 30.0),
+        (cv2.CAP_PROP_FOURCC, MJPG),
+    ]
+    # Rückgabewerte von set() in Aufrufreihenfolge; angefordert bleibt unverändert
+    assert list(info.parameters["set_accepted"].items()) == [
+        ("width", True), ("height", True), ("fps", True), ("fourcc", True)]
+    assert info.requested == {**FULL_REQUEST, "backend": "dshow"}
+
+
+@pytest.mark.parametrize("backend", ["auto", "msmf", "avfoundation", "v4l2"])
+def test_other_backends_keep_fourcc_first(backend):
+    cap = FakeCapture(frame_size=(1280, 720))
+    _open_with(cap, backend, **FULL_REQUEST)
+    assert [prop for prop, _ in cap.set_calls] == [
+        cv2.CAP_PROP_FOURCC, cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT, cv2.CAP_PROP_FPS]
+
+
+def test_dshow_order_keeps_mjpg_when_setting_the_size_resets_the_format():
+    """Simuliert das am Haupt-PC beobachtete DirectShow-Verhalten (Größe setzt Format zurück)."""
+    info = _open_with(FakeCapture(frame_size=(1280, 720), size_resets_fourcc=YUY2),
+                      "dshow", **FULL_REQUEST)
+    assert info.parameters["reported"]["fourcc"] == "MJPG"
+    # Gegenprobe mit der alten Reihenfolge (FourCC zuerst): Format geht verloren und wird
+    # trotz set() = True ehrlich als YUY2 gemeldet.
+    info = _open_with(FakeCapture(frame_size=(1280, 720), size_resets_fourcc=YUY2),
+                      "msmf", **FULL_REQUEST)
+    assert info.parameters["set_accepted"]["fourcc"] is True
+    assert info.parameters["reported"]["fourcc"] == "YUY2"
+
+
+@pytest.mark.parametrize("request_, expected", [
+    ({"fourcc": "MJPG"}, [cv2.CAP_PROP_FOURCC]),
+    ({"width": 640, "height": 480}, [cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT]),
+    ({"fps": 15.0, "fourcc": "MJPG"}, [cv2.CAP_PROP_FPS, cv2.CAP_PROP_FOURCC]),
+    ({}, []),
+])
+def test_dshow_sets_only_requested_parameters(request_, expected):
+    cap = FakeCapture()
+    info = _open_with(cap, "dshow", **request_)
+    assert [prop for prop, _ in cap.set_calls] == expected
+    assert len(info.parameters["set_accepted"]) == len(expected)
+
+
+def test_dshow_rejected_set_is_recorded_and_actual_frame_size_wins():
+    """Abgelehntes FourCC: Öffnen gelingt, Ablehnung und gemeldeter Modus bleiben sichtbar."""
+    cap = FakeCapture(frame_size=(640, 480), reject_set={cv2.CAP_PROP_FOURCC},
+                      reported={cv2.CAP_PROP_FOURCC: float(YUY2)})
+    info = _open_with(cap, "dshow", **FULL_REQUEST)
+    assert info.parameters["set_accepted"] == {"width": True, "height": True, "fps": True,
+                                               "fourcc": False}
+    assert info.parameters["reported"]["fourcc"] == "YUY2"
+    assert (info.width, info.height) == (640, 480)  # Bild, nicht Anforderung/Meldung
+    assert info.requested["fourcc"] == "MJPG"
+
+
+def test_dshow_all_set_rejected_still_opens_with_actual_frame():
+    cap = FakeCapture(frame_size=(320, 240), accept_set=False)
+    info = _open_with(cap, "dshow", **FULL_REQUEST)
+    assert info.parameters["set_accepted"] == {"width": False, "height": False, "fps": False,
+                                               "fourcc": False}
+    assert (info.width, info.height) == (320, 240)
+
+
+@pytest.mark.parametrize("backend", ["dshow", "msmf"])
+def test_exception_in_set_releases_all_opened_cameras(backend):
+    first = FakeCapture()
+    second = FakeCapture(set_error=cv2.CAP_PROP_FOURCC)
+    specs = [CameraSpec("cam_a", 0, backend=backend, **FULL_REQUEST),
+             CameraSpec("cam_b", 1, backend=backend, **FULL_REQUEST)]
+    source, _ = _live({0: first, 1: second}, specs=specs)
+    with pytest.raises(cv2.error):
+        source.open()
+    assert first.release_calls == 1 and second.release_calls == 1
+    assert second.reads == 0  # kein Probebild nach fehlgeschlagener Anforderung
+
+
+def test_dshow_probe_failure_after_request_releases_camera():
+    cap = FakeCapture(fail_from=0)
+    source, _ = _live({0: cap}, specs=[CameraSpec("cam_a", 0, backend="dshow", **FULL_REQUEST)],
+                      probe_timeout_s=0.05)
+    with pytest.raises(LiveSourceError, match="kein Bild"):
+        source.open()
+    assert cap.release_calls == 1
+    assert cap.set_calls[-1] == (cv2.CAP_PROP_FOURCC, MJPG)
+
+
+def test_camera_spec_interface_is_unchanged():
+    assert [f.name for f in dataclasses.fields(CameraSpec)] == [
+        "camera_id", "device", "width", "height", "fps", "fourcc", "backend", "position"]
+    spec = CameraSpec("cam_a", 0, backend="dshow", **FULL_REQUEST)
+    assert spec.requested() == {**FULL_REQUEST, "backend": "dshow"}
+    assert set(BACKENDS) == {"auto", "avfoundation", "msmf", "dshow", "v4l2"}
 
 
 def test_unrequested_parameters_are_not_set():

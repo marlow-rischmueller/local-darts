@@ -30,7 +30,11 @@ class FakeCapture:
     - `fail_reads`: Lesenummern, bei denen `read()` (False, None) liefert;
       `fail_from`: ab dieser Lesenummer schlägt jedes Lesen fehl.
     - `invalid_reads`: Lesenummern mit falscher Bildgröße.
-    - `accept_set=False`: `set()` wird abgelehnt, gemeldete Werte bleiben unverändert.
+    - `accept_set=False`: `set()` wird abgelehnt, gemeldete Werte bleiben unverändert;
+      `reject_set`: nur diese Eigenschaften ablehnen; `set_error`: `set()` dieser Eigenschaft
+      wirft `cv2.error`.
+    - `size_resets_fourcc`: Setzen von Breite/Höhe setzt FourCC auf diesen Wert zurück
+      (beobachtetes DirectShow-Verhalten, `docs/m1a/README.md` §16.4).
     - `frame_size`: tatsächliche Bildgröße (kann von Anforderung/Meldung abweichen).
     - `on_read`: Rückruf je Leseaufruf (z. B. Signal auslösen, blockieren).
     """
@@ -43,6 +47,9 @@ class FakeCapture:
         channels: int = 3,
         reported: dict[int, float] | None = None,
         accept_set: bool = True,
+        reject_set: Iterable[int] = (),
+        set_error: int | None = None,
+        size_resets_fourcc: float | None = None,
         fail_reads: Iterable[int] = (),
         fail_from: int | None = None,
         invalid_reads: Iterable[int] = (),
@@ -61,6 +68,9 @@ class FakeCapture:
         }
         self.props.update(reported or {})
         self.accept_set = accept_set
+        self.reject_set = frozenset(reject_set)
+        self.set_error = set_error
+        self.size_resets_fourcc = size_resets_fourcc
         self.fail_reads = frozenset(fail_reads)
         self.fail_from = fail_from
         self.invalid_reads = frozenset(invalid_reads)
@@ -79,9 +89,15 @@ class FakeCapture:
 
     def set(self, prop_id: int, value: float) -> bool:
         self.set_calls.append((prop_id, value))
-        if self.accept_set:
-            self.props[prop_id] = float(value)
-        return self.accept_set
+        if prop_id == self.set_error:
+            raise cv2.error("simulierter Fehler in set()")
+        if not self.accept_set or prop_id in self.reject_set:
+            return False
+        self.props[prop_id] = float(value)
+        if (self.size_resets_fourcc is not None
+                and prop_id in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT)):
+            self.props[cv2.CAP_PROP_FOURCC] = self.size_resets_fourcc
+        return True
 
     def get(self, prop_id: int) -> float:
         return self.props.get(prop_id, 0.0)

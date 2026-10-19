@@ -126,6 +126,23 @@ def test_record_writes_verified_session_and_reports_parameters(env_data_dir, cap
     assert main(["verify", str(session)]) == 0
 
 
+def test_record_dshow_requests_fourcc_last_and_stores_set_results_in_order(env_data_dir,
+                                                                          capsys):
+    import cv2  # noqa: PLC0415
+
+    cap = FakeCapture(size_resets_fourcc=cv2.VideoWriter_fourcc(*"YUY2"))
+    assert _record(["--frames", "2", "--backend", "dshow", "-q"], {0: cap}) == 0
+    assert [prop for prop, _ in cap.set_calls] == [
+        cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT, cv2.CAP_PROP_FPS, cv2.CAP_PROP_FOURCC]
+    cam = read_json(_only_session(env_data_dir) / "session.json")["cameras"][0]
+    assert cam["requested"] == {"width": 1280, "height": 720, "fps": 30.0, "fourcc": "MJPG",
+                                "backend": "dshow"}
+    assert list(cam["parameters"]["set_accepted"]) == ["width", "height", "fps", "fourcc"]
+    assert cam["parameters"]["reported"]["fourcc"] == "MJPG"
+    assert cam["width"] == 16  # tatsächliche Bildgröße, nicht die angeforderte
+    assert "gemeldet:    1280×720, 30 fps, FourCC MJPG" in capsys.readouterr().err
+
+
 def test_record_without_digest(env_data_dir):
     assert _record(["--frames", "2", "--no-digest", "-q"], {0: FakeCapture()}) == 0
     assert "sequence_digest" not in read_json(_only_session(env_data_dir) / "session.json")

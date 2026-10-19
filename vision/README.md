@@ -1,6 +1,6 @@
 # vision/ – Vision-Werkzeuge (Python)
 
-Stand: M1a Schritt 2 (18.10.2026). Enthält die **Aufnahme- und Replay-Grundlage**:
+Stand: M1a abgeschlossen und abgenommen (19.10.2026; `../docs/m1a/README.md` §18). Enthält die **Aufnahme- und Replay-Grundlage**:
 - gemeinsame Frame-Quellen-Schnittstelle, synthetische Testquelle, **Live-Kameraquelle (OpenCV)**,
 - Recorder, Replay, zeitbasierte Frame-Zuordnung, vollständige Prüfung,
 - eine **minimale Kommandozeile** (`record`, `info`, `verify`, `replay`).
@@ -228,6 +228,8 @@ Ausführliche Fassung für den Haupt-PC: [`../docs/m1a/windows-handover.md`](../
 - `PYTHONPATH=src` ist nötig, weil es keinen Installationsschritt gibt.
 - Die Kameraauswahl erfolgt nur über den Index. Es gibt keine Geräteliste und keine Gerätenamen.
 - Für alle Kameras einer Aufnahme gelten dieselben angeforderten Parameter.
-- `--show` braucht ein grafisches Fenster (opencv-python mit GUI); Verhalten unter Windows ungeprüft.
+- `--show` braucht ein grafisches Fenster (opencv-python mit GUI); unter Windows auf dem Haupt-PC manuell geprüft (19.10.2026).
+- **Windows-Backends** (gemessen auf dem Haupt-PC mit einer OV9732, `../docs/m1a/README.md` §16–§17): Mit `--backend dshow` wird MJPG angefordert und gemeldet (FourCC wird bei DSHOW nach Größe und FPS gesetzt, sonst fällt DSHOW auf YUY2 mit wenigen fps zurück). Unter `msmf` lässt sich FourCC nicht setzen, das Kameraformat ist nicht sichtbar, und es traten bitgleiche Bildwiederholungen auf. DSHOW zählt virtuelle Kameras (z. B. OBS) als Index mit. Für Tests auf dem Haupt-PC wird `--backend dshow` empfohlen; für den Dell offen (M1b).
+- Bildinhalte werden nicht geprüft: Schwarz- oder Wiederholungsbilder, die das Backend als gelesen meldet, werden als gültige Frames gespeichert.
 - **Umgeleitete Ausgabe unter Windows** (Datei, Pipe) ist cp1252-kodiert. Zeichen außerhalb davon, etwa in Notizen oder Pfaden, erscheinen als `\uXXXX`; die Kommandozeile bricht deshalb nicht mehr ab (behoben 19.10.2026, `../docs/m1a/README.md` §15.1). Windows PowerShell 5.1 liest umgeleitete Ausgabe mit der Konsolen-Codepage (850) und verfälscht dabei Umlaute. Abhilfe für die aktuelle Sitzung: `$env:PYTHONIOENCODING = "utf-8"; [Console]::OutputEncoding = [Text.Encoding]::UTF8`, oder `cmd /c "… > datei"`. `info --json` gibt `session.json` bytegenau (UTF-8) aus.
 - Weitere Grenzen: [`../docs/m1a/README.md`](../docs/m1a/README.md).

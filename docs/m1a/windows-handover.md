@@ -4,6 +4,8 @@
 
 > **Aktualisiert 19.10.2026 (ADR-0004):** Python-Basis ist jetzt **3.13.x** (bevorzugt 3.13.16) statt 3.11.x. Abschnitte A, C, D und J sind angepasst. Der Arbeitsauftrag in K ist der historische Auftrag vom 18.10.2026; für neue Umgebungen gilt `py -3.13`.
 >
+> **Stand 19.10.2026: M1a abgeschlossen und abgenommen** ([`README.md`](README.md) §18). Diese Anleitung bleibt als Einrichtungshilfe gültig; die Kurzfassung unten ist historisch. Für Aufnahmen auf dem Haupt-PC wird `--backend dshow` empfohlen (§17); erwartete Testanzahl seit §17: 288.
+>
 > **Aktualisiert 19.10.2026 (W-3/W-4, [`README.md`](README.md) §15):** Kodierungsfehler bei Umleitung behoben; `record` in PowerShell nicht umleiten (H); manueller Strg+C-Test ohne Kamera (I); erwartete Testanzahl 271 (F).
 
 Kurzfassung des Stands: M1a Schritt 1 und 2 sind umgesetzt, **M1a ist nicht abgenommen**. Auf macOS laufen 258/258 Tests grün (§7 unten). Eine echte Kameraaufnahme gab es noch nie; die MacBook-Kamera wurde bewusst nicht freigegeben. **Der erste echte Kameratest findet auf dem Windows-Haupt-PC statt.** Details: [`README.md`](README.md) §4 und §12.

@@ -1,6 +1,6 @@
 # Local Darts – Projektdokumentation
 
-Stand: 18.10.2026 · Status: M0 (Repository-Audit) abgeschlossen und am 18.10.2026 abgenommen; M1a in Arbeit – Schritt 1 (Aufnahmeformat, synthetische Quelle, Recorder, Replay) freigegeben, Schritt 2 (Live-Kameraquelle, Kommandozeile, PNG-Messung) umgesetzt und zur Prüfung; M1a nicht abgenommen. Entwicklung wechselt vom MacBook auf den Windows-Haupt-PC, siehe `docs/m1a/README.md` §12 und `docs/m1a/windows-handover.md`. Python-Basis seit 19.10.2026: 3.13 (ADR-0004; bisher nur auf dem Haupt-PC getestet).
+Stand: 19.10.2026 · Status: M0 (Repository-Audit) abgeschlossen und am 18.10.2026 abgenommen; **M1a (Aufnahme-/Replay-Grundlage) abgeschlossen und am 19.10.2026 fachlich abgenommen** (`docs/m1a/README.md` §18; Einschränkungen §18.3, Übertrag §18.4). Entwicklung läuft auf dem Windows-Haupt-PC (`docs/07-umgebungen.md`); nächster Meilenstein laut Plan M1b (Dell), nur nach Freigabe. Python-Basis seit 19.10.2026: 3.13 (ADR-0004; bisher nur auf dem Haupt-PC getestet).
 
 ## Ziel
 Eigenständiges, lokal/offline nutzbares Steel-Darts-Autoscoring-System mit drei OV9732-USB-Kameras, lokal auf der CPU laufender Treffererkennung (klassisch, kompaktes ML oder hybrid; präzisiert 18.10.2026, siehe `docs/adr/ADR-0001-erkennungsverfahren-ml-zulaessig.md`) und möglichst geringer Bedienlast. **Zuerst bestehende öffentliche Implementierungen prüfen, dann Vision-Baseline auf echter Hardware nachweisen; keine unnötige Neuentwicklung.**
@@ -9,7 +9,7 @@ Eigenständiges, lokal/offline nutzbares Steel-Darts-Autoscoring-System mit drei
 1. `CLAUDE.md` lesen.
 2. `docs/01-pflichtenheft.md` und `docs/02-architektur.md` lesen.
 3. `docs/m0/README.md` lesen: Ergebnis von M0, Entscheidungen D-1 bis D-6, offene Nachweise.
-4. Aktueller Meilenstein laut `docs/04-entwicklungsplan.md` ist **M1a** (Aufnahme-/Replay-Grundlage); Stand in `docs/m1a/README.md`. Jeder weitere Schritt **nur nach ausdrücklicher Freigabe** durch den Nutzer; keine vollständige Anwendung vor Abschluss der Vision-Meilensteine bauen.
+4. **M1a** (Aufnahme-/Replay-Grundlage) ist abgeschlossen (`docs/m1a/README.md` §18); nächster Meilenstein laut `docs/04-entwicklungsplan.md` ist **M1b**. Jeder weitere Schritt **nur nach ausdrücklicher Freigabe** durch den Nutzer; keine vollständige Anwendung vor Abschluss der Vision-Meilensteine bauen.
 5. Offene Punkte und Risiken in `docs/06-entscheidungen-und-risiken.md` pflegen.
 
 **Umgebungen (drei getrennte Rechner, `docs/07-umgebungen.md`):** MacBook (bisherige Entwicklung), Windows-11-Haupt-PC (Entwicklung und Windows-Tests ab der Übergabe; **nicht** der Dell), Dell OptiPlex 3090 mit Windows 11 Pro (Zielsystem, verbindliche Hardware- und Performancetests). Austausch über Git. macOS-Tests gelten nicht als Windows-Nachweis, Haupt-PC-Messwerte nicht als Dell-Nachweis.
