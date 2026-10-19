@@ -28,6 +28,7 @@ vision/
       verify.py               # verify_session(): vollständige Prüfung einer Aufnahme
   tests/                      # pytest, ohne Kamera lauffähig (simulierte Kameras: fake_camera.py)
   tools/bench_png.py          # PNG-Schreibtest (Durchsatz, Dateigrößen, CPU)
+  tools/fake_record.py        # `record` mit simulierten Kameras (z. B. manueller Strg+C-Test)
 ```
 Das Format ist in [`../docs/formats/recording-v1.md`](../docs/formats/recording-v1.md) beschrieben, die Abhängigkeitsentscheidung in [`../docs/adr/ADR-0003-python-3-11-und-abhaengigkeiten.md`](../docs/adr/ADR-0003-python-3-11-und-abhaengigkeiten.md), die Python-Version in [`../docs/adr/ADR-0004-python-3-13-migration.md`](../docs/adr/ADR-0004-python-3-13-migration.md).
 
@@ -72,6 +73,7 @@ cd vision; .venv\Scripts\python.exe -m pytest
 Die Kopfzeile des Testlaufs nennt Plattform sowie Python-, NumPy- und OpenCV-Version und gehört ins Testprotokoll. **Ein grüner Lauf auf macOS ist kein Nachweis für Windows.** Hinweise:
 - Die Tests mit absichtlich beschädigten PNGs erzeugen Meldungen von OpenCV/libpng auf stderr (`libpng error: IDAT: CRC error` u. a.). Das ist erwartet.
 - Die Tests der Live-Quelle und der Kommandozeile verwenden **simulierte Kameras** (`tests/fake_camera.py`) und starten echte Lesethreads. Einige Tests lösen absichtlich `SIGINT` (Strg+C) im eigenen Prozess aus, um den Benutzerabbruch zu prüfen.
+- `tests/test_cli_signals.py` startet `record` als eigenen Prozess und sendet ein echtes Strg+C (Windows: über eine eigene, versteckte Konsole; sonst SIGINT). `tests/test_cli_encoding.py` prüft die Ausgabe bei Umleitung (cp1252 wie unter Windows).
 
 ## Kommandozeile
 Das Paket wird nicht installiert (kein Build-Schritt, ADR-0003). Python findet es über `PYTHONPATH=src`. Alle Befehle werden aus `vision/` aufgerufen:
@@ -125,6 +127,13 @@ Ablauf und Ausgabe:
 3. Zusammenfassung je Kamera: Frames ok/fehlend nach Ursache (Lesefehler, Puffer voll, ungültiges Bild), gemessener Übernahme-Takt, Schreibzeit je Bild, Pufferspitze.
 
 Exit-Codes: `0` Erfolg, `1` Kamera-/Aufnahme-/Prüffehler, `2` Bedien- oder Konfigurationsfehler, `130` sofortiger Abbruch.
+
+**Windows PowerShell: Ausgabe von `record` nicht umleiten** (`>`, `2>`, `|`, `Tee-Object`). Ist die Ausgabe umgeleitet, beendet PowerShell den Prozess bei Strg+C sofort hart, bevor er die Sitzung schließen kann (Status bleibt `recording`, lesbar nur mit `--allow-incomplete`; gemessen, `../docs/m1a/README.md` §15.2). Für ein Protokoll: `cmd /c ".venv\Scripts\python.exe -m localdarts_vision record … > log.txt 2>&1"`.
+
+**Simulierte Aufnahme ohne Kamera** (z. B. um Strg+C zu prüfen): `tools/fake_record.py` nimmt dieselben Optionen wie `record`; Geräteindizes 0–2 sind simulierte Kameras, `--sim-size BxH` und `--sim-fps` steuern Bildgröße und Takt.
+```powershell
+$env:PYTHONPATH = "src"; .venv\Scripts\python.exe tools\fake_record.py --duration 30 --data-dir (Join-Path $HOME "LocalDartsData-Test")
+```
 
 ### Kameraauswahl
 - OpenCV spricht Kameras über einen **Geräteindex** an (0, 1, 2 …). Gerätenamen oder USB-Pfade liefert OpenCV nicht. Die Reihenfolge kann sich nach einem Neustart oder Umstecken ändern (Risiko, Testkonzept §4 Szenario 8). Die Zuordnung „logische ID ↔ Index“ deshalb bei jeder Aufnahme prüfen, z. B. per `replay --show`.
@@ -209,7 +218,7 @@ Ausführliche Fassung für den Haupt-PC: [`../docs/m1a/windows-handover.md`](../
    ```
    Notieren: angeforderte, gemeldete und tatsächliche Werte, gemessener Takt, fehlende Frames nach Ursache, Schreibzeit je Bild, Pufferspitze.
 5. `verify` und `replay` (mit und ohne `--show`) für jede Sitzung; Prüfsumme muss „identisch“ melden.
-6. Strg+C während einer Aufnahme (einmal und zweimal) prüfen; danach muss die Kamera sofort wieder nutzbar sein (z. B. erneute Aufnahme).
+6. Strg+C während einer Aufnahme (einmal und zweimal) prüfen, **ohne** Umleitung der Ausgabe; danach muss die Kamera sofort wieder nutzbar sein (z. B. erneute Aufnahme). Ohne Kamera vorab mit `tools/fake_record.py` (`../docs/m1a/windows-handover.md` I).
 7. Pfad mit Umlaut/Leerzeichen als Datenstamm testen.
 8. `tools\bench_png.py` mit synthetischen und echten Bildern ausführen.
 9. **Verbindliche Messungen mit den OV9732 erst in M1b** (Dell, Hub, drei Kameras): MJPG-Anforderung, tatsächliche Auflösung und Bildrate, Frame-Verluste, CPU-Last. Auf dem Haupt-PC ist eine Funktionsprobe mit einer einzelnen Kamera (auch einer OV9732) zulässig, die Werte sind aber nur indikativ.
@@ -220,5 +229,5 @@ Ausführliche Fassung für den Haupt-PC: [`../docs/m1a/windows-handover.md`](../
 - Die Kameraauswahl erfolgt nur über den Index. Es gibt keine Geräteliste und keine Gerätenamen.
 - Für alle Kameras einer Aufnahme gelten dieselben angeforderten Parameter.
 - `--show` braucht ein grafisches Fenster (opencv-python mit GUI); Verhalten unter Windows ungeprüft.
-- Die Ausgabe enthält Zeichen außerhalb von cp1252 (`≈`, `←`). Wird die Ausgabe unter Windows in eine Datei oder Pipe umgeleitet, kann `info` mit `UnicodeEncodeError` abbrechen [nicht unter Windows geprüft, `docs/m1a/README.md` §12 W-3]. Abhilfe: `$env:PYTHONIOENCODING = "utf-8"`.
+- **Umgeleitete Ausgabe unter Windows** (Datei, Pipe) ist cp1252-kodiert. Zeichen außerhalb davon, etwa in Notizen oder Pfaden, erscheinen als `\uXXXX`; die Kommandozeile bricht deshalb nicht mehr ab (behoben 19.10.2026, `../docs/m1a/README.md` §15.1). Windows PowerShell 5.1 liest umgeleitete Ausgabe mit der Konsolen-Codepage (850) und verfälscht dabei Umlaute. Abhilfe für die aktuelle Sitzung: `$env:PYTHONIOENCODING = "utf-8"; [Console]::OutputEncoding = [Text.Encoding]::UTF8`, oder `cmd /c "… > datei"`. `info --json` gibt `session.json` bytegenau (UTF-8) aus.
 - Weitere Grenzen: [`../docs/m1a/README.md`](../docs/m1a/README.md).

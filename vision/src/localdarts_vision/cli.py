@@ -18,6 +18,7 @@ Exit-Codes: 0 Erfolg, 1 Fehler (Kamera, Aufnahme, Prüfung), 2 Bedien- oder Konf
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import platform
@@ -176,8 +177,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def robust_output_streams() -> None:
+    """Nicht darstellbare Zeichen ersetzen statt abbrechen (W-3, `docs/m1a/README.md` §15).
+
+    Unter Windows kodiert Python umgeleitete Ausgaben (Datei, Pipe) mit der ANSI-Codepage,
+    z. B. cp1252. Zeichen außerhalb davon (`≈`, `Ω` in Notizen oder Pfaden) führten auf stdout
+    zu `UnicodeEncodeError`. stderr ersetzt solche Zeichen bereits (`backslashreplace`); stdout
+    wird gleich eingestellt. Kodierung und Konsolen-Codepage bleiben unverändert.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper) and stream.errors in ("strict", "surrogateescape"):
+            stream.reconfigure(errors="backslashreplace")
+
+
 def main(argv: Sequence[str] | None = None, *,
          capture_factory: CaptureFactory = opencv_capture) -> int:
+    robust_output_streams()
     args = build_parser().parse_args(argv)
     try:
         if args.command == "record":
@@ -250,7 +265,7 @@ def _cmd_record(args: argparse.Namespace, environ: Mapping[str, str],
             _print_camera_open(info)
         bytes_per_image = max(c.width * c.height * c.channels for c in source.cameras)
         print(f"Puffer: höchstens {args.buffer_frames} Bilder "
-              f"(≈ {args.buffer_frames * bytes_per_image / 1e6:.0f} MB)", file=sys.stderr)
+              f"(ca. {args.buffer_frames * bytes_per_image / 1e6:.0f} MB)", file=sys.stderr)
         recorder = Recorder(data_root, source.cameras, source.clock,
                             session_id=args.session_id, purpose=args.purpose, notes=args.notes,
                             png_compression=args.png_compression,
@@ -319,9 +334,9 @@ def _permission_hint() -> str:
     system = platform.system()
     if system == "Darwin":
         return ("Hinweis (macOS): Kamerazugriff für das Terminal-Programm unter Systemeinstellungen "
-                "→ Datenschutz & Sicherheit → Kamera erlauben; Geräteindex prüfen.")
+                "> Datenschutz & Sicherheit > Kamera erlauben; Geräteindex prüfen.")
     if system == "Windows":
-        return ("Hinweis (Windows): Einstellungen → Datenschutz und Sicherheit → Kamera → Zugriff "
+        return ("Hinweis (Windows): Einstellungen > Datenschutz und Sicherheit > Kamera > Zugriff "
                 "für Desktop-Apps erlauben; andere Programme schließen, die die Kamera nutzen; "
                 "Geräteindex und Backend (--backend msmf|dshow) prüfen.")
     return "Hinweis: Geräteindex, Berechtigungen und Backend prüfen."
@@ -360,7 +375,7 @@ class _WriteStats:
 def _print_camera_open(info: Any) -> None:
     req = info.requested
     rep = info.parameters.get("reported", {})
-    print(f"{info.camera_id} ← Gerät {info.device.get('index')}, Backend "
+    print(f"{info.camera_id}: Gerät {info.device.get('index')}, Backend "
           f"{info.device.get('backend')} (angefordert: {info.device.get('backend_requested')})",
           file=sys.stderr)
     print(f"  angefordert: {_mode(req.get('width'), req.get('height'), req.get('fps'), req.get('fourcc'))}",
@@ -421,10 +436,15 @@ def _cmd_info(args: argparse.Namespace, environ: Mapping[str, str]) -> int:
     session_dir = resolve_session(args.session, args.data_dir, environ)
     if args.json:
         try:
-            print((session_dir / SESSION_FILE).read_text(encoding="utf-8"), end="")
+            data = (session_dir / SESSION_FILE).read_bytes()
+            data.decode("utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             print(f"Fehler: {exc}", file=sys.stderr)
             return EXIT_FAILED
+        # Bytegenau (UTF-8) statt über die Textkodierung von stdout: umgeleitet sonst cp1252.
+        sys.stdout.flush()
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
         return EXIT_OK
     try:
         replay = ReplaySource(session_dir, allow_incomplete=True)
@@ -494,7 +514,7 @@ def _print_camera_info(cam: Any, replay: ReplaySource, cap: Mapping[str, Any] | 
     if len(ok_times) > 1:
         gaps = [b - a for a, b in zip(ok_times, ok_times[1:])]
         mean = (ok_times[-1] - ok_times[0]) / (len(ok_times) - 1)
-        print(f"  Abstand ok:   Mittel {mean / 1e6:.2f} ms (≈ {1e9 / mean:.2f} fps), min "
+        print(f"  Abstand ok:   Mittel {mean / 1e6:.2f} ms (ca. {1e9 / mean:.2f} fps), min "
               f"{min(gaps) / 1e6:.2f} ms, max {max(gaps) / 1e6:.2f} ms")
     if cap:
         print(f"  Erfassung:    {_capture_counts(cap)}")

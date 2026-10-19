@@ -3,6 +3,8 @@
 **Stand:** 18.10.2026 · **Übergabe-Commit:** der erste Commit nach `0381bed`, der diese Datei enthält (vom Nutzer auf dem MacBook erstellt und gepusht) · **Rechner:** Windows-Haupt-PC (**nicht** der Dell OptiPlex 3090, siehe [`../07-umgebungen.md`](../07-umgebungen.md)).
 
 > **Aktualisiert 19.10.2026 (ADR-0004):** Python-Basis ist jetzt **3.13.x** (bevorzugt 3.13.16) statt 3.11.x. Abschnitte A, C, D und J sind angepasst. Der Arbeitsauftrag in K ist der historische Auftrag vom 18.10.2026; für neue Umgebungen gilt `py -3.13`.
+>
+> **Aktualisiert 19.10.2026 (W-3/W-4, [`README.md`](README.md) §15):** Kodierungsfehler bei Umleitung behoben; `record` in PowerShell nicht umleiten (H); manueller Strg+C-Test ohne Kamera (I); erwartete Testanzahl 271 (F).
 
 Kurzfassung des Stands: M1a Schritt 1 und 2 sind umgesetzt, **M1a ist nicht abgenommen**. Auf macOS laufen 258/258 Tests grün (§7 unten). Eine echte Kameraaufnahme gab es noch nie; die MacBook-Kamera wurde bewusst nicht freigegeben. **Der erste echte Kameratest findet auf dem Windows-Haupt-PC statt.** Details: [`README.md`](README.md) §4 und §12.
 
@@ -85,13 +87,14 @@ Einen Hinweis auf eine neuere pip-Version ignorieren. Keine weiteren Pakete inst
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m pytest -W error -q
 ```
-Erwartet: `260 passed` in beiden Läufen (bis 18.10.2026: 258; der erste Windows-Lauf zeigte einen CRLF-Testfehler, behoben und um 2 Regressionstests ergänzt, siehe [`README.md`](README.md) §13). Testdateien nie mit `Path.write_text()` erzeugen: Das schreibt unter Windows CRLF, Format v1 verlangt LF. Stattdessen `write_lines`/`write_json` aus `tests/helpers.py` oder `write_bytes` verwenden. Ins Protokoll gehören die Kopfzeile (Plattform, Python-, NumPy-, OpenCV-Version), die Ergebniszeile und der Commit (`git rev-parse --short HEAD`).
+Erwartet: `271 passed` in beiden Läufen (seit 19.10.2026 mit 11 Tests zu W-3/W-4, [`README.md`](README.md) §15; davor 260, bis 18.10.2026: 258; der erste Windows-Lauf zeigte einen CRLF-Testfehler, behoben und um 2 Regressionstests ergänzt, siehe [`README.md`](README.md) §13). Testdateien nie mit `Path.write_text()` erzeugen: Das schreibt unter Windows CRLF, Format v1 verlangt LF. Stattdessen `write_lines`/`write_json` aus `tests/helpers.py` oder `write_bytes` verwenden. Ins Protokoll gehören die Kopfzeile (Plattform, Python-, NumPy-, OpenCV-Version), die Ergebniszeile und der Commit (`git rev-parse --short HEAD`).
 
 Erwartet und kein Fehler:
 - `libpng error: ...`-Meldungen (Tests mit absichtlich beschädigten PNGs),
-- Tests, die im eigenen Prozess Strg+C (`SIGINT`) auslösen.
+- Tests, die im eigenen Prozess Strg+C (`SIGINT`) auslösen,
+- unter Windows kurz aufblitzende bzw. unsichtbare Konsolen: `tests/test_cli_signals.py` sendet ein echtes Strg+C über eine eigene, versteckte Konsole.
 
-Diese Strg+C-Tests sind unter Windows **noch nie gelaufen**. Schlagen sie fehl, ist das ein Windows-Befund, der analysiert werden muss (siehe K).
+Die Strg+C-Tests laufen seit 19.10.2026 unter Windows grün ([`README.md`](README.md) §13, §15). Schlagen sie fehl, ist das ein Windows-Befund, der analysiert werden muss.
 
 Tests nicht mit gesetztem `PYTHONUTF8` ausführen. Das würde Kodierungsfehler verdecken, die unter Windows auftreten können.
 
@@ -122,6 +125,12 @@ Eine einzelne USB-Kamera reicht (Webcam oder eine OV9732). **Keine** Drei-Kamera
    ```
 5. Notieren: angeforderte, gemeldete und tatsächliche Werte (erstes Bild), gemessener Übernahme-Takt, fehlende Frames nach Ursache, Schreibzeit je Bild, Pufferspitze. Am Ende gibt `record` den Pfad der Sitzung (`Sitzung: ...`) aus.
 
+> **Ausgabe von `record` in PowerShell nicht umleiten** (kein `>`, `2>`, `|`, `Tee-Object`). Sonst beendet PowerShell den Prozess bei Strg+C sofort hart; die Sitzung bleibt im Absturzzustand `recording` ([`README.md`](README.md) §15.2). Für ein Protokoll stattdessen:
+> ```powershell
+> cmd /c ".venv\Scripts\python.exe -m localdarts_vision record -c cam_a=0 --duration 3 --backend msmf > record-log.txt 2>&1"
+> ```
+> (`record-log.txt` außerhalb des Repositorys ablegen oder danach löschen; die Datei ist cp1252-kodiert.)
+
 Bei 3 s reicht der Puffer (60 Bilder) in der Regel aus. Bei längeren Aufnahmen sind `buffer_full`-Verluste nach den MacBook-Messungen zu erwarten (README §10a). Das ist eine bekannte Grenze, kein neuer Fehler.
 
 ## I. Aufnahme verifizieren und wiedergeben
@@ -141,6 +150,33 @@ Ergänzend (empfohlen, jeweils kurz):
 - Datenstamm mit Umlaut und Leerzeichen, z. B. `--data-dir (Join-Path $HOME "LocalDarts Prüfung")`.
 - `$env:PYTHONPATH="src"; .\.venv\Scripts\python.exe tools\bench_png.py --levels 0,1,3 --threads 1,2` und `--session $s`. Die Werte sind **nur indikativ für den Haupt-PC**, nicht für den Dell.
 
+### Manueller Strg+C-Test ohne Kamera (W-4, ca. 2 Minuten)
+Bestätigt per Tastendruck, was [`README.md`](README.md) §15.2 automatisiert gezeigt hat. `tools\fake_record.py` führt `record` mit **simulierten** Kameras aus; es wird keine Kamera geöffnet. In einem normalen PowerShell-Fenster aus `vision\` (Ausgabe **nicht** umleiten):
+```powershell
+$env:PYTHONPATH = "src"
+$t = Join-Path $HOME "LocalDartsData-Strg-C-Test"     # außerhalb des Repositorys
+
+# a) einmal Strg+C, etwa 2 s nach "Aufnahme läuft"
+.\.venv\Scripts\python.exe tools\fake_record.py --duration 30 --data-dir $t --session-id strgc-1
+.\.venv\Scripts\python.exe -m localdarts_vision verify (Join-Path $t "strgc-1")
+
+# b) zweimal schnell Strg+C (langsames Speichern füllt den Puffer)
+.\.venv\Scripts\python.exe tools\fake_record.py --duration 30 --data-dir $t --session-id strgc-2 --sim-size 1280x720 --png-compression 9
+.\.venv\Scripts\python.exe -m localdarts_vision verify (Join-Path $t "strgc-2")
+
+Remove-Item -Recurse -Force $t                           # Testdaten entfernen
+```
+| Erwartet | a) einmal | b) zweimal |
+|---|---|---|
+| Meldung | `Strg+C: Aufnahme wird beendet …`, danach Zusammenfassung | zusätzlich `Sofortiger Abbruch durch Benutzer; Sitzung als 'aborted' geschlossen.` |
+| Zusammenfassung | `Status: complete; Stopgrund: interrupted` | `Status: aborted; Stopgrund: interrupted` |
+| Prompt | kommt erst nach der Zusammenfassung zurück | wie a) |
+| `$LASTEXITCODE` | 0 (notieren; nach Strg+C in PowerShell evtl. nicht aktualisiert) | 130 (dito) |
+| `verify` | `OK: …`, Prüfsumme stimmt | `OK: …` mit Warnung `status = aborted` |
+| Fehler | kein `Traceback` | kein `Traceback` |
+
+Abweichungen (z. B. Prompt kommt vor der Zusammenfassung, `status = recording`, `Traceback`) bitte mit Bildschirmtext melden.
+
 ## J. Häufige Probleme
 | Symptom | Ursache / Lösung |
 |---|---|
@@ -156,7 +192,9 @@ Ergänzend (empfohlen, jeweils kurz):
 | MSMF öffnet die Kamera sehr langsam | Häufig berichtetes Verhalten von OpenCV/MSMF [nicht geprüft]. Zum Vergleich `--backend dshow` verwenden und die Dauer notieren. |
 | Gemeldete Werte ≠ angefordert (z. B. kein MJPG, andere FPS) | Treiberangabe, kein Programmfehler. Maßgeblich ist das tatsächliche erste Bild. Abweichung protokollieren. |
 | Viele fehlende Frames `buffer_full` | Bekannte Grenze: einfädige PNG-Kodierung (README §10a, O-20). Kürzer aufnehmen oder `--png-compression 1` verwenden. Keine Codeänderung ohne Freigabe. |
-| `UnicodeEncodeError`, wenn die Ausgabe in eine Datei oder Pipe umgeleitet wird | Erwartetes Risiko (README §12, W-3): `info` schreibt `≈` auf stdout. Umgeleitete Ausgabe nutzt unter Windows die Codepage cp1252, die dieses Zeichen nicht kennt. Vorläufige Abhilfe: `$env:PYTHONIOENCODING = "utf-8"`. In der Konsole ohne Umleitung tritt der Fehler nicht auf. |
+| `UnicodeEncodeError`, wenn die Ausgabe in eine Datei oder Pipe umgeleitet wird | **Behoben 19.10.2026** (W-3, README §15.1). Nicht darstellbare Zeichen erscheinen jetzt als `\uXXXX`. Tritt der Fehler noch auf, ist ein älterer Stand ausgecheckt. |
+| Umlaute in umgeleiteter Ausgabe verfälscht (`Übernahme` → `▄bernahme`) | Windows PowerShell 5.1 liest die Ausgabe mit der Konsolen-Codepage 850, Python schreibt cp1252 (README §15.1). Abhilfe nur für die aktuelle Sitzung: `$env:PYTHONIOENCODING = "utf-8"; [Console]::OutputEncoding = [Text.Encoding]::UTF8`, oder `cmd /c "… > datei"` (cp1252, korrekt). Nicht für `record` mit Strg+C, siehe nächste Zeile. |
+| Nach Strg+C bleibt eine Aufnahme auf `status = recording`, `verify` meldet „nicht abgeschlossen“ | Die Ausgabe von `record` war in PowerShell umgeleitet (`>`, `\|`); PowerShell beendet den Prozess dann hart (README §15.2). Daten mit `verify --allow-incomplete` prüfen; künftig nicht umleiten bzw. `cmd /c "… > datei 2>&1"` verwenden. |
 | `PermissionError` beim Umbenennen (`os.replace`) | Möglicherweise sperrt der Virenscanner die Datei kurzzeitig [ungeprüft]. Befund mit Pfad protokollieren; Defender nicht abschalten. |
 | `replay --show` zeigt kein Fenster oder reagiert nicht | Das Fenster muss den Fokus haben, damit `q` wirkt; sonst Strg+C in PowerShell. Unter Windows ungetestet, Befund notieren. |
 | `git status` zeigt nach dem Klonen geänderte Dateien | Nicht durch Änderung der Git-Konfiguration „reparieren“. Mit `git diff --stat` ansehen und melden. |

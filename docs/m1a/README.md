@@ -1,6 +1,6 @@
 # M1a – Minimale Aufnahme- und Replay-Grundlage (Arbeitsstand)
 
-**Stand:** 18.10.2026 · **Status:** Schritt 1 (synthetische Quelle, Recorder, Replay, Tests) geprüft und freigegeben; **Schritt 2 umgesetzt** (Live-Quelle, Kommandozeile, Pufferung, PNG-Messung; §7–§11). **M1a ist nicht abgeschlossen und nicht abgenommen**: Stand der Abnahmekriterien in §4. **Plattform:** macOS und (seit 19.10.2026) Windows-Haupt-PC automatisiert getestet (§13), **ohne echte Kamera** (MacBook-Kamera bewusst nicht freigegeben). **Umgebungswechsel:** Die Entwicklung geht auf dem **Windows-Haupt-PC** weiter (nicht der Dell, siehe [`../07-umgebungen.md`](../07-umgebungen.md)). Übergabestand in §12, Anleitung in [`windows-handover.md`](windows-handover.md). **Python-Basis:** seit 19.10.2026 **Python 3.13** (ADR-0004; auf dem Haupt-PC umgestellt und getestet, §14; Dell und MacBook noch nicht). Die Testläufe in §3–§13 sind historisch mit Python 3.11 entstanden. **Kein Commit** durch Claude Code; Prüfung und Commit durch den Nutzer.
+**Stand:** 18.10.2026, ergänzt 19.10.2026 (Windows-Prüfpunkte W-3/W-4, §15) · **Status:** Schritt 1 (synthetische Quelle, Recorder, Replay, Tests) geprüft und freigegeben; **Schritt 2 umgesetzt** (Live-Quelle, Kommandozeile, Pufferung, PNG-Messung; §7–§11). **M1a ist nicht abgeschlossen und nicht abgenommen**: Stand der Abnahmekriterien in §4. **Plattform:** macOS und (seit 19.10.2026) Windows-Haupt-PC automatisiert getestet (§13), **ohne echte Kamera** (MacBook-Kamera bewusst nicht freigegeben). **Umgebungswechsel:** Die Entwicklung geht auf dem **Windows-Haupt-PC** weiter (nicht der Dell, siehe [`../07-umgebungen.md`](../07-umgebungen.md)). Übergabestand in §12, Anleitung in [`windows-handover.md`](windows-handover.md). **Python-Basis:** seit 19.10.2026 **Python 3.13** (ADR-0004; auf dem Haupt-PC umgestellt und getestet, §14; Dell und MacBook noch nicht). Die Testläufe in §3–§13 sind historisch mit Python 3.11 entstanden. **Kein Commit** durch Claude Code; Prüfung und Commit durch den Nutzer.
 
 Grundlagen: Plan [`../m0/06-m1a-aufnahme-replay-plan.md`](../m0/06-m1a-aufnahme-replay-plan.md), Format [`../formats/recording-v1.md`](../formats/recording-v1.md), Python/Abhängigkeiten [`../adr/ADR-0003-python-3-11-und-abhaengigkeiten.md`](../adr/ADR-0003-python-3-11-und-abhaengigkeiten.md), Bedienung [`../../vision/README.md`](../../vision/README.md).
 
@@ -232,8 +232,8 @@ Letzter Arbeitsschritt auf dem MacBook. Es wurden keine Funktionen geändert, nu
 |---|---|---|
 | W-1 | Testsuite unter Windows (Abnahmekriterium 2) – **erledigt 19.10.2026, 260/260, §13** | Haupt-PC |
 | W-2 | Erste echte Kameraaufnahme mit `verify` und `replay`, Backends MSMF und DSHOW (Abnahmekriterium 3) | Haupt-PC |
-| W-3 | **Konsolenkodierung:** Die CLI gibt Zeichen außerhalb von cp1252 aus (`≈`, `←`, `→`). Auf stderr ist das unkritisch, weil Python dort ersetzt statt abbricht. `info` schreibt `≈` aber auf **stdout**: Bei Umleitung in eine Datei oder Pipe unter Windows ist ein `UnicodeEncodeError` zu erwarten [Analyse am Code, nicht unter Windows geprüft]. Die Tests decken das nicht ab (sie fangen die Ausgabe in Python ab). Vorläufige Abhilfe: `$env:PYTHONIOENCODING = "utf-8"`. Ein Fix braucht eine Freigabe. | Haupt-PC prüfen |
-| W-4 | Strg+C-Tests (`signal.raise_signal(SIGINT)`) und echtes Strg+C in PowerShell | Haupt-PC |
+| W-3 | **Konsolenkodierung:** Die CLI gibt Zeichen außerhalb von cp1252 aus (`≈`, `←`, `→`). Auf stderr ist das unkritisch, weil Python dort ersetzt statt abbricht. `info` schreibt `≈` aber auf **stdout**: Bei Umleitung in eine Datei oder Pipe unter Windows ist ein `UnicodeEncodeError` zu erwarten [Analyse am Code, nicht unter Windows geprüft]. Die Tests decken das nicht ab (sie fangen die Ausgabe in Python ab). Vorläufige Abhilfe: `$env:PYTHONIOENCODING = "utf-8"`. Ein Fix braucht eine Freigabe. – **Erledigt 19.10.2026: Fehler reproduziert, behoben, Regressionstests, §15.1** | Haupt-PC |
+| W-4 | Strg+C-Tests (`signal.raise_signal(SIGINT)`) und echtes Strg+C in PowerShell – **Erfolgreich nachgewiesen 19.10.2026:** automatisiert mit echtem Konsolen-Strg+C (§15.2) und manuell per Tastendruck in einer interaktiven PowerShell (§15.3). **Der Tastendruck erfolgte über Microsoft Remote Desktop** (vom MacBook auf den Haupt-PC); ein Test direkt an der Windows-Tastatur ist möglich, für M1a aber nicht zwingend. Neuer Befund: Umleitung der `record`-Ausgabe in PowerShell führt bei Strg+C zum harten Beenden (§15.2) | Haupt-PC |
 | W-5 | `os.replace` bei Virenscanner, Pfade mit Umlaut/Leerzeichen, Auflösung von `perf_counter` unter Windows (§5) | Haupt-PC; Uhr verbindlich auf dem Dell |
 | W-6 | `replay --show` (Fenster) | Haupt-PC |
 | W-7 | PNG-Schreibtest mit echten Kamerabildern (§10a) | Haupt-PC indikativ, Dell verbindlich (M1b) |
@@ -309,3 +309,93 @@ Entscheidung und Begründung: [`../adr/ADR-0004-python-3-13-migration.md`](../ad
 Erwartete `libpng error`-Meldungen auf stderr wie bisher. Bei umgeleiteter Ausgabe erscheint `–` in der `--help`-Ausgabe als Ersatzzeichen; das ist das bekannte Kodierungsthema W-3 und unabhängig von der Python-Version.
 
 **Nicht geprüft:** Dell, MacBook, echte Kamera, OpenVINO, ONNX Runtime (R-27 bis R-30). **M1a ist weiterhin nicht abgenommen**; W-2 bis W-7 bleiben offen und werden künftig unter Python 3.13 geprüft.
+
+---
+
+## 15. Windows-Prüfpunkte W-3 (Kodierung) und W-4 (Strg+C) (19.10.2026)
+Rechner: **Windows-Haupt-PC (nicht der Dell)**, Windows 11 Pro 25H2 (Build 10.0.26200), Windows PowerShell 5.1.26100.9711, Python 3.13.16, Commit `cf45dd0` + nicht committete Änderungen dieses Abschnitts. **Keine Kamera geöffnet**: Alle Aufnahmen liefen mit simulierten Kameras (`tests/fake_camera.py`) über den unveränderten CLI-Code, Dauer jeweils wenige Sekunden, Daten nur in temporären Verzeichnissen außerhalb des Repositorys.
+
+**Prüfaufbau:** Jede Probe lief in einer **neuen, versteckten Konsole** (`CREATE_NEW_CONSOLE`) mit der Standardeinstellung dieses Rechners: Konsolen-Codepage 850 (OEM), ANSI-Codepage cp1252, kein `PYTHONUTF8`/`PYTHONIOENCODING`. Strg+C wurde mit `GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)` an alle Prozesse dieser Konsole gesendet. Das ist derselbe Weg, den ein Tastendruck Strg+C nimmt; ein Mensch hat dabei nicht gedrückt (§15.3).
+
+### 15.1 W-3: Konsolenkodierung – Fehler bestätigt und behoben
+**Reproduktion (vor der Änderung):** `info` einer synthetischen Sitzung (Notiz `Prüfung ≈ × – Ω`) brach bei jeder Umleitung mit `UnicodeEncodeError: 'charmap' codec can't encode character '≈'` ab, Exit-Code 1, Ausgabe nach der Hälfte abgeschnitten. Betroffen waren PowerShell `>`, `| Out-File`, `cmd /c "… > datei"` und `info --json` (Datei leer). In der Konsole ohne Umleitung war alles korrekt (Exit 0, `≈`, `Ω`, Umlaute richtig dargestellt).
+
+**Ursache (bestätigt):** Python 3.13 schreibt in die Konsole über die Unicode-Schnittstelle, kodiert umgeleitetes stdout/stderr unter Windows aber mit der ANSI-Codepage (`cp1252`). stdout bricht bei Zeichen außerhalb davon ab (gemeldete Fehlerbehandlung `surrogateescape`, für `≈` gleichbedeutend mit Abbruch); stderr ersetzt bereits (`backslashreplace`). Auslöser waren das feste `≈` in `info` sowie Nutzerdaten auf stdout: Notizen und Pfade mit Zeichen außerhalb cp1252 (`info`, `verify`, Zusammenfassung von `record` – dort **nach** dem Schließen der Sitzung, die Aufnahme selbst war also gültig, der Exit-Code aber 1).
+
+**Änderung (`vision/src/localdarts_vision/cli.py`, klein, ohne globale Einstellungen):**
+1. `robust_output_streams()` am Anfang von `main()`: stdout (und stderr, falls nötig) ersetzen nicht darstellbare Zeichen durch `\uXXXX` statt abzubrechen. Kodierung, Konsolen-Codepage und eine bewusst gesetzte Fehlerbehandlung (z. B. über `PYTHONIOENCODING`) bleiben unverändert.
+2. `info --json` gibt `session.json` **bytegenau** (UTF-8) aus, wie in der Hilfe versprochen („unverändert“), statt es in cp1252 umzukodieren.
+3. Feste Texte ohne Zeichen außerhalb cp1252: `≈` → `ca.`, `←` → `:`, `→` → `>` (`info`, Pufferangabe und Kamerazeile von `record`, Berechtigungshinweis). Umlaute, `×`, `–` und `…` sind in cp1252 enthalten und bleiben.
+
+**Ergebnis nach der Änderung (gleiche Probe):**
+| Fall | Exit-Code | Inhalt |
+|---|---|---|
+| Konsole ohne Umleitung (`info`, `replay --list`, Fehlermeldung mit `Ω`) | 0 / 0 / 2 | korrekt, auch `≈` und `Ω` in der Notiz |
+| PowerShell `info > datei`, `info \| Out-File` | 0 | vollständig; `≈`/`Ω` aus der Notiz als `≈`/`Ω`; **Umlaute, `×`, `–` verfälscht** (`Übernahme` → `▄bernahme`), weil Windows PowerShell 5.1 die Bytes der Anwendung mit der Konsolen-Codepage 850 statt cp1252 liest. Das ist Verhalten von PowerShell, kein Absturz |
+| `cmd /c "… info … > datei"` | 0 | cp1252, Umlaute/`×`/`–` korrekt, `≈`/`Ω` als `\uXXXX` |
+| PowerShell mit `$env:PYTHONIOENCODING="utf-8"` und `[Console]::OutputEncoding=[Text.Encoding]::UTF8` (nur diese Sitzung) | 0 | vollständig korrekt inkl. `≈`, `Ω`; Codepage nach Rücksetzen wieder 850 |
+| `info --json > datei` | 0 | Bytes = `session.json` (UTF-8); in PowerShell 5.1 durch dieselbe Umkodierung verfälscht, mit `cmd /c` bytegenau |
+| stderr umgeleitet (unbekannte Sitzung `…-Ω`) | 2 | unverändert: `Ω`; PowerShell verpackt stderr als `NativeCommandError` |
+| `verify`, `--help` umgeleitet | 0 | korrekt |
+| `replay --list \| Select-Object -First 2` | −1 | erste 2 Zeilen korrekt; PowerShell beendet den Prozess nach Erhalt der Zeilen (wie §15.2), kein Python-Fehler |
+
+**Regressionstests** (`vision/tests/test_cli_encoding.py`, 9 Tests): strikter cp1252-Strom wie unter Windows (auf jedem Betriebssystem) für `info`, `verify`, `replay`, `record` mit `≈`/`Ω` in Notiz und Datenstamm; `info --json` bytegleich zu `session.json`; feste Texte ohne Ersatzdarstellung; bewusst gesetzte Fehlerbehandlung bleibt; echter Prozess `python -m localdarts_vision` mit Pipe (Systemvoreinstellung und `PYTHONIOENCODING=cp1252`). **Gegenprobe:** Mit dem alten `cli.py` schlagen 8 der 9 Tests fehl (der neunte, `replay`, war nicht betroffen).
+
+**W-3 ist erledigt** (kein Absturz mehr, Exit-Codes korrekt). Verbleibend und dokumentiert: verfälschte Umlaute bei Umleitung **in Windows PowerShell 5.1** (Abhilfe oben bzw. `cmd /c`).
+
+### 15.2 W-4: echtes Strg+C – Ergebnis
+**Vorhandene Behandlung (Code geprüft, unverändert):** Das erste SIGINT setzt nur ein Flag und stellt den Standard-Handler wieder her. Die Schleife stoppt daraufhin die Quelle, speichert gepufferte Frames und schließt `complete` mit Stopgrund `interrupted`. Das zweite SIGINT löst `KeyboardInterrupt` aus: Recorder schließt `aborted`, Exit-Code 130. Der Signal-Handler wird im `finally` zurückgesetzt, Lesethreads sind Daemon-Threads und geben ihre Kamera selbst frei. Der Verbraucher wartet mit Zeitlimit (0,2 s), daher bleibt Strg+C auch unter Windows wirksam.
+
+**Echtes Strg+C, simulierte Aufnahme** (`tools/fake_record.py`, 320 × 240; für „zweimal“ 1280 × 720 mit PNG-Stufe 9, damit sich der Puffer füllt):
+| Szenario | Exit-Code | `status` / Stopgrund | Ende nach Strg+C | Befund |
+|---|---|---|---|---|
+| direkt, einmal | 0 | `complete` / `interrupted` | 0,09 s | 17 Frames; `verify` OK, Prüfsumme stimmt; Kamera freigegeben, kein hängender Lesethread, keine `.tmp` |
+| direkt, zweimal (0,5 s Abstand) | 130 | `aborted` / `interrupted` | 0,6 s | 11 Frames gespeichert, 8 gepufferte verworfen (`discarded_on_close`); `verify` OK mit Warnung; freigegeben |
+| PowerShell, einmal | – ¹ | `complete` / `interrupted` | 0,12 s | wie „direkt“ |
+| PowerShell, einmal, Puffer voll | – ¹ | `complete` / `interrupted` | 2,67 s | PowerShell kehrte erst zurück, **nachdem** Python alle 42 Frames gespeichert hatte |
+| PowerShell, zweimal | – ¹ | `aborted` / `interrupted` | 0,61 s | wie „direkt, zweimal“ |
+| PowerShell, `record … > datei` | – ¹ | **`recording`** (Absturzzustand) | 0,02 s | **Python-Prozess von PowerShell hart beendet**: kein Stopgrund, Ausgabedatei leer. `verify` → Exit 1 (nicht abgeschlossen); `verify --allow-incomplete` → OK, 16 Indexzeilen = 16 PNG, keine Reste |
+| PowerShell, `record … \| Out-File datei` | – ¹ | **`recording`** | 0,03 s | wie `> datei` |
+| PowerShell, `cmd /c "… record … > datei 2>&1"` | – ¹ | `complete` / `interrupted` | 0,1 s | Protokolldatei vollständig |
+
+¹ PowerShell bricht das aufrufende Skript bei Strg+C ab; `$LASTEXITCODE` war dort nicht auswertbar. Maßgeblich sind `session.json` und die Ausgabe.
+
+**Bestätigte Ursache des neuen Befunds:** Ist die Ausgabe eines Programms in PowerShell umgeleitet oder in eine Pipeline gegeben, beendet PowerShell 5.1 bei Strg+C das Programm selbst, wenige Millisekunden nach dem Signal; ohne Umleitung wartet PowerShell auf das Programm. Beobachtet in allen Läufen (auch der Exit-Code −1 bei `Select-Object -First` in §15.1); die PowerShell-Interna wurden nicht im Quelltext geprüft. Die Anwendung kann ein hartes Beenden nicht abfangen. Das absturzfeste Format (§8 des Formats) greift wie vorgesehen: keine Indexzeile ohne Bild, lesbar mit `--allow-incomplete`. **Konsequenz:** `record` in PowerShell **nicht** mit `>`, `2>`, `|`, `Tee-Object` o. Ä. aufrufen. Für ein Protokoll `cmd /c "… > datei 2>&1"` verwenden oder danach `info` aufrufen.
+
+**Automatisierte Tests** (`vision/tests/test_cli_signals.py`, 2 Tests, Hilfsskript `tests/ctrl_c_probe.py`): `record` als eigener Prozess mit simulierten Kameras, unter Windows echtes CTRL_C_EVENT in einer eigenen versteckten Konsole, unter macOS/Linux SIGINT an den Prozess. Geprüft: Exit-Code 0 bzw. 130, Status und Stopgrund, Kameras freigegeben, kein hängender Lesethread, keine `.tmp`, `verify_session` gültig. 10 Wiederholungen der CLI-, Signal- und Kodierungstests ohne Fehler. Die vorhandenen Tests mit `signal.raise_signal` (test_cli.py) laufen weiterhin.
+
+**Kleine Auffälligkeit (unverändert):** Nach doppeltem Strg+C meldet `verify` „Sitzung wurde nach einem Fehler beendet (status = aborted)“. Format v1 definiert `aborted` als „nach einem Fehler sauber geschlossen“; der Benutzerabbruch fällt darunter. Nur der Text ist ungenau.
+
+### 15.3 Manueller Strg+C-Test per Tastendruck (19.10.2026, Nutzer)
+Durchgeführt vom Nutzer nach `windows-handover.md` I („Manueller Strg+C-Test ohne Kamera“): interaktive PowerShell auf dem Windows-Haupt-PC, `tools\fake_record.py` (**simulierte Kameras, keine echte Kamera**), Ausgabe **nicht** umgeleitet. **Bedienung über Microsoft Remote Desktop vom MacBook aus**; die Tastenkombination Control+C wurde über die Remotedesktop-Sitzung an das PowerShell-Fenster übertragen. Ergebnisse laut Nutzerangabe (Bildschirmausgabe, nicht als Datei abgelegt):
+
+| Merkmal | A: einmal Strg+C | B: zweimal Strg+C |
+|---|---|---|
+| Meldung | geordnetes Beenden | „Sofortiger Abbruch“ erkannt |
+| `status` / Stopgrund | `complete` / `interrupted` | `aborted` / `interrupted` |
+| Zusammenfassung von `record` | 88 Frames, 0 fehlend | 30 Frames; 37 beim Beenden verworfen |
+| gespeichert / von `verify` dekodiert | 88 / 88 | 29 / 29 |
+| Prüfsumme | stimmt | stimmt |
+| `verify` | erfolgreich | erfolgreich |
+| `Traceback` | keiner | keiner |
+
+**Bewertung der Zähler in B (30 gemeldet, 29 gespeichert, 37 verworfen) – erwartetes Verhalten, keine Codeänderung:**
+- Die Zahl in der Zusammenfassung ist `delivered_total`: Frames, die die Quelle an die Speicherschleife **übergeben** hat. Gespeichert ist ein Frame erst, wenn PNG und Indexzeile geschrieben sind (`frames.total`).
+- Das zweite Strg+C löst `KeyboardInterrupt` im Hauptthread aus, typischerweise während `recorder.write()` gerade ein Bild kodiert oder schreibt (bei 1280 × 720 und PNG-Stufe 9 dauert das am längsten). Dieser eine Frame war übergeben, aber noch nicht im Index: 30 − 29 = 1. Die automatisierte Probe zeigte dasselbe Muster (12 übergeben, 11 gespeichert, §15.2).
+- Die 37 verworfenen Frames lagen beim Abbruch noch im Puffer (`discarded_on_close`). Beim sofortigen Abbruch werden sie bewusst nicht mehr gespeichert.
+- Die Schreibreihenfolge (Format §8: PNG über `.tmp` atomar umbenennen, **danach** Indexzeile) verhindert eine Indexzeile ohne Bild. Möglich ist höchstens eine nicht referenzierte PNG- oder `.tmp`-Datei des unterbrochenen Frames; `verify` meldet sie bei `aborted` nur als Warnung.
+- Die Gleichheit `delivered_total = frames.total` verlangen Format (§3a) und `verify` nur bei `status = complete`; bei `aborted` ist die Abweichung zulässig. Die Prüfsumme deckt genau die gespeicherten Frames ab und stimmte.
+- Mögliche spätere Verbesserung (nicht umgesetzt, Freigabe nötig): In der Zusammenfassung bei `aborted` zusätzlich „gespeichert: N“ ausgeben, damit die Zahlen nicht widersprüchlich wirken.
+
+**W-4 ist damit erfolgreich nachgewiesen**, mit der Einschränkung, dass der manuelle Tastendruck über **Microsoft Remote Desktop** erfolgte. Ein zusätzlicher Test direkt an der Windows-Tastatur des Haupt-PCs ist möglich, für den aktuellen M1a-Schritt aber **nicht zwingend erforderlich**: Ein Remotedesktop-Strg+C erreicht das Konsolenfenster als normale Tastatureingabe, und der automatisierte Test (§15.2) hat denselben Signalweg (CTRL_C_EVENT der Konsole) unabhängig davon geprüft. Mit echter Kamera wird Strg+C im Rahmen von W-2 ohnehin erneut geprüft.
+
+### 15.4 Tests
+| Befehl (aus `vision\`) | Ergebnis |
+|---|---|
+| `.venv\Scripts\python.exe -m pytest -W error -q tests/test_cli_encoding.py tests/test_cli_signals.py` | 11 passed |
+| `.venv\Scripts\python.exe -m pytest` | **271 passed** (26,7 s) |
+| `.venv\Scripts\python.exe -m pytest -W error -q` | **271 passed** (26,3 s) |
+
+271 = 260 bisherige + 9 (Kodierung) + 2 (Strg+C). pytest-Kopfzeile: `platform win32 -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0` / `python: 3.13.16, numpy: 2.4.6, opencv: 4.14.0`. Laufzeit +7 s gegenüber §14, überwiegend Subprozesse der neuen Tests.
+
+**Geänderte Dateien:** `vision/src/localdarts_vision/cli.py`; neu: `vision/tests/test_cli_encoding.py`, `vision/tests/test_cli_signals.py`, `vision/tests/ctrl_c_probe.py`, `vision/tools/fake_record.py`; Dokumentation (diese Datei, `windows-handover.md`, `vision/README.md`, `docs/06-entscheidungen-und-risiken.md`). Format v1, Abhängigkeiten und Python-Version unverändert. **M1a ist weiterhin nicht abgenommen**; offen bleiben W-2 (echte Kamera) und W-5 bis W-7. W-3 und W-4 sind erledigt (§15.1–§15.3).
