@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from fake_camera import FakeCapture, FakeFactory
-from helpers import THREE_CAMS, read_json, write_json
+from helpers import THREE_CAMS, read_json, read_lines, write_json, write_lines
 from localdarts_vision import cli
 from localdarts_vision.cli import ENV_DATA_DIR, ConfigError, main, parse_camera_arg, resolve_data_dir
 
@@ -284,10 +284,10 @@ def test_replay_of_live_session_confirms_digest(live_session, capsys):
 
 def test_replay_detects_changed_timestamps(live_session, capsys):
     index = live_session / "cam_a" / "frames.csv"
-    lines = index.read_text(encoding="utf-8").split("\n")
+    lines = read_lines(index)
     idx, status, t_mono, t_rel, file = lines[2].split(",")
     lines[2] = ",".join([idx, status, str(int(t_mono) + 1), str(int(t_rel) + 1), file])
-    index.write_text("\n".join(lines), encoding="utf-8")
+    write_lines(index, lines)  # LF wie im Format v1; write_text() schriebe unter Windows CRLF
     assert main(["replay", str(live_session)]) == 1
     assert "Prüfsumme weicht ab für cam_a" in capsys.readouterr().out
 

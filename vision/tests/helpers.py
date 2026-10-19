@@ -19,11 +19,13 @@ def read_json(path: Path) -> dict:
 
 
 def write_json(path: Path, obj: dict) -> None:
-    path.write_text(json.dumps(obj, indent=2), encoding="utf-8")
+    path.write_bytes((json.dumps(obj, indent=2) + "\n").encode("utf-8"))
 
 
+# Bytegenau lesen/schreiben: read_text()/write_text() übersetzen Zeilenenden je nach
+# Betriebssystem (Windows: CRLF) und würden das LF-Format v1 verfälschen bzw. CR verbergen.
 def read_lines(path: Path) -> list[str]:
-    return path.read_text(encoding="utf-8").split("\n")[:-1]
+    return path.read_bytes().decode("utf-8").split("\n")[:-1]
 
 
 def write_lines(path: Path, lines: list[str], *, trailing_newline: bool = True) -> None:

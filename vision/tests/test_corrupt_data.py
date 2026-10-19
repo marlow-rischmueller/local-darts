@@ -112,6 +112,13 @@ def test_partial_last_line_of_complete_session_is_rejected(session_dir):
         ReplaySource(session_dir)
 
 
+def test_index_with_crlf_line_endings_is_rejected(session_dir):
+    path = session_dir / "cam_a" / "frames.csv"
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    with pytest.raises(RecordingFormatError, match="Kopfzeile"):
+        ReplaySource(session_dir)
+
+
 @pytest.mark.parametrize("edit", [
     lambda lines: ["index,status"] + lines[1:],                         # Kopfzeile
     lambda lines: lines[:1] + [lines[1] + ",extra"] + lines[2:],        # Spaltenzahl

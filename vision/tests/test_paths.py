@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from helpers import THREE_CAMS, fixed_wall_clock, read_json
+from helpers import THREE_CAMS, fixed_wall_clock, read_json, read_lines, write_lines
 from localdarts_vision.recording import RecordingFormatError, ReplaySource, SyntheticSource, record
 from localdarts_vision.recording.format import check_relative_path, resolve_relative_path
 from localdarts_vision.recording.model import validate_camera_id, validate_session_id
@@ -46,6 +46,14 @@ def test_metadata_and_index_contain_only_relative_paths(make_recording, tmp_path
         for row in csv.DictReader(index_text.splitlines()):
             if row["status"] == "ok":
                 assert check_relative_path(row["file"]).parts[0] == cam["id"]
+
+
+def test_index_and_metadata_use_lf_line_endings_on_every_os(make_recording):
+    session_dir, _ = make_recording(camera_ids=THREE_CAMS, num_frames=3, drops={"cam_b": [1]})
+    for rel in ["session.json", *(f"{c}/frames.csv" for c in THREE_CAMS)]:
+        data = (session_dir / rel).read_bytes()
+        assert b"\r" not in data, rel
+        assert data.endswith(b"\n"), rel
 
 
 def test_session_directory_contains_exactly_the_referenced_files(make_recording):
@@ -99,9 +107,9 @@ def test_unsafe_paths_are_rejected(rel):
 def test_unsafe_path_in_index_is_rejected_on_open(make_recording):
     session_dir, _ = make_recording(num_frames=2)
     index = session_dir / "cam_a" / "frames.csv"
-    index.write_text(index.read_text(encoding="utf-8").replace("cam_a/00000001.png", "/tmp/x.png"),
-                     encoding="utf-8")
-    with pytest.raises(RecordingFormatError):
+    write_lines(index, [line.replace("cam_a/00000001.png", "/tmp/x.png")
+                        for line in read_lines(index)])
+    with pytest.raises(RecordingFormatError, match="nicht relativ"):
         ReplaySource(session_dir)
 
 

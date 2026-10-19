@@ -1,6 +1,6 @@
 # M1a – Minimale Aufnahme- und Replay-Grundlage (Arbeitsstand)
 
-**Stand:** 18.10.2026 · **Status:** Schritt 1 (synthetische Quelle, Recorder, Replay, Tests) geprüft und freigegeben; **Schritt 2 umgesetzt** (Live-Quelle, Kommandozeile, Pufferung, PNG-Messung; §7–§11). **M1a ist nicht abgeschlossen und nicht abgenommen**: Stand der Abnahmekriterien in §4. **Plattform:** nur macOS getestet, **ohne echte Kamera** (MacBook-Kamera bewusst nicht freigegeben). **Umgebungswechsel:** Die Entwicklung geht auf dem **Windows-Haupt-PC** weiter (nicht der Dell, siehe [`../07-umgebungen.md`](../07-umgebungen.md)). Übergabestand in §12, Anleitung in [`windows-handover.md`](windows-handover.md). **Kein Commit** durch Claude Code; Prüfung und Commit durch den Nutzer.
+**Stand:** 18.10.2026 · **Status:** Schritt 1 (synthetische Quelle, Recorder, Replay, Tests) geprüft und freigegeben; **Schritt 2 umgesetzt** (Live-Quelle, Kommandozeile, Pufferung, PNG-Messung; §7–§11). **M1a ist nicht abgeschlossen und nicht abgenommen**: Stand der Abnahmekriterien in §4. **Plattform:** macOS und (seit 19.10.2026) Windows-Haupt-PC automatisiert getestet (§13), **ohne echte Kamera** (MacBook-Kamera bewusst nicht freigegeben). **Umgebungswechsel:** Die Entwicklung geht auf dem **Windows-Haupt-PC** weiter (nicht der Dell, siehe [`../07-umgebungen.md`](../07-umgebungen.md)). Übergabestand in §12, Anleitung in [`windows-handover.md`](windows-handover.md). **Kein Commit** durch Claude Code; Prüfung und Commit durch den Nutzer.
 
 Grundlagen: Plan [`../m0/06-m1a-aufnahme-replay-plan.md`](../m0/06-m1a-aufnahme-replay-plan.md), Format [`../formats/recording-v1.md`](../formats/recording-v1.md), Python/Abhängigkeiten [`../adr/ADR-0003-python-3-11-und-abhaengigkeiten.md`](../adr/ADR-0003-python-3-11-und-abhaengigkeiten.md), Bedienung [`../../vision/README.md`](../../vision/README.md).
 
@@ -57,7 +57,7 @@ Der siebte Fehler (abgeschaltete Vorprüfung absoluter Pfade) verändert das Ver
 | # | Kriterium | Stand |
 |---|---|---|
 | 1 | Formatbeschreibung v1 dokumentiert | **erfüllt** (`docs/formats/recording-v1.md`, in Schritt 2 um optionale Felder §3a ergänzt) |
-| 2 | Automatisierte Tests grün auf macOS; Windows offen kennzeichnen | **macOS erfüllt** (258/258, §9, bestätigt §12); **Windows offen** (erster Lauf auf dem Windows-Haupt-PC, `windows-handover.md` F) |
+| 2 | Automatisierte Tests grün auf macOS; Windows offen kennzeichnen | **macOS erfüllt** (258/258, §9, bestätigt §12); **Windows-Haupt-PC erfüllt** (260/260 nach Korrektur eines Testfehlers, §13; 19.10.2026). Dell steht aus (M1b) |
 | 3 | Live-Aufnahme mit mindestens einer Kamera ~~auf macOS~~ **auf dem Windows-Haupt-PC** *(geändert 18.10.2026, Nutzervorgabe D-9: MacBook-Kamera bewusst nicht freigegeben)*, Replay mit identischer Reihenfolge und identischen Zeitstempeln | **offen – erster echter Kameratest auf dem Windows-Haupt-PC** (`windows-handover.md` H/I). Mit simulierten Kameras automatisiert nachgewiesen (Prüfsummenvergleich Live → Replay) |
 | 4 | Keine fest codierten OS-Pfade; keine Aufnahmedaten im Repository | **erfüllt** (Datenstamm über `--data-dir`/`LOCALDARTS_DATA_DIR`, kein Standardpfad; Datenstamm im Git-Repository wird abgelehnt; Tests schreiben nur in pytest-Temp-Verzeichnisse; `.gitignore` deckt `data/`, `recordings/`, `captures/` und `.venv/` ab) |
 | 5 | Abhängigkeiten mit Lizenzen dokumentiert; Bedienung beschrieben | **erfüllt**: keine neuen Abhängigkeiten (Lizenzen in ADR-0003); Bedienung mit vier Befehlen in `vision/README.md` |
@@ -230,7 +230,7 @@ Letzter Arbeitsschritt auf dem MacBook. Es wurden keine Funktionen geändert, nu
 **Noch offen bzw. fehlend:**
 | # | Was | Wo |
 |---|---|---|
-| W-1 | Testsuite unter Windows (Abnahmekriterium 2) | Haupt-PC |
+| W-1 | Testsuite unter Windows (Abnahmekriterium 2) – **erledigt 19.10.2026, 260/260, §13** | Haupt-PC |
 | W-2 | Erste echte Kameraaufnahme mit `verify` und `replay`, Backends MSMF und DSHOW (Abnahmekriterium 3) | Haupt-PC |
 | W-3 | **Konsolenkodierung:** Die CLI gibt Zeichen außerhalb von cp1252 aus (`≈`, `←`, `→`). Auf stderr ist das unkritisch, weil Python dort ersetzt statt abbricht. `info` schreibt `≈` aber auf **stdout**: Bei Umleitung in eine Datei oder Pipe unter Windows ist ein `UnicodeEncodeError` zu erwarten [Analyse am Code, nicht unter Windows geprüft]. Die Tests decken das nicht ab (sie fangen die Ausgabe in Python ab). Vorläufige Abhilfe: `$env:PYTHONIOENCODING = "utf-8"`. Ein Fix braucht eine Freigabe. | Haupt-PC prüfen |
 | W-4 | Strg+C-Tests (`signal.raise_signal(SIGINT)`) und echtes Strg+C in PowerShell | Haupt-PC |
@@ -240,3 +240,42 @@ Letzter Arbeitsschritt auf dem MacBook. Es wurden keine Funktionen geändert, nu
 | – | OV9732, drei Kameras, Hub, USB-Bandbreite, CPU-Last, Dauerbetrieb, O-20-Entscheidung | **nur Dell (M1b)** |
 
 **M1a ist nicht abgenommen.** Die Abnahme erfordert W-1 und W-2 sowie die Prüfung durch den Nutzer.
+
+---
+
+## 13. Windows-Haupt-PC: erster Testlauf (19.10.2026)
+Rechner: **Windows-Haupt-PC (nicht der Dell)**. Keine Kamera angeschlossen, keine Kameratests. Ergebnisse gelten nur für den Haupt-PC.
+
+**Ausgangslage:** Erster Lauf nach frischem Klon (Commit `fb9449e`): `257 passed, 1 failed`. Fehlgeschlagen: `tests/test_cli.py::test_replay_detects_changed_timestamps` mit `assert 'Prüfsumme weicht ab für cam_a' in ''`; `replay` meldete stattdessen `cam_a/frames.csv: Kopfzeile fehlt oder ist ungültig`.
+
+**Ursache (am Code bestätigt, reiner Testfehler):** Der Test schrieb die manipulierte `frames.csv` mit `Path.write_text()`. Ohne `newline`-Argument übersetzt Python beim Schreiben im Textmodus `\n` in `os.linesep`, unter Windows also in `\r\n`. Replay liest den Index bytegenau, trennt nur an `\n` (Format v1 §4: Zeilenende `\n` unabhängig vom Betriebssystem) und vergleicht die Kopfzeile exakt. Die Kopfzeile endete daher auf `\r` und wurde zu Recht abgelehnt, bevor der Prüfsummenvergleich lief. Recorder (`newline=""`, `lineterminator="\n"`) und Replay sind korrekt; **Produktionscode und Format v1 bleiben unverändert**, die strenge Prüfung ebenfalls.
+
+**Gleiches Muster in weiteren Tests (Prüfung aller `read_text`/`write_text`-Stellen):**
+| Stelle | Befund | Änderung |
+|---|---|---|
+| `test_cli.py::test_replay_detects_changed_timestamps` | schlug unter Windows fehl (s. o.) | Lesen/Schreiben über `read_lines`/`write_lines` (bytegenau, LF) |
+| `test_paths.py::test_unsafe_path_in_index_is_rejected_on_open` | **bestand unter Windows aus dem falschen Grund**: abgelehnt wurde die CRLF-Kopfzeile, nicht der unsichere Pfad (per Probe nachgewiesen) | bytegenau (LF) schreiben; zusätzlich `match="nicht relativ"`, damit der Test den beabsichtigten Fehler prüft |
+| `helpers.write_json` | schrieb `session.json` unter Windows mit CRLF. Für JSON unschädlich, weicht aber vom Recorder (LF) ab | bytegenau mit LF und Schlusszeilenumbruch, wie `write_json_atomic` |
+| `helpers.read_lines` | `read_text()` wandelt `\r\n` beim Lesen in `\n` und hätte CR in geprüften Dateien verborgen | bytegenau lesen |
+| `test_cli.py` (`session.json` = `"{"`), `test_paths.py` (`json.dumps` ohne Einrückung), `test_corrupt_data.py` (`open(..., newline="")`), alle `write_bytes`-Stellen | kein Zeilenumbruch bzw. bereits bytegenau | keine |
+
+**Neue Regressionstests (2):**
+- `test_paths.py::test_index_and_metadata_use_lf_line_endings_on_every_os`: `session.json` und alle `frames.csv` einer Drei-Kamera-Aufnahme (mit fehlendem Frame) enthalten kein `\r` und enden auf `\n`.
+- `test_corrupt_data.py::test_index_with_crlf_line_endings_is_rejected`: Ein in CRLF umgewandelter Index wird mit „Kopfzeile“ abgelehnt. Das hält die strenge Formatprüfung fest.
+
+**Geänderte Dateien:** `vision/tests/helpers.py`, `vision/tests/test_cli.py`, `vision/tests/test_paths.py`, `vision/tests/test_corrupt_data.py` (nur Tests); diese Dokumentation und `windows-handover.md` F.
+
+**Testlauf nach der Korrektur:**
+| Merkmal | Wert |
+|---|---|
+| Rechner | Windows-Haupt-PC, Windows 11 Pro 25H2 (Build 10.0.26200), AMD64 |
+| Python | 3.11.9, isolierte `vision\.venv` |
+| Pakete | numpy 2.4.6, opencv 4.14.0, pytest 9.1.1, pluggy 1.7.0 (pytest-Kopfzeile) |
+| Commit | `fb9449e` + nicht committete Teständerungen (s. o.) |
+| Einzeltest | `.venv\Scripts\python.exe -m pytest -W error -q tests/test_cli.py::test_replay_detects_changed_timestamps` → **1 passed** |
+| Testsuite | `.venv\Scripts\python.exe -m pytest` → **260 passed** (21,2 s); `-W error -q` → **260 passed** (21,5 s); keine übersprungenen Tests |
+| Arbeitsverzeichnis | `vision\` (Projektkonfiguration `vision/pyproject.toml`) |
+
+260 = 258 bisherige + 2 neue Regressionstests. Damit ist **W-1 erfüllt** (Abnahmekriterium 2 für Windows auf dem Haupt-PC). Die automatisierten Strg+C-Tests (`signal.raise_signal(SIGINT)`, W-4 teilweise) laufen unter Windows grün; echtes Strg+C in PowerShell ist mit W-2 noch zu prüfen. Laufzeit unter Windows ≈ 3× macOS, nicht weiter untersucht (indikativ, kein Dell-Wert).
+
+**Weiter offen:** W-2 (echte Kameraaufnahme), W-3 (Konsolenkodierung bei Umleitung), W-4 (echtes Strg+C), W-5, W-6, W-7. **M1a ist weiterhin nicht abgenommen.**

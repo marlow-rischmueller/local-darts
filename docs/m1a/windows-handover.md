@@ -83,7 +83,7 @@ Einen Hinweis auf eine neuere pip-Version ignorieren. Keine weiteren Pakete inst
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m pytest -W error -q
 ```
-Erwartet: `258 passed` in beiden Läufen. Ins Protokoll gehören die Kopfzeile (Plattform, Python-, NumPy-, OpenCV-Version), die Ergebniszeile und der Commit (`git rev-parse --short HEAD`).
+Erwartet: `260 passed` in beiden Läufen (bis 18.10.2026: 258; der erste Windows-Lauf zeigte einen CRLF-Testfehler, behoben und um 2 Regressionstests ergänzt, siehe [`README.md`](README.md) §13). Testdateien nie mit `Path.write_text()` erzeugen: Das schreibt unter Windows CRLF, Format v1 verlangt LF. Stattdessen `write_lines`/`write_json` aus `tests/helpers.py` oder `write_bytes` verwenden. Ins Protokoll gehören die Kopfzeile (Plattform, Python-, NumPy-, OpenCV-Version), die Ergebniszeile und der Commit (`git rev-parse --short HEAD`).
 
 Erwartet und kein Fehler:
 - `libpng error: ...`-Meldungen (Tests mit absichtlich beschädigten PNGs),
