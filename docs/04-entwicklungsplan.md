@@ -4,6 +4,12 @@
 
 **Änderung 18.10.2026 (M0-Review):** Reihenfolge präzisiert und neu nummeriert. Aufnahme/Replay (M1a), isolierter Baseline-Test (M2) und eine messwertbasierte Vision-Architekturentscheidung (M3) stehen jetzt **vor** der Integration in die eigene Anwendung. Zuordnung alt → neu: M1 → M1b, M2 → M4, M3 → M5, M4 → M6, M5 → M7, M6 → M8, M7 → M9, M8 → M10.
 
+**Priorisierung 19.10.2026 (Nutzerentscheidung, D-12):**
+- Die primäre Strategie ist die **Wiederverwendung einer bestehenden Open-Source-Darterkennung**. Zuerst wird in M2 untersucht, ob ThrowVision übernommen oder gezielt angepasst werden kann, einschließlich Leistung, Funktion und Lizenz von Code und Modellgewichten. M3 entscheidet auf Basis der tatsächlichen Ergebnisse.
+- Die Architekturhypothese einer ereignisgesteuerten Erkennung (H-01, `docs/m3/H-01-zustandsbasierte-ereigniserkennung.md`) ist **nachrangig** und kein Auftrag zur Eigenentwicklung.
+- Reduzierte Bildraten (5/10/15 fps, O-21) sind nur mögliche spätere Optimierungen. Sie werden **vor M2 nicht als Anforderung festgelegt**.
+- Die Meilensteinfolge bleibt unverändert.
+
 | Phase | Ziel | Liefergegenstand / Gate |
 |---|---|---|
 | M0 | Repository-Audit und technische Bestandsaufnahme | Dokumentenprüfung, Vergleichsmatrix, vorläufige Lizenzbewertung, empfohlene Test-Baseline, Risiken/offene Fragen, vorbereitete Experimente. **Ohne** Hardwaremessungen, Benchmarks, Genauigkeitsnachweise oder Integration fremder Komponenten. Abschluss nach Dokumentationsprüfung und Freigabe durch den Nutzer. |
