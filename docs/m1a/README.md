@@ -1,6 +1,6 @@
 # M1a – Minimale Aufnahme- und Replay-Grundlage (Arbeitsstand)
 
-**Stand:** 18.10.2026 · **Status:** Schritt 1 (synthetische Quelle, Recorder, Replay, Tests) geprüft und freigegeben; **Schritt 2 umgesetzt** (Live-Quelle, Kommandozeile, Pufferung, PNG-Messung; §7–§11). **M1a ist nicht abgeschlossen und nicht abgenommen**: Stand der Abnahmekriterien in §4. **Plattform:** macOS und (seit 19.10.2026) Windows-Haupt-PC automatisiert getestet (§13), **ohne echte Kamera** (MacBook-Kamera bewusst nicht freigegeben). **Umgebungswechsel:** Die Entwicklung geht auf dem **Windows-Haupt-PC** weiter (nicht der Dell, siehe [`../07-umgebungen.md`](../07-umgebungen.md)). Übergabestand in §12, Anleitung in [`windows-handover.md`](windows-handover.md). **Kein Commit** durch Claude Code; Prüfung und Commit durch den Nutzer.
+**Stand:** 18.10.2026 · **Status:** Schritt 1 (synthetische Quelle, Recorder, Replay, Tests) geprüft und freigegeben; **Schritt 2 umgesetzt** (Live-Quelle, Kommandozeile, Pufferung, PNG-Messung; §7–§11). **M1a ist nicht abgeschlossen und nicht abgenommen**: Stand der Abnahmekriterien in §4. **Plattform:** macOS und (seit 19.10.2026) Windows-Haupt-PC automatisiert getestet (§13), **ohne echte Kamera** (MacBook-Kamera bewusst nicht freigegeben). **Umgebungswechsel:** Die Entwicklung geht auf dem **Windows-Haupt-PC** weiter (nicht der Dell, siehe [`../07-umgebungen.md`](../07-umgebungen.md)). Übergabestand in §12, Anleitung in [`windows-handover.md`](windows-handover.md). **Python-Basis:** seit 19.10.2026 **Python 3.13** (ADR-0004; auf dem Haupt-PC umgestellt und getestet, §14; Dell und MacBook noch nicht). Die Testläufe in §3–§13 sind historisch mit Python 3.11 entstanden. **Kein Commit** durch Claude Code; Prüfung und Commit durch den Nutzer.
 
 Grundlagen: Plan [`../m0/06-m1a-aufnahme-replay-plan.md`](../m0/06-m1a-aufnahme-replay-plan.md), Format [`../formats/recording-v1.md`](../formats/recording-v1.md), Python/Abhängigkeiten [`../adr/ADR-0003-python-3-11-und-abhaengigkeiten.md`](../adr/ADR-0003-python-3-11-und-abhaengigkeiten.md), Bedienung [`../../vision/README.md`](../../vision/README.md).
 
@@ -75,7 +75,7 @@ Der siebte Fehler (abgeschaltete Vorprüfung absoluter Pfade) verändert das Ver
   - Auflösung von `perf_counter`.
 - **Gruppierung** lädt alle Indexeinträge in den Speicher. Für das Replay ist das unkritisch (nur Zeitstempel, keine Bilder); für eine Live-Verarbeitung wäre eine Streaming-Variante nötig.
 - **Git-Commit in den Metadaten** nur, wenn `git` verfügbar ist und aus einem Checkout gestartet wird; sonst `git: null`. `dirty` zählt auch unversionierte, nicht ignorierte Dateien.
-- **Python 3.11 endet am 31.10.2027**; numpy 2.5 unterstützt 3.11 bereits nicht mehr (ADR-0003, R-23).
+- **Python 3.11 endet am 31.10.2027**; numpy 2.5 unterstützt 3.11 bereits nicht mehr (ADR-0003, R-23). *→ 19.10.2026: Wechsel auf Python 3.13 (ADR-0004, §14).*
 
 ## 6. Offene Aufgaben nach Schritt 1 (Vorschlag aus Schritt 1, Stand nach Schritt 2)
 Die Punkte 1–4 sind in Schritt 2 umgesetzt (§7–§10). Abweichungen vom Vorschlag: Die Kommandozeile heißt `python -m localdarts_vision …` (wie im Auftrag), nicht `python -m localdarts_vision.recording …`. Die Live-Vorschau bei `record` entfällt; ein Vorschaufenster gibt es nur bei `replay --show`.
@@ -279,3 +279,33 @@ Rechner: **Windows-Haupt-PC (nicht der Dell)**. Keine Kamera angeschlossen, kein
 260 = 258 bisherige + 2 neue Regressionstests. Damit ist **W-1 erfüllt** (Abnahmekriterium 2 für Windows auf dem Haupt-PC). Die automatisierten Strg+C-Tests (`signal.raise_signal(SIGINT)`, W-4 teilweise) laufen unter Windows grün; echtes Strg+C in PowerShell ist mit W-2 noch zu prüfen. Laufzeit unter Windows ≈ 3× macOS, nicht weiter untersucht (indikativ, kein Dell-Wert).
 
 **Weiter offen:** W-2 (echte Kameraaufnahme), W-3 (Konsolenkodierung bei Umleitung), W-4 (echtes Strg+C), W-5, W-6, W-7. **M1a ist weiterhin nicht abgenommen.**
+
+---
+
+## 14. Python-3.13-Migration auf dem Windows-Haupt-PC (19.10.2026)
+Entscheidung und Begründung: [`../adr/ADR-0004-python-3-13-migration.md`](../adr/ADR-0004-python-3-13-migration.md) (D-10). Rechner: **Windows-Haupt-PC (nicht der Dell)**. Keine Code- oder Teständerungen, keine Kameratests, keine neuen Abhängigkeiten.
+
+**Vorgehen:**
+1. Bestehende `vision\.venv` geprüft: Python 3.11.9 (`C:\Python311`), Inhalt exakt die Pins aus ADR-0003 plus pip 26.2.1 und setuptools 65.5.0 (`ensurepip`). `pyvenv.cfg` und `pip freeze --all` außerhalb des Repositorys gesichert; nichts Projektspezifisches in der Umgebung.
+2. `vision/pyproject.toml`: `requires-python = ">=3.13,<3.14"`.
+3. `.venv` gelöscht und mit `C:\Python313\python.exe -m venv .venv` neu angelegt; `pip install -r requirements-dev.txt` (Pins unverändert). Andere Python-Installationen (3.10, 3.11, 3.12) und PATH unverändert.
+
+**Ergebnisse:**
+| Merkmal | Wert |
+|---|---|
+| Rechner | Windows-Haupt-PC (Intel Core i7-8700K), Windows 11 Pro 25H2 (Build 10.0.26200), AMD64 |
+| Python | **3.13.16** (`tags/v3.13.16:cbc944f`, MSC v.1944, 64 Bit), `vision\.venv` |
+| Pakete (`pip freeze --all`) | colorama 0.4.6, iniconfig 2.3.1, numpy 2.4.6 (`cp313-win_amd64`), opencv-python 4.14.0.94 (`cp37-abi3-win_amd64`), packaging 26.3, pip 26.2.1, pluggy 1.7.0, Pygments 2.21.0, pytest 9.1.1 |
+| `pip check` | `No broken requirements found.` |
+| NumPy-Importtest | `import numpy` aus `.venv`, Version 2.4.6, Rechenprobe ok (`-W error`) |
+| OpenCV-Importtest | `import cv2` aus `.venv`, Version 4.14.0; PNG-Roundtrip 1280 × 720 bitgenau; Media Foundation, DirectShow, FFMPEG, Win32-GUI im Build (`-W error`) |
+| Commit | `3310df1` + nicht committete Änderungen (Konfiguration, Dokumentation) |
+| Testsuite | `.venv\Scripts\python.exe -m pytest` → **260 passed** (19,2 s), keine übersprungenen Tests |
+| Testsuite `-W error` | `.venv\Scripts\python.exe -m pytest -W error -q` → **260 passed** (19,1 s) |
+| pytest-Kopfzeile | `platform win32 -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0` / `python: 3.13.16, numpy: 2.4.6, opencv: 4.14.0` |
+| CLI | `python -m localdarts_vision --help` → Exit-Code 0 |
+| Uhr | `time.get_clock_info("monotonic")`: 3.11.9 `GetTickCount64()` 0,015625 s; 3.13.16 `QueryPerformanceCounter()` 1e-07 s. `perf_counter` in beiden 1e-07 s |
+
+Erwartete `libpng error`-Meldungen auf stderr wie bisher. Bei umgeleiteter Ausgabe erscheint `–` in der `--help`-Ausgabe als Ersatzzeichen; das ist das bekannte Kodierungsthema W-3 und unabhängig von der Python-Version.
+
+**Nicht geprüft:** Dell, MacBook, echte Kamera, OpenVINO, ONNX Runtime (R-27 bis R-30). **M1a ist weiterhin nicht abgenommen**; W-2 bis W-7 bleiben offen und werden künftig unter Python 3.13 geprüft.

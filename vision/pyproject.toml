@@ -1,13 +1,14 @@
 # Projektmetadaten und Testkonfiguration der Vision-Werkzeuge.
 # Abhängigkeiten werden bewusst NICHT hier, sondern exakt gepinnt in
 # requirements.txt / requirements-dev.txt gepflegt (siehe docs/adr/ADR-0003-python-3-11-und-abhaengigkeiten.md).
+# Python-Basis 3.13.x seit 19.10.2026 (docs/adr/ADR-0004-python-3-13-migration.md).
 # Es gibt (noch) keinen Build-/Paketierungsschritt; pytest findet den Code über `pythonpath`.
 
 [project]
 name = "localdarts-vision"
 version = "0.1.0"
 description = "Local Darts – Vision-Werkzeuge (M1a: Aufnahme, Replay, Live-Quelle, CLI)"
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.13,<3.14"
 
 [tool.pytest.ini_options]
 minversion = "9.0"

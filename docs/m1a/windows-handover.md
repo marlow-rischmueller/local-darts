@@ -2,6 +2,8 @@
 
 **Stand:** 18.10.2026 · **Übergabe-Commit:** der erste Commit nach `0381bed`, der diese Datei enthält (vom Nutzer auf dem MacBook erstellt und gepusht) · **Rechner:** Windows-Haupt-PC (**nicht** der Dell OptiPlex 3090, siehe [`../07-umgebungen.md`](../07-umgebungen.md)).
 
+> **Aktualisiert 19.10.2026 (ADR-0004):** Python-Basis ist jetzt **3.13.x** (bevorzugt 3.13.16) statt 3.11.x. Abschnitte A, C, D und J sind angepasst. Der Arbeitsauftrag in K ist der historische Auftrag vom 18.10.2026; für neue Umgebungen gilt `py -3.13`.
+
 Kurzfassung des Stands: M1a Schritt 1 und 2 sind umgesetzt, **M1a ist nicht abgenommen**. Auf macOS laufen 258/258 Tests grün (§7 unten). Eine echte Kameraaufnahme gab es noch nie; die MacBook-Kamera wurde bewusst nicht freigegeben. **Der erste echte Kameratest findet auf dem Windows-Haupt-PC statt.** Details: [`README.md`](README.md) §4 und §12.
 
 Alle Befehle sind für **PowerShell** geschrieben und gehen vom Repository-Wurzelverzeichnis bzw. von `vision\` aus. `$HOME` ist das eigene Benutzerverzeichnis; es werden keine festen Pfade vorausgesetzt.
@@ -13,7 +15,7 @@ Alle Befehle sind für **PowerShell** geschrieben und gehen vom Repository-Wurze
 |---|---|---|
 | Windows 11 | `winver` | – |
 | Git für Windows | `git --version` | Installation z. B. `winget install --id Git.Git -e`. Enthält den Git Credential Manager (Anmeldung bei GitHub im Browser). |
-| Python **3.11.x**, 64 Bit | `py -3.11 --version` | siehe C. Andere Python-Versionen dürfen zusätzlich installiert sein. |
+| Python **3.13.x** (bevorzugt 3.13.16), 64 Bit | `py -3.13 --version` | siehe C. Andere Python-Versionen dürfen zusätzlich installiert sein und bleiben unverändert. |
 | Claude Code | `claude --version` | Installation nach der offiziellen Anleitung (docs.claude.com → Claude Code). Unter Windows wird Git für Windows vorausgesetzt. |
 | Zugang zum privaten GitHub-Repository | `git ls-remote https://github.com/marlow-rischmueller/CustomDartSoftware.git` | fragt beim ersten Mal nach der GitHub-Anmeldung |
 | Internet | – | nur für `git clone` und das einmalige `pip install`; die Werkzeuge selbst laufen offline |
@@ -41,22 +43,22 @@ git status                 # sauber; keine als geändert markierten Dateien
 ```
 Die Zeilenenden regelt `.gitattributes` (`eol=lf`, `.ps1`/`.bat`/`.cmd` mit CRLF). Die globale Git-Konfiguration muss dafür **nicht** geändert werden.
 
-## C. Python 3.11 prüfen
+## C. Python 3.13 prüfen
 ```powershell
-py -3.11 --version                                                         # erwartet: Python 3.11.x
-py -3.11 -c "import struct, sys; print(struct.calcsize('P') * 8, sys.executable)"   # erwartet: 64 ...
+py -3.13 --version                                                         # erwartet: Python 3.13.16
+py -3.13 -c "import struct, sys; print(struct.calcsize('P') * 8, sys.executable)"   # erwartet: 64 ...
 ```
-Fehlt 3.11, installieren (eine der beiden Möglichkeiten):
+Fehlt 3.13, installieren (nach Freigabe; eine der beiden Möglichkeiten):
 ```powershell
-winget install --id Python.Python.3.11 -e
+winget install --id Python.Python.3.13 -e
 ```
-oder den 64-Bit-Installer von python.org. Für 3.11 gibt es seit der Sicherheitsphase nur noch für ältere Patchversionen einen Windows-Installer, nach bisherigem Stand 3.11.9 [Annahme, beim Installieren notieren]. Das reicht; macOS nutzt 3.11.17. „Add to PATH“ ist nicht nötig, der Launcher `py` genügt. Installierte Versionen anzeigen: `py -0p` (klassischer Launcher) bzw. `py list` (neuer Python Install Manager).
+oder den 64-Bit-Installer 3.13.16 von python.org. Bei winget die tatsächlich installierte Patchversion notieren. Auf dem Haupt-PC liegt 3.13.16 unter `C:\Python313` (19.10.2026). *(Bis 18.10.2026 war 3.11.x die Basis, siehe ADR-0003.)* „Add to PATH“ ist nicht nötig, der Launcher `py` genügt. Installierte Versionen anzeigen: `py -0p` (klassischer Launcher) bzw. `py list` (neuer Python Install Manager).
 
 ## D. Virtuelle Umgebung anlegen
 ```powershell
 Set-Location vision
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe --version          # muss 3.11.x zeigen
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe --version          # muss 3.13.x zeigen
 ```
 Eine Aktivierung (`Activate.ps1`) ist **nicht** nötig. Alle Befehle rufen `.\.venv\Scripts\python.exe` direkt auf. Dadurch spielt die PowerShell-Ausführungsrichtlinie keine Rolle.
 
@@ -65,7 +67,7 @@ Eine Aktivierung (`Activate.ps1`) ist **nicht** nötig. Alle Befehle rufen `.\.v
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m pip freeze
 ```
-Erwartete Pakete (ADR-0003), unter Windows zusätzlich `colorama`:
+Erwartete Pakete (ADR-0003, unverändert unter 3.13 laut ADR-0004), unter Windows zusätzlich `colorama`:
 ```text
 colorama==0.4.6
 iniconfig==2.3.1
@@ -142,8 +144,8 @@ Ergänzend (empfohlen, jeweils kurz):
 ## J. Häufige Probleme
 | Symptom | Ursache / Lösung |
 |---|---|
-| `py` unbekannt, oder `python` öffnet den Microsoft Store | Python über winget/python.org installieren (C). Die Store-Weiterleitung kommt von den App-Ausführungsaliasen (*Einstellungen → Apps → Erweiterte App-Einstellungen → App-Ausführungsaliase*). Sie stört nicht, wenn `py -3.11` und `.\.venv\Scripts\python.exe` verwendet werden. |
-| `py -3.11` findet keine Installation | Mit `py -0p` bzw. `py list` prüfen und 3.11 installieren. Keine andere Version für `.venv` verwenden. |
+| `py` unbekannt, oder `python` öffnet den Microsoft Store | Python über winget/python.org installieren (C). Die Store-Weiterleitung kommt von den App-Ausführungsaliasen (*Einstellungen → Apps → Erweiterte App-Einstellungen → App-Ausführungsaliase*). Sie stört nicht, wenn `py -3.13` und `.\.venv\Scripts\python.exe` verwendet werden. |
+| `py -3.13` findet keine Installation | Mit `py -0p` bzw. `py list` prüfen und 3.13 installieren (nach Freigabe). Keine andere Version für `.venv` verwenden. |
 | `.venv` mit falscher Python-Version angelegt | `Remove-Item -Recurse -Force .venv` (nur in `vision\`), dann D wiederholen. |
 | `pip install`: „No matching distribution“ | 32-Bit-Python oder falsche Version (C prüfen). Sonst Internet oder Proxy prüfen. |
 | `import cv2`: „DLL load failed“ | Laut opencv-python-Dokumentation fehlt meist die Visual-C++-Laufzeit (VC++ 2015–2022 Redistributable, x64) oder bei Windows-N-Editionen das Media Feature Pack [nicht auf diesem Rechner geprüft]. |
@@ -162,7 +164,7 @@ Ergänzend (empfohlen, jeweils kurz):
 ---
 
 ## K. Arbeitsauftrag für Claude Code auf dem Windows-Haupt-PC
-Zum Kopieren in die erste Claude-Code-Sitzung (im Repository-Wurzelverzeichnis gestartet):
+Historischer Auftrag vom 18.10.2026 (damals Python 3.11; seit 19.10.2026 gilt 3.13, ADR-0004). Zum Kopieren in die erste Claude-Code-Sitzung (im Repository-Wurzelverzeichnis gestartet):
 
 ```text
 Wir setzen die Entwicklung auf dem Windows-Haupt-PC fort (NICHT der Dell OptiPlex 3090;

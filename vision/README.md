@@ -10,7 +10,7 @@ Erkennung, Kalibrierung und Benutzeroberfläche sind nicht enthalten.
 ## Struktur
 ```text
 vision/
-  pyproject.toml              # Metadaten + pytest-Konfiguration (kein Build-Schritt), Python >=3.11,<3.12
+  pyproject.toml              # Metadaten + pytest-Konfiguration (kein Build-Schritt), Python >=3.13,<3.14
   requirements.txt            # Laufzeitabhängigkeiten, exakt gepinnt
   requirements-dev.txt        # + pytest und transitive Abhängigkeiten, exakt gepinnt
   src/localdarts_vision/
@@ -29,30 +29,33 @@ vision/
   tests/                      # pytest, ohne Kamera lauffähig (simulierte Kameras: fake_camera.py)
   tools/bench_png.py          # PNG-Schreibtest (Durchsatz, Dateigrößen, CPU)
 ```
-Das Format ist in [`../docs/formats/recording-v1.md`](../docs/formats/recording-v1.md) beschrieben, die Python- und Abhängigkeitsentscheidung in [`../docs/adr/ADR-0003-python-3-11-und-abhaengigkeiten.md`](../docs/adr/ADR-0003-python-3-11-und-abhaengigkeiten.md).
+Das Format ist in [`../docs/formats/recording-v1.md`](../docs/formats/recording-v1.md) beschrieben, die Abhängigkeitsentscheidung in [`../docs/adr/ADR-0003-python-3-11-und-abhaengigkeiten.md`](../docs/adr/ADR-0003-python-3-11-und-abhaengigkeiten.md), die Python-Version in [`../docs/adr/ADR-0004-python-3-13-migration.md`](../docs/adr/ADR-0004-python-3-13-migration.md).
 
 ## Voraussetzungen
-- **Python 3.11.x** (gemeinsame Basis, ADR-0003; `requires-python = ">=3.11,<3.12"`)
+- **Python 3.13.x**, bevorzugt 3.13.16, 64 Bit (gemeinsame Basis seit 19.10.2026, ADR-0004; `requires-python = ">=3.13,<3.14"`). Bisher nur auf dem Windows-Haupt-PC geprüft; Dell und MacBook noch nicht.
 - keine GPU, kein Internet zur Laufzeit; Internet nur einmalig für `pip install`
 - für `record`: eine Kamera, die OpenCV öffnen kann; alle Tests laufen ohne Kamera
 
 ## Installation unter macOS
+Unter Python 3.13 noch nicht auf dem MacBook geprüft (ADR-0004). Geplanter Weg:
 ```bash
-# einmalig, falls python3.11 fehlt (Homebrew; ändert `python3` nicht):
-brew install python@3.11
+# einmalig, falls python3.13 fehlt (Homebrew; ändert `python3` nicht):
+brew install python@3.13
 
 cd vision
-python3.11 -m venv .venv
+rm -rf .venv                      # nur falls eine alte 3.11-Umgebung existiert
+python3.13 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
 ```
 
 ## Installation unter Windows 11 (Windows-Haupt-PC, später Dell)
-Noch nicht auf Windows durchgeführt. Die folgenden Schritte sind der geplante Weg und müssen beim ersten Mal geprüft werden. Ausführliche Schritt-für-Schritt-Anleitung mit Fehlerbehebung: [`../docs/m1a/windows-handover.md`](../docs/m1a/windows-handover.md). Haupt-PC und Dell sind verschiedene Rechner ([`../docs/07-umgebungen.md`](../docs/07-umgebungen.md)).
-1. Python 3.11 (64 Bit) von python.org installieren (oder `winget install --id Python.Python.3.11 -e`). Der Launcher `py` reicht, „Add to PATH“ ist nicht nötig. Seit der Sicherheitsphase von 3.11 gibt es nur noch für ältere Patchversionen einen Windows-Installer (vermutlich 3.11.9) [Annahme]. Das ist ausreichend.
+Auf dem Windows-Haupt-PC am 19.10.2026 mit Python 3.13.16 durchgeführt und getestet (`../docs/m1a/README.md` §14). Auf dem Dell noch nicht durchgeführt. Ausführliche Schritt-für-Schritt-Anleitung mit Fehlerbehebung: [`../docs/m1a/windows-handover.md`](../docs/m1a/windows-handover.md). Haupt-PC und Dell sind verschiedene Rechner ([`../docs/07-umgebungen.md`](../docs/07-umgebungen.md)).
+1. Python 3.13.16 (64 Bit) von python.org installieren (oder `winget install --id Python.Python.3.13 -e`, dabei die installierte Patchversion prüfen). Der Launcher `py` reicht, „Add to PATH“ ist nicht nötig. Andere installierte Python-Versionen bleiben unberührt.
 2. In PowerShell:
    ```powershell
    cd vision
-   py -3.11 -m venv .venv
+   py -3.13 -m venv .venv
+   .venv\Scripts\python.exe --version     # muss 3.13.x zeigen
    .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
    ```
 3. Falls PowerShell die Aktivierung von Skripten blockiert: Es ist keine Aktivierung nötig, alle Befehle rufen `.venv\Scripts\python.exe` direkt auf.
