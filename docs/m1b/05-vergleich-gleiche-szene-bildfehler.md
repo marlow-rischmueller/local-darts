@@ -183,6 +183,14 @@ Ergänzend kann der Nutzer bei aktiver App die Linse **kurz mit der Hand abdecke
 | 2 – nach dem ersten Wechsel | 01:05:48–01:06:03 | **A4** (ASMedia Port 4) | P9, P6: Ruhezustand | 768 B/Mikroframe | `…&MI_00\7&785EAF9&0&0000` | 1 |
 | 3 – nach dem zweiten Wechsel | 01:06:48–01:07:03 | **P6** (Intel Port 6) | P9, A4: Ruhezustand | 768 B/Mikroframe | `…&MI_00\6&1715945&0&0000` | 2 |
 
+> **Nachtrag 20.10.2026 (Widerspruch, ungeklärt; [`07-…`](07-tauschtest-p9-a4.md) §9):**
+> - Gemessen ist hier nur „App-Ansicht → Port“. Welche Kamera in der Glasschale die Ansicht zeigte, wurde nicht geprüft.
+> - Nach späterer Klarstellung des Nutzers gelten zwei Beobachtungen:
+>   1. Die Streifen in der App zeigte die physisch **MITTLERE** Kamera.
+>   2. P9 trägt die Perspektive der physisch **LINKEN** Kamera (Fenster oben links).
+> - Beides lässt sich nicht damit vereinbaren, dass die als gestreift gewählte Ansicht 1 über P9 streamte.
+> - Die Messdaten unten bleiben unverändert. Die Folgerungen „Übereinstimmung mit den OpenCV-Befunden“ und „dieselbe Kamera bzw. derselbe Anschluss“ sind damit **nicht belegt**.
+
 **Sicherheit:**
 - Die Zuordnung „App-Ansicht → Port“ ist für alle drei Ansichten **eindeutig**: Jeweils genau ein Port streamte, durchgehend über 15 s, und jeder Wechsel war im Protokoll sichtbar.
 - Dass Ansicht 1 die Kamera mit den früher beobachteten Streifen ist, beruht auf der **Auswahl des Nutzers**. Während der Messung wurden keine Streifen geprüft; sie mussten auch nicht auftreten.
@@ -241,7 +249,7 @@ Ergänzend kann der Nutzer bei aktiver App die Linse **kurz mit der Hand abdecke
 
 ## 8. Mögliche nächste Diagnoseschritte (je Freigabe)
 1. **Kamera der App-Streifen zuordnen** (§5; nur Hub-Zustand lesen, Nutzer bedient die App).
-2. **Neustart-Test** wie vorbereitet ([`04-…`](04-neustart-test-vorbereitung.md)). Szene und Licht dabei nicht verändern, damit die FPS vergleichbar bleiben.
+2. **Neustart-Test** wie vorbereitet ([`04-…`](04-neustart-test-vorbereitung.md)). Szene und Licht dabei nicht verändern, damit die FPS vergleichbar bleiben. *Durchgeführt am 20.10.2026 (`04-…` §6): alle drei ≈ 30 fps; in je 3 s keine beschädigten Bilder, auch nicht an P9. Das ist kein Nachweis, dass die Ursache behoben ist.*
 3. **Längere Einzelaufnahme von P9**, z. B. 30–60 s bei reduzierter Speicherlast, um die Fehlerrate statistisch zu erfassen. Freigabe nötig; die PNG-Last begrenzt die Dauer (R-24).
 4. **Tausch- bzw. Umstecktest P9 ↔ A4**, um Kamera und Port bzw. Kabel zu trennen (I-3, physischer Eingriff, Freigabe nötig).
 5. Später: Paralleltest (K3) und Dell.

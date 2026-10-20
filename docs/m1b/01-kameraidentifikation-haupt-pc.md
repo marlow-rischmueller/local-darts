@@ -2,6 +2,12 @@
 
 **Stand:** 19.10.2026 · **Status:** Untersuchung durchgeführt, **nicht abgenommen**; M1b ist nicht abgeschlossen.
 
+> **Nachtrag 20.10.2026 (Neustart-Test, [`04-neustart-test-vorbereitung.md`](04-neustart-test-vorbereitung.md) §6):**
+> - Die Tabellen unten beschreiben den Zustand **vor** dem Neustart und bleiben als Protokoll unverändert.
+> - Nach dem Neustart: DSHOW **0 = A4, 1 = P6, 2 = P9**, 3 = OBS. Die Instanz `YHTEK` liegt jetzt an **A4**. P9 hat eine neue ortsbasierte Instanz (`…\5&222E27AA&0&9`, Kamera `…&MI_00\6&399E6B34&0&0000`) mit neuer ContainerId. P6 ist unverändert.
+> - Unverändert sind nur die LocationPaths. Die Empfehlung in §8 ist damit bestätigt.
+> - I-1: Die Kamera an A4 meldet ebenfalls „YHTek“; für P6 ist das offen. I-2: für einen Neustart beantwortet.
+
 **Rechner:** Windows-Haupt-PC (Intel Core i7-8700K, 32 GB RAM, Windows 11 Pro 25H2, Build 10.0.26200). **Nicht der Dell OptiPlex 3090.** Alle Ergebnisse gelten **nur für diesen Rechner**. Der Dell hat andere USB-Controller und andere Anschlüsse und muss separat untersucht werden.
 
 **Software:** Python 3.13.16, OpenCV 4.14.0 (`vision/.venv`), Commit `856ecc1` mit sauberer Arbeitskopie. **Kein Produktionscode geändert, Format v1 unverändert.**

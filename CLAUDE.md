@@ -36,6 +36,15 @@ Baue eine lokale, offlinefähige, benutzerfreundliche Steel-Darts-Anwendung. Dre
 - Plattformunabhängig entwickeln: keine fest codierten betriebssystemspezifischen Pfade; Datenverzeichnisse konfigurierbar und außerhalb des Repositorys.
 - Updates nur nach manueller Freigabe, mit Backup, Health-Check und Rollback.
 
+## Lokale Arbeits- und Diagnosedateien *(Projektregel seit 20.10.2026)*
+- Projektspezifische Arbeitsdateien (Diagnoseskripte, Snapshots, temporäre Testdateien) grundsätzlich **innerhalb des Projektverzeichnisses** speichern.
+- Temporäre Diagnoseergebnisse in **`.local/`** ablegen (z. B. `.local/m1b/scripts/`, `.local/m1b/snapshots/`, `.local/m1b/results/`). `.local/` ist per `.gitignore` (`/.local/`) von Git ausgeschlossen und bleibt es.
+- Wiederverwendbare Werkzeuge bei Bedarf in versionierten Projektordnern ablegen (z. B. `vision/tools/`), nicht in `.local/`.
+- Externe Verzeichnisse nur verwenden, wenn technisch erforderlich oder ausdrücklich freigegeben. Ausnahme: Aufnahmen im Format v1 bleiben im konfigurierbaren Datenstamm außerhalb des Repositorys (`LOCALDARTS_DATA_DIR`, Standard `%USERPROFILE%\LocalDartsData`); `record` lehnt Datenstämme innerhalb eines Git-Repositorys bewusst ab.
+- Vorhandene externe Daten (z. B. `%USERPROFILE%\LocalDartsDiag\`, `LocalDartsData`) nicht eigenständig löschen oder verschieben.
+- Fremdsoftware (z. B. ThrowVision) bleibt in ihrer separaten Testumgebung (ADR-0002), nicht in `.local/`.
+- Messergebnisse werden weiterhin unter `docs/` dokumentiert; `.local/` enthält nur Rohdaten und Hilfsskripte.
+
 ## Dokumentationspflicht
 Architekturentscheidungen als ADRs, API-/Eventänderungen versionieren, Lizenz- und Herkunftsnachweise pflegen, Installations- und Wiederherstellungsschritte reproduzierbar halten. Bei widersprüchlichen Anforderungen erst Konflikt und Optionen darstellen.
 
