@@ -45,6 +45,15 @@ Baue eine lokale, offlinefähige, benutzerfreundliche Steel-Darts-Anwendung. Dre
 - Fremdsoftware (z. B. ThrowVision) bleibt in ihrer separaten Testumgebung (ADR-0002), nicht in `.local/`.
 - Messergebnisse werden weiterhin unter `docs/` dokumentiert; `.local/` enthält nur Rohdaten und Hilfsskripte.
 
+## Kontext- und tokenbewusstes Arbeiten *(Projektregel seit 24.10.2026)*
+Grundsatz: **So gezielt wie möglich, so vollständig wie nötig.**
+- Große Dateien, Logs und Werkzeugausgaben zuerst gezielt untersuchen (Suche, Filter, `offset`/`limit`, sofern verfügbar); große Dateien nicht wiederholt vollständig einlesen, wenn relevante Abschnitte genügen.
+- Vorhandene Ergebnisberichte und Dokumentation nutzen, bevor umfangreiche Rohdaten erneut gelesen werden.
+- Lange Diagnoseausgaben möglichst in lokalen Ergebnisdateien (`.local/`) speichern; Konsolenausgaben begrenzen.
+- Verbindliche Projektanweisungen (z. B. diese Datei) immer vollständig lesen.
+- Bei komplexer Fehlersuche, Architekturfragen, sicherheitsrelevanten Änderungen und abschließenden Prüfungen hat fachliche Vollständigkeit immer Vorrang vor Tokenersparnis.
+- Stichproben und gekürzte Ausgaben nie als vollständige Prüfung darstellen.
+
 ## Dokumentationspflicht
 Architekturentscheidungen als ADRs, API-/Eventänderungen versionieren, Lizenz- und Herkunftsnachweise pflegen, Installations- und Wiederherstellungsschritte reproduzierbar halten. Bei widersprüchlichen Anforderungen erst Konflikt und Optionen darstellen.
 
