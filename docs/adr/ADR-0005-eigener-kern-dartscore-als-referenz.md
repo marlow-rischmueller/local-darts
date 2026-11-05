@@ -1,6 +1,6 @@
 # ADR-0005 – Eigener Kern, dartscore als Referenz
 
-**Status:** selbst entschieden im Rahmen des Initialauftrags §5/§9.3 (05.11.2026), reversibel; Nutzerabnahme offen.
+**Status:** vom Nutzer am 05.11.2026 bestätigt (eigene Implementierung statt Übernahme); reversibel.
 **Bezug:** ADR-0001, ADR-0002 (bleibt für den Vision-Baseline-Test historisch gültig), Initialauftrag, Vertrag 03/04.
 
 ## Kontext
