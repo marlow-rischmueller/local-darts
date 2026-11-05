@@ -356,3 +356,69 @@ def test_n2_f3_occupancy_before_manual_dart_still_counts_until_takeout():
     game.play("S20")
     game.observe(LEER)
     assert game.view.current_player == "B"
+
+
+# --- Nachbesserung 3 -------------------------------------------------------------------------
+
+
+def test_n3_f1_mutating_handed_out_structures_never_affects_event():
+    game = driver(("A", "B"), legs_to_win_set=2)
+    game.play("S20", position=(1.0, 2.0))
+    live = game.view
+    event = game.match.events[-1]
+    before = event.to_dict()
+    for access in (
+        lambda: event.data.__reduce__()[1][0],
+        lambda: event.data.__reduce_ex__(5)[1][0],
+        lambda: event.data.__getstate__(),
+        lambda: event.data._store,
+    ):
+        try:
+            target = access()
+        except (TypeError, AttributeError):
+            continue
+        stack = [target]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                try:
+                    node["segment"] = "T20"
+                except TypeError:
+                    pass
+                stack.extend(node.values())
+            elif isinstance(node, (tuple, list)):
+                stack.extend(node)
+    assert event.to_dict() == before
+    assert event.data["segment"] == "S20"
+    assert Match.replay(game.match.events).state() == live
+
+
+def test_n3_f1_event_data_view_is_fresh_and_event_stays_hashable_picklable():
+    event = Event(seq=1, type="X", at=0.0, command_id="c", data={"a": {"b": [1, {"c": 2}]}})
+    assert event.data is not event.data
+    assert event.data == event.data
+    hash(event)
+    copy = pickle.loads(pickle.dumps(event))
+    assert copy == event and hash(copy) == hash(event)
+    with pytest.raises(TypeError):
+        event.data["a"]["b"] = 1
+    with pytest.raises(Exception):
+        event.seq = 2  # type: ignore[misc]
+
+
+def test_n3_f2_conflict_after_match_end_allows_nonfinalizing_observation():
+    game, _ = finished_conflict_game()
+    assert game.observe(BoardState.TEILENTNAHME).status == ACCEPTED
+    assert game.view.status is MatchStatus.HISTORISCH_KONFLIKT
+
+
+def test_n3_f2_conflict_after_match_end_nonfinalizing_empty_in_pause():
+    game, _ = finished_conflict_game()
+    assert game.set_mode(OperatingMode.PAUSE).status == ACCEPTED
+    assert game.observe(LEER).status == ACCEPTED
+
+
+def test_n3_f2_conflict_after_match_end_rejects_with_conflict_reason():
+    game, _ = finished_conflict_game()
+    for outcome in (game.record("S1"), game.next_player()):
+        assert outcome.status == REJECTED and outcome.reason == "historischer_konflikt"

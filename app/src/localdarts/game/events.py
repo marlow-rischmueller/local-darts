@@ -1,7 +1,8 @@
 """Append-only-Events. `data` ist JSON-fähig und die einzige Quelle des Zustands."""
 
+import json
 from collections.abc import Mapping
-from dataclasses import dataclass, fields
+from dataclasses import MISSING, dataclass, fields
 from enum import Enum, StrEnum
 from typing import Any
 
@@ -102,16 +103,38 @@ def thaw(value: Any) -> Any:
     return value
 
 
+class _EventData:
+    """Datendeskriptor: speichert kanonischen JSON-Text, liefert bei jedem Zugriff eine NEUE Ansicht."""
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self._key = "_" + name + "_json"
+
+    def __get__(self, obj: Any, owner: type | None = None) -> Any:
+        if obj is None:
+            return MISSING
+        return FrozenMapping(json.loads(obj.__dict__[self._key]))
+
+    def __set__(self, obj: Any, value: Any) -> None:
+        text = json.dumps(thaw(value), sort_keys=True, ensure_ascii=False)
+        obj.__dict__[self._key] = text
+
+
 @dataclass(frozen=True)
 class Event:
+    """Unveränderliches Event.
+
+    Die Daten liegen intern als kanonischer JSON-Text (unveränderlicher `str`). `data` erzeugt
+    bei jedem Zugriff eine neue `FrozenMapping`-Ansicht; Mutation einer herausgegebenen Struktur
+    (auch über `__reduce__`, `__getstate__`, `_store`) wirkt daher nie auf das Event zurück.
+    Bedrohungsmodell: versehentliche Mutation im Prozess, nicht absichtliche Manipulation
+    privater Attribute (`__dict__`).
+    """
+
     seq: int
     type: str
     at: float
     command_id: str
-    data: dict
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "data", freeze(self.data))
+    data: dict = _EventData()  # type: ignore[assignment]
 
     def to_dict(self) -> dict:
         """JSON-fähige, veränderliche Kopie des Events."""
