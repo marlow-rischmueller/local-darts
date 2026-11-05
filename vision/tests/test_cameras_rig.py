@@ -1040,3 +1040,27 @@ def test_factory_is_never_called_after_stop_returned(rigs: Rigs) -> None:
 
     assert log.calls == []
     assert all(h.release_calls == 0 for h in handles.values())
+
+
+def test_factory_is_never_called_by_helper_resumed_after_stop(rigs: Rigs) -> None:
+    handles = healthy()
+    log = OpenLog(handles, {})
+    rig = rigs.build([0, 1, 2], log)
+    entered, gate = threading.Event(), threading.Event()
+    original = rig._open_helper
+
+    def paused(reader, attempt) -> None:
+        entered.set()
+        gate.wait(GATE_TIMEOUT_S)
+        original(reader, attempt)
+
+    rig._open_helper = paused  # type: ignore[method-assign]
+    rig.start()
+    assert entered.wait(STOP_BOUND_S)
+
+    rig.stop()
+    gate.set()
+    wait_until(lambda: rigs.new_threads() == [])
+
+    assert log.calls == []
+    assert all(h.release_calls == 0 for h in handles.values())

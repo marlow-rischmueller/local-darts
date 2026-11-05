@@ -290,6 +290,11 @@ class CameraRig:
     def _open_helper(self, reader: _Reader, attempt: _OpenAttempt) -> None:
         handle: CameraHandle | None = None
         error: str | None = None
+        with self._lock:  # Gestoppte oder aufgegebene Versuche rufen die Fabrik nie mehr auf.
+            if self._stop.is_set() or attempt.abandoned:
+                with attempt.lock:
+                    attempt.done.set()
+                return
         try:
             handle = self._open_camera(reader.device)
             if not handle.isOpened():
