@@ -36,6 +36,13 @@ def send_ctrl_c(child: subprocess.Popen) -> None:
 def main() -> None:
     data_root, session_id, mode, result_path = sys.argv[1:5]
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+    if sys.platform == "win32":
+        # Startet der aufrufende Prozess (IDE, CI, Agent) Kinder mit deaktiviertem Strg+C, erben
+        # Probe und Aufnahme dieses Attribut, und CTRL_C_EVENT käme nie an. Hier zurücksetzen,
+        # damit das Attribut nicht an den Aufnahmeprozess weitergegeben wird.
+        import ctypes  # noqa: PLC0415
+
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
     env["PYTHONPATH"] = str(VISION / "src")
     argv = [sys.executable, str(VISION / "tools" / "fake_record.py"), "--duration", "60", "-q",
