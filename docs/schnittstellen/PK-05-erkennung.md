@@ -75,3 +75,11 @@ class DetectionMachine:
 - `reset_visit` macht das aktuelle ruhige Bild zur Basis: Steckende Darts werden nicht neu gemeldet, auf leerem Board folgt `RUHE`.
 - Hand in einer Kamera bei zwei optisch leeren Kameras: `UNBEKANNT`.
 - Zwei Darts innerhalb von `settle_s` sind außerhalb dieses Pakets; der Automat meldet dann mehrere Strukturen als `FusedDart` mit `UNSICHER` und erfindet keinen zweiten Treffer.
+
+## Festlegungen des Managers zu Teil a (05.11.2026)
+- Zwei Kameras, deren Spitzen weiter als `agreement_mm` auseinanderliegen: immer `UNSICHER`, auch wenn sich die Achsen schneiden. Ein falscher sicherer Treffer ist schlimmer als eine Rückfrage.
+- Eine Kamera: `UNSICHER`, Position ist ihre Spitze, Segment gesetzt.
+- „Fast parallel“: Achsenwinkel unter `min_axis_angle_deg = 8.0`.
+- `spread_mm` = größter Abstand der verwendeten Punkte zur gewählten Position. `SICHER` verlangt `wire_distance_mm >= spread_mm`.
+- `reason`-Werte: `keine_aenderung`, `zu_klein`, `zu_gross`, `nicht_laenglich`.
+- Ein globaler Helligkeitssprung ergibt `zu_gross`; es wird nicht normalisiert.
