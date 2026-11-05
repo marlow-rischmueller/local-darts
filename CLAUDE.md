@@ -1,5 +1,15 @@
 # Arbeitsregeln für Claude Code
 
+## Kurzstart *(seit 05.11.2026, Vorrang vor älteren Abschnitten dieser Datei)*
+- **Vorrang:** `docs/quellen/Initialauftrag_2026-11-05.md` ist verbindlich und ersetzt ältere Regeln zu Commits, Autonomie und Fremdcode auf Feature-Branches.
+- **Quellen:** Anforderungen v0.2 liegen entpackt unter `.local/quellen_2026-11-03/`; Neuaufbau aus dem ZIP im Projektstamm.
+- **Stand:** `docs/STATUS.md`, `docs/HANDOFF.md`, `docs/TASKS.md`, `docs/DECISIONS.md`.
+- **Architektur:** ADR-0005 (eigener Kern, dartscore nur als Referenz in `.local/oss_sandbox/`).
+- **Git:** lokal auf Feature-Branches committen, kein automatischer Merge nach `main`, kein Push.
+- **Rechner:** Dieser Dell (`Dart-PC`) ist Entwicklungs- und Zielsystem.
+- **Tests:** `cd vision; .venv\Scripts\python.exe -m pytest` und `cd app; .venv\Scripts\python.exe -m pytest`.
+- **Review:** `codex review` startet der Manager, nie der Implementierer.
+
 ## Auftrag
 Baue eine lokale, offlinefähige, benutzerfreundliche Steel-Darts-Anwendung. Drei OV9732-Kameras und eine **lokal auf der Ziel-CPU laufende Treffererkennung** (klassische Bildverarbeitung, geometrische Verfahren, kompakte ML-Modelle oder hybride Kombinationen) sind verbindliche Zielrichtung *(präzisiert am 18.10.2026, siehe `docs/adr/ADR-0001-erkennungsverfahren-ml-zulaessig.md`)*. Prüfe zuerst bewährte Open-Source-Lösungen; entwickle nicht neu, was zuverlässig und lizenzkonform übernommen werden kann.
 
