@@ -373,7 +373,7 @@ def test_log_03_event_data_is_json_ready():
     game = GameDriver(rich_config())
     rich_scenario(game)
     for event in game.match.events:
-        json.dumps(event.data, allow_nan=False)
+        json.dumps(event.to_dict()["data"], allow_nan=False)
 
 
 def test_log_04_event_carries_command_id_and_time():

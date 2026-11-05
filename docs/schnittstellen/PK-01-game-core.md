@@ -88,3 +88,6 @@ Manager-Entscheidungen zu den Review-Befunden; sie gelten bis zur Nutzerkorrektu
 4. **Belegungsnachweis je Visit:** Wird je Visit gespeichert, unabhängig davon, ob schon ein Dart gebucht ist. Belegung aus einem Vorvisit zählt nicht; Belegung ohne Dart schaltet nicht scharf.
 5. **`MatchView.visit_phases`:** Mapping `visit_id -> VisitPhase` für alle Visits; betroffene Visits zeigen `HISTORISCH_KONFLIKT`. `conflict_visit_ids` bleibt, `phase` meint weiter den aktuellen Visit.
 6. **`ManualNext`-Warnung:** `next_bei_belegtem_board` auch bei `TEILENTNAHME`.
+7. **Eventdaten ohne `dict`-Vererbung (Nachbesserung 2):** `Event.data` ist ein `FrozenMapping` (`collections.abc.Mapping`, kein `dict`, rekursiv, picklebar, gleich zu normalen Mappings). JSON ausschließlich über `Event.to_dict()`; `json.dumps(event.data)` ist nicht vorgesehen.
+8. **Matchende-Sperre nur ohne Konflikt:** Im `HISTORISCH_KONFLIKT` nach beendetem Match bleiben `CorrectDart`, `AbortMatch` und `SetMode` möglich; ein Abbruch dort ergibt `ABGEBROCHEN`.
+9. **Belegungsnachweis wird verbraucht:** Jede vollständige `LEER_VERIFIZIERT`-Beobachtung verbraucht den Nachweis des Visits, auch ohne Finalisierung mangels Darts. Belegung vor manueller Buchung gilt bis zur zugehörigen Entnahme.

@@ -57,7 +57,7 @@ def norm(event) -> tuple:
         event_type(event),
         event.at,
         event.command_id,
-        json.dumps(json.loads(json.dumps(event.data)), sort_keys=True),
+        json.dumps(json.loads(json.dumps(event.to_dict()["data"])), sort_keys=True),
     )
 
 

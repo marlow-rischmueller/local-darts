@@ -228,6 +228,7 @@ class GameState:
         if self.board is not BoardState.BELEGT_VERIFIZIERT:
             self.next_warning = False
         if self.board is BoardState.LEER_VERIFIZIERT:
+            self.occupied_visits.discard(self.current.visit_id)  # Nachweis verbraucht
             if free:
                 self.armed, self.may_resume = True, False
         elif self.board is BoardState.BELEGT_VERIFIZIERT:

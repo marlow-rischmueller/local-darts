@@ -213,3 +213,146 @@ def test_f6_manual_next_on_empty_board_has_no_warning():
     game.observe(LEER)
     game.next_player()
     assert "next_bei_belegtem_board" not in game.view.warnings
+
+
+# Nachbesserung 2 (Review 2): Befunde 1 bis 3
+
+import pickle
+
+from helpers import config
+from localdarts.game.events import FrozenMapping
+from localdarts.game.state import OperatingMode
+
+
+def test_n2_f1_data_is_not_a_dict_and_json_only_via_to_dict():
+    game = driver(("A",))
+    game.play("S20", position=(1.0, 2.0))
+    data = game.match.events[-1].data
+    assert not isinstance(data, dict)
+    assert isinstance(data, FrozenMapping)
+    with pytest.raises(TypeError):
+        json.dumps(data)
+    json.dumps(game.match.events[-1].to_dict())
+
+
+def test_n2_f1_inherited_dict_write_paths_change_nothing():
+    game = driver(("A",))
+    game.play("S20")
+    live = game.view
+    data = game.match.events[-1].data
+    with pytest.raises(TypeError):
+        dict.__init__(data, segment="T20")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        dict.__setitem__(data, "segment", "T20")  # type: ignore[arg-type]
+    assert data["segment"] == "S20"
+    assert game.view == live
+
+
+def test_n2_f1_dict_write_paths_fail_or_are_noop_on_data_and_nested():
+    game = driver(("A", "B"), legs_to_win_set=2)
+    game.play("S20", position=(1.0, 2.0))
+    live = game.view
+    for event in (game.match.events[-1], game.match.events[0]):
+        containers = [event.data] + [v for v in event.data.values() if isinstance(v, FrozenMapping)]
+        for data in containers:
+            before = event.to_dict()
+            for call in (
+                lambda: data.__init__(segment="T20"),
+                lambda: data.__init__({"segment": "T20"}),
+                lambda: data.__setitem__("segment", "T20"),
+                lambda: dict.__init__(data, segment="T20"),
+                lambda: dict.__setitem__(data, "segment", "T20"),
+                lambda: data.setdefault("x", 1),
+                lambda: data.pop("segment", None),
+                lambda: data.clear(),
+                lambda: data.update(segment="T20"),
+                lambda: data.__ior__({"segment": "T20"}),
+                lambda: setattr(data, "_store", {}),
+            ):
+                try:
+                    call()
+                except (TypeError, AttributeError):
+                    pass
+                assert event.to_dict() == before
+    assert Match.replay(game.match.events).state() == live
+
+
+def test_n2_f1_nested_mapping_is_frozen_mapping_and_init_is_noop():
+    event = Event(seq=1, type="X", at=0.0, command_id="c", data={"a": {"b": {"c": 1}}})
+    inner = event.data["a"]["b"]
+    assert isinstance(inner, FrozenMapping) and not isinstance(inner, dict)
+    inner.__init__(c=2)
+    event.data["a"].__init__({"b": 5})
+    assert event.to_dict()["data"] == {"a": {"b": {"c": 1}}}
+
+
+def test_n2_f1_equality_with_plain_mappings_and_pickle():
+    event = Event(seq=1, type="X", at=0.0, command_id="c", data={"a": {"b": 1}, "t": [1, 2]})
+    assert event.data == {"a": {"b": 1}, "t": (1, 2)}
+    assert event.data["a"] == {"b": 1}
+    for protocol in range(0, pickle.HIGHEST_PROTOCOL + 1):
+        copy = pickle.loads(pickle.dumps(event, protocol))
+        assert copy == event and isinstance(copy.data["a"], FrozenMapping)
+        with pytest.raises(TypeError):
+            copy.data["a"]["b"] = 2
+
+
+def finished_conflict_game():
+    """Zwei Legs zum Sieg, A gewinnt beide; Finish aus Leg 1 D20 -> S20: Konflikt nach Matchende."""
+    game = driver(("A", "B"), legs_to_win_set=2)
+    finish = game.win_leg("A")[-1]
+    game.win_leg("A")
+    assert game.view.status is MatchStatus.BEENDET
+    assert game.correct(finish.dart_id, "S20").status == ACCEPTED
+    assert game.view.status is MatchStatus.HISTORISCH_KONFLIKT
+    return game, finish
+
+
+def test_n2_f2_abort_possible_in_conflict_after_match_end():
+    game, _ = finished_conflict_game()
+    assert game.abort().status == ACCEPTED
+    assert game.view.status is MatchStatus.ABGEBROCHEN
+
+
+def test_n2_f2_set_mode_and_correction_possible_in_conflict_after_match_end():
+    game, finish = finished_conflict_game()
+    assert game.set_mode(OperatingMode.PAUSE).status == ACCEPTED
+    assert game.view.mode is OperatingMode.PAUSE
+    assert game.set_mode(OperatingMode.MANUELL).status == ACCEPTED
+    assert game.correct(finish.dart_id, "D20").status == ACCEPTED
+    assert game.view.status is MatchStatus.BEENDET
+
+
+def test_n2_f2_conflict_free_finished_match_still_locked():
+    game = driver(("A", "B"), legs_to_win_set=2)
+    game.win_leg("A")
+    game.win_leg("A")
+    for outcome in (game.abort(), game.set_mode(OperatingMode.PAUSE), game.record("S1")):
+        assert outcome.status == REJECTED and outcome.reason == "match_finished"
+
+
+def test_n2_f2_conflict_after_end_still_rejects_evaluating_commands():
+    game, _ = finished_conflict_game()
+    assert game.record("S1").status == REJECTED
+    assert game.next_player().status == REJECTED
+
+
+def test_n2_f3_consumed_occupancy_does_not_finalize_later_dart():
+    game = driver(("A", "B"))
+    game.observe(BELEGT)
+    game.observe(LEER)  # verbraucht den Nachweis, keine Darts: keine Finalisierung
+    assert game.view.current_player == "A"
+    visit = game.view.current_visit_id
+    game.play("MISS")
+    assert game.observe(LEER).status == ACCEPTED
+    assert game.view.current_player == "A"
+    assert game.view.current_visit_id == visit
+    assert Match.replay(game.match.events).state() == game.view
+
+
+def test_n2_f3_occupancy_before_manual_dart_still_counts_until_takeout():
+    game = driver(("A", "B"))
+    game.observe(BELEGT)
+    game.play("S20")
+    game.observe(LEER)
+    assert game.view.current_player == "B"
