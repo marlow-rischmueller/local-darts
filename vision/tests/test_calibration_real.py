@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from localdarts_vision.calibration import (
+    CalibrationError,
     CalibrationStatus,
     compensate,
     is_mirrored,
@@ -81,3 +82,65 @@ def test_real_drift_between_empty_frames_is_small(real) -> None:
     frame = _read(images[-1])
     res = compensate(cal, reference, frame)
     assert res.drift_px < 12.0, f"{cal.camera_id}: drift_px={res.drift_px}"
+
+
+# --- Nachbesserung Review 1, Befund 8: bekannte Transformationen auf Realbilder ---
+CONTROL_POINTS_MM = np.array(
+    [[0.0, 0.0], [30.0, 20.0], [-80.0, 60.0], [135.0, -40.0], [-20.0, -150.0], [60.0, 140.0], [-140.0, -30.0]]
+)
+
+
+def _reference(cal) -> np.ndarray:
+    path = Path(cal.source).parent / "board_reference.png"
+    if not path.is_file():
+        pytest.skip(f"board_reference.png fehlt: {path}")
+    return _read(path)
+
+
+def _known_transform(shape: tuple[int, int, int]) -> np.ndarray:
+    h, w = shape[:2]
+    m = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), 0.4, 1.004)  # 0,4 Grad, 0,4 % Skalierung
+    m[:, 2] += (6.0, -4.0)
+    return np.vstack([m, [0.0, 0.0, 1.0]])
+
+
+def _project(m: np.ndarray, pts: np.ndarray) -> np.ndarray:
+    v = m @ np.vstack([pts.T, np.ones(len(pts))])
+    return (v[:2] / v[2]).T
+
+
+def test_real_known_transformation_is_recovered_at_independent_points(real) -> None:
+    cal, _ = real
+    ref = _reference(cal)
+    m = _known_transform(ref.shape)
+    frame = cv2.warpPerspective(ref, m, (ref.shape[1], ref.shape[0]), flags=cv2.INTER_LINEAR)
+    res = compensate(cal, ref, frame)
+    expected = _project(m, cal.to_image(CONTROL_POINTS_MM))
+    got = _project(res.homography, CONTROL_POINTS_MM)
+    err = np.linalg.norm(got - expected, axis=1)
+    assert err.max() <= 1.5, f"{cal.camera_id}: Kontrollpunktfehler {err.round(2)}"
+    assert res.drift_px > 3.0  # eine Identitätskorrektur würde hier scheitern
+
+
+def test_real_board_moved_in_front_of_unchanged_background_raises(real) -> None:
+    cal, _ = real
+    ref = _reference(cal)
+    shift = np.array([[1, 0, 25.0], [0, 1, 0.0]], np.float32)
+    moved = cv2.warpAffine(ref, shift, (ref.shape[1], ref.shape[0]), flags=cv2.INTER_LINEAR)
+    ang = np.linspace(0, 2 * np.pi, 120, endpoint=False)
+    rim = np.stack([172.0 * np.sin(ang), 172.0 * np.cos(ang)], axis=1)
+    mask = np.zeros(ref.shape[:2], np.uint8)
+    cv2.fillPoly(mask, [np.round(cal.to_image(rim) + (25.0, 0.0)).astype(np.int32)], 255)
+    frame = np.where(mask[..., None] > 0, moved, ref)  # Scheibe verschoben, Hintergrund unverändert
+    with pytest.raises(CalibrationError):
+        compensate(cal, ref, frame)
+
+
+def test_real_local_motion_only_raises(real) -> None:
+    cal, _ = real
+    ref = _reference(cal)
+    frame = cv2.GaussianBlur(ref, (0, 0), 40)  # praktisch merkmalslos
+    x, y = np.round(cal.to_image(np.array([[0.0, 0.0]]))[0]).astype(int)
+    frame[y - 30 : y + 30, x - 30 + 6 : x + 30 + 6] = ref[y - 30 : y + 30, x - 30 : x + 30]  # nur ein Stück, 6 px
+    with pytest.raises(CalibrationError):
+        compensate(cal, ref, frame)

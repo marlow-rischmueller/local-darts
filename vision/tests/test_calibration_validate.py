@@ -68,7 +68,7 @@ def test_mirrored_image_with_correctly_converted_calibration_may_be_valid(tmp_pa
     frame = render_scene(h, mirror=True)
     cal = _cal(tmp_path, h @ mirror_x())
     assert is_mirrored(cal) is True
-    res = validate_orientation(cal, frame)
+    res = validate_orientation(cal, frame, mirrored_input=True)
     assert res.status is CalibrationStatus.GUELTIG, res.details
 
 
