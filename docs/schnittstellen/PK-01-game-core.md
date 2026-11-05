@@ -58,3 +58,24 @@ match.state() -> MatchView
 - Nach `BEENDET` wird jedes Kommando außer Korrektur abgewiesen (EVT-12).
 - Legstarter rotieren nach fester Startfolge (DEF-V02-05).
 - `SetMode(PAUSE)`: automatische und manuelle Darts abgewiesen. Rückkehr: `armed` erst nach neuem `ObserveBoard(LEER_VERIFIZIERT)` oder passendem `BELEGT_VERIFIZIERT` je Vertrag EVT-10.
+
+## Nachtrag Version 2: Festlegungen des Managers (05.11.2026)
+Reversible Auslegungen des Vertrags, jeweils bis zur Nutzerkorrektur gültig.
+
+| Nr. | Punkt | Festlegung |
+|---|---|---|
+| F-1 | `scores` im offenen Visit | Vorläufiger Rest nach dem letzten Dart; nach Bust wieder Visit-Anfang |
+| F-2 | `MatchView.darts` | Alle Darts des Matches in Wurfreihenfolge, damit Korrekturen auswählbar sind |
+| F-3 | `Segment` | `points` = Gesamtwert (T20 = 60), `base` = 20, `multiplier` = 3 |
+| F-4 | `armed` nach Finalisierung | Finalisiert `LEER_VERIFIZIERT` den Visit, ist der Folgevisit sofort `armed`. Nach `ManualNext` braucht es eine neue Leer-Beobachtung (EVT-09) |
+| F-5 | Anfangszustand | `mode=AUTOMATIK_FREI`, `board=UNBEKANNT`, `armed=False`. `SetMode` auf den gleichen Modus: `REJECTED`, Grund `mode_unchanged` |
+| F-6 | EVT-13 | Status `ACCEPTED`, `revision` + 1, `MatchStatus` und betroffene Visit-`phase` = `HISTORISCH_KONFLIKT`, `legs` bleiben der letzte Stand, Warnung `historischer_konflikt`, `winner=None`. `CONFLICT` bleibt veralteter `base_revision` vorbehalten |
+| F-7a | Korrektur des entscheidenden Checkouts ohne Folgespiel (Match beendet oder Folgeleg ohne Darts) | Regulär neu berechnen: Leg-/Match-Gewinn entfällt, `status=LAEUFT`, Visit wieder `OFFEN` bzw. `VORLAEUFIG_GESPERRT`; keine Events entfernen |
+| F-7b | Korrektur erzeugt Checkout/Bust auf früherem Dart desselben Visits | Spätere Darts bleiben erhalten mit `DartView.voided=True`, zählen nicht, Warnung `darts_entwertet` |
+| F-8 | `CorrectDart.position` | Rohposition bleibt in `position`; neue Angabe landet in `DartView.corrected_position` |
+| F-9 | `Source.BOT` | Nicht an `armed` gebunden, in `PAUSE` abgewiesen |
+| F-10 | Sperren | Nach `ABGEBROCHEN` wird alles abgewiesen. In `PAUSE` werden `ManualNext` und `CorrectDart` abgewiesen. Veraltete `ObserveBoard`: `REJECTED` |
+| F-11 | Sets | `leg_number` zählt je Set. Die Startfolge rotiert über die Gesamtzahl der Legs im Match |
+| F-12 | Treffer auf 0 | Nur `MISS`, kein `S0`. Doppelte Spielernamen: `ValueError` |
+
+**Bestätigt** (vom Testagenten ausgelegt): `legs_to_win_set`/`sets_to_win_match` ≤ 0 ergeben `ValueError`; `slot` beginnt bei 1; `score_after` eines Bust-Darts ist der Visit-Anfang; Belegung aus dem Vorvisit zählt nicht; Leer-Beobachtung in `PAUSE` finalisiert nicht; `BELEGT_VERIFIZIERT` ohne Dart schaltet nicht scharf; `armed=False` in `MANUELL`, `AUTOMATIK_GESPERRT`, `RECOVERY_PRUEFUNG`; `Source` liegt in `commands.py`; `visit_id=None` bei `ObserveBoard` meint den aktuellen Visit.
