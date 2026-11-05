@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from fake_camera import FakeCapture, read_no_of, wait_until
-from localdarts_vision.cameras.health import FrameHealth, FrameStatus
+from localdarts_vision.cameras.health import FrameHealth, FrameStatus, Observation
 from localdarts_vision.cameras.rig import CameraRig, open_dshow
 
 FRAME_SIZE = (160, 120)
@@ -62,25 +62,39 @@ def block_from(read_no: int, gate: threading.Event) -> Callable[[int], None]:
     return on_read
 
 
-def raise_from(read_no: int, error: Exception) -> Callable[[int], None]:
-    def on_read(n: int) -> None:
-        if n >= read_no:
-            raise error
+class SwitchCapture(FakeCapture):
+    """Gültiges, offenes Handle, das sich normal verhält, bis der Test einen Schalter setzt.
 
-    return on_read
+    Ersetzt `FreezingCapture(freeze_from=…)`: Ein Zählerwert sagt nichts darüber, ob das Rig
+    zuvor schon Normalbetrieb gesehen hat. Mit Schaltern bestimmt der Test den Zeitpunkt.
 
+    - `freeze`: liefert ab dann immer dasselbe Bild (EVT-15).
+    - `fail`: `read()` liefert (False, None); wieder löschen = Gerät kehrt zurück.
+    - `raise_error`: `read()` wirft `error`.
+    - `block`: `read()` hängt, bis `gate` gesetzt wird; `blocked` meldet das Erreichen.
+    """
 
-class FreezingCapture(FakeCapture):
-    """Gültiges, offenes Handle, das ab `freeze_from` immer dasselbe Bild liefert (EVT-15)."""
-
-    def __init__(self, freeze_from: int, **kwargs) -> None:
+    def __init__(self, gate: threading.Event | None = None, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.freeze_from = freeze_from
+        self.freeze = threading.Event()
+        self.fail = threading.Event()
+        self.raise_error = threading.Event()
+        self.block = threading.Event()
+        self.blocked = threading.Event()
+        self.gate = gate if gate is not None else threading.Event()
+        self.error: Exception = RuntimeError("Lesefehler")
         self.frozen: np.ndarray | None = None
 
     def read(self) -> tuple[bool, np.ndarray | None]:
+        if self.block.is_set():
+            self.blocked.set()
+            self.gate.wait(GATE_TIMEOUT_S)
         ok, image = super().read()
-        if ok and self.reads > self.freeze_from:
+        if self.raise_error.is_set():
+            raise self.error
+        if self.fail.is_set():
+            return False, None
+        if ok and self.freeze.is_set():
             if self.frozen is None:
                 self.frozen = image
             return True, self.frozen.copy()
@@ -254,18 +268,23 @@ def test_custom_health_factory_is_used_per_device(rigs: Rigs) -> None:
 
 def test_stalling_device_does_not_stop_the_others(rigs: Rigs) -> None:
     gate = rigs.gate()
-    handles = {0: capture(), 1: capture(on_read=block_from(5, gate)), 2: capture()}
+    handles = {0: capture(), 1: SwitchCapture(gate, frame_size=FRAME_SIZE,
+                                              read_delay_s=READ_DELAY_S), 2: capture()}
     rig = rigs.build([0, 1, 2], opener(handles),
                      health_factory=health_with(stale_after_s=0.2))
 
     rig.start()
-    wait_until(lambda: handles[1].reads >= 6)
+    wait_until(rig.all_fresh)  # Verschärft: erst Normalbetrieb aller Geräte, dann Stillstand.
+    handles[1].block.set()
+    wait_until(handles[1].blocked.is_set)
     reads_0, reads_2 = handles[0].reads, handles[2].reads
 
     wait_until(lambda: handles[0].reads >= reads_0 + 20 and handles[2].reads >= reads_2 + 20)
     wait_until(lambda: status_of(rig, 1) == "NICHT_FRISCH"
                and status_of(rig, 0) == "FRISCH" and status_of(rig, 2) == "FRISCH")
     assert rig.all_fresh() is False
+    assert rig.latest(1) is None  # Verschärft: kein altes Bild eines stehenden Geräts.
+    assert rig.latest(0) is not None and rig.latest(2) is not None
 
 
 def test_device_stalling_from_first_read_does_not_block_start(rigs: Rigs) -> None:
@@ -284,29 +303,42 @@ def test_device_stalling_from_first_read_does_not_block_start(rigs: Rigs) -> Non
 
 
 def test_frozen_device_with_open_handle_blocks_all_fresh(rigs: Rigs) -> None:
-    """EVT-15: Kamera 2 liefert weiter formal gültige Bilder, 1 und 3 sind aktuell."""
-    handles = {0: capture(), 1: FreezingCapture(5, frame_size=FRAME_SIZE,
-                                                read_delay_s=READ_DELAY_S), 2: capture()}
+    """EVT-15: Kamera 2 liefert weiter formal gültige Bilder, 1 und 3 sind aktuell.
+
+    Deterministisch: Zuerst wird Normalbetrieb aller drei Geräte nachgewiesen, dann friert
+    Gerät 1 auf Kommando ein, und es werden tatsächlich beobachtete Wiederholungen abgewartet."""
+    frozen_camera = SwitchCapture(frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+    handles = {0: capture(), 1: frozen_camera, 2: capture()}
     rig = rigs.build([0, 1, 2], opener(handles),
                      health_factory=health_with(stale_after_s=5.0, freeze_after_frames=5))
 
     rig.start()
+    wait_until(rig.all_fresh)
+    assert [status_of(rig, device) for device in (0, 1, 2)] == ["FRISCH"] * 3
+    assert rig.snapshot()[1]["repeats"] == 0
 
+    frozen_camera.freeze.set()
+
+    wait_until(lambda: rig.snapshot()[1]["repeats"] >= 6)
     wait_until(lambda: status_of(rig, 1) == "NICHT_FRISCH"
                and status_of(rig, 0) == "FRISCH" and status_of(rig, 2) == "FRISCH")
     assert handles[1].isOpened()
     assert rig.all_fresh() is False
+    assert rig.latest(1) is None
+    assert rig.latest(0) is not None and rig.latest(2) is not None
 
 
 # --- Ausfall ------------------------------------------------------------------------------------
 
 
 def test_all_fresh_turns_false_when_one_device_fails(rigs: Rigs) -> None:
-    handles = {0: capture(), 1: capture(fail_from=8), 2: capture()}
+    failing = SwitchCapture(frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+    handles = {0: capture(), 1: failing, 2: capture()}
     rig = rigs.build([0, 1, 2], opener(handles))
 
     rig.start()
-    wait_until(lambda: handles[1].reads >= 9)
+    wait_until(rig.all_fresh)  # Verschärft: erst Normalbetrieb, dann Ausfall auf Kommando.
+    failing.fail.set()
 
     wait_until(lambda: status_of(rig, 1) == "AUSGEFALLEN")
     assert rig.all_fresh() is False
@@ -317,18 +349,19 @@ def test_all_fresh_turns_false_when_one_device_fails(rigs: Rigs) -> None:
 
 def test_failed_device_gets_no_new_timestamp(rigs: Rigs) -> None:
     """Ausfälle werden nie durch alte Bilder mit neuer Zeit ersetzt."""
-    handles = {0: capture(fail_from=4)}
-    rig = rigs.build([0], opener(handles))
+    failing = SwitchCapture(frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+    rig = rigs.build([0], opener({0: failing}))
 
     rig.start()
-    wait_until(lambda: handles[0].reads >= 5 and status_of(rig, 0) == "AUSGEFALLEN")
+    wait_until(lambda: rig.latest(0) is not None)
+    failing.fail.set()
+    wait_until(lambda: status_of(rig, 0) == "AUSGEFALLEN")
     before = rig.latest(0)
     time.sleep(0.05)
 
-    after = rig.latest(0)
-    assert (before is None) == (after is None)
-    if before is not None:
-        assert after[1] == before[1]
+    # Verschärft: Vorher durfte nach dem Ausfall das alte Bild weiter geliefert werden.
+    assert before is None
+    assert rig.latest(0) is None
 
 
 def test_device_without_any_frame_has_no_latest(rigs: Rigs) -> None:
@@ -346,16 +379,21 @@ def test_device_without_any_frame_has_no_latest(rigs: Rigs) -> None:
                          ids=["runtime", "cv2"])
 def test_exception_in_read_affects_only_that_device_and_releases_all(
         rigs: Rigs, error: Exception) -> None:
-    handles = {0: capture(), 1: capture(on_read=raise_from(3, error)), 2: capture()}
+    raising = SwitchCapture(frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+    raising.error = error
+    handles = {0: capture(), 1: raising, 2: capture()}
     rig = rigs.build([0, 1, 2], opener(handles),
                      health_factory=health_with(stale_after_s=0.2))
 
     rig.start()
-    wait_until(lambda: handles[1].reads >= 4)
+    wait_until(rig.all_fresh)  # Verschärft: erst Normalbetrieb, dann Fehler auf Kommando.
+    raising.raise_error.set()
+    wait_until(lambda: handles[1].release_calls == 1)
     reads_0 = handles[0].reads
     wait_until(lambda: handles[0].reads >= reads_0 + 10)
     wait_until(lambda: status_of(rig, 1) != "FRISCH" and status_of(rig, 0) == "FRISCH")
     assert rig.all_fresh() is False
+    assert rig.latest(1) is None
 
     rig.stop()
 
@@ -473,6 +511,8 @@ def test_not_fresh_after_stop(rigs: Rigs) -> None:
     rig.stop()
 
     assert rig.all_fresh() is False
+    assert rig.frames() is None
+    assert all(rig.latest(device) is None for device in (0, 1, 2))  # Verschärft
 
 
 def test_failing_release_does_not_keep_other_handles_open(rigs: Rigs) -> None:
@@ -557,3 +597,404 @@ def test_open_dshow_requests_contract_parameters_without_real_camera(
     assert float(requested[cv2.CAP_PROP_FRAME_WIDTH]) == 1280.0
     assert float(requested[cv2.CAP_PROP_FRAME_HEIGHT]) == 720.0
     assert float(requested[cv2.CAP_PROP_FPS]) == 30.0
+
+
+# --- Inhaltsfrische im Rig (Review 1, Befund 2) -------------------------------------------------
+
+
+def test_repeated_identical_frames_never_renew_the_timestamp(rigs: Rigs) -> None:
+    """Das Handle liefert weiter pünktlich, aber dasselbe Bild: Zeit und Frische bleiben alt.
+
+    Die Freeze-Zählung ist ausgeschaltet; allein das Alter des Inhalts muss entscheiden."""
+    camera = SwitchCapture(frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+    rig = rigs.build([0], opener({0: camera}),
+                     health_factory=health_with(stale_after_s=0.3, freeze_after_frames=10**9))
+    rig.start()
+    wait_until(lambda: rig.latest(0) is not None)
+
+    camera.freeze.set()
+    wait_until(lambda: rig.snapshot()[0]["repeats"] >= 3)
+    reads_before = camera.reads
+    wait_until(lambda: rig.latest(0) is None)
+
+    wait_until(lambda: camera.reads >= reads_before + 50)
+    entry = rig.snapshot()[0]
+    assert rig.latest(0) is None
+    assert rig.all_fresh() is False
+    assert entry["last_age_s"] > 0.3
+    assert entry["received_age_s"] < entry["last_age_s"]
+
+
+# --- Gemeinsame Veröffentlichung (Review 1, Befund 3) -------------------------------------------
+
+
+class PausingHealth(FrameHealth):
+    """Hält `observe_detailed` an, NACHDEM der Status FRISCH berechnet wurde."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered = threading.Event()
+        self.proceed = threading.Event()
+
+    def observe_detailed(self, frame) -> Observation:
+        observation = super().observe_detailed(frame)
+        if observation.status is FrameStatus.FRISCH and not self.entered.is_set():
+            self.entered.set()
+            self.proceed.wait(GATE_TIMEOUT_S)
+        return observation
+
+
+def test_status_is_never_published_before_the_image(rigs: Rigs) -> None:
+    """Gegenfall: Steht der Status auf FRISCH, aber das Bild fehlt noch, darf `all_fresh()`
+    nicht wahr sein, während `latest()` leer ist (vorher deterministisch reproduzierbar)."""
+    health = PausingHealth()
+    rig = rigs.build([0], opener(healthy((0,))), health_factory=lambda: health)
+    rigs.gates.append(health.proceed)
+    rig.start()
+    assert health.entered.wait(STOP_BOUND_S)
+    seen: list[tuple[bool, object]] = []
+
+    def ask() -> None:
+        seen.append((rig.all_fresh(), rig.latest(0)))
+
+    asker = threading.Thread(target=ask, daemon=True)
+    asker.start()
+    asker.join(0.3)
+    health.proceed.set()
+    asker.join(STOP_BOUND_S)
+
+    assert not asker.is_alive()
+    fresh, latest = seen[0]
+    assert not fresh or latest is not None
+
+
+def test_fresh_set_is_consistent_with_latest(rigs: Rigs) -> None:
+    rig = rigs.build([0, 1, 2], opener(healthy()))
+    rig.start()
+    wait_until(rig.all_fresh)
+
+    frames = rig.frames()
+
+    assert frames is not None and sorted(frames) == [0, 1, 2]
+    for device, (image, stamp) in frames.items():
+        assert isinstance(image, np.ndarray) and isinstance(stamp, float)
+        assert rig.latest(device) is not None
+
+
+def test_frames_is_none_if_any_device_is_not_fresh(rigs: Rigs) -> None:
+    handles = {0: capture(), 1: capture(opened=False), 2: capture()}
+    rig = rigs.build([0, 1, 2], opener(handles))
+    rig.start()
+    wait_for_frames(rig, (0, 2))
+
+    assert rig.frames() is None
+    assert rig.all_fresh() is False
+
+
+def test_frames_is_none_before_start_and_without_devices(rigs: Rigs) -> None:
+    assert rigs.build([0], opener(healthy((0,)))).frames() is None
+    assert rigs.build([], opener({})).frames() is None
+
+
+def test_all_fresh_true_always_means_latest_delivers_for_every_device(rigs: Rigs) -> None:
+    rig = rigs.build([0, 1, 2], opener(healthy()),
+                     health_factory=health_with(stale_after_s=5.0))
+    rig.start()
+    violations = 0
+    deadline = time.monotonic() + 0.5
+    while time.monotonic() < deadline:
+        frames = rig.frames()
+        if rig.all_fresh() and any(rig.latest(device) is None for device in (0, 1, 2)):
+            violations += 1
+        assert frames is None or sorted(frames) == [0, 1, 2]
+
+    assert violations == 0
+
+
+# --- Generation und Identität (Review 1, Befund 4; CAM-006, EVT-16) -----------------------------
+
+
+def test_ready_is_false_until_identity_is_confirmed(rigs: Rigs) -> None:
+    rig = rigs.build([0, 1, 2], opener(healthy()))
+    rig.start()
+    wait_until(rig.all_fresh)
+
+    assert rig.ready() is False
+    assert [rig.identity_valid(device) for device in (0, 1, 2)] == [False] * 3
+    assert all(rig.snapshot()[device]["identity_valid"] is False for device in (0, 1, 2))
+    for device in (0, 1, 2):
+        assert rig.confirm_identity(device, rig.generation(device)) is True
+
+    assert rig.ready() is True
+    assert all(rig.snapshot()[device]["identity_valid"] is True for device in (0, 1, 2))
+
+
+def test_ready_needs_every_device_confirmed(rigs: Rigs) -> None:
+    rig = rigs.build([0, 1, 2], opener(healthy()))
+    rig.start()
+    wait_until(rig.all_fresh)
+    rig.confirm_identity(0, rig.generation(0))
+    rig.confirm_identity(1, rig.generation(1))
+
+    assert rig.ready() is False
+
+
+def test_returning_device_is_not_ready_without_new_identification(rigs: Rigs) -> None:
+    """Gegenfall aus dem Review: Bild → Lesefehler → neues Bild darf ohne `identify` nicht
+    wieder gelten, auch wenn `all_fresh()` wieder wahr ist."""
+    flaky = SwitchCapture(frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+    rig = rigs.build([0, 1, 2], opener({0: capture(), 1: flaky, 2: capture()}))
+    rig.start()
+    wait_until(rig.all_fresh)
+    old_generation = rig.generation(1)
+    for device in (0, 1, 2):
+        assert rig.confirm_identity(device, rig.generation(device))
+    assert rig.ready() is True
+
+    flaky.fail.set()
+    wait_until(lambda: status_of(rig, 1) == "AUSGEFALLEN")
+    flaky.fail.clear()
+    wait_until(rig.all_fresh)
+
+    assert rig.all_fresh() is True
+    assert rig.generation(1) > old_generation
+    assert rig.identity_valid(1) is False
+    assert rig.ready() is False
+    assert rig.snapshot()[1]["identity_valid"] is False
+    assert rig.snapshot()[1]["generation"] == rig.generation(1)
+    assert rig.identity_valid(0) and rig.identity_valid(2)  # Unbeteiligte Geräte bleiben gültig.
+
+
+def test_confirming_an_old_generation_is_refused(rigs: Rigs) -> None:
+    flaky = SwitchCapture(frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+    rig = rigs.build([0], opener({0: flaky}))
+    rig.start()
+    wait_until(rig.all_fresh)
+    stale_generation = rig.generation(0)
+    flaky.fail.set()
+    wait_until(lambda: rig.generation(0) > stale_generation)
+    flaky.fail.clear()
+    wait_until(rig.all_fresh)
+
+    assert rig.confirm_identity(0, stale_generation) is False
+    assert rig.ready() is False
+    assert rig.confirm_identity(0, rig.generation(0)) is True
+    assert rig.ready() is True
+
+
+def test_confirmation_is_lost_by_a_later_failure(rigs: Rigs) -> None:
+    flaky = SwitchCapture(frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+    rig = rigs.build([0], opener({0: flaky}))
+    rig.start()
+    wait_until(rig.all_fresh)
+    assert rig.confirm_identity(0, rig.generation(0))
+    assert rig.ready() is True
+
+    flaky.fail.set()
+    wait_until(lambda: rig.identity_valid(0) is False)
+    flaky.fail.clear()
+    wait_until(rig.all_fresh)
+
+    assert rig.ready() is False
+
+
+def test_generation_rises_on_exception_and_on_failed_open(rigs: Rigs) -> None:
+    raising = SwitchCapture(frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+
+    def open_camera(device: int) -> FakeCapture:
+        if device == 2:
+            raise cv2.error("kein Gerät")
+        return {0: capture(), 1: raising}[device]
+
+    rig = rigs.build([0, 1, 2], open_camera)
+    rig.start()
+    wait_until(lambda: rig.generation(2) >= 1)
+    wait_until(lambda: rig.latest(1) is not None)
+    start_generation = rig.generation(1)
+    raising.raise_error.set()
+
+    wait_until(lambda: rig.generation(1) > start_generation)
+    assert rig.generation(0) == 0
+    assert rig.ready() is False
+
+
+def test_confirm_and_validity_of_unknown_device(rigs: Rigs) -> None:
+    rig = rigs.build([0], opener(healthy((0,))))
+
+    assert rig.confirm_identity(5, 0) is False
+    assert rig.identity_valid(5) is False
+    assert rig.generation(5) is None
+
+
+def test_ready_is_false_before_start_and_after_stop(rigs: Rigs) -> None:
+    rig = rigs.build([0, 1], opener(healthy((0, 1))))
+    assert rig.ready() is False
+    rig.start()
+    wait_until(rig.all_fresh)
+    for device in (0, 1):
+        rig.confirm_identity(device, rig.generation(device))
+    assert rig.ready() is True
+
+    rig.stop()
+
+    assert rig.ready() is False
+
+
+# --- Hängender Treiber (Review 1, Befund 6) -----------------------------------------------------
+
+
+def test_blocked_read_is_reported_as_reader_stuck(rigs: Rigs) -> None:
+    gate = rigs.gate()
+    blocking = SwitchCapture(gate, frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+    rig = rigs.build([0, 1], opener({0: capture(), 1: blocking}), stuck_after_s=0.2)
+    rig.start()
+    wait_until(rig.all_fresh)
+    assert rig.snapshot()[1]["reader_stuck"] is False
+
+    blocking.block.set()
+
+    wait_until(lambda: rig.snapshot()[1]["reader_stuck"] is True)
+    assert rig.snapshot()[0]["reader_stuck"] is False
+    gate.set()
+    wait_until(lambda: rig.snapshot()[1]["reader_stuck"] is False)
+
+
+def test_stop_returns_boundedly_and_reports_stuck_reader(rigs: Rigs) -> None:
+    gate = rigs.gate()
+    blocking = SwitchCapture(gate, frame_size=FRAME_SIZE, read_delay_s=READ_DELAY_S)
+    rig = rigs.build([0, 1], opener({0: capture(), 1: blocking}), stop_timeout_s=0.5)
+    rig.start()
+    wait_until(rig.all_fresh)
+    blocking.block.set()
+    wait_until(blocking.blocked.is_set)
+
+    begin = time.monotonic()
+    rig.stop()
+
+    assert time.monotonic() - begin < 3.0
+    assert rig.snapshot()[1]["reader_stuck"] is True
+    assert rig.snapshot()[0]["reader_stuck"] is False
+    assert blocking.release_calls == 0  # Nie während eines laufenden `read()`.
+    gate.set()
+    wait_until(lambda: blocking.release_calls == 1)
+    assert blocking.reads_after_release == 0
+
+
+# --- Öffnen (Review 1, Befund 7) ----------------------------------------------------------------
+
+
+class OpenLog:
+    """Fabrik, die Aufrufe, Gleichzeitigkeit und Startzeiten festhält; einzelne Geräte hängen."""
+
+    def __init__(self, handles: dict[int, FakeCapture], hanging: dict[int, threading.Event],
+                 delay_s: float = 0.0) -> None:
+        self.handles = handles
+        self.hanging = hanging
+        self.delay_s = delay_s
+        self.calls: list[int] = []
+        self.started: dict[int, float] = {}
+        self.entered: dict[int, threading.Event] = {d: threading.Event() for d in handles}
+        self.active = 0
+        self.max_active = 0
+        self._lock = threading.Lock()
+
+    def __call__(self, device: int) -> FakeCapture:
+        with self._lock:
+            self.calls.append(device)
+            self.started[device] = time.monotonic()
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+        self.entered[device].set()
+        try:
+            time.sleep(self.delay_s)
+            if device in self.hanging:
+                self.hanging[device].wait(GATE_TIMEOUT_S)
+            return self.handles[device]
+        finally:
+            with self._lock:
+                self.active -= 1
+
+
+def test_factory_is_never_called_in_parallel(rigs: Rigs) -> None:
+    log = OpenLog(healthy(), {}, delay_s=0.03)
+    rig = rigs.build([0, 1, 2], log)
+
+    rig.start()
+    wait_until(rig.all_fresh)
+
+    assert log.calls == [0, 1, 2]
+    assert log.max_active == 1
+
+
+def test_hanging_open_marks_device_failed_and_opens_the_next(rigs: Rigs) -> None:
+    gate = rigs.gate()
+    handles = healthy()
+    log = OpenLog(handles, {0: gate})
+    rig = rigs.build([0, 1, 2], log, open_timeout_s=0.3)
+
+    begin = time.monotonic()
+    rig.start()
+    assert time.monotonic() - begin < 1.0
+    wait_for_frames(rig, (1, 2))
+
+    assert status_of(rig, 0) == "AUSGEFALLEN"
+    assert rig.snapshot()[0]["generation"] >= 1
+    assert rig.snapshot()[0]["reader_stuck"] is True
+    assert rig.snapshot()[1]["reader_stuck"] is False
+    assert rig.latest(0) is None and rig.all_fresh() is False
+    # Die nächste Öffnung beginnt erst nach der Zeitgrenze, nicht parallel zum Wartenden.
+    assert log.started[1] - log.started[0] >= 0.25
+    assert log.started[2] >= log.started[1]
+
+
+def test_handle_returning_after_timeout_is_released_immediately(rigs: Rigs) -> None:
+    gate = rigs.gate()
+    handles = healthy()
+    log = OpenLog(handles, {0: gate})
+    rig = rigs.build([0, 1, 2], log, open_timeout_s=0.2)
+    rig.start()
+    wait_for_frames(rig, (1, 2))
+    wait_until(lambda: status_of(rig, 0) == "AUSGEFALLEN")
+    assert handles[0].release_calls == 0
+
+    gate.set()
+
+    wait_until(lambda: handles[0].release_calls == 1)
+    assert handles[0].reads == 0
+    assert status_of(rig, 0) == "AUSGEFALLEN"
+    assert rig.latest(0) is None
+    wait_until(lambda: rig.snapshot()[0]["reader_stuck"] is False)
+
+
+def test_stop_during_open_is_safe_and_releases_a_late_handle(rigs: Rigs) -> None:
+    gate = rigs.gate()
+    handles = healthy()
+    log = OpenLog(handles, {0: gate})
+    rig = rigs.build([0, 1, 2], log)
+    rig.start()
+    assert log.entered[0].wait(STOP_BOUND_S)
+
+    stopper = threading.Thread(target=rig.stop, daemon=True)
+    stopper.start()
+    stopper.join(STOP_BOUND_S)
+
+    assert not stopper.is_alive()
+    assert log.calls == [0]  # Nach dem Stopp wird kein weiteres Gerät geöffnet.
+    gate.set()
+    wait_until(lambda: handles[0].release_calls == 1)
+    assert handles[0].reads == 0
+    assert [handles[d].release_calls for d in (1, 2)] == [0, 0]
+    wait_until(lambda: rigs.new_threads() == [])
+
+
+def test_stop_right_after_start_never_leaks_a_handle(rigs: Rigs) -> None:
+    for _ in range(20):
+        handles = healthy()
+        log = OpenLog(handles, {})
+        rig = rigs.build([0, 1, 2], log)
+        rig.start()
+        rig.stop()
+        opened = list(log.calls)
+        wait_until(lambda: all(handles[d].release_calls == 1 for d in opened))
+        assert all(handles[d].release_calls == 0 for d in handles if d not in opened)
+        assert all(handles[d].reads_after_release == 0 for d in handles)

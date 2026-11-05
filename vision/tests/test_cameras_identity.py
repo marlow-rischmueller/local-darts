@@ -46,7 +46,7 @@ def world(seed: int) -> np.ndarray:
     height, width = HEIGHT + 2 * MARGIN, WIDTH + 2 * MARGIN
     coarse = rng.integers(40, 216, size=(height // 24, width // 24, 3), dtype=np.uint8)
     image = cv2.resize(coarse, (width, height), interpolation=cv2.INTER_CUBIC)
-    for _ in range(800):
+    for _ in range(1600):
         color = tuple(int(c) for c in rng.integers(0, 256, size=3))
         x, y = int(rng.integers(0, width)), int(rng.integers(0, height))
         kind = int(rng.integers(0, 3))
@@ -110,11 +110,14 @@ def frame_of(camera_id: str, jitter_seed: int = 1, **kwargs) -> np.ndarray:
 
 
 def mixed_frame(major: str, minor: str) -> np.ndarray:
-    """Bild aus zwei Szenen: `major` belegt 60 %, damit es der beste Kandidat bleibt und erst
-    der fehlende Abstand zum Zweitbesten die Zuordnung verhindert (keine Doppelbelegung)."""
-    split = WIDTH * 6 // 10
-    mixed = frame_of(major).copy()
-    mixed[:, split:] = frame_of(minor)[:, split:]
+    """Bild aus zwei Szenen: `major` belegt 60 % der Breite, damit es der beste Kandidat bleibt
+    und erst der fehlende Abstand zum Zweitbesten die Zuordnung verhindert (keine
+    Doppelbelegung). Geändert: Statt eines senkrechten Schnitts bei 60 % der Breite wechseln
+    20 px breite Streifen (3 von 5 für `major`). Nur der Board-Bereich zählt, und beide Szenen
+    sollen ihn weiterhin räumlich abdecken, sonst läge ihr Zweitplatz bei null."""
+    from_major = (np.arange(WIDTH) // 20) % 5 < 3
+    mixed = frame_of(minor).copy()
+    mixed[:, from_major] = frame_of(major)[:, from_major]
     return mixed
 
 
@@ -269,10 +272,15 @@ def test_low_ratio_blocks_unique_status_for_identical_references() -> None:
 def test_low_ratio_blocks_unique_status_for_mixed_scene(references: dict[str, Reference]) -> None:
     """Ein Bild aus zwei Szenen hat genug Treffer für beide, aber keinen klaren Abstand."""
     frames = {0: mixed_frame("cam_a", "cam_c"), 1: frame_of("cam_b"), 2: frame_of("cam_c")}
+    # Geändert: niedrigeres min_inliers, damit der Abstand (nicht die Trefferzahl) entscheidet.
+    config = IdentityConfig(min_inliers=50)
 
-    result = identify(frames, references)
+    result = identify(frames, references, config)
 
     assert result.status is not IdentityStatus.EINDEUTIG
+    mixed = next(match for match in result.matches if match.device == 0)
+    assert mixed.camera_id == "cam_a"
+    assert mixed.inliers < config.min_ratio * mixed.runner_up
 
 
 def test_min_ratio_of_config_is_used(references: dict[str, Reference]) -> None:
@@ -470,3 +478,89 @@ def test_load_references_never_returns_incomplete_reference(tmp_path: Path) -> N
     except Exception:  # noqa: BLE001 – Ablehnung ist zulässig
         return
     assert "cam_b" not in loaded
+
+
+# --- Board-Bereich statt Gesamtbild (Review 1, Befund 1) ----------------------------------------
+
+
+def board_disc_mask(radius: float = 175.0) -> np.ndarray:
+    """Kreisscheibe um die Mitte der Kalibrierpunkte; deckt Punkte und erweiterte Hülle ab."""
+    mask = np.zeros((HEIGHT, WIDTH), dtype=np.uint8)
+    cv2.circle(mask, (WIDTH // 2, HEIGHT // 2), int(radius), 255, -1)
+    return mask.astype(bool)
+
+
+def frame_with_board_content(camera_id: str, board_content: np.ndarray) -> np.ndarray:
+    """Hintergrund der Kamera unverändert, im Board-Bereich anderer Inhalt."""
+    frame = frame_of(camera_id).copy()
+    mask = board_disc_mask()
+    frame[mask] = board_content[mask]
+    return frame
+
+
+def test_board_moved_alone_with_unchanged_background_is_not_unique(
+        references: dict[str, Reference]) -> None:
+    """Gegenfall aus dem Review: Board-Region einschließlich aller Kalibrierpunkte um 35 px
+    verschoben, der Hintergrund bleibt. Das Gesamtbild-Verfahren meldete EINDEUTIG (2,5 px Drift)."""
+    moved_board = view(SCENE_SEEDS["cam_b"], jitter_seed=1, shift=(35.0, 0.0))
+    frames = {0: frame_of("cam_a"), 1: frame_with_board_content("cam_b", moved_board),
+              2: frame_of("cam_c")}
+
+    result = identify(frames, references)
+
+    assert result.status is not IdentityStatus.EINDEUTIG
+    assert_no_wrong_assignment(result, {"cam_a": 0, "cam_b": 1, "cam_c": 2})
+    moved = next(match for match in result.matches if match.device == 1)
+    assert moved.drift_px is None or moved.drift_px > IdentityConfig().max_drift_px
+
+
+def test_background_alone_cannot_identify_a_camera(references: dict[str, Reference]) -> None:
+    """Das Board fehlt (fremder Inhalt im Board-Bereich), der Hintergrund passt zur Referenz."""
+    foreign_board = view(FOREIGN_SEED, jitter_seed=3)
+    frames = {0: frame_of("cam_a"), 1: frame_with_board_content("cam_b", foreign_board),
+              2: frame_of("cam_c")}
+
+    result = identify(frames, references)
+
+    assert result.status is IdentityStatus.UNBEKANNT
+    blind = next(match for match in result.matches if match.device == 1)
+    assert blind.camera_id is None
+    assert blind.inliers < IdentityConfig().min_inliers
+
+
+def test_inliers_in_only_one_part_of_the_board_are_not_enough(
+        references: dict[str, Reference]) -> None:
+    """Räumliche Abdeckung: Nur eine Hälfte des Board-Bereichs passt (zwei von vier Quadranten)."""
+    half = frame_of("cam_b").copy()
+    half[:, WIDTH // 2:] = view(FOREIGN_SEED, jitter_seed=4)[:, WIDTH // 2:]
+    frames = {0: frame_of("cam_a"), 1: half, 2: frame_of("cam_c")}
+    config = IdentityConfig(min_inliers=40)  # Die Trefferzahl allein soll nicht entscheiden.
+
+    result = identify(frames, references, config)
+
+    assert result.status is not IdentityStatus.EINDEUTIG
+    partial = next(match for match in result.matches if match.device == 1)
+    assert partial.camera_id is None
+
+
+def test_board_region_without_area_never_identifies() -> None:
+    """Kollineare Kalibrierpunkte spannen keinen Board-Bereich auf."""
+    line = np.column_stack((np.linspace(100.0, 500.0, 6), np.full(6, 180.0)))
+    references = {cid: Reference(cid, view(SCENE_SEEDS[cid]), line) for cid in CAMERA_IDS}
+    frames = {device: frame_of(cid) for device, cid in enumerate(CAMERA_IDS)}
+
+    result = identify(frames, references)
+
+    assert result.status is not IdentityStatus.EINDEUTIG
+    assert all(match.camera_id is None for match in result.matches)
+
+
+def test_whole_board_region_still_identifies_after_small_camera_shift(
+        references: dict[str, Reference]) -> None:
+    """Gegenprobe: Verschiebt sich das ganze Bild (Board und Hintergrund), bleibt es erlaubt."""
+    frames = {device: view(SCENE_SEEDS[cid], jitter_seed=60 + device, shift=(5.0, -4.0))
+              for device, cid in enumerate(CAMERA_IDS)}
+
+    result = identify(frames, references)
+
+    assert result.status is IdentityStatus.EINDEUTIG

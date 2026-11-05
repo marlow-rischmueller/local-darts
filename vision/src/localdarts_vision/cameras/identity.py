@@ -3,6 +3,10 @@
 DSHOW-Indizes wechseln beim Umstecken und haben keine eigene Bedeutung. Deshalb wird jedes Bild
 per SIFT (Ratio-Test, Homographie mit USAC_MAGSAC) gegen alle Referenzen geprüft. `identify` ist
 zustandslos und rät nie: Eine Zuordnung gibt es nur, wenn alle Kriterien für alle Kameras gelten.
+
+Die Homographie wird nur aus Merkmalen im Board-Bereich bestimmt (konvexe Hülle der Referenz-
+Kalibrierpunkte, vergrößert), nicht aus dem ganzen Bild: Ein unveränderter Hintergrund darf ein
+verschobenes Board nicht überstimmen. Die Inlier müssen den Bereich zudem räumlich abdecken.
 """
 
 from __future__ import annotations
@@ -26,6 +30,12 @@ REPROJECTION_LIMIT_PX = 3.0
 # Begrenzt die Rechenzeit je Kamerapaar (OV9732: 1280×720 wird auf 960×540 verkleinert).
 MAX_FEATURE_SIDE_PX = 960
 MAX_FEATURES = 4000
+# Board-Bereich: konvexe Hülle der Referenzpunkte, vom Schwerpunkt aus um 15 % vergrößert.
+BOARD_REGION_SCALE = 1.15
+# Räumliche Abdeckung: Die Inlier müssen in mindestens so vielen der vier Quadranten um den
+# Schwerpunkt liegen, in jedem mit mindestens so vielen Inliern.
+MIN_COVERED_QUADRANTS = 3
+MIN_INLIERS_PER_QUADRANT = 8
 
 
 @dataclass(frozen=True, eq=False)
@@ -67,6 +77,15 @@ class IdentityResult:
 
 
 @dataclass(frozen=True, eq=False)
+class _Board:
+    """Board-Bereich einer Referenz in Koordinaten des Referenzbilds."""
+
+    hull: np.ndarray  # Nx1x2, float32, vergrößert
+    center: np.ndarray  # Schwerpunkt (x, y)
+    points: np.ndarray  # Kalibrierpunkte, deren Verschiebung geprüft wird
+
+
+@dataclass(frozen=True, eq=False)
 class _Features:
     points: np.ndarray  # Nx2 in Koordinaten des Originalbilds
     descriptors: np.ndarray | None
@@ -97,8 +116,9 @@ def _load_reference(folder: Path) -> Reference:
 def identify(frames: dict[int, np.ndarray], references: dict[str, Reference],
              config: IdentityConfig = IdentityConfig()) -> IdentityResult:
     reference_features = {cid: _features(ref.image) for cid, ref in references.items()}
+    boards = {cid: _board(ref.points) for cid, ref in references.items()}
     matches = tuple(
-        _best_match(device, _features(frames[device]), references, reference_features, config)
+        _best_match(device, _features(frames[device]), reference_features, boards, config)
         for device in sorted(frames))
 
     claimed = [match.camera_id for match in matches if match.camera_id is not None]
@@ -117,11 +137,10 @@ def _is_certain(match: CameraMatch, config: IdentityConfig) -> bool:
             and match.inliers >= config.min_ratio * match.runner_up)
 
 
-def _best_match(device: int, frame: _Features, references: dict[str, Reference],
-                reference_features: dict[str, _Features], config: IdentityConfig) -> CameraMatch:
+def _best_match(device: int, frame: _Features, reference_features: dict[str, _Features],
+                boards: dict[str, _Board | None], config: IdentityConfig) -> CameraMatch:
     results = sorted(
-        ((*_compare(reference_features[cid], frame, references[cid].points), cid)
-         for cid in references),
+        ((*_compare(reference_features[cid], frame, boards[cid]), cid) for cid in boards),
         key=lambda result: result[0], reverse=True)
     best_inliers, best_drift, best_id = results[0] if results else (0, None, None)
     runner_up = results[1][0] if len(results) > 1 else 0
@@ -144,21 +163,51 @@ def _features(image: np.ndarray) -> _Features:
     return _Features(cv2.KeyPoint_convert(keypoints) / scale, descriptors)
 
 
+def _board(points: np.ndarray) -> _Board | None:
+    """Board-Bereich aus den Referenzpunkten; `None`, wenn die Punkte keine Fläche aufspannen."""
+    hull = cv2.convexHull(points.astype(np.float32))
+    if len(hull) < 3 or cv2.contourArea(hull) <= 0.0:
+        return None
+    center = hull.reshape(-1, 2).mean(axis=0)
+    return _Board((center + (hull - center) * BOARD_REGION_SCALE).astype(np.float32), center,
+                  points)
+
+
+def _in_board(board: _Board, points: np.ndarray) -> np.ndarray:
+    return np.array([cv2.pointPolygonTest(board.hull, (float(x), float(y)), False) >= 0
+                     for x, y in points], dtype=bool)
+
+
+def _covers_board(board: _Board, inliers: np.ndarray) -> bool:
+    """Inlier (Referenzkoordinaten) in genug Quadranten um den Schwerpunkt."""
+    right = inliers[:, 0] >= board.center[0]
+    below = inliers[:, 1] >= board.center[1]
+    counts = [int(np.count_nonzero(mask)) for mask in
+              (right & below, right & ~below, ~right & below, ~right & ~below)]
+    return sum(count >= MIN_INLIERS_PER_QUADRANT for count in counts) >= MIN_COVERED_QUADRANTS
+
+
 def _compare(reference: _Features, frame: _Features,
-             points: np.ndarray) -> tuple[int, float | None]:
-    """Inlier der Homographie Referenz → Bild und größte Verschiebung der Kalibrierpunkte."""
-    if len(reference.points) < 2 or len(frame.points) < 2:
+             board: _Board | None) -> tuple[int, float | None]:
+    """Inlier der Homographie Referenz → Bild (nur Board-Bereich) und größte Verschiebung der
+    Kalibrierpunkte. Ohne Board-Bereich oder bei zu geringer Abdeckung: kein Treffer."""
+    if board is None or len(reference.points) < 2 or len(frame.points) < 2:
         return 0, None
     pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(reference.descriptors, frame.descriptors, k=2)
     good = [first for first, second in pairs if first.distance < RATIO_TEST * second.distance]
-    if len(good) < MIN_HOMOGRAPHY_MATCHES:
-        return 0, None
     source = reference.points[[match.queryIdx for match in good]]
     target = frame.points[[match.trainIdx for match in good]]
+    inside = _in_board(board, source) if len(good) else np.empty(0, dtype=bool)
+    source, target = source[inside], target[inside]
+    if len(source) < MIN_HOMOGRAPHY_MATCHES:
+        return 0, None
     homography, mask = cv2.findHomography(source, target, cv2.USAC_MAGSAC, REPROJECTION_LIMIT_PX)
     if homography is None:
         return 0, None
-    return int(mask.sum()), _drift(homography, points)
+    keep = mask.ravel().astype(bool)
+    if not _covers_board(board, source[keep]):
+        return 0, None
+    return int(keep.sum()), _drift(homography, board.points)
 
 
 def _drift(homography: np.ndarray, points: np.ndarray) -> float | None:
