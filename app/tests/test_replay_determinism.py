@@ -82,7 +82,7 @@ def test_rep_07_replay_survives_json_round_trip():
     game = GameDriver(rich_config())
     rich_scenario(game)
     stored = tuple(
-        dataclasses.replace(event, data=json.loads(json.dumps(event.data)))
+        dataclasses.replace(event, data=json.loads(json.dumps(event.to_dict()["data"])))
         for event in game.match.events
     )
     assert Match.replay(stored).state() == game.view

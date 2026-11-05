@@ -1,5 +1,6 @@
 """Append-only-Events. `data` ist JSON-fähig und die einzige Quelle des Zustands."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from enum import Enum, StrEnum
 from typing import Any
@@ -32,8 +33,33 @@ REVISION_EVENTS = frozenset(
 )
 
 
-class FrozenDict(dict):
-    """Schreibgeschütztes dict (bleibt für `json.dumps` ein dict)."""
+class FrozenMapping(Mapping):
+    """Unveränderliches Mapping ohne `dict`-Vererbung; Inhalt nur über `__new__` (rekursiv eingefroren)."""
+
+    __slots__ = ("_store",)
+
+    def __new__(cls, source: Any = ()) -> "FrozenMapping":
+        self = object.__new__(cls)
+        object.__setattr__(self, "_store", {key: freeze(item) for key, item in dict(source).items()})
+        return self
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Wirkungslos: ein erneuter Aufruf ändert den Inhalt nicht."""
+
+    def __getitem__(self, key: Any) -> Any:
+        return self._store[key]
+
+    def __iter__(self):
+        return iter(self._store)
+
+    def __len__(self) -> int:
+        return len(self._store)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise TypeError("Eventdaten sind unveränderlich")
+
+    def __delattr__(self, name: str) -> None:
+        raise TypeError("Eventdaten sind unveränderlich")
 
     def _blocked(self, *args: Any, **kwargs: Any) -> None:
         raise TypeError("Eventdaten sind unveränderlich")
@@ -41,17 +67,27 @@ class FrozenDict(dict):
     __setitem__ = __delitem__ = __ior__ = _blocked
     clear = pop = popitem = setdefault = update = _blocked
 
-    def __hash__(self) -> int:  # type: ignore[override]
-        return hash(frozenset(self.items()))
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, Mapping):
+            return self._store == dict(other.items())
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash(frozenset(self._store.items()))
+
+    def __repr__(self) -> str:
+        return f"FrozenMapping({self._store!r})"
 
     def __reduce__(self) -> tuple:
-        return (FrozenDict, (dict(self),))
+        return (FrozenMapping, (self._store,))
 
 
 def freeze(value: Any) -> Any:
-    """Kopiert rekursiv: Mappings werden FrozenDict, Listen/Tupel Tupel."""
-    if isinstance(value, dict):
-        return FrozenDict((key, freeze(item)) for key, item in value.items())
+    """Kopiert rekursiv: Mappings werden FrozenMapping, Listen/Tupel Tupel."""
+    if isinstance(value, FrozenMapping):
+        return value
+    if isinstance(value, Mapping):
+        return FrozenMapping(value)
     if isinstance(value, (list, tuple)):
         return tuple(freeze(item) for item in value)
     return value
@@ -59,7 +95,7 @@ def freeze(value: Any) -> Any:
 
 def thaw(value: Any) -> Any:
     """Rückrichtung: veränderliche Kopie aus dicts und Listen (JSON-Form)."""
-    if isinstance(value, dict):
+    if isinstance(value, Mapping):
         return {key: thaw(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [thaw(item) for item in value]

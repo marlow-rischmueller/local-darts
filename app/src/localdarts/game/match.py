@@ -84,7 +84,11 @@ class Match:
         game = self._game
         if game.aborted:
             return REJECTED, "match_aborted"
-        if game.finished and not isinstance(command, CorrectDart):
+        if game.finished and not game.conflicts and not isinstance(command, CorrectDart):
+            return REJECTED, "match_finished"
+        if game.finished and game.conflicts and not isinstance(
+            command, (CorrectDart, AbortMatch, SetMode)
+        ):
             return REJECTED, "match_finished"
         if game.mode is OperatingMode.PAUSE and isinstance(
             command, (RecordDart, CorrectDart, ManualNext)
