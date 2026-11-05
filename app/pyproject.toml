@@ -1,0 +1,15 @@
+# Local Darts: Spielkern, Persistenz, Server und UI (ADR-0005).
+# Abhängigkeiten sind exakt in requirements*.txt gepinnt (ADR-0003/0004).
+
+[project]
+name = "localdarts-app"
+version = "0.1.0"
+description = "Local Darts: Spielkern, Persistenz, Server und UI"
+requires-python = ">=3.13,<3.14"
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+xfail_strict = true
