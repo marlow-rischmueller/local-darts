@@ -13,3 +13,4 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-ra --strict-markers"
 xfail_strict = true
+markers = ["browser: Browser-Tests mit Edge headless (PK-07)"]
