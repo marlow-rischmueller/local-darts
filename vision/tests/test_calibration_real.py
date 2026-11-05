@@ -63,6 +63,18 @@ def test_real_calibration_is_valid_and_not_mirrored(real) -> None:
     assert res.status is CalibrationStatus.GUELTIG, f"{cal.camera_id}: {res.status} {res.details}"
 
 
+def test_real_drift_against_board_reference_is_small(real) -> None:
+    cal, images = real
+    ref_path = Path(cal.source).parent / "board_reference.png"
+    if not ref_path.is_file():
+        pytest.skip(f"board_reference.png fehlt: {ref_path}")
+    before_file = Path(cal.source).read_bytes()
+    res = compensate(cal, _read(ref_path), _read(images[0]))
+    print(f"REAL {cal.camera_id} drift_px={res.drift_px:.2f}")
+    assert res.drift_px < 12.0, f"{cal.camera_id}: drift_px={res.drift_px}"
+    assert Path(cal.source).read_bytes() == before_file
+
+
 def test_real_drift_between_empty_frames_is_small(real) -> None:
     cal, images = real
     reference = _read(images[0])
