@@ -58,3 +58,6 @@ class GameSession:
 - Kein `deepcopy`: unter dem Sitzungslock läuft `handle` auf dem Live-`Match`, danach `append`. Scheitert das Speichern, wird der Live-Zustand per `Match.replay` aus dem Store, sonst aus der vorher gesicherten Eventfolge neu aufgebaut. `DUPLICATE` oder fehlende neue Events schreiben nichts. `state()` und `events` nutzen denselben Lock.
 - Bare-Repositories (`HEAD`, `objects`, `refs` im selben Verzeichnis) zählen als Git-Repository.
 - `append(match_id, [])` prüft Store-Zustand und Match-Existenz (`StorageError`).
+- Review 2: Scheitert `ROLLBACK`, wird die Verbindung geschlossen und neu geöffnet; gelingt das nicht, bleibt der Store unbrauchbar (`StorageError`). `GameSession` baut den Live-Zustand ausschließlich aus den vor dem Kommando gesicherten, bestätigten Events neu auf, nie aus einer offenen Transaktion.
+- `_transaction()` und `probe()` nutzen dieselbe Fehlerklassifikation (`SQLITE_CORRUPT`/`NOTADB` gleich `CorruptDatabaseError`). `GameSession` behandelt das wie `NOT_SAVED` mit `write_failed`, bleibt aber bis zum Neustart gesperrt.
+- Beim Öffnen werden Spalten, Typen und Primärschlüssel aller Tabellen per `PRAGMA table_info` geprüft; Abweichung gleich `CorruptDatabaseError`.

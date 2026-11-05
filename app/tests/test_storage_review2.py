@@ -1,0 +1,121 @@
+"""PK-02 Nachbesserung Review 2: Rollback-Fehler, Korruption im Schreibpfad, Spaltenprüfung."""
+
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from helpers import config
+from localdarts.game import BoardState, Source
+from localdarts.storage import CorruptDatabaseError, EventStore, StorageError
+from test_storage_review1 import ConnProxy
+from test_storage_store import filled_store
+from test_storage_support import norm, start_session
+
+
+def _corrupt():
+    exc = sqlite3.DatabaseError("database disk image is malformed")
+    exc.sqlite_errorname = "SQLITE_CORRUPT"
+    return exc
+
+
+def test_r2_failed_insert_and_failed_rollback_keep_state_and_allow_retry(tmp_path):
+    store = EventStore(tmp_path / "rb.db")
+    session, driver = start_session(store, config(("A", "B"), match_id="rb-1"))
+    driver.arm()
+    driver.throws("T20", "S20", "S1", source=Source.AUTOMATISCH)
+    driver.observe(BoardState.BELEGT_VERIFIZIERT)
+    view, events = session.state(), session.events
+    stored = [norm(e) for e in store.load_events("rb-1")]
+    inner = store._conn
+    state = {"armed": True}
+
+    def hook(kind, sql, batch):
+        if not state["armed"]:
+            return
+        if kind == "executemany" and batch and len(batch) > 1:
+            inner.execute(sql, batch[0])  # INSERT 1 gelingt
+            raise sqlite3.OperationalError("disk I/O error")  # INSERT 2 scheitert
+        if kind == "execute" and sql.strip().upper() == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+
+    store._conn = ConnProxy(inner, hook)
+    command = driver.observe_command(BoardState.LEER_VERIFIZIERT)
+    assert session.handle(command).status == "NOT_SAVED"
+    state["armed"] = False
+    assert session.state() == view
+    assert session.events == events
+    assert [norm(e) for e in store.load_events("rb-1")] == stored
+    assert session.handle(command).status == "ACCEPTED"
+    store.close()
+
+
+def test_r2_store_unusable_when_rollback_and_reconnect_fail(tmp_path, monkeypatch):
+    store, game, events = filled_store(tmp_path, upto=4)
+
+    def hook(kind, sql, batch):
+        if kind == "execute" and sql.strip().upper() == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+        if kind == "executemany":
+            raise sqlite3.OperationalError("disk I/O error")
+
+    store._conn = ConnProxy(store._conn, hook)
+
+    def no_connect(*a, **k):
+        raise sqlite3.OperationalError("cannot open")
+
+    monkeypatch.setattr(sqlite3, "connect", no_connect)
+    with pytest.raises(StorageError):
+        store.append("s-1", events[4:])
+    with pytest.raises(StorageError):
+        store.load_events("s-1")
+
+
+def test_r2_injected_corrupt_in_write_path_and_probe(tmp_path):
+    store, game, events = filled_store(tmp_path, upto=4)
+    inner = store._conn
+
+    def hook(kind, sql, batch):
+        if kind == "executemany" or (kind == "execute" and sql.startswith("UPDATE schema_meta")):
+            raise _corrupt()
+
+    store._conn = ConnProxy(inner, hook)
+    with pytest.raises(CorruptDatabaseError):
+        store.append("s-1", events[4:])
+    with pytest.raises(CorruptDatabaseError):
+        store.probe()
+    store._conn = inner
+    store.close()
+
+
+def test_r2_session_locked_after_corruption_until_restart(tmp_path):
+    store = EventStore(tmp_path / "c.db")
+    session, driver = start_session(store, config(("A", "B"), match_id="c-1"))
+    driver.arm()
+    view = session.state()
+    inner = store._conn
+
+    def hook(kind, sql, batch):
+        if kind == "executemany":
+            raise _corrupt()
+
+    store._conn = ConnProxy(inner, hook)
+    assert driver.record("S20", source=Source.AUTOMATISCH).status == "NOT_SAVED"
+    store._conn = inner  # Speicher wieder gesund, Sitzung bleibt gesperrt
+    assert session.write_failed
+    assert driver.record("S5").status == "NOT_SAVED"
+    assert session.state() == view
+    store.close()
+
+
+def test_r2_renamed_column_is_corrupt_on_open(tmp_path):
+    store, game, events = filled_store(tmp_path)
+    store.close()
+    db = tmp_path / "s.db"
+    conn = sqlite3.connect(db)
+    conn.execute("ALTER TABLE events RENAME COLUMN data_json TO payload")
+    conn.commit()
+    conn.close()
+    with pytest.raises(CorruptDatabaseError):
+        EventStore(db)
