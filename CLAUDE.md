@@ -9,6 +9,7 @@
 - **Rechner:** Dieser Dell (`Dart-PC`) ist Entwicklungs- und Zielsystem.
 - **Tests:** `cd vision; .venv\Scripts\python.exe -m pytest` und `cd app; .venv\Scripts\python.exe -m pytest`.
 - **Review:** `codex review` startet der Manager, nie der Implementierer.
+- **Modelle:** Manager Opus; Subagenten standardmäßig aktuelles Sonnet mit so wenig Effort wie vertretbar. Stärkeres Modell erst nach zwei negativen Codex-Reviews mit erfolgloser Nachbesserung (E-07).
 
 ## Auftrag
 Baue eine lokale, offlinefähige, benutzerfreundliche Steel-Darts-Anwendung. Drei OV9732-Kameras und eine **lokal auf der Ziel-CPU laufende Treffererkennung** (klassische Bildverarbeitung, geometrische Verfahren, kompakte ML-Modelle oder hybride Kombinationen) sind verbindliche Zielrichtung *(präzisiert am 18.10.2026, siehe `docs/adr/ADR-0001-erkennungsverfahren-ml-zulaessig.md`)*. Prüfe zuerst bewährte Open-Source-Lösungen; entwickle nicht neu, was zuverlässig und lizenzkonform übernommen werden kann.
