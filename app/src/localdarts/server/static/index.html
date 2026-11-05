@@ -2,10 +2,87 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Local Darts</title>
+  <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-  <h1>Local Darts</h1>
-  <p>Der Server läuft. Die Bedienoberfläche folgt mit PK-07.</p>
+  <header id="bar">
+    <span class="brand">Local Darts</span>
+    <span id="conn" class="conn" role="status">Verbinde ...</span>
+  </header>
+
+  <main id="start">
+    <h1>Neues Spiel</h1>
+    <form id="new" autocomplete="off">
+      <fieldset class="names">
+        <legend>Spieler (1 bis 4)</legend>
+        <input name="p1" type="text" maxlength="64" aria-label="Spieler 1" placeholder="Spieler 1">
+        <input name="p2" type="text" maxlength="64" aria-label="Spieler 2" placeholder="Spieler 2">
+        <input name="p3" type="text" maxlength="64" aria-label="Spieler 3" placeholder="Spieler 3">
+        <input name="p4" type="text" maxlength="64" aria-label="Spieler 4" placeholder="Spieler 4">
+      </fieldset>
+      <div class="opts">
+        <label>Startwert
+          <select name="start_score"><option>301</option><option selected>501</option><option>701</option></select>
+        </label>
+        <label>Eingang
+          <select name="in_rule"><option value="STRAIGHT">Straight In</option><option value="DOUBLE">Double In</option><option value="MASTER">Master In</option></select>
+        </label>
+        <label>Ausgang
+          <select name="out_rule"><option value="STRAIGHT">Straight Out</option><option value="DOUBLE" selected>Double Out</option><option value="MASTER">Master Out</option></select>
+        </label>
+        <label>Legs je Set
+          <input name="legs_to_win_set" type="number" min="1" max="20" value="1" inputmode="numeric">
+        </label>
+        <label>Sets
+          <input name="sets_to_win_match" type="number" min="1" max="20" value="1" inputmode="numeric">
+        </label>
+      </div>
+      <button type="submit" class="primary">Spiel starten</button>
+    </form>
+    <p id="start-msg" class="notice" role="alert" hidden></p>
+    <section id="resume" hidden>
+      <h2>Unterbrochene Spiele fortsetzen</h2>
+      <ul id="resume-list"></ul>
+    </section>
+  </main>
+
+  <main id="game" hidden>
+    <div id="banner" class="banner" role="status" hidden></div>
+    <p id="notice" class="notice" role="alert" hidden></p>
+    <section id="players" class="players" aria-label="Spieler"></section>
+    <section id="visit" class="visit" aria-label="Aktueller Besuch">
+      <ol id="slots" class="slots"></ol>
+      <div class="sum">Summe <strong id="sum">0</strong></div>
+      <div id="flags" class="flags"></div>
+    </section>
+    <section id="pad" class="pad" aria-label="Manuelle Eingabe">
+      <p id="pad-hint" class="hint">Dart eingeben</p>
+      <div id="mult" class="mult" role="group" aria-label="Multiplikator">
+        <button type="button" data-m="1" aria-pressed="true">Single</button>
+        <button type="button" data-m="2" aria-pressed="false">Double</button>
+        <button type="button" data-m="3" aria-pressed="false">Triple</button>
+      </div>
+      <div id="numbers" class="numbers" role="group" aria-label="Zahl"></div>
+      <div class="special">
+        <button type="button" id="bull">Bull</button>
+        <button type="button" id="miss">Miss</button>
+      </div>
+    </section>
+    <section class="actions" aria-label="Aktionen">
+      <button type="button" id="next" class="primary">Nächster Spieler</button>
+      <button type="button" id="pause">Pause</button>
+      <button type="button" id="abort" class="danger">Abbrechen</button>
+      <button type="button" id="cancel-correct" hidden>Korrektur verwerfen</button>
+    </section>
+    <div id="confirm" class="confirm" role="alertdialog" aria-label="Spiel abbrechen" hidden>
+      <p>Spiel wirklich abbrechen?</p>
+      <button type="button" id="confirm-yes" class="danger">Ja, abbrechen</button>
+      <button type="button" id="confirm-no">Nein, weiterspielen</button>
+    </div>
+  </main>
+
+  <script type="module" src="/static/app.js"></script>
 </body>
 </html>
