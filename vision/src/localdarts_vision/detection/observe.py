@@ -22,6 +22,8 @@ class CameraObservation:
     axis_px: tuple[Point, Point] | None
     tip_mm: Point | None
     axis_mm: tuple[Point, Point] | None
+    ambiguous: bool = False       # mehrere überlagerte Strukturen: nie SICHER
+    tip_ambiguous: bool = False   # Spitzenende unklar: Spitze nur über Achsenschnitt anderer Kameras
 
 
 def _fail(cid: str, reason: str, area: int = 0) -> CameraObservation:
@@ -102,6 +104,42 @@ def widths_sign(t, n, tmin, tmax, config) -> int:
     return 1 if w_lo <= w_hi else -1
 
 
+def _structure_residual(pts, c, u, tmin, tmax, sign, config) -> float:
+    """Anteil der Pixel im Schaftbereich, die weit außerhalb eines Dart-Bandes liegen (zweite Struktur)."""
+    v = np.array([-u[1], u[0]])
+    q = pts - c
+    t, n = q @ u, q @ v
+    length = tmax - tmin
+    s = (t - tmin) if sign == 1 else (tmax - t)
+    nb = max(3, int(length / config.slice_px))
+    idx = np.minimum((s / length * nb).astype(int), nb - 1)
+    mn = np.full(nb, np.inf)
+    mx = np.full(nb, -np.inf)
+    np.minimum.at(mn, idx, n)
+    np.maximum.at(mx, idx, n)
+    widths = np.where(np.isfinite(mn), mx - mn + 1.0, 0.0)
+    e = max(1, int(nb * config.end_fraction))
+    tip_w = max(float(widths[:e][widths[:e] > 0].mean()) if (widths[:e] > 0).any() else 1.0, 1.0)
+    over = np.nonzero(widths > config.shaft_width_factor * tip_w)[0]
+    flight = int(over[0]) if len(over) else nb
+    zone = idx < flight
+    if not zone.any():
+        return 0.0
+    out = zone & (np.abs(n) > config.shaft_width_factor * tip_w / 2.0)
+    return float(out.sum()) / float(zone.sum())
+
+
+def _texture_kept(before, after, sel_rows, sel_cols, config) -> bool:
+    """True, wenn die Boardtextur im Kandidaten erhalten bleibt (Beleuchtung statt Dart)."""
+    b = before[sel_rows, sel_cols].astype(float)
+    a = after[sel_rows, sel_cols].astype(float)
+    if b.ndim == 2:
+        b, a = b.mean(axis=1), a.mean(axis=1)
+    if b.std() < config.light_min_texture or a.std() < 1e-6:
+        return False
+    return float(np.corrcoef(b, a)[0, 1]) >= config.light_corr
+
+
 def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCalibration,
                    config: DetectionConfig = DetectionConfig()) -> CameraObservation:
     cid = calibration.camera_id
@@ -124,6 +162,8 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     x0, y0, w, h = (int(stats[best, k]) for k in (cv2.CC_STAT_LEFT, cv2.CC_STAT_TOP,
                                                   cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT))
     ys, xs = np.nonzero(labels[y0:y0 + h, x0:x0 + w] == best)
+    if _texture_kept(before, after, ys + y0, xs + x0, config):
+        return _fail(cid, "lichtaenderung", area)
     pts = np.column_stack([xs + x0, ys + y0]).astype(float)
     fit = _fit_axis(pts, config)
     if fit is None:
@@ -131,14 +171,37 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     c, u, tmin, tmax, length, width, sign = fit
     if width <= 0 or length / width < config.min_elongation:
         return _fail(cid, "nicht_laenglich", area)
+
+    # Beide Enden prüfen: Das Ende, dessen Boardprojektion auf der Scheibe liegt, gewinnt.
+    lo, hi = c + tmin * u, c + tmax * u
+    mm = calibration.to_board([lo, hi])
+    if not np.all(np.isfinite(mm)):
+        return _fail(cid, "nicht_laenglich", area)
+    plausible = [float(np.hypot(*m)) <= config.plausible_radius_mm for m in mm]
+    tip_ambiguous = False
+    if not any(plausible):
+        return _fail(cid, "nicht_laenglich", area)
+    if plausible[0] != plausible[1]:
+        sign = 1 if plausible[0] else -1
+    else:
+        # beide plausibel: Breitenvergleich nur bei deutlichem Unterschied entscheidend
+        v = np.array([-u[1], u[0]])
+        q = pts - c
+        t, nn = q @ u, q @ v
+        e = config.end_fraction * length
+        w_lo = float(np.ptp(nn[t <= tmin + e])) + 1.0
+        w_hi = float(np.ptp(nn[t >= tmax - e])) + 1.0
+        tip_ambiguous = max(w_lo, w_hi) / min(w_lo, w_hi) < config.end_width_ratio
     t_tip, t_far = (tmin, tmax) if sign == 1 else (tmax, tmin)
     tip = c + t_tip * u
     far = c + t_far * u
     tip_px = (float(tip[0]), float(tip[1]))
     far_px = (float(far[0]), float(far[1]))
     mm = calibration.to_board([tip_px, far_px])
-    if not np.all(np.isfinite(mm)):
-        return _fail(cid, "nicht_laenglich", area)
-    return CameraObservation(cid, True, "ok", area, tip_px, (tip_px, far_px),
+    ambiguous = (area / (length * length) > config.max_area_ratio
+                 or _structure_residual(pts, c, u, tmin, tmax, sign, config) > config.structure_residual
+                 or any(int(a) >= max(config.min_second_area_px, config.second_area_fraction * area) for i, a in enumerate(areas, 1) if i != best))
+    return CameraObservation(cid, True, "mehrdeutig" if ambiguous else "ok", area, tip_px, (tip_px, far_px),
                              (float(mm[0][0]), float(mm[0][1])),
-                             ((float(mm[0][0]), float(mm[0][1])), (float(mm[1][0]), float(mm[1][1]))))
+                             ((float(mm[0][0]), float(mm[0][1])), (float(mm[1][0]), float(mm[1][1]))),
+                             ambiguous, tip_ambiguous)
