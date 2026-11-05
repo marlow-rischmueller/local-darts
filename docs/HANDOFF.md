@@ -11,13 +11,13 @@ Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08).
 | Paket | Stand | Tests | Codex |
 |---|---|---|---|
 | PK-01 | fertig | Dell, 555 grün (`app`) | Runde 4 FREIGABE |
-| PK-02 | im Branch | Dell, 594 grün (`app`) | Runde 5 NACHBESSERN (Parallelität bei gesperrtem Store), Fix wartet auf Platz |
+| PK-02 | im Branch | Dell, 594 grün | Runde 5 NACHBESSERN (Parallelität), Fix wartet auf Platz |
 | PK-03 | gemergt `e0ce0de` | Dell, 436 grün | Runde 5 FREIGABE mit dokumentierten Grenzen |
-| PK-04 | `feature/pk-04-kalibrierung`, Worktree `pk-04` | Dell, 662 grün mit Echtdaten | Runde 4 läuft (Basiswert je Kamera) |
-| PK-05a (V1, Sonnet) | Worktree `pk-05` | Dell, 130 grün mit Echtdaten | Runde 1 NACHBESSERN (3 Blocker), Fix läuft |
-| PK-05b (V2, Opus low) | Worktree `pk-05` | Dell, 35 grün | Runde 1 läuft |
-| PK-06 (V3, Opus low) | Tests `037c043` | RED | Implementierung läuft |
-| PK-07 (V4, Sonnet) | Schnittstelle da | – | Tests als Nächstes |
+| PK-04 | Branch `feature/pk-04-kalibrierung`, Worktree `pk-04` | Dell, 662 grün mit Echtdaten | Runde 4 NACHBESSERN, Fix wartet auf Platz |
+| PK-05a (V1, Sonnet) | Worktree `pk-05` | Dell, 184 grün | Runde 2 NACHBESSERN; Regeländerung läuft |
+| PK-05b (V2, Opus low) | Worktree `pk-05` | Dell, 52 grün | Runde 2 läuft |
+| PK-06 (V3, Opus low) | `14966d3` | Dell, 185 grün | Runde 1 NACHBESSERN, Fix läuft |
+| PK-07 (V4, Sonnet) | im Branch | Dell, 802 grün, Node 18 | Runde 1 läuft |
 | PK-08, PK-09 | offen | – | – |
 
 **Modellvergleich (E-09):** V1 PK-05a Sonnet, V2 PK-05b Opus low, V3 PK-06 Opus low, V4 PK-07 Sonnet. Danach verbindlicher Stopp bis zur Nutzerentscheidung.
