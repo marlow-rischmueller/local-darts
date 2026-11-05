@@ -66,3 +66,12 @@ class DetectionMachine:
 - Teilweise Rückkehr zur Referenz: `TEILENTNAHME` (EVT-05). Große Abdeckung ohne Rückkehr: `UNBEKANNT`.
 - Ein bereits gemeldeter Dart wird bei Bewegung anderer Darts nicht doppelt gemeldet.
 - Der Automat kennt keine Spielregeln, Spieler oder Visits.
+
+## Festlegungen des Managers zu Teil b (05.11.2026)
+- Alle Namen werden aus `localdarts_vision.detection` exportiert. `MachineConfig(settle_s=0.3, empty_confirm_s=1.0, ...)`.
+- Frische prüft nicht der Automat: Der Aufrufer übergibt `CameraRig.frames()`, das bei nicht frischen Bildern `None` liefert. Eingefrorene Bilder kommen so als `None` an (EVT-15).
+- `BoardChanged` wird nur bei einem Wechsel gemeldet, nie wiederholt je Bild.
+- Nach einem Ausfall bleibt der Automat `GESPERRT`. Ein währenddessen gesteckter Dart wird nicht nachgemeldet. Erst verifiziert `LEER` oder `reset_visit` mit gültigen Bildern hebt die Sperre auf.
+- `reset_visit` macht das aktuelle ruhige Bild zur Basis: Steckende Darts werden nicht neu gemeldet, auf leerem Board folgt `RUHE`.
+- Hand in einer Kamera bei zwei optisch leeren Kameras: `UNBEKANNT`.
+- Zwei Darts innerhalb von `settle_s` sind außerhalb dieses Pakets; der Automat meldet dann mehrere Strukturen als `FusedDart` mit `UNSICHER` und erfindet keinen zweiten Treffer.
