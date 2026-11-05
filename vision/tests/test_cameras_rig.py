@@ -998,3 +998,45 @@ def test_stop_right_after_start_never_leaks_a_handle(rigs: Rigs) -> None:
         wait_until(lambda: all(handles[d].release_calls == 1 for d in opened))
         assert all(handles[d].release_calls == 0 for d in handles if d not in opened)
         assert all(handles[d].reads_after_release == 0 for d in handles)
+
+
+class _GatedLock:
+    """Hält den Öffner-Thread an, bevor er das Rig-Lock zum ersten Mal erwirbt."""
+
+    def __init__(self) -> None:
+        self._inner = threading.Lock()
+        self.reached = threading.Event()
+        self.gate = threading.Event()
+        self._armed = False
+
+    def arm(self) -> None:
+        self._armed = True
+
+    def __enter__(self) -> None:
+        if self._armed and threading.current_thread().name == "localdarts-rig-open":
+            self._armed = False
+            self.reached.set()
+            self.gate.wait(GATE_TIMEOUT_S)
+        self._inner.acquire()
+
+    def __exit__(self, *exc: object) -> None:
+        self._inner.release()
+
+
+def test_factory_is_never_called_after_stop_returned(rigs: Rigs) -> None:
+    handles = healthy()
+    log = OpenLog(handles, {})
+    rig = rigs.build([0, 1, 2], log)
+    lock = _GatedLock()
+    rig._lock = lock  # type: ignore[assignment]
+    lock.arm()
+    rig.start()
+    assert lock.reached.wait(STOP_BOUND_S)
+
+    rig.stop()
+    assert rig.snapshot()[0]["reader_stuck"] is True  # lebender Öffner wird gemeldet
+    lock.gate.set()
+    wait_until(lambda: rigs.new_threads() == [])
+
+    assert log.calls == []
+    assert all(h.release_calls == 0 for h in handles.values())

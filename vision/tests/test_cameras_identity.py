@@ -564,3 +564,15 @@ def test_whole_board_region_still_identifies_after_small_camera_shift(
     result = identify(frames, references)
 
     assert result.status is IdentityStatus.EINDEUTIG
+
+
+def test_zero_or_two_calibration_points_give_no_match(references: dict[str, Reference]) -> None:
+    for count in (0, 2):
+        broken = {cid: Reference(cid, ref.image, ref.points[:count]) for cid, ref in
+                  references.items()}
+        frames = {i: frame_of(cid) for i, cid in enumerate(broken)}
+
+        result = identify(frames, broken)
+
+        assert result.status is IdentityStatus.UNBEKANNT
+        assert all(match.camera_id is None for match in result.matches)
