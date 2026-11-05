@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
+import anyio
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
@@ -17,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from localdarts.game import MatchStatus, MatchView
+from localdarts.game import MatchStatus, MatchView, OperatingMode
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
 
 from .hub import Hub, Subscription
@@ -118,18 +119,21 @@ class Matches:
                 return _envelope(409, "REJECTED", "match_finished", view)
             if match_id not in self._sessions:
                 session = GameSession.resume(self.store, match_id, self.clock())
-                self._sessions[match_id] = session
                 view = session.state()
+                if view.mode is not OperatingMode.RECOVERY_PRUEFUNG:
+                    raise RuntimeError(f"Resume von {match_id} ohne Recovery-Modus")
+                self._sessions[match_id] = session
                 self._publish(match_id, view)
         return _envelope(200, "ACCEPTED", "", view)
 
-    def subscribe(self, match_id: str, loop) -> tuple[dict, Subscription] | None:
+    def subscribe(self, subscription: Subscription) -> dict | None:
         """Zustand und Anmeldung sind atomar: Keine Änderung geht dazwischen verloren."""
         with self._lock:
-            view = self._view(match_id)
+            view = self._view(subscription.match_id)
             if view is None:
                 return None
-            return state_json(view), self.hub.subscribe(match_id, loop)
+            self.hub.subscribe(subscription)
+            return state_json(view)
 
 
 async def _raw_body(request: Request) -> bytes:
@@ -144,23 +148,30 @@ def _storage_failed(_request, _exc) -> JSONResponse:
 
 
 async def _stream(websocket: WebSocket, subscription: Subscription) -> None:
-    """Sendet, bis der Client trennt. Eingehende Nachrichten werden verworfen."""
+    """Sendet, bis der Client trennt. Die Task-Gruppe bricht bei jedem Ende beide Tasks ab und wartet."""
 
     async def until_disconnect() -> None:
-        while (await websocket.receive())["type"] != "websocket.disconnect":
+        try:
+            while (await websocket.receive())["type"] != "websocket.disconnect":
+                pass
+        except RuntimeError:
             pass
 
-    closed = asyncio.create_task(until_disconnect())
-    try:
-        while True:
-            message = asyncio.create_task(subscription.queue.get())
-            await asyncio.wait({closed, message}, return_when=asyncio.FIRST_COMPLETED)
-            if closed.done():
-                message.cancel()
-                return
-            await websocket.send_json(message.result())
-    finally:
-        closed.cancel()
+    async def send_states() -> None:
+        try:
+            while True:
+                await websocket.send_json(await subscription.queue.get())
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+
+    async with anyio.create_task_group() as group:
+
+        async def first_ends(work) -> None:
+            await work()
+            group.cancel_scope.cancel()
+
+        group.start_soon(first_ends, until_disconnect)
+        group.start_soon(first_ends, send_states)
 
 
 def create_app(settings: Settings, clock: Callable[[], float] = time.time) -> FastAPI:
@@ -180,6 +191,7 @@ def create_app(settings: Settings, clock: Callable[[], float] = time.time) -> Fa
         openapi_url=None,
         lifespan=lifespan,
     )
+    app.state.matches = matches
     app.add_middleware(SecurityMiddleware, settings=settings)
     for error in _STORE_ERRORS:
         app.add_exception_handler(error, _storage_failed)
@@ -218,17 +230,17 @@ def create_app(settings: Settings, clock: Callable[[], float] = time.time) -> Fa
 
     @app.websocket("/ws/matches/{match_id}")
     async def watch_match(websocket: WebSocket, match_id: str) -> None:
-        loop = asyncio.get_running_loop()
+        # Vor dem Worker angelegt, damit `finally` die Anmeldung auch bei Abbruch sicher erreicht.
+        subscription = Subscription(match_id, asyncio.get_running_loop())
         try:
-            found = await run_in_threadpool(matches.subscribe, match_id, loop)
-        except _STORE_ERRORS:
-            await websocket.close(code=1011)
-            return
-        if found is None:
-            await websocket.close(code=1008)
-            return
-        state, subscription = found
-        try:
+            try:
+                state = await run_in_threadpool(matches.subscribe, subscription)
+            except _STORE_ERRORS:
+                await websocket.close(code=1011)
+                return
+            if state is None:
+                await websocket.close(code=1008)
+                return
             await websocket.accept()
             await websocket.send_json({"type": "state", "state": state})
             await _stream(websocket, subscription)

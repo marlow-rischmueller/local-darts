@@ -48,3 +48,6 @@ python -m localdarts.server --data-dir <Pfad> [--port N]
 - `Origin` muss exakt `http://<Host-Header>` entsprechen.
 - GET eines unterbrochenen Matches nach Neustart liefert den Zustand aus dem Store. Kommandos ohne Resume: 409, Grund `resume_required`. Resume eines beendeten Matches: 409. Resume eines geladenen Matches ist idempotent.
 - Schreibfehler beim Anlegen: 503. `/api/health.write_failed` spiegelt alle geladenen Sitzungen. `/docs`, `/redoc`, `/openapi.json` sind abgeschaltet. Unerwartete Fehler: 500 ohne Interna.
+
+## Nachtrag nach Review 1 (06.11.2026)
+`base_revision` ist bei HTTP-`correct_dart` Pflicht und nicht nullable. Die Präfixe `resume:` und `sys:` sind für HTTP-`command_id` gesperrt. Resume prüft den tatsächlichen Modus frisch geladener Sitzungen.
