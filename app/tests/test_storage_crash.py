@@ -9,7 +9,13 @@ from localdarts.game import MatchStatus, VisitPhase
 from localdarts.storage import EventStore, GameSession
 from test_storage_support import run_probe, types_of
 
-FAULTS = ["visit_skip_append", "visit_after_append", "visit_before_commit"]
+EXIT_CODES = {
+    "visit_skip_append": 77,
+    "visit_after_append": 78,
+    "visit_before_commit": 79,
+    "visit_between_inserts": 80,
+}
+FAULTS = list(EXIT_CODES)
 
 
 @pytest.mark.parametrize("how", ["os_exit", "kill"])
@@ -54,13 +60,17 @@ def test_sys01_resume_after_kill_shows_same_dart_once(tmp_path):
         store.close()
 
 
-@pytest.mark.parametrize("closer", ["next", "takeout"])
-@pytest.mark.parametrize("fault", FAULTS)
+CLOSE_CASES = [(f, c) for f in FAULTS for c in ("next", "takeout") if f != "visit_between_inserts" or c == "takeout"]
+
+
+@pytest.mark.parametrize(("fault", "closer"), CLOSE_CASES)
 def test_sys02_visit_close_is_all_or_nothing(tmp_path, fault, closer):
     """SYS-02: Abbruch beim Visit-Abschluss: entweder unverändert oder genau ein atomarer Übergang."""
     db = tmp_path / "visit.db"
     lines, code, err = run_probe(db, fault, closer)
     assert "PRE" in lines, err
+    assert code == EXIT_CODES[fault], f"Absturzstelle nicht erreicht: Exitcode {code} {err}"
+    assert "DONE" not in lines, "Visit wurde regulaer abgeschlossen, kein Abbruch"
     pre = lines["PRE"]
 
     store = EventStore(db)
@@ -93,8 +103,11 @@ def test_sys02_visit_close_is_all_or_nothing(tmp_path, fault, closer):
 def test_sys02_resume_after_abort_works(tmp_path, fault):
     """SYS-02: Nach dem Abbruch lässt sich resume ausführen, Spiel läuft, kein Schreibfehlerzustand."""
     db = tmp_path / "visit.db"
-    lines, _, err = run_probe(db, fault, "next")
+    closer = "takeout" if fault == "visit_between_inserts" else "next"
+    lines, code, err = run_probe(db, fault, closer)
     assert "PRE" in lines, err
+    assert code == EXIT_CODES[fault], err
+    assert "DONE" not in lines
     store = EventStore(db)
     try:
         session = GameSession.resume(store, "probe-match", 9000.0)

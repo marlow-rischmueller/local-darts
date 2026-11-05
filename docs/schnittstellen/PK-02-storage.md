@@ -48,3 +48,13 @@ class GameSession:
 - `EventStore` nutzt `sqlite3.connect` über das Modul, damit Fehlerinjektion greift.
 - `unfinished_matches` schließt `BEENDET` und `ABGEBROCHEN` aus. Eine Lücke in `seq` löst spätestens beim Laden `CorruptDatabaseError` aus.
 - `resume` erhöht `revision` regulär über `SetMode`.
+
+## Nachtrag Version 2 (Nachbesserung nach Review 1, 05.11.2026)
+- `resume` löst `StorageError` aus, wenn der Wechsel nach `RECOVERY_PRUEFUNG` nicht gespeichert werden konnte; es entsteht keine Sitzung.
+- Zusätzlicher Trigger `events_no_replace` (`BEFORE INSERT`) weist eine vorhandene `(match_id, seq)` ab, auch bei `INSERT OR REPLACE` über fremde Verbindungen. Schema-Version bleibt 1 (keine produktiven Daten); fehlt der Trigger, gilt die Datei als beschädigt.
+- Das Schema wird nur in einer leeren Datei angelegt. Bei vorhandenen Anwendungstabellen mit fehlender Struktur (z. B. `schema_meta`) folgt `CorruptDatabaseError`.
+- Fehlerklassifikation über `sqlite_errorname`: nur `NOTADB`, `CORRUPT*` und (beim Öffnen) Schemafehler (`SQLITE_ERROR`) ergeben `CorruptDatabaseError`; BUSY, LOCKED, FULL, READONLY, IOERR, CANTOPEN u. a. ergeben `StorageError`.
+- `GameSession.__init__` baut eine unabhängige Instanz über `Match.replay(match.events)`; die Referenz des Aufrufers ist entkoppelt.
+- Kein `deepcopy`: unter dem Sitzungslock läuft `handle` auf dem Live-`Match`, danach `append`. Scheitert das Speichern, wird der Live-Zustand per `Match.replay` aus dem Store, sonst aus der vorher gesicherten Eventfolge neu aufgebaut. `DUPLICATE` oder fehlende neue Events schreiben nichts. `state()` und `events` nutzen denselben Lock.
+- Bare-Repositories (`HEAD`, `objects`, `refs` im selben Verzeichnis) zählen als Git-Repository.
+- `append(match_id, [])` prüft Store-Zustand und Match-Existenz (`StorageError`).
