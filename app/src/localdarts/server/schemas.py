@@ -1,0 +1,129 @@
+"""Strenge Eingabeprüfung. HTTP erlaubt nur manuelle Quellen und keine Board-Beobachtung."""
+
+from typing import Annotated, Literal, Union
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
+
+from localdarts.game import (
+    AbortMatch,
+    CorrectDart,
+    InRule,
+    ManualNext,
+    MatchConfig,
+    OperatingMode,
+    OutRule,
+    RecordDart,
+    SetMode,
+    Source,
+    parse_segment,
+)
+
+Id = Annotated[str, Field(min_length=1, max_length=128)]
+SegmentCode = Annotated[str, Field(max_length=8), AfterValidator(parse_segment)]
+Position = tuple[float, float]
+Revision = Annotated[int, Field(ge=0)]
+Player = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False, frozen=True)
+
+
+class NewMatch(_Body):
+    players: Annotated[list[Player], Field(min_length=1, max_length=4)]
+    start_score: int = 501
+    in_rule: InRule = InRule.STRAIGHT
+    out_rule: OutRule = OutRule.DOUBLE
+    legs_to_win_set: int = 1
+    sets_to_win_match: int = 1
+    match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
+
+    def to_config(self, match_id: str) -> MatchConfig:
+        """ValueError, wenn der Spielkern die Konfiguration ablehnt."""
+        return MatchConfig(
+            match_id=match_id,
+            players=tuple(self.players),
+            start_score=self.start_score,
+            in_rule=self.in_rule,
+            out_rule=self.out_rule,
+            legs_to_win_set=self.legs_to_win_set,
+            sets_to_win_match=self.sets_to_win_match,
+        )
+
+
+class RecordDartBody(_Body):
+    type: Literal["record_dart"]
+    command_id: Id
+    visit_id: Id
+    segment: SegmentCode
+    source: Literal["MANUELL"] = "MANUELL"
+    base_revision: Revision | None = None
+    position: Position | None = None
+    uncertain: bool = False
+    detector: Id | None = None
+
+    def to_command(self, at: float) -> RecordDart:
+        return RecordDart(
+            command_id=self.command_id,
+            at=at,
+            visit_id=self.visit_id,
+            segment=self.segment,
+            source=Source.MANUELL,
+            base_revision=self.base_revision,
+            position=self.position,
+            uncertain=self.uncertain,
+            detector=self.detector,
+        )
+
+
+class CorrectDartBody(_Body):
+    type: Literal["correct_dart"]
+    command_id: Id
+    dart_id: Id
+    segment: SegmentCode
+    base_revision: Revision | None
+    position: Position | None = None
+
+    def to_command(self, at: float) -> CorrectDart:
+        return CorrectDart(
+            command_id=self.command_id,
+            at=at,
+            dart_id=self.dart_id,
+            segment=self.segment,
+            base_revision=self.base_revision,
+            position=self.position,
+        )
+
+
+class ManualNextBody(_Body):
+    type: Literal["manual_next"]
+    command_id: Id
+    visit_id: Id
+
+    def to_command(self, at: float) -> ManualNext:
+        return ManualNext(self.command_id, at, self.visit_id)
+
+
+class SetModeBody(_Body):
+    type: Literal["set_mode"]
+    command_id: Id
+    mode: OperatingMode
+
+    def to_command(self, at: float) -> SetMode:
+        return SetMode(self.command_id, at, self.mode)
+
+
+class AbortBody(_Body):
+    type: Literal["abort"]
+    command_id: Id
+
+    def to_command(self, at: float) -> AbortMatch:
+        return AbortMatch(self.command_id, at)
+
+
+COMMAND = TypeAdapter(
+    Annotated[
+        Union[RecordDartBody, CorrectDartBody, ManualNextBody, SetModeBody, AbortBody],
+        Field(discriminator="type"),
+    ]
+)

@@ -1,0 +1,258 @@
+"""FastAPI-Anwendung: übersetzt HTTP und WebSocket in Kommandos an `GameSession`."""
+
+import asyncio
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated
+from uuid import uuid4
+
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
+
+from localdarts.game import MatchStatus, MatchView
+from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
+
+from .hub import Hub, Subscription
+from .schemas import COMMAND, NewMatch
+from .security import SecurityMiddleware
+from .serialize import state_json, to_json
+from .settings import Settings
+
+STATIC_DIR = Path(__file__).parent / "static"
+_DB_FILE = "localdarts.db"
+_STATUS_CODES = {"ACCEPTED": 200, "DUPLICATE": 200, "REJECTED": 409, "CONFLICT": 409, "NOT_SAVED": 503}
+_ENDED = (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN)
+_STORE_ERRORS = (StorageError, sqlite3.Error, OSError)
+_TELEMETRY_OFF = {
+    "tracing": False,
+    "metrics": False,
+    "logs": False,
+    "operation_spans": False,
+    "auto_configure": False,
+}
+
+
+def _invalid() -> HTTPException:
+    return HTTPException(422, "invalid_request")
+
+
+def _envelope(status_code: int, status: str, reason: str, view: MatchView) -> JSONResponse:
+    content = {"status": status, "reason": reason, "state": state_json(view)}
+    return JSONResponse(content, status_code)
+
+
+class Matches:
+    """Sitzungen im Speicher. Der Lock hält Änderung und Benachrichtigung in gleicher Reihenfolge."""
+
+    def __init__(self, store: EventStore, hub: Hub, clock: Callable[[], float]) -> None:
+        self.store = store
+        self.hub = hub
+        self.clock = clock
+        self._sessions: dict[str, GameSession] = {}
+        self._lock = threading.RLock()
+
+    def _publish(self, match_id: str, view: MatchView) -> None:
+        self.hub.publish(match_id, {"type": "state", "state": state_json(view)})
+
+    def _stored(self, match_id: str) -> MatchView | None:
+        try:
+            return self.store.load_match(match_id).state()
+        except CorruptDatabaseError:
+            raise
+        except StorageError:  # Der Store unterscheidet "unbekannt" und Lesefehler nicht per Typ.
+            if any(item.match_id == match_id for item in self.store.list_matches()):
+                raise
+            return None
+
+    def _view(self, match_id: str) -> MatchView | None:
+        session = self._sessions.get(match_id)
+        return session.state() if session else self._stored(match_id)
+
+    def view(self, match_id: str) -> MatchView:
+        view = self._view(match_id)
+        if view is None:
+            raise HTTPException(404, "match_not_found")
+        return view
+
+    def write_failed(self) -> bool:
+        return any(session.write_failed for session in tuple(self._sessions.values()))
+
+    def create(self, body: NewMatch) -> MatchView:
+        match_id = body.match_id or uuid4().hex
+        try:
+            config = body.to_config(match_id)
+        except ValueError:
+            raise _invalid() from None
+        with self._lock:
+            if self._view(match_id) is not None:
+                raise HTTPException(409, "match_exists")
+            session = GameSession.start(self.store, config, self.clock())
+            self._sessions[match_id] = session
+            return session.state()
+
+    def command(self, match_id: str, body) -> JSONResponse:
+        with self._lock:
+            session = self._sessions.get(match_id)
+            if session is None:
+                return _envelope(409, "REJECTED", "resume_required", self.view(match_id))
+            outcome = session.handle(body.to_command(self.clock()))
+            view = session.state()
+            code = _STATUS_CODES[outcome.status]
+            if outcome.status == "ACCEPTED":
+                self._publish(match_id, view)
+        reason = "not_saved" if outcome.status == "NOT_SAVED" else outcome.reason  # ohne Interna
+        return _envelope(code, outcome.status, reason, view)
+
+    def resume(self, match_id: str) -> JSONResponse:
+        with self._lock:
+            view = self.view(match_id)
+            if view.status in _ENDED:
+                return _envelope(409, "REJECTED", "match_finished", view)
+            if match_id not in self._sessions:
+                session = GameSession.resume(self.store, match_id, self.clock())
+                self._sessions[match_id] = session
+                view = session.state()
+                self._publish(match_id, view)
+        return _envelope(200, "ACCEPTED", "", view)
+
+    def subscribe(self, match_id: str, loop) -> tuple[dict, Subscription] | None:
+        """Zustand und Anmeldung sind atomar: Keine Änderung geht dazwischen verloren."""
+        with self._lock:
+            view = self._view(match_id)
+            if view is None:
+                return None
+            return state_json(view), self.hub.subscribe(match_id, loop)
+
+
+async def _raw_body(request: Request) -> bytes:
+    return await request.body()
+
+
+Body = Annotated[bytes, Depends(_raw_body)]
+
+
+def _storage_failed(_request, _exc) -> JSONResponse:
+    return JSONResponse({"detail": "storage_unavailable"}, 503)
+
+
+async def _stream(websocket: WebSocket, subscription: Subscription) -> None:
+    """Sendet, bis der Client trennt. Eingehende Nachrichten werden verworfen."""
+
+    async def until_disconnect() -> None:
+        while (await websocket.receive())["type"] != "websocket.disconnect":
+            pass
+
+    closed = asyncio.create_task(until_disconnect())
+    try:
+        while True:
+            message = asyncio.create_task(subscription.queue.get())
+            await asyncio.wait({closed, message}, return_when=asyncio.FIRST_COMPLETED)
+            if closed.done():
+                message.cancel()
+                return
+            await websocket.send_json(message.result())
+    finally:
+        closed.cancel()
+
+
+def create_app(settings: Settings, clock: Callable[[], float] = time.time) -> FastAPI:
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    store = EventStore(settings.data_dir / _DB_FILE)
+    matches = Matches(store, Hub(), clock)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        store.close()
+
+    app = FastAPI(
+        telemetry=_TELEMETRY_OFF,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+    app.add_middleware(SecurityMiddleware, settings=settings)
+    for error in _STORE_ERRORS:
+        app.add_exception_handler(error, _storage_failed)
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"status": "ok", "write_failed": matches.write_failed()}
+
+    @app.get("/api/matches")
+    def list_matches() -> dict:
+        return {"matches": to_json(store.list_matches())}
+
+    @app.post("/api/matches")
+    def create_match(body: Body) -> JSONResponse:
+        try:
+            parsed = NewMatch.model_validate_json(body)
+        except ValidationError:
+            raise _invalid() from None
+        return JSONResponse(state_json(matches.create(parsed)), 201)
+
+    @app.get("/api/matches/{match_id}")
+    def get_match(match_id: str) -> dict:
+        return state_json(matches.view(match_id))
+
+    @app.post("/api/matches/{match_id}/commands")
+    def post_command(match_id: str, body: Body) -> JSONResponse:
+        try:
+            parsed = COMMAND.validate_json(body)
+        except ValidationError:
+            raise _invalid() from None
+        return matches.command(match_id, parsed)
+
+    @app.post("/api/matches/{match_id}/resume")
+    def resume_match(match_id: str) -> JSONResponse:
+        return matches.resume(match_id)
+
+    @app.websocket("/ws/matches/{match_id}")
+    async def watch_match(websocket: WebSocket, match_id: str) -> None:
+        loop = asyncio.get_running_loop()
+        try:
+            found = await run_in_threadpool(matches.subscribe, match_id, loop)
+        except _STORE_ERRORS:
+            await websocket.close(code=1011)
+            return
+        if found is None:
+            await websocket.close(code=1008)
+            return
+        state, subscription = found
+        try:
+            await websocket.accept()
+            await websocket.send_json({"type": "state", "state": state})
+            await _stream(websocket, subscription)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            matches.hub.unsubscribe(subscription)
+
+    @app.get("/")
+    def index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html")
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    return app
+
+
+def run(settings: Settings) -> None:
+    uvicorn.run(
+        create_app(settings),
+        host=settings.host,
+        port=settings.port,
+        access_log=False,
+        reload=False,
+        workers=1,
+        server_header=False,
+        ws_max_size=settings.max_body_bytes,
+    )
