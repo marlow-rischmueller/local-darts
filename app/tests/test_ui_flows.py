@@ -1,0 +1,291 @@
+"""PK-07: Klickabläufe im Browser (Edge headless, Steuerung per CDP). Ohne Edge: skip."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+from websockets.sync.client import connect
+
+pytestmark = pytest.mark.browser
+
+SRC = Path(__file__).resolve().parents[1] / "src"
+EDGE_CANDIDATES = [
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+]
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def edge() -> str:
+    path = shutil.which("msedge") or next((p for p in EDGE_CANDIDATES if Path(p).is_file()), None)
+    if path is None:
+        pytest.skip("Edge nicht gefunden")
+    return path
+
+
+def start_server(data: Path) -> tuple[subprocess.Popen, str]:
+    port = free_port()
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "localdarts.server", "--data-dir", str(data), "--port", str(port)],
+        env={**os.environ, "PYTHONPATH": str(SRC)},
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            urllib.request.urlopen(base + "/api/health", timeout=0.5).read()
+            return proc, base
+        except Exception:
+            if proc.poll() is not None:
+                pytest.fail("Server beendet")
+            time.sleep(0.1)
+    proc.kill()
+    pytest.fail("Server startet nicht")
+
+
+def stop(proc: subprocess.Popen) -> None:
+    proc.terminate()
+    try:
+        proc.wait(5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+@pytest.fixture
+def server(tmp_path):
+    proc, base = start_server(tmp_path / "data")
+    yield base
+    stop(proc)
+
+
+def call(base: str, method: str, path: str, body: dict | None = None):
+    req = urllib.request.Request(
+        base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "X-LocalDarts": "1"},
+    )
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.loads(r.read())
+
+
+class Page:
+    def __init__(self, ws) -> None:
+        self.ws, self.n = ws, 0
+
+    def cdp(self, method: str, **params):
+        self.n += 1
+        self.ws.send(json.dumps({"id": self.n, "method": method, "params": params}))
+        while True:
+            msg = json.loads(self.ws.recv(timeout=20))
+            if msg.get("id") == self.n:
+                assert "error" not in msg, msg
+                return msg["result"]
+
+    def js(self, expr: str):
+        res = self.cdp("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
+        assert "exceptionDetails" not in res, res
+        return res["result"].get("value")
+
+    def wait(self, expr: str, what: str = "", timeout: float = 10.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.js(expr):
+                return
+            time.sleep(0.05)
+        pytest.fail(f"Zeitüberschreitung: {what or expr}")
+
+    def goto(self, url: str) -> None:
+        self.cdp("Page.navigate", url=url)
+        self.wait("document.readyState === 'complete'", "Seite geladen")
+
+    def click(self, selector: str) -> None:
+        assert self.js(
+            f"(() => {{ const e = document.querySelector({json.dumps(selector)}); "
+            "if (!e || e.disabled) return false; e.click(); return true; })()"
+        ), selector
+
+    def click_text(self, selector: str, text: str) -> None:
+        assert self.js(
+            f"(() => {{ const e = [...document.querySelectorAll({json.dumps(selector)})]"
+            f".find((x) => x.textContent.trim() === {json.dumps(text)}); "
+            "if (!e || e.disabled) return false; e.click(); return true; })()"
+        ), (selector, text)
+
+
+@pytest.fixture
+def page(edge, tmp_path):
+    port = free_port()
+    proc = subprocess.Popen(
+        [edge, "--headless", "--disable-gpu", "--no-first-run", "--disable-extensions",
+         f"--user-data-dir={tmp_path / 'profile'}", f"--remote-debugging-port={port}",
+         "--window-size=1280,720", "about:blank"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        target = None
+        for _ in range(100):
+            try:
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/json/new?about:blank", method="PUT")
+                target = json.loads(urllib.request.urlopen(req, timeout=1).read())
+                break
+            except Exception:
+                time.sleep(0.2)
+        assert target, "Edge-Debugport nicht erreichbar"
+        with connect(target["webSocketDebuggerUrl"], max_size=None) as ws:
+            p = Page(ws)
+            p.cdp("Page.enable")
+            yield p
+    finally:
+        proc.kill()
+
+
+def new_match(base: str, players=("Anna", "Ben")) -> dict:
+    return call(base, "POST", "/api/matches", {"players": list(players)})
+
+
+def state(base: str, mid: str) -> dict:
+    return call(base, "GET", f"/api/matches/{mid}")
+
+
+SLOT0 = "document.querySelector('.slot .slot-v').textContent"
+
+
+def test_start_game_and_enter_dart(page, server):
+    page.goto(server + "/")
+    page.js("(() => { const f = document.getElementById('new'); f.p1.value = 'Anna'; f.p2.value = 'Ben'; })()")
+    page.click("#new button[type=submit]")
+    page.wait("!document.getElementById('game').hidden", "Spielbildschirm")
+    mid = page.js("new URLSearchParams(location.search).get('match')")
+    assert mid
+    page.wait("document.querySelectorAll('.card').length === 2", "zwei Spielerkarten")
+    page.click_text("#mult button", "Triple")
+    page.click_text("#numbers button", "20")
+    page.wait(f"{SLOT0} === 'T20'", "Dart angezeigt")
+    page.wait("document.querySelector('.card.active .rest').textContent === '441'", "Rest 441")
+    assert state(server, mid)["scores"]["Anna"] == 441
+
+
+def test_correction_replaces_dart(page, server):
+    st = new_match(server)
+    page.goto(f"{server}/?match={st['match_id']}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.click_text("#numbers button", "10")
+    page.wait(f"{SLOT0} === 'S10'")
+    page.click(".slot[data-slot='0']")
+    page.click_text("#mult button", "Double")
+    page.click_text("#numbers button", "10")
+    page.wait(f"{SLOT0} === 'D10'", "Korrektur")
+    page.wait("document.querySelector('.slot.corrected') !== null", "als korrigiert markiert")
+    s = state(server, st["match_id"])
+    assert len(s["darts"]) == 1 and s["darts"][0]["segment"] == "D10" and s["scores"]["Anna"] == 481
+
+
+def test_double_click_next_player_moves_only_once(page, server):
+    st = new_match(server, ("Anna", "Ben", "Cleo"))
+    mid = st["match_id"]
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 3")
+    page.js("(() => { const b = document.getElementById('next'); b.click(); b.click(); })()")
+    page.wait("document.querySelector('.card.active .name').textContent.startsWith('Ben')", "Ben am Wurf")
+    page.js("document.getElementById('next').click()")  # direkt nach der Antwort
+    time.sleep(1.0)
+    assert state(server, mid)["current_player"] == "Ben"
+    assert page.js("document.querySelector('.card.active .name').textContent.startsWith('Ben')")
+
+
+def test_double_click_dart_counts_once(page, server):
+    st = new_match(server)
+    page.goto(f"{server}/?match={st['match_id']}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.click_text("#numbers button", "20")
+    page.wait(f"{SLOT0} === 'S20'")
+    page.click_text("#numbers button", "20")  # sofort danach, gleiche Aktion
+    time.sleep(1.0)
+    assert len(state(server, st["match_id"])["darts"]) == 1
+
+
+def test_resume_after_restart(page, tmp_path):
+    data = tmp_path / "resume"
+    proc, base = start_server(data)
+    try:
+        mid = new_match(base)["match_id"]
+    finally:
+        stop(proc)
+    proc, base = start_server(data)
+    try:
+        page.goto(base + "/")
+        page.wait("!document.getElementById('resume').hidden", "Fortsetzen-Liste")
+        page.click(".resume-btn")
+        page.wait("!document.getElementById('game').hidden", "Spielbildschirm nach Fortsetzen")
+        page.wait(f"location.search.includes({json.dumps(mid)})")
+        assert state(base, mid)["mode"] == "RECOVERY_PRUEFUNG"
+        page.wait("document.getElementById('banner').dataset.kind === 'RECOVERY'", "Recovery-Banner")
+    finally:
+        stop(proc)
+
+
+def test_visit_change_during_correction_discards_input(page, server):
+    st = new_match(server)
+    mid = st["match_id"]
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.click_text("#numbers button", "5")
+    page.wait(f"{SLOT0} === 'S5'")
+    page.click(".slot[data-slot='0']")
+    page.click_text("#mult button", "Triple")
+    call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "manual_next", "command_id": "ext-1", "visit_id": st["current_visit_id"]})
+    page.wait("document.querySelector('.card.active .name').textContent.startsWith('Ben')", "Besuchswechsel")
+    page.wait("!document.getElementById('notice').hidden", "Hinweis sichtbar")
+    assert page.js("document.querySelector('#mult [aria-pressed=true]').textContent") == "Single"
+    assert page.js("document.querySelector('.slot.selected') === null")
+    page.click_text("#numbers button", "20")
+    page.wait(f"{SLOT0} === 'S20'", "neuer Dart für Ben")
+    s = state(server, mid)
+    assert [(d["player"], d["segment"]) for d in s["darts"]] == [("Anna", "S5"), ("Ben", "S20")]
+
+
+def test_orientation_change_keeps_input(page, server):
+    st = new_match(server)
+    page.goto(f"{server}/?match={st['match_id']}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.click_text("#numbers button", "7")
+    page.wait(f"{SLOT0} === 'S7'")
+    page.click(".slot[data-slot='0']")
+    page.click_text("#mult button", "Double")
+    for w, h in ((1280, 720), (720, 1280), (1280, 720)):
+        page.cdp("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+        page.wait(f"window.innerWidth === {w}", f"Fenster {w}x{h}")
+        assert page.js("document.querySelector('.slot.selected') !== null")
+        assert page.js("document.querySelector('#mult [aria-pressed=true]').textContent") == "Double"
+        assert page.js("document.documentElement.scrollWidth <= window.innerWidth")
+        cols = page.js("getComputedStyle(document.getElementById('game')).gridTemplateColumns.split(' ').length")
+        assert cols == (2 if w > h else 1)
+    page.click_text("#numbers button", "7")
+    page.wait(f"{SLOT0} === 'D7'", "Korrektur nach Layoutwechsel")
+
+
+def test_abort_dialog_is_modal_and_restores_focus(page, server):
+    st = new_match(server)
+    page.goto(f"{server}/?match={st['match_id']}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.click("#abort")
+    assert page.js("document.getElementById('confirm').open")
+    page.cdp("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape", windowsVirtualKeyCode=27)
+    page.cdp("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape", windowsVirtualKeyCode=27)
+    page.wait("!document.getElementById('confirm').open", "Dialog geschlossen")
+    page.wait("document.activeElement.id === 'abort'", "Fokus zurück")
+    assert state(server, st["match_id"])["status"] == "LAEUFT"
