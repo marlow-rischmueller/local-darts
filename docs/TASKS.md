@@ -4,7 +4,7 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → Codex-Review d
 
 | Paket | Ziel | Komponenten | Anforderungen / Fälle | Abhängig von | Status |
 |---|---|---|---|---|---|
-| PK-01 | X01-Kern, Event-Sourcing, Zustandsvertrag | `app/src/localdarts/game` | GAME-001…011, RULE-001, GAME-BASE-001/002; X01-01…19, EVT-01…04, 07, 08, 11, 12, 13, 14, 17 | – | OFFEN |
+| PK-01 | X01-Kern, Event-Sourcing, Zustandsvertrag | `app/src/localdarts/game` | GAME-001…011, RULE-001, GAME-BASE-001/002; X01-01…19, EVT-01…04, 07, 08, 11, 12, 13, 14, 17 | – | FERTIG (Codex Runde 4 FREIGABE) |
 | PK-02 | Append-only-Persistenz, Crash-Grenzen | `app/.../storage` | DATA-*, DATA-BASE-*; SYS-01…03 | PK-01 | OFFEN |
 | PK-03 | Kameraidentität per Bild, Frische, Status | `vision/.../cameras` | CAM-001…007, CAM-BASE-001; EVT-15, 16 | – | OFFEN |
 | PK-04 | Kalibrierung laden, Gültigkeit, Punkt→Segment | `vision/.../calibration` | CAL-BASE-001; SYS-10, 11 | PK-03 | OFFEN |
