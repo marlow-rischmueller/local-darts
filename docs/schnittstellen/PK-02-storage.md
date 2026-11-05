@@ -1,0 +1,50 @@
+# PK-02 Schnittstelle Persistenz (Version 1)
+
+Paket `localdarts.storage`. Nur Python-Standardbibliothek (`sqlite3`). Quelle: Vertrag 04 §1–3, Fälle SYS-01, SYS-02, SYS-03, DATA-BASE-001/002. Der Spielkern `localdarts.game` bleibt frei von I/O.
+
+```python
+class StorageError(Exception)          # Schreiben nicht bestätigt
+class CorruptDatabaseError(StorageError)
+
+class EventStore:
+    def __init__(self, path: Path)     # öffnet oder legt an; WAL, synchronous=FULL, foreign_keys=ON
+    def close(self) -> None
+    def create_match(self, config: MatchConfig, events: Sequence[Event]) -> None
+    def append(self, match_id: str, events: Sequence[Event]) -> None   # atomar, alles oder nichts
+    def load_events(self, match_id: str) -> tuple[Event, ...]
+    def load_match(self, match_id: str) -> Match
+    def unfinished_matches(self) -> tuple[str, ...]
+    def list_matches(self) -> tuple[MatchSummary, ...]
+    def schema_version(self) -> int
+
+class GameSession:
+    """Verbindet einen Match mit dem Store. Bestätigung erst nach erfolgreichem Commit."""
+    def __init__(self, store: EventStore, match: Match)
+    @classmethod
+    def start(cls, store, config, at) -> GameSession
+    @classmethod
+    def resume(cls, store, match_id, at) -> GameSession    # Modus RECOVERY_PRUEFUNG
+    def handle(self, command) -> Outcome
+    def state(self) -> MatchView
+    @property
+    def write_failed(self) -> bool
+```
+
+## Regeln
+- Tabellen `schema_meta`, `matches`, `events`. `events` ist append-only: Datenbank-Trigger weisen `UPDATE` und `DELETE` ab. Primärschlüssel `(match_id, seq)`.
+- `append` läuft in genau einer Transaktion. `append` mit schon vorhandener `seq` schlägt fehl, ohne etwas zu schreiben.
+- Ein Commit gilt erst nach `COMMIT` als bestätigt. Dart und Visit-Abschluss liegen im selben `append`.
+- `GameSession.handle` ist die einzige Schreibstelle: Es prüft das Kommando an einer Kopie des Zustands und übernimmt die Events in den Live-Zustand **erst nach** erfolgreichem Commit. Schlägt der Commit fehl: `Outcome.status == "NOT_SAVED"`, Zustand unverändert, `write_failed=True`. Bis zu einem erfolgreichen `store`-Probelauf werden automatische Kommandos abgewiesen, manuelle ebenfalls (Vertrag 04 §3).
+- `DUPLICATE`-Ergebnisse ändern nichts. Audit-Events werden wie andere Events gespeichert.
+- `resume` setzt den Modus auf `RECOVERY_PRUEFUNG` über ein reguläres `SetMode`-Kommando und zeigt vorläufige Darts unverändert.
+- Keine stillen Reparaturen: Fehlt eine `seq` oder ist die Datei beschädigt, `CorruptDatabaseError`. `PRAGMA integrity_check` beim Öffnen.
+- Pfade kommen immer vom Aufrufer; kein fest codierter Datenpfad. Ein Datenstamm innerhalb eines Git-Repositorys wird abgelehnt, außer `allow_in_repo=True` (nur Tests).
+- Zeitangaben stammen aus dem Kommando (`at`), nie aus der Datenbank.
+
+## Festlegungen des Managers (05.11.2026)
+- Konstruktor `EventStore(path, allow_in_repo=False)`. Datenstamm im Git-Repo, doppelte `seq`, unbekannte `match_id` und geschlossener Store lösen `StorageError` aus.
+- Nach einem Schreibfehler prüft jedes `handle` zuerst den Store (Probeschreiben in einer zurückgerollten Transaktion). Gelingt das, wird `write_failed` falsch und das Kommando normal verarbeitet; sonst `NOT_SAVED` ohne Wirkung. Dieselbe `command_id` darf danach `ACCEPTED` werden.
+- `GameSession` fängt `StorageError`, `sqlite3.Error` und `OSError` ab und liefert `NOT_SAVED`.
+- `EventStore` nutzt `sqlite3.connect` über das Modul, damit Fehlerinjektion greift.
+- `unfinished_matches` schließt `BEENDET` und `ABGEBROCHEN` aus. Eine Lücke in `seq` löst spätestens beim Laden `CorruptDatabaseError` aus.
+- `resume` erhöht `revision` regulär über `SetMode`.
