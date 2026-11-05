@@ -9,7 +9,7 @@ from localdarts.game import MatchConfig, MatchStatus, Match, OperatingMode, Outc
 from localdarts.game.commands import Command
 from localdarts.game.match import DUPLICATE
 
-from .store import EventStore, StorageError
+from .store import CorruptDatabaseError, EventStore, StorageError
 
 NOT_SAVED = "NOT_SAVED"
 
@@ -23,6 +23,7 @@ class GameSession:
         self._match = Match.replay(match.events)
         self._lock = threading.RLock()
         self._write_failed = False
+        self._corrupt = False
         self._match_id = MatchConfig.from_data(match.events[0].data).match_id
 
     @classmethod
@@ -58,14 +59,13 @@ class GameSession:
             return self._match.events
 
     def _rebuild(self, saved: tuple) -> None:
-        """Live-Zustand aus dem Store, sonst aus der vorher gesicherten Eventfolge neu aufbauen."""
-        try:
-            self._match = Match.replay(self._store.load_events(self._match_id))
-        except Exception:
-            self._match = Match.replay(saved)
+        """Live-Zustand nur aus den vor dem Kommando bestätigten Events; nie aus einer offenen Transaktion."""
+        self._match = Match.replay(saved)
 
     def handle(self, command: Command) -> Outcome:
         with self._lock:
+            if self._corrupt:
+                return Outcome(NOT_SAVED, "Datenbank beschädigt; Sitzung bis zum Neustart gesperrt")
             try:
                 if self._write_failed:
                     self._store.probe()
@@ -85,5 +85,7 @@ class GameSession:
                     raise
             except _WRITE_ERRORS as exc:
                 self._write_failed = True
+                if isinstance(exc, CorruptDatabaseError):
+                    self._corrupt = True
                 return Outcome(NOT_SAVED, f"{type(exc).__name__}: {exc}")
             return outcome

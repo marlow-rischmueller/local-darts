@@ -33,7 +33,20 @@ _SCHEMA = (
         BEGIN SELECT RAISE(ABORT, 'events ist append-only'); END""",
 )
 
-_INSERT = "INSERT INTO events (match_id, seq, type, at, command_id, data_json) VALUES (?,?,?,?,?,?)"
+_COLUMNS = {
+    "schema_meta": (("key", "TEXT", 1), ("value", "TEXT", 0)),
+    "matches": (("match_id", "TEXT", 1), ("config_json", "TEXT", 0)),
+    "events": (
+        ("match_id", "TEXT", 1),
+        ("seq", "INTEGER", 2),
+        ("type", "TEXT", 0),
+        ("at", "REAL", 0),
+        ("command_id", "TEXT", 0),
+        ("data_json", "TEXT", 0),
+    ),
+}
+
+_INSERT ="INSERT INTO events (match_id, seq, type, at, command_id, data_json) VALUES (?,?,?,?,?,?)"
 
 
 class StorageError(Exception):
@@ -80,6 +93,7 @@ class EventStore:
             raise StorageError(f"Datenstamm liegt in einem Git-Repository: {path}")
         self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
+        self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
@@ -136,6 +150,10 @@ class EventStore:
         missing = {"schema_meta", "matches", "events", "events_no_update", "events_no_delete", "events_no_replace"} - names
         if missing:
             raise CorruptDatabaseError(f"Schema unvollstaendig, es fehlt: {sorted(missing)}")
+        for table, expected in _COLUMNS.items():
+            found = tuple((r[1], (r[2] or "").upper(), r[5]) for r in conn.execute(f"PRAGMA table_info({table})"))
+            if found != expected:
+                raise CorruptDatabaseError(f"Tabelle {table} weicht vom Schema ab: {found}")
         row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
         if row is None:
             raise CorruptDatabaseError("Schemaversion fehlt")
@@ -170,13 +188,42 @@ class EventStore:
                     work(conn)
                     conn.execute("COMMIT")
                 except BaseException:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
+                    self._rollback(conn)
                     raise
             except StorageError:
                 raise
             except sqlite3.Error as exc:
-                raise StorageError(f"Schreiben nicht bestätigt: {exc}") from exc
+                raise self._wrap(exc, "Schreiben nicht bestätigt") from exc
+
+    @staticmethod
+    def _wrap(exc: sqlite3.Error, text: str) -> StorageError:
+        if _is_corruption(exc):
+            return CorruptDatabaseError(f"Datenbank beschädigt: {exc}")
+        return StorageError(f"{text}: {exc}")
+
+    def _rollback(self, conn) -> None:
+        """Scheitert ROLLBACK, wird die Verbindung verworfen und neu geöffnet; sonst bleibt der Store unbrauchbar."""
+        try:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            return
+        except sqlite3.Error:
+            pass
+        self._conn = None
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+        try:
+            fresh = sqlite3.connect(str(self._path), check_same_thread=False, isolation_level=None)
+        except sqlite3.Error:
+            return
+        try:
+            self._initialize(fresh)
+        except BaseException:
+            fresh.close()
+            return
+        self._conn = fresh
 
     def schema_version(self) -> int:
         rows = self._read("SELECT value FROM schema_meta WHERE key='schema_version'")
@@ -193,9 +240,9 @@ class EventStore:
                 try:
                     conn.execute("UPDATE schema_meta SET value=value WHERE key='schema_version'")
                 finally:
-                    conn.execute("ROLLBACK")
+                    self._rollback(conn)
             except sqlite3.Error as exc:
-                raise StorageError(f"Probeschreiben fehlgeschlagen: {exc}") from exc
+                raise self._wrap(exc, "Probeschreiben fehlgeschlagen") from exc
 
     # --- Schreiben ------------------------------------------------------------------
     @staticmethod
