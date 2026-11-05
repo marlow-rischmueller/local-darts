@@ -147,3 +147,11 @@ def test_moving_object_over_part_of_the_board_does_not_corrupt_correction(tmp_pa
     except CalibrationError:
         return
     assert res.drift_px < 1.5
+
+
+# --- Review 2: kombinierte Toleranzen (Verschiebung + Skalierung) ---
+def test_combined_shift_and_scale_error_is_not_valid(tmp_path: Path) -> None:
+    h = tilted_homography()
+    wrong = h @ translation(3.0, 0.0) @ np.diag([1.015, 1.015, 1.0])
+    res = validate_orientation(_cal(tmp_path, wrong), render_scene(h))
+    assert res.status is not CalibrationStatus.GUELTIG, res.details

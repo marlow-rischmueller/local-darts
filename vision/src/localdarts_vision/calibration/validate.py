@@ -36,6 +36,10 @@ EDGE_MIN_VALID_FRACTION = 0.7
 MAX_TRANSLATION_MM = 4.5
 MAX_EDGE_BIAS_MM = 4.5
 MAX_EDGE_RMS_MM = 1.5
+# Gemeinsamer Fehler am Doppelaußenrand (Radius 170 mm): schlimmste Abweichung über alle Winkel
+# = |Verschiebung| + |Versatz der äußeren Doppelkante|. Gemessen: echte Kalibrierungen höchstens 4,4 mm,
+# Gegenfall translation(3,0) + Skalierung 1,015: 5,4 mm.
+MAX_COMBINED_ERROR_MM = 5.0
 
 
 class CalibrationStatus(Enum):
@@ -151,6 +155,9 @@ def _fit_problem(fit: RingFit) -> str | None:
         return f"Ringe um {shift:.1f} mm gegen das Modell verschoben"
     if max(abs(b) for b in fit.edge_bias_mm) > MAX_EDGE_BIAS_MM:
         return "Ringradien weichen zu stark ab (Skalierung/Geometrie)"
+    combined = shift + abs(fit.edge_bias_mm[3])
+    if combined > MAX_COMBINED_ERROR_MM:
+        return f"Gemeinsamer Fehler am Doppelaußenrand {combined:.1f} mm (Verschiebung + Skalierung)"
     if fit.rms_mm > MAX_EDGE_RMS_MM:
         return f"Ringkanten uneinheitlich (RMS {fit.rms_mm:.1f} mm)"
     return None
