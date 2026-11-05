@@ -86,3 +86,5 @@ Version 1 oben bleibt als Ausgangsstand stehen; wo Version 2 abweicht, gilt Vers
 **Bekannte Grenze:** Ein Gerät, das nur stillsteht und danach ohne Lesefehler wieder Bilder liefert (z. B. Hub-Pause), erhöht die Generation nicht; die Identität gilt weiter, die Bilder sind in der Zwischenzeit `NICHT_FRISCH`.
 
 **Bekannte Grenze (Referenz):** Eine von Beginn an durchgehend beschädigte Bildfolge kann als Vorbild (vertrauenswürdige Referenz) übernommen werden. M1b zeigte nur sporadische Schäden; `identify` gegen die Referenz ist die zweite Hürde. Ein Bildstreifen unter dem Prüfbereich bleibt unentdeckt.
+
+**Bekannte Grenze (Öffnen beim Stop, Manager-Entscheidung):** Zwischen der Prüfung unter dem Rig-Lock und dem Eintritt in die Fabrik bleibt ein unvermeidbares Fenster, solange die Fabrik nicht unter dem Lock läuft; das würde `stop()` blockieren. Wird dieses Fenster getroffen, gilt der Aufruf als bereits laufend: Das Handle wird bei Rückkehr sofort freigegeben und nie gelesen. Im schlimmsten Fall ist eine Kamera nach `stop()` kurz geöffnet.
