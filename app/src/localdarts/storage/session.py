@@ -21,7 +21,7 @@ class GameSession:
         self._store = store
         # Unabhaengige Instanz: Aenderungen an der Referenz des Aufrufers wirken nicht auf die Sitzung.
         self._match = Match.replay(match.events)
-        self._lock = threading.RLock()
+        self._lock = store.lock  # derselbe Lock wie der Store: keine Luecke zwischen Pruefung und Schreiben
         self._write_failed = False
         self._corrupt = False
         self._match_id = MatchConfig.from_data(match.events[0].data).match_id

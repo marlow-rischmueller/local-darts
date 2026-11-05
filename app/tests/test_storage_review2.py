@@ -237,3 +237,43 @@ def test_r4_poisoned_store_blocks_duplicate_in_other_session(tmp_path):
     assert outcome.status == "NOT_SAVED"
     assert sess_b.write_failed is True
     store.close()
+
+
+def test_r5_check_and_decision_happen_under_store_lock(tmp_path):
+    import threading
+
+    store = EventStore(tmp_path / "thr.db")
+    sess_a, drv_a = start_session(store, config(("A", "B"), match_id="a-1"))
+    sess_b, drv_b = start_session(store, config(("A", "B"), match_id="b-1"), serial=5000)
+    drv_a.arm()
+    drv_b.arm()
+    confirmed = drv_b.record_command("S20")
+    assert sess_b.handle(confirmed).status == "ACCEPTED"
+    inner = store._conn
+    in_write, release = threading.Event(), threading.Event()
+
+    def hook(kind, sql, batch):
+        if kind == "executemany":
+            in_write.set()
+            assert release.wait(10)
+            raise sqlite3.OperationalError("disk I/O error")
+        if kind == "execute" and sql.strip().upper() == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+
+    store._conn = ConnProxy(inner, hook)
+    results = {}
+    cmd_a = drv_a.record_command("S20", source=Source.AUTOMATISCH)
+    ta = threading.Thread(target=lambda: results.setdefault("a", sess_a.handle(cmd_a)))
+    ta.start()
+    assert in_write.wait(10)  # A haelt den Store-Lock im fehlgeschlagenen Schreiben
+    tb = threading.Thread(target=lambda: results.setdefault("b", sess_b.handle(confirmed)))
+    tb.start()
+    tb.join(0.3)
+    assert tb.is_alive(), "B darf nicht an der Sperrpruefung vorbeilaufen"
+    release.set()
+    ta.join(10)
+    tb.join(10)
+    assert results["a"].status == "NOT_SAVED"
+    assert results["b"].status == "NOT_SAVED"
+    assert sess_b.write_failed is True
+    store.close()

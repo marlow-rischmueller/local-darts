@@ -179,6 +179,11 @@ class EventStore:
                     self._stale = conn  # nur vermerken
 
     @property
+    def lock(self) -> threading.RLock:
+        """Gemeinsamer Lock: Sitzungen halten ihn über Sperrprüfung, Entscheidung und Schreiben."""
+        return self._lock
+
+    @property
     def poisoned(self) -> StorageError | None:
         """Ursache der dauerhaften Sperre, sonst None."""
         return self._poisoned
