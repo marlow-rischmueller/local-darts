@@ -21,3 +21,12 @@ class DetectionConfig:
     agreement_mm: float = 6.0         # Spitzen innerhalb dieser Entfernung stimmen überein
     min_axis_angle_deg: float = 8.0   # darunter gelten Achsen als fast parallel
     min_wire_margin_mm: float = 1.0   # Mindestabstand zum Draht für SICHER (zusätzlich zu spread_mm)
+    plausible_radius_mm: float = 260.0   # Boardprojektion der Spitze weiter außen: das andere Achsenende gewinnt
+    end_width_ratio: float = 1.4         # darunter gilt der Breitenunterschied der Enden als unklar (Spitze mehrdeutig)
+    light_corr: float = 0.85             # normierte Korrelation Vorher/Nachher im Kandidaten: Boardtextur bleibt erhalten
+    light_min_texture: float = 6.0       # Mindeststreuung der Vorher-Grauwerte, ab der die Korrelation aussagekräftig ist
+    planar_angle_deg: float = 8.0        # Achsen aller Kameras unter diesem Winkel: Muster liegt in der Ebene (nur ab 3 Kameras)
+    structure_residual: float = 0.05     # Anteil Pixel außerhalb des Dart-Bandes, ab dem eine zweite Struktur vermutet wird
+    max_area_ratio: float = 0.16         # Fläche / Länge² darüber: vermutlich zwei überlagerte Darts
+    min_second_area_px: int = 120        # zweite Struktur mindestens so groß: mehrdeutig
+    second_area_fraction: float = 0.5    # zweite getrennte Struktur mindestens so groß wie dieser Anteil der größten: mehrdeutig
