@@ -7,5 +7,5 @@
 - **Zuletzt:** Bestandsaufnahme, Sicherung, ADR-0005, Paketplan.
 - **Letzte Tests:** `vision` 288 passed (`01a4cfb`, Dell).
 - **Sicherung:** `%USERPROFILE%\LocalDartsBackups\2026-11-05_vor_entwicklungsstart\` mit `SHA256SUMS.txt` (Bundle, ZIP, `.local` ohne venvs).
-- **Offen, Nutzer:** ADR-0005 bestätigen; `CLAUDE.md` um den Kurzstart ergänzen (Änderung wurde vom Auto-Mode gesperrt); Ausführung von dartscore-Code bleibt gesperrt, bis der Nutzer sie erlaubt.
+- **Offen, Nutzer:** `CLAUDE.md` um den Kurzstart ergänzen (Änderung wurde vom Auto-Mode gesperrt); Ausführung von dartscore-Code bleibt gesperrt, bis der Nutzer sie erlaubt.
 - **Nächste sichere Aufgabe:** PK-01 (Testagent), parallel PK-03.

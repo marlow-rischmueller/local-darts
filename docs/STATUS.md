@@ -25,4 +25,4 @@ Die Zuordnung DSHOW ↔ Kamera hat sich gegenüber dem 24.10. erneut geändert (
 | Historisch | M0, M1a abgenommen; M1b offen |
 | Implementiert | nur `vision/` Aufnahme/Replay; Spielkern, Server, UI, Erkennung fehlen |
 | Unabhängig geprüft | noch keine Pakete |
-| Nutzerabnahme | ADR-0005 und MVP offen |
+| Nutzerabnahme | ADR-0005 bestätigt (05.11.2026); MVP offen |
