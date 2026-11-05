@@ -9,3 +9,12 @@
 - **Sicherung:** `%USERPROFILE%\LocalDartsBackups\2026-11-05_vor_entwicklungsstart\` mit `SHA256SUMS.txt` (Bundle, ZIP, `.local` ohne venvs).
 - **Offen, Nutzer:** Ausführung von dartscore-Code bleibt gesperrt, bis der Nutzer sie erlaubt.
 - **Nächste sichere Aufgabe:** PK-01 (Testagent), parallel PK-03.
+
+## Stand bei Limit-Abbruch (05.11.2026, abends)
+- **PK-01:** FERTIG, Codex Runde 4 FREIGABE (`docs/reviews/PK-01.md`).
+- **PK-02:** `1ac65f0`, Review 1 NACHBESSERN (`.local/reviews/pk-02-review-1.md`). Sonnet-Nachbesserung lief im Hauptcheckout, evtl. unvollständig und uncommittet: Tests prüfen, dann Review 2.
+- **PK-03:** Branch `feature/pk-03-kamera`, `21ca598`, Review 2 NACHBESSERN. Nachbesserung (Befunde 2, 3; Befund 1 als Grenze) lief im Worktree, evtl. uncommittet. Danach Review 3, Merge in `feature/mvp-auto-x01`. Echtbilder: EINDEUTIG, Inlier 226–291.
+- **PK-04:** Branch `feature/pk-04-kalibrierung`, `e1c4c90`, Review 1 NACHBESSERN (`.local/reviews/pk-04-review-1.md`, 2 Blocker: Hintergrund umgeht Driftgrenze, Spiegelung und Ringfehler gelten als gültig). Nachbesserung NICHT gestartet.
+- **PK-05:** Worktree `.local/worktrees/pk-05`, Testagent lief, Tests evtl. uncommittet. Implementierung nicht gestartet.
+- **PK-06…09:** nicht begonnen.
+- **Live-Test:** braucht Lichtring; Nutzer meldet sich.
