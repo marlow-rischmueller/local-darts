@@ -39,3 +39,5 @@ python -m localdarts.server --data-dir <Pfad> [--port N]
 - Keine Stacktraces nach außen; Fehler ohne interne Pfade.
 
 **Betrieb:** Eine `GameSession` je Match im Speicher. `GameSession` ist threadsicher; Endpunkte sind synchron (Threadpool), WebSocket-Benachrichtigung über `loop.call_soon_threadsafe`. Kommandos, die den Zustand nicht ändern, senden nichts.
+
+**Telemetrie:** FastAPI 0.162 bringt `opentelemetry-api` und ein eingebautes Telemetriemodul mit. Ohne SDK und Exporter ist es wirkungslos, die Codeprüfung fand keine eigene Netzwerkverbindung. Der Server schaltet es trotzdem ausdrücklich ab (`FastAPI(telemetry=...)` mit allen Signalen aus, `auto_configure` falsch), und ein Test prüft das. Das OpenTelemetry-SDK darf nicht installiert werden.

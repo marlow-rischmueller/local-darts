@@ -209,3 +209,31 @@ def test_r3_failed_recovery_never_counts_as_successful_probe(tmp_path):
     with pytest.raises(StorageError):
         store.append("s-1", events[4:])
     store.close()
+
+
+def test_r4_poisoned_store_blocks_duplicate_in_other_session(tmp_path):
+    store = EventStore(tmp_path / "two.db")
+    sess_a, drv_a = start_session(store, config(("A", "B"), match_id="a-1"))
+    sess_b, drv_b = start_session(store, config(("A", "B"), match_id="b-1"), serial=5000)
+    drv_a.arm()
+    drv_b.arm()
+    confirmed = drv_b.record_command("S20")
+    assert sess_b.handle(confirmed).status == "ACCEPTED"
+    inner = store._conn
+
+    def hook(kind, sql, batch):
+        if kind == "executemany" and batch and len(batch) > 1:
+            inner.execute(sql, batch[0])
+            raise sqlite3.OperationalError("disk I/O error")
+        if kind == "execute" and sql.strip().upper() == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+
+    store._conn = ConnProxy(inner, hook)
+    drv_a.throws("T20", "S20", "S1", source=Source.AUTOMATISCH)
+    drv_a.observe(BoardState.BELEGT_VERIFIZIERT)
+    assert drv_a.observe(BoardState.LEER_VERIFIZIERT).status == "NOT_SAVED"
+    assert store.poisoned is not None
+    outcome = sess_b.handle(confirmed)
+    assert outcome.status == "NOT_SAVED"
+    assert sess_b.write_failed is True
+    store.close()
