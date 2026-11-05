@@ -45,3 +45,9 @@ Regeln:
 - Gespiegelte Bilder: `is_mirrored` beschreibt nur den Umlaufsinn. Eine nachweislich korrekt umgerechnete Spiegelung darf gültig sein (SYS-10), `validate_orientation` entscheidet.
 - `segment_at` mit Grenzwerten: genau auf dem Radius gehört zum äußeren Feld; Sektorwinkel exakt ±9° um die Mitte, Grenzwinkel zum im Uhrzeigersinn folgenden Sektor.
 - Eine Auto-Rekalibrierung während eines Spiels gibt es nicht.
+
+## Festlegungen des Managers (05.11.2026)
+- Exporte aus `localdarts_vision.calibration`: `CalibrationError`, `DriftConfig(max_drift_px=12.0)`, `compensate`, `load_calibration`, `load_calibrations`, `is_mirrored`, `validate_orientation`, `CalibrationStatus`. `load_calibrations` erwartet `<dir>/<Kamera>/board.json`. `to_image`/`to_board` nehmen `(N, 2)`-Arrays.
+- `drift_px` ist die größte Verschiebung der Board-Stützpunkte unter der Korrektur.
+- **Grenze im MVP:** Die Farbprüfung erkennt Drehungen um ungerade Sektorzahlen. Gerade Drehungen sind allein farblich nicht erkennbar. Das ist für vorhandene, per Overlay geprüfte Kalibrierungen hinnehmbar; die automatische Erstkalibrierung (P2) braucht eine Zahlenprüfung.
+- Referenz für `compensate` ist das zur Kalibrierung gehörende `board_reference.png`.
