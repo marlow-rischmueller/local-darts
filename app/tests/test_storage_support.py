@@ -98,12 +98,12 @@ def run_probe(db: Path, scenario: str, closer: str | None = None, *, kill_after_
         proc.wait(timeout=60)
         proc.stdout.close()
         proc.stdin.close()
+        err = proc.stderr.read()
     else:
-        out, _ = proc.communicate(timeout=120)
+        out, err = proc.communicate(timeout=120)
         for line in out.splitlines():
             tag, _, payload = line.partition(" ")
             if payload.startswith("{"):
                 lines[tag] = json.loads(payload)
-    err = proc.stderr.read()
     proc.stderr.close()
     return lines, proc.returncode, err

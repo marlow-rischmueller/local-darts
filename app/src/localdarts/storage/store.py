@@ -1,0 +1,268 @@
+"""SQLite-Eventstore: append-only, atomare Transaktionen, WAL, synchronous=FULL."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
+
+SCHEMA_VERSION = 1
+
+_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS matches (match_id TEXT PRIMARY KEY, config_json TEXT NOT NULL)",
+    """CREATE TABLE IF NOT EXISTS events (
+        match_id TEXT NOT NULL REFERENCES matches(match_id),
+        seq INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        at REAL NOT NULL,
+        command_id TEXT NOT NULL,
+        data_json TEXT NOT NULL,
+        PRIMARY KEY (match_id, seq))""",
+    """CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
+        BEGIN SELECT RAISE(ABORT, 'events ist append-only'); END""",
+    """CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
+        BEGIN SELECT RAISE(ABORT, 'events ist append-only'); END""",
+)
+
+_INSERT = "INSERT INTO events (match_id, seq, type, at, command_id, data_json) VALUES (?,?,?,?,?,?)"
+
+
+class StorageError(Exception):
+    """Schreiben oder Lesen nicht bestätigt."""
+
+
+class CorruptDatabaseError(StorageError):
+    """Datei beschädigt oder inkonsistent; es wird nichts repariert."""
+
+
+@dataclass(frozen=True)
+class MatchSummary:
+    match_id: str
+    players: tuple[str, ...]
+    status: MatchStatus
+    event_count: int
+
+
+def _inside_git_repo(path: Path) -> bool:
+    return any((parent / ".git").exists() for parent in (path.parent, *path.parent.parents))
+
+
+class EventStore:
+    """Eine Verbindung, ein Lock: sicher für gemeinsamen Zugriff mehrerer Threads."""
+
+    def __init__(self, path: Path, allow_in_repo: bool = False) -> None:
+        path = Path(path).resolve()
+        if not allow_in_repo and _inside_git_repo(path):
+            raise StorageError(f"Datenstamm liegt in einem Git-Repository: {path}")
+        self._lock = threading.RLock()
+        self._conn: sqlite3.Connection | None = None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        except sqlite3.Error as exc:
+            raise StorageError(f"Datenbank nicht zu öffnen: {exc}") from exc
+        try:
+            self._initialize(conn)
+        except StorageError:
+            conn.close()
+            raise
+        except sqlite3.DatabaseError as exc:
+            conn.close()
+            raise CorruptDatabaseError(f"Datenbank beschädigt: {exc}") from exc
+        except BaseException:
+            conn.close()
+            raise
+        self._conn = conn
+
+    @staticmethod
+    def _initialize(conn: sqlite3.Connection) -> None:
+        result = [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()]
+        if result != ["ok"]:
+            raise CorruptDatabaseError(f"integrity_check: {result[:3]}")
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=FULL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        fresh = conn.execute("SELECT 1 FROM sqlite_master WHERE name='schema_meta'").fetchone() is None
+        if fresh:
+            EventStore._create_schema(conn)
+        EventStore._verify_schema(conn)
+
+    @staticmethod
+    def _create_schema(conn: sqlite3.Connection) -> None:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            for statement in _SCHEMA:
+                conn.execute(statement)
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('schema_version', ?)",
+                (str(SCHEMA_VERSION),),
+            )
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+
+    @staticmethod
+    def _verify_schema(conn: sqlite3.Connection) -> None:
+        """Keine stille Reparatur: fehlende Tabellen oder Trigger gelten als Beschaedigung."""
+        names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
+        missing = {"schema_meta", "matches", "events", "events_no_update", "events_no_delete"} - names
+        if missing:
+            raise CorruptDatabaseError(f"Schema unvollstaendig, es fehlt: {sorted(missing)}")
+        row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
+        if row is None:
+            raise CorruptDatabaseError("Schemaversion fehlt")
+        if int(row[0]) > SCHEMA_VERSION:
+            raise StorageError(f"Schemaversion {row[0]} ist neuer als unterstuetzt")
+
+    # --- Verwaltung -----------------------------------------------------------------
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                finally:
+                    self._conn = None
+
+    def _db(self) -> sqlite3.Connection:
+        if self._conn is None:
+            raise StorageError("Store ist geschlossen")
+        return self._conn
+
+    def _transaction(self, work) -> None:
+        """Führt `work(conn)` in genau einer Transaktion aus; jeder Fehler rollt alles zurück."""
+        with self._lock:
+            conn = self._db()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    work(conn)
+                    conn.execute("COMMIT")
+                except BaseException:
+                    if conn.in_transaction:
+                        conn.execute("ROLLBACK")
+                    raise
+            except StorageError:
+                raise
+            except sqlite3.Error as exc:
+                raise StorageError(f"Schreiben nicht bestätigt: {exc}") from exc
+
+    def schema_version(self) -> int:
+        rows = self._read("SELECT value FROM schema_meta WHERE key='schema_version'")
+        if not rows:
+            raise CorruptDatabaseError("Schemaversion fehlt")
+        return int(rows[0][0])
+
+    def probe(self) -> None:
+        """Probeschreiben in einer zurückgerollten Transaktion; StorageError bei Misserfolg."""
+        with self._lock:
+            conn = self._db()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    conn.execute("UPDATE schema_meta SET value=value WHERE key='schema_version'")
+                finally:
+                    conn.execute("ROLLBACK")
+            except sqlite3.Error as exc:
+                raise StorageError(f"Probeschreiben fehlgeschlagen: {exc}") from exc
+
+    # --- Schreiben ------------------------------------------------------------------
+    @staticmethod
+    def _rows(match_id: str, events: Sequence[Event]) -> list[tuple]:
+        return [
+            (
+                match_id,
+                e.seq,
+                str(e.type),
+                float(e.at),
+                e.command_id,
+                json.dumps(e.to_dict()["data"], ensure_ascii=False, allow_nan=False),
+            )
+            for e in events
+        ]
+
+    def create_match(self, config: MatchConfig, events: Sequence[Event]) -> None:
+        if not events or events[0].type != EventType.MATCH_STARTED:
+            raise StorageError("Erstes Event muss MATCH_STARTED sein")
+        for index, event in enumerate(events):
+            if event.seq != index + 1:
+                raise StorageError("seq muss bei 1 beginnen und lückenlos aufsteigen")
+        rows = self._rows(config.match_id, events)
+
+        def work(conn):
+            conn.execute(
+                "INSERT INTO matches (match_id, config_json) VALUES (?,?)",
+                (config.match_id, json.dumps(config.to_data(), ensure_ascii=False)),
+            )
+            conn.executemany(_INSERT, rows)
+
+        self._transaction(work)
+
+    def append(self, match_id: str, events: Sequence[Event]) -> None:
+        if not events:
+            return
+        rows = self._rows(match_id, events)
+
+        def work(conn):
+            if conn.execute("SELECT 1 FROM matches WHERE match_id=?", (match_id,)).fetchone() is None:
+                raise StorageError(f"Unbekanntes Match: {match_id}")
+            last = conn.execute("SELECT MAX(seq) FROM events WHERE match_id=?", (match_id,)).fetchone()[0] or 0
+            for index, event in enumerate(events):
+                if event.seq != last + 1 + index:
+                    raise StorageError(f"seq {event.seq} passt nicht (erwartet {last + 1 + index})")
+            conn.executemany(_INSERT, rows)
+
+        self._transaction(work)
+
+    # --- Lesen ----------------------------------------------------------------------
+    def _read(self, sql: str, args: tuple = ()) -> list:
+        with self._lock:
+            try:
+                return self._db().execute(sql, args).fetchall()
+            except sqlite3.DatabaseError as exc:
+                raise StorageError(f"Lesen fehlgeschlagen: {exc}") from exc
+
+    def load_events(self, match_id: str) -> tuple[Event, ...]:
+        with self._lock:
+            if not self._read("SELECT 1 FROM matches WHERE match_id=?", (match_id,)):
+                raise StorageError(f"Unbekanntes Match: {match_id}")
+            rows = self._read(
+                "SELECT seq, type, at, command_id, data_json FROM events WHERE match_id=? ORDER BY seq",
+                (match_id,),
+            )
+        events = []
+        for index, (seq, etype, at, command_id, data_json) in enumerate(rows):
+            if seq != index + 1:
+                raise CorruptDatabaseError(f"Lücke in seq von {match_id}: erwartet {index + 1}, gefunden {seq}")
+            try:
+                data = json.loads(data_json)
+            except ValueError as exc:
+                raise CorruptDatabaseError(f"Event {match_id}/{seq} nicht lesbar") from exc
+            events.append(Event(seq=seq, type=etype, at=at, command_id=command_id, data=data))
+        if not events:
+            raise CorruptDatabaseError(f"Match {match_id} ohne Events")
+        return tuple(events)
+
+    def load_match(self, match_id: str) -> Match:
+        try:
+            return Match.replay(self.load_events(match_id))
+        except (ValueError, KeyError, TypeError) as exc:
+            raise CorruptDatabaseError(f"Replay von {match_id} scheitert: {exc}") from exc
+
+    def list_matches(self) -> tuple[MatchSummary, ...]:
+        result = []
+        for (match_id,) in self._read("SELECT match_id FROM matches ORDER BY rowid"):
+            match = self.load_match(match_id)
+            config = MatchConfig.from_data(match.events[0].data)
+            result.append(MatchSummary(match_id, config.players, match.state().status, len(match.events)))
+        return tuple(result)
+
+    def unfinished_matches(self) -> tuple[str, ...]:
+        done = (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN)
+        return tuple(s.match_id for s in self.list_matches() if s.status not in done)
