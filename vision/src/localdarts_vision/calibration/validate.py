@@ -9,6 +9,14 @@ import cv2
 import numpy as np
 
 from .board import SEGMENT_ORDER, BoardGeometry, sector_point
+from .geometry import (
+    MAX_ABSOLUTE_ERROR_MM,
+    MAX_BASELINE_DELTA_MM,
+    CalibrationBaseline,
+    baseline_matches,
+    change_from_baseline,
+    measure_geometry,
+)
 from .model import CameraCalibration
 
 # Prüfpunkte je Sektor (Radien in mm, Winkel relativ zur Sektormitte).
@@ -55,6 +63,8 @@ class ValidationResult:
     status: CalibrationStatus
     rotation_steps: int | None
     details: str
+    geometry_error_mm: float | None = None
+    baseline_used: bool = False
 
 
 def is_mirrored(calibration: CameraCalibration) -> bool:
@@ -197,13 +207,18 @@ def probe_pass_fractions(
 
 
 def validate_orientation(
-    calibration: CameraCalibration, frame: np.ndarray, mirrored_input: bool = False
+    calibration: CameraCalibration,
+    frame: np.ndarray,
+    mirrored_input: bool = False,
+    baseline: CalibrationBaseline | None = None,
 ) -> ValidationResult:
     """Prüft Spiegelung, Ringgeometrie und Rot/Grün-Abfolge.
 
     `mirrored_input=True` erklärt, dass das Bild nachweislich gespiegelt ist und die Homographie die
     Spiegelung umrechnet (SYS-10). Stimmen Homographie und Erklärung nicht überein, gilt GESPIEGELT.
-    Grenze: Drehungen um gerade Sektorzahlen sind farblich nicht erkennbar.
+    Grenze: Drehungen um gerade Sektorzahlen sind farblich nicht erkennbar. Die Geometriemessung erkennt
+    Veränderung gegenüber dem Basiswert (`baseline`), sie beweist keine absolute Genauigkeit; ohne Basiswert
+    gilt die absolute Grenze `MAX_ABSOLUTE_ERROR_MM`.
     """
     if frame is None or frame.ndim != 3 or frame.shape[2] < 3 or frame.size == 0:
         return ValidationResult(CalibrationStatus.UNGUELTIG, None, "Farbbild (BGR) erforderlich")
@@ -218,7 +233,39 @@ def validate_orientation(
         problem = _fit_problem(fit_ring_edges(calibration, frame))
         if problem is not None:
             return ValidationResult(CalibrationStatus.ORIENTIERUNG_UNKLAR, None, problem)
-        return ValidationResult(CalibrationStatus.GUELTIG, 0, f"Ringe und Farbmuster passen ({normal:.0%})")
+        if baseline is not None and not baseline_matches(baseline, calibration):
+            return ValidationResult(CalibrationStatus.UNGUELTIG, None, "Basiswert gehört zu einer anderen Kalibrierung")
+        m = measure_geometry(calibration, frame)
+        if m.geometry_error_mm is None:
+            return ValidationResult(
+                CalibrationStatus.ORIENTIERUNG_UNKLAR,
+                None,
+                f"nur {m.sectors_used} Sektoren für die Geometriemessung auswertbar",
+            )
+        used = baseline is not None
+        if baseline is not None:
+            change = change_from_baseline(baseline, m)
+            if change is None:
+                return ValidationResult(
+                    CalibrationStatus.ORIENTIERUNG_UNKLAR, None, "zu wenige Sektoren für den Vergleich mit dem Basiswert",
+                    m.geometry_error_mm, used,
+                )
+            failed, what = change > MAX_BASELINE_DELTA_MM, (
+                f"Geometrie weicht um {change:.1f} mm vom Basiswert ab (Grenze {MAX_BASELINE_DELTA_MM:.1f} mm)"
+            )
+        else:
+            failed, what = m.geometry_error_mm > MAX_ABSOLUTE_ERROR_MM, (
+                f"Geometriefehler {m.geometry_error_mm:.1f} mm über absoluter Grenze {MAX_ABSOLUTE_ERROR_MM:.1f} mm"
+            )
+        if failed:
+            return ValidationResult(CalibrationStatus.ORIENTIERUNG_UNKLAR, None, what, m.geometry_error_mm, used)
+        return ValidationResult(
+            CalibrationStatus.GUELTIG,
+            0,
+            f"Ringe und Farbmuster passen ({normal:.0%}), Geometriefehler {m.geometry_error_mm:.1f} mm",
+            m.geometry_error_mm,
+            used,
+        )
     if flipped >= MIN_AGREEMENT:
         return ValidationResult(
             CalibrationStatus.ORIENTIERUNG_UNKLAR,

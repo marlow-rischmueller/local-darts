@@ -144,3 +144,40 @@ def test_real_local_motion_only_raises(real) -> None:
     frame[y - 30 : y + 30, x - 30 + 6 : x + 30 + 6] = ref[y - 30 : y + 30, x - 30 : x + 30]  # nur ein Stück, 6 px
     with pytest.raises(CalibrationError):
         compensate(cal, ref, frame)
+
+
+# --- Basiswert je Kamera ---
+from dataclasses import replace  # noqa: E402
+
+from localdarts_vision.calibration import make_baseline, measure_geometry  # noqa: E402
+
+
+def _mm_translation(dx: float, dy: float) -> np.ndarray:
+    return np.array([[1, 0, dx], [0, 1, dy], [0, 0, 1.0]])
+
+
+def test_real_calibration_with_own_baseline_is_valid(real) -> None:
+    cal, images = real
+    base = make_baseline(cal, _read(images[0]))
+    res = validate_orientation(cal, _read(images[-1]), baseline=base)
+    print(f"REAL {cal.camera_id} baseline={base.geometry_error_mm:.2f} now={res.geometry_error_mm:.2f}")
+    assert res.status is CalibrationStatus.GUELTIG, f"{cal.camera_id}: {res.details}"
+    assert res.baseline_used is True
+
+
+@pytest.mark.parametrize("dx,dy", [(3.0, 0.0), (-3.0, 0.0), (0.0, 3.0), (0.0, -3.0)])
+def test_real_calibration_shifted_3mm_is_not_valid_with_baseline(real, dx: float, dy: float) -> None:
+    cal, images = real
+    base = make_baseline(cal, _read(images[0]))
+    shifted = replace(cal, homography=cal.homography @ _mm_translation(dx, dy))
+    res = validate_orientation(shifted, _read(images[-1]), baseline=base)
+    m = measure_geometry(shifted, _read(images[-1]))
+    print(f"REAL3MM {cal.camera_id} ({dx},{dy}) base={base.geometry_error_mm:.2f} shifted={m.geometry_error_mm}")
+    assert res.status is not CalibrationStatus.GUELTIG, f"{cal.camera_id}: {res.details}"
+
+
+def test_real_absolute_limit_accepts_real_calibrations(real) -> None:
+    cal, images = real
+    res = validate_orientation(cal, _read(images[0]))
+    assert res.status is CalibrationStatus.GUELTIG, f"{cal.camera_id}: {res.details}"
+    assert res.baseline_used is False
