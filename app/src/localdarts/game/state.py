@@ -147,22 +147,23 @@ class GameState:
 
     def apply(self, event: Event) -> None:
         self.seen.add(event.command_id)
+        data = event.data  # je Event nur einmal dekodieren
         observe_bumped, self._observe_bumped = self._observe_bumped, False
         if event.type in REVISION_EVENTS:
-            takeout = event.data.get("via") == VIA_TAKEOUT
+            takeout = data.get("via") == VIA_TAKEOUT
             if not (event.type == EventType.VISIT_FINALIZED and takeout and observe_bumped):
                 self.revision += 1
         match event.type:
             case EventType.DART_RECORDED:
-                self._on_dart(event.data)
+                self._on_dart(data)
             case EventType.DART_CORRECTED:
-                self._on_correction(event.data)
+                self._on_correction(data)
             case EventType.VISIT_FINALIZED:
-                self._on_finalized(event.data)
+                self._on_finalized(data)
             case EventType.BOARD_OBSERVED:
-                self._on_board(event.data)
+                self._on_board(data)
             case EventType.MODE_CHANGED:
-                self.mode = OperatingMode[event.data["mode"]]
+                self.mode = OperatingMode[data["mode"]]
                 self._suspend_automation()
             case EventType.MATCH_ABORTED:
                 self.aborted = True
