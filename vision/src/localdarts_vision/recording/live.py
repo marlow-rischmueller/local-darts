@@ -159,6 +159,30 @@ class CameraSpec:
                 "fourcc": self.fourcc, "backend": self.backend}
 
 
+def request_parameters(capture: CaptureLike, spec: CameraSpec) -> dict[str, bool]:
+    """Fordert Parameter an. Reihenfolge FourCC → Größe → FPS [Annahme für MSMF,
+    AVFoundation, V4L2], bei DirectShow Größe → FPS → FourCC (`FOURCC_LAST_BACKENDS`).
+    `accepted` enthält die Rückgabewerte von `set()` in Aufrufreihenfolge."""
+    accepted: dict[str, bool] = {}
+    fourcc_last = spec.backend in FOURCC_LAST_BACKENDS
+
+    def request_fourcc() -> None:
+        if spec.fourcc is not None:
+            accepted["fourcc"] = bool(capture.set(cv2.CAP_PROP_FOURCC,
+                                                  cv2.VideoWriter_fourcc(*spec.fourcc)))
+
+    if not fourcc_last:
+        request_fourcc()
+    if spec.width is not None and spec.height is not None:
+        accepted["width"] = bool(capture.set(cv2.CAP_PROP_FRAME_WIDTH, spec.width))
+        accepted["height"] = bool(capture.set(cv2.CAP_PROP_FRAME_HEIGHT, spec.height))
+    if spec.fps is not None:
+        accepted["fps"] = bool(capture.set(cv2.CAP_PROP_FPS, spec.fps))
+    if fourcc_last:
+        request_fourcc()
+    return accepted
+
+
 def decode_fourcc(value: float) -> str | None:
     """Wandelt `CAP_PROP_FOURCC` in vier Zeichen; `None`, wenn nicht gemeldet oder unlesbar."""
     try:
@@ -440,7 +464,7 @@ class LiveSource(FrameSource):
                     f"{where}: Kamera konnte nicht geöffnet werden (nicht vorhanden, belegt "
                     "oder keine Berechtigung)"
                 )
-            accepted = self._request(capture, spec)
+            accepted = request_parameters(capture, spec)
             reported = {
                 "width": _number(capture.get(cv2.CAP_PROP_FRAME_WIDTH)),
                 "height": _number(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)),
@@ -479,30 +503,6 @@ class LiveSource(FrameSource):
             },
         )
         return _Camera(spec, capture, info)
-
-    @staticmethod
-    def _request(capture: CaptureLike, spec: CameraSpec) -> dict[str, bool]:
-        """Fordert Parameter an. Reihenfolge FourCC → Größe → FPS [Annahme für MSMF,
-        AVFoundation, V4L2], bei DirectShow Größe → FPS → FourCC (`FOURCC_LAST_BACKENDS`).
-        `accepted` enthält die Rückgabewerte von `set()` in Aufrufreihenfolge."""
-        accepted: dict[str, bool] = {}
-        fourcc_last = spec.backend in FOURCC_LAST_BACKENDS
-
-        def request_fourcc() -> None:
-            if spec.fourcc is not None:
-                accepted["fourcc"] = bool(capture.set(cv2.CAP_PROP_FOURCC,
-                                                      cv2.VideoWriter_fourcc(*spec.fourcc)))
-
-        if not fourcc_last:
-            request_fourcc()
-        if spec.width is not None and spec.height is not None:
-            accepted["width"] = bool(capture.set(cv2.CAP_PROP_FRAME_WIDTH, spec.width))
-            accepted["height"] = bool(capture.set(cv2.CAP_PROP_FRAME_HEIGHT, spec.height))
-        if spec.fps is not None:
-            accepted["fps"] = bool(capture.set(cv2.CAP_PROP_FPS, spec.fps))
-        if fourcc_last:
-            request_fourcc()
-        return accepted
 
     def _probe(self, capture: CaptureLike, where: str) -> tuple[np.ndarray, int, int]:
         deadline = self._clock.now_ns() + self._probe_timeout_ns
