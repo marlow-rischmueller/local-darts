@@ -19,7 +19,8 @@ class EventType(StrEnum):
 
 
 # Jedes fachlich wirksame Kommando schreibt genau eines dieser Events.
-# Eine nicht finalisierende Beobachtung ändert Board und `armed`, aber keine Revision.
+# BOARD_OBSERVED zählt nur, wenn Board oder `armed` sich ändern (siehe GameState.apply);
+# Beobachtung plus Finalisierung zählt zusammen genau einmal.
 REVISION_EVENTS = frozenset(
     {
         EventType.DART_RECORDED,
@@ -31,6 +32,40 @@ REVISION_EVENTS = frozenset(
 )
 
 
+class FrozenDict(dict):
+    """Schreibgeschütztes dict (bleibt für `json.dumps` ein dict)."""
+
+    def _blocked(self, *args: Any, **kwargs: Any) -> None:
+        raise TypeError("Eventdaten sind unveränderlich")
+
+    __setitem__ = __delitem__ = __ior__ = _blocked
+    clear = pop = popitem = setdefault = update = _blocked
+
+    def __hash__(self) -> int:  # type: ignore[override]
+        return hash(frozenset(self.items()))
+
+    def __reduce__(self) -> tuple:
+        return (FrozenDict, (dict(self),))
+
+
+def freeze(value: Any) -> Any:
+    """Kopiert rekursiv: Mappings werden FrozenDict, Listen/Tupel Tupel."""
+    if isinstance(value, dict):
+        return FrozenDict((key, freeze(item)) for key, item in value.items())
+    if isinstance(value, (list, tuple)):
+        return tuple(freeze(item) for item in value)
+    return value
+
+
+def thaw(value: Any) -> Any:
+    """Rückrichtung: veränderliche Kopie aus dicts und Listen (JSON-Form)."""
+    if isinstance(value, dict):
+        return {key: thaw(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [thaw(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True)
 class Event:
     seq: int
@@ -38,6 +73,29 @@ class Event:
     at: float
     command_id: str
     data: dict
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "data", freeze(self.data))
+
+    def to_dict(self) -> dict:
+        """JSON-fähige, veränderliche Kopie des Events."""
+        return {
+            "seq": self.seq,
+            "type": str(self.type),
+            "at": self.at,
+            "command_id": self.command_id,
+            "data": thaw(self.data),
+        }
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "Event":
+        return cls(
+            seq=raw["seq"],
+            type=raw["type"],
+            at=raw["at"],
+            command_id=raw["command_id"],
+            data=raw["data"],
+        )
 
 
 def _json_ready(value: Any) -> Any:

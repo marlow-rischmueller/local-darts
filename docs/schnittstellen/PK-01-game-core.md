@@ -79,3 +79,12 @@ Reversible Auslegungen des Vertrags, jeweils bis zur Nutzerkorrektur gültig.
 | F-12 | Treffer auf 0 | Nur `MISS`, kein `S0`. Doppelte Spielernamen: `ValueError` |
 
 **Bestätigt** (vom Testagenten ausgelegt): `legs_to_win_set`/`sets_to_win_match` ≤ 0 ergeben `ValueError`; `slot` beginnt bei 1; `score_after` eines Bust-Darts ist der Visit-Anfang; Belegung aus dem Vorvisit zählt nicht; Leer-Beobachtung in `PAUSE` finalisiert nicht; `BELEGT_VERIFIZIERT` ohne Dart schaltet nicht scharf; `armed=False` in `MANUELL`, `AUTOMATIK_GESPERRT`, `RECOVERY_PRUEFUNG`; `Source` liegt in `commands.py`; `visit_id=None` bei `ObserveBoard` meint den aktuellen Visit.
+
+## Nachtrag Version 3: Nachbesserung 1 (05.11.2026)
+Manager-Entscheidungen zu den Review-Befunden; sie gelten bis zur Nutzerkorrektur.
+1. **Eventdaten unveränderlich:** `Event.data` wird rekursiv eingefroren (Mappings schreibgeschützt, Listen als Tupel) und beim Anlegen kopiert. `Event.to_dict()` und `Event.from_dict()` liefern/lesen die JSON-Form; Replay nach JSON-Roundtrip bleibt gleich.
+2. **Historischer Konflikt sperrt:** Solange `MatchStatus.HISTORISCH_KONFLIKT` gilt, werden `RecordDart`, `ManualNext` und finalisierende `ObserveBoard` mit `REJECTED`, Grund `historischer_konflikt`, abgewiesen. Erlaubt bleiben `CorrectDart`, `AbortMatch` (und nicht finalisierende Beobachtungen, `SetMode`). Hebt eine Korrektur den Widerspruch auf, entfällt der Konflikt und das Spiel läuft weiter; alle Events bleiben.
+3. **Revision bei Beobachtung:** Eine angenommene `ObserveBoard`, die `board` oder `armed` ändert, erhöht `revision` um genau 1; mit Finalisierung zusammen ebenfalls nur um 1. Wirkungslose Wiederholung: keine Erhöhung.
+4. **Belegungsnachweis je Visit:** Wird je Visit gespeichert, unabhängig davon, ob schon ein Dart gebucht ist. Belegung aus einem Vorvisit zählt nicht; Belegung ohne Dart schaltet nicht scharf.
+5. **`MatchView.visit_phases`:** Mapping `visit_id -> VisitPhase` für alle Visits; betroffene Visits zeigen `HISTORISCH_KONFLIKT`. `conflict_visit_ids` bleibt, `phase` meint weiter den aktuellen Visit.
+6. **`ManualNext`-Warnung:** `next_bei_belegtem_board` auch bei `TEILENTNAHME`.

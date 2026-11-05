@@ -154,3 +154,14 @@ def test_shape_12_view_darts_do_not_alias_internal_state():
     except AttributeError:
         pass
     assert len(game.view.darts) == 1
+
+
+def test_shape_08b_event_data_is_immutable_recursively():
+    """SHAPE-08 (verschärft, Version 3): auch `data` und Verschachteltes sind schreibgeschützt."""
+    game = driver()
+    game.play("S20", position=(1.0, 2.0))
+    event = game.match.events[-1]
+    with pytest.raises(TypeError):
+        event.data["segment"] = "T20"
+    with pytest.raises(TypeError):
+        event.data["position"][0] = 9.0
