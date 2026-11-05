@@ -155,3 +155,115 @@ def test_combined_shift_and_scale_error_is_not_valid(tmp_path: Path) -> None:
     wrong = h @ translation(3.0, 0.0) @ np.diag([1.015, 1.015, 1.0])
     res = validate_orientation(_cal(tmp_path, wrong), render_scene(h))
     assert res.status is not CalibrationStatus.GUELTIG, res.details
+
+
+# --- Basiswert je Kamera (Review 3, Manager-Entscheidung) ---
+from dataclasses import replace  # noqa: E402
+
+from localdarts_vision.calibration import (  # noqa: E402
+    load_baseline,
+    make_baseline,
+    measure_geometry,
+    save_baseline,
+)
+
+
+def _mm_shift(dx: float, dy: float) -> np.ndarray:
+    return translation(dx, dy)
+
+
+COUNTER_CASES = {
+    "iso 3mm + 1.015": lambda h: h @ translation(3, 0) @ np.diag([1.015, 1.015, 1.0]),
+    "aniso x 1.015": lambda h: h @ translation(3, 0) @ np.diag([1.015, 1.0, 1.0]),
+    "aniso x 0.985": lambda h: h @ translation(3, 0) @ np.diag([0.985, 1.0, 1.0]),
+    "aniso x 1.015 neg": lambda h: h @ translation(-3, 0) @ np.diag([1.015, 1.0, 1.0]),
+    "aniso x 0.985 neg": lambda h: h @ translation(-3, 0) @ np.diag([0.985, 1.0, 1.0]),
+    "aniso y 1.015": lambda h: h @ translation(0, 3) @ np.diag([1.0, 1.015, 1.0]),
+    "aniso y 0.985": lambda h: h @ translation(0, 3) @ np.diag([1.0, 0.985, 1.0]),
+    "aniso y 1.015 neg": lambda h: h @ translation(0, -3) @ np.diag([1.0, 1.015, 1.0]),
+    "aniso y 0.985 neg": lambda h: h @ translation(0, -3) @ np.diag([1.0, 0.985, 1.0]),
+    "rot +2 shift y": lambda h: h @ translation(0, 3) @ _rot_z(2.0),
+    "rot -2 shift y": lambda h: h @ translation(0, 3) @ _rot_z(-2.0),
+    "rot +2 shift x": lambda h: h @ translation(3, 0) @ _rot_z(2.0),
+    "rot -2 shift -x": lambda h: h @ translation(-3, 0) @ _rot_z(-2.0),
+    "rot +2 shift -y": lambda h: h @ translation(0, -3) @ _rot_z(2.0),
+    "shift 3 x": lambda h: h @ translation(3, 0),
+    "shift 3 -x": lambda h: h @ translation(-3, 0),
+    "shift 3 y": lambda h: h @ translation(0, 3),
+    "shift 3 -y": lambda h: h @ translation(0, -3),
+}
+
+
+def test_correct_calibration_is_valid_with_its_own_baseline(tmp_path: Path) -> None:
+    h = tilted_homography()
+    frame = render_scene(h)
+    cal = _cal(tmp_path, h)
+    base = make_baseline(cal, frame)
+    res = validate_orientation(cal, frame, baseline=base)
+    assert res.status is CalibrationStatus.GUELTIG, res.details
+    assert res.baseline_used is True
+    assert res.geometry_error_mm is not None and res.geometry_error_mm <= base.geometry_error_mm + 1.5
+
+
+@pytest.mark.parametrize("name", sorted(COUNTER_CASES))
+def test_review_counter_cases_are_not_valid_with_baseline(tmp_path: Path, name: str) -> None:
+    h = tilted_homography()
+    frame = render_scene(h)
+    base = make_baseline(_cal(tmp_path, h), frame)
+    res = validate_orientation(_cal(tmp_path, COUNTER_CASES[name](h)), frame, baseline=base)
+    assert res.status is not CalibrationStatus.GUELTIG, f"{name}: {res.details}"
+
+
+def test_without_baseline_result_reports_absolute_mode(tmp_path: Path) -> None:
+    h = tilted_homography()
+    res = validate_orientation(_cal(tmp_path, h), render_scene(h))
+    assert res.status is CalibrationStatus.GUELTIG
+    assert res.baseline_used is False
+    assert res.geometry_error_mm is not None
+
+
+def test_measure_geometry_correct_calibration_has_tiny_error(tmp_path: Path) -> None:
+    h = tilted_homography()
+    m = measure_geometry(_cal(tmp_path, h), render_scene(h))
+    assert m.sectors_used == 20
+    assert m.per_sector.shape == (20, 2)
+    assert m.geometry_error_mm is not None and m.geometry_error_mm < 1.0
+
+
+def test_measure_geometry_blank_frame_is_not_evaluable(tmp_path: Path) -> None:
+    m = measure_geometry(_cal(tmp_path, tilted_homography()), np.full((720, 1280, 3), 128, np.uint8))
+    assert m.geometry_error_mm is None and m.sectors_used < 14
+
+
+def test_baseline_roundtrip_and_board_json_untouched(tmp_path: Path) -> None:
+    h = tilted_homography()
+    cal = _cal(tmp_path, h)
+    board_bytes = (tmp_path / "board.json").read_bytes()
+    base = make_baseline(cal, render_scene(h))
+    save_baseline(tmp_path / "baseline.json", base)
+    assert load_baseline(tmp_path / "baseline.json") == base
+    assert (tmp_path / "board.json").read_bytes() == board_bytes
+    with pytest.raises(CalibrationError):
+        save_baseline(tmp_path / "board.json", base)
+    assert (tmp_path / "board.json").read_bytes() == board_bytes
+
+
+@pytest.mark.parametrize("content", ["", "{", "[]", '{"camera_id": "S1"}', '{"camera_id":"S1","geometry_error_mm":"x","measured_at":"a","calibration_created_at":"b"}',
+                                     '{"camera_id":"S1","geometry_error_mm":-1,"measured_at":"a","calibration_created_at":"b"}'])
+def test_broken_baseline_file_raises(tmp_path: Path, content: str) -> None:
+    (tmp_path / "baseline.json").write_text(content, encoding="utf-8")
+    with pytest.raises(CalibrationError):
+        load_baseline(tmp_path / "baseline.json")
+    with pytest.raises(CalibrationError):
+        load_baseline(tmp_path / "fehlt.json")
+
+
+def test_baseline_of_other_calibration_is_rejected(tmp_path: Path) -> None:
+    h = tilted_homography()
+    frame = render_scene(h)
+    cal = _cal(tmp_path, h)
+    base = make_baseline(cal, frame)
+    for other in (replace(cal, created_at="2026-11-01T00:00:00+00:00"), replace(cal, camera_id="S99")):
+        res = validate_orientation(other, frame, baseline=base)
+        assert res.status is not CalibrationStatus.GUELTIG
+        assert res.status is CalibrationStatus.UNGUELTIG, res.details
