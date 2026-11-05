@@ -84,3 +84,5 @@ Version 1 oben bleibt als Ausgangsstand stehen; wo Version 2 abweicht, gilt Vers
 - Konstruktor: neue Schlüsselwortargumente `open_timeout_s`, `stuck_after_s`, `stop_timeout_s`.
 
 **Bekannte Grenze:** Ein Gerät, das nur stillsteht und danach ohne Lesefehler wieder Bilder liefert (z. B. Hub-Pause), erhöht die Generation nicht; die Identität gilt weiter, die Bilder sind in der Zwischenzeit `NICHT_FRISCH`.
+
+**Bekannte Grenze (Referenz):** Eine von Beginn an durchgehend beschädigte Bildfolge kann als Vorbild (vertrauenswürdige Referenz) übernommen werden. M1b zeigte nur sporadische Schäden; `identify` gegen die Referenz ist die zweite Hürde. Ein Bildstreifen unter dem Prüfbereich bleibt unentdeckt.

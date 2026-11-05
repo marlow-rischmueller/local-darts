@@ -165,8 +165,10 @@ def _features(image: np.ndarray) -> _Features:
 
 def _board(points: np.ndarray) -> _Board | None:
     """Board-Bereich aus den Referenzpunkten; `None`, wenn die Punkte keine Fläche aufspannen."""
+    if len(points) < 3:
+        return None
     hull = cv2.convexHull(points.astype(np.float32))
-    if len(hull) < 3 or cv2.contourArea(hull) <= 0.0:
+    if hull is None or len(hull) < 3 or cv2.contourArea(hull) <= 0.0:
         return None
     center = hull.reshape(-1, 2).mean(axis=0)
     return _Board((center + (hull - center) * BOARD_REGION_SCALE).astype(np.float32), center,

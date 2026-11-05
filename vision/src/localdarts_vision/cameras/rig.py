@@ -223,6 +223,8 @@ class CameraRig:
 
     def _is_stuck(self, reader: _Reader) -> bool:
         busy = reader.busy_since
+        if self._stop_finished and self._opener is not None and self._opener.is_alive():
+            return True
         if busy is not None and time.monotonic() - busy > self._stuck_after_s:
             return True
         if reader.open_abandoned and reader.opener is not None and reader.opener.is_alive():
@@ -260,9 +262,12 @@ class CameraRig:
         attempt = _OpenAttempt()
         helper = threading.Thread(target=self._open_helper, args=(reader, attempt),
                                   name=f"localdarts-rig-open-{reader.device}", daemon=True)
-        reader.opener = helper
         deadline = time.monotonic() + self._open_timeout_s
-        helper.start()
+        with self._lock:  # Stop-Prüfung, Registrierung und Start sind nicht von `stop` trennbar.
+            if self._stop.is_set():
+                return None
+            reader.opener = helper
+            helper.start()
         while not attempt.done.wait(WAIT_SLICE_S):
             timed_out = time.monotonic() >= deadline
             if timed_out or self._stop.is_set():
