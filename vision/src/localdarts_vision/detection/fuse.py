@@ -74,29 +74,41 @@ def _axis_dist(obs: CameraObservation, pos: np.ndarray) -> float:
     return float(abs(r[0] * d[1] - r[1] * d[0]))
 
 
-def _tip_dist(obs: CameraObservation, pos: np.ndarray) -> float:
-    """Abstand der Kamera zur Position: Spitze, bei unklarem Spitzenende nur die Achse."""
+def _ends(obs: CameraObservation) -> list[np.ndarray]:
+    """Mögliche Spitzen dieser Kamera: beide Achsenenden, sonst die gemeldete Spitze, bei unklarem Ende keine."""
+    if obs.end_a_mm is not None and obs.end_b_mm is not None:
+        return [np.array(obs.end_a_mm, float), np.array(obs.end_b_mm, float)]
     if obs.tip_ambiguous:
+        return []
+    return [np.array(obs.tip_mm, float)]
+
+
+def _tip_dist(obs: CameraObservation, pos: np.ndarray) -> float:
+    """Abstand der Kamera zur Position: nächstes mögliches Spitzenende, ohne Ende nur die Achse."""
+    ends = _ends(obs)
+    if not ends:
         return _axis_dist(obs, pos)
-    return float(np.linalg.norm(np.array(obs.tip_mm, float) - pos))
+    return min(float(np.linalg.norm(e - pos)) for e in ends)
+
+
+def _end_gap(a: CameraObservation, b: CameraObservation) -> float | None:
+    ea, eb = _ends(a), _ends(b)
+    if not ea or not eb:
+        return None
+    return min(float(np.linalg.norm(x - y)) for x in ea for y in eb)
 
 
 def _position(obs_list, config: DetectionConfig) -> np.ndarray:
-    tips = np.array([o.tip_mm for o in obs_list if not o.tip_ambiguous], float).reshape(-1, 2)
     x = _intersect(obs_list, config)
     if x is not None and all(_tip_dist(o, x) <= config.agreement_mm for o in obs_list):
         return x
-    return tips.mean(axis=0)
-
-
-def _result(quality, pos, used, observations, config, reason="") -> FusedDart:
-    x, y = float(pos[0]), float(pos[1])
-    wire = wire_distance_mm(x, y)
-    spread = max(_tip_dist(o, pos) for o in used)
-    if quality is DartQuality.SICHER and wire < max(spread, config.min_wire_margin_mm):
-        quality, reason = DartQuality.UNSICHER, "drahtnah"
-    return FusedDart(quality, x, y, segment_at(x, y), tuple(o.camera_id for o in used), spread, wire,
-                     observations, reason)
+    pts = []
+    for o in obs_list:
+        ends = _ends(o)
+        if ends:
+            ref = np.mean([e for oo in obs_list for e in _ends(oo)], axis=0)
+            pts.append(min(ends, key=lambda e: np.linalg.norm(e - ref)))
+    return np.mean(pts, axis=0)
 
 
 def _is_planar(used, config: DetectionConfig) -> bool:
@@ -107,6 +119,16 @@ def _is_planar(used, config: DetectionConfig) -> bool:
     if any(d is None for d in lines):
         return False
     return all(_angle_deg(a, b) < config.planar_angle_deg for a, b in itertools.combinations(lines, 2))
+
+
+def _result(quality, pos, used, observations, config, reason="") -> FusedDart:
+    x, y = float(pos[0]), float(pos[1])
+    wire = wire_distance_mm(x, y)
+    spread = max(_tip_dist(o, pos) for o in used)
+    if quality is DartQuality.SICHER and wire < max(spread, config.min_wire_margin_mm):
+        quality, reason = DartQuality.UNSICHER, "drahtnah"
+    return FusedDart(quality, x, y, segment_at(x, y), tuple(o.camera_id for o in used), spread, wire,
+                     observations, reason)
 
 
 def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart:
@@ -125,20 +147,23 @@ def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart
 
     best = None
     for a, b in itertools.combinations(found, 2):
-        if a.tip_ambiguous and b.tip_ambiguous:
+        if not _ends(a) and not _ends(b):
             continue
-        ta, tb = np.array(a.tip_mm, float), np.array(b.tip_mm, float)
         cand = _intersect([a, b], config)
+        gap = _end_gap(a, b)
         if cand is None:
-            if a.tip_ambiguous or b.tip_ambiguous:
+            if gap is None:
                 continue
-            cand = (ta + tb) / 2.0
-        if not (a.tip_ambiguous or b.tip_ambiguous) and float(np.linalg.norm(ta - tb)) > config.agreement_mm:
+            ea, eb = _ends(a), _ends(b)
+            cand = min(((x + y) / 2.0 for x in ea for y in eb),
+                       key=lambda m: _tip_dist(a, m) + _tip_dist(b, m))
+        if gap is not None and gap > config.agreement_mm:
             continue  # direkter Spitzenabstand, nicht nur Abstand zum Mittelpunkt
         da, db = _tip_dist(a, cand), _tip_dist(b, cand)
         if max(da, db) > config.agreement_mm:
             continue
-        key = (da + db, a.camera_id, b.camera_id)
+        n_agree = sum(_tip_dist(o, cand) <= config.agreement_mm for o in found)
+        key = (-n_agree, da + db, a.camera_id, b.camera_id)
         if best is None or key < best[0]:
             best = (key, a, b, cand)
     if best is None:
@@ -150,6 +175,12 @@ def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart
     pos = _position(used, config)
     if any(o.ambiguous for o in found):
         return _result(DartQuality.UNSICHER, pos, used, observations, config, "mehrdeutig")
+    if len(used) < config.sicher_min_cameras:
+        return _result(DartQuality.UNSICHER, pos, used, observations, config, "zu_wenig_kameras")
+    if any(o.texture_unknown for o in used):
+        return _result(DartQuality.UNSICHER, pos, used, observations, config, "textur_unbekannt")
     if _is_planar(used, config):
         return _result(DartQuality.UNSICHER, pos, used, observations, config, "planar")
+    if max(_tip_dist(o, pos) for o in used) > config.sicher_spread_mm:
+        return _result(DartQuality.UNSICHER, pos, used, observations, config, "streuung")
     return _result(DartQuality.SICHER, pos, used, observations, config)

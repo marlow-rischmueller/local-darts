@@ -80,9 +80,10 @@ def test_three_cameras_return_the_true_position(rig, spec):
 @pytest.mark.parametrize("pair", list(itertools.combinations(CAMERA_IDS, 2)))
 @pytest.mark.parametrize("spec", MID_FIELD_DARTS[:2])
 def test_two_cameras_are_enough_for_a_sure_hit(rig, spec, pair):
+    # Review 2 / Manager-Nachtrag: zwei Kameras ergeben höchstens UNSICHER (Position bleibt exakt)
     obs = tuple(exact_observation(rig[cid], spec) for cid in pair)
     result = fuse(obs)
-    assert result.quality is DartQuality.SICHER
+    assert result.quality is DartQuality.UNSICHER
     assert_position(result, spec, EXACT_TOL_MM)
     assert result.segment == expected_label(spec.x, spec.y)
     assert set(result.used_cameras) == set(pair)
@@ -156,7 +157,7 @@ def test_tip_hidden_in_one_camera_is_recovered_from_its_axis(rig, hidden):
     bad = next(o for o in obs if o.camera_id == hidden)
     assert mm_dist(bad.tip_mm[0], bad.tip_mm[1], spec) > CFG.agreement_mm  # Szenarienprüfung
     result = fuse(obs)
-    assert result.quality is DartQuality.SICHER
+    assert result.quality is DartQuality.UNSICHER  # nur zwei Kameras stimmen überein (Nachtrag Review 2)
     assert_position(result, spec, EXACT_TOL_MM)
     assert hidden not in result.used_cameras
     assert len(result.used_cameras) == 2
@@ -168,7 +169,7 @@ def test_outlier_camera_is_ignored(rig, outlier):
     other = DartSpec(*board_point(9, 120), tilt_deg=20.0, azimuth_deg=100.0)  # eine ganz andere Position
     obs = tuple(exact_observation(rig[c], other if c == outlier else spec) for c in CAMERA_IDS)
     result = fuse(obs)
-    assert result.quality is DartQuality.SICHER
+    assert result.quality is DartQuality.UNSICHER  # nur zwei Kameras stimmen überein (Nachtrag Review 2)
     assert_position(result, spec, EXACT_TOL_MM)
     assert outlier not in result.used_cameras
 
@@ -194,7 +195,7 @@ def test_nearly_parallel_axes_fall_back_to_the_middle_of_the_tips(rig, delta_deg
     a = line_observation(rig["S16"], p + 0.5 * perp, direction)
     b = line_observation(rig["S20"], p - 0.5 * perp, direction + delta_deg)
     result = fuse((a, b))
-    assert result.quality is DartQuality.SICHER  # die Spitzen liegen 1 mm auseinander
+    assert result.quality is DartQuality.UNSICHER  # zwei Kameras: höchstens UNSICHER (Nachtrag Review 2)
     assert math.hypot(result.x_mm - p[0], result.y_mm - p[1]) <= EXACT_TOL_MM
     assert set(result.used_cameras) == {"S16", "S20"}
 
@@ -288,7 +289,11 @@ def test_invariants_over_random_scenarios(rig, seed):
     clean = all(
         (not o.found) or math.dist(o.tip_mm, (spec.x, spec.y)) <= 3.0 for o in obs
     )
-    if clean and len(found) >= 2 and oracle_wire_distance(spec.x, spec.y) > 8.0 and math.hypot(spec.x, spec.y) > 18.0:
+    if clean and len(found) == 2 and oracle_wire_distance(spec.x, spec.y) > 8.0 and math.hypot(spec.x, spec.y) > 18.0:
+        assert result.quality is DartQuality.UNSICHER  # zwei Kameras: höchstens UNSICHER (Nachtrag Review 2)
+        assert result.segment == expected_label(spec.x, spec.y)
+        assert mm_dist(result.x_mm, result.y_mm, spec) <= NOISE_TOL_MM
+    if clean and len(found) >= 3 and oracle_wire_distance(spec.x, spec.y) > 8.0 and math.hypot(spec.x, spec.y) > 18.0:
         assert result.quality is DartQuality.SICHER
         assert result.segment == expected_label(spec.x, spec.y)
         assert mm_dist(result.x_mm, result.y_mm, spec) <= NOISE_TOL_MM
