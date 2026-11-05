@@ -118,10 +118,11 @@ h2 { font-size: 1.1em; }
 
 .actions { display: grid; gap: var(--gap); grid-template-columns: repeat(3, 1fr); }
 .actions #cancel-correct { grid-column: 1 / -1; }
-.confirm {
-  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.88); z-index: 10;
+.confirm { border: 0.15em solid var(--bad); border-radius: 0.6em; background: var(--panel); color: var(--fg); }
+.confirm::backdrop { background: rgba(0, 0, 0, 0.88); }
+.confirm[open] {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--gap);
-  padding: var(--gap); text-align: center; font-size: 1.3em;
+  padding: calc(var(--gap) * 3); text-align: center; font-size: 1.3em;
 }
 .confirm button { min-width: 12em; }
 

@@ -26,7 +26,10 @@ const app = {
   vm: null,
   multiplier: 1,
   correcting: null,
+  inputVisit: null,
   busy: false,
+  lastDone: { key: null, at: 0 },
+  tries: new Map(),
   socket: null,
   attempt: 0,
   timer: null,
@@ -74,6 +77,12 @@ function applyState(state) {
   if (!state || state.match_id !== app.matchId) return;
   if (app.state && state.revision < app.state.revision) return;
   app.state = state;
+  if (app.inputVisit && app.inputVisit !== state.current_visit_id) {
+    app.correcting = null;
+    app.multiplier = 1;
+    app.inputVisit = null;
+    show($("notice"), "Der Besuch hat gewechselt. Eingabe verworfen, bitte neu wählen.");
+  }
   render();
 }
 
@@ -115,8 +124,11 @@ function connect() {
 
 /* Kommandos: genau eine command_id je Aktion, Wiederholung nach Netzfehler mit derselben ID */
 
-async function send(command) {
+async function send(make, key, intent) {
   if (app.busy) return;
+  if (app.lastDone.key === key && Date.now() - app.lastDone.at < 500) return;
+  const n = app.tries.get(intent) || 0;
+  const command = make(n === 0 ? intent : `${intent}:r${n}`);
   app.busy = true;
   render();
   show($("notice"), "");
@@ -136,6 +148,14 @@ async function send(command) {
     setConn(true, "Verbunden");
     app.correcting = null;
     app.multiplier = 1;
+    app.inputVisit = null;
+    app.lastDone = { key, at: Date.now() };
+    if (d.status === "ACCEPTED" || d.status === "DUPLICATE") app.tries.delete(intent);
+  } else {
+    app.tries.set(intent, n + 1);
+  }
+  if (res.code === 200) {
+    /* Erfolg bereits verbucht */
   } else if (res.code === 503 || d.status === "NOT_SAVED") {
     show($("notice"), "Aktion nicht gespeichert. Bitte erneut versuchen.");
   } else if (d.status === "CONFLICT") {
@@ -196,7 +216,11 @@ function render() {
     if (s.corrected) b.classList.add("corrected");
     if (!s.empty && app.correcting === s.dartId) b.classList.add("selected");
     if (!s.empty) b.setAttribute("aria-label", `Dart ${i + 1} korrigieren, aktuell ${s.segment}`);
-    b.addEventListener("click", () => { app.correcting = s.dartId; render(); });
+    b.addEventListener("click", () => {
+      app.correcting = s.dartId;
+      app.inputVisit = app.state.current_visit_id;
+      render();
+    });
     li.append(b);
     slots.append(li);
   });
@@ -228,16 +252,23 @@ function render() {
   $("pause").disabled = lock;
   $("pause").textContent = vm.mode === "PAUSE" ? "Fortsetzen" : "Pause";
   $("abort").disabled = lock;
-  if (ended) $("confirm").hidden = true;
+  if (ended && $("confirm").open) $("confirm").close();
 }
 
 function submitSegment(segment) {
-  const s = app.state;
-  if (!s) return;
+  const st = app.state;
+  if (!st) return;
   if (app.correcting) {
-    send(newCommand("correct_dart", { dart_id: app.correcting, segment, base_revision: s.revision }, uuid));
+    const dart = (st.darts || []).find((x) => x.dart_id === app.correcting);
+    if (!dart || dart.visit_id !== st.current_visit_id) return;
+    const id = app.correcting;
+    send((cid) => ({ type: "correct_dart", command_id: cid, dart_id: id, segment, base_revision: st.revision }),
+      `correct:${id}:${segment}`, `correct:${id}:${st.revision}`);
   } else {
-    send(newCommand("record_dart", { visit_id: s.current_visit_id, segment, source: "MANUELL" }, uuid));
+    const slot = (st.darts || []).filter((x) => x.visit_id === st.current_visit_id).length + 1;
+    const visit = st.current_visit_id;
+    send((cid) => newCommand("record_dart", { visit_id: visit, segment, source: "MANUELL" }, () => cid),
+      `dart:${segment}`, `dart:${visit}:${slot}`);
   }
 }
 
@@ -250,27 +281,35 @@ function buildPad() {
     box.append(b);
   }
   for (const b of document.querySelectorAll("#mult button")) {
-    b.addEventListener("click", () => { app.multiplier = Number(b.dataset.m); render(); });
+    b.addEventListener("click", () => {
+      app.multiplier = Number(b.dataset.m);
+      if (app.multiplier !== 1 && app.state) app.inputVisit = app.state.current_visit_id;
+      render();
+    });
   }
   $("bull").addEventListener("click", () => submitSegment(segmentFromInput(app.multiplier, 25)));
   $("miss").addEventListener("click", () => submitSegment("MISS"));
   $("next").addEventListener("click", () => {
-    if (app.state) send(newCommand("manual_next", { visit_id: app.state.current_visit_id }, uuid));
+    const st = app.state;
+    if (!st) return;
+    const visit = st.current_visit_id;
+    send((cid) => newCommand("manual_next", { visit_id: visit }, () => cid), "next", `next:${visit}`);
   });
   $("pause").addEventListener("click", () => {
     const mode = app.vm && app.vm.mode === "PAUSE" ? "AUTOMATIK_FREI" : "PAUSE";
-    send(newCommand("set_mode", { mode }, uuid));
+    send((cid) => newCommand("set_mode", { mode }, () => cid), `mode:${mode}`, `${uuid()}`);
   });
-  $("abort").addEventListener("click", () => { $("confirm").hidden = false; $("confirm-no").focus(); });
-  $("confirm-no").addEventListener("click", () => { $("confirm").hidden = true; $("abort").focus(); });
+  const dlg = $("confirm");
+  $("abort").addEventListener("click", () => { dlg.showModal(); $("confirm-no").focus(); });
+  dlg.addEventListener("close", () => $("abort").focus());
+  $("confirm-no").addEventListener("click", () => dlg.close());
   $("confirm-yes").addEventListener("click", () => {
-    $("confirm").hidden = true;
-    send(newCommand("abort", {}, uuid));
+    dlg.close();
+    send((cid) => newCommand("abort", {}, () => cid), "abort", uuid());
   });
   $("cancel-correct").addEventListener("click", () => { app.correcting = null; render(); });
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") {
-      $("confirm").hidden = true;
+    if (ev.key === "Escape" && !$("confirm").open) {
       if (app.correcting) { app.correcting = null; render(); }
     }
   });
@@ -321,7 +360,7 @@ async function loadResumable() {
       const b = el("button", "resume-btn", `Fortsetzen: ${m.players.join(", ")}`);
       b.type = "button";
       b.addEventListener("click", async () => {
-        const rr = await api("POST", `/api/matches/${encodeURIComponent(m.match_id)}/resume`);
+        const rr = await api("POST", `/api/matches/${encodeURIComponent(m.match_id)}/resume`, {});
         if (rr.code === 200) enterMatch(m.match_id);
         else show($("start-msg"), "Spiel konnte nicht fortgesetzt werden.");
       });
