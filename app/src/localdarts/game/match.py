@@ -1,0 +1,185 @@
+"""Entscheidung über Kommandos: prüft, schreibt Events und faltet sie in den Zustand."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .commands import (
+    AbortMatch,
+    Command,
+    CorrectDart,
+    ManualNext,
+    ObserveBoard,
+    RecordDart,
+    SetMode,
+    Source,
+)
+from .config import MatchConfig
+from .events import Event, EventType, command_payload
+from .state import (
+    VIA_MANUAL_NEXT,
+    VIA_TAKEOUT,
+    BoardState,
+    GameState,
+    MatchView,
+    OperatingMode,
+    VisitPhase,
+)
+
+ACCEPTED = "ACCEPTED"
+DUPLICATE = "DUPLICATE"
+REJECTED = "REJECTED"
+CONFLICT = "CONFLICT"
+
+
+@dataclass(frozen=True)
+class Outcome:
+    status: str
+    reason: str = ""
+    events: tuple[Event, ...] = ()
+
+
+class Match:
+    """Ein Match ist sein Eventlog; der Zustand folgt vollständig daraus."""
+
+    def __init__(self, events: tuple[Event, ...]) -> None:
+        if not events or events[0].type != EventType.MATCH_STARTED:
+            raise ValueError("Eventlog muss mit MATCH_STARTED beginnen")
+        self._events = list(events)
+        self._game = GameState(MatchConfig.from_data(events[0].data))
+        for event in events:
+            self._game.apply(event)
+
+    @classmethod
+    def start(cls, config: MatchConfig, at: float) -> Match:
+        started = Event(
+            seq=1,
+            type=EventType.MATCH_STARTED,
+            at=at,
+            command_id=f"start:{config.match_id}",
+            data=config.to_data(),
+        )
+        return cls((started,))
+
+    @classmethod
+    def replay(cls, events) -> Match:
+        return cls(tuple(events))
+
+    @property
+    def events(self) -> tuple[Event, ...]:
+        return tuple(self._events)
+
+    def state(self) -> MatchView:
+        return self._game.view()
+
+    def handle(self, command: Command) -> Outcome:
+        if command.command_id in self._game.seen:
+            return Outcome(DUPLICATE, "duplicate_command")
+        refusal = self._refusal(command)
+        if refusal is not None:
+            return self._refuse(command, *refusal)
+        return Outcome(ACCEPTED, events=self._execute(command))
+
+    def _refusal(self, command: Command) -> tuple[str, str] | None:
+        game = self._game
+        if game.aborted:
+            return REJECTED, "match_aborted"
+        if game.finished and not isinstance(command, CorrectDart):
+            return REJECTED, "match_finished"
+        if game.mode is OperatingMode.PAUSE and isinstance(
+            command, (RecordDart, CorrectDart, ManualNext)
+        ):
+            return REJECTED, "paused"
+        if getattr(command, "base_revision", None) not in (None, game.revision):
+            return CONFLICT, "stale_revision"
+        if self._visit_is_stale(command):
+            return REJECTED, "stale_visit"
+        if isinstance(command, RecordDart):
+            if game.phase is not VisitPhase.OFFEN:
+                return REJECTED, "visit_locked"
+            if command.source is Source.AUTOMATISCH and not game.armed:
+                return REJECTED, "not_armed"
+        if isinstance(command, CorrectDart) and game.find_dart(command.dart_id) is None:
+            return REJECTED, "unknown_dart"
+        if isinstance(command, SetMode) and command.mode is game.mode:
+            return REJECTED, "mode_unchanged"
+        return None
+
+    def _visit_is_stale(self, command: Command) -> bool:
+        if isinstance(command, ObserveBoard) and command.visit_id is None:
+            return False
+        return (
+            isinstance(command, (RecordDart, ManualNext, ObserveBoard))
+            and command.visit_id != self._game.current.visit_id
+        )
+
+    def _execute(self, command: Command) -> tuple[Event, ...]:
+        match command:
+            case RecordDart():
+                return (self._record_dart(command),)
+            case CorrectDart():
+                return (self._append(EventType.DART_CORRECTED, command, command_payload(command)),)
+            case ManualNext():
+                occupied = self._game.board is BoardState.BELEGT_VERIFIZIERT
+                return (self._finalize(command, VIA_MANUAL_NEXT, board_occupied=occupied),)
+            case ObserveBoard():
+                return self._observe(command)
+            case SetMode():
+                return (self._append(EventType.MODE_CHANGED, command, command_payload(command)),)
+            case AbortMatch():
+                return (self._append(EventType.MATCH_ABORTED, command, {}),)
+        raise TypeError(f"Unbekanntes Kommando: {command!r}")
+
+    def _record_dart(self, command: RecordDart) -> Event:
+        visit = self._game.current
+        slot = len(visit.darts) + 1
+        data = {
+            **command_payload(command),
+            "dart_id": f"{visit.visit_id}-d{slot}",
+            "slot": slot,
+            "player": visit.player,
+        }
+        return self._append(EventType.DART_RECORDED, command, data)
+
+    def _observe(self, command: ObserveBoard) -> tuple[Event, ...]:
+        game = self._game
+        closes = (
+            command.board is BoardState.LEER_VERIFIZIERT
+            and game.mode is not OperatingMode.PAUSE
+            and game.occupied
+            and bool(game.current.darts)
+        )
+        data = {**command_payload(command), "visit_id": game.current.visit_id}
+        observed = self._append(EventType.BOARD_OBSERVED, command, data)
+        if not closes:
+            return (observed,)
+        return (observed, self._finalize(command, VIA_TAKEOUT))
+
+    def _finalize(self, command: Command, via: str, board_occupied: bool = False) -> Event:
+        data = {
+            "visit_id": self._game.current.visit_id,
+            "via": via,
+            "board_occupied": board_occupied,
+        }
+        return self._append(EventType.VISIT_FINALIZED, command, data)
+
+    def _refuse(self, command: Command, status: str, reason: str) -> Outcome:
+        data = {
+            "status": status,
+            "reason": reason,
+            "command": type(command).__name__,
+            "payload": command_payload(command),
+        }
+        return Outcome(status, reason, (self._append(EventType.COMMAND_REJECTED, command, data),))
+
+    def _append(self, event_type: EventType, command: Command, data: dict) -> Event:
+        event = Event(
+            seq=self._events[-1].seq + 1,
+            type=event_type,
+            at=command.at,
+            command_id=command.command_id,
+            data=data,
+        )
+        self._game.apply(event)
+        self._events.append(event)
+        return event
