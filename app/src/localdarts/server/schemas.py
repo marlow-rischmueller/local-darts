@@ -18,7 +18,17 @@ from localdarts.game import (
     parse_segment,
 )
 
+_RESERVED_PREFIXES = ("resume:", "sys:")
+
+
+def _public_command_id(value: str) -> str:
+    if value.startswith(_RESERVED_PREFIXES):
+        raise ValueError("Reservierter Namensraum")
+    return value
+
+
 Id = Annotated[str, Field(min_length=1, max_length=128)]
+CommandId = Annotated[Id, AfterValidator(_public_command_id)]
 SegmentCode = Annotated[str, Field(max_length=8), AfterValidator(parse_segment)]
 Position = tuple[float, float]
 Revision = Annotated[int, Field(ge=0)]
@@ -53,7 +63,7 @@ class NewMatch(_Body):
 
 class RecordDartBody(_Body):
     type: Literal["record_dart"]
-    command_id: Id
+    command_id: CommandId
     visit_id: Id
     segment: SegmentCode
     source: Literal["MANUELL"] = "MANUELL"
@@ -78,10 +88,10 @@ class RecordDartBody(_Body):
 
 class CorrectDartBody(_Body):
     type: Literal["correct_dart"]
-    command_id: Id
+    command_id: CommandId
     dart_id: Id
     segment: SegmentCode
-    base_revision: Revision | None
+    base_revision: Revision  # Pflicht: ohne Revision entfiele die Konfliktprüfung (EVT-04)
     position: Position | None = None
 
     def to_command(self, at: float) -> CorrectDart:
@@ -97,7 +107,7 @@ class CorrectDartBody(_Body):
 
 class ManualNextBody(_Body):
     type: Literal["manual_next"]
-    command_id: Id
+    command_id: CommandId
     visit_id: Id
 
     def to_command(self, at: float) -> ManualNext:
@@ -106,7 +116,7 @@ class ManualNextBody(_Body):
 
 class SetModeBody(_Body):
     type: Literal["set_mode"]
-    command_id: Id
+    command_id: CommandId
     mode: OperatingMode
 
     def to_command(self, at: float) -> SetMode:
@@ -115,7 +125,7 @@ class SetModeBody(_Body):
 
 class AbortBody(_Body):
     type: Literal["abort"]
-    command_id: Id
+    command_id: CommandId
 
     def to_command(self, at: float) -> AbortMatch:
         return AbortMatch(self.command_id, at)

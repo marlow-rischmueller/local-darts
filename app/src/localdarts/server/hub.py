@@ -11,6 +11,7 @@ class Subscription:
         self.match_id = match_id
         self.loop = loop
         self.queue: asyncio.Queue[dict] = asyncio.Queue(_QUEUE_SIZE)
+        self.closed = False
 
     def offer(self, message: dict) -> None:
         """Läuft im Event-Loop. Jede Nachricht ist ein Vollzustand, also darf der älteste weichen."""
@@ -24,14 +25,15 @@ class Hub:
         self._lock = threading.Lock()
         self._subscribers: dict[str, set[Subscription]] = {}
 
-    def subscribe(self, match_id: str, loop: asyncio.AbstractEventLoop) -> Subscription:
-        subscription = Subscription(match_id, loop)
+    def subscribe(self, subscription: Subscription) -> None:
+        """Eine bereits geschlossene Anmeldung bleibt draußen, auch wenn der Worker später läuft."""
         with self._lock:
-            self._subscribers.setdefault(match_id, set()).add(subscription)
-        return subscription
+            if not subscription.closed:
+                self._subscribers.setdefault(subscription.match_id, set()).add(subscription)
 
     def unsubscribe(self, subscription: Subscription) -> None:
         with self._lock:
+            subscription.closed = True
             group = self._subscribers.get(subscription.match_id, set())
             group.discard(subscription)
             if not group:
