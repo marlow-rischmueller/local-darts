@@ -59,7 +59,7 @@ def board_texture(mirror: bool = False, textured: bool = False, seed: int = 1) -
     sector = np.floor(((theta + 9.0) % 360.0) / 18.0).astype(int) % 20
     even = (sector % 2 == 0)[..., None]
     img = np.where(even, np.array(BLACK), np.array(CREAM))  # Einzelfelder
-    ring = (((r >= 99) & (r < 107)) | ((r >= 162) & (r < 170)))[..., None]
+    ring = (((r >= 99.4) & (r < 107.4)) | ((r >= 162) & (r < 170)))[..., None]
     img = np.where(ring, np.where(even, np.array(RED), np.array(GREEN)), img)
     img = np.where((r < 15.9)[..., None], np.array(GREEN), img)
     img = np.where((r < 6.35)[..., None], np.array(RED), img)

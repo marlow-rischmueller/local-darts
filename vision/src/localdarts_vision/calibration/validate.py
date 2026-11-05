@@ -8,15 +8,34 @@ from enum import Enum
 import cv2
 import numpy as np
 
-from .board import SEGMENT_ORDER, sector_point
+from .board import SEGMENT_ORDER, BoardGeometry, sector_point
 from .model import CameraCalibration
 
-RING_RADII_MM = (103.0, 166.0)  # Mitte Triple- und Doppelring
-ARC_OFFSETS_DEG = (-4.0, 0.0, 4.0)
+# Prüfpunkte je Sektor (Radien in mm, Winkel relativ zur Sektormitte).
+# Ringproben liegen RING_MARGIN_MM innerhalb der Ringkanten (innere und äußere Grenze getrennt je Ring);
+# Einzelfeldproben liegen SINGLE_MARGIN_MM außerhalb der Ringkanten und dürfen nicht ringfarben sein.
+# Winkel +-7 Grad liegen 2 Grad vor den Sektorgrenzen: so wird auch der Farbwechsel an den Grenzen geprüft.
+RING_MARGIN_MM = 3.0
+SINGLE_MARGIN_MM = 7.0
+RING_ARC_OFFSETS_DEG = (-7.0, 0.0, 7.0)
+SINGLE_ARC_OFFSETS_DEG = (-4.0, 4.0)
+REFERENCE_SINGLE_RADII_MM = (60.0, 135.0)  # Mitte der Einzelfelder als lokale Vergleichsfarbe
 BLUR_SIGMA_PX = 1.0
-MIN_CONTRAST = 20.0  # minimaler |R-G|-Betrag, damit ein Sektor zählt
-MIN_USABLE_SECTORS = 16
-MIN_AGREEMENT = 0.85
+MIN_CONTRAST = 30.0  # |R-G|-Unterschied Ring gegen Einzelfeld, damit ein Ring als rot/grün gilt
+SINGLE_MAX_DIFF = MIN_CONTRAST / 2.0  # Einzelfeldproben dürfen höchstens so stark abweichen
+MIN_AGREEMENT = 0.85  # Anteil bestandener Prüfpunkte
+# Kantenanpassung: scheinbare Ringkanten je Sektor gegen das Modell, daraus gemeinsame Verschiebung (dx, dy)
+# und je Kante ein konstanter Versatz (Drahthöhe/Parallaxe). Gemessene echte Kalibrierungen (05.11.2026) zeigen
+# Verschiebungen bis 3,6 mm und Kantenversätze bis 3,1 mm; die Grenzen liegen darüber.
+EDGE_PROFILE_PAD_MM = 8.0
+EDGE_PROFILE_STEP_MM = 0.1
+EDGE_ARC_OFFSETS_DEG = (-4.0, 0.0, 4.0)
+EDGE_BLUR_SIGMA_PX = 0.8
+EDGE_MIN_CONTRAST = 30.0
+EDGE_MIN_VALID_FRACTION = 0.7
+MAX_TRANSLATION_MM = 4.5
+MAX_EDGE_BIAS_MM = 4.5
+MAX_EDGE_RMS_MM = 1.5
 
 
 class CalibrationStatus(Enum):
@@ -41,46 +60,166 @@ def is_mirrored(calibration: CameraCalibration) -> bool:
     return bool(cross < 0.0)  # Bild-y zeigt nach unten: positiv = im Uhrzeigersinn
 
 
-def sector_scores(calibration: CameraCalibration, frame: np.ndarray) -> np.ndarray:
-    """Median von R-G an den Ringmitten je Sektorposition (Index = Position im Uhrzeigersinn ab 20)."""
+def _ring_edges(geometry: BoardGeometry) -> list[tuple[float, float]]:
+    return [
+        (geometry.triple_inner_r, geometry.triple_outer_r),
+        (geometry.double_inner_r, geometry.double_outer_r),
+    ]
+
+
+def _probe_layout(geometry: BoardGeometry):
+    """Liefert (Punkte_mm, Sektorposition, Art) mit Art 'ring', 'single' oder 'ref'."""
+    pts, pos, kind = [], [], []
+    for i in range(len(SEGMENT_ORDER)):
+        def add(r: float, off: float, k: str) -> None:
+            a = math.radians(18.0 * i + off)
+            pts.append((r * math.sin(a), r * math.cos(a)))
+            pos.append(i)
+            kind.append(k)
+
+        for inner, outer in _ring_edges(geometry):
+            for r in (inner + RING_MARGIN_MM, (inner + outer) / 2.0, outer - RING_MARGIN_MM):
+                for off in RING_ARC_OFFSETS_DEG:
+                    add(r, off, "ring")
+            for r in (inner - SINGLE_MARGIN_MM, outer + SINGLE_MARGIN_MM):
+                if r < geometry.double_outer_r:
+                    for off in SINGLE_ARC_OFFSETS_DEG:
+                        add(r, off, "single")
+        for r in REFERENCE_SINGLE_RADII_MM:
+            for off in SINGLE_ARC_OFFSETS_DEG:
+                add(r, off, "ref")
+    return np.array(pts), np.array(pos), np.array(kind)
+
+
+@dataclass(frozen=True)
+class RingFit:
+    translation_mm: tuple[float, float]
+    edge_bias_mm: tuple[float, float, float, float]  # Triple innen/außen, Doppel innen/außen
+    rms_mm: float
+    valid_fraction: float
+
+
+def fit_ring_edges(
+    calibration: CameraCalibration, frame: np.ndarray, geometry: BoardGeometry = BoardGeometry()
+) -> RingFit:
+    """Passt die scheinbaren Kanten von Triple- und Doppelring je Sektor an Modell + Verschiebung an."""
+    img = cv2.GaussianBlur(frame.astype(np.float32), (0, 0), EDGE_BLUR_SIGMA_PX)
+    sig = img[..., 2] - img[..., 1]
+    rows, ys, expected = [], [], 0
+    for ring, (lo, hi) in enumerate(_ring_edges(geometry)):
+        radii = np.arange(lo - EDGE_PROFILE_PAD_MM, hi + EDGE_PROFILE_PAD_MM, EDGE_PROFILE_STEP_MM)
+        centre = (lo + hi) / 2.0
+        pad = int(round(1.0 / EDGE_PROFILE_STEP_MM))
+        for i in range(len(SEGMENT_ORDER)):
+            for off in EDGE_ARC_OFFSETS_DEG:
+                expected += 2
+                phi = math.radians(18.0 * i + off)
+                pts = calibration.to_image(np.stack([radii * math.sin(phi), radii * math.cos(phi)], axis=1))
+                pts = pts.astype(np.float32)
+                prof = cv2.remap(
+                    sig, pts[:, 0].reshape(-1, 1), pts[:, 1].reshape(-1, 1), cv2.INTER_LINEAR,
+                    borderMode=cv2.BORDER_CONSTANT, borderValue=np.nan,
+                ).ravel()
+                if not np.all(np.isfinite(prof)):
+                    continue
+                mid = prof[np.abs(radii - centre) < 1.5].mean()
+                out = np.r_[prof[:pad * 2], prof[-pad * 2:]].mean()
+                if abs(mid - out) < EDGE_MIN_CONTRAST:
+                    continue
+                above = np.where((prof - (mid + out) / 2.0) * np.sign(mid - out) > 0)[0]
+                if len(above) == 0:
+                    continue
+                for k, (edge, model) in enumerate(((radii[above[0]], lo), (radii[above[-1]], hi))):
+                    row = np.zeros(6)
+                    row[2 * ring + k] = 1.0
+                    row[4], row[5] = math.sin(phi), math.cos(phi)
+                    rows.append(row)
+                    ys.append(edge - model)
+    if len(ys) < 8:
+        return RingFit((0.0, 0.0), (0.0,) * 4, float("inf"), len(ys) / expected)
+    a, y = np.array(rows), np.array(ys)
+    x, *_ = np.linalg.lstsq(a, y, rcond=None)
+    rms = float(np.sqrt(np.mean((y - a @ x) ** 2)))
+    return RingFit((float(x[4]), float(x[5])), tuple(float(v) for v in x[:4]), rms, len(ys) / expected)
+
+
+def _fit_problem(fit: RingFit) -> str | None:
+    if fit.valid_fraction < EDGE_MIN_VALID_FRACTION:
+        return f"Ringkanten nur zu {fit.valid_fraction:.0%} erkennbar"
+    shift = math.hypot(*fit.translation_mm)
+    if shift > MAX_TRANSLATION_MM:
+        return f"Ringe um {shift:.1f} mm gegen das Modell verschoben"
+    if max(abs(b) for b in fit.edge_bias_mm) > MAX_EDGE_BIAS_MM:
+        return "Ringradien weichen zu stark ab (Skalierung/Geometrie)"
+    if fit.rms_mm > MAX_EDGE_RMS_MM:
+        return f"Ringkanten uneinheitlich (RMS {fit.rms_mm:.1f} mm)"
+    return None
+
+
+def _samples(calibration: CameraCalibration, frame: np.ndarray, pts_mm: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     img = cv2.GaussianBlur(frame.astype(np.float32), (0, 0), BLUR_SIGMA_PX)
     h, w = img.shape[:2]
-    scores = np.zeros(len(SEGMENT_ORDER))
-    for i in range(len(SEGMENT_ORDER)):
-        samples = []
-        for r in RING_RADII_MM:
-            for off in ARC_OFFSETS_DEG:
-                a = math.radians(18.0 * i + off)
-                p = calibration.to_image(np.array([[r * math.sin(a), r * math.cos(a)]]))[0]
-                x, y = int(round(p[0])), int(round(p[1]))
-                if 0 <= x < w and 0 <= y < h:
-                    samples.append(float(img[y, x, 2]) - float(img[y, x, 1]))  # BGR: R - G
-        scores[i] = float(np.median(samples)) if samples else 0.0
-    return scores
+    px = np.round(calibration.to_image(pts_mm)).astype(int)
+    inside = (px[:, 0] >= 0) & (px[:, 0] < w) & (px[:, 1] >= 0) & (px[:, 1] < h)
+    values = np.zeros(len(pts_mm))
+    xs, ys = px[inside, 0], px[inside, 1]
+    values[inside] = img[ys, xs, 2] - img[ys, xs, 1]  # BGR: R - G
+    return values, inside
 
 
-def validate_orientation(calibration: CameraCalibration, frame: np.ndarray) -> ValidationResult:
+def probe_pass_fractions(
+    calibration: CameraCalibration, frame: np.ndarray, geometry: BoardGeometry = BoardGeometry()
+) -> tuple[float, float]:
+    """Anteil bestandener Prüfpunkte für das Muster (gerade Position rot) und das invertierte Muster."""
+    pts, pos, kind = _probe_layout(geometry)
+    values, inside = _samples(calibration, frame, pts)
+    n = len(SEGMENT_ORDER)
+    ref = np.zeros(n)
+    for i in range(n):
+        m = (pos == i) & (kind == "ref") & inside
+        ref[i] = float(np.median(values[m])) if m.any() else 0.0
+    diff = values - ref[pos]
+    sign = np.where(pos % 2 == 0, 1.0, -1.0)
+    is_ring, is_single = kind == "ring", kind == "single"
+    single_ok = inside & is_single & (np.abs(diff) <= SINGLE_MAX_DIFF)
+    fractions = []
+    for flip in (1.0, -1.0):
+        ring_ok = inside & is_ring & (diff * sign * flip >= MIN_CONTRAST)
+        fractions.append(float((ring_ok.sum() + single_ok.sum()) / (is_ring.sum() + is_single.sum())))
+    return fractions[0], fractions[1]
+
+
+def validate_orientation(
+    calibration: CameraCalibration, frame: np.ndarray, mirrored_input: bool = False
+) -> ValidationResult:
+    """Prüft Spiegelung, Ringgeometrie und Rot/Grün-Abfolge.
+
+    `mirrored_input=True` erklärt, dass das Bild nachweislich gespiegelt ist und die Homographie die
+    Spiegelung umrechnet (SYS-10). Stimmen Homographie und Erklärung nicht überein, gilt GESPIEGELT.
+    Grenze: Drehungen um gerade Sektorzahlen sind farblich nicht erkennbar.
+    """
     if frame is None or frame.ndim != 3 or frame.shape[2] < 3 or frame.size == 0:
         return ValidationResult(CalibrationStatus.UNGUELTIG, None, "Farbbild (BGR) erforderlich")
-    scores = sector_scores(calibration, frame)
-    usable = np.abs(scores) >= MIN_CONTRAST
-    n_usable = int(usable.sum())
-    if n_usable < MIN_USABLE_SECTORS:
+    if is_mirrored(calibration) != mirrored_input:
         return ValidationResult(
-            CalibrationStatus.ORIENTIERUNG_UNKLAR,
+            CalibrationStatus.GESPIEGELT,
             None,
-            f"nur {n_usable} von 20 Sektoren mit ausreichendem Rot/Grün-Kontrast",
+            f"Homographie gespiegelt={is_mirrored(calibration)}, Bild als gespiegelt erklärt={mirrored_input}",
         )
-    expected = np.where(np.arange(len(SEGMENT_ORDER)) % 2 == 0, 1.0, -1.0)  # gerade Position: rot
-    agreement = float(np.mean(np.sign(scores[usable]) == expected[usable]))
-    if agreement >= MIN_AGREEMENT:
-        return ValidationResult(CalibrationStatus.GUELTIG, 0, f"Farbmuster passt ({agreement:.0%})")
-    if 1.0 - agreement >= MIN_AGREEMENT:
+    normal, flipped = probe_pass_fractions(calibration, frame)
+    if normal >= MIN_AGREEMENT:
+        problem = _fit_problem(fit_ring_edges(calibration, frame))
+        if problem is not None:
+            return ValidationResult(CalibrationStatus.ORIENTIERUNG_UNKLAR, None, problem)
+        return ValidationResult(CalibrationStatus.GUELTIG, 0, f"Ringe und Farbmuster passen ({normal:.0%})")
+    if flipped >= MIN_AGREEMENT:
         return ValidationResult(
             CalibrationStatus.ORIENTIERUNG_UNKLAR,
             1,
             "Farbmuster um eine ungerade Sektorzahl verdreht (genaue Zahl farblich nicht bestimmbar)",
         )
     return ValidationResult(
-        CalibrationStatus.ORIENTIERUNG_UNKLAR, None, f"Farbmuster uneindeutig (Übereinstimmung {agreement:.0%})"
+        CalibrationStatus.ORIENTIERUNG_UNKLAR,
+        None,
+        f"Ringgeometrie/Farbmuster stimmt nicht (Übereinstimmung {normal:.0%}, invertiert {flipped:.0%})",
     )

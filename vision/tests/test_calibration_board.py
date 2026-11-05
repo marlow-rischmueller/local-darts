@@ -29,7 +29,7 @@ def test_segment_order_is_clockwise_from_top() -> None:
 def test_default_geometry_values() -> None:
     g = BoardGeometry()
     assert (g.bull_r, g.outer_bull_r) == (6.35, 15.9)
-    assert (g.triple_inner_r, g.triple_outer_r) == (99.0, 107.0)
+    assert (g.triple_inner_r, g.triple_outer_r) == (99.4, 107.4)
     assert (g.double_inner_r, g.double_outer_r) == (162.0, 170.0)
 
 
@@ -61,10 +61,10 @@ def test_bull_outer_bull_and_miss() -> None:
         (6.35, "S25"),  # genau auf dem Radius: äußeres Feld
         (15.89, "S25"),
         (15.9, "S20"),
-        (98.99, "S20"),
-        (99.0, "T20"),
-        (106.99, "T20"),
-        (107.0, "S20"),
+        (99.39, "S20"),
+        (99.4, "T20"),
+        (107.39, "T20"),
+        (107.4, "S20"),
         (161.99, "S20"),
         (162.0, "D20"),
         (169.99, "D20"),
@@ -116,11 +116,11 @@ def test_sector_point_roundtrips_through_segment_at(idx: int) -> None:
 
 
 def test_wire_distance_radial_rings() -> None:
-    assert wire_distance_mm(0.0, 103.0) == pytest.approx(4.0, abs=1e-6)
-    assert wire_distance_mm(0.0, 100.0) == pytest.approx(1.0, abs=1e-6)
+    assert wire_distance_mm(0.0, 103.4) == pytest.approx(4.0, abs=1e-6)
+    assert wire_distance_mm(0.0, 100.4) == pytest.approx(1.0, abs=1e-6)
     assert wire_distance_mm(0.0, 166.0) == pytest.approx(4.0, abs=1e-6)
     assert wire_distance_mm(0.0, 175.0) == pytest.approx(5.0, abs=1e-6)
-    assert wire_distance_mm(0.0, 99.0) == pytest.approx(0.0, abs=1e-6)
+    assert wire_distance_mm(0.0, 99.4) == pytest.approx(0.0, abs=1e-6)
     assert wire_distance_mm(0.0, 3.0) == pytest.approx(3.35, abs=1e-6)
 
 
@@ -134,3 +134,32 @@ def test_wire_distance_to_sector_wire() -> None:
 def test_wire_distance_is_never_negative() -> None:
     for x, y in [(0, 0), (10, 10), (-120, 40), (300, 300), (0, 170)]:
         assert wire_distance_mm(float(x), float(y)) >= 0.0
+
+
+# --- Nachbesserung Review 1 (Befunde 6 und 7) ---
+@pytest.mark.parametrize("radius", [20.0, 60.0, 103.4, 120.0, 135.0, 166.0])
+@pytest.mark.parametrize("k", range(20))
+def test_all_sector_boundaries_belong_to_following_sector_despite_rounding(k: int, radius: float) -> None:
+    # Grenze zwischen Position k und k+1 bei 18k+9 Grad, über sin/cos erzeugt (Rundungsfehler).
+    x, y = _pt(18.0 * k + 9.0, radius)
+    assert segment_at(x, y)[1:] == str(ORDER[(k + 1) % 20])
+
+
+def test_review_rounding_cases() -> None:
+    assert segment_at(*_pt(189.0, 120.0)) == "S19"
+    assert segment_at(*_pt(225.0, 120.0)) == "S16"
+
+
+def test_wire_distance_ignores_sector_wires_outside_the_board() -> None:
+    assert wire_distance_mm(*_pt(9.0, 250.0)) == pytest.approx(80.0, abs=1e-6)
+    assert wire_distance_mm(*_pt(0.0, 250.0)) == pytest.approx(80.0, abs=1e-6)
+
+
+def test_wire_distance_inside_outer_bull_ignores_sector_wires() -> None:
+    # Draht beginnt erst am Außenbull: bei r=10 ist der Ring (15.9 bzw. 6.35) näher als jeder Draht.
+    assert wire_distance_mm(*_pt(9.0, 10.0)) == pytest.approx(3.65, abs=1e-6)
+
+
+def test_wire_distance_at_wire_end_points() -> None:
+    assert wire_distance_mm(*_pt(9.0, 170.0)) == pytest.approx(0.0, abs=1e-6)
+    assert wire_distance_mm(*_pt(9.0, 15.9)) == pytest.approx(0.0, abs=1e-6)
