@@ -52,10 +52,16 @@ def test_parallel_axes_with_tips_further_apart_than_agreement_are_never_sure(rig
 
 def test_tips_just_inside_agreement_are_still_sure(rig):
     cfg = DetectionConfig()
-    a = line_observation(rig["S16"], (-2.0, 130.0), 40.0)
-    b = line_observation(rig["S20"], (2.0, 130.0), 120.0)
+    p = np.array([0.0, 130.0])
+
+    def through_p(cam, direction, shift):  # Achse geht durch P, die Spitze liegt `shift` mm daneben auf der Achse
+        d = np.array([math.sin(math.radians(direction)), math.cos(math.radians(direction))])
+        return line_observation(cam, p + shift * d, direction)
+
+    a, b, c = through_p(rig["S16"], 40.0, -2.5), through_p(rig["S20"], 120.0, 2.5), through_p(rig["S15"], 300.0, 1.0)
     assert math.dist(a.tip_mm, b.tip_mm) < cfg.agreement_mm
-    assert fuse((a, b)).quality is DartQuality.SICHER
+    assert fuse((a, b)).quality is DartQuality.UNSICHER  # zwei Kameras: nie SICHER
+    assert fuse((a, b, c)).quality is DartQuality.SICHER
 
 
 # 2. Planare Lichtänderung ---------------------------------------------------------------------
@@ -144,3 +150,111 @@ def test_duplicate_camera_ids_are_rejected(rig):
     o = exact_observation(rig["S16"], DartSpec(*board_point(20, 130), 20.0, 180.0))
     with pytest.raises(ValueError):
         fuse([o, o])
+
+
+# ---------------------------------------------------------------------------------------------
+# Review 2
+# ---------------------------------------------------------------------------------------------
+def _poly_mod(poly, mode):
+    def modify(cam, img):
+        pts = np.round(cam.project(np.column_stack([poly, np.zeros(len(poly))]))).astype(np.int32)
+        m = np.zeros(img.shape[:2], np.uint8)
+        cv2.fillPoly(m, [pts], 1)
+        sel = m.astype(bool)
+        if mode == "weiss":
+            img[sel] = 255
+        elif mode == "schwarz":
+            img[sel] = 0
+        else:
+            img[sel] = np.clip(img[sel].astype(np.int16) + mode, 0, 255).astype(np.uint8)
+        return img
+    return modify
+
+
+SHORT_POLYS = [LIGHT_POLY, np.array([(0, 130), (-2, 120), (-3, 100), (3, 100), (2, 120)], float),
+               np.array([(0, 128), (-2, 118), (-4, 90), (4, 90), (2, 118)], float)]
+
+
+@pytest.mark.parametrize("poly", range(len(SHORT_POLYS)))
+@pytest.mark.parametrize("mode", [200, 255, "weiss", "schwarz", -255])
+def test_saturated_lighting_change_is_never_a_sure_hit(rig, poly, mode):
+    obs, result = _pipeline(rig, (), (), _poly_mod(SHORT_POLYS[poly], mode))
+    assert result.quality is not DartQuality.SICHER, (poly, mode, result.reason)
+    for o in obs:
+        if o.found:
+            assert o.texture_unknown, (poly, mode, o.camera_id)
+
+
+def test_two_cameras_never_give_a_sure_hit_even_with_exact_data(rig):
+    spec = DartSpec(*board_point(20, 130), 20.0, 180.0)
+    for pair in (("S16", "S20"), ("S20", "S15"), ("S16", "S15")):
+        result = fuse(tuple(exact_observation(rig[c], spec) for c in pair))
+        assert result.quality is DartQuality.UNSICHER and result.reason == "zu_wenig_kameras"
+
+
+def test_texture_unknown_prevents_sure(rig):
+    spec = DartSpec(*board_point(20, 130), 20.0, 180.0)
+    obs = [exact_observation(cam, spec) for cam in rig.values()]
+    obs[1] = dataclasses.replace(obs[1], texture_unknown=True)
+    assert fuse(obs).quality is DartQuality.UNSICHER
+
+
+def test_three_cameras_with_too_large_spread_are_not_sure(rig):
+    cfg = DetectionConfig()
+    spec = DartSpec(*board_point(20, 130), 20.0, 180.0)
+    obs = [exact_observation(rig["S16"], spec), exact_observation(rig["S20"], spec),
+           exact_observation(rig["S15"], spec, hidden_px=0.0)]
+    # S15: Spitze 4.5 mm daneben (innerhalb agreement 6, über sicher_spread 3), Achse bleibt
+    shifted = dataclasses.replace(obs[2], tip_mm=(obs[2].tip_mm[0] + 4.5, obs[2].tip_mm[1]))
+    result = fuse([obs[0], obs[1], shifted])
+    assert 3.0 < 4.5 and cfg.sicher_spread_mm == 3.0
+    assert result.quality is DartQuality.UNSICHER
+
+
+@pytest.mark.parametrize("dx,dy", [(0.0, 0.0), (-1.0, 0.0), (0.0, -1.0), (1.0, 1.0), (-1.0, 1.0)])
+def test_two_darts_are_never_merged_into_a_sure_hit_between_them(rig, dx, dy):
+    d1 = DartSpec(49.06 + dx, 67.28 + dy, 2.49, 223.45, roll_deg=36.15)
+    d2 = DartSpec(63.51 + dx, 72.14 + dy, 25.56, 209.25, roll_deg=105.18)
+    obs, result = _pipeline(rig, (), (d1, d2))
+    if result.quality is DartQuality.SICHER:
+        assert min(mm_dist(result.x_mm, result.y_mm, d) for d in (d1, d2)) <= 3.0
+    assert result.quality is DartQuality.UNSICHER
+
+
+@pytest.mark.parametrize("roll", [0.0, 30.0, 60.0, 94.0, 130.0, 170.0])
+@pytest.mark.parametrize("tilt,azi", [(34.0, 62.0), (30.0, 100.0), (25.0, 20.0)])
+def test_rotated_flight_does_not_move_the_fused_position(rig, roll, tilt, azi):
+    spec = DartSpec(94.0, 87.0, tilt, azi, roll_deg=roll)
+    obs, result = _pipeline(rig, (), (spec,))
+    for o in obs:
+        if o.found:
+            true_tip, _ = dart_line_px(rig[o.camera_id], spec)
+            ends = [np.array(e) for e in (o.end_a_mm, o.end_b_mm)]
+            assert min(np.linalg.norm(e - [spec.x, spec.y]) for e in ends) <= 8.0, (o.camera_id, roll)
+    assert result.quality is not DartQuality.KEIN_TREFFER
+    assert mm_dist(result.x_mm, result.y_mm, spec) <= 6.0, (roll, result.reason)
+
+
+def test_real_single_throws_are_not_flagged_wholesale_as_ambiguous():
+    """Review 2, Befund 4: Auf den echten Aufnahmen (je Einzelwurf ein neuer Dart) darf die Mehrdeutigkeit nicht pauschal greifen."""
+    import os
+    from pathlib import Path
+
+    from test_detection_replay import RELATIVE, _load, _recording_dirs
+
+    value = os.environ.get("LOCALDARTS_TEST_DATA")
+    if not value:
+        pytest.skip("LOCALDARTS_TEST_DATA nicht gesetzt")
+    root = Path(value) / RELATIVE
+    if not root.is_dir():
+        pytest.skip(f"Aufnahmeverzeichnis fehlt: {root}")
+    views = flagged = 0
+    for rec in _recording_dirs(root):
+        _, cams = _load(rec)
+        for b, a, cal in cams.values():
+            o = observe_camera(b, a, cal)
+            if o.found:
+                views += 1
+                flagged += o.ambiguous
+    assert views > 0
+    assert flagged / views <= 0.10, (flagged, views)
