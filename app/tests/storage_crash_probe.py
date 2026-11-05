@@ -8,6 +8,7 @@ Szenarien:
   visit_skip_append Abbruch vor dem Aufruf des echten EventStore.append des Visit-Abschlusses (SYS-02)
   visit_after_append Abbruch unmittelbar nach Rückkehr des echten append (SYS-02)
   visit_before_commit Abbruch, sobald die SQLite-Verbindung COMMIT auslöst (SYS-02, best effort)
+  visit_between_inserts Abbruch (Exitcode 80) nach dem ersten INSERT des Visit-Abschluss-Stapels
 closer: `next` oder `takeout` (nur visit_*)
 """
 
@@ -72,7 +73,7 @@ def install_fault(kind: str) -> None:
                 os._exit(78)
             return result
 
-    elif kind == "visit_before_commit":
+    elif kind in ("visit_before_commit", "visit_between_inserts"):
         armed = {"on": False}
         real_connect = sqlite3.connect
 
@@ -87,19 +88,26 @@ def install_fault(kind: str) -> None:
                 setattr(self._inner, name, value)
 
             def _maybe_die(self, sql):
-                if armed["on"] and str(sql).strip().upper().startswith(("COMMIT", "END")):
+                if armed["on"] and kind == "visit_before_commit" and str(sql).strip().upper().startswith(("COMMIT", "END")):
                     os._exit(79)
 
             def execute(self, sql, *args):
                 self._maybe_die(sql)
                 return self._inner.execute(sql, *args)
 
+            def executemany(self, sql, rows):
+                rows = list(rows)
+                if armed["on"] and kind == "visit_between_inserts" and len(rows) > 1:
+                    self._inner.execute(sql, rows[0])
+                    os._exit(80)
+                return self._inner.executemany(sql, rows)
+
             def executescript(self, sql):
                 self._maybe_die(sql)
                 return self._inner.executescript(sql)
 
             def commit(self):
-                if armed["on"]:
+                if armed["on"] and kind == "visit_before_commit":
                     os._exit(79)
                 return self._inner.commit()
 
@@ -108,7 +116,7 @@ def install_fault(kind: str) -> None:
                 return self
 
             def __exit__(self, exc_type, exc, tb):
-                if exc_type is None and armed["on"]:
+                if exc_type is None and armed["on"] and kind == "visit_before_commit":
                     os._exit(79)
                 return self._inner.__exit__(exc_type, exc, tb)
 

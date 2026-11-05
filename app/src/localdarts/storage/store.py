@@ -28,6 +28,9 @@ _SCHEMA = (
         BEGIN SELECT RAISE(ABORT, 'events ist append-only'); END""",
     """CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
         BEGIN SELECT RAISE(ABORT, 'events ist append-only'); END""",
+    """CREATE TRIGGER IF NOT EXISTS events_no_replace BEFORE INSERT ON events
+        WHEN EXISTS (SELECT 1 FROM events WHERE match_id = NEW.match_id AND seq = NEW.seq)
+        BEGIN SELECT RAISE(ABORT, 'events ist append-only'); END""",
 )
 
 _INSERT = "INSERT INTO events (match_id, seq, type, at, command_id, data_json) VALUES (?,?,?,?,?,?)"
@@ -49,8 +52,23 @@ class MatchSummary:
     event_count: int
 
 
+def _is_git_dir(directory: Path) -> bool:
+    if (directory / ".git").exists():
+        return True
+    # Bare-Repository: HEAD, objects und refs im selben Verzeichnis.
+    return (directory / "HEAD").is_file() and (directory / "objects").is_dir() and (directory / "refs").is_dir()
+
+
 def _inside_git_repo(path: Path) -> bool:
-    return any((parent / ".git").exists() for parent in (path.parent, *path.parent.parents))
+    return any(_is_git_dir(parent) for parent in (path.parent, *path.parent.parents))
+
+
+def _is_corruption(exc: sqlite3.Error, *, schema_error: bool = False) -> bool:
+    """Nur Format-, Integritaets- (und beim Oeffnen Schema-)Fehler gelten als Beschaedigung."""
+    name = getattr(exc, "sqlite_errorname", None) or ""
+    if name == "SQLITE_NOTADB" or name.startswith("SQLITE_CORRUPT"):
+        return True
+    return schema_error and name == "SQLITE_ERROR"
 
 
 class EventStore:
@@ -72,9 +90,11 @@ class EventStore:
         except StorageError:
             conn.close()
             raise
-        except sqlite3.DatabaseError as exc:
+        except sqlite3.Error as exc:
             conn.close()
-            raise CorruptDatabaseError(f"Datenbank beschädigt: {exc}") from exc
+            if _is_corruption(exc, schema_error=True):
+                raise CorruptDatabaseError(f"Datenbank beschädigt: {exc}") from exc
+            raise StorageError(f"Datenbank nicht nutzbar: {exc}") from exc
         except BaseException:
             conn.close()
             raise
@@ -88,8 +108,9 @@ class EventStore:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=FULL")
         conn.execute("PRAGMA foreign_keys=ON")
-        fresh = conn.execute("SELECT 1 FROM sqlite_master WHERE name='schema_meta'").fetchone() is None
-        if fresh:
+        # Anlegen nur in einer leeren Datei; vorhandene Anwendungsstruktur wird nie still ergaenzt.
+        empty = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchone()[0] == 0
+        if empty:
             EventStore._create_schema(conn)
         EventStore._verify_schema(conn)
 
@@ -112,13 +133,17 @@ class EventStore:
     def _verify_schema(conn: sqlite3.Connection) -> None:
         """Keine stille Reparatur: fehlende Tabellen oder Trigger gelten als Beschaedigung."""
         names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
-        missing = {"schema_meta", "matches", "events", "events_no_update", "events_no_delete"} - names
+        missing = {"schema_meta", "matches", "events", "events_no_update", "events_no_delete", "events_no_replace"} - names
         if missing:
             raise CorruptDatabaseError(f"Schema unvollstaendig, es fehlt: {sorted(missing)}")
         row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
         if row is None:
             raise CorruptDatabaseError("Schemaversion fehlt")
-        if int(row[0]) > SCHEMA_VERSION:
+        try:
+            version = int(row[0])
+        except (TypeError, ValueError) as exc:
+            raise CorruptDatabaseError("Schemaversion unlesbar") from exc
+        if version > SCHEMA_VERSION:
             raise StorageError(f"Schemaversion {row[0]} ist neuer als unterstuetzt")
 
     # --- Verwaltung -----------------------------------------------------------------
@@ -206,6 +231,10 @@ class EventStore:
 
     def append(self, match_id: str, events: Sequence[Event]) -> None:
         if not events:
+            # Store-Zustand und Match-Existenz gelten auch fuer den leeren Stapel.
+            self._db()
+            if not self._read("SELECT 1 FROM matches WHERE match_id=?", (match_id,)):
+                raise StorageError(f"Unbekanntes Match: {match_id}")
             return
         rows = self._rows(match_id, events)
 
@@ -225,7 +254,9 @@ class EventStore:
         with self._lock:
             try:
                 return self._db().execute(sql, args).fetchall()
-            except sqlite3.DatabaseError as exc:
+            except sqlite3.Error as exc:
+                if _is_corruption(exc):
+                    raise CorruptDatabaseError(f"Datenbank beschädigt: {exc}") from exc
                 raise StorageError(f"Lesen fehlgeschlagen: {exc}") from exc
 
     def load_events(self, match_id: str) -> tuple[Event, ...]:

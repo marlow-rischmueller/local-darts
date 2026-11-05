@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import sqlite3
 import threading
 
@@ -20,7 +19,8 @@ _WRITE_ERRORS = (StorageError, sqlite3.Error, OSError)
 class GameSession:
     def __init__(self, store: EventStore, match: Match) -> None:
         self._store = store
-        self._match = match
+        # Unabhaengige Instanz: Aenderungen an der Referenz des Aufrufers wirken nicht auf die Sitzung.
+        self._match = Match.replay(match.events)
         self._lock = threading.RLock()
         self._write_failed = False
         self._match_id = MatchConfig.from_data(match.events[0].data).match_id
@@ -39,7 +39,9 @@ class GameSession:
             return session
         if view.mode is not OperatingMode.RECOVERY_PRUEFUNG:
             next_seq = len(session._match.events) + 1
-            session.handle(SetMode(f"resume:{match_id}:{next_seq}", at, OperatingMode.RECOVERY_PRUEFUNG))
+            outcome = session.handle(SetMode(f"resume:{match_id}:{next_seq}", at, OperatingMode.RECOVERY_PRUEFUNG))
+            if outcome.status == NOT_SAVED:
+                raise StorageError(f"Wechsel nach RECOVERY_PRUEFUNG nicht gespeichert: {outcome.reason}")
         return session
 
     @property
@@ -55,19 +57,33 @@ class GameSession:
         with self._lock:
             return self._match.events
 
+    def _rebuild(self, saved: tuple) -> None:
+        """Live-Zustand aus dem Store, sonst aus der vorher gesicherten Eventfolge neu aufbauen."""
+        try:
+            self._match = Match.replay(self._store.load_events(self._match_id))
+        except Exception:
+            self._match = Match.replay(saved)
+
     def handle(self, command: Command) -> Outcome:
         with self._lock:
             try:
                 if self._write_failed:
                     self._store.probe()
                     self._write_failed = False
-                candidate = copy.deepcopy(self._match)
-                outcome = candidate.handle(command)
+                saved = self._match.events
+                try:
+                    outcome = self._match.handle(command)
+                except BaseException:
+                    self._rebuild(saved)
+                    raise
                 if outcome.status == DUPLICATE or not outcome.events:
                     return outcome
-                self._store.append(self._match_id, outcome.events)
+                try:
+                    self._store.append(self._match_id, outcome.events)
+                except BaseException:
+                    self._rebuild(saved)
+                    raise
             except _WRITE_ERRORS as exc:
                 self._write_failed = True
                 return Outcome(NOT_SAVED, f"{type(exc).__name__}: {exc}")
-            self._match = candidate
             return outcome
