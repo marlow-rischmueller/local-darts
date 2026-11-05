@@ -41,3 +41,10 @@ python -m localdarts.server --data-dir <Pfad> [--port N]
 **Betrieb:** Eine `GameSession` je Match im Speicher. `GameSession` ist threadsicher; Endpunkte sind synchron (Threadpool), WebSocket-Benachrichtigung über `loop.call_soon_threadsafe`. Kommandos, die den Zustand nicht ändern, senden nichts.
 
 **Telemetrie:** FastAPI 0.162 bringt `opentelemetry-api` und ein eingebautes Telemetriemodul mit. Ohne SDK und Exporter ist es wirkungslos, die Codeprüfung fand keine eigene Netzwerkverbindung. Der Server schaltet es trotzdem ausdrücklich ab (`FastAPI(telemetry=...)` mit allen Signalen aus, `auto_configure` falsch), und ein Test prüft das. Das OpenTelemetry-SDK darf nicht installiert werden.
+
+## Festlegungen des Managers (06.11.2026)
+- `segment`/`raw_segment` im Zustand sind Text (`"S20"`). WebSocket sendet `{"type":"state","state":...}`. `GET /api/matches` liefert `{"matches":[...]}`. Resume liefert `{"status":"ACCEPTED","reason":"","state":...}` mit 200.
+- `source` fehlt: `MANUELL`. `source` ungleich `MANUELL` und `observe_board` über HTTP: 422. Doppelte `match_id`: 409. Unbekannte Zusatzfelder: 422. `Content-Type` mit `charset` ist zulässig.
+- `Origin` muss exakt `http://<Host-Header>` entsprechen.
+- GET eines unterbrochenen Matches nach Neustart liefert den Zustand aus dem Store. Kommandos ohne Resume: 409, Grund `resume_required`. Resume eines beendeten Matches: 409. Resume eines geladenen Matches ist idempotent.
+- Schreibfehler beim Anlegen: 503. `/api/health.write_failed` spiegelt alle geladenen Sitzungen. `/docs`, `/redoc`, `/openapi.json` sind abgeschaltet. Unerwartete Fehler: 500 ohne Interna.
