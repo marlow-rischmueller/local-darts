@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import sqlite3
 import threading
 from collections.abc import Sequence
@@ -93,6 +94,8 @@ class EventStore:
             raise StorageError(f"Datenstamm liegt in einem Git-Repository: {path}")
         self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
+        self._poisoned: StorageError | None = None
+        self._stale: sqlite3.Connection | None = None
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -167,13 +170,17 @@ class EventStore:
     # --- Verwaltung -----------------------------------------------------------------
     def close(self) -> None:
         with self._lock:
-            if self._conn is not None:
+            pending, self._conn = [c for c in (self._conn, self._stale) if c is not None], None
+            self._stale = None
+            for conn in pending:
                 try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
+                    conn.close()
+                except sqlite3.Error:
+                    self._stale = conn  # nur vermerken
 
     def _db(self) -> sqlite3.Connection:
+        if self._poisoned is not None:
+            raise type(self._poisoned)(f"Store dauerhaft gesperrt: {self._poisoned}")
         if self._conn is None:
             raise StorageError("Store ist geschlossen")
         return self._conn
@@ -188,7 +195,7 @@ class EventStore:
                     work(conn)
                     conn.execute("COMMIT")
                 except BaseException:
-                    self._rollback(conn)
+                    self._rollback(conn, sys.exc_info()[1])
                     raise
             except StorageError:
                 raise
@@ -201,29 +208,22 @@ class EventStore:
             return CorruptDatabaseError(f"Datenbank beschädigt: {exc}")
         return StorageError(f"{text}: {exc}")
 
-    def _rollback(self, conn) -> None:
-        """Scheitert ROLLBACK, wird die Verbindung verworfen und neu geöffnet; sonst bleibt der Store unbrauchbar."""
+    def _rollback(self, conn, cause: BaseException | None = None) -> None:
+        """Scheitert ROLLBACK, wird der Store dauerhaft gesperrt (kein Neuverbinden) und StorageError ausgelöst."""
         try:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
             return
-        except sqlite3.Error:
-            pass
-        self._conn = None
-        try:
-            conn.close()
-        except sqlite3.Error:
-            pass
-        try:
-            fresh = sqlite3.connect(str(self._path), check_same_thread=False, isolation_level=None)
-        except sqlite3.Error:
-            return
-        try:
-            self._initialize(fresh)
-        except BaseException:
-            fresh.close()
-            return
-        self._conn = fresh
+        except sqlite3.Error as exc:
+            corrupt = _is_corruption(exc) or (isinstance(cause, sqlite3.Error) and _is_corruption(cause))
+            poison = (CorruptDatabaseError if corrupt else StorageError)(f"ROLLBACK fehlgeschlagen: {exc}")
+            self._poisoned = poison
+            self._conn = None
+            try:
+                conn.close()
+            except sqlite3.Error:
+                self._stale = conn  # Bereinigung bei close() erneut versuchen
+            raise poison from exc
 
     def schema_version(self) -> int:
         rows = self._read("SELECT value FROM schema_meta WHERE key='schema_version'")
@@ -240,7 +240,7 @@ class EventStore:
                 try:
                     conn.execute("UPDATE schema_meta SET value=value WHERE key='schema_version'")
                 finally:
-                    self._rollback(conn)
+                    self._rollback(conn, sys.exc_info()[1])
             except sqlite3.Error as exc:
                 raise self._wrap(exc, "Probeschreiben fehlgeschlagen") from exc
 

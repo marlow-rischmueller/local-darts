@@ -20,7 +20,7 @@ def _corrupt():
     return exc
 
 
-def test_r2_failed_insert_and_failed_rollback_keep_state_and_allow_retry(tmp_path):
+def test_r2_failed_insert_and_failed_rollback_lock_store_until_restart(tmp_path):
     store = EventStore(tmp_path / "rb.db")
     session, driver = start_session(store, config(("A", "B"), match_id="rb-1"))
     driver.arm()
@@ -46,9 +46,17 @@ def test_r2_failed_insert_and_failed_rollback_keep_state_and_allow_retry(tmp_pat
     state["armed"] = False
     assert session.state() == view
     assert session.events == events
-    assert [norm(e) for e in store.load_events("rb-1")] == stored
-    assert session.handle(command).status == "ACCEPTED"
+    # Review 3: keine Neuverbindung; Store dauerhaft gesperrt, Sitzung nie ACCEPTED oder DUPLICATE.
+    for _ in range(2):
+        assert session.handle(command).status == "NOT_SAVED"
+        assert session.write_failed
+    assert session.state() == view
+    with pytest.raises(StorageError):
+        store.probe()
     store.close()
+    restarted = EventStore(tmp_path / "rb.db")
+    assert [norm(e) for e in restarted.load_events("rb-1")] == stored
+    restarted.close()
 
 
 def test_r2_store_unusable_when_rollback_and_reconnect_fail(tmp_path, monkeypatch):
@@ -119,3 +127,85 @@ def test_r2_renamed_column_is_corrupt_on_open(tmp_path):
     conn.close()
     with pytest.raises(CorruptDatabaseError):
         EventStore(db)
+
+
+def test_r3_insert_rollback_and_close_fail_no_second_connection(tmp_path):
+    store, game, events = filled_store(tmp_path, upto=4)
+    stored = [norm(e) for e in store.load_events("s-1")]
+    inner = store._conn
+    closing = {"fail": True}
+
+    class Proxy(ConnProxy):
+        def close(self):
+            if closing["fail"]:
+                raise sqlite3.OperationalError("close failed")
+            return self._inner.close()
+
+    def hook(kind, sql, batch):
+        if kind == "executemany" and batch and len(batch) > 1:
+            inner.execute(sql, batch[0])
+            raise sqlite3.OperationalError("disk I/O error")
+        if kind == "execute" and sql.strip().upper() == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+
+    store._conn = Proxy(inner, hook)
+    with pytest.raises(StorageError):
+        store.append("s-1", events[4:])
+    assert store._conn is None  # keine neue Verbindung installiert
+    with pytest.raises(StorageError):
+        store.probe()
+    closing["fail"] = False
+    store.close()  # Bereinigung der alten Verbindung gelingt jetzt
+    other = EventStore(tmp_path / "s.db")
+    assert [norm(e) for e in other.load_events("s-1")] == stored
+    other.append("s-1", events[4:])  # kein Sperrrest der alten Transaktion
+    other.close()
+
+
+def test_r3_corrupt_rollback_during_probe_locks_session(tmp_path):
+    store = EventStore(tmp_path / "p.db")
+    session, driver = start_session(store, config(("A", "B"), match_id="p-1"))
+    driver.arm()
+    view = session.state()
+    inner = store._conn
+    state = {"phase": "write"}
+
+    def hook(kind, sql, batch):
+        if state["phase"] == "write" and kind == "executemany":
+            raise sqlite3.OperationalError("disk full")
+        if state["phase"] == "probe" and kind == "execute" and sql.strip().upper() == "ROLLBACK":
+            raise _corrupt()
+
+    store._conn = ConnProxy(inner, hook)
+    command = driver.record_command("S20", source=Source.AUTOMATISCH)
+    assert session.handle(command).status == "NOT_SAVED"
+    state["phase"] = "probe"
+    for _ in range(3):
+        assert session.handle(command).status == "NOT_SAVED"
+        assert session.write_failed
+    state["phase"] = "none"
+    assert session.handle(command).status == "NOT_SAVED"
+    assert session.state() == view
+    with pytest.raises(CorruptDatabaseError):
+        store.probe()
+    store.close()
+
+
+def test_r3_failed_recovery_never_counts_as_successful_probe(tmp_path):
+    store, game, events = filled_store(tmp_path, upto=4)
+    inner = store._conn
+
+    def hook(kind, sql, batch):
+        if kind == "execute" and sql.strip().upper() == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+
+    store._conn = ConnProxy(inner, hook)
+    with pytest.raises(StorageError):
+        store.probe()
+    store._conn = inner
+    for _ in range(2):
+        with pytest.raises(StorageError):
+            store.probe()
+    with pytest.raises(StorageError):
+        store.append("s-1", events[4:])
+    store.close()

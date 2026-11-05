@@ -1,0 +1,41 @@
+# PK-06 Schnittstelle Server (Version 1)
+
+Paket `localdarts.server`. FastAPI + uvicorn. Quellen: Vertrag 04 §6, SEC-001/002, SEC-BASE-001, Fälle SYS-07, SYS-08, GAME-BASE-002. Die Regeln bleiben im Spielkern; der Server übersetzt nur.
+
+```python
+@dataclass(frozen=True)
+class Settings:
+    data_dir: Path; host: str = "127.0.0.1"; port: int = 8765
+    max_body_bytes: int = 16384
+# host außerhalb von 127.0.0.1/::1: ValueError. data_dir kommt vom Aufrufer.
+
+create_app(settings: Settings, clock: Callable[[], float] = time.time) -> FastAPI
+run(settings) -> None     # uvicorn, access-log aus, eine Instanz, keine Reloads
+python -m localdarts.server --data-dir <Pfad> [--port N]
+```
+
+**Endpunkte**
+| Methode | Pfad | Inhalt |
+|---|---|---|
+| GET | `/api/health` | `{"status":"ok","write_failed":false}` |
+| GET | `/api/matches` | Liste der Matches |
+| POST | `/api/matches` | Body: `players`, `start_score`, `in_rule`, `out_rule`, `legs_to_win_set`, `sets_to_win_match`, optional `match_id`; Ergebnis Zustand, 201 |
+| GET | `/api/matches/{id}` | Zustand |
+| POST | `/api/matches/{id}/commands` | Kommando, siehe unten |
+| POST | `/api/matches/{id}/resume` | lädt ein unterbrochenes Match, Modus `RECOVERY_PRUEFUNG` |
+| WS | `/ws/matches/{id}` | sendet beim Verbinden und nach jeder Änderung den Zustand |
+| GET | `/` und `/static/*` | statische UI aus `localdarts/server/static/` (PK-07), lokal, keine externen URLs |
+
+**Kommando:** `{"type":"record_dart"|"correct_dart"|"manual_next"|"observe_board"|"set_mode"|"abort","command_id":str, ...Felder wie Spielkern...}`. Die Zeit setzt der Server über `clock`. Automatische Quellen sind über HTTP nicht erlaubt: `source` darf nur `MANUELL` sein; die Erkennung bindet PK-08 prozessintern an. `observe_board` ist über HTTP ebenfalls verboten, damit ein Browser keine Board-Leer-Beobachtung erfinden kann (I5).
+
+**Antwort:** `{"status":..., "reason":..., "state":...}`. HTTP 200 bei `ACCEPTED`/`DUPLICATE`, 409 bei `REJECTED`/`CONFLICT`, 503 bei `NOT_SAVED`, 422 bei ungültiger Eingabe, 404 bei unbekanntem Match. `state` ist reines JSON aus `MatchView` (Enums als Namen, Darts vollständig).
+
+**Sicherheit**
+- Jede Anfrage: `Host` muss `127.0.0.1:<port>` oder `localhost:<port>` sein, sonst 403 (DNS-Rebinding).
+- Schreibende Anfragen: `Content-Type: application/json` und, falls vorhanden, `Origin` gleich der eigenen Herkunft; fehlt `Origin`, ist Header `X-LocalDarts: 1` Pflicht. Sonst 403. Kein CORS.
+- WebSocket: `Origin` ist Pflicht und muss der eigenen Herkunft entsprechen.
+- Körper über `max_body_bytes`: 413, ohne ihn vollständig einzulesen.
+- Antwort-Header: `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*`, `Cache-Control: no-store` für `/api`.
+- Keine Stacktraces nach außen; Fehler ohne interne Pfade.
+
+**Betrieb:** Eine `GameSession` je Match im Speicher. `GameSession` ist threadsicher; Endpunkte sind synchron (Threadpool), WebSocket-Benachrichtigung über `loop.call_soon_threadsafe`. Kommandos, die den Zustand nicht ändern, senden nichts.
