@@ -1,6 +1,6 @@
 """Spielzustand als Faltung über die Events, dazu die unveränderlichen Sichten."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from .commands import Source
@@ -86,6 +86,7 @@ class MatchView:
     provisional_bust: bool
     warnings: tuple[str, ...]
     conflict_visit_ids: tuple[str, ...] = ()
+    visit_phases: dict[str, VisitPhase] = field(default_factory=dict)
 
 
 def _position(value) -> tuple[float, ...] | None:
@@ -102,7 +103,8 @@ class GameState:
         self.board = BoardState.UNBEKANNT
         self.armed = False
         self.may_resume = False  # passendes BELEGT genügt zur Rückkehr (EVT-10)
-        self.occupied = False  # Belegungsnachweis für den aktuellen Visit (DEF-V02-01)
+        self.occupied_visits: set[str] = set()  # Belegungsnachweis je Visit (DEF-V02-01)
+        self._observe_bumped = False
         self.next_warning = False
         self.aborted = False
         self.visits: list[Visit] = []
@@ -120,9 +122,17 @@ class GameState:
         return self.scoreboard.finished
 
     @property
+    def occupied(self) -> bool:
+        return self.current.visit_id in self.occupied_visits
+
+    @property
     def phase(self) -> VisitPhase:
-        visit = self.current  # ein Konflikt-Visit hat immer Folgespiel, ist also nie aktuell
+        return self._visit_phase(self.current)
+
+    def _visit_phase(self, visit: Visit) -> VisitPhase:
         if visit.closed:
+            if visit.visit_id in self.conflicts:
+                return VisitPhase.HISTORISCH_KONFLIKT
             return VisitPhase.FINAL
         if visit.checkout or visit.bust or len(visit.darts) >= SLOTS_PER_VISIT:
             return VisitPhase.VORLAEUFIG_GESPERRT
@@ -137,8 +147,11 @@ class GameState:
 
     def apply(self, event: Event) -> None:
         self.seen.add(event.command_id)
+        observe_bumped, self._observe_bumped = self._observe_bumped, False
         if event.type in REVISION_EVENTS:
-            self.revision += 1
+            takeout = event.data.get("via") == VIA_TAKEOUT
+            if not (event.type == EventType.VISIT_FINALIZED and takeout and observe_bumped):
+                self.revision += 1
         match event.type:
             case EventType.DART_RECORDED:
                 self._on_dart(event.data)
@@ -176,7 +189,7 @@ class GameState:
         )
         if source is Source.AUTOMATISCH:
             self.board = BoardState.BELEGT_VERIFIZIERT
-            self.occupied = True
+            self.occupied_visits.add(self.current.visit_id)
         self._rescore()
 
     def _on_correction(self, data: dict) -> None:
@@ -196,7 +209,6 @@ class GameState:
         visit = self.current
         visit.closed = True
         visit.won = visit.checkout
-        self.occupied = False
         self.may_resume = False
         if data["via"] == VIA_MANUAL_NEXT:
             self.armed = False  # EVT-09: Next ist kein Boardnachweis
@@ -204,6 +216,13 @@ class GameState:
         self._rescore()
 
     def _on_board(self, data: dict) -> None:
+        before = (self.board, self.armed)
+        self._observe(data)
+        if (self.board, self.armed) != before:
+            self.revision += 1
+            self._observe_bumped = True
+
+    def _observe(self, data: dict) -> None:
         self.board = BoardState[data["board"]]
         free = self.mode is OperatingMode.AUTOMATIK_FREI
         if self.board is not BoardState.BELEGT_VERIFIZIERT:
@@ -212,8 +231,8 @@ class GameState:
             if free:
                 self.armed, self.may_resume = True, False
         elif self.board is BoardState.BELEGT_VERIFIZIERT:
+            self.occupied_visits.add(self.current.visit_id)
             if self.current.darts:
-                self.occupied = True
                 if free and self.may_resume:
                     self.armed, self.may_resume = True, False
         else:
@@ -227,8 +246,11 @@ class GameState:
         scoreboard = Scoreboard(self.config)
         for index, visit in enumerate(self.visits):
             scoreboard.play(visit)
-            if reconcile and visit.closed and visit.checkout != visit.won:
-                self._reconcile(index, visit)
+            if reconcile and visit.closed:
+                if visit.checkout != visit.won:
+                    self._reconcile(index, visit)
+                elif visit.visit_id in self.conflicts:
+                    self.conflicts.remove(visit.visit_id)  # Widerspruch durch Korrektur aufgelöst
             if visit.closed:
                 scoreboard.close(visit)
         self.scoreboard = scoreboard
@@ -292,4 +314,5 @@ class GameState:
             provisional_bust=visit.bust and not visit.closed,
             warnings=self._warnings(),
             conflict_visit_ids=tuple(self.conflicts),
+            visit_phases={each.visit_id: self._visit_phase(each) for each in self.visits},
         )

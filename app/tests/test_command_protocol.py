@@ -17,7 +17,7 @@ from helpers import (
     rich_config,
     rich_scenario,
 )
-from localdarts.game.commands import Source
+from localdarts.game.commands import ObserveBoard, Source
 from localdarts.game.dart import parse_segment
 from localdarts.game.match import Match
 from localdarts.game.state import BoardState, OperatingMode, VisitPhase
@@ -66,16 +66,25 @@ def test_rev_02_leg_finishing_next_is_one_revision():
 def test_rev_03_revision_never_jumps_and_rejections_keep_it():
     """REV-03: Über ein ganzes Szenario höchstens +1 je Kommando; Abweisungen lassen sie stehen.
 
-    Angenommene Beobachtungen ohne fachliche Wirkung dürfen die Revision unverändert lassen.
+    Angenommene Beobachtungen erhöhen sie genau dann um 1, wenn Board oder `armed` wechseln
+    (Version 3, Befund 3); wirkungslose lassen sie stehen.
     """
     game = GameDriver(rich_config())
     seen = [game.view.revision]
+    shown = [(game.view.board, game.view.armed)]
 
-    def track(_command, outcome):
+    def track(command, outcome):
         revision = game.view.revision
-        allowed = (0, 1) if outcome.status == ACCEPTED else (0,)
-        assert revision - seen[-1] in allowed
+        state = (game.view.board, game.view.armed)
+        if outcome.status != ACCEPTED:
+            expected = 0
+        elif isinstance(command, ObserveBoard):
+            expected = 1 if state != shown[-1] else 0
+        else:
+            expected = 1
+        assert revision - seen[-1] == expected
         seen.append(revision)
+        shown.append(state)
 
     game.after_send = track
     rich_scenario(game)

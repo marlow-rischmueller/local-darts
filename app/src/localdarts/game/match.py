@@ -94,6 +94,8 @@ class Match:
             return CONFLICT, "stale_revision"
         if self._visit_is_stale(command):
             return REJECTED, "stale_visit"
+        if game.conflicts and self._evaluates(command):
+            return REJECTED, "historischer_konflikt"
         if isinstance(command, RecordDart):
             if game.phase is not VisitPhase.OFFEN:
                 return REJECTED, "visit_locked"
@@ -104,6 +106,21 @@ class Match:
         if isinstance(command, SetMode) and command.mode is game.mode:
             return REJECTED, "mode_unchanged"
         return None
+
+    def _evaluates(self, command: Command) -> bool:
+        """Wertende Kommandos, die im historischen Konflikt gesperrt sind."""
+        if isinstance(command, (RecordDart, ManualNext)):
+            return True
+        return isinstance(command, ObserveBoard) and self._closes(command)
+
+    def _closes(self, command: ObserveBoard) -> bool:
+        game = self._game
+        return (
+            command.board is BoardState.LEER_VERIFIZIERT
+            and game.mode is not OperatingMode.PAUSE
+            and game.occupied
+            and bool(game.current.darts)
+        )
 
     def _visit_is_stale(self, command: Command) -> bool:
         if isinstance(command, ObserveBoard) and command.visit_id is None:
@@ -120,7 +137,10 @@ class Match:
             case CorrectDart():
                 return (self._append(EventType.DART_CORRECTED, command, command_payload(command)),)
             case ManualNext():
-                occupied = self._game.board is BoardState.BELEGT_VERIFIZIERT
+                occupied = self._game.board in (
+                    BoardState.BELEGT_VERIFIZIERT,
+                    BoardState.TEILENTNAHME,
+                )
                 return (self._finalize(command, VIA_MANUAL_NEXT, board_occupied=occupied),)
             case ObserveBoard():
                 return self._observe(command)
@@ -143,12 +163,7 @@ class Match:
 
     def _observe(self, command: ObserveBoard) -> tuple[Event, ...]:
         game = self._game
-        closes = (
-            command.board is BoardState.LEER_VERIFIZIERT
-            and game.mode is not OperatingMode.PAUSE
-            and game.occupied
-            and bool(game.current.darts)
-        )
+        closes = self._closes(command)
         data = {**command_payload(command), "visit_id": game.current.visit_id}
         observed = self._append(EventType.BOARD_OBSERVED, command, data)
         if not closes:
