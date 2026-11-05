@@ -26,3 +26,8 @@ Statisches HTML/CSS/JS ohne Build unter `app/src/localdarts/server/static/`. Kei
 ## Tests
 - `app/tests/ui/*.test.mjs` mit `node --test` für `logic.js`. `app/tests/test_ui_static.py` (pytest): keine externen URLs, CSP-konform (keine Inline-Skripte, kein `style=`, kein `eval`), Dateien werden ausgeliefert.
 - `app/tests/test_ui_browser.py` mit Marker `browser`: startet den Server auf einem freien Port und Edge headless (`msedge --headless --window-size=W,H --screenshot`, `--dump-dom`) in beiden Orientierungen. Fehlt Edge: `pytest.skip`.
+
+## Festlegungen des Managers (06.11.2026)
+- `viewModel` liefert `players[{name,rest,legs,sets,active}]`, `visit{slots[3]{segment,uncertain,corrected,empty},sum}`, `banner` (Code oder `null`), `warnings`, `armed`, `board`.
+- Bannerpriorität: `HISTORISCHER_KONFLIKT` > `SIEGER` > `RECOVERY` > `PAUSE` > `BUST_VORLAEUFIG` > `CHECKOUT_VORLAEUFIG`. Auslöser ist `status`, nicht eine Warnung.
+- `nextPollDelay`: steigend, Obergrenze 10 s. Match per `?match=<id>`.
