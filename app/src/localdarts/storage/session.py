@@ -66,6 +66,11 @@ class GameSession:
         with self._lock:
             if self._corrupt:
                 return Outcome(NOT_SAVED, "Datenbank beschädigt; Sitzung bis zum Neustart gesperrt")
+            poisoned = self._store.poisoned
+            if poisoned is not None:
+                self._write_failed = True
+                self._corrupt = self._corrupt or isinstance(poisoned, CorruptDatabaseError)
+                return Outcome(NOT_SAVED, f"Store gesperrt: {poisoned}")
             try:
                 if self._write_failed:
                     self._store.probe()

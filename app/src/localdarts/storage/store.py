@@ -178,6 +178,11 @@ class EventStore:
                 except sqlite3.Error:
                     self._stale = conn  # nur vermerken
 
+    @property
+    def poisoned(self) -> StorageError | None:
+        """Ursache der dauerhaften Sperre, sonst None."""
+        return self._poisoned
+
     def _db(self) -> sqlite3.Connection:
         if self._poisoned is not None:
             raise type(self._poisoned)(f"Store dauerhaft gesperrt: {self._poisoned}")
