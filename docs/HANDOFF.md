@@ -11,14 +11,16 @@ Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08).
 | Paket | Stand | Tests | Codex |
 |---|---|---|---|
 | PK-01 | fertig | Dell, 555 grün (`app`) | Runde 4 FREIGABE |
-| PK-02 | `29819d1` | Dell, 585 grün (`app`) | Runde 2 läuft |
-| PK-03 | `feature/pk-03-kamera` `9960276`, Worktree `pk-03` | Dell, 435 grün | Runde 3 läuft |
-| PK-04 | `feature/pk-04-kalibrierung` `e1c4c90`, Worktree `pk-04` | Dell, 459 grün mit Echtdaten | Runde 1 NACHBESSERN; Nachbesserung läuft (Sonnet) |
-| PK-05 | Worktree `pk-05`, `033f244`; Tests a (Sonnet) und b (Opus low) laufen | RED | – |
-| PK-06…09 | offen | – | – |
+| PK-02 | im Branch | Dell, 593 grün (`app`) | Runde 4 NACHBESSERN, Restbefund in Arbeit |
+| PK-03 | gemergt `e0ce0de` | Dell, 436 grün | Runde 5 FREIGABE mit dokumentierten Grenzen |
+| PK-04 | `feature/pk-04-kalibrierung`, Worktree `pk-04` | Dell, 614 grün mit Echtdaten | Runde 3 läuft |
+| PK-05a (V1) | Worktree `pk-05` | Dell, 130 grün mit Echtdaten | Runde 1 läuft |
+| PK-05b (V2) | Worktree `pk-05`, Tests `963dbb7` | RED | Implementierung läuft (Opus low) |
+| PK-06 (V3) | Schnittstelle da | – | Tests laufen (Opus low) |
+| PK-07 (V4), PK-08, PK-09 | offen | – | – |
 
 **Modellvergleich (E-09):** V1 PK-05a Sonnet, V2 PK-05b Opus low, V3 PK-06 Opus low, V4 PK-07 Sonnet. Danach verbindlicher Stopp bis zur Nutzerentscheidung.
 
-**Offen:** Sporadischer Einzelfehler `test_sys01…[kill]` nicht reproduziert (20 Läufe grün). Live-Test braucht den Lichtring; Nutzer meldet sich. dartscore-Ausführung bleibt gesperrt.
+**Offen:** Sporadisch je einmal: `test_sys01…[kill]` (60 Läufe grün) und `test_live::test_user_interrupt_during_api_recording_closes_cleanly`. Echte Kalibrierungen liegen am Doppelring bis 4,4 mm daneben (`MAX_COMBINED_ERROR_MM` 5,0): vor Live-Test `compensate` einsetzen und neu bewerten. Replay PK-05a: 30 von 45 `UNSICHER`, Ursache offen. Live-Test braucht den Lichtring; Nutzer meldet sich. dartscore-Ausführung bleibt gesperrt.
 
-**Nächster Schritt:** Reviews auswerten, PK-02/03 abschließen, PK-03 und PK-04 in `feature/mvp-auto-x01` mergen.
+**Nächster Schritt:** Reviews auswerten, PK-02 abschließen, PK-04 mergen, dann PK-05 und V3/V4.
