@@ -4,6 +4,8 @@ from __future__ import annotations
 import dataclasses
 import inspect
 
+import cv2
+import numpy as np
 import pytest
 
 from localdarts_vision.detection import (
@@ -14,7 +16,7 @@ from localdarts_vision.detection import (
     DetectionMachine,
     MachineConfig,
 )
-from machine_helpers import CAMERAS, DT, EMPTY, S3, S6, S11, S20, Dart, Scene, Sim, make_calibrations
+from machine_helpers import CAMERAS, DT, EMPTY, S3, S6, S11, S20, Dart, Scene, Sim, make_calibrations, render_all
 
 SETTLE = 0.3
 CONFIRM = 0.6
@@ -391,3 +393,146 @@ def test_machine_knows_no_players() -> None:
     assert [f.name for f in dataclasses.fields(DartDetected)] == ["at", "dart"]
     assert [f.name for f in dataclasses.fields(BoardChanged)] == ["at", "board", "evidence"]
     assert list(inspect.signature(DetectionMachine.feed).parameters) == ["self", "frames", "at"]
+
+
+# --- Regressionen Codex-Review 1 ---------------------------------------------------------------
+
+
+def _with_change(scene: Scene, seed: int, index: int, paint) -> dict:
+    frames = render_all(scene, seed, index)
+    for image in frames.values():
+        paint(image)
+    return frames
+
+
+def _feed_painted(sim: Sim, scene: Scene, seconds: float, paint) -> list:
+    out: list = []
+    for _ in range(round(seconds / DT)):
+        out.extend(sim._feed(_with_change(scene, sim.seed, sim.index, paint)))
+    return out
+
+
+def _low_contrast_block(image) -> None:
+    """181 geänderte Pixel, Kontrast 30: im Mittelwert unsichtbar, in voller Auflösung nicht leer."""
+    image[20:201, 20] = np.clip(image[20:201, 20].astype(np.int16) + 30, 0, 255).astype(np.uint8)
+
+
+def _same_gray_color(image) -> None:
+    """Flächige Farbänderung gleicher Grauhelligkeit."""
+    gray = cv2.cvtColor(image[300:380, 500:580], cv2.COLOR_BGR2GRAY)
+    image[300:380, 500:580, 0] = np.clip(gray.astype(np.int16) + 80, 0, 255).astype(np.uint8)
+    image[300:380, 500:580, 2] = np.clip(gray.astype(np.int16) - 30, 0, 255).astype(np.uint8)
+
+
+@pytest.mark.parametrize("paint", [_low_contrast_block, _same_gray_color], ids=["duenn", "farbig"])
+def test_empty_counts_only_fully_checked_frames(paint) -> None:
+    sim = start()
+    throw(sim, S20)
+    sim.events.clear()
+    _feed_painted(sim, EMPTY, CONFIRM, paint)
+    assert boards(sim.events, BoardObservation.LEER) == []
+    clean = sim.now
+    sim.hold(EMPTY, 2.0)
+    empty = boards(sim.events, BoardObservation.LEER)
+    assert len(empty) == 1
+    assert empty[0].at >= clean + CONFIRM - EPS
+
+
+@pytest.mark.parametrize("offset", [2.0, 3.0, 4.0])
+def test_close_second_dart_is_reported_at_most_unsure(offset: float) -> None:
+    sim = start()
+    throw(sim, S20, Dart(offset, 130.0))
+    found = hits(sim.events)
+    assert len(found) == 2
+    assert found[1].dart.quality is DartQuality.UNSICHER
+
+
+def test_close_second_dart_with_other_lean_is_new() -> None:
+    sim = start()
+    throw(sim, S20, Dart(4.0, 130.0, tilt_deg=35.0, azimuth_deg=120.0))
+    found = hits(sim.events)
+    assert len(found) == 2
+    assert found[1].dart.quality is DartQuality.UNSICHER
+
+
+@pytest.mark.parametrize("seed", [3, 11])
+@pytest.mark.parametrize("tilts", [(50.0, 40.0), (40.0, 50.0)], ids=["steiler", "flacher"])
+def test_wobble_with_fixed_tip_gives_no_second_hit(seed: int, tilts) -> None:
+    sim = start(seed)
+    sim.hold(Scene((Dart(0.0, 130.0, tilt_deg=tilts[0], azimuth_deg=0.0),)), 1.5)
+    sim.hold(Scene((Dart(0.0, 130.0, tilt_deg=tilts[1], azimuth_deg=0.0),)), 1.5)
+    assert len(hits(sim.events)) == 1
+    assert boards(sim.events, BoardObservation.TEILENTNAHME) == []
+
+
+def test_new_dart_after_wobble_is_still_reported() -> None:
+    """Gegenfall: Das Wackeln macht den Automaten nicht blind für den nächsten Dart."""
+    sim = start()
+    sim.hold(Scene((Dart(0.0, 130.0, tilt_deg=50.0, azimuth_deg=0.0),)), 1.5)
+    wobbled = Dart(0.0, 130.0, tilt_deg=40.0, azimuth_deg=0.0)
+    sim.hold(Scene((wobbled,)), 1.5)
+    sim.hold(Scene((wobbled, S6)), 1.5)
+    assert [e.dart.segment for e in hits(sim.events)][1:] == ["S6"]
+
+
+def _thin_line(image) -> None:
+    """Ein Pixel breit, Kontrast 30: übersteht Mitteln nicht, ist für Teil a aber sichtbar."""
+    image[200:381, 100] = 130
+
+
+def test_thin_line_triggers_motion() -> None:
+    frames = render_all(EMPTY, 3, 0)
+    flat = {cid: np.full_like(image, 100) for cid, image in frames.items()}
+    machine = DetectionMachine(make_calibrations(), MachineConfig(settle_s=SETTLE, empty_confirm_s=CONFIRM))
+    machine.set_empty_reference(flat)
+    machine.feed({c: i.copy() for c, i in flat.items()}, 0.0)
+    painted = {cid: image.copy() for cid, image in flat.items()}
+    for image in painted.values():
+        _thin_line(image)
+    machine.feed(painted, 0.1)
+    assert machine.state == "BEWEGUNG"
+
+
+def test_same_gray_color_change_triggers_motion() -> None:
+    sim = start()
+    _feed_painted(sim, EMPTY, DT, _same_gray_color)
+    assert sim.machine.state == "BEWEGUNG"
+
+
+def test_sensor_noise_is_not_motion() -> None:
+    """Gegenfall zum Max-Pooling: Rauschen allein bleibt Ruhe."""
+    sim = start()
+    for _ in range(20):
+        sim.hold(EMPTY, DT)
+        assert sim.machine.state == "RUHE"
+
+
+def test_time_step_back_gives_unknown_and_drops_window() -> None:
+    sim = start()
+    sim.hold(Scene((S20,)), DT)
+    assert sim.machine.state == "BEWEGUNG"
+    frames = render_all(Scene((S20,)), sim.seed, sim.index)
+    events = sim.machine.feed(frames, sim.now - 100.0)
+    assert [(e.board, e.evidence) for e in events] == [(BoardObservation.UNBEKANNT, "zeitruecksprung")]
+    later = [sim.machine.feed(render_all(Scene((S20,)), sim.seed, i), sim.now - 100.0 + i * DT) for i in range(1, 20)]
+    assert hits([e for part in later for e in part]) == []
+    assert sim.machine.state == "GESPERRT"
+
+
+def test_equal_time_is_no_step_back() -> None:
+    """Gegenfall: Nur ein echter Rücksprung sperrt."""
+    sim = start()
+    frames = render_all(EMPTY, sim.seed, sim.index)
+    sim.machine.feed(frames, sim.now - DT)
+    assert sim.machine.state == "RUHE"
+
+
+def test_empty_after_time_step_back_needs_full_confirmation() -> None:
+    sim = start()
+    sim.machine.feed(render_all(EMPTY, sim.seed, 0), -50.0)
+    events = []
+    for i in range(1, 30):
+        events += sim.machine.feed(render_all(EMPTY, sim.seed, i), -50.0 + i * DT)
+    empty = boards(events, BoardObservation.LEER)
+    assert len(empty) == 1
+    assert empty[0].at >= -50.0 + DT + CONFIRM - EPS
