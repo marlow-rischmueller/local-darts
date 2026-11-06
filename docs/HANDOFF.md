@@ -13,6 +13,8 @@ Auftrag: `docs/quellen/Auftrag_2026-11-06_Datensatz.md`. Ablauf und Befehle: `do
 - **Simuliert:** Probeplan 25 Platzierungen über Server, `verify` Exit 0.
 - **Vorfall:** Codex-Limit 17:10, Warte-Shells prüften nur Ausgabedatei, Ausfall erst 18:38 bemerkt. Codex künftig immer direkt als Hintergrundbefehl starten, damit das Prozessende meldet.
 
+**Datensatz-Abweichung Set (Nutzerangabe 06.11., 21:07):** `haupt-teil1-2026-11-06`, Szenen H17A und HB2 (Platzierungen 21 bis 27) mit Set 1 statt geplant Set 2 gesteckt; ab H12A-01 Set 2. `state.json` nennt dort `dart_set` 2. Maßgeblich: `anmerkungen.jsonl` im Datensatzordner. Offen: `correct` um `dart_set` erweitern, damit `open_dataset` das auswertet; Set-Abdeckung neu rechnen.
+
 ## Vorheriger Stand 06.11.2026
 Autonome Entwicklung freigegeben (E-13 bis E-15, `CLAUDE.md`). Codex darf bis 07.11.2026, 00:16 MEZ auch entwickeln; den Kontingentreset löst nur der Nutzer ein.
 
