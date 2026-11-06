@@ -228,7 +228,7 @@ def test_position_on_a_wire_is_uncertain_but_keeps_a_segment(rig, radius, offset
     assert result.wire_distance_mm is not None and result.wire_distance_mm <= 0.1
 
 
-@pytest.mark.parametrize("radius", [107.0, 162.0])
+@pytest.mark.parametrize("radius", [107.4, 162.0])  # Radien aus BoardGeometry (PK-04)
 def test_position_on_a_ring_wire_is_uncertain(rig, radius):
     x, y = board_point(11, radius)
     result = fuse(exact_all(rig, DartSpec(x, y, tilt_deg=20.0, azimuth_deg=180.0)))

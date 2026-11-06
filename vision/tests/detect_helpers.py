@@ -101,7 +101,7 @@ def expected_label(x: float, y: float) -> str:
     number = ORDER[int(((theta + 9.0) % 360.0) // 18.0) % 20]
     if r >= 162.0:
         return f"D{number}"
-    if 99.0 <= r < 107.0:
+    if 99.4 <= r < 107.4:
         return f"T{number}"
     return f"S{number}"
 
@@ -350,7 +350,7 @@ def oracle_wire_distance(x: float, y: float) -> float:
 
     Gültig für 15.9 <= r <= 170 (Sektordrähte laufen vom äußeren Bull bis zum Doppelring)."""
     r = math.hypot(x, y)
-    radial = min(abs(r - rho) for rho in (6.35, 15.9, 99.0, 107.0, 162.0, 170.0))
+    radial = min(abs(r - rho) for rho in (6.35, 15.9, 99.4, 107.4, 162.0, 170.0))
     theta = math.degrees(math.atan2(x, y)) % 360.0
     delta = min(abs(((theta - 9.0) % 18.0)), 18.0 - ((theta - 9.0) % 18.0))
     angular = r * math.sin(math.radians(delta))
