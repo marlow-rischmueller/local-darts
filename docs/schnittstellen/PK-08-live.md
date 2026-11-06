@@ -45,3 +45,14 @@ Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erke
 - Match-Wechsel: Worker stoppen und neuen Lauf starten, damit keine alte Zeile das falsche Match trifft.
 - `NOT_SAVED`: Automatik bleibt aus, bis ein erneutes `attach` sie aktiviert.
 - Backoff 1, 2, 5, 10, dann 30 s; Reset, sobald ein Worker 60 s lang `ready=true` war.
+
+## Nachtrag nach Codex-Runde 1 (06.11.2026)
+Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt ein gemeinsamer Mechanismus, die **Bindung**:
+- `binding` ist eine ganze Zahl, je Lauf streng steigend, vergeben vom Server. `reset_visit` trägt `visit_id` und `binding`. Neu: `bind` mit `binding` ändert nur die Marke, der Automat des Workers bleibt unverändert (z. B. nach einer Korrektur, damit die bekannten Darts erhalten bleiben).
+- Jede `dart`- und `board`-Zeile trägt Pflichtfeld `binding`, die zuletzt empfangene Marke. Fehlt sie oder passt sie nicht: nie ein Kommando, `stale`. Das frühere `visit_id`-Echo entfällt.
+- Prüfung und `handle` geschehen atomar unter der Sperre. Hat sich die Revision seit dem letzten eigenen Kommando der Bridge geändert (HTTP-Kommando, Korrektur, manueller Dart), ist die Zeile `stale`, und die Bridge vergibt eine neue Bindung. Ein so verworfener Dart wird als Hinweis `dart_verworfen` sichtbar und ist manuell nachzutragen. Falsch verworfen ist besser als falsch gezählt.
+- `ObserveBoard` erhält immer die `visit_id` der Bindung.
+- `board`-Zeilen gehen wie `dart` nur bei `ready=true` weiter; das gilt für alle Werte. Der einzige Weg zu `UNBEKANNT` bei Nicht-Bereitschaft ist der Übergang selbst.
+- `error` gilt als Verlust der Bereitschaft (wie `ready=false`, mit `UNBEKANNT`), bis der Worker wieder `ready=true` meldet.
+- `command_id`: `live:<boot>:<lauf>:<seq>`. `boot` ist je Bridge-Instanz eindeutig (Standard zufällig, in Tests injizierbar über `boot_id`). Eigene IDs wie `lost` und `end` enthalten `boot` ebenfalls.
+- Hub: `live` belegt einen eigenen Platz je Abonnement (nur der neueste Stand). Ein `state` wird nie durch `live` verdrängt.
