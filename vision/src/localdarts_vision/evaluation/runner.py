@@ -226,7 +226,8 @@ def _run_automat(prepared, options, references):
                 raise EvaluationAbort(f"{prep.dataset_id}/{scene_id}: kein leerer Zustand als Referenz")
             lages = {p.state_id: provider.calibrations_for(p, reader) for p in scene_placements}
             scene_calibrations = (lages[scene_placements[0].state_id].calibrations if scene_placements
-                                  else prep.base)
+                                  else provider.scene_calibrations(prep.dataset_id, scene_id, empty_id,
+                                                                   reader)[0])
             decode_s: dict[str, float] = {}
 
             def load_frames(info, prep=prep, decode_s=decode_s):
@@ -236,11 +237,13 @@ def _run_automat(prepared, options, references):
                 decode_s[info.state_id] = time.perf_counter() - started
                 return frames
 
+            started = time.perf_counter()
             empty_images = {c: reader(empty_id, c, 0) for c in prep.base}
+            empty_decode_s = time.perf_counter() - started
             scene_timing: dict[str, float] = {}
             replays = replay_scene(scene_calibrations, empty_images, infos[ids.index(empty_id) + 1:],
                                    load_frames, config, scene_timing)
-            scene_sum = scene_timing.get("init_s", 0.0)
+            scene_sum = scene_timing.get("init_s", 0.0) + empty_decode_s
             for replay in replays:
                 placement = by_state.get(replay.state_id)
                 decode = decode_s.get(replay.state_id, 0.0)
