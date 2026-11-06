@@ -1,0 +1,117 @@
+# PK-11 Aufnahmewerkzeug Ground-Truth-Datensatz (Version 1)
+
+Auftrag: `docs/quellen/Auftrag_2026-11-06_Datensatz.md`. Teilpakete: **a** Python-Kern, Server, CLI, Kalibrieraufnahme; **b** Browseroberfläche (`web/`); **c** Pläne. Kein neues Python-Paket: nur Standardbibliothek, numpy, OpenCV. HTTP mit `http.server` (`ThreadingHTTPServer`), nur `127.0.0.1`. Fester Ort: `vision/src/localdarts_vision/dataset/`.
+
+## Koordinaten und Felder
+Board-mm wie `calibration/board.py`: Ursprung Bullmitte, `x` rechts, `y` oben (Blick aufs Board), 20 oben, `SEGMENT_ORDER` im Uhrzeigersinn. Radien aus `BoardGeometry`: 6,35 / 15,9 / 99,4 / 107,4 / 162 / 170 mm. Feldnamen wie `segment_at`: `S1..S20`, `D1..D20`, `T1..T20`, `S25`, `D25`, `MISS`. Inneres und äußeres Single haben denselben Feldnamen, Pläne unterscheiden sie über `ring_zone` (`single_innen`, `single_aussen`).
+
+## Plan (JSON, versioniert unter `vision/datasets/plans/`)
+```json
+{"schema": "localdarts.dataset-plan/1", "plan_id": "probe-v1", "title": "...",
+ "scenes": [{"scene_id": "P01", "family": "F01", "split": "probe",
+   "tags": ["cluster", "gleiches_segment"],
+   "steps": [
+     {"step_id": "P01-1", "action": "place", "dart": 1,
+      "target": {"x_mm": 0.0, "y_mm": 166.0, "field": "D20", "ring_zone": "double",
+                 "boundary": null},
+      "occlusion_expected": false, "instruction": "Dart 1 von 2: ..."},
+     {"step_id": "P01-3", "action": "remove", "darts": [1, 2], "instruction": "..."}
+   ]}]}
+```
+- `split`: `probe`, `dev`, `holdout`; eine Familie gehört nur zu einem Split.
+- `dart`: 1, 2, 3, stabile Identität innerhalb der Szene. Nach einem `place` steckt er bis zu einem `remove`.
+- `boundary`: `null` oder `{"kind": "ring"|"sector", "name": "double_innen"|"S20/S5"|..., "distance_mm": 2.0, "side": "S20"}`; `side` ist das Feld, in dem die Spitze liegen soll.
+- Gültig nur, wenn: `segment_at(x,y) == field`; Szene startet leer und endet leer; höchstens drei Darts gleichzeitig; keine doppelte Dart-Nummer; `step_id` eindeutig; `boundary.distance_mm` weicht höchstens 0,5 mm vom berechneten Abstand zur genannten Grenze ab; `MISS` liegt innerhalb r ≤ 225 mm (Surround). `load_plan(path) -> Plan` lehnt alles andere mit `PlanError` ab.
+
+## Zustandsautomat `CaptureSession`
+Rein logisch, ohne Threads und Uhrzeitquelle, alles injizierbar. Eingabe je Tick: `update(frames, now)` mit `frames: {camera_id: (bgr, t)}` nur frischer Bilder bzw. fehlender Kamera; Kamerazustand aus `CameraRig.snapshot()` als Argument `health`.
+
+Zustände (`phase`):
+`STARTEN`, `REFERENZ_STABILISIERT` (wartet auf Ruhe aller Kameras), `BEREIT` (Referenz liegt, Nutzer platziert), `AENDERUNG_ERKANNT` (Bewegung läuft), `RUHE_ABWARTEN`, `AUFNAHME` (Burst läuft), `BESTAETIGUNG` (Nutzer entscheidet), `SZENE_ENDE`, `PLAN_ENDE`, `KAMERA_FEHLER`.
+
+Ablauf je Schritt:
+1. Referenz: Alle drei Kameras frisch, Identität gültig, Bewegung `≤ still_fraction` über `settle_s`. Dann Burst `before` speichern, außer die letzte Nachher-Aufnahme desselben Boardzustands ist höchstens `reuse_before_s` alt und aktuell unverändert: Dann verweist `before` per `state_id` darauf (`prev_state_id` bleibt gesetzt) und es wird kein Burst geschrieben. Ist der Unterschied zur letzten Aufnahme größer als `min_change_px`: neuer Burst und Qualitätsflag `zustand_verschoben`.
+2. Änderung: Mindestens eine Kamera mit Bewegung `> motion_fraction` oder Differenz zur Referenz `≥ min_change_px`.
+3. Ruhe: Alle drei Kameras frisch und Bewegung `≤ still_fraction` über `settle_s`.
+4. Prüfung vor Aufnahme: Differenz je Kamera gegen Referenz. Keine Kamera `≥ min_change_px`: zurück nach `BEREIT`, Protokoll `aenderung_verworfen`, keine Aufnahme. Weniger als drei Kameras: Aufnahme mit Flag `aenderung_nicht_in_allen_kameras`. Anteil geänderter Pixel `> max_change_fraction` in einer Kamera: Flag `grossflaechige_aenderung`.
+5. Burst `after`: `burst` aufeinanderfolgende, **paarweise verschiedene und zeitlich neuere** Originalbilder je Kamera. Gleiche Bytes oder `t` nicht neuer als das letzte Bild: nicht zählen. Burst nach `burst_timeout_s` unvollständig: Aufnahme ungültig, nichts wird veröffentlicht, Zustand `KAMERA_FEHLER` oder zurück zu `RUHE_ABWARTEN`.
+6. `BESTAETIGUNG`: Weiter erst nach `confirm`. Eine Kamera, die fehlt, blockiert: Es entsteht nie ein gültiger Zustand mit weniger als drei Kameras.
+7. `remove`: Wie 2 bis 5, zusätzlich Vergleich gegen die `empty`-Aufnahme der Szene: Differenz je Kamera `< min_change_px` setzt `leer_technisch_bestaetigt: true`, sonst Flag `leer_nicht_bestaetigt`; Nutzer bestätigt immer ausdrücklich. Ohne Nutzerbestätigung kein Fortschritt.
+
+Bewegung und Differenz: Graubild, Kantenlänge halbiert zweimal (Faktor 4), Gaußfilter 5×5, Betrag der Differenz `> pixel_threshold` zählt, Anteil bzw. Anzahl im reduzierten Bild. Maske optional aus Kalibrierung (Boardumkreis r ≤ 225 mm); ohne Kalibrierung ganzes Bild. Standardwerte in `CaptureConfig`: `settle_s=1.5`, `pixel_threshold=12`, `still_fraction=0.0015`, `motion_fraction=0.003`, `min_change_px=25`, `max_change_fraction=0.15`, `burst=3`, `burst_timeout_s=3.0`, `reuse_before_s=120`. Die Werte sind vorläufig und werden am Abend gemessen.
+
+Kein Fortschritt allein durch Zeit: Die einzige Zeitfunktion ist die Dauer der Ruhe. `manual_capture()` ist der Rückfall: Verlangt alle drei Kameras frisch, nimmt Burst auf, setzt `ausloeser: "manuell"` und ggf. Flag `nicht_stabil` oder `keine_aenderung_gemessen`. `retake()` verwirft die letzte unbestätigte Aufnahme (Ordner bleibt unter `verworfen/`, Protokollereignis `verworfen`) und kehrt zu `BEREIT` zurück.
+
+`KAMERA_FEHLER`: Jede fehlende, eingefrorene, nicht frische oder identitätslose Kamera. Sichtbar in `/api/state` mit Grund. Laufende Ruhephase und Burst werden abgebrochen; Rückkehr erst nach `settle_s` Ruhe.
+
+## Bestätigung (`confirm`)
+```json
+{"step_id": "P01-1", "outcome": "bestaetigt"|"korrigiert"|"unbestimmt"|"nicht_platziert",
+ "field": "D20", "position": {"x_mm": 1.0, "y_mm": 166.0,
+   "method": "keine"|"sicht_soll"|"klick_grafik"|"vermessen", "uncertainty_mm": 3.0},
+ "occlusion": "keine"|"teilweise"|"stark", "note": ""}
+```
+- `field` wird ausdrücklich vom Nutzer gesetzt; der Server übernimmt nie selbst die Sollwerte. Fehlt `field` bei `bestaetigt`/`korrigiert`: HTTP 422.
+- `method="keine"` hat `x_mm=y_mm=uncertainty_mm=null`. Alle anderen Methoden verlangen `uncertainty_mm > 0`, `klick_grafik` und `sicht_soll` mindestens 2 mm.
+- `segment_at(position) != field`: gespeichert mit Flag `feld_position_widerspruch`, erst nach zweitem Absenden mit `"accept_conflict": true`.
+- Datei speichert `planned` und `confirmed` getrennt, dazu `annotator`, `confirmed_at`.
+
+## Ablage
+Datenstamm: `LOCALDARTS_DATA_DIR`, Standard `%USERPROFILE%\LocalDartsData`, nie im Git-Repository (Prüfung wie `record`). Ziel: `<Datenstamm>/datasets/<dataset_id>/`.
+```text
+dataset.json            Schema localdarts.dataset/1, Art hand_platziert, Warntext, plan_id, plan_sha256, Git-Commit, config, Kameras, Licht, Kalibrierung
+plan.json               Kopie des Plans
+calibration/<Kamera>/   Kopie board.json, baseline.json, fit-report.json, overlay.png
+events.jsonl            append-only, je Zeile Ereignis, seq, Zeit, sha256 der Vorzeile
+states/<NNNN>_<step_id>/  state.json, <Kamera>_<i>.png (i=0..burst-1)
+verworfen/...           verworfene Aufnahmen
+holdout-Szenen liegen in states_holdout/ statt states/
+```
+`state.json`: `state_id`, `scene_id`, `step_id`, `kind` (`empty`, `before`, `after`, `removed`), `prev_state_id`, `darts_on_board` (Liste Dart-Nummern), `ausloeser`, `flags`, `change` (je Kamera `changed_px`, `changed_fraction`), `cameras` (je Kamera `device`, `frames`: `file`, `sha256`, `t`, `mean`, `saturated_fraction`, `sharpness`), `captured_at`, `planned`, `confirmed` (nach `confirm`).
+
+Veröffentlichung atomar: Burst in Tempordner, alle PNG geschrieben und zurückgelesen, Umbenennen, dann Ereignis `state_published`. `confirm` schreibt `state.json` per Temp+`os.replace` und Ereignis `confirmed`.
+
+`dataset.json` enthält je Kamera: Identitätsnachweis (`method`: `bildinhalt` oder `manuell_zugewiesen`, Inlier), FourCC, Größe, FPS gemessen, Backend, Geräteindex; `light` (Nutzerangabe, z. B. `lichtring_an`); `calibration` je Kamera (Pfad, `sha256` von board.json, Modell, CV-RMS). Fehlt die Kalibrierung, Start nur mit `--no-calibration` und Flag.
+
+Wiederaufnahme: `dataset run --resume <id>` liest `events.jsonl`, setzt nach dem letzten bestätigten Schritt fort, prüft Kette, Plan-Hash und gleiche Kalibrierung. Unbestätigte Aufnahme wird wieder zur Bestätigung vorgelegt. Abweichender Hash: Abbruch.
+
+Holdout: `open_dataset(path).states(split="dev")`; `split="holdout"` nur mit `allow_holdout=True`, jede Öffnung wird nach `holdout_access.log` geschrieben.
+
+## HTTP (`server.py`)
+Nur `127.0.0.1`; Standardport 8765, Host-Header muss `127.0.0.1:<port>` oder `localhost:<port>` sein. POST nur `application/json` und `Origin` leer oder gleich. Statisch aus `dataset/web/`.
+
+| Methode | Pfad | Inhalt |
+|---|---|---|
+| GET | `/api/state` | Zustand, Polling 250 ms |
+| GET | `/api/plan` | Plan (nur laufende Sitzung) |
+| GET | `/api/preview/<kamera>.jpg?v=<state_id|live>` | Vorschau, JPEG, max. 640 px |
+| POST | `/api/confirm` | Bestätigung |
+| POST | `/api/manual_capture` | `{}` |
+| POST | `/api/retake` | `{}` |
+| POST | `/api/skip_step` | `{"reason": "..."}`, Schritt und Abhängige als `uebersprungen` markiert |
+
+`/api/state`:
+```json
+{"schema": 1, "dataset_id": "...", "plan_id": "...", "split": "probe",
+ "phase": "BEREIT", "phase_text": "Bitte Dart 1 stecken",
+ "scene": {"scene_id": "P01", "index": 1, "count": 9, "tags": []},
+ "step": {"step_id": "P01-1", "action": "place", "dart": 1, "target": {...}, "instruction": "...",
+          "index": 1, "count": 21},
+ "darts": [{"dart": 1, "planned": {...}, "confirmed": null, "status": "naechster"|"gesteckt"|"bestaetigt"|"offen"}],
+ "cameras": {"S15": {"status": "FRISCH", "fps": 29.8, "identity": true, "motion": 0.0001,
+                     "changed_px": 0, "reason": null}},
+ "capture": {"state_id": null, "flags": [], "ausloeser": null, "change": {}},
+ "progress": {"placed": 0, "planned": 21},
+ "error": null}
+```
+
+## CLI (`python -m localdarts_vision.dataset`)
+- `check --references <Ordner> [--assign 0=S16,1=S20,2=S15] [--seconds 5] [--out <Ordner>]`: öffnet Kameras, Identität per `cameras.identify`, misst FPS, einzigartige Bilder, FourCC, Größe, Helligkeit, Sättigung, Schärfe; schreibt Bericht und je Kamera ein Vorschaubild. `--assign` nur, wenn Bildinhalt unsicher; Vermerk `manuell_zugewiesen`. Exit 0 nur, wenn alle drei die Soll-Werte haben: 1280×720, MJPG, mindestens 20 FPS, keine Wiederholbilder.
+- `calibrate --references <Ordner> --start <Ordner mit S15|S16|S20/board.json> --out <neuer Ordner> --confirm-board-empty [--images 8] [--interval 1.0]`: nimmt Leerbilder je Kamera in `<out>/_leerbilder/<Kamera>/` auf, ruft `calibrate_fit(..., confirm_board_empty=True)` je Kamera, Ziel `<out>/<Kamera>/`. Ohne `--confirm-board-empty` Abbruch vor Kamerazugriff. Abgelehnte Kamera: Bericht, Exit 1. Schreibt `<out>/kalibrierung.json` mit CV-RMS, Ergebnisstatus, Lichtangabe `--light`. Überschreibt nie eine vorhandene Kalibrierung.
+- `run --plan <datei> --dataset-id <id> --references <Ordner> --calibration <Ordner> --light lichtring_an [--scene <id>] [--port 8765] [--no-calibration]`, `run --resume <id> ...`
+- `verify <Ordner> [--json]`: Hash aller Bilder, Kette `events.jsonl`, `prev_state_id`, Vollständigkeit je Schritt, drei Kameras, Burstgröße, Bildgröße, vorher ≠ nachher, Dartzahlen stimmig, jede Szene endet leer und bestätigt, Flags, unbestätigte Schritte. Exit 0 nur ohne Fehler; Warnungen getrennt.
+- `report <Ordner>`: Tabelle je Schritt (Soll, Bestätigt, Flags, `changed_px` je Kamera) und Kontaktbogen `report.html` lokal.
+- `simulate --plan <datei> ...`: wie `run`, aber synthetische Kameras (ohne Hardware, gerenderte Szene mit Dart-Linien), Änderungen per `/api/sim/place`; nur mit `--simulate`-Flag aktiv. Dient Oberflächen- und Ablauftests.
+
+## Tests
+`SIMULIERT`: Automat mit Bildfolgen, inkl. eingefrorenes Bild, Kameraausfall in Ruhe und Burst, Hand fährt vorbei, nur eine Kamera ändert sich, Teilentnahme, Absturz und Wiederaufnahme, verfälschtes Bild in `verify`, Holdout-Sperre, Fehlbestätigung. Kameras nur als Fake, kein Hardwarezugriff in Tests.
