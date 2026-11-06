@@ -92,3 +92,15 @@ class DetectionMachine:
 - `mehrdeutig` hängt nur noch an nachgewiesenen zusätzlichen Strukturen oder Achsen, nicht am Flächenverhältnis.
 - Eine nicht aussagekräftige Texturprüfung (Sättigung, konstante Werte) gilt als unbekannt und verhindert `SICHER`.
 - **Dokumentierte Grenze (Review 3):** Zwei Darts, die innerhalb eines Ruheintervalls (`settle_s` = 0,3 s) gleichzeitig landen, sich dabei in allen drei Kameras so überlagern, dass kein Restpixel- oder Zweitstrukturmerkmal anschlägt, und deren Spitzen wenige Millimeter auseinanderliegen, können zu einer sicheren Zwischenposition verschmelzen (Beispiel: Spitzen (48,06; 67,28) und (55,13; 69,66), Ergebnis SICHER bei (51,6; 69,9), Streuung 2,9 mm). Im Spiel ist das praktisch ausgeschlossen, weil der Automat jeden Dart gegen das Bild davor auswertet. Folge: Eine Zwischenposition ist möglich, die Korrektur des Darts bleibt jederzeit möglich. Es gibt dafür keine weitere Heuristik.
+
+## Teil c: Achsenschnitt (06.11.2026, E-18)
+Anlass: Im Replay stimmen die Achsen der drei Kameras median auf 0,64 bis 1,38 mm überein, die gemeldeten Endpunkte streuen dagegen median 15 mm (`docs/m3/PK-10-linsenmodell-analyse.md`). Die Achse enthält den Eintrittspunkt auch dann, wenn die Spitze aus der Maske fällt; der sichtbare Endpunkt liegt außerdem über der Ebene und erzeugt Parallaxe.
+
+**Maske (`observe_camera`):** Nach dem Achsfit der größten Komponente zählen auch abgetrennte Vordergrundpixel in einem schmalen Band um die verlängerte Achse zur Struktur, wenn sie boardseitig liegen. So fällt eine dünne, abgetrennte Spitze nicht weg. Ein einzelnes Rest- oder Schattenpixel darf den Endpunkt nicht verschieben; Endpunkte werden robust bestimmt (Quantil oder Mindestbelegung statt Extremwert).
+
+**Fusion (`fuse`):**
+- Position ist der Kleinste-Quadrate-Schnitt aller gültigen Achsen in der Board-Ebene, nicht ein Endpunktmittel.
+- `SICHER` verlangt wie E-10 drei Kameras und mindestens 4 mm Drahtabstand. Maß für „innerhalb 3 mm“ ist künftig der größte Querabstand der Achsen zum gemeinsamen Schnitt (`axis_residual_mm`, Standard 3,0). Die Strenge sinkt dadurch nicht: Der Endpunkt jeder Kamera bleibt Plausibilitätsprüfung. Der Schnitt muss in Spitzenrichtung vor dem Flight-Ende liegen, und der Abstand zum boardseitigen Endpunkt darf `max_tip_gap_mm` nicht überschreiten (Standard 40, begründet aus der Länge von Spitze und Schaft, im Replay prüfen).
+- Mindestwinkel: Die drei Achsen müssen paarweise ausreichend verschieden sein, sonst ist der Schnitt schlecht bestimmt und das Ergebnis höchstens `UNSICHER`.
+- Zwei Achsen liefern immer nur `UNSICHER`, weil ihr Schnitt keinen Restfehler kennt.
+- Bestehende Sperren bleiben: mehrdeutige Struktur, Lichtwechsel, fehlende Textur, Muster in der Ebene.
