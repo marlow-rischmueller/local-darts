@@ -42,7 +42,7 @@ Pro Paket war Sonnet insgesamt günstiger: PK-02 $2,89 gegenüber PK-01 $7,74, t
 Belegt: PK-02 Runde 3 (alle 3 aus der Neuverbindung), V1 Runde 3 (Fallback-Regression), V2 Runde 2 (Laufzeit, Wackelzuordnung), V4 Runde 3 und 5 (Rennen, Wiederholschleife). V3 hatte keine. Mehrere dieser Fälle gehen auf Vorgaben des Managers zurück, sind also nicht allein dem Modell zuzurechnen. Das Muster „Heuristik abdichten“ erzeugte in allen Modellen neue Gegenfälle; Entwurfsänderungen des Managers beendeten sie jeweils (Events als JSON-Text, Store-Sperre, Basiswert je Kamera, drei Kameras für `SICHER`).
 
 ## C. Wirtschaftlichkeit
-Bis zur Freigabe kostete Opus low in der Stichprobe rund 35 % mehr API-Gegenwert als Sonnet ($10,78 gegenüber $7,97; mit Vorlauf 20 %), bei 15 % weniger Agentenzeit und 36 % weniger Runden. Codex-Tokens: Opus low 354.303, Sonnet 560.595. Jede Runde kostet zusätzlich etwa 50.000 Codex-Tokens und Managerzeit; dieser Manageraufwand ist nicht je Aufgabe messbar. Sonnet arbeitet in viel mehr kleinen Schritten (144 gegenüber 64 Antworten), die Cache-Lesekosten bleiben dabei niedrig.
+Bis zur Freigabe kostete Opus low in der Stichprobe rund 35 % mehr API-Gegenwert als Sonnet ($10,78 gegenüber $7,97; mit Vorlauf 24 %), bei 15 % weniger Agentenzeit und 36 % weniger Runden. Codex-Tokens: Opus low 354.303, Sonnet 560.595. Jede Runde kostet zusätzlich etwa 50.000 Codex-Tokens und Managerzeit; dieser Manageraufwand ist nicht je Aufgabe messbar. Sonnet arbeitet in viel mehr kleinen Schritten (144 gegenüber 64 Antworten), die Cache-Lesekosten bleiben dabei niedrig.
 
 ## D. Qualität
 **Belegt:** Alle vier Aufgaben erreichten FREIGABE. Opus low hatte in der Stichprobe weniger Blocker (1 gegenüber 7) und mit V3 das einzige Paket mit nur einer Nachbesserung.
@@ -60,4 +60,4 @@ Bis zur Freigabe kostete Opus low in der Stichprobe rund 35 % mehr API-Gegenwert
 2. Opus 5.5 `low` für die Erstimplementierung neuer, sicherheits- oder zustandskritischer Module mit vollständiger Schnittstelle.
 3. Fällt ein Review zweimal negativ aus, entscheidet zuerst der Manager über eine Entwurfsänderung; ein Modellwechsel hilft dort nachweislich weniger.
 
-**Grund:** Der Mehrpreis von etwa 20 bis 35 % ist klein gegenüber den eingesparten Runden, falls sich der Effekt bestätigt; belegt ist er noch nicht. Sonnet als Standard für alles bliebe eine vertretbare, günstigere Alternative.
+**Grund:** Der Mehrpreis von etwa 24 bis 35 % ist klein gegenüber den eingesparten Runden, falls sich der Effekt bestätigt; belegt ist er noch nicht. Sonnet als Standard für alles bliebe eine vertretbare, günstigere Alternative.
