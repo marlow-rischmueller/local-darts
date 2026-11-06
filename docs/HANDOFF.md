@@ -29,11 +29,12 @@ Autonome Entwicklung wieder freigegeben (E-13 bis E-15, `CLAUDE.md`). Codex darf
 | PK-08 Live-Strecke, PK-09 Backup, PK-10 Linsenmodell | offen | – |
 
 **Offene Fehler und Risiken**
+- **Nutzerhinweis 06.11.2026:** Lichtring derzeit aus, Board nur bei Tageslicht beleuchtet; Livebilder können von älteren Aufnahmen abweichen. Das Board wurde in den letzten Tagen minimal verstellt und Fixierungen wurden nachgezogen (Datum unbekannt). Gespeicherte Kalibrierungen, Leerbilder und Aufnahmen gelten daher nicht ungeprüft für den heutigen Aufbau. Jede Live-Bewertung braucht Prüfung gegen die Basis und vermutlich eine neue Kalibrierung; produktive Kalibrierung nicht überschreiben.
 - Echte Kalibrierungen weichen am Doppelring je Sektor 2 bis 7 mm ab, vermutlich fehlende Linsenentzerrung. Replay: nur 4 von 45 echten Würfen `SICHER`, 24 `uneinig`. Bleibt das so, werden Doubles und Triples unzuverlässig.
 - Schwellen von PK-05 sind synthetisch; am echten Board nachziehen.
 - Sporadisch je einmal: `test_sys01…[kill]` und `test_live::test_user_interrupt_during_api_recording_closes_cleanly`, Ursache offen.
 - Nachbesserungen PK-05 und PK-07 nicht zusammen unter Last gemessen.
 
-**Offen beim Nutzer:** Lichtring für den Live-Test; dartscore-Ausführung bleibt gesperrt; Codex-Kontingentreset löst nur der Nutzer ein.
+**Offen beim Nutzer:** Lichtring für den Live-Test einschalten (aktuell aus); dartscore-Ausführung bleibt gesperrt; Codex-Kontingentreset löst nur der Nutzer ein.
 
 **Nächste sichere Schritte:** PK-10 Analyse auswerten, Implementierung nach TDD; PK-09 parallel; dann PK-08 (Rig, Automat, Server; Live-Test mit Lichtring); sporadische Tests untersuchen.
