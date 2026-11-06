@@ -447,3 +447,15 @@ def test_brightness_change_is_not_a_geometry_change_synthetic(tmp_path: Path, fa
     changed = np.clip(frame.astype(np.float32) * factor, 0, 255).astype(np.uint8)
     res = validate_orientation(cal, changed, baseline=base)
     assert res.status is CalibrationStatus.GUELTIG, f"x{factor}: {res.details}"
+
+
+# --- Review 6: board.json-Schutz unabhängig von Groß-/Kleinschreibung ---
+@pytest.mark.parametrize("name", ["BOARD.JSON", "Board.Json", "board.JSON"])
+def test_save_baseline_refuses_board_json_in_any_case(tmp_path: Path, name: str) -> None:
+    h = tilted_homography()
+    cal = _cal(tmp_path, h)
+    base = make_baseline(cal, render_scene(h))
+    before = (tmp_path / "board.json").read_bytes()
+    with pytest.raises(CalibrationError):
+        save_baseline(tmp_path / name, base)
+    assert (tmp_path / "board.json").read_bytes() == before
