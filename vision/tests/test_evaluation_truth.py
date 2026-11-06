@@ -349,6 +349,7 @@ def _with_holdout(tmp_path):
 ])
 def test_state_dir_never_leaves_its_own_state_folder(tmp_path, read_guard, state_id):
     built, holdout_dir = _with_holdout(tmp_path)
+    read_guard.clear()   # nur den Aufruf unten prüfen, nicht den Datensatzaufbau
     state_id = state_id.format(holdout=holdout_dir.name, holdout_abs=str(holdout_dir))
     with pytest.raises(ValueError):
         truth.state_dir(built.path, state_id)
