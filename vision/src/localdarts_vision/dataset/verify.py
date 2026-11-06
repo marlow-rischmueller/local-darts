@@ -52,7 +52,8 @@ def _png_size(data: bytes) -> tuple[int, int] | None:
     return struct.unpack(">II", data[16:24])
 
 
-def verify_dataset(path: str | Path, *, include_holdout_corrections: bool = True) -> VerifyReport:
+def verify_dataset(path: str | Path, *, include_holdout: bool = True) -> VerifyReport:
+    """Prüft optional nur Probe/Dev, ohne den Holdout-Ordner anzufassen."""
     ds = Path(path)
     report = VerifyReport(str(ds))
     try:
@@ -68,25 +69,43 @@ def verify_dataset(path: str | Path, *, include_holdout_corrections: bool = True
     events, problems = check_chain(event_bytes)
     report.errors.extend(f"events.jsonl: {p}" for p in problems)
 
+    scenes = {scene["scene_id"]: scene for scene in plan["scenes"]}
+    excluded_steps = set()
+    if not include_holdout:
+        for scene in plan["scenes"]:
+            if scene.get("split") == "holdout":
+                excluded_steps.add(f"{scene['scene_id']}-empty")
+                for step in scene["steps"]:
+                    excluded_steps.update((step["step_id"], f"{step['step_id']}-before"))
+    # Veröffentlichungsereignisse enthalten auch die künstlichen empty/before-Schritte.
+    # Damit lässt sich Holdout zuordnen, ohne seine Zustandsordner zu untersuchen.
+    excluded_states = {event["state_id"] for event in events
+                       if event.get("state_id") is not None
+                       and event.get("step_id") in excluded_steps}
     latest: dict[str, str] = {}
     skipped: set[str] = set()
     for event in events:
+        if event.get("state_id") in excluded_states:
+            continue
         name = event.get("event")
         if name in ("state_published", "confirmed"):
             latest[event["state_id"]] = event["state_sha256"]
         elif name == "verworfen":
             latest.pop(event["state_id"], None)
         elif name == "step_skipped":
-            skipped.update(event["steps"])
+            skipped.update(set(event["steps"]) - excluded_steps)
 
     burst = (meta.get("config") or {}).get("burst")
-    states = _load_states(ds, latest, report)
+    states = _load_states(ds, latest, report, include_holdout=include_holdout)
     corrections = []
     try:
         corrections = read_corrections(ds)
     except (StoreError, ValueError, OSError) as exc:
         report.errors.append(f"korrekturen.jsonl: {exc}")
-    scenes = {scene["scene_id"]: scene for scene in plan["scenes"]}
+    if not include_holdout:
+        corrections = [correction for correction in corrections
+                       if correction.get("state_id") not in excluded_states
+                       and scenes.get(correction.get("scene_id"), {}).get("split") != "holdout"]
     for correction in corrections:
         state_id = correction.get("state_id")
         scene_id = correction.get("scene_id")
@@ -94,18 +113,15 @@ def verify_dataset(path: str | Path, *, include_holdout_corrections: bool = True
             report.errors.append(f"Korrektur: unbekannte state_id {state_id}")
         if scene_id is not None and scene_id not in scenes:
             report.errors.append(f"Korrektur: unbekannte scene_id {scene_id}")
-        target_scene = scene_id or states.get(state_id, {}).get("scene_id")
-        if not include_holdout_corrections and (
-                scenes.get(target_scene, {}).get("split") == "holdout"
-                or (state_id and (ds / STATES_HOLDOUT / state_id).is_dir())):
-            continue
         details = {key: correction[key] for key in
                    ("darts_on_board", "dart_set", "occlusion") if key in correction}
         report.warnings.append(f"Korrektur {correction['seq']}: {state_id or scene_id} -> "
                                f"{details} ({correction['by']}: {correction['reason']})")
     _check_images(ds, states, burst, report)
     _check_links(states, report)
-    _check_plan(plan, states, skipped, report)
+    visible_plan = {**plan, "scenes": [scene for scene in plan["scenes"]
+                                     if include_holdout or scene.get("split") != "holdout"]}
+    _check_plan(visible_plan, states, skipped, report)
     _check_empty_basis(states, report)
     for state in states.values():
         for flag in state.get("flags", []):
@@ -117,9 +133,10 @@ def verify_dataset(path: str | Path, *, include_holdout_corrections: bool = True
     return report
 
 
-def _load_states(ds: Path, latest: dict[str, str], report: VerifyReport) -> dict[str, dict]:
+def _load_states(ds: Path, latest: dict[str, str], report: VerifyReport,
+                 *, include_holdout: bool = True) -> dict[str, dict]:
     found: dict[str, tuple[dict, Path]] = {}
-    for sub in (STATES, STATES_HOLDOUT):
+    for sub in ((STATES, STATES_HOLDOUT) if include_holdout else (STATES,)):
         folder = ds / sub
         if not folder.is_dir():
             continue
