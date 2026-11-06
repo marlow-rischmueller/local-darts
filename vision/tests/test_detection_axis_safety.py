@@ -22,9 +22,11 @@ def scene():
     return rig, {c: cam.calibration() for c, cam in rig.items()}
 
 
-@pytest.fixture(params=["pca", "hough"])
+@pytest.fixture(params=list(itertools.product(("pca", "hough"), (False, True))))
 def config(request):
-    return DetectionConfig(axis_method=request.param)
+    method, enhanced = request.param
+    return DetectionConfig(axis_method=method, axis_close=enhanced,
+                           position_method="supported_pair" if enhanced else "end_supported")
 
 
 def frames(sim, darts, slot=0):
@@ -182,3 +184,58 @@ def test_locator_registry_selects_real_axis_alternatives():
     for name, method in [("pk05c", "pca"), ("pk05c_hough", "hough")]:
         locator = REGISTRY[name]()
         assert locator.name == name and locator.config.axis_method == method
+
+
+@pytest.mark.parametrize("gaps", [(60., 70., 80.), (90., 100., 110.)])
+def test_axis_proposal_recovers_position_without_endpoint_support(scene, gaps):
+    from test_detection_axis import three
+    rig, _ = scene
+    q = np.array([0., 130.])
+    obs = three(rig, q, gaps=gaps, dirs=(0., 60., 120.))
+    config = DetectionConfig(position_method="supported_pair")
+    result = fuse(obs, config)
+    assert (result.x_mm, result.y_mm) == pytest.approx(q, abs=1e-8)
+    assert result.quality is DartQuality.UNSICHER
+
+
+def test_axis_proposal_uses_third_line_and_is_order_independent(scene):
+    from test_detection_axis import three
+    rig, _ = scene
+    obs = three(rig, np.array([0., 130.]), gaps=(80.,) * 3,
+                dirs=(0., 30., 110.), laterals=(0., 0., 8.))
+    # Unabhängiges Orakel: Schnittpunkte, Abstand zur jeweils dritten Geraden.
+    candidates = []
+    for i, j in itertools.combinations(range(3), 2):
+        normals, rhs = [], []
+        for o in (obs[i], obs[j]):
+            a, b = np.asarray(o.axis_mm)
+            d = (b - a) / np.linalg.norm(b - a)
+            normal = np.array([-d[1], d[0]])
+            normals.append(normal)
+            rhs.append(normal @ a)
+        x = np.linalg.solve(normals, rhs)
+        a, b = np.asarray(obs[3 - i - j].axis_mm)
+        d = (b - a) / np.linalg.norm(b - a)
+        error = abs(np.array([-d[1], d[0]]) @ (x - a))
+        candidates.append((error, x))
+    expected = min(candidates, key=lambda c: c[0])[1]
+    for perm in itertools.permutations(obs):
+        result = fuse(perm, DetectionConfig(position_method="supported_pair"))
+        assert (result.x_mm, result.y_mm) == pytest.approx(expected, abs=1e-8)
+        assert result.quality is DartQuality.UNSICHER
+
+
+def test_axis_proposal_preserves_safe_solution_exactly(scene):
+    from test_detection_axis import three
+    rig, _ = scene
+    obs = three(rig, np.array([0., 130.]), laterals=(0., 0., 1.))
+    original = fuse(obs)
+    assert original.quality is DartQuality.SICHER
+    assert fuse(obs, DetectionConfig(position_method="supported_pair")) == original
+
+
+@pytest.mark.parametrize("name", ["pk05c", "pk05c_hough"])
+def test_evaluation_rejects_axis_profile_in_unconfigured_machine(tmp_path, name):
+    from localdarts_vision.evaluation.runner import Options, EvaluationAbort, run
+    with pytest.raises(EvaluationAbort, match="Modus einzeln"):
+        run(Options([tmp_path / 'dataset'], tmp_path, tmp_path / 'out', locator=name, modus='automat'))

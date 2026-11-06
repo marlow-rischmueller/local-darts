@@ -91,7 +91,7 @@ class DetectionMachine:
 - Das Spitzenende wählt `fuse` per Konsens über alle Kamerakombinationen; `observe_camera` liefert beide Enden.
 - `mehrdeutig` hängt nur noch an nachgewiesenen zusätzlichen Strukturen oder Achsen, nicht am Flächenverhältnis.
 - Eine nicht aussagekräftige Texturprüfung (Sättigung, konstante Werte) gilt als unbekannt und verhindert `SICHER`.
-- **Dokumentierte Grenze (Review 3):** Zwei Darts, die innerhalb eines Ruheintervalls (`settle_s` = 0,3 s) gleichzeitig landen, sich dabei in allen drei Kameras so überlagern, dass kein Restpixel- oder Zweitstrukturmerkmal anschlägt, und deren Spitzen wenige Millimeter auseinanderliegen, können zu einer sicheren Zwischenposition verschmelzen (Beispiel: Spitzen (48,06; 67,28) und (55,13; 69,66), Ergebnis SICHER bei (51,6; 69,9), Streuung 2,9 mm). Im Spiel ist das praktisch ausgeschlossen, weil der Automat jeden Dart gegen das Bild davor auswertet. Folge: Eine Zwischenposition ist möglich, die Korrektur des Darts bleibt jederzeit möglich. Es gibt dafür keine weitere Heuristik.
+- **Historischer Fehler (Review 3, inzwischen Regression):** Zwei Darts innerhalb eines Ruheintervalls konnten zu einer sicheren Zwischenposition verschmelzen. Die frühere Begründung „im Spiel praktisch ausgeschlossen“ ist durch Review PK-05c widerlegt: Der Automat vergleicht nach Ruhe gegen die letzte abgeschlossene Basis. Beide Reviewpaare und die fünf historischen Sweep-Fälle sind jetzt Sicherheitsregressionen, siehe Nachbesserung unten.
 
 ## Teil c: Achsenschnitt (06.11.2026, E-18)
 Anlass: Im Replay stimmen die Achsen der drei Kameras median auf 0,64 bis 1,38 mm überein, die gemeldeten Endpunkte streuen dagegen median 15 mm (`docs/m3/PK-10-linsenmodell-analyse.md`). Die Achse enthält den Eintrittspunkt auch dann, wenn die Spitze aus der Maske fällt; der sichtbare Endpunkt liegt außerdem über der Ebene und erzeugt Parallaxe.
@@ -100,7 +100,7 @@ Anlass: Im Replay stimmen die Achsen der drei Kameras median auf 0,64 bis 1,38 m
 
 **Fusion (`fuse`):**
 - Position ist der Kleinste-Quadrate-Schnitt aller gültigen Achsen in der Board-Ebene, nicht ein Endpunktmittel.
-- `SICHER` verlangt wie E-10 drei Kameras und mindestens 4 mm Drahtabstand. Maß für „innerhalb 3 mm“ ist künftig der größte Querabstand der Achsen zum gemeinsamen Schnitt (`axis_residual_mm`, Standard 3,0). Die Strenge sinkt dadurch nicht: Der Endpunkt jeder Kamera bleibt Plausibilitätsprüfung. Der Schnitt muss in Spitzenrichtung vor dem Flight-Ende liegen, und der Abstand zum boardseitigen Endpunkt darf `max_tip_gap_mm` nicht überschreiten (Standard 40, begründet aus der Länge von Spitze und Schaft, im Replay prüfen).
+- `SICHER` verlangt wie E-10 drei Kameras und mindestens 4 mm Drahtabstand. Der größte Querabstand zum gemeinsamen Schnitt (`axis_residual_mm`, Standard 3,0) ist nur ein Konsistenzmaß, keine Ortsfehlergrenze. Seit der Nachbesserung muss der Drahtabstand zusätzlich die fortgepflanzte Positionsunsicherheit decken. Der Endpunkt bleibt Plausibilitätsprüfung für `SICHER`: Schnitt vor dem Flight-Ende, Abstand zum boardseitigen Ende höchstens `max_tip_gap_mm` (40). Unsichere Positionsvorschläge im neuen Auswertungsprofil benötigen diese Endpunktstütze nicht.
 - Mindestwinkel: Die drei Achsen müssen paarweise ausreichend verschieden sein, sonst ist der Schnitt schlecht bestimmt und das Ergebnis höchstens `UNSICHER`.
 - Zwei Achsen liefern immer nur `UNSICHER`, weil ihr Schnitt keinen Restfehler kennt.
 - Bestehende Sperren bleiben: mehrdeutige Struktur, Lichtwechsel, fehlende Textur, Muster in der Ebene.
@@ -137,6 +137,74 @@ Daten: 45 Aufnahmen vom 24.10.2026 mit den eingebetteten Homographien. Keine Wah
 - Tip-Gap je Kamera: bei SICHER (45 Werte) Median 3,2, P90 11,4, Maximum 13,8 mm. In allen 36 Aufnahmen mit drei Achsen (108 Werte) Median 3,7, P90 79,6, Maximum 328 mm, 15 Werte über 40 mm. Die Grenze 40 mm liegt damit deutlich über den sicheren Fällen und trennt grobe Maskenfehler ab.
 
 ### Bekannte Grenzen Teil c
-- **Synthetik, zwei gleichzeitig neue Darts:** Zufallssweep aus zwei Läufen mit 8 bis 70 mm Abstand: 5 von 650 Paaren `SICHER`, davon 4 mehr als 4 mm neben beiden Darts (bis 14,4 mm, ein Fall mit 46,9 mm Dartabstand). Das geht über die Grenze aus Review 3 hinaus. Im Spiel wertet der Automat jeden Dart gegen das Bild davor aus, darum bleibt es eine dokumentierte Grenze ohne weitere Heuristik.
+- **Historischer Sicherheitsfehler:** 5 von 650 gleichzeitig neuen Dartpaaren wurden `SICHER`, vier über 4 mm neben beiden Spitzen. Alle fünf sind aus den ursprünglichen Zufallsfolgen rekonstruiert und als feste Regressionen enthalten. Der Automat schützt nicht grundsätzlich davor; eine zusätzliche Strukturprüfung ist umgesetzt.
 - Die Fälle `endpunkt` mit kleinem Restfehler (zwei Aufnahmen, Gap 63,3 und 94,8 mm) passen nicht zu `max_tip_gap_mm`. Sie bleiben `UNSICHER`; die Maskenursache ist nicht untersucht.
 - `DetectionMachine._agreeing_tips` vertauscht Enden weiter nach Endpunktnähe, bevor `fuse` läuft. Vertauscht es ein richtiges Ende, greift die Flight-Regel und das Ergebnis wird `UNSICHER`. Das wirkt nur in die sichere Richtung, senkt aber möglicherweise die Quote; die Replay-Zahlen oben laufen ohne Automat.
+
+## Nachbesserung und Achsenvergleich (07.11.2026)
+
+Status: **SIMULIERT / REPLAY**, unabhängiges Review ausstehend. WIP-Basis `3e96792` vom Manager gesichert; anschließende Änderungen uncommittet. Keine produktive Kalibrierung, Leererkennung oder Holdout-Daten geändert/verwendet. PK-10-Werkzeuge `vision/tools/pk10_{analyse,diagnostics,tables}.py` sind im aktuellen Stand vorhanden (Reviewbefund 4 bezog sich auf den früheren Stand); die PK-10-Analyse wurde hier nicht neu ausgeführt.
+
+### Sicherheitsreparaturen
+
+- **Befund 1 → `fuse._position_uncertainty`, `observe_camera`:** Neues Diagnosefeld `FusedDart.position_uncertainty_mm`. Jeder Bildachsenendpunkt erhält über den vollständigen lokalen Jacobian der Kalibrierung ein Querfehlerbudget (`CameraObservation.axis_endpoint_error_mm`). Pixelbudget: `axis_pixel_error_px=1`, ein Pixel für die Rasterlokalisierung, nicht auf Feldlabels abgestimmt. Bei Hough kommt der Hebelarm mal Sinus des halben Winkelbins hinzu. Am Schnitt werden beide Endfehler mit `|1-t|` und `|t|` interpoliert/extrapoliert; dazu kommt der größte beobachtete Achsenrest. Für die Matrix der Einheitsnormalen N ist die maximale Norm von `N⁺ b` über alle Vorzeichenkombinationen dieser Budgets die Positionsunsicherheit. Kleine Schnittwinkel verstärken damit den Ortsfehler. `wire_distance_mm` muss mindestens diese Unsicherheit, `spread_mm` und 4 mm abdecken. `spread_mm` bleibt aus Kompatibilitätsgründen unverändert; Restfehler und Positionsunsicherheit sind verschiedene Größen.
+- Die D17-Reproduktion liefert bei PCA Rest **1,828 mm**, Unsicherheit **7,041 mm**, Drahtabstand **4,785 mm**: **UNSICHER, drahtnah**, statt falschem SICHER. Der gemessene Ortsfehler der Reproduktion ist 6,21 mm. Im Automaten werden beim Endentausch auch die zugehörigen Fehlerbudgets getauscht.
+- **Befund 2 → `observe._forked`:** Zusätzlich zur bisherigen Prüfung über die Gesamtlänge werden zwei benachbarte 3-px-Abschnitte mit mindestens 6 px Querlücke im spitzenseitigen Schaftbereich als mehrdeutig behandelt. Die 6 px liegen über dem bisherigen 5-px-Schließkern; der Schaftbereich ist der bereits vorhandene `shaft_min_fraction=0.3`. So bleiben kurz getrennte Spitzen erkennbar, auch wenn die Projektionen später zusammenlaufen. Das ist eine konservative Strukturheuristik, kein Nachweis für jede denkbare Überdeckung. Die ältere, am Oktober-Replay gewählte `fork_fraction=0.4` bleibt zusätzlich bestehen; sie ist kein unabhängiger Sicherheitsnachweis.
+- **Befund 3 → `observe_camera`:** Jedes Zusatzstück der Bandsuche bekommt eine eigene Texturprüfung. Erhaltene Textur (`kept`) schließt es aus. Unbekannte Textur darf den unsicheren Endpunkt ergänzen, propagiert aber `texture_unknown` und sperrt `SICHER`. Die 5×5-Schattenfälle verschieben den Endpunkt nicht mehr.
+- Regressionen in `test_detection_axis_safety.py`: D17 direkt und im Automaten, beide Reviewpaare direkt/im Ruhefenster, alle fünf Sweep-Fälle (Seeds 77/78, ursprüngliche Rauschslots), Schatten je Kamera, unbekannte Zusatztextur, Fehlerfortpflanzung/Winkel, Drahtprüfung bei Restfehler null. Die Bildfälle laufen für PCA und Hough, jeweils mit altem und neuem Positions-/Maskenprofil. Bestehende Tests wurden nicht abgeschwächt.
+
+### Wählbare Verfahren und unsichere Vorschläge
+
+- `DetectionConfig.axis_method`: `pca` (bisheriger Abschnittsfit unverändert) oder `hough`. Hough sucht mit `cv2.HoughLinesP` auf einem morphologischen Mittellinienskelett. Längster Linienzug, deterministische Gleichstandsauflösung; gemeinsame Endpunkt- und Sicherheitsprüfungen. Parameter: Mindestlänge 12 px (vier Abschnitte), Lückenüberbrückung 6 px (zwei Abschnitte), acht Stimmen, Winkelraster 1°. Keine neuen Pakete, keine Optimierung dieser Werte an den 85 Labels.
+- `DetectionConfig.position_method`: Standard `end_supported` erhält die bisherige Auswahl. `supported_pair` ändert ausschließlich **UNSICHER**: Bei drei Achsen gewinnt der nicht parallele Paarschnitt mit dem geringsten Abstand zur übrigen Achse; bei zwei Achsen ihr Schnitt. Endpunkte sind keine Vorbedingung für diesen Vorschlag. Ohne brauchbaren Schnitt bleibt das bisherige Ergebnis. `reason` bekommt das Präfix `achsenvorschlag_`; `axis_residual_mm` berücksichtigt weiterhin alle gültigen Achsen. Sichere Ergebnisse bleiben exakt der geprüfte Dreiachsenschnitt. Die dritte Achse beweist keinen Ausreißer und hebt die Qualität nicht an.
+- `DetectionConfig.axis_close`: Standard `False`; bei `True` zusätzliche gerichtete Schließung entlang der vorläufigen Achse der Hauptkomponente. Linienkern mit doppeltem bisherigem Schließradius, bei 5×5 also 9 px, ohne breiteren Querkern. Danach unveränderte Textur-, Zweitstruktur- und Verzweigungsprüfungen. Bei großer Abdeckung wird der zusätzliche Fit übersprungen. Diese Variante ist auf den 85 Fällen explorativ ausgewählt, keine unabhängige Validierung.
+- `evaluation.locator.REGISTRY`: `pk05c` = PCA, `supported_pair`, `axis_close=True`; `pk05c_hough` identisch mit Hough. `pk05` bleibt das Kompatibilitätsprofil des aktuellen Codes, **nicht** der archivierte PK-05-alt-Benchmark. Die neuen Profile sind für `--modus einzeln`. Der Auswertungsautomat lehnt abweichende Konfigurationen ab, statt versehentlich Standard-Detection mit anders benannten Metadaten zu messen. `DetectionMachine` und seine Standardkonfiguration bleiben ansonsten unverändert, insbesondere `empty_max_full_px`.
+
+### Ursachenempfehlungen 1–3: Ablation auf allen Burstbildern
+
+85 hand platzierte Darts je Bild, identische Dev-/Probe-Splits und szenenweise Lagekorrektur. Feldlabels sind die Wahrheit; Positionen ±3 mm Augenmaß, grenznahe Fälle nur Labels. Auswahl auf denselben 85 Fällen bedeutet Auswahlverzerrung. Die drei Burstbilder sind Wiederholungen derselben Darts, **nicht 255 unabhängige Versuche**.
+
+| Kandidat | Feld korrekt Bild 0 / 1 / 2 (je 85) | Spanne |
+|---|---|---|
+| PK-05 alt, Manager-Baseline | 50 / 56 / 59 | 58,8–69,4 % |
+| WIP PCA, Endpunktstütze | 55 / 59 / 59 | 64,7–69,4 % |
+| WIP Hough, Endpunktstütze | 57 / 62 / 57 | 67,1–72,9 % |
+| PCA, unsicherer Dreiachsenschnitt | 70 / 70 / 72 | 82,4–84,7 % |
+| PCA, unsicherer gestützter Paarschnitt | 74 / 71 / 73 | 83,5–87,1 % |
+| Hough, unsicherer gestützter Paarschnitt | 74 / 68 / 67 | 78,8–87,1 % |
+| PCA + gerichteter Schluss + Paarschnitt | 77 / 74 / 76 | 87,1–90,6 % |
+| PCA + verlängertes Band + Paarschnitt | 73 / 72 / 72 | 84,7–85,9 % |
+| PCA + gerichteter Schluss + verlängertes Band + Paarschnitt | 77 / 75 / 76 | 88,2–90,6 % |
+| PCA + Altdartpixel-Ausschluss + Paarschnitt | 77 / 72 / 75 | 84,7–90,6 % |
+
+**Entscheidung:** Paarschnitt und gerichteter Schluss verbessern alle drei Bilder und werden übernommen. Die Bandverlängerung über eine sichtbare Objektlänge bringt isoliert keine stabile Verbesserung; zusätzlich zum gerichteten Schluss gewinnt sie nur auf Bild 1 einen Fall. Nicht übernommen. Der Altdartversuch entfernt Pixel, die im Vorherbild von der ersten Basis seit dem letzten Leer-/Entnahmeübergang abweichen; keine Wahrheitsposition wird verwendet. Er hilft gegenüber unveränderter Maske auf allen Bildern, bleibt aber auf Bild 1/2 unter dem gerichteten Schluss. Er benötigt zusätzliche Zustandshaltung und kann neuen Dartanteil auf einem alten Dart entfernen. Ohne gemessenen Zusatznutzen zur gewählten Variante nicht übernommen; kein behaupteter additiver Gewinn.
+
+Die Rohablation konserviert Freigaben zusätzlich über einen Vergleich mit dem unveränderten PCA-Ergebnis. Eine gesonderte Nachrechnung ohne diesen Versuchsfilter ergibt für gerichteten Schluss + Paarschnitt **2/3/2 SICHER, jeweils 0 falsch**, bei unveränderten 77/74/76 korrekten Feldern. Dieser zusätzliche Versuchsfilter ist kein Produktcode. Alle Abzweigungen/Parameter und Berichte: `.local/pk14/pk05c/compare_candidates.py`, `ablation-f{0,1,2}/<Kandidat>/{results.jsonl,summary.json,summary.md}`. Nur die Eingabebeobachtungen werden für Nachrechnungen gecacht (`observations.pkl`); Bild-/Kalibrierhashprüfungen erfolgen durch den Auswertungsrunner.
+
+### Finaler Vergleich und Tests
+
+Identische Maske (gerichteter Schluss), Sicherheitsregeln, Kalibrierung und unsichere Paarauswahl; nur `axis_method` unterscheidet PCA/Hough. Alle Intervalle 95 % Wilson, je Lauf 85 Darts.
+
+| Verfahren / Bild | Feld korrekt [Wilson] | SICHER korrekt | falsch SICHER [Wilson, von SICHER] | Erkennung Median / P95 / Maximum ms |
+|---|---|---:|---|---|
+| PCA 0 | 77/85 = 90,6 % [82,5; 95,2] | 2 | 0 [0; 65,8] | 66,4 / 107,6 / 152,2 |
+| PCA 1 | 74/85 = 87,1 % [78,3; 92,6] | 3 | 0 [0; 56,1] | 66,5 / 103,8 / 138,2 |
+| PCA 2 | 76/85 = 89,4 % [81,1; 94,3] | 2 | 0 [0; 65,8] | 65,4 / 88,6 / 118,0 |
+| Hough 0 | 75/85 = 88,2 % [79,7; 93,5] | 3 | 0 [0; 56,1] | 85,8 / 140,5 / 197,8 |
+| Hough 1 | 73/85 = 85,9 % [76,9; 91,7] | 3 | 0 [0; 56,1] | 72,7 / 85,5 / 92,6 |
+| Hough 2 | 69/85 = 81,2 % [71,6; 88,1] | 1 | 0 [0; 79,3] | 81,9 / 101,4 / 122,1 |
+| PCA, Zustand, Bild 0 | 77/85 = 90,6 % [82,5; 95,2] | 3 | 0 [0; 56,1] | 73,2 / 90,2 / 107,5 |
+
+**Messung:** Spanne PCA 87,1–90,6 %, Hough 81,2–88,2 %. SICHER-Quote PCA je Bild 2,4 / 3,5 / 2,4 %; Wilson für 2/85 [0,6; 8,2] %, für 3/85 [1,2; 9,9] %. Hough 3,5 / 3,5 / 1,2 %, für 1/85 [0,2; 6,4] %. Kein Lagefehler und kein falsch SICHER in allen sieben Läufen, einschließlich Zustandslage-Gegenprobe. **Interpretation:** PCA gewinnt hier auf jedem Burstbild und im schlechtesten Bild; die Intervalle überlappen deutlich. Keine Behauptung einer allgemeinen Überlegenheit oder kleinen Fehlerrate. Rohdaten `final-pk05c-szene-f{0,1,2}`, `final-pk05c_hough-szene-f{0,1,2}` und `final-pk05c-zustand-f0`, kompakt `comparison.md`.
+
+**RED/GREEN:** Ursprünglich sechs rote Reviewtests (D17, Paar direkt/Automat, drei Schattenkameras), danach alle fünf rekonstruierten Sweep-Fälle rot; das schon abgefangene ältere Reviewpaar blieb grün. Vier zusätzliche Tests für die endpunktunabhängigen Vorschläge waren vor Implementierung rot. Final **63 Sicherheitstests grün**, einschließlich beider Achsenmethoden und beider Profile. Gezielter Lauf: **539 bestanden, 3 übersprungen**, danach zwei zusätzliche Automaten-Konfigurationstests bestanden. Abschlusslauf aller `tests/test_detection_*.py`: **577 bestanden, 5 übersprungen** (fehlender optionaler `LOCALDARTS_TEST_DATA`-Oktober-Replay; die fünf sind keine Sicherheitsregressionen). Alle `tests/test_evaluation_*.py`: **142 bestanden**. `git diff --check` ohne Befund. Alle Läufe mit dem Hauptprojekt-Python 3.13.16, Worktree-Import nachgewiesen, pytest-Temp unter `%TEMP%`, keine Worktree-venv.
+
+### Reproduktion, Laufzeit und Grenzen
+
+Finale CLI-Messung: `.local/pk14/pk05c/final_runs.py`, aus dem Worktree-Verzeichnis `vision`, vorhandenes Hauptprojekt-Python und `PYTHONPATH=src`. Das Skript ruft die unveränderte CLI mit den beauftragten Datensatz-/Kalibrierpfaden auf, beide Verfahren mit `--lage szene --modus einzeln --frame 0/1/2`, den Gewinner zusätzlich mit `--lage zustand --frame 0`. Ein OpenCV-Thread wird explizit mit `cv2.setNumThreads(1)` gesetzt. Quellhashes: `final-source-sha256.json`. Die frühen WIP-Läufe liefen tatsächlich mit acht Threads; die Umgebungsvariable allein begrenzte sie nicht.
+
+Laufzeit auf dem **Dell / Intel Core i3-10100**, Windows 11, Python 3.13.16, OpenCV 4.14.0, **parallel genutzter Rechner**: Die Tabellenzeit umfasst drei `observe_camera` plus `fuse` (`verfahren` in `timing.json`). In den sechs Szenenläufen blieb sie jeweils unter 200 ms. **Das gilt nicht für den ganzen Offline-Lauf inklusive PNG-Lesen und Lagekorrektur:** PCA-Szenenläufe inklusive dieser Schritte: Median 185–187 ms, P95 1,85–1,89 s, Maximum bis 2,83 s. Die initiale SIFT-Lagekorrektur einer Szene dominiert diese Spitzen; sie ist keine regelmäßige Dart-Lokalisierung. Kein Nachweis eines 200-ms-Budgets für vollständige Dekodierung plus laufende Lagekorrektur, keine Live-/USB-Durchsatzgarantie. Keine globale Threadzahl im Produktmodul verändert.
+
+Bei Lage **zustand** wird SIFT je Platzierung wiederholt: reine Erkennung maximal 107,5 ms, gesamte Verarbeitung Median **1,94 s**, P95 **2,12 s**, Maximum **2,34 s**. Auch diese Gegenprobe ist keine geeignete Architektur für eine laufende 200-ms-Gesamtpipeline. Die Prüfung der gespeicherten Quellhashes nach allen Läufen war erfolgreich; zwischen Messung und Abschluss wurde nur Dokumentation ergänzt.
+
+Die geometrische Unsicherheit ist ein konservativ fortgepflanztes **Modellbudget**, kein kalibriertes 95-%-Intervall und keine absolute Fehlergarantie. Gemeinsame Kalibrierfehler, falsche gemeinsame Achsen und vollständig verdeckte Doppelwürfe können unentdeckt bleiben. 0 beobachtete falsche SICHER bei kleinen Fallzahlen ist kein Nachweis einer kleinen Fehlerrate. Wilson-Intervalle werden je Lauf genannt, Burstbilder nicht gepoolt. Kein Wurfdynamik- oder Live-USB-Nachweis; der Dell wird parallel genutzt. Auswahl und Messung erfolgten auf Dev/Probe, Holdout blieb unangetastet.

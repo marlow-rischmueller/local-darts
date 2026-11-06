@@ -297,7 +297,8 @@ def run(options: Options) -> int:
         raise EvaluationAbort(f"Unbekanntes Verfahren {options.locator!r} "
                               f"(bekannt: {', '.join(sorted(locator_module.REGISTRY))})")
     locator = factory()
-    if options.modus == "automat" and not isinstance(locator, Pk05Locator):
+    if options.modus == "automat" and (not isinstance(locator, Pk05Locator)
+                                       or locator.config != DetectionConfig()):
         raise EvaluationAbort("Der Automat verwendet die DetectionMachine (pk05); "
                               "andere Verfahren laufen im Modus einzeln")
 

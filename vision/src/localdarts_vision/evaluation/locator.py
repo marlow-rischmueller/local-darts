@@ -105,12 +105,15 @@ class Pk05Locator:
 class Pk05cLocator(Pk05Locator):
     name = "pk05c"
 
+    def __init__(self, config: DetectionConfig | None = None) -> None:
+        super().__init__(config or DetectionConfig(position_method="supported_pair", axis_close=True))
 
-class Pk05cHoughLocator(Pk05Locator):
+
+class Pk05cHoughLocator(Pk05cLocator):
     name = "pk05c_hough"
 
     def __init__(self) -> None:
-        super().__init__(DetectionConfig(axis_method="hough"))
+        super().__init__(DetectionConfig(axis_method="hough", position_method="supported_pair", axis_close=True))
 
 
 REGISTRY: dict[str, Callable[[], Locator]] = {

@@ -249,7 +249,7 @@ def _position_uncertainty(group, pos) -> float:
     return float(np.linalg.norm(corners @ inverse.T, axis=1).max())
 
 
-def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart:
+def _fuse_end_supported(observations, config: DetectionConfig) -> FusedDart:
     observations = tuple(observations)
     ids = [o.camera_id for o in observations]
     if len(set(ids)) != len(ids):
@@ -272,3 +272,39 @@ def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart
     reason = _blocker(found, valid, used, pos, config)
     quality = DartQuality.UNSICHER if reason else DartQuality.SICHER
     return _result(quality, pos, used, valid, observations, config, reason)
+
+
+def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart:
+    """Freigabe und Positionsvorschlag getrennt: supported_pair ändert nur UNSICHER.
+
+    Kurze Masken dürfen den Achsenschnitt als Vorschlag nicht verhindern. SICHER
+    behält sämtliche Endpunkt-, Struktur- und Unsicherheitsprüfungen sowie seine
+    LS-Position. Die dritte Gerade wählt einen Paarschnitt, qualifiziert ihn aber
+    nicht als sicheren Treffer; mit drei Geraden ist kein Ausreißer bewiesen.
+    """
+    if config.position_method not in ("end_supported", "supported_pair"):
+        raise ValueError(f"Unbekanntes Positionsverfahren: {config.position_method}")
+    observations = tuple(observations)
+    original = _fuse_end_supported(observations, config)
+    if config.position_method == "end_supported" or original.quality is not DartQuality.UNSICHER:
+        return original
+    valid = sorted((o for o in observations if o.found and o.axis_mm is not None
+                    and np.all(np.isfinite(o.axis_mm)) and o.tip_mm is not None
+                    and np.all(np.isfinite(o.tip_mm)) and _axis(o)[1] is not None),
+                   key=lambda o: o.camera_id)
+    if len(valid) < 2:
+        return original
+    used, pos = valid, _intersect(valid, config)
+    if len(valid) >= 3:
+        candidates = []
+        for pair in itertools.combinations(valid, 2):
+            x = _intersect(pair, config)
+            if x is not None:
+                support = max(_axis_dist(o, x) for o in valid if o not in pair)
+                candidates.append((support, tuple(o.camera_id for o in pair), pair, x))
+        if candidates:
+            _, _, used, pos = min(candidates, key=lambda a: a[:2])
+    if pos is None:
+        return original
+    return _result(DartQuality.UNSICHER, pos, used, valid, observations, config,
+                   "achsenvorschlag_" + (original.reason or "unsicher"))
