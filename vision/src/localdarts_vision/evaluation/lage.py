@@ -63,6 +63,17 @@ class LageProvider:
         versatz = None if error else self._offset(calibrations, placement)
         return LageResult(calibrations, drift, error, versatz, time.perf_counter() - started)
 
+    def scene_calibrations(self, dataset_id: str, scene_id: str, empty_state_id: str | None,
+                           reader: Reader) -> tuple[dict, float]:
+        """Szenenkalibrierung unabhängig von Platzierungen; (Kalibrierungen, Sekunden)."""
+        started = time.perf_counter()
+        if self.mode != "szene":
+            return dict(self.base), 0.0
+        key = (dataset_id, scene_id)
+        if key not in self._cache:
+            self._cache[key] = self._compensate(empty_state_id, reader)
+        return self._cache[key][0], time.perf_counter() - started
+
     def _compensate(self, state_id: str | None, reader: Reader):
         if state_id is None:
             return dict(self.base), {c: None for c in self.base}, "kein leerer Zustand vor der Szene"
