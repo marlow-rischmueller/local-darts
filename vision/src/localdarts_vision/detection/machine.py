@@ -450,9 +450,7 @@ class DetectionMachine:
         rows, cols = window
         dx, dy = float(cols.start), float(rows.start)
         calibration = self._calibrations[cid]
-        shift = np.array([[1.0, 0.0, -dx], [0.0, 1.0, -dy], [0.0, 0.0, 1.0]])
-        local = dataclasses.replace(calibration, homography=shift @ calibration.homography,
-                                    image_size=(cols.stop - cols.start, rows.stop - rows.start))
+        local = calibration.cropped((dx, dy), (cols.stop - cols.start, rows.stop - rows.start))
         observation = observe_camera(self._base[cid][window], after, local, self._config.detection)
         if observation.tip_px is None or observation.axis_px is None:
             return observation

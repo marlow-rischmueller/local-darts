@@ -1,4 +1,4 @@
-# PK-10b Schnittstelle Linsenmodell (Version 1)
+# PK-10b Schnittstelle Linsenmodell (Version 2, implementiert)
 
 Grundlage: `docs/m3/PK-10-linsenmodell-analyse.md` (REPLAY). Entscheidung E-17. Ziel: genauere Abbildung Board ↔ Bild und reproduzierbare Neukalibrierung aus Leerbildern, ohne produktive Kalibrierungen zu überschreiben. Die Spitzenortung ist nicht Teil dieses Pakets (PK-05c).
 
@@ -12,12 +12,53 @@ Optionaler Block `projection` (siehe Analyse) mit `model`, `homography_undistort
 - Neues optionales Feld `projection`. `to_image`, `to_board`, `mm_per_px` berücksichtigen es (`mm_per_px` aus dem vollständigen Jacobian). `to_board` invertiert die Radialabbildung mit Abbruch nach Residuum; nicht konvergent oder nicht monoton: `CalibrationError`.
 - Jeder Code, der `homography` direkt verwendet (`validate`, `geometry`, `session`, Detection), arbeitet danach über die vollständige Abbildung.
 
+Öffentliche Python-Signaturen (`localdarts_vision.calibration`, Implementierung in `model.py`):
+
+```python
+RadialProjection(homography_undistorted: np.ndarray,
+                 center_px: tuple[float, float], scale_px: float,
+                 k1: float, k2: float = 0.0,
+                 model: str = "homography_radial_v1")
+CameraCalibration(camera_id, homography, image_size, created_at, rms_px, source,
+                  projection: RadialProjection | None = None, metadata: dict = ...)
+load_calibration(path) -> CameraCalibration
+save_calibration(path, calibration: CameraCalibration, *, fit=None) -> None
+CameraCalibration.to_image(points_mm) -> np.ndarray
+CameraCalibration.to_board(points_px) -> np.ndarray
+CameraCalibration.mm_per_px(point_mm) -> float
+CameraCalibration.undistort(points_px) -> np.ndarray
+CameraCalibration.cropped(offset_px, image_size) -> CameraCalibration
+```
+
+Punktsequenzen ergeben Arrays der Form `(N, 2)` in float64. `mm_per_px` nimmt ein Koordinatenpaar. `projection` ist entweder `None` oder `RadialProjection`; `mapping_homography` liefert H_u, bei Legacy H. Der Loader erhält unbekannte Metadaten inklusive `points` und Provenienz in `metadata`. Der Writer erhält diese Felder und ersetzt Modellfelder durch die aktuellen Werte; ein übergebenes JSON-kompatibles `fit`-Dict wird unverändert gespeichert. Bei Projektion schreibt er Schema 2 und `undistorted=false`. Der Writer liest die Quelldatei nicht erneut; der CLI schützt vorhandene Ausgaben.
+
+Die radiale Inverse verwendet begrenzte Newton-Schritte mit Bisektionsrückfall und bricht bei einem radialen Pixelresiduum unter `1e-11` px ab, spätestens nach 60 Iterationen. Die unverzeichnete radiale Domäne reicht bis zum 1,5-fachen maximalen Eckabstand von `center_px`, normiert durch `scale_px`. Die Ableitung muss auf der gesamten Domäne positiv sein; Pixel außerhalb ihres radialen Bildes werden abgelehnt. Dies ist eine numerische Domäne, keine Genauigkeitszusage außerhalb der vermessenen Boardfläche. Die inverse H-Matrix wird je Kalibrierobjekt zwischengespeichert.
+
 ## Baseline und Drift
 - Die Baseline bindet die vollständige Abbildung samt Bildgröße. Dateien ohne `projection` behalten ihre bisherige Bindung.
 - `compensate`: Merkmale vor dem Homographie-Fit entzerren, Korrektur in der entzerrten Domäne. `SessionCalibration` liefert dieselben Methoden wie `CameraCalibration`, damit Detection nichts unterscheiden muss.
 
+`SessionCalibration.to_image(points_mm)`, `.to_board(points_px)`, `.mm_per_px(point_mm)` und `.cropped(offset_px, image_size)` tragen die Session-Korrektur. `base`, `correction`, `drift_px` und die Legacy-Näherung `homography` bleiben verfügbar. Bei Projektion gilt `D(C_u H_u(board))`. RANSAC verwendet die bestehende 3-px-Schwelle in **entzerrten** Pixeln (Legacy: rohe Pixel). Maske und maximale Drift werden im Rohbild mit vollständig projizierten Stützpunkten beurteilt. Die Korrektur wird nicht gespeichert.
+
+Die neue Baseline-Bindung umfasst Modellname, H_u, Zentrum, Skala, beide Koeffizienten, Bildgröße und die versionierte Konvention `ring_midlines_and_sector_transitions_v1`. Der bestehende Feldname `homography_hash` bleibt; reine H-Dateien verwenden unverändert den bisherigen normalisierten H-Hash. `cropped` verschiebt bei radialer Projektion sowohl H_u als auch das radiale Zentrum; Detection verwendet dadurch dieselbe vollständige Abbildung in Ausschnitten.
+
 ## Fit
-`calibration/fit.py`: `fit_projection(images, start, geometry) -> FitResult`. Kantenpunkte auf Ringmittellinien und Sektorübergängen, Normalbedingungen, Huber-Gewichte, gemeinsamer Fit von H und k1, räumliche Kreuzvalidierung über zusammenhängende Sektoren. Deterministisch. Weicht die Abbildung vom Start stärker ab als `max_start_shift_mm` oder bleibt zu wenig Sektorabdeckung, Ergebnis `FitStatus.ABGELEHNT` mit Grund, nie eine stille Datei.
+`calibration/fit.py` (auch aus `localdarts_vision.calibration` exportiert):
+
+```python
+fit_projection(images, start: CameraCalibration, geometry: BoardGeometry, *,
+               max_start_shift_mm=10.0, min_sectors=14) -> FitResult
+FitResult(status: FitStatus, calibration: CameraCalibration | None,
+          details: str, report: dict)
+FitStatus.ANGENOMMEN
+FitStatus.ABGELEHNT
+```
+
+`images` ist eine Sequenz von BGR-uint8-Arrays in `start.image_size`, keine Dateipfade. Kantenpunkte auf Ringmittellinien und Sektorübergängen, Normalbedingungen, Huber-Gewichte ab 1,5 mm, gemeinsamer Fit von H_u und k1 bei festem Zentrum/Skala und k2=0. Ringmittellinien entstehen aus gepaarten halben Farbkontrasten im Startchart; Sektordrähte aus halbem Helligkeitskontrast. Das radiale Suchfenster reicht 40 mm über jede Bandgrenze hinaus. Sektorabdeckung verlangt radiale und tangentiale Beobachtungen je Sektor.
+
+Fünffache räumliche Kreuzvalidierung hält jeweils vier zusammenhängende Sektoren samt sämtlichen Radien zurück. Pro Bild wird separat auf den übrigen Sektoren trainiert; Wiederholbilder werden nicht als unabhängige Validierung verwendet. Jeder Fold enthält `held_out_sectors` (Indizes 0..19), `rms_mm` und `homography_rms_mm`. Letzteres ist die **unveränderte Legacy-H des Starts**, kein neu gefitteter H-Vergleich; beide Werte verwenden dieselben Testkanten. `report` enthält außerdem `image_hashes` (SHA-256 der dekodierten BGR-Bytes, sortiert), `parameters`, `geometry`, `sectors_used`, gemessenen `max_start_shift_mm`, `normal_rms_mm` und `cross_validation` mit `folds` und den RMS-Aggregaten. Diese Werte messen sichtbare Geometriekanten, keine Treffergüte.
+
+Deterministisch einschließlich Bildreihenfolge. Der Fit prüft den maximalen Abstand `start.to_board(candidate.to_image(support)) - support` auf Bull und Stützringen bis zum Doppelaußenring (3°-Schritte). Überschreitet er `max_start_shift_mm` oder bleibt zu wenig Sektorabdeckung, folgt `ABGELEHNT`, `calibration=None` und ein Grund in `details`. Die Funktion liest und schreibt keine Dateien.
 
 ## Werkzeug
-`python -m localdarts_vision calibrate-fit --camera S15 --images <Ordner> --start <board.json> --out <Ordner>` schreibt `board.json`, Baseline, `overlay.png` (Ringe und Drähte im Bild) und `fit-report.json` in einen **neuen** Ordner. Bestehende `board.json` am Ziel: Abbruch. Identische Eingaben ergeben identische Ausgaben bis auf Zeitstempel. Kein Kamerazugriff; Bilder liefert ein getrennter Schritt.
+`python -m localdarts_vision calibrate-fit --camera S15 --images <Ordner> --start <board.json> --out <Ordner>` schreibt direkt `board.json`, `baseline.json`, `board_reference.png`, `overlay.png` (Ringe und Drähte im Bild) und `fit-report.json` in einen **neuen** Ordner. Jeder bestehende Zielordner, insbesondere eine bestehende `board.json`, führt vor dem Fit zum Abbruch. Die Kamera-ID muss zur Startdatei passen. Referenz ist das nach BGR-Hash erste Leerbild. Fit, Baseline und PNG-Kodierung werden vor dem exklusiven Anlegen des Zielordners geprüft; `board.json` wird zuletzt geschrieben. Abgelehnte Fits erzeugen keine `board.json`. Erfolg: Exitcode 0, Verweigerung/Fehler: 1. Identische Eingaben ergeben identische Ausgaben bis auf Zeitstempel. Kein Kamerazugriff; Bilder liefert ein getrennter Schritt.
