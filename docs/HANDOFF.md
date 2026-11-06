@@ -5,7 +5,7 @@ Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08, E-15).
 **Kurzstart:** Verbindlich sind `docs/quellen/Initialauftrag_2026-11-05.md`, `docs/quellen/Auftrag_2026-11-06_Datensatz.md` und `docs/DECISIONS.md`. Quellen v0.2: `.local/quellen_2026-11-03/`. Tests: `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten: `LOCALDARTS_TEST_DATA=<Projekt>\.local`, rund 11 min), `cd app; .venv\Scripts\python.exe -m pytest`, `cd app; node --test tests/ui/logic.test.mjs`, `node --test vision/tests/web/`.
 
 ## Stand 06.11.2026, 23:35: neue Session, Auftrag „Entwicklung nach Datensatzaufnahme“
-Claude-5-h-Limit lief 22:50 bis 23:30 aus, Agenten fortgesetzt.
+Claude-5-h-Limit lief 22:50 bis 23:30 aus, Agenten fortgesetzt. Offener Nutzerauftrag: Nach Abschluss der Pakete Modellvergleich Codex-Modelle und Subagenten analog `docs/MODELLVERGLEICH.md`, nur aus echten Entwicklungsergebnissen, keine simulierten Tests. Nutzer will laufend über Codex-Läufe informiert werden. Codex-Limit 23:55 alle Läufe abgebrochen, wartet auf Reset durch Nutzer. Danach nur `codex exec resume` für PK-05c und PK-05d (`.local/reviews/pk-05*-astra-resume.md`), keine neuen Astra-Läufe (E-22).
 | Paket | Stand |
 |---|---|
 | PK-14 | `feature/pk-14`, Werkzeug `f594297`, Vertrag `docs/schnittstellen/PK-14-auswertung.md`. Codex Runde 1 NACHBESSERN (`.local/reviews/pk-14-review-1.md`), Tests `eb67b48`, Implementierung läuft. Automat-Modus bis dahin ungültig |
