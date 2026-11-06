@@ -62,3 +62,11 @@ Deterministisch einschließlich Bildreihenfolge. Der Fit prüft den maximalen Ab
 
 ## Werkzeug
 `python -m localdarts_vision calibrate-fit --camera S15 --images <Ordner> --start <board.json> --out <Ordner>` schreibt direkt `board.json`, `baseline.json`, `board_reference.png`, `overlay.png` (Ringe und Drähte im Bild) und `fit-report.json` in einen **neuen** Ordner. Jeder bestehende Zielordner, insbesondere eine bestehende `board.json`, führt vor dem Fit zum Abbruch. Die Kamera-ID muss zur Startdatei passen. Referenz ist das nach BGR-Hash erste Leerbild. Fit, Baseline und PNG-Kodierung werden vor dem exklusiven Anlegen des Zielordners geprüft; `board.json` wird zuletzt geschrieben. Abgelehnte Fits erzeugen keine `board.json`. Erfolg: Exitcode 0, Verweigerung/Fehler: 1. Identische Eingaben ergeben identische Ausgaben bis auf Zeitstempel. Kein Kamerazugriff; Bilder liefert ein getrennter Schritt.
+
+## Nachtrag nach Codex-Runde 1 (06.11.2026)
+Review: `.local/reviews/pk-10b-review-1.md`. Festlegungen:
+1. **Qualitätsgrenzen:** `max_cv_rms_mm=1.5`, `max_train_rms_mm=1.5` (Messung: 0,69 bis 0,84 mm CV). Darüber `ABGELEHNT`, Gründe `cv_zu_gross`, `rest_zu_gross`.
+2. **Kreuzvalidierung:** Sie bewertet das ausgegebene Modell: Alle Bilder fließen gemeinsam ein, zurückgehalten werden ganze Sektorblöcke. Zusätzlich wird der Restfehler je Bild unter dem gemeinsamen Modell gemessen; `max_image_rms_mm=1.8`, Grund `bewegung_zwischen_bildern`.
+3. **Fremdobjekte:** Fit prüft Bilder gegen Abweichungen untereinander (Bewegung im Satz) und gegen das erwartete Boardmuster im entzerrten Bild (Zellen je Sektor und Ring). Grund `fremdobjekt_verdacht`. Hand und Dart im Bild führen zu `ABGELEHNT`; die vorhandenen Leerbilder bleiben `ANGENOMMEN`. `overlay.png` bleibt zusätzlich zur Sichtprüfung nötig.
+4. **Starttoleranz:** Vor dem Fit läuft eine grobe Translationssuche bis 12 px; `max_start_shift_mm` zählt erst danach und liegt bei 20. Ein Start, der um ±6 px in x oder y danebenliegt, ist auf den echten Leerbildern anzunehmen. Falsche Kameras bleiben abgelehnt.
+5. **Atomar:** Das Werkzeug schreibt alles in einen Temp-Ordner neben dem Ziel und benennt ihn zuletzt um. Ein abgebrochener Lauf hinterlässt keinen Zielordner.
