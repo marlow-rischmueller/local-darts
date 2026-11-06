@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>LocalDarts · Datensatzaufnahme</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="topline"><strong>LocalDarts · Datensatzaufnahme</strong><span id="session">Verbinden …</span></div>
+    <div id="connection" class="banner fehler" role="alert" hidden></div>
+    <div id="phase" class="banner warten" role="status">Starten · Sitzung laden …</div>
+  <section id="deviation" class="deviation" aria-label="Boardabweichung" hidden>
+    <p id="deviation-text"></p>
+    <form id="accept-form"><label>Steckende Darts <input id="accept-darts" maxlength="20" inputmode="numeric" placeholder="z. B. 1, 2 (leer: keine)"></label><label>Grund <input id="accept-reason" required maxlength="1000" placeholder="Was ist passiert?"></label><button type="submit" class="danger">Als neue Referenz übernehmen</button></form>
+  </section>
+  </header>
+  <noscript>Für diese lokale Oberfläche muss JavaScript aktiviert sein.</noscript>
+  <main>
+    <section class="board-column" aria-label="Board und Zielposition">
+      <div id="board-host"></div>
+      <div class="legend"><span class="key next">＋ Nächster</span><span class="key placed">● Gesteckt</span><span class="key confirmed">○ Bestätigt</span><span class="key actual">◇ Eigener Klick</span><details class="legend-more"><summary>Hilfe</summary><p class="small">Punkt Ø 2 mm · gestrichelter Punkt = abweichendes Soll · Führungslinien zu Dartnummern</p></details></div>
+    </section>
+    <section class="guide" aria-label="Anweisung und Aufnahme">
+      <div class="instr">
+        <p id="progress" class="progress"></p>
+        <h1 id="instruction">Auf Sitzung warten …</h1>
+        <div id="flags" class="flags" role="status" hidden></div>
+        <div id="message" class="message" role="alert" hidden></div>
+      </div>
+      <section id="zoom-panel" class="zoom-panel" aria-label="Zielposition vergrößert" hidden>
+        <div id="zoom-host"></div>
+        <div><h2>Detail ±30 mm</h2><p id="boundary-text"></p><p class="small">Gelb: Feldgrenze · Spitze hier anklickbar</p></div>
+      </section>
+      <ol id="dart-order" class="dart-order" aria-label="Reihenfolge der Darts"></ol>
+      <section id="cameras" class="cameras" aria-label="Kamerazustand"></section>
+      <section id="confirmation" class="confirmation" aria-label="Aufnahme bestätigen" hidden>
+        <div id="previews" class="previews"></div>
+        <p id="capture-info" class="small"></p>
+        <form id="confirm-form">
+          <fieldset id="occupancy" hidden><legend>Steckt noch · Belegung auf allen Bildern prüfen</legend><div id="occupancy-options"></div></fieldset>
+          <div class="confirm-row">
+            <button id="confirm-target" class="primary" type="button">Feld wie geplant bestätigen</button>
+            <button id="confirm-empty" class="primary" type="button" hidden>Belegung bestätigen · Entnahme</button>
+            <label>Unsicherheit <select id="uncertainty" name="uncertainty_mm"><option value="2">2 mm</option><option value="3" selected>3 mm</option><option value="5">5 mm</option><option value="10">10 mm</option></select></label>
+            <label>Verdeckung <select id="occlusion" name="occlusion"><option value="keine">Keine</option><option value="teilweise">Teilweise</option><option value="stark">Stark</option></select></label>
+          </div>
+          <details id="more" class="more"><summary>Feld eingeben · unbestimmt · nicht platziert · Notiz</summary>
+          <div id="correction">
+            <p class="small">Spitze auf dem Board anklicken oder Feld von Hand eingeben. Ein Klick ist eine Schätzung.</p>
+            <label>Tatsächliches Trefferfeld <input id="field" name="field" list="fields" autocomplete="off" placeholder="z. B. S20, D20, T5, Bull, Miss"></label>
+            <datalist id="fields"><option value="S25">Äußerer Bull (25)</option><option value="D25">Innerer Bull (50)</option><option value="MISS"></option></datalist>
+            <label>Positionsmethode <select id="method" name="method"><option value="keine">Nur Trefferfeld, keine Position</option><option value="klick_grafik">Klick auf Grafik · geschätzt</option><option value="vermessen">Position von Hand vermessen</option></select></label>
+            <div id="coordinates" class="coordinates" hidden>
+              <label>x rechts (mm) <input id="x-mm" name="x_mm" type="number" step="any" min="-225" max="225"></label>
+              <label>y oben (mm) <input id="y-mm" name="y_mm" type="number" step="any" min="-225" max="225"></label>
+            </div>
+            <p id="selection-info" class="small">Noch keine tatsächliche Position angegeben.</p>
+            <button type="submit" data-outcome="korrigiert">Korrektur bestätigen</button>
+          </div>
+          <label>Notiz <textarea id="note" name="note" rows="2" maxlength="4000" placeholder="Optional: Besonderheiten dieser Aufnahme"></textarea></label>
+          <div class="button-row"><button type="button" id="uncertain">Unbestimmt</button><button type="button" id="not-placed">Nicht platziert</button></div>
+          </details>
+        </form>
+        <section id="conflict" class="conflict" role="alert" hidden>
+          <h2>Feld und Position widersprechen sich</h2>
+          <p id="conflict-text"></p>
+          <div class="button-row"><button id="accept-conflict" class="danger" type="button">Widerspruch bewusst übernehmen</button><button id="cancel-conflict" type="button">Eingabe korrigieren</button></div>
+        </section>
+      </section>
+    </section>
+  </main>
+  <footer id="actionbar" class="actionbar">
+    <section id="fallback" class="fallback" aria-label="Manuelle Aufnahme">
+        <button id="manual" type="button">Jetzt aufnehmen</button>
+        <details><summary>Schritt überspringen …</summary>
+          <form id="skip-form"><label>Grund <input id="skip-reason" required maxlength="1000" placeholder="Warum wird der Schritt übersprungen?"></label><button type="submit" class="danger">Schritt überspringen</button></form>
+        </details>
+      </section>
+    <button type="button" id="retake" hidden>Neu aufnehmen</button>
+  </footer>
+  <div id="lightbox" class="lightbox" hidden role="dialog" aria-label="Vorschau vergrößert"><img alt="Vorschau vergrößert"></div>
+</body>
+</html>

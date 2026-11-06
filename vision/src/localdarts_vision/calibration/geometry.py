@@ -106,6 +106,12 @@ def _single_transition(prof: np.ndarray, left: float, right: float) -> bool:
 
 
 def homography_hash(calibration: CameraCalibration) -> str:
+    if calibration.projection is not None:
+        # Versioned full mapping binding; preserve the old byte string for legacy files.
+        payload = {"projection": calibration.projection.to_dict(), "image_size": calibration.image_size,
+                   "geometry_convention": "ring_midlines_and_sector_transitions_v1"}
+        text = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        return hashlib.sha256(text.encode("ascii")).hexdigest()
     h = calibration.homography
     scale = h[2, 2] if abs(h[2, 2]) > 1e-12 else float(np.linalg.norm(h))
     text = ",".join("%.8g" % v for v in (h / scale).ravel())
