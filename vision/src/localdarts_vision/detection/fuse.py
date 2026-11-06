@@ -1,4 +1,4 @@
-"""PK-05 Teil a: Fusion der Kamerabeobachtungen zu einem Dart (Achsen in der Boardebene schneiden)."""
+"""PK-05 Teil a und c: Fusion der Kamerabeobachtungen zu einem Dart (Kleinste-Quadrate-Schnitt der Achsen)."""
 from __future__ import annotations
 
 import itertools
@@ -26,10 +26,11 @@ class FusedDart:
     y_mm: float | None
     segment: str | None
     used_cameras: tuple[str, ...]
-    spread_mm: float | None
+    spread_mm: float | None        # drei Achsen: Achsen-Restfehler; sonst größter Endpunktabstand zur Position
     wire_distance_mm: float | None
     observations: tuple[CameraObservation, ...]
     reason: str = ""
+    axis_residual_mm: float | None = None   # größter Querabstand aller gültigen Achsen zur Position
 
 
 def _axis(obs: CameraObservation):
@@ -46,16 +47,18 @@ def _angle_deg(d1: np.ndarray, d2: np.ndarray) -> float:
     return math.degrees(math.asin(min(1.0, s)))
 
 
-def _intersect(obs_list, config: DetectionConfig):
+def _pair_angles(group) -> list[float]:
+    lines = [_axis(o)[1] for o in group]
+    return [_angle_deg(a, b) for a, b in itertools.combinations(lines, 2)]
+
+
+def _intersect(group, config: DetectionConfig):
     """Kleinste-Quadrate-Schnitt der Achsen; None, wenn keine zwei Achsen weit genug gegeneinander gedreht sind."""
-    lines = [_axis(o) for o in obs_list]
-    if any(d is None for _, d in lines):
-        return None
-    if not any(_angle_deg(a[1], b[1]) >= config.min_axis_angle_deg for a, b in itertools.combinations(lines, 2)):
+    if not any(angle >= config.min_axis_angle_deg for angle in _pair_angles(group)):
         return None
     m = np.zeros((2, 2))
     r = np.zeros(2)
-    for p, d in lines:
+    for p, d in (_axis(o) for o in group):
         proj = np.eye(2) - np.outer(d, d)
         m += proj
         r += proj @ p
@@ -68,10 +71,12 @@ def _intersect(obs_list, config: DetectionConfig):
 
 def _axis_dist(obs: CameraObservation, pos: np.ndarray) -> float:
     p, d = _axis(obs)
-    if d is None:
-        return float("inf")
     r = pos - p
     return float(abs(r[0] * d[1] - r[1] * d[0]))
+
+
+def _residual(group, pos: np.ndarray) -> float:
+    return max(_axis_dist(o, pos) for o in group)
 
 
 def _ends(obs: CameraObservation) -> list[np.ndarray]:
@@ -87,7 +92,7 @@ def _tip_dist(obs: CameraObservation, pos: np.ndarray) -> float:
     """Abstand der Kamera zur Position: nächstes mögliches Spitzenende, ohne Ende nur die Achse."""
     ends = _ends(obs)
     if not ends:
-        return _axis_dist(obs, pos)
+        return _axis_dist(obs, pos) if _axis(obs)[1] is not None else 0.0
     return min(float(np.linalg.norm(e - pos)) for e in ends)
 
 
@@ -98,33 +103,122 @@ def _end_gap(a: CameraObservation, b: CameraObservation) -> float | None:
     return min(float(np.linalg.norm(x - y)) for x in ea for y in eb)
 
 
-def _position(obs_list, config: DetectionConfig, cand: np.ndarray) -> np.ndarray:
-    """Position aus dem gewählten Konsenskandidaten: Achsenschnitt, sonst Mittel der zum Kandidaten passenden Enden."""
-    x = _intersect(obs_list, config)
-    if x is not None and all(_tip_dist(o, x) <= config.agreement_mm for o in obs_list):
-        return x
-    pts = [min(ends, key=lambda e: np.linalg.norm(e - cand)) for ends in (_ends(o) for o in obs_list) if ends]
-    return np.mean(pts, axis=0) if pts else cand
+def _tip_consensus(group, config: DetectionConfig):
+    """Fast parallele Achsen schneiden sich nicht brauchbar: Mitte der einigsten Enden, wenn sie übereinstimmen."""
+    options = [ends for ends in map(_ends, group) if ends]
+    if len(options) < 2:
+        return None
+
+    def worst(points) -> float:
+        return max(float(np.linalg.norm(x - y)) for x, y in itertools.combinations(points, 2))
+
+    points = min(itertools.product(*options), key=worst)
+    return None if worst(points) > config.agreement_mm else np.mean(points, axis=0)
+
+
+def _meeting_point(group, config: DetectionConfig):
+    x = _intersect(group, config)
+    return x if x is not None else _tip_consensus(group, config)
+
+
+def _orientations(obs: CameraObservation) -> list[tuple[np.ndarray, np.ndarray]]:
+    """(Spitze, Flight-Ende) der Kamera. `axis_mm[1]` ist das Flight-Ende. Bei unklarem Ende zählen beide Richtungen,
+    ohne bekannte Enden ist der Endpunkt nicht prüfbar."""
+    if not obs.tip_ambiguous:
+        return [(np.array(obs.tip_mm, float), np.array(obs.axis_mm[1], float))]
+    if obs.end_a_mm is None or obs.end_b_mm is None:
+        return []
+    a, b = np.array(obs.end_a_mm, float), np.array(obs.end_b_mm, float)
+    return [(a, b), (b, a)]
+
+
+def _end_supports(obs: CameraObservation, pos: np.ndarray, config: DetectionConfig) -> bool:
+    """Die Position liegt höchstens `max_tip_gap_mm` vom Endpunkt und in Spitzenrichtung vor dem Flight-Ende."""
+    options = _orientations(obs)
+    for tip, far in options:
+        shaft = far - tip
+        if np.linalg.norm(pos - tip) <= config.max_tip_gap_mm and (pos - tip) @ shaft < shaft @ shaft:
+            return True
+    return not options
+
+
+def _agreeing_pair(valid, config: DetectionConfig):
+    """Zwei einige Kameras und ein Rest, dessen Endpunkte weiter abliegen, als Parallaxe erklärt: Ausreißer."""
+    best = None
+    for a, b in itertools.combinations(valid, 2):
+        gap = _end_gap(a, b)
+        x = _meeting_point([a, b], config)
+        if gap is None or gap > config.agreement_mm or x is None:
+            continue
+        rest = [o for o in valid if o is not a and o is not b]
+        if all(_tip_dist(o, x) > config.outlier_tip_mm for o in rest) and (best is None or gap < best[0]):
+            best = (gap, [a, b], x)
+    return best
+
+
+def _select(valid, config: DetectionConfig):
+    """Kameras und Schnitt: alle gültigen Achsen, sofern kein Endpunkt widerspricht; sonst die größte passende Gruppe."""
+    pos = _meeting_point(valid, config)
+    if pos is not None and all(_end_supports(o, pos, config) for o in valid):
+        if len(valid) >= 3 and _residual(valid, pos) > config.axis_residual_mm:
+            pair = _agreeing_pair(valid, config)
+            if pair is not None:
+                return pair[1], pair[2]
+        return list(valid), pos
+    for size in range(len(valid) - 1, 1, -1):
+        best = None
+        for group in itertools.combinations(valid, size):
+            x = _meeting_point(group, config)
+            if x is None or not all(_end_supports(o, x, config) for o in group):
+                continue
+            key = sum(_tip_dist(o, x) for o in group)
+            if best is None or key < best[0]:
+                best = (key, list(group), x)
+        if best is not None:
+            return best[1], best[2]
+    return None
 
 
 def _is_planar(used, config: DetectionConfig) -> bool:
     """Drei oder mehr Kameras mit fast gleicher Achsrichtung in der Boardebene: Muster liegt in der Ebene."""
-    if len(used) < 3:
-        return False
-    lines = [_axis(o)[1] for o in used]
-    if any(d is None for d in lines):
-        return False
-    return all(_angle_deg(a, b) < config.planar_angle_deg for a, b in itertools.combinations(lines, 2))
+    return len(used) >= 3 and all(angle < config.planar_angle_deg for angle in _pair_angles(used))
 
 
-def _result(quality, pos, used, observations, config, reason="") -> FusedDart:
+def _tip_off_its_axis(obs: CameraObservation, config: DetectionConfig) -> bool:
+    """Eine Beobachtung, deren Spitze nicht das Ende ihrer eigenen Achse ist, widerspricht sich selbst."""
+    return not obs.tip_ambiguous and math.dist(obs.tip_mm, obs.axis_mm[0]) > config.sicher_spread_mm
+
+
+def _blocker(found, valid, used, pos, config: DetectionConfig) -> str:
+    """Grund gegen SICHER; leer, wenn keine Sperre greift."""
+    if any(o.ambiguous for o in found):
+        return "mehrdeutig"
+    if len(used) < config.sicher_min_cameras:
+        return "endpunkt" if len(valid) >= config.sicher_min_cameras else "zu_wenig_kameras"
+    if any(o.texture_unknown for o in used):
+        return "textur_unbekannt"
+    if _is_planar(used, config):
+        return "planar"
+    if any(angle < config.min_axis_angle_deg for angle in _pair_angles(used)):
+        return "winkel"
+    if _residual(used, pos) > config.axis_residual_mm:
+        return "achsen_restfehler"
+    if any(_tip_off_its_axis(o, config) for o in used):
+        return "streuung"
+    if sum(bool(_orientations(o)) for o in used) < 2:
+        return "spitze_unklar"
+    return ""
+
+
+def _result(quality, pos, used, valid, observations, config, reason="") -> FusedDart:
     x, y = float(pos[0]), float(pos[1])
     wire = wire_distance_mm(x, y)
-    spread = max(_tip_dist(o, pos) for o in used)
+    three_axes = len(used) >= config.sicher_min_cameras
+    spread = _residual(used, pos) if three_axes else max(_tip_dist(o, pos) for o in used)
     if quality is DartQuality.SICHER and wire < max(spread, config.min_wire_margin_mm):
         quality, reason = DartQuality.UNSICHER, "drahtnah"
     return FusedDart(quality, x, y, segment_at(x, y), tuple(o.camera_id for o in used), spread, wire,
-                     observations, reason)
+                     observations, reason, _residual(valid, pos) if valid else None)
 
 
 def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart:
@@ -137,46 +231,16 @@ def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart
                    key=lambda o: o.camera_id)
     if not found:
         return FusedDart(DartQuality.KEIN_TREFFER, None, None, None, (), None, None, observations)
+    valid = [o for o in found if _axis(o)[1] is not None]  # entartete Achsen (Länge 0) zählen nicht
     if len(found) == 1:
-        return _result(DartQuality.UNSICHER, np.array(found[0].tip_mm, float), found, observations, config,
+        return _result(DartQuality.UNSICHER, np.array(found[0].tip_mm, float), found, valid, observations, config,
                        "eine_kamera")
-
-    best = None
-    for a, b in itertools.combinations(found, 2):
-        if not _ends(a) and not _ends(b):
-            continue
-        cand = _intersect([a, b], config)
-        gap = _end_gap(a, b)
-        if cand is None:
-            if gap is None:
-                continue
-            ea, eb = _ends(a), _ends(b)
-            cand = min(((x + y) / 2.0 for x in ea for y in eb),
-                       key=lambda m: _tip_dist(a, m) + _tip_dist(b, m))
-        if gap is not None and gap > config.agreement_mm:
-            continue  # direkter Spitzenabstand, nicht nur Abstand zum Mittelpunkt
-        da, db = _tip_dist(a, cand), _tip_dist(b, cand)
-        if max(da, db) > config.agreement_mm:
-            continue
-        n_agree = sum(_tip_dist(o, cand) <= config.agreement_mm for o in found)
-        key = (-n_agree, da + db, a.camera_id, b.camera_id)
-        if best is None or key < best[0]:
-            best = (key, a, b, cand)
-    if best is None:
-        pick = max(found, key=lambda o: (o.area_px, o.camera_id))
-        return _result(DartQuality.UNSICHER, np.array(pick.tip_mm, float), [pick], observations, config, "uneinig")
-
-    _, a, b, cand = best
-    used = [o for o in found if o in (a, b) or _tip_dist(o, cand) <= config.agreement_mm]
-    pos = _position(used, config, cand)
-    if any(o.ambiguous for o in found):
-        return _result(DartQuality.UNSICHER, pos, used, observations, config, "mehrdeutig")
-    if len(used) < config.sicher_min_cameras:
-        return _result(DartQuality.UNSICHER, pos, used, observations, config, "zu_wenig_kameras")
-    if any(o.texture_unknown for o in used):
-        return _result(DartQuality.UNSICHER, pos, used, observations, config, "textur_unbekannt")
-    if _is_planar(used, config):
-        return _result(DartQuality.UNSICHER, pos, used, observations, config, "planar")
-    if max(_tip_dist(o, pos) for o in used) > config.sicher_spread_mm:
-        return _result(DartQuality.UNSICHER, pos, used, observations, config, "streuung")
-    return _result(DartQuality.SICHER, pos, used, observations, config)
+    choice = _select(valid, config) if len(valid) >= 2 else None
+    if choice is None:
+        pick = max(valid or found, key=lambda o: (o.area_px, o.camera_id))
+        reason = "uneinig" if len(valid) >= 2 else "zu_wenig_kameras"
+        return _result(DartQuality.UNSICHER, np.array(pick.tip_mm, float), [pick], valid, observations, config, reason)
+    used, pos = choice
+    reason = _blocker(found, valid, used, pos, config)
+    quality = DartQuality.UNSICHER if reason else DartQuality.SICHER
+    return _result(quality, pos, used, valid, observations, config, reason)

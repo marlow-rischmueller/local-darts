@@ -61,7 +61,8 @@ def test_tips_just_inside_agreement_are_still_sure(rig):
     a, b, c = through_p(rig["S16"], 40.0, -2.5), through_p(rig["S20"], 120.0, 2.5), through_p(rig["S15"], 300.0, 1.0)
     assert math.dist(a.tip_mm, b.tip_mm) < cfg.agreement_mm
     assert fuse((a, b)).quality is DartQuality.UNSICHER  # zwei Kameras: nie SICHER
-    assert fuse((a, b, c)).quality is DartQuality.SICHER
+    # Verschärft (Teil c, E-10): Achsen 120 und 300 Grad sind parallel; alle drei Paare müssen 8 Grad auseinanderliegen.
+    assert fuse((a, b, c)).quality is DartQuality.UNSICHER
 
 
 # 2. Planare Lichtänderung ---------------------------------------------------------------------
