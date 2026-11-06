@@ -17,6 +17,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
+from uuid import uuid4
 
 from localdarts.game import BoardState, ObserveBoard, Outcome, RecordDart, Source, parse_segment
 
@@ -33,7 +34,7 @@ _BOARDS = {
     "TEILENTNAHME": BoardState.TEILENTNAHME,
     "UNBEKANNT": BoardState.UNBEKANNT,
 }
-_OUTBOX_SIZE = 8  # Nur der jüngste reset_visit zählt, ältere dürfen weichen.
+_OUTBOX_SIZE = 8
 _STOP_DELIVERY_SECONDS = 1.0
 _TERMINATE_SECONDS = 2.0
 _POLL_SECONDS = 0.01
@@ -105,6 +106,8 @@ class _Run:
         self.blocked = False
         self.retiring = False
         self.sent_visit: str | None = None
+        self.binding = 0
+        self.revision: int | None = None
         self.lost = 0
         self.stop_written = threading.Event()
         self._outbox: deque[dict] = deque(maxlen=_OUTBOX_SIZE)
@@ -117,6 +120,12 @@ class _Run:
         """Blockiert nie."""
         with self._changed:
             if not self._closed and not self._stop_posted:
+                if message["type"] == "reset_visit":
+                    self._outbox.clear()
+                elif message["type"] == "bind":
+                    # Eine neue Marke darf einen noch ausstehenden Automatenreset nicht verdrängen.
+                    self._outbox = deque(
+                        (m for m in self._outbox if m["type"] != "bind"), maxlen=_OUTBOX_SIZE)
                 self._outbox.append(message)
                 self._changed.notify()
 
@@ -202,15 +211,17 @@ class LiveBridge:
         spawn: Callable | None = None,
         on_change: Callable[[str, str | None], None] | None = None,
         wait: Callable[[float, threading.Event], bool] | None = None,
+        boot_id: str | None = None,
     ) -> None:
         self._command = list(command) if command else None  # None: abgeschaltet
+        self._boot_id = uuid4().hex if boot_id is None else boot_id
         self._lookup = session_lookup
         self._clock = clock
         self._spawn = spawn or _popen
         self._on_change = on_change or (lambda _kind, _match_id: None)
         self._wait = wait or (lambda seconds, stopped: stopped.wait(seconds))
         self._lock = threading.RLock()
-        self._sync_lock = threading.Lock()  # Hält Lesen des Visits und reset_visit in einer Reihenfolge.
+        self._sync_lock = threading.RLock()  # Nach dem Sitzungslock: Bindung und Kommando atomar.
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
         self._grace = 2.0
@@ -331,22 +342,46 @@ class LiveBridge:
         threading.Thread(target=_shut_down, args=(run, self._grace), name="live-retire", daemon=True).start()
 
     def _sync_visit(self) -> None:
-        with self._sync_lock:
+        with self._lock:
+            run, match_id = self._run, self._attached
+        if run is None or match_id is None or run.retiring:
+            return
+        session = self._session(match_id)
+        if session is None:
+            return
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
             with self._lock:
-                run, match_id = self._run, self._attached
-            if run is None or match_id is None or run.retiring:
-                return
-            session = self._session(match_id)
-            if session is None:
-                return
-            try:
-                visit_id = session.state().current_visit_id
-            except Exception:
-                log.exception("Zustand von %s nicht lesbar", match_id)
-                return
-            if run.sent_visit != visit_id:
-                run.sent_visit = visit_id
-                run.post({"type": "reset_visit", "visit_id": visit_id})
+                if self._run is not run or self._attached != match_id or run.retiring:
+                    return
+            self._sync_binding(run, session.state())
+
+    def _sync_binding(self, run: _Run, view) -> bool:
+        """Unter Sitzungs- und Sync-Lock; eigene Revisionen werden in _forward übernommen."""
+        changed_visit = run.sent_visit != view.current_visit_id
+        changed = changed_visit or run.revision != view.revision
+        if changed:
+            run.binding += 1
+            run.revision = view.revision
+            run.sent_visit = view.current_visit_id
+            message = {"type": "reset_visit" if changed_visit else "bind", "binding": run.binding}
+            if changed_visit:
+                message["visit_id"] = run.sent_visit
+            run.post(message)
+        return changed
+
+    def _valid_binding(self, run: _Run, session, message: dict) -> bool:
+        with self._lock:
+            if self._run is not run or self._attached != run.match_id or run.retiring:
+                self._count("discarded")
+                return False
+        changed = self._sync_binding(run, session.state())
+        binding = message.get("binding")
+        if changed or type(binding) is not int or binding != run.binding:
+            self._count("stale")
+            if message["type"] == "dart":
+                self._publish_status(notice="dart_verworfen")
+            return False
+        return True
 
     # ------------------------------------------------------------ Überwachung
 
@@ -415,7 +450,7 @@ class LiveBridge:
             return True
         self._publish_status(reason="Worker beendet", cameras={}, notice="worker_ausfall")
         if target is not None:
-            self._mark_unknown(target, f"live:{run.number}:end")
+            self._mark_unknown(target, self._command_id(run, "end"))
         return False
 
     def _mark_unknown(self, match_id: str, command_id: str) -> None:
@@ -425,13 +460,16 @@ class LiveBridge:
             active = self._automation == "aktiv"
         if session is None or not active:
             return
-        try:
-            if session.state().board is BoardState.UNBEKANNT:
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            view = session.state()
+            with self._lock:
+                run = self._run
+            if run is not None and run.match_id == match_id:
+                self._sync_binding(run, view)
+            if view.board is BoardState.UNBEKANNT:
                 return
-        except Exception:
-            log.exception("Zustand von %s nicht lesbar", match_id)
-            return
-        self._forward(match_id, session, ObserveBoard(command_id, self._clock(), BoardState.UNBEKANNT))
+            self._forward(match_id, session, ObserveBoard(
+                command_id, self._clock(), BoardState.UNBEKANNT, visit_id=view.current_visit_id))
 
     # ------------------------------------------------------------ Zeilen
 
@@ -531,13 +569,14 @@ class LiveBridge:
         if before != ready:
             self._emit("live", match_id)
         if before and not ready and match_id is not None:
-            self._mark_unknown(match_id, f"live:{run.number}:lost:{lost}")
+            self._mark_unknown(match_id, self._command_id(run, f"lost:{lost}"))
 
-    def _on_error(self, _run: _Run, message: dict) -> None:
+    def _on_error(self, run: _Run, message: dict) -> None:
         code, text = message.get("code"), message.get("message")
         if not isinstance(code, str) or not isinstance(text, str):
             raise _ProtocolError("error")
         self._publish_status(reason=text[:_MAX_TEXT], notice="worker_fehler")
+        self._set_ready(run, False)
 
     def _on_board(self, run: _Run, message: dict) -> None:
         seq = _sequence(message)
@@ -549,13 +588,17 @@ class LiveBridge:
         target = self._target(run)
         if target is None or not self._accepts_seq(run, seq):
             return
-        if run.blocked or (state is BoardState.LEER_VERIFIZIERT and not run.ready):
+        if not run.ready:
             self._count("not_ready")
             return
         if self._automation_active():
             match_id, session = target
-            command = ObserveBoard(self._command_id(run, seq), self._clock(), state, evidence=evidence)
-            self._forward(match_id, session, command)
+            with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+                if not self._valid_binding(run, session, message):
+                    return
+                command = ObserveBoard(self._command_id(run, seq), self._clock(), state,
+                                       evidence=evidence, visit_id=run.sent_visit)
+                self._forward(match_id, session, command)
 
     def _on_dart(self, run: _Run, message: dict) -> None:
         seq = _sequence(message)
@@ -567,9 +610,6 @@ class LiveBridge:
         if (code is None and hit) or (code is not None and not isinstance(code, str)):
             raise _ProtocolError("segment")
         segment = None if code is None else parse_segment(code)
-        echo = message.get("visit_id")
-        if echo is not None and not isinstance(echo, str):
-            raise _ProtocolError("visit_id")
         position = (_millimetres(message, "x_mm"), _millimetres(message, "y_mm")) if hit else None
         target = self._target(run)
         if target is None or not self._accepts_seq(run, seq):
@@ -577,21 +617,23 @@ class LiveBridge:
         if not run.ready:
             self._count("not_ready")
             return
-        if not hit:
-            self._count("no_hit")
-            self._publish_status(notice="kein_treffer")
-            return
         match_id, session = target
-        visit_id = session.state().current_visit_id
-        if echo is not None and echo != visit_id:
-            self._count("stale")
-            return
         if not self._automation_active():
             return
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            if not self._valid_binding(run, session, message):
+                return
+            if not hit:
+                self._count("no_hit")
+                self._publish_status(notice="kein_treffer")
+                return
+            self._record_dart(run, match_id, session, seq, segment, position, quality)
+
+    def _record_dart(self, run, match_id, session, seq, segment, position, quality) -> None:
         command = RecordDart(
             command_id=self._command_id(run, seq),
             at=self._clock(),
-            visit_id=visit_id,
+            visit_id=run.sent_visit,
             segment=segment,
             source=Source.AUTOMATISCH,
             position=position,
@@ -601,9 +643,8 @@ class LiveBridge:
         if self._forward(match_id, session, command).status == "ACCEPTED":
             self._publish_status(notice=None)
 
-    @staticmethod
-    def _command_id(run: _Run, seq: int) -> str:
-        return f"live:{run.number}:{seq}"
+    def _command_id(self, run: _Run, seq: int | str) -> str:
+        return f"live:{self._boot_id}:{run.number}:{seq}"
 
     def _forward(self, match_id: str, session, command) -> Outcome:
         try:
@@ -613,6 +654,9 @@ class LiveBridge:
             outcome = Outcome("NOT_SAVED", type(exc).__name__)
         status = outcome.status
         if status == "ACCEPTED":
+            run = self._run
+            if run is not None and run.match_id == match_id:
+                run.revision = session.state().revision
             self._count("forwarded")
             self._emit("state", match_id)
             self._sync_visit()
