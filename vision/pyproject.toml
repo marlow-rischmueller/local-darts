@@ -16,3 +16,6 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-ra --strict-markers"
 xfail_strict = true
+markers = [
+    "replay: Tests mit echten, lokal vorhandenen Daten (LOCALDARTS_TEST_DATA); ohne Daten übersprungen",
+]
