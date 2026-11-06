@@ -164,15 +164,14 @@ def test_locator_receives_images_and_calibrations_but_never_plan_or_truth(tmp_pa
     register(monkeypatch, fake)
     assert run_cli(built, tmp_path / "out") == 0
     assert len(fake.calls) == 3
-    for data in fake.calls:
+    for data, truth in zip(fake.calls, (S20_POS, T20_POS, D20_POS)):
         assert type(data) is LocatorInput
         assert set(data.before) == set(CAMS) == set(data.after) == set(data.calibrations)
         assert all(isinstance(c, CameraCalibration) for c in data.calibrations.values())
         assert all(isinstance(img, np.ndarray) and img.ndim == 3 for img in data.after.values())
         for x, y in data.known_tips_mm:      # Vorlauf-Darts, nie die Wahrheit der aktuellen Platzierung
-            assert (round(x, 1), round(y, 1)) not in {(round(S20_POS[0], 1), round(S20_POS[1], 1)),
-                                                      (round(T20_POS[0], 1), round(T20_POS[1], 1)),
-                                                      (round(D20_POS[0], 1), round(D20_POS[1], 1))}
+            assert (round(x, 1), round(y, 1)) != (round(truth[0], 1), round(truth[1], 1))
+    assert fake.calls[0].known_tips_mm == ()   # erster Dart: nichts Vorlaufendes
 
 
 def test_before_image_comes_from_the_previous_state_and_after_from_the_placement(tmp_path, monkeypatch):
