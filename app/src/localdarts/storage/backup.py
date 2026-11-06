@@ -24,7 +24,7 @@ from typing import Any
 
 from localdarts.game import Event, Match
 
-from .store import SCHEMA_VERSION, EventStore, StorageError
+from .store import SCHEMA_VERSION, EventStore, RestoreInterruptedError, StorageError
 
 FORMAT_VERSION = 1
 DB_NAME = "localdarts.db"
@@ -32,6 +32,8 @@ MANIFEST_NAME = "manifest.json"
 FILES_DIR = "files"
 FAILURE_NAME = "failure.txt"
 SELF_HASH_KEY = "manifest_sha256"
+JOURNAL_NAME = ".restore-journal.json"
+_LIVE_NAMES = (DB_NAME, f"{DB_NAME}-wal", f"{DB_NAME}-shm", FILES_DIR)
 PROTECTED_REASONS = frozenset({"pre-update", "pre-migration", "pre-restore"})
 
 _GENERATION_PREFIX = "backup-"
@@ -114,6 +116,12 @@ class RestoreResult:
     previous_backup: Path | None
 
 
+@dataclass(frozen=True)
+class RecoveryResult:
+    target: Path
+    recovered: bool
+
+
 # --- Datei-Hilfen ------------------------------------------------------------------------
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -168,7 +176,7 @@ def _self_hash(manifest: dict) -> str:
 
 def _app_version() -> str:
     try:
-        return metadata.version("localdarts")
+        return metadata.version("localdarts-app")
     except metadata.PackageNotFoundError:
         return "unbekannt"
 
@@ -243,6 +251,11 @@ def _check_events(conn: sqlite3.Connection, problems: list[str]) -> None:
     """Dieselbe Sicht wie `EventStore.load_match`: lückenlose seq, lesbare Daten, Replay gelingt."""
     if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
         problems.append("Events ohne zugehöriges Match")
+    if conn.execute(
+        "SELECT 1 FROM events e WHERE NOT EXISTS "
+        "(SELECT 1 FROM matches m WHERE m.match_id=e.match_id) LIMIT 1"
+    ).fetchone() is not None:
+        problems.append("Verwaiste Events ohne zugehöriges Match")
     for (match_id,) in conn.execute("SELECT match_id FROM matches ORDER BY rowid").fetchall():
         rows = conn.execute(
             "SELECT seq, type, at, command_id, data_json FROM events WHERE match_id=? ORDER BY seq",
@@ -279,6 +292,9 @@ def _check_db(path: Path, problems: list[str]) -> int | None:
                 problems.append(f"Schemaversion {version} ist neuer als unterstützt ({SCHEMA_VERSION})")
                 return version
             EventStore._verify_schema(conn)
+            expected_fk = [(0, 0, "matches", "match_id", "match_id", "NO ACTION", "NO ACTION", "NONE")]
+            if conn.execute("PRAGMA foreign_key_list(events)").fetchall() != expected_fk:
+                problems.append("Fremdschlüsseldefinition von events weicht vom Schema ab")
             _check_events(conn, problems)
             return version
     except (sqlite3.Error, StorageError, ValueError) as exc:
@@ -342,10 +358,36 @@ def _copy_extras(extra_files: Sequence[Path], files_dir: Path) -> None:
     _fsync_dir(files_dir)
 
 
+def _extra_state(paths: Sequence[Path]) -> list[tuple[int, int, str]]:
+    """Hash und Metadaten einklammern; Aufrufer ersetzt Nebendateien atomar."""
+    result = []
+    for path in paths:
+        before = path.stat()
+        digest = _sha256(path)
+        after = path.stat()
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            return []  # wird bei nichtleeren Eingaben als instabil erkannt
+        result.append((after.st_size, after.st_mtime_ns, digest))
+    return result
+
+
 def _build(source: Path, work: Path, now: datetime, extra_files: Sequence[Path], reason: str) -> dict:
-    schema_version = _snapshot(source, work / DB_NAME)
-    _fsync_file(work / DB_NAME)
-    _copy_extras(extra_files, work / FILES_DIR)
+    extra_files = tuple(Path(p) for p in extra_files)
+    for attempt in range(3):
+        before = _extra_state(extra_files)
+        schema_version = _snapshot(source, work / DB_NAME)
+        _fsync_file(work / DB_NAME)
+        _copy_extras(extra_files, work / FILES_DIR)
+        after = _extra_state(extra_files)
+        copied = [(p.stat().st_size, _sha256(p)) for p in
+                  (work / FILES_DIR / source.name for source in extra_files)]
+        if (len(before) == len(extra_files) and before == after
+                and copied == [(size, digest) for size, _, digest in before]):
+            break
+        if attempt == 2:
+            raise BackupError("Nebendateien während drei Snapshot-Versuchen verändert")
+        shutil.rmtree(work / FILES_DIR)
+        (work / DB_NAME).unlink()
     entries = [work / DB_NAME, *sorted((work / FILES_DIR).iterdir())]
     manifest = {
         "format_version": FORMAT_VERSION,
@@ -531,8 +573,7 @@ def rotate_backups(backup_dir: Path, policy: RotationPolicy, *, now: datetime) -
 
 # --- Restore -----------------------------------------------------------------------------
 def _live_paths(target: Path) -> list[Path]:
-    names = (DB_NAME, f"{DB_NAME}-wal", f"{DB_NAME}-shm", FILES_DIR)
-    return [target / name for name in names if os.path.lexists(target / name)]
+    return [target / name for name in _LIVE_NAMES if os.path.lexists(target / name)]
 
 
 def _has_data(target: Path) -> bool:
@@ -567,29 +608,112 @@ def _stage(gen: Path, staging: Path, manifest: dict) -> None:
     _fsync_dir(staging / FILES_DIR)
 
 
-def _swap(target: Path, staging: Path, old: Path) -> None:
-    """Altbestand beiseite (samt -wal/-shm), dann neue Dateien hinein; bei Fehler alles zurück."""
-    moved: list[tuple[Path, Path]] = []
-    placed: list[Path] = []
+def _remove_live(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        path.unlink()
+
+
+def recover_interrupted_restore(target: Path) -> RecoveryResult:
+    """Journalgesteuerter Rückbau; konsumierte Altpfade werden nie erneut gelöscht.
+
+    Ein fehlender Altpfad bedeutet: noch nicht verschoben oder bereits zurückgesetzt.
+    Das Journal bleibt bis zum Abschluss aller unabhängigen Schritte bestehen.
+    """
+    target = Path(target).resolve()
+    journal = target / JOURNAL_NAME
+    if not os.path.lexists(journal):
+        return RecoveryResult(target, False)
     try:
-        old.mkdir()
-        for path in _live_paths(target):
-            os.replace(path, old / path.name)
-            moved.append((old / path.name, path))
+        data = json.loads(journal.read_text(encoding="utf-8"))
+        token = data["token"]
+        originals = data["originals"]
+        if (data["version"] != 1 or data["intent"] != "restore"
+                or not isinstance(token, str) or len(token) != 32
+                or any(c not in "0123456789abcdef" for c in token)
+                or not isinstance(data["generation"], str)
+                or not isinstance(originals, list)
+                or any(name not in _LIVE_NAMES for name in originals)
+                or len(set(originals)) != len(originals)):
+            raise ValueError("Journalinhalt ungültig")
+        old = target / f".restore-old-{token}"
+        staging = target / f".restore-new-{token}"
+        if journal.is_symlink() or old.is_symlink() or staging.is_symlink():
+            raise ValueError("Journalpfade sind Verknüpfungen")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise BackupError(f"Restore-Journal nicht lesbar: {exc}") from exc
+    errors: list[OSError] = []
+    for name in _LIVE_NAMES:
+        original, held = target / name, old / name
+        if name in originals and os.path.lexists(held):
+            try:
+                _remove_live(original)
+            except OSError as exc:
+                errors.append(exc)
+            # Auch nach gescheitertem Entfernen alle Rückverschiebungen versuchen.
+            try:
+                os.replace(held, original)
+                _fsync_dir(old)
+                _fsync_dir(target)
+            except OSError as exc:
+                errors.append(exc)
+        elif name not in originals:
+            try:
+                _remove_live(original)
+            except OSError as exc:
+                errors.append(exc)
+        elif not os.path.lexists(original):
+            errors.append(OSError(f"Altbestand fehlt: {name}"))
+    try:
+        if staging.exists():
+            shutil.rmtree(staging)
+    except OSError as exc:
+        errors.append(exc)
+    try:
+        if old.exists():
+            old.rmdir()
+    except OSError as exc:
+        errors.append(exc)
+    if errors:
+        raise BackupError("Rückbau unvollständig: " + "; ".join(map(str, errors))) from errors[0]
+    _fsync_dir(target)
+    try:
+        journal.unlink()
+        _fsync_dir(target)
+    except OSError as exc:
+        raise BackupError(f"Journalabschluss fehlgeschlagen: {exc}") from exc
+    return RecoveryResult(target, True)
+
+
+def _swap(target: Path, staging: Path, old: Path, gen: Path) -> None:
+    """Fsync-Journal vor dem ersten Tausch; Journalentfernung ist der Commitpunkt."""
+    old.mkdir()
+    originals = [p.name for p in _live_paths(target)]
+    journal = target / JOURNAL_NAME
+    with journal.open("x", encoding="utf-8") as handle:
+        json.dump({"version": 1, "intent": "restore", "token": old.name.removeprefix(".restore-old-"),
+                   "generation": str(gen.resolve()), "originals": originals}, handle)
+        handle.flush()
+    _fsync_file(journal)
+    _fsync_dir(target)
+    try:
+        for name in originals:
+            os.replace(target / name, old / name)
+            _fsync_dir(old)
+            _fsync_dir(target)
         for name in (DB_NAME, FILES_DIR):
             os.replace(staging / name, target / name)
-            placed.append(target / name)
+            _fsync_dir(target)
+        journal.unlink()
+        _fsync_dir(target)
     except OSError as exc:
-        for path in placed:
-            if path.is_dir():
-                shutil.rmtree(path)
-            else:
-                path.unlink()
-        for held, original in reversed(moved):
-            os.replace(held, original)
-        old.rmdir()
-        raise BackupError(f"Ziel nicht ersetzbar, ist der Store noch geöffnet? {exc}") from exc
-    _fsync_dir(target)
+        detail = ""
+        try:
+            recover_interrupted_restore(target)
+        except BackupError as rollback:
+            detail = f"; {rollback}"
+        raise BackupError(f"Ziel nicht ersetzbar, ist der Store noch geöffnet? {exc}{detail}") from exc
 
 
 def restore_backup(
@@ -601,7 +725,12 @@ def restore_backup(
     safety_dir: Path | None = None,
 ) -> RestoreResult:
     """Stellt eine geprüfte Generation nach `target` her. Der Store auf `target` muss geschlossen sein."""
-    gen, target = Path(path), Path(target)
+    gen, target = Path(path).resolve(), Path(target).resolve()
+    safety = Path(safety_dir).resolve() if safety_dir is not None else gen.parent
+    if gen.is_relative_to(target) or safety.is_relative_to(target):
+        raise RestoreRefused("Quellgeneration und Vorsicherung müssen außerhalb des Ziels liegen")
+    if os.path.lexists(target / JOURNAL_NAME):
+        raise RestoreInterruptedError(f"Restore zuerst zurückbauen: {target}")
     verdict, manifest = _inspect(gen)
     if verdict.schema_version is not None and verdict.schema_version > SCHEMA_VERSION:
         raise IncompatibleSchemaError(f"Schemaversion {verdict.schema_version} ist neuer als unterstützt")
@@ -615,10 +744,9 @@ def restore_backup(
     previous = None
     try:
         if has_data:
-            safety = Path(safety_dir) if safety_dir else gen.parent
             previous = _safety_backup(target, safety, now or datetime.now())
         _stage(gen, staging, manifest)
-        _swap(target, staging, old)
+        _swap(target, staging, old, gen)
     except OSError as exc:
         raise BackupError(f"Restore fehlgeschlagen: {exc}") from exc
     finally:

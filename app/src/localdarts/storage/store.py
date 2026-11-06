@@ -58,6 +58,10 @@ class CorruptDatabaseError(StorageError):
     """Datei beschädigt oder inkonsistent; es wird nichts repariert."""
 
 
+class RestoreInterruptedError(StorageError):
+    """Offenes Restore-Journal; vor dem Öffnen explizit zurückbauen."""
+
+
 @dataclass(frozen=True)
 class MatchSummary:
     match_id: str
@@ -90,6 +94,8 @@ class EventStore:
 
     def __init__(self, path: Path, allow_in_repo: bool = False) -> None:
         path = Path(path).resolve()
+        if (path.parent / ".restore-journal.json").exists():
+            raise RestoreInterruptedError(f"Restore unterbrochen: {path.parent}")
         if not allow_in_repo and _inside_git_repo(path):
             raise StorageError(f"Datenstamm liegt in einem Git-Repository: {path}")
         self._lock = threading.RLock()
