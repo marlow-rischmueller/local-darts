@@ -14,6 +14,10 @@
     <div class="topline"><strong>LocalDarts · Datensatzaufnahme</strong><span id="session">Verbinden …</span></div>
     <div id="connection" class="banner fehler" role="alert" hidden></div>
     <div id="phase" class="banner warten" role="status">Starten · Sitzung laden …</div>
+  <section id="deviation" class="deviation" aria-label="Boardabweichung" hidden>
+    <p id="deviation-text"></p>
+    <form id="accept-form"><label>Steckende Darts <input id="accept-darts" maxlength="20" inputmode="numeric" placeholder="z. B. 1, 2 (leer: keine)"></label><label>Grund <input id="accept-reason" required maxlength="1000" placeholder="Was ist passiert?"></label><button type="submit" class="danger">Als neue Referenz übernehmen</button></form>
+  </section>
   </header>
   <noscript>Für diese lokale Oberfläche muss JavaScript aktiviert sein.</noscript>
   <main>

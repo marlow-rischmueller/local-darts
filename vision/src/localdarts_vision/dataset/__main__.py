@@ -26,6 +26,7 @@ from .store import (
     PLAN_FILE,
     DatasetStore,
     StoreError,
+    check_mode,
     dataset_path,
     describe_calibration,
     ensure_free_space,
@@ -127,6 +128,7 @@ def _cmd_run(args: argparse.Namespace, simulate: bool) -> int:
     dataset_id = args.resume or args.dataset_id
     target = dataset_path(root, dataset_id)
     if args.resume:
+        check_mode(root, dataset_id, simulate)
         plan = load_plan(Path(args.plan) if args.plan else target / PLAN_FILE)
     else:
         if target.exists():
@@ -171,7 +173,7 @@ def _serve(args: argparse.Namespace, session: CaptureSession, store: DatasetStor
            source: FrameSource, simulate: bool) -> int:
     lock = threading.RLock()
     server = make_server(session, args.port, simulate=simulate, lock=lock,
-                         preview=Previews(source, store, lock),
+                         preview=Previews(source, store, lock, session),
                          sim=source if simulate else None)
     tick = TickLoop(source, session, lock)
     stop = threading.Event()

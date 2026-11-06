@@ -8,6 +8,7 @@ const phaseInfo = {
   RUHE_ABWARTEN: ['Ruhe abwarten · Board nicht berühren', 'warten'],
   AUFNAHME: ['Aufnahme · Bitte warten', 'aufnahme'],
   BESTAETIGUNG: ['Bestätigung · Aufnahme prüfen', 'bestaetigung'],
+  BOARD_ABWEICHUNG: ['Board weicht ab', 'warnung'],
   SZENE_ENDE: ['Szene abgeschlossen', 'bereit'],
   PLAN_ENDE: ['Plan abgeschlossen · Vielen Dank', 'bereit'],
   KAMERA_FEHLER: ['Kamerafehler', 'fehler'],
@@ -39,15 +40,29 @@ export function viewModel(input = {}) {
   const targetPoint = point(target);
   const near = darts.some((a, i) => point(a) && darts.some((b, j) => i !== j && point(b) && Math.hypot(a.x_mm - b.x_mm, a.y_mm - b.y_mm) < 15));
   const boundary = target?.boundary;
+  const deviation = phase === 'BOARD_ABWEICHUNG' ? state.deviation ?? {} : null;
+  const expected = list(deviation?.darts_on_board).join(', ');
   return {
     phase, banner: { text: [title, state.phase_text, ...errors].filter(Boolean).join(' · '), severity },
     instruction: step.action === 'remove' ? 'Alle Darts entfernen' : step.instruction ?? state.phase_text ?? 'Auf Sitzung warten …',
     darts, target, showZoom: targetPoint && (!!boundary || near),
     boundaryText: boundary ? `Spitze auf der ${boundary.side ?? target.field}-Seite, ${boundary.distance_mm ?? '?'} mm neben dem Draht` : 'Enger Cluster · Zielposition in der Mitte · Ausschnitt ±30 mm',
-    showConfirm: phase === 'BESTAETIGUNG', showManual: phase !== 'BESTAETIGUNG',
+    showConfirm: phase === 'BESTAETIGUNG', showManual: !['BESTAETIGUNG', 'BOARD_ABWEICHUNG'].includes(phase),
+    showDeviation: !!deviation, deviationDarts: expected,
+    deviationText: deviation ? `Das Board passt nicht zur letzten Aufnahme (${Object.entries(deviation.changed_px ?? {}).map(([id, px]) => `${id} ${px} px`).join(', ')}, Grenze ${deviation.min_change_px ?? '?'} px). Erwartet: Darts ${expected || 'keine'}. Stand wiederherstellen, dann geht es automatisch weiter.` : '',
     showRetake: phase === 'BESTAETIGUNG', cameras, flags: list(state.capture?.flags),
     progressText: `${state.progress?.placed ?? 0} von ${state.progress?.planned ?? '?'} Platzierungen · Szene ${state.scene?.index ?? '?'} / ${state.scene?.count ?? '?'} · Schritt ${step.index ?? '?'} / ${step.count ?? '?'}`,
   };
+}
+
+export function acceptPayload(form = {}) {
+  const reason = String(form.reason ?? '').trim();
+  if (!reason) return { error: 'Grund für die Abweichung angeben.' };
+  const parts = String(form.darts ?? '').split(/[\s,;]+/).filter(Boolean);
+  if (!parts.every((p) => /^[1-3]$/.test(p))) return { error: 'Steckende Darts als Nummern 1 bis 3 angeben, z. B. 1, 2. Leer bedeutet: keine.' };
+  const darts = parts.map(Number);
+  if (new Set(darts).size !== darts.length) return { error: 'Jede Dart-Nummer nur einmal angeben.' };
+  return { reason, darts_on_board: darts };
 }
 
 export const positionOptions = () => [2, 3, 5, 10];

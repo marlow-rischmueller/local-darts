@@ -4,6 +4,10 @@ Reihenfolge der Sicherheit: Burst in einen Tempordner, jedes PNG zurücklesen un
 Quelle prüfen, Ordner umbenennen, dann erst Ereignis `state_published`. Ein Ordner ohne Ereignis
 gilt beim Fortsetzen als nicht veröffentlicht und wandert nach `verworfen/`.
 `events.jsonl` ist eine Hash-Kette: Jede Zeile trägt den sha256 der Vorzeile.
+
+Bestätigung: Erst `bestaetigung_vorgemerkt` mit dem Hash der neuen Datei, dann `os.replace`, dann
+`confirmed`. Nur eine so vorgemerkte Datei eines noch unbestätigten Zustands darf beim Fortsetzen
+nachgetragen werden; jede andere Hash-Abweichung bricht ab und legitimiert nie einen neuen Hash.
 """
 from __future__ import annotations
 
@@ -103,12 +107,20 @@ def _write_fsync(path: Path, data: bytes) -> None:
         os.fsync(fh.fileno())
 
 
-def _dump_json(path: Path, obj: Any) -> str:
-    """Schreibt JSON dauerhaft (Temp + `os.replace`) und gibt den sha256 der Datei zurück."""
-    data = (json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+def _json_bytes(obj: Any) -> bytes:
+    return (json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+
+
+def _replace_bytes(path: Path, data: bytes) -> None:
     tmp = path.with_name(path.name + ".tmp")
     _write_fsync(tmp, data)
     os.replace(tmp, path)
+
+
+def _dump_json(path: Path, obj: Any) -> str:
+    """Schreibt JSON dauerhaft (Temp + `os.replace`) und gibt den sha256 der Datei zurück."""
+    data = _json_bytes(obj)
+    _replace_bytes(path, data)
     return sha256_bytes(data)
 
 
@@ -212,6 +224,18 @@ class EventLog:
         return record
 
 
+def check_mode(root: str | Path, dataset_id: str, simulate: bool) -> None:
+    """Reale und synthetische Aufnahmen dürfen sich nie in einem Datensatz mischen."""
+    file = dataset_path(root, dataset_id) / DATASET_FILE
+    if not file.is_file():
+        return  # `DatasetStore.resume` meldet den fehlenden Datensatz
+    stored = json.loads(file.read_text(encoding="utf-8")).get("simuliert")
+    if stored is not simulate:
+        wanted = "synthetisch" if simulate else "real"
+        have = {True: "synthetisch", False: "real"}.get(stored, "unbekannt")
+        raise StoreError(f"Datensatzmodus {have} passt nicht zur Quelle {wanted}, Abbruch.")
+
+
 class DatasetStore:
     def __init__(self, path: Path, plan: Plan) -> None:
         self.path = path
@@ -264,16 +288,43 @@ class DatasetStore:
 
     def _restore(self) -> None:
         known: dict[str, str] = {}
+        confirmed: set[str] = set()
+        intents: dict[str, str] = {}
         for event in self.log.load():
             name = event["event"]
-            if name in ("state_published", "confirmed"):
+            if name == "state_published":
                 known[event["state_id"]] = event["state_sha256"]
+            elif name == "bestaetigung_vorgemerkt":
+                intents[event["state_id"]] = event["state_sha256"]
+            elif name == "confirmed":
+                known[event["state_id"]] = event["state_sha256"]
+                confirmed.add(event["state_id"])
+                intents.pop(event["state_id"], None)
             elif name == "verworfen":
                 known.pop(event["state_id"], None)
+                intents.pop(event["state_id"], None)
             elif name == "step_skipped":
                 self._skipped.update(dict.fromkeys(event["steps"], event.get("reason", "")))
+        # Erst alles prüfen, dann ändern: Ein Abbruch hinterlässt den Datensatz unverändert.
+        interrupted = [state_id for state_id in known
+                       if self._interrupted_discard(state_id, known, confirmed)]
+        repaired: list[str] = []
+        for state_id, expected in known.items():
+            if state_id in interrupted:
+                continue
+            file = self._folder(state_id) / STATE_FILE
+            if not file.is_file():
+                raise StoreError(f"Veröffentlichter Zustand fehlt: {state_id}")
+            digest = sha256_file(file)
+            if digest != expected:
+                if state_id in confirmed or intents.get(state_id) != digest:
+                    raise StoreError(f"state.json weicht vom Ereignis ab: {state_id}")
+                repaired.append(state_id)  # Absturz zwischen `os.replace` und Ereignis
         shutil.rmtree(self.path / STAGING, ignore_errors=True)
         (self.path / STAGING).mkdir(exist_ok=True)
+        for state_id in interrupted:
+            del known[state_id]
+            self.log.append("verworfen", state_id=state_id, grund="retake", nachgetragen=True)
         numbers = [0]
         for sub in (STATES, STATES_HOLDOUT, DISCARDED):
             for folder in sorted((self.path / sub).iterdir()):
@@ -283,20 +334,20 @@ class DatasetStore:
                     _rename(folder, self.path / DISCARDED / folder.name)
                     self.log.append("verworfen", state_id=folder.name, grund="ohne_ereignis")
         self._next = max(numbers) + 1
-        for state_id, expected in known.items():
-            folder = self._folder(state_id)
-            if not (folder / STATE_FILE).is_file():
-                raise StoreError(f"Veröffentlichter Zustand fehlt: {state_id}")
-            digest = sha256_file(folder / STATE_FILE)
-            state = json.loads((folder / STATE_FILE).read_text(encoding="utf-8"))
-            if digest != expected:
-                if not state.get("confirmed"):
-                    raise StoreError(f"state.json weicht vom Ereignis ab: {state_id}")
-                # Absturz zwischen `os.replace` und Ereignis: Die Bestätigung nachtragen.
-                self.log.append("confirmed", state_id=state_id, state_sha256=digest,
+        for state_id in known:
+            state = json.loads((self._folder(state_id) / STATE_FILE).read_text(encoding="utf-8"))
+            if state_id in repaired:
+                self.log.append("confirmed", state_id=state_id, state_sha256=intents[state_id],
                                 step_id=state["step_id"], nachgetragen=True)
             self._states[state_id] = state
         self.log.append("sitzung_fortgesetzt", states=len(self._states))
+
+    def _interrupted_discard(self, state_id: str, known: Mapping[str, str],
+                             confirmed: set[str]) -> bool:
+        """Absturz in `discard`: Ordner schon unter `verworfen/`, Inhalt exakt wie veröffentlicht."""
+        moved = self.path / DISCARDED / state_id / STATE_FILE
+        return (state_id not in confirmed and not (self._folder(state_id) / STATE_FILE).is_file()
+                and moved.is_file() and sha256_file(moved) == known[state_id])
 
     # --- Metadaten --------------------------------------------------------------------------------
 
@@ -369,7 +420,10 @@ class DatasetStore:
         state["flags"] = list(dict.fromkeys([*state["flags"], *flags]))
         if darts_on_board is not None:
             state["darts_on_board"] = list(darts_on_board)
-        digest = _dump_json(self._folder(state_id) / STATE_FILE, state)
+        data = _json_bytes(state)
+        digest = sha256_bytes(data)
+        self.log.append("bestaetigung_vorgemerkt", state_id=state_id, state_sha256=digest)
+        _replace_bytes(self._folder(state_id) / STATE_FILE, data)
         self._states[state_id] = state
         self.log.append("confirmed", state_id=state_id, state_sha256=digest,
                         step_id=state["step_id"], outcome=confirmed.get("outcome"))

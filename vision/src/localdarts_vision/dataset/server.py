@@ -204,6 +204,8 @@ class _Handler(BaseHTTPRequestHandler):
                 result = session.manual_capture()
             elif path == "/api/retake":
                 result = session.retake()
+            elif path == "/api/accept_reference":
+                result = session.accept_reference(payload)
             elif path == "/api/skip_step":
                 result = session.skip_step(payload.get("reason"))
             elif path in SIM_ROUTES:

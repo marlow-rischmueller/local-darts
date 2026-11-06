@@ -26,6 +26,10 @@ header { background: #11171e; padding: .25rem .6rem; box-shadow: 0 2px 10px #000
 .aufnahme { background: #1555ad; color: white; }
 .bestaetigung { background: #7136a6; color: white; }
 .fehler { background: #b72334; color: white; }
+.warnung { background: #e8822a; color: #201a08; }
+.deviation { background: #3a2a12; border: 2px solid #e8822a; border-radius: .5rem; padding: .5rem .7rem; }
+.deviation p { margin: 0 0 .4rem; }
+.deviation form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
 #connection { margin-bottom: .2rem; }
 main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: .8rem; padding: .5rem .7rem; min-height: 0; overflow: hidden; }
 .board-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

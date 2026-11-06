@@ -230,3 +230,34 @@ viewTest('confirmPayload leaves entered form and target unchanged', ({ confirmPa
   const input = form(); const before = structuredClone(input);
   confirmPayload(input); assert.deepEqual(input, before);
 });
+
+const deviation = { changed_px: { S15: 120, S16: 3, S20: 40 }, min_change_px: 25, darts_on_board: [1, 2] };
+const load = () => import(moduleUrl);
+test('Boardabweichung zeigt Warnbanner, Hinweis und Ausweg', async () => {
+  const { viewModel } = await load();
+  const vm = viewModel({ phase: 'BOARD_ABWEICHUNG', phase_text: 'Board weicht ab', deviation });
+  assert.equal(vm.banner.severity, 'warnung');
+  assert.equal(vm.showDeviation, true);
+  assert.equal(vm.showManual, false);
+  assert.match(vm.deviationText, /S15 120 px/);
+  assert.match(vm.deviationText, /1, 2/);
+  assert.equal(vm.deviationDarts, '1, 2');
+});
+
+test('Ohne Abweichung bleibt der Hinweis verborgen', async () => {
+  const { viewModel } = await load();
+  const vm = viewModel({ phase: 'BEREIT', deviation: null });
+  assert.equal(vm.showDeviation, false);
+  assert.equal(vm.showManual, true);
+});
+
+test('Belegung wird ausdrücklich gelesen', async () => {
+  const { acceptPayload } = await load();
+  assert.deepEqual(acceptPayload({ reason: ' Dart fiel heraus ', darts: '1, 2' }),
+    { reason: 'Dart fiel heraus', darts_on_board: [1, 2] });
+  assert.deepEqual(acceptPayload({ reason: 'leer', darts: '  ' }), { reason: 'leer', darts_on_board: [] });
+  assert.ok(acceptPayload({ reason: '', darts: '1' }).error);
+  assert.ok(acceptPayload({ reason: 'x', darts: '1,a' }).error);
+  assert.ok(acceptPayload({ reason: 'x', darts: '1,1' }).error);
+  assert.ok(acceptPayload({ reason: 'x', darts: '4' }).error);
+});

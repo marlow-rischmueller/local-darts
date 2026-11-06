@@ -33,6 +33,8 @@ PHASE_TEXT = {
     "RUHE_ABWARTEN": "Warte auf Ruhe",
     "AUFNAHME": "Aufnahme läuft, Board nicht berühren",
     "BESTAETIGUNG": "Bitte Aufnahme prüfen und bestätigen",
+    "BOARD_ABWEICHUNG": "Board weicht von der letzten Aufnahme ab: Stand wiederherstellen oder "
+                        "tatsächliche Belegung bestätigen",
     "SZENE_ENDE": "Szene abgeschlossen",
     "PLAN_ENDE": "Plan abgeschlossen",
     "KAMERA_FEHLER": "Kamerafehler, Aufnahme blockiert",
@@ -41,6 +43,10 @@ OUTCOMES = ("bestaetigt", "korrigiert", "unbestimmt", "nicht_platziert")
 METHODS = ("keine", "sicht_soll", "klick_grafik", "vermessen")
 OCCLUSIONS = ("keine", "teilweise", "stark")
 MIN_UNCERTAINTY_GRAPHIC_MM = 2.0
+VALID_FIELDS = frozenset({f"{ring}{number}" for ring in "SDT" for number in range(1, 21)}
+                         | {"S25", "D25", "MISS"})
+BOARD_ACCEPTED = "zustand_verschoben_bestaetigt"
+ACCEPT_TRIGGER = "abweichung_bestaetigt"
 
 
 class ConfirmError(ValueError):
@@ -104,6 +110,7 @@ class _Burst:
     frames: dict[str, list] = dc_field(default_factory=dict)
     crcs: dict[str, set] = dc_field(default_factory=dict)
     last_t: dict[str, float] = dc_field(default_factory=dict)
+    accepted: dict | None = None  # vom Nutzer genannte Belegung (`accept_reference`)
 
 
 @dataclass
@@ -153,6 +160,7 @@ class CaptureSession:
         self._error: str | None = None
         self._fatal: str | None = None
         self._notice: str | None = None
+        self._deviation: dict[str, int] | None = None
         if store.states or store.skipped:
             self._restore()
 
@@ -168,11 +176,17 @@ class CaptureSession:
         done = {s["step_id"]: s for s in states if s["kind"] in ("after", "removed") and s["confirmed"]}
         open_state = next((s for s in reversed(states)
                            if s["kind"] in ("after", "removed") and not s["confirmed"]), None)
+        accepted = {s["for_step"]: s for s in states
+                    if s["kind"] == "before" and BOARD_ACCEPTED in s["flags"]}
         for index, scene in enumerate(self._scenes):
             board: list[int] = []
             removed: set[int] = set()
             position = None
             for step_index, step in enumerate(scene["steps"]):
+                if step["step_id"] in accepted:
+                    named = accepted[step["step_id"]]["darts_on_board"]
+                    removed.update(set(board) - set(named))
+                    board = list(named)
                 if step["step_id"] in skipped:
                     continue
                 state = done.get(step["step_id"])
@@ -241,6 +255,13 @@ class CaptureSession:
     def _stable(self) -> bool:
         return (self._still_since is not None
                 and self._now - self._still_since >= self.config.settle_s)
+
+    def _moved_since_last(self) -> dict[str, int] | None:
+        """Geänderte Pixel gegen die letzte Aufnahme, wenn eine Kamera `min_change_px` erreicht."""
+        if self._last is None:
+            return None
+        changed = self._changed_against(self._last.reduced)
+        return changed if any(v >= self.config.min_change_px for v in changed.values()) else None
 
     def _max_motion(self) -> float:
         return max(cam.motion for cam in self._cams.values())
@@ -314,6 +335,7 @@ class CaptureSession:
     def _enter_fault(self, faults: Mapping[str, str | None]) -> None:
         reasons = "; ".join(f"{c}: {r}" for c, r in faults.items())
         text = self._fatal or reasons
+        self._deviation = None
         if self.phase != "KAMERA_FEHLER":
             self._burst = None
             self.phase = "KAMERA_FEHLER"
@@ -359,15 +381,33 @@ class CaptureSession:
         if self._last is None:
             self._start_burst("before", "automatisch", [])
             return
-        changed = self._changed_against(self._last.reduced)
-        moved = any(v >= self.config.min_change_px for v in changed.values())
-        fresh = (self._last.at is not None
-                 and self._now - self._last.at <= self.config.reuse_before_s)
-        if moved or not fresh:
-            self._start_burst("before", "automatisch", ["zustand_verschoben"] if moved else [])
+        moved = self._moved_since_last()
+        if moved is not None:
+            self._enter_deviation(moved)
+            return
+        if self._last.at is None or self._now - self._last.at > self.config.reuse_before_s:
+            self._start_burst("before", "automatisch", [])
         else:
             self._ref = self._last.reduced
             self.phase = "BEREIT"
+
+    def _enter_deviation(self, changed: dict[str, int]) -> None:
+        self._deviation = changed
+        self.phase = "BOARD_ABWEICHUNG"
+        self._event("board_abweichung", changed_px=changed, darts_on_board=self._board,
+                    step_id=self._step["step_id"])
+
+    def _tick_board_abweichung(self, new) -> None:
+        if not self._stable():
+            return
+        moved = self._moved_since_last()
+        if moved is not None:
+            self._deviation = moved
+            return
+        self._deviation = None
+        self._notice = None
+        self._event("board_abweichung_aufgehoben", step_id=self._step["step_id"])
+        self.phase = "REFERENZ_STABILISIERT"
 
     def _tick_bereit(self, new) -> None:
         if (self._max_motion() > self.config.motion_fraction
@@ -428,15 +468,38 @@ class CaptureSession:
             burst.crcs[camera].add(crc)
             burst.last_t[camera] = t
         if self._max_motion() > self.config.still_fraction:
-            if burst.ausloeser == "automatisch":
+            if burst.ausloeser != "manuell":
                 self._abort_burst("bewegung_im_burst")
                 return
             if "nicht_stabil" not in burst.flags:
                 burst.flags.append("nicht_stabil")
         if all(len(frames) >= size for frames in burst.frames.values()):
-            self._finish_burst()
+            if not self._burst_consistent(burst):
+                self._abort_burst("burst_inkonsistent")
+            elif self._before_slipped(burst):
+                self._abort_burst("board_abweichung_im_burst")
+            else:
+                self._finish_burst()
         elif self._now - burst.started > self.config.burst_timeout_s:
             self._abort_burst("burst_unvollstaendig")
+
+    def _burst_consistent(self, burst: _Burst) -> bool:
+        """Alle Bilder eines Bursts zeigen je Kamera paarweise denselben Boardzustand."""
+        for camera, frames in burst.frames.items():
+            reduced = [reduce_frame(image) for image, _ in frames]
+            for i, first in enumerate(reduced):
+                for second in reduced[i + 1:]:
+                    if self._diff(first, second, camera)[0] >= self.config.min_change_px:
+                        return False
+        return True
+
+    def _before_slipped(self, burst: _Burst) -> bool:
+        """Eine Referenz ohne Nutzerbestätigung muss noch die letzte Aufnahme zeigen."""
+        if burst.kind != "before" or burst.accepted is not None or self._last is None:
+            return False
+        return any(self._diff(mean_reduced([image for image, _ in burst.frames[c]]),
+                              self._last.reduced[c], c)[0] >= self.config.min_change_px
+                   for c in self.cameras)
 
     def _abort_burst(self, reason: str) -> None:
         kind = self._burst.kind
@@ -466,9 +529,21 @@ class CaptureSession:
                 self._scene_fresh = False
             self._ref = reduced
             self.phase = "BEREIT"
+            if burst.accepted is not None:
+                self._apply_accepted(burst.accepted["darts_on_board"])
         else:
             self._pending = state
             self.phase = "BESTAETIGUNG"
+
+    def _apply_accepted(self, darts: list[int]) -> None:
+        self._removed.update(set(self._board) - set(darts))
+        self._board = list(darts)
+        self._deviation = None
+        self._notice = None
+        self._skip_dependents("belegung_korrigiert")
+        self._skip_done_steps()
+        if self._step is None:
+            self._after_step()
 
     def _record(self, burst: _Burst, step: dict, reduced: dict[str, np.ndarray]) -> dict[str, Any]:
         kind = burst.kind
@@ -498,6 +573,9 @@ class CaptureSession:
                 extra["leer_technisch_bestaetigt"] = empty
                 if not empty:
                     flags.append("leer_nicht_bestaetigt")
+        if burst.accepted is not None:
+            darts = list(burst.accepted["darts_on_board"])
+            extra["abweichung"] = burst.accepted
         if kind == "empty":
             step_id = f"{scene['scene_id']}-empty"
         elif kind == "before":
@@ -518,7 +596,7 @@ class CaptureSession:
         if now is not None:
             self._now = now
         if self.phase in ("KAMERA_FEHLER", "PLAN_ENDE", "BESTAETIGUNG", "AUFNAHME", "SZENE_ENDE",
-                          "STARTEN"):
+                          "STARTEN", "BOARD_ABWEICHUNG"):
             raise CaptureError(f"Manuelle Aufnahme in {self.phase} nicht möglich")
         missing = [c for c, cam in self._cams.items() if cam.reason]
         if missing:
@@ -526,10 +604,32 @@ class CaptureSession:
         flags = [] if self._stable() else ["nicht_stabil"]
         if self.phase == "REFERENZ_STABILISIERT":
             kind = "empty" if self._scene_fresh else "before"
+            if kind == "before" and self._moved_since_last() is not None:
+                raise CaptureError("Board weicht von der letzten Aufnahme ab")
         else:
             kind = "after" if self._step["action"] == "place" else "removed"
         self._event("manuelle_aufnahme", kind=kind)
         self._start_burst(kind, "manuell", flags)
+
+    def accept_reference(self, payload: Mapping[str, Any]) -> None:
+        """Nutzeraktion in `BOARD_ABWEICHUNG`: Das Livebild wird mit der genannten Belegung zur
+        neuen Referenz. Darts, die laut Protokoll nicht stecken, lassen sich nicht ergänzen."""
+        if self.phase != "BOARD_ABWEICHUNG":
+            raise CaptureError(f"Keine Abweichung offen ({self.phase})")
+        reason, darts = payload.get("reason"), payload.get("darts_on_board")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ConfirmError("reason fehlt")
+        if not isinstance(darts, list) or not all(type(d) is int for d in darts):
+            raise ConfirmError("darts_on_board muss eine Liste von Dart-Nummern sein")
+        if len(set(darts)) != len(darts) or not set(darts) <= set(self._board):
+            raise ConfirmError(f"darts_on_board {darts} passt nicht zu den Darts {self._board}")
+        if not self._stable():
+            raise CaptureError("Board noch nicht ruhig")
+        accepted = {"reason": reason.strip(), "darts_on_board": darts,
+                    "darts_erwartet": list(self._board), "changed_px": self._deviation}
+        self._event("referenz_akzeptiert", **accepted, step_id=self._step["step_id"])
+        self._start_burst("before", ACCEPT_TRIGGER, ["zustand_verschoben", BOARD_ACCEPTED])
+        self._burst.accepted = accepted
 
     def retake(self) -> None:
         """Verwirft die unbestätigte Aufnahme (Ordner bleibt unter `verworfen/`)."""
@@ -558,6 +658,7 @@ class CaptureSession:
         if self._pending is not None:
             self.retake()
         self._burst = None
+        self._deviation = None
         self.store.skip([step["step_id"]], reason)
         self._step_index += 1
         self._skip_dependents(reason)
@@ -639,8 +740,7 @@ class CaptureSession:
         last = self._last
         fresh = last is not None and last.at is not None \
             and self._now - last.at <= self.config.reuse_before_s
-        moved = last is not None and any(v >= self.config.min_change_px
-                                         for v in self._changed_against(last.reduced).values())
+        moved = self._moved_since_last() is not None
         if fresh and not moved:
             self._ref = last.reduced
             self.phase = "BEREIT"
@@ -652,8 +752,11 @@ class CaptureSession:
     def _check_place(self, payload: Mapping[str, Any], step: dict, outcome: str,
                      confirmed: dict, flags: list[str]) -> None:
         field = payload.get("field")
-        if outcome in ("bestaetigt", "korrigiert") and not field:
-            raise ConfirmError("field muss ausdrücklich gesetzt werden")
+        if field is None:
+            if outcome in ("bestaetigt", "korrigiert"):
+                raise ConfirmError("field muss ausdrücklich gesetzt werden")
+        elif not isinstance(field, str) or field not in VALID_FIELDS:
+            raise ConfirmError(f"Unbekanntes Feld: {field!r}")
         occlusion = payload.get("occlusion")
         if occlusion is None and outcome in ("bestaetigt", "korrigiert"):
             raise ConfirmError("occlusion fehlt")
@@ -702,7 +805,14 @@ class CaptureSession:
                                        if s["step_id"] in self._confirmed),
                          "planned": len(self._all_place_steps())},
             "error": self._error, "notice": self._notice,
+            "deviation": None if self._deviation is None else {
+                "changed_px": self._deviation, "min_change_px": self.config.min_change_px,
+                "darts_on_board": list(self._board)},
         }
+
+    @property
+    def pending_state_id(self) -> str | None:
+        return None if self._pending is None else self._pending["state_id"]
 
     def _all_place_steps(self) -> list[dict]:
         return [s for scene in self._scenes for s in scene["steps"] if s["action"] == "place"]

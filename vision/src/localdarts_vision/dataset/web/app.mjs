@@ -1,11 +1,11 @@
 import { boardMarkup, markerMarkup, boundaryMarkup, zoomViewBox, clickToBoard, segmentAt, escapeHTML as esc } from './board.mjs';
-import { viewModel, confirmPayload, positionConflict } from './view.mjs';
+import { viewModel, confirmPayload, positionConflict, acceptPayload } from './view.mjs';
 
 const $ = (id) => document.getElementById(id);
 const cameraIds = ['S15', 'S16', 'S20'];
 const kindText = { naechster: 'als Nächstes', gesteckt: 'gesteckt', bestaetigt: 'bestätigt', offen: 'offen' };
 let state = {}, connected = false, busy = false, formKey = '', pendingConflict = null;
-let revision = 0, selection = null;
+let revision = 0, selection = null, deviationKey = '';
 const rendered = new WeakMap();
 function html(element, markup) {
   if (rendered.get(element) !== markup) { element.innerHTML = markup; rendered.set(element, markup); }
@@ -74,7 +74,12 @@ function paint() {
   document.querySelector('.guide').classList.toggle('has-zoom', !!vm.showZoom);
   if (vm.showZoom) $('zoom-svg').setAttribute('viewBox', zoomViewBox(vm.target));
   $('boundary-text').textContent = vm.boundaryText;
-  $('fallback').hidden = !vm.showManual;
+  $('fallback').hidden = vm.phase === 'BESTAETIGUNG';
+  $('manual').hidden = !vm.showManual;
+  $('deviation').hidden = !vm.showDeviation;
+  $('deviation-text').textContent = vm.deviationText;
+  if (!vm.showDeviation) deviationKey = '';
+  else if (!deviationKey) { deviationKey = vm.deviationDarts || 'keine'; $('accept-darts').value = vm.deviationDarts; }
   $('confirmation').hidden = !vm.showConfirm;
   $('retake').hidden = !vm.showRetake;
   const removing = state.step?.action === 'remove';
@@ -209,6 +214,13 @@ $('skip-form').addEventListener('submit', (event) => {
   const reason = $('skip-reason').value.trim();
   if (!reason) return message('Zum Überspringen einen Grund angeben.');
   if (state.phase !== 'BESTAETIGUNG') void action('skip_step', { reason });
+});
+$('accept-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const payload = acceptPayload({ reason: $('accept-reason').value, darts: $('accept-darts').value });
+  if (payload.error) return message(payload.error);
+  const named = payload.darts_on_board.length ? `Darts ${payload.darts_on_board.join(', ')}` : 'keine Darts';
+  if (state.phase === 'BOARD_ABWEICHUNG' && window.confirm(`Aktuelles Bild als neue Referenz übernehmen? Es stecken ${named}. Das wird im Datensatz vermerkt.`)) void action('accept_reference', payload);
 });
 const lightbox = $('lightbox');
 function closeLightbox() { lightbox.hidden = true; }

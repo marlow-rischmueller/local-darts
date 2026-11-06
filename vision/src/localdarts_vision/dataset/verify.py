@@ -26,6 +26,7 @@ from .store import (
 CAMERA_COUNT = 3
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _INFO_FLAGS = {"feld_weicht_von_soll"}
+BOARD_ACCEPTED = "zustand_verschoben_bestaetigt"
 
 
 @dataclass
@@ -172,6 +173,9 @@ def _check_links(states: dict[str, dict], report: VerifyReport) -> None:
         if prev not in states:
             report.errors.append(f"{state_id}: prev_state_id {prev} fehlt")
             continue
+        if states[prev].get("scene_id") != state.get("scene_id"):
+            report.errors.append(f"{state_id}: prev_state_id {prev} aus anderer Szene")
+            continue
         before, after = _hashes(states[prev]), _hashes(state)
         for camera, values in after.items():
             if values & before.get(camera, set()):
@@ -204,30 +208,72 @@ def _check_scene(scene: dict, by_step: dict[str, dict], skipped: set[str],
         return
     if not any(s.get("kind") == "empty" for s in own):
         report.errors.append(f"Szene {sid}: Leeraufnahme fehlt")
-    board: list[int] = []
+    _check_sequence(scene, own, by_step, skipped, report)
     for step in steps:
         step_id = step["step_id"]
         if step_id in skipped:
             report.warnings.append(f"{step_id}: übersprungen")
-            continue
-        state = by_step.get(step_id)
-        if state is None:
+        elif step_id not in by_step:
             report.errors.append(f"{step_id}: Aufnahme fehlt")
-            continue
-        confirmed = state.get("confirmed")
-        if not confirmed:
+        elif not by_step[step_id].get("confirmed"):
             report.errors.append(f"{step_id}: nicht bestätigt")
-            continue
-        if step["action"] == "place":
-            if confirmed.get("outcome") != "nicht_platziert":
+
+
+def _check_sequence(scene: dict, own: list[dict], by_step: dict[str, dict], skipped: set[str],
+                    report: VerifyReport) -> None:
+    """Spielt die Aufnahmen der Szene gegen die Planfolge durch: Vorgänger, Reihenfolge, Belegung."""
+    steps = scene["steps"]
+    index = {step["step_id"]: i for i, step in enumerate(steps)}
+    board: list[int] = []
+    prev: str | None = None
+    done = -1
+    for state in own:
+        state_id, kind = state["state_id"], state.get("kind")
+        if kind == "empty":
+            if prev is not None:
+                report.errors.append(f"{state_id}: Reihenfolge: Leeraufnahme nicht am Szenenanfang")
+        elif state.get("prev_state_id") != prev:
+            report.errors.append(f"{state_id}: prev_state_id {state.get('prev_state_id')}, "
+                                 f"erwartet {prev}")
+        prev = state_id
+        expected = list(board)
+        if kind == "before":
+            position = index.get(state.get("for_step"), -1)
+            if position <= done:
+                report.errors.append(f"{state_id}: Reihenfolge: Referenz für {state.get('for_step')} "
+                                     "nach dessen Aufnahme")
+            if BOARD_ACCEPTED in state.get("flags", []):
+                expected = state.get("darts_on_board", [])
+                if not set(expected) <= set(board):
+                    report.errors.append(f"{state_id}: darts_on_board {expected} enthält Darts, "
+                                         f"die nicht stecken ({board})")
+                board = list(expected)
+        elif kind in ("after", "removed"):
+            step_id = state.get("step_id")
+            position = index.get(step_id)
+            if position is None:
+                report.errors.append(f"{state_id}: Reihenfolge: {step_id} gehört nicht zur Szene")
+                continue
+            step = steps[position]
+            if (step_id in skipped or by_step.get(step_id) is not state or position <= done
+                    or [s for s in steps[done + 1:position] if s["step_id"] not in skipped]):
+                report.errors.append(f"{state_id}: Reihenfolge: {step_id} passt nicht zur Planfolge")
+            done = position
+            if ("place" if kind == "after" else "remove") != step["action"]:
+                report.errors.append(f"{state_id}: Art {kind} passt nicht zu {step['action']}")
+            confirmed = state.get("confirmed")
+            if not confirmed:
+                continue
+            if step["action"] == "remove":
+                board = [d for d in board if d not in step["darts"]]
+            elif confirmed.get("outcome") != "nicht_platziert":
                 board.append(step["dart"])
-        else:
-            board = [d for d in board if d not in step["darts"]]
-        if sorted(state.get("darts_on_board", [])) != sorted(board):
-            report.errors.append(f"{step_id}: darts_on_board {state.get('darts_on_board')}, "
-                                 f"erwartet {board}")
+            expected = list(board)
+        if sorted(state.get("darts_on_board", [])) != sorted(expected):
+            report.errors.append(f"{state_id}: darts_on_board {state.get('darts_on_board')}, "
+                                 f"erwartet {expected}")
     if board:
-        report.errors.append(f"Szene {sid}: endet nicht leer, es stecken {board}")
+        report.errors.append(f"Szene {scene['scene_id']}: endet nicht leer, es stecken {board}")
 
 
 def format_report(report: VerifyReport, lines: Iterable[str] = ()) -> str:

@@ -95,9 +95,11 @@ def load_references(directory: str | Path) -> dict[str, Reference]:
     """Lädt `<directory>/<camera_id>/` mit Referenzbild und Punkten.
 
     Eine unvollständige Referenz löst eine Ausnahme aus: Stillschweigend ausgelassen würde die
-    Kamera nur als fehlende Zuordnung auffallen.
+    Kamera nur als fehlende Zuordnung auffallen. Ordner mit führendem `_` (z. B. `_leerbilder` aus
+    `calibrate`) sind keine Kameras.
     """
-    folders = sorted(path for path in Path(directory).iterdir() if path.is_dir())
+    folders = sorted(path for path in Path(directory).iterdir()
+                     if path.is_dir() and not path.name.startswith("_"))
     return {folder.name: _load_reference(folder) for folder in folders}
 
 
