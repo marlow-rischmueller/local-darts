@@ -64,7 +64,8 @@ async function browser(t) {
   globalThis.document = { getElementById: element, querySelector: element,
     querySelectorAll: () => [], addEventListener() {}, body: { dataset: {} } };
   globalThis.window = { confirm: () => true };
-  globalThis.setTimeout = () => 0;
+  const timers = [];
+  globalThis.setTimeout = (fn) => { timers.push(fn); return 0; };
   globalThis.clearTimeout = () => {};
   globalThis.fetch = async (url, init) => {
     if (init.method === 'POST') posts.push({ url, payload: JSON.parse(init.body) });
@@ -74,7 +75,7 @@ async function browser(t) {
   await nextTurn();
   assert.equal(element('connection').hidden, true, element('connection').textContent);
   assert.equal(element('confirmation').hidden, false, 'Harness erreicht Bestätigung');
-  return { element, posts };
+  return { element, posts, state, timers };
 }
 
 test('Browser sendet Sollbestätigung ohne Auswahl nicht an /api/confirm', async t => {
@@ -95,4 +96,17 @@ test('Browser sendet die ausdrücklich gewählte Verdeckung', async t => {
   assert.equal(posts.length, 1, element('message').textContent || element('connection').textContent);
   assert.equal(posts[0].url, './api/confirm');
   assert.equal(posts[0].payload.occlusion, 'teilweise');
+});
+
+test('Nach Absenden startet die nächste Aufnahme ohne Vorauswahl', async t => {
+  const { element, posts, state, timers } = await browser(t);
+  element('occlusion').value = 'teilweise';
+  element('confirm-target').listeners.get('click')();
+  await nextTurn();
+  assert.equal(posts.length, 1);
+  Object.assign(state, { step: { ...state.step, step_id: 'P01-2', dart: 2 },
+    capture: { state_id: '0003_P01-2', flags: [] } });
+  for (const fn of timers.splice(0)) await fn();
+  await nextTurn();
+  assert.equal(element('occlusion').value, '');
 });
