@@ -6,6 +6,12 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class DetectionConfig:
+    axis_method: str = "pca"          # pca (bisheriger Fit) oder hough
+    axis_pixel_error_px: float = 1.0  # ein Pixel Lokalisierungsfehler je Achsenende, vor mm-Fehlerfortpflanzung
+    hough_min_length_px: int = 12     # vier 3-px-Abschnitte für einen Achsenkandidaten
+    hough_max_gap_px: int = 6         # höchstens zwei fehlende Abschnitte überbrücken
+    hough_votes: int = 8             # acht Stützpixel, analog tip_piece_min_px
+    hough_theta_deg: float = 1.0     # Winkelraster; halber Bin geht ins Fehlerbudget ein
     # Bildverarbeitung je Kamera
     diff_threshold: int = 25          # Grauwertdifferenz (max. über Farbkanäle), ab der ein Pixel als geändert gilt
     min_area_px: int = 120            # kleinere Struktur: "zu_klein"
@@ -24,6 +30,7 @@ class DetectionConfig:
     tip_piece_inside: float = 0.8     # so viel eines Stücks muss im Band liegen
     fork_gap_px: float = 6.0          # Lücke quer zur Achse ab dieser Breite trennt zwei Strukturen
     fork_fraction: float = 0.4        # Längenanteil mit Lücke, ab dem zwei Darts vermutet werden (Replay-Einzelwürfe: höchstens 0,33)
+    fork_tip_slices: int = 2          # zwei benachbarte 3-px-Abschnitte mit geteiltem Schaft: mehrdeutig
     # Fusion
     agreement_mm: float = 6.0         # Spitzen innerhalb dieser Entfernung stimmen überein
     min_axis_angle_deg: float = 8.0   # darunter gelten Achsen als fast parallel

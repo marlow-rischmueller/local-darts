@@ -554,5 +554,6 @@ class DetectionMachine:
             if flip:
                 o = result[i]
                 result[i] = dataclasses.replace(o, tip_px=o.axis_px[1], tip_mm=o.axis_mm[1],
-                                                axis_px=o.axis_px[::-1], axis_mm=o.axis_mm[::-1])
+                                                axis_px=o.axis_px[::-1], axis_mm=o.axis_mm[::-1],
+                                                axis_endpoint_error_mm=o.axis_endpoint_error_mm[::-1])
         return tuple(result)

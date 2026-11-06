@@ -29,6 +29,7 @@ class CameraObservation:
     end_b_mm: Point | None = None
     end_a_width_px: float = 0.0
     end_b_width_px: float = 0.0
+    axis_endpoint_error_mm: tuple[float, float] = (0.0, 0.0)  # Querfehler an axis_mm[0/1]; exakte Eingaben: 0
 
 
 def _fail(cid: str, reason: str, area: int = 0) -> CameraObservation:
@@ -49,6 +50,10 @@ def _foreground(before: np.ndarray, after: np.ndarray, config: DetectionConfig) 
 def _fit_axis(pts: np.ndarray, config: DetectionConfig):
     """Liefert (Mittelpunkt, Richtung, tmin, tmax, Länge, mittlere Breite, Spitzenende +1/-1) oder None.
     (Letzter Wert: Spitze am kleinen t = +1, sonst -1.)"""
+    if config.axis_method == "hough":
+        return _fit_axis_hough(pts, config)
+    if config.axis_method != "pca":
+        raise ValueError(f"Unbekanntes Achsenverfahren: {config.axis_method}")
     c = pts.mean(axis=0)
     q = pts - c
     _, vecs = np.linalg.eigh(np.cov(q.T))
@@ -101,6 +106,43 @@ def _fit_axis(pts: np.ndarray, config: DetectionConfig):
     return c, u, tmin, tmax, length, float(len(pts)) / max(length, 1.0), widths_sign(t, n, tmin, tmax, config)
 
 
+def _fit_axis_hough(pts, config):
+    """Probabilistische Hough-Suche auf dem morphologischen Mittellinienskelett.
+
+    Der längste gestützte Linienzug gewinnt (deterministische Tie-Breaks).
+    Das Skelett verhindert, dass eine Barrel-Außenkante als Schaftachse gilt.
+    Enden und Sicherheitsprüfungen sind mit PCA identisch.
+    """
+    origin = np.floor(pts.min(axis=0)).astype(int) - 1
+    local = np.round(pts - origin).astype(int)
+    width, height = local.max(axis=0) + 2
+    mask = np.zeros((height, width), np.uint8)
+    mask[local[:, 1], local[:, 0]] = 255
+    skeleton = np.zeros_like(mask)
+    cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+    while cv2.countNonZero(mask):
+        eroded = cv2.erode(mask, cross)
+        skeleton |= cv2.subtract(mask, cv2.dilate(eroded, cross))
+        mask = eroded
+    lines = cv2.HoughLinesP(skeleton, 1, np.deg2rad(config.hough_theta_deg),
+                            config.hough_votes, minLineLength=config.hough_min_length_px,
+                            maxLineGap=config.hough_max_gap_px)
+    if lines is None:
+        return None
+    candidates = lines[:, 0].astype(float)
+    chosen = min(candidates, key=lambda a: (-np.linalg.norm(a[2:] - a[:2]), tuple(a)))
+    a, b = chosen[:2] + origin, chosen[2:] + origin
+    c = (a + b) / 2
+    u = (b - a) / np.linalg.norm(b - a)
+    q = pts - c
+    t, n = q @ u, q @ np.array([-u[1], u[0]])
+    tmin, tmax = _robust_ends(t, config)
+    length = tmax - tmin
+    if length < config.slice_px:
+        return None
+    return c, u, tmin, tmax, length, len(pts) / length, widths_sign(t, n, tmin, tmax, config)
+
+
 def _robust_ends(t: np.ndarray, config: DetectionConfig) -> tuple[float, float]:
     """Ende der Struktur nach Mindestbelegung: Ein einzelnes Rest- oder Schattenpixel verschiebt es nicht."""
     start = float(t.min())
@@ -147,18 +189,29 @@ def _structure_residual(pts, c, u, tmin, tmax, sign, config) -> float:
     return float(out.sum()) / float(zone.sum())
 
 
-def _forked(pts, c, u, tmin, config) -> bool:
+def _forked(pts, c, u, tmin, config, sign=1) -> bool:
     """Zwei Darts nebeneinander: Ihre Struktur läuft nur stellenweise zusammen, über große Teile der Länge bleibt quer
     zur Achse eine Lücke, die ein einzelner Dart nicht hat."""
     v = np.array([-u[1], u[0]])
     q = pts - c
-    idx = np.maximum(((q @ u - tmin) / config.slice_px).astype(int), 0)
+    along = q @ u - tmin
+    if sign < 0:
+        along = along.max() - along
+    idx = np.maximum((along / config.slice_px).astype(int), 0)
     nn = q @ v
     order = np.lexsort((nn, idx))
     idx, nn = idx[order], nn[order]
     same = idx[1:] == idx[:-1]
     hollow = np.unique(idx[1:][same & (np.diff(nn) >= config.fork_gap_px)])
-    return len(hollow) >= config.fork_fraction * len(np.unique(idx))
+    if len(hollow) >= config.fork_fraction * len(np.unique(idx)):
+        return True
+    # Am Spitzen-/Schaftanfang gibt es keinen Flight. Eine durchgehende Lücke
+    # in zwei Abschnitten (6 px, größer als der 5-px-Schließkern) beweist dort
+    # zwei Äste, auch wenn die Projektionen später zusammenlaufen. Kein Anteil
+    # an der Gesamt-/Flightlänge: der verwischte zweite Schaft war sonst unsichtbar.
+    tip_hollow = hollow[hollow * config.slice_px < config.shaft_min_fraction * along.max()]
+    runs = np.split(tip_hollow, np.flatnonzero(np.diff(tip_hollow) != 1) + 1)
+    return any(len(run) >= config.fork_tip_slices for run in runs)
 
 
 def _detached_tip(labels, stats, count, best, tip, outward, config) -> list[np.ndarray]:
@@ -261,6 +314,11 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
         return _fail(cid, "nicht_laenglich", area)
     sign = ends[0]
     pieces = _detached_tip(labels, stats, n, best, c + (tmin if sign == 1 else tmax) * u, -sign * u, config)
+    # Jedes Stück braucht eigene Evidenz für verlorene Boardtextur. Ein Schatten
+    # darf weder den Endpunkt noch dessen Plausibilitätsprüfung verlängern.
+    checked = [(p, _texture_state(before, after, p[:, 1].astype(int), p[:, 0].astype(int), config))
+               for p in pieces]
+    pieces = [p for p, state in checked if state != "kept"]
     if pieces:
         joined = np.vstack([pts, *pieces])
         refit = _fit_axis(joined, config)
@@ -268,6 +326,8 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
         if refined is not None:
             pts, ends = joined, refined
             c, u, tmin, tmax, length = refit[:5]
+            if any(state == "unknown" for _, state in checked):
+                texture = "unknown"
     sign, tip_ambiguous, ends_mm, w_lo, w_hi = ends
     lo_mm, hi_mm = ends_mm
     t_tip, t_far = (tmin, tmax) if sign == 1 else (tmax, tmin)
@@ -276,11 +336,25 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     tip_px = (float(tip[0]), float(tip[1]))
     far_px = (float(far[0]), float(far[1]))
     mm = calibration.to_board([tip_px, far_px])
+    direction = mm[1] - mm[0]
+    normal = np.array([-direction[1], direction[0]]) / max(np.linalg.norm(direction), 1e-9)
+    errors = []
+    for pixel in (tip, far):
+        # Voller lokaler Jacobian statt geometrischem Mittel mm/px: der
+        # Querfehler ist ||n^T J|| mal Pixelbudget, auch bei schräger Projektion.
+        offsets = np.array([[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]])
+        projected = calibration.to_board(pixel + offsets)
+        jacobian = np.column_stack([projected[0] - projected[1], projected[2] - projected[3]])
+        pixel_budget = config.axis_pixel_error_px
+        if config.axis_method == "hough":
+            pixel_budget += abs(float((pixel - c) @ u)) * np.sin(np.deg2rad(config.hough_theta_deg / 2))
+        errors.append(float(np.linalg.norm(normal @ jacobian)) * pixel_budget)
     ambiguous = (_structure_residual(pts, c, u, tmin, tmax, sign, config) > config.structure_residual
-                 or _forked(pts, c, u, tmin, config)
+                 or _forked(pts, c, u, tmin, config, sign)
                  or any(int(a) >= max(config.min_second_area_px, config.second_area_fraction * area) for i, a in enumerate(areas, 1) if i != best))
     return CameraObservation(cid, True, "mehrdeutig" if ambiguous else "ok", len(pts), tip_px, (tip_px, far_px),
                              (float(mm[0][0]), float(mm[0][1])),
                              ((float(mm[0][0]), float(mm[0][1])), (float(mm[1][0]), float(mm[1][1]))),
                              ambiguous, tip_ambiguous, texture == "unknown",
-                             (float(lo_mm[0]), float(lo_mm[1])), (float(hi_mm[0]), float(hi_mm[1])), w_lo, w_hi)
+                             (float(lo_mm[0]), float(lo_mm[1])), (float(hi_mm[0]), float(hi_mm[1])), w_lo, w_hi,
+                             tuple(errors))
