@@ -160,7 +160,7 @@ def test_real_calibration_with_own_baseline_is_valid(real) -> None:
     cal, images = real
     base = make_baseline(cal, _read(images[0]))
     res = validate_orientation(cal, _read(images[-1]), baseline=base)
-    print(f"REAL {cal.camera_id} baseline={base.geometry_error_mm:.2f} now={res.geometry_error_mm:.2f}")
+    print(f"REAL {cal.camera_id} baseline={base.geometry_error_mm:.2f} now={res.geometry_error_mm}")
     assert res.status is CalibrationStatus.GUELTIG, f"{cal.camera_id}: {res.details}"
     assert res.baseline_used is True
 
@@ -181,3 +181,54 @@ def test_real_absolute_limit_accepts_real_calibrations(real) -> None:
     res = validate_orientation(cal, _read(images[0]))
     assert res.status is CalibrationStatus.GUELTIG, f"{cal.camera_id}: {res.details}"
     assert res.baseline_used is False
+
+
+# --- Review 4 ---
+from localdarts_vision.calibration import load_baseline, save_baseline  # noqa: E402
+from localdarts_vision.calibration.geometry import change_from_baseline  # noqa: E402
+
+
+@pytest.mark.parametrize("factor", [1.35, 0.7, 0.5])
+def test_real_brightness_change_keeps_baseline_valid(real, factor: float) -> None:
+    cal, images = real
+    frame = _read(images[0])
+    base = make_baseline(cal, frame)
+    changed = np.clip(frame.astype(np.float32) * factor, 0, 255).astype(np.uint8)
+    res = validate_orientation(cal, changed, baseline=base)
+    print(f"REALBRIGHT {cal.camera_id} x{factor}: {res.status.name} {res.details}")
+    assert res.status is CalibrationStatus.GUELTIG, f"{cal.camera_id} x{factor}: {res.details}"
+
+
+@pytest.mark.parametrize("dx,dy", [(3.0, 0.0), (-3.0, 0.0), (0.0, 3.0), (0.0, -3.0)])
+def test_real_3mm_shift_exceeds_change_limit_directly(real, dx: float, dy: float) -> None:
+    cal, images = real
+    frame = _read(images[-1])
+    base = make_baseline(cal, _read(images[0]))
+    shifted = replace(cal, homography=cal.homography @ _mm_translation(dx, dy))
+    change = change_from_baseline(base, measure_geometry(shifted, frame))
+    assert change is None or change > 1.5, f"{cal.camera_id}: change={change}"
+
+
+def test_real_baseline_is_bound_to_homography(real, tmp_path: Path) -> None:
+    cal, images = real
+    frame = _read(images[0])
+    save_baseline(tmp_path / "baseline.json", make_baseline(cal, frame))
+    loaded = load_baseline(tmp_path / "baseline.json")
+    for deg in (36.0, -36.0):
+        a = np.radians(deg)
+        rot = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1.0]])
+        res = validate_orientation(replace(cal, homography=cal.homography @ rot), frame, baseline=loaded)
+        assert res.status is CalibrationStatus.UNGUELTIG, f"{cal.camera_id} {deg}: {res.details}"
+
+
+def test_real_dart_like_occlusions_do_not_flag_geometry(real) -> None:
+    cal, images = real
+    frame = _read(images[0])
+    base = make_baseline(cal, frame)
+    covered = frame.copy()
+    for angle in (9.5, 27.5, 45.5):
+        a = np.radians(angle)
+        x, y = np.round(cal.to_image(np.array([[130.0 * np.sin(a), 130.0 * np.cos(a)]]))[0]).astype(int)
+        covered[max(y - 40, 0) : y, x : x + 8] = 20
+    res = validate_orientation(cal, covered, baseline=base)
+    assert res.status is CalibrationStatus.GUELTIG, f"{cal.camera_id}: {res.details}"
