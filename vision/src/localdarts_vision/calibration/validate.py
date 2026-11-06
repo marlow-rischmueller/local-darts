@@ -13,6 +13,8 @@ from .geometry import (
     MAX_ABSOLUTE_ERROR_MM,
     MAX_BASELINE_DELTA_MM,
     CalibrationBaseline,
+    _brightness,
+    _exposure_scale,
     baseline_matches,
     change_from_baseline,
     measure_geometry,
@@ -29,8 +31,11 @@ RING_ARC_OFFSETS_DEG = (-7.0, 0.0, 7.0)
 SINGLE_ARC_OFFSETS_DEG = (-4.0, 4.0)
 REFERENCE_SINGLE_RADII_MM = (60.0, 135.0)  # Mitte der Einzelfelder als lokale Vergleichsfarbe
 BLUR_SIGMA_PX = 1.0
-MIN_CONTRAST = 30.0  # |R-G|-Unterschied Ring gegen Einzelfeld, damit ein Ring als rot/grün gilt
-SINGLE_MAX_DIFF = MIN_CONTRAST / 2.0  # Einzelfeldproben dürfen höchstens so stark abweichen
+# Die Schwelle für "Ring ist rot/grün" ist relativ zum gemessenen Ringkontrast (belichtungsunabhängig),
+# mit absolutem Mindestkontrast, damit einfarbige oder leere Bilder nie bestehen.
+RELATIVE_CONTRAST = 0.4  # Anteil des medianen Ring-gegen-Einzelfeld-Unterschieds
+MIN_CONTRAST_FLOOR = 15.0  # absoluter Mindestunterschied (R-G, 8-Bit-Skala)
+SINGLE_MAX_FRACTION = 0.5  # Einzelfeldproben dürfen höchstens so stark abweichen wie dieser Anteil der Schwelle
 MIN_AGREEMENT = 0.85  # Anteil bestandener Prüfpunkte
 # Kantenanpassung: scheinbare Ringkanten je Sektor gegen das Modell, daraus gemeinsame Verschiebung (dx, dy)
 # und je Kante ein konstanter Versatz (Drahthöhe/Parallaxe). Gemessene echte Kalibrierungen (05.11.2026) zeigen
@@ -118,7 +123,9 @@ def fit_ring_edges(
 ) -> RingFit:
     """Passt die scheinbaren Kanten von Triple- und Doppelring je Sektor an Modell + Verschiebung an."""
     img = cv2.GaussianBlur(frame.astype(np.float32), (0, 0), EDGE_BLUR_SIGMA_PX)
-    sig = img[..., 2] - img[..., 1]
+    bright = _brightness(img)
+    scale = _exposure_scale(calibration, bright)  # Belichtungsnormierung
+    signals = ((img[..., 2] - img[..., 1]) * scale, bright * scale)  # Rot/Grün, ersatzweise Helligkeit (Sättigung)
     rows, ys, expected = [], [], 0
     for ring, (lo, hi) in enumerate(_ring_edges(geometry)):
         radii = np.arange(lo - EDGE_PROFILE_PAD_MM, hi + EDGE_PROFILE_PAD_MM, EDGE_PROFILE_STEP_MM)
@@ -130,15 +137,20 @@ def fit_ring_edges(
                 phi = math.radians(18.0 * i + off)
                 pts = calibration.to_image(np.stack([radii * math.sin(phi), radii * math.cos(phi)], axis=1))
                 pts = pts.astype(np.float32)
-                prof = cv2.remap(
-                    sig, pts[:, 0].reshape(-1, 1), pts[:, 1].reshape(-1, 1), cv2.INTER_LINEAR,
-                    borderMode=cv2.BORDER_CONSTANT, borderValue=np.nan,
-                ).ravel()
-                if not np.all(np.isfinite(prof)):
-                    continue
-                mid = prof[np.abs(radii - centre) < 1.5].mean()
-                out = np.r_[prof[:pad * 2], prof[-pad * 2:]].mean()
-                if abs(mid - out) < EDGE_MIN_CONTRAST:
+                prof = mid = out = None
+                for sig in signals:
+                    cand = cv2.remap(
+                        sig, pts[:, 0].reshape(-1, 1), pts[:, 1].reshape(-1, 1), cv2.INTER_LINEAR,
+                        borderMode=cv2.BORDER_CONSTANT, borderValue=np.nan,
+                    ).ravel()
+                    if not np.all(np.isfinite(cand)):
+                        continue
+                    c_mid = cand[np.abs(radii - centre) < 1.5].mean()
+                    c_out = np.r_[cand[:pad * 2], cand[-pad * 2:]].mean()
+                    if abs(c_mid - c_out) >= EDGE_MIN_CONTRAST:
+                        prof, mid, out = cand, c_mid, c_out
+                        break
+                if prof is None:
                     continue
                 above = np.where((prof - (mid + out) / 2.0) * np.sign(mid - out) > 0)[0]
                 if len(above) == 0:
@@ -198,10 +210,12 @@ def probe_pass_fractions(
     diff = values - ref[pos]
     sign = np.where(pos % 2 == 0, 1.0, -1.0)
     is_ring, is_single = kind == "ring", kind == "single"
-    single_ok = inside & is_single & (np.abs(diff) <= SINGLE_MAX_DIFF)
+    ring_diffs = np.abs(diff[inside & is_ring])
+    threshold = max(MIN_CONTRAST_FLOOR, RELATIVE_CONTRAST * float(np.median(ring_diffs))) if len(ring_diffs) else np.inf
+    single_ok = inside & is_single & (np.abs(diff) <= SINGLE_MAX_FRACTION * threshold)
     fractions = []
     for flip in (1.0, -1.0):
-        ring_ok = inside & is_ring & (diff * sign * flip >= MIN_CONTRAST)
+        ring_ok = inside & is_ring & (diff * sign * flip >= threshold)
         fractions.append(float((ring_ok.sum() + single_ok.sum()) / (is_ring.sum() + is_single.sum())))
     return fractions[0], fractions[1]
 
@@ -222,6 +236,8 @@ def validate_orientation(
     """
     if frame is None or frame.ndim != 3 or frame.shape[2] < 3 or frame.size == 0:
         return ValidationResult(CalibrationStatus.UNGUELTIG, None, "Farbbild (BGR) erforderlich")
+    if baseline is not None and not baseline_matches(baseline, calibration):
+        return ValidationResult(CalibrationStatus.UNGUELTIG, None, "Basiswert gehört zu einer anderen Kalibrierung")
     if is_mirrored(calibration) != mirrored_input:
         return ValidationResult(
             CalibrationStatus.GESPIEGELT,
@@ -233,8 +249,6 @@ def validate_orientation(
         problem = _fit_problem(fit_ring_edges(calibration, frame))
         if problem is not None:
             return ValidationResult(CalibrationStatus.ORIENTIERUNG_UNKLAR, None, problem)
-        if baseline is not None and not baseline_matches(baseline, calibration):
-            return ValidationResult(CalibrationStatus.UNGUELTIG, None, "Basiswert gehört zu einer anderen Kalibrierung")
         m = measure_geometry(calibration, frame)
         if m.geometry_error_mm is None:
             return ValidationResult(

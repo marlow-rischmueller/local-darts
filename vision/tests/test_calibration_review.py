@@ -267,3 +267,183 @@ def test_baseline_of_other_calibration_is_rejected(tmp_path: Path) -> None:
         res = validate_orientation(other, frame, baseline=base)
         assert res.status is not CalibrationStatus.GUELTIG
         assert res.status is CalibrationStatus.UNGUELTIG, res.details
+
+
+# --- Review 4 ---
+import json  # noqa: E402
+
+from localdarts_vision.calibration.geometry import (  # noqa: E402
+    change_from_baseline,
+    homography_hash,
+)
+
+
+def _baseline_file(tmp_path: Path, mutate) -> Path:
+    h = tilted_homography()
+    cal = _cal(tmp_path, h)
+    save_baseline(tmp_path / "ok.json", make_baseline(cal, render_scene(h)))
+    data = json.loads((tmp_path / "ok.json").read_text(encoding="utf-8"))
+    mutate(data)
+    path = tmp_path / "mut.json"
+    path.write_text(json.dumps(data), encoding="utf-8")  # json.dumps erlaubt NaN/Infinity absichtlich
+    return path
+
+
+def _set_nonfinite(value: float):
+    def mutate(d: dict) -> None:
+        for k in (0, 5, 9):
+            d["per_sector_mm"][k][0] = value
+
+    return mutate
+
+
+# Befund 1
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_baseline_with_nonfinite_numbers_is_rejected_on_load(tmp_path: Path, value: float) -> None:
+    with pytest.raises(CalibrationError):
+        load_baseline(_baseline_file(tmp_path, _set_nonfinite(value)))
+
+
+def test_baseline_with_nonfinite_scalar_is_rejected_on_load(tmp_path: Path) -> None:
+    with pytest.raises(CalibrationError):
+        load_baseline(_baseline_file(tmp_path, lambda d: d.update(geometry_error_mm=float("inf"))))
+
+
+def test_nan_in_baseline_object_can_never_give_valid(tmp_path: Path) -> None:
+    # Direkt konstruierter (am Lader vorbei) kaputter Basiswert: Vergleich muss endlich sein.
+    h = tilted_homography()
+    frame = render_scene(h)
+    good = make_baseline(_cal(tmp_path, h), frame)
+    bad_rows = tuple((float("inf"), r[1]) if k in (0, 5, 9) else r for k, r in enumerate(good.per_sector_mm))
+    wrong = _cal(tmp_path, h @ translation(3, 0) @ np.diag([1.015, 1.0, 1.0]))
+    wrong_bad = replace(good, per_sector_mm=bad_rows, homography_hash=homography_hash(wrong))
+    res = validate_orientation(wrong, frame, baseline=wrong_bad)
+    assert res.status is not CalibrationStatus.GUELTIG
+    change = change_from_baseline(wrong_bad, measure_geometry(wrong, frame))
+    assert change is None or np.isfinite(change)
+
+
+# Befund 2
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda d: d.pop("per_sector_mm"),
+        lambda d: d.update(per_sector_mm=None),
+        lambda d: d.update(per_sector_mm=d["per_sector_mm"][:10]),
+        lambda d: d.update(per_sector_mm=[[None, None]] * 20),
+        lambda d: d.update(per_sector_mm=[[None, None]] * 7 + d["per_sector_mm"][7:]),
+    ],
+)
+def test_baseline_without_enough_sector_data_is_rejected(tmp_path: Path, mutate) -> None:
+    with pytest.raises(CalibrationError):
+        load_baseline(_baseline_file(tmp_path, mutate))
+
+
+def test_baseline_with_too_few_common_sectors_is_not_valid(tmp_path: Path) -> None:
+    h = tilted_homography()
+    frame = render_scene(h)
+    cal = _cal(tmp_path, h)
+    good = make_baseline(cal, frame)
+    sparse = replace(good, per_sector_mm=tuple((None, None) if k < 8 else r for k, r in enumerate(good.per_sector_mm)))
+    assert change_from_baseline(sparse, measure_geometry(cal, frame)) is None
+    assert validate_orientation(cal, frame, baseline=sparse).status is not CalibrationStatus.GUELTIG
+
+
+def test_there_is_no_scalar_fallback(tmp_path: Path) -> None:
+    h = tilted_homography()
+    cal = _cal(tmp_path, h)
+    good = make_baseline(cal, render_scene(h))
+    legacy = replace(good, per_sector_mm=None)  # type: ignore[arg-type]
+    assert change_from_baseline(legacy, measure_geometry(cal, render_scene(h))) is None
+
+
+# Befund 3
+def test_baseline_is_bound_to_homography(tmp_path: Path) -> None:
+    h = tilted_homography()
+    frame = render_scene(h)
+    base = make_baseline(_cal(tmp_path, h), frame)
+    for deg in (36.0, -36.0, 18.0):
+        res = validate_orientation(_cal(tmp_path, h @ _rot_z(deg)), frame, baseline=base)
+        assert res.status is CalibrationStatus.UNGUELTIG, f"{deg}: {res.details}"
+
+
+def test_baseline_is_bound_to_image_size(tmp_path: Path) -> None:
+    h = tilted_homography()
+    cal = _cal(tmp_path, h)
+    base = make_baseline(cal, render_scene(h))
+    other = replace(cal, image_size=(640, 360))
+    assert validate_orientation(other, render_scene(h), baseline=base).status is CalibrationStatus.UNGUELTIG
+
+
+def test_homography_hash_is_scale_invariant_and_stable(tmp_path: Path) -> None:
+    h = tilted_homography()
+    cal = _cal(tmp_path, h)
+    assert homography_hash(cal) == homography_hash(replace(cal, homography=cal.homography * 3.0))
+    assert homography_hash(cal) != homography_hash(replace(cal, homography=cal.homography @ translation(0.5, 0)))
+    assert homography_hash(cal) == homography_hash(_cal(tmp_path, h))
+
+
+def test_baseline_hash_and_size_survive_save_and_load(tmp_path: Path) -> None:
+    h = tilted_homography()
+    cal = _cal(tmp_path, h)
+    base = make_baseline(cal, render_scene(h))
+    save_baseline(tmp_path / "b.json", base)
+    loaded = load_baseline(tmp_path / "b.json")
+    assert loaded == base
+    assert validate_orientation(cal, render_scene(h), baseline=loaded).status is CalibrationStatus.GUELTIG
+
+
+# Die Gegenfälle der Reviews 2 und 3 prüfen weiter den Vergleich selbst (die Bindung schlägt sonst früher zu).
+@pytest.mark.parametrize("name", sorted(COUNTER_CASES))
+def test_counter_cases_exceed_baseline_change_limit_directly(tmp_path: Path, name: str) -> None:
+    h = tilted_homography()
+    frame = render_scene(h)
+    base = make_baseline(_cal(tmp_path, h), frame)
+    change = change_from_baseline(base, measure_geometry(_cal(tmp_path, COUNTER_CASES[name](h)), frame))
+    assert change is None or change > 1.5, f"{name}: change={change}"
+
+
+# Befund 4
+def _darts(frame: np.ndarray, cal) -> np.ndarray:
+    out = frame.copy()
+    for angle in (9.5, 27.5, 45.5):
+        a = math.radians(angle)
+        x, y = cal.to_image(np.array([[130.0 * math.sin(a), 130.0 * math.cos(a)]]))[0]
+        x, y = int(round(x)), int(round(y))
+        out[max(y - 40, 0) : y, x : x + 8] = (20, 20, 20)
+    return out
+
+
+def test_dart_occlusions_do_not_change_geometry_result(tmp_path: Path) -> None:
+    h = tilted_homography()
+    cal = _cal(tmp_path, h)
+    frame = render_scene(h)
+    base = make_baseline(cal, frame)
+    covered = _darts(frame, cal)
+    assert not np.array_equal(covered, frame)
+    change = change_from_baseline(base, measure_geometry(cal, covered))
+    assert change is not None and change < 0.5, change
+    res = validate_orientation(cal, covered, baseline=base)
+    assert res.status is CalibrationStatus.GUELTIG, res.details
+
+
+def test_dart_occlusions_do_not_hide_a_real_shift(tmp_path: Path) -> None:
+    h = tilted_homography()
+    frame = render_scene(h)
+    cal = _cal(tmp_path, h)
+    base = make_baseline(cal, frame)
+    wrong = _cal(tmp_path, h @ translation(3, 0))
+    change = change_from_baseline(base, measure_geometry(wrong, _darts(frame, cal)))
+    assert change is None or change > 1.5
+
+
+# Befund 5
+@pytest.mark.parametrize("factor", [1.35, 0.7, 0.5])
+def test_brightness_change_is_not_a_geometry_change_synthetic(tmp_path: Path, factor: float) -> None:
+    h = tilted_homography()
+    cal = _cal(tmp_path, h)
+    frame = render_scene(h)
+    base = make_baseline(cal, frame)
+    changed = np.clip(frame.astype(np.float32) * factor, 0, 255).astype(np.uint8)
+    res = validate_orientation(cal, changed, baseline=base)
+    assert res.status is CalibrationStatus.GUELTIG, f"x{factor}: {res.details}"
