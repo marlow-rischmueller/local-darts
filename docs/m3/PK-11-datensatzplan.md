@@ -60,7 +60,7 @@ Entnahme erfordert erneute technische Leerprüfung und ausdrückliche Bestätigu
 | P08-01 | Dart 1 von 3: D12, Ringmitte |
 | P08-02 | Dart 2 von 3: T14, Ringmitte |
 | P08-03 | Dart 3 von 3: S9, äußeres Single mittig |
-| P08-04 | Nur Dart 2 entfernen; [1,3] bleiben, keine Leerprüfung |
+| P08-04 | Nur Dart 2 entfernen; [1,3] bleiben, Leer-Vergleich erkennt versehentlich vollständige Entnahme |
 | P08-05 | Dart 2 von 3: neu auf S8, inneres Single mittig |
 | P08-06 | Entfernen [1,2,3], erneut leer prüfen/bestätigen |
 
@@ -71,6 +71,16 @@ beschädigte Dateien prüfen. Hauptaufnahme erst nach bestandener technischer Pr
 ## Hauptplan und Abdeckung
 
 125 Platzierungen in 51 Szenen; mit geeigneter vollständiger Probe insgesamt 150.
+`dart_set`: 1 = Standard, 2 = kürzer. Familien verwenden genau ein Set.
+Set 1: **86/125 (68,8 %)**, Set 2: **39/125 (31,2 %)** Platzierungen;
+dev 60/27, holdout 26/12 (Set 1/2). Set-2-Familien:
+HF05, HF10, HBF2, HMF2, HF03. Reihenfolge dev Set 1 → dev Set 2 →
+holdout Set 2 → holdout Set 1: nur zwei Wechsel. Das Banner nennt das Set durchgehend.
+Set 2 enthält Bull/Miss 3/2, Double-/Triple-/Sektorgrenzen 10/12/6,
+Cluster 2 und Teilentnahme 1. Seltene Holdout-Klassen Bull, Miss und Teilentnahme
+haben jeweils nur eine Familie und bleiben deshalb dort vollständig bei Set 1.
+`probe-v1.json` bleibt unverändert, SHA256
+`29c2d9742a3df644082037bc04676e5c1026bbf1b05a0865693b855627df005f`.
 Mehrere Klassen dürfen dieselbe Platzierung verwenden. Zeilen mit Grenzen zählen
 Platzierungen, Cluster/Verdeckung/Teilentnahme zählen Szenen.
 

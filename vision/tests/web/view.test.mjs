@@ -267,3 +267,32 @@ test('Hinweis der Sitzung steht im Banner', async () => {
   const vm = viewModel({ phase: 'RUHE_ABWARTEN', notice: 'Bild nicht ruhig, Aufnahme wiederholt, 2-mal' });
   assert.match(vm.banner.text, /wiederholt, 2-mal/);
 });
+
+viewTest('Teilentnahme behält Anweisung und markiert nur entnommene Darts', ({ viewModel }) => {
+  const instruction = 'Bitte nur Dart 2 entfernen; Darts 1 und 3 stecken lassen.';
+  const vm = viewModel(state({ step: { action: 'remove', darts: [2], instruction } }));
+  assert.equal(vm.instruction, instruction);
+  assert.match(vm.banner.text, /nur Dart 2 entfernen/);
+  assert.equal(vm.darts.find(d => d.dart === 2).removing, true);
+  assert.equal(vm.darts.find(d => d.dart === 1).removing, false);
+});
+
+viewTest('Leeres Board statt Teilentnahme warnt sichtbar', ({ viewModel }) => {
+  const vm = viewModel(state({ phase: 'BESTAETIGUNG', capture: { flags: ['leer_statt_teilentnahme'] } }));
+  assert.equal(vm.banner.severity, 'warnung');
+  assert.match(vm.banner.text, /leer.*Steckt noch/i);
+});
+
+viewTest('Dart-Set bleibt während der Szene sichtbar und Wechsel fällt auf', ({ viewModel }) => {
+  for (const phase of phases) {
+    const vm = viewModel(state({ phase, scene: { dart_set: 2, dart_set_changed: true } }));
+    assert.match(vm.banner.text, /Set 2 verwenden/);
+    assert.match(vm.banner.text, /SETWECHSEL/);
+  }
+});
+
+viewTest('Grenzfall-Bestätigung erinnert an Unbestimmt', ({ viewModel }) => {
+  const input = state({ phase: 'BESTAETIGUNG' });
+  input.step.target.boundary = { kind: 'ring', side: 'D20' };
+  assert.match(viewModel(input).banner.text, /Spitze prüfen; im Zweifel Unbestimmt wählen\./);
+});
