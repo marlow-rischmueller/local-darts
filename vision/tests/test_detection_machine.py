@@ -625,3 +625,51 @@ def test_wobble_evaluation_stays_in_budget() -> None:
             now += DT
     print(f"laengste Auswertung {longest * 1000:.0f} ms")
     assert longest < 0.4
+
+
+# --- Regressionen Codex-Review 3 ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("seed", [3, 11])
+def test_wobble_outvotes_one_contradicting_camera(seed: int) -> None:
+    sim = start(seed)
+    sim.hold(Scene((STEEP,)), 1.5)
+    sim.hold(Scene((Dart(0.0, 130.0, tilt_deg=58.0, azimuth_deg=10.0),)), 1.5)
+    assert len(hits(sim.events)) == 1
+    assert boards(sim.events, BoardObservation.TEILENTNAHME) == []
+
+
+@pytest.mark.parametrize("seed", [3, 11])
+def test_far_new_dart_survives_the_wobble_majority(seed: int) -> None:
+    """Gegenfall: Eine eigenständige Struktur bleibt ein neuer Dart."""
+    sim = start(seed)
+    sim.hold(Scene((STEEP,)), 1.5)
+    sim.hold(Scene((Dart(0.0, 130.0, tilt_deg=58.0, azimuth_deg=10.0), S6)), 1.5)
+    assert [e.dart.segment for e in hits(sim.events)][1:] == ["S6"]
+
+
+@pytest.mark.parametrize("seed", [3, 11])
+def test_vanished_and_new_structure_give_unsure_hit(seed: int) -> None:
+    sim = start(seed)
+    sim.hold(Scene((Dart(0.0, 130.0, tilt_deg=50.0, azimuth_deg=10.0),)), 1.5)
+    both = (Dart(0.0, 130.0, tilt_deg=58.0, azimuth_deg=10.0), Dart(4.0, 130.0, tilt_deg=58.0, azimuth_deg=180.0))
+    sim.hold(Scene(both), 1.5)
+    found = hits(sim.events)
+    assert len(found) == 2
+    assert found[1].dart.quality is DartQuality.UNSICHER
+    assert boards(sim.events, BoardObservation.TEILENTNAHME) == []
+    sim.events.clear()
+    sim.hold(EMPTY, 2.0)
+    assert len(boards(sim.events, BoardObservation.LEER)) == 1
+    assert hits(sim.events) == []
+
+
+@pytest.mark.parametrize("seed", [3, 11])
+def test_absence_without_new_structure_stays_partial_removal(seed: int) -> None:
+    """Gegenfall: Ohne neue Struktur bleibt es eine reine Teilentnahme."""
+    sim = start(seed)
+    throw(sim, S20, S6)
+    sim.events.clear()
+    sim.hold(Scene((S6,)), 1.5)
+    assert len(boards(sim.events, BoardObservation.TEILENTNAHME)) == 1
+    assert hits(sim.events) == []

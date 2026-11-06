@@ -317,10 +317,15 @@ class DetectionMachine:
 
         wobbling = [dart for dart in self._known if self._vanished_cameras(dart, vanished) >= config.wobble_min_cameras]
         changes = [c for cid in self._calibrations for c in self._changes(cid, added[cid], wobbling)]
+        self._apply_majority(changes, wobbling)
         moved = {c.dart for c in changes if c.dart is not None}
         gone = [dart for dart in self._known if dart not in moved
                 and self._missing_cameras(dart, occupied) >= config.removal_min_cameras]
-        if gone or (removed_cameras >= config.removal_min_cameras and not moved):
+        removal = bool(gone) or (removed_cameras >= config.removal_min_cameras and not moved)
+        fresh_cameras = {c.camera_id for c in changes if c.dart is None and c.area_px >= detection.min_area_px
+                         and c.observation is not None and c.observation.found}
+        unclear_removal = removal and not self._disturbed and len(fresh_cameras) >= config.removal_min_cameras
+        if removal and not unclear_removal:
             self._known = [dart for dart in self._known if dart not in gone]
             self._shrink_masks(occupied)
             self._settle_on_current()
@@ -334,6 +339,9 @@ class DetectionMachine:
 
         mixed = [dart for dart in self._known if dart in moved
                  and self._widened_cameras(dart, occupied) >= config.mix_min_cameras]
+        if unclear_removal:                # verschwunden und neu zugleich: Rückfrage, der Altdart bleibt bekannt
+            mixed.extend(gone)
+        forced_unsure = bool(mixed) or unclear_removal
         structures = dict.fromkeys(self._calibrations, 0)
         for change in changes:
             if change.dart is not None and change.dart not in mixed:
@@ -347,7 +355,7 @@ class DetectionMachine:
         if dart.quality is DartQuality.KEIN_TREFFER and mixed:
             dart = self._mixed_dart(mixed[0], dart)
         if dart.quality is not DartQuality.KEIN_TREFFER:
-            if mixed or multi_cameras >= config.multi_structure_cameras or self._close_to_known(dart):
+            if forced_unsure or multi_cameras >= config.multi_structure_cameras or self._close_to_known(dart):
                 dart = dataclasses.replace(dart, quality=DartQuality.UNSICHER)
             events.append(DartDetected(at, dart))
             self._known.append(self._remember(dart, cleaned))
@@ -485,6 +493,25 @@ class DetectionMachine:
                 if corridor is not None and np.any(corridor[window][selected]):
                     return dart
         return None
+
+    def _apply_majority(self, changes: list[_Change], wobbling: list[_KnownDart]) -> None:
+        """Stimmen genug Kameras einem Altdart zu, gehört auch die widersprechende Projektion einer anderen Kamera zu
+        ihm, sofern ihre Achse durch seine Spitze läuft oder sie sein Band berührt. Sonst ist sie eigenständig."""
+        config = self._config
+        for dart in wobbling:
+            voters = {c.camera_id for c in changes if c.dart is dart}
+            if len(voters) < config.wobble_min_cameras:
+                continue
+            for change in changes:
+                if change.dart is None and change.camera_id not in voters and self._on_axis(dart, change):
+                    change.dart = dart
+
+    def _on_axis(self, dart: _KnownDart, change: _Change) -> bool:
+        observation = change.observation
+        if observation is not None and observation.found and observation.axis_mm is not None:
+            return _line_distance((dart.x_mm, dart.y_mm), observation.axis_mm) <= self._config.wobble_tip_mm
+        corridor = self._corridor(dart, change.camera_id)
+        return corridor is not None and bool(np.any(corridor[change.window][change.selected]))
 
     def _accept_wobble(self, change: _Change, cleaned: Frames) -> None:
         cid, window, selected = change.camera_id, change.window, change.selected
