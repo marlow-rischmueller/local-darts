@@ -82,6 +82,7 @@ def verify_dataset(path: str | Path) -> VerifyReport:
     _check_images(ds, states, burst, report)
     _check_links(states, report)
     _check_plan(plan, states, skipped, report)
+    _check_empty_basis(states, report)
     for state in states.values():
         for flag in state.get("flags", []):
             report.warnings.append(f"{state['state_id']}: Flag {flag}")
@@ -180,6 +181,26 @@ def _check_links(states: dict[str, dict], report: VerifyReport) -> None:
         for camera, values in after.items():
             if values & before.get(camera, set()):
                 report.errors.append(f"{state_id}/{camera}: Nachher-Bilder gleichen dem Vorzustand")
+
+
+def _check_empty_basis(states: dict[str, dict], report: VerifyReport) -> None:
+    """Jede `empty`-Aufnahme nach der ersten muss gegen die jeweilige Leer-Basis geprüft sein."""
+    basis: str | None = None
+    for state_id, state in states.items():
+        kind = state.get("kind")
+        if kind == "empty":
+            if basis is not None:
+                check = state.get("leer_basis") or {}
+                changed = (check.get("changed_px") or {}).values()
+                limit = check.get("min_change_px", 0)
+                if check.get("state_id") != basis or not changed:
+                    report.errors.append(f"{state_id}: Leer-Basis {check.get('state_id')}, "
+                                         f"erwartet {basis}")
+                elif max(changed) >= limit and BOARD_ACCEPTED not in state.get("flags", []):
+                    report.errors.append(f"{state_id}: weicht von der Leer-Basis {basis} ab")
+            basis = state_id
+        elif kind == "removed" and state.get("confirmed") and state.get("leer_technisch_bestaetigt"):
+            basis = state_id
 
 
 def _check_plan(plan: dict, states: dict[str, dict], skipped: set[str],

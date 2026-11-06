@@ -43,7 +43,7 @@ export function viewModel(input = {}) {
   const deviation = phase === 'BOARD_ABWEICHUNG' ? state.deviation ?? {} : null;
   const expected = list(deviation?.darts_on_board).join(', ');
   return {
-    phase, banner: { text: [title, state.phase_text, ...errors].filter(Boolean).join(' · '), severity },
+    phase, banner: { text: [title, state.phase_text, state.notice, ...errors].filter(Boolean).join(' · '), severity },
     instruction: step.action === 'remove' ? 'Alle Darts entfernen' : step.instruction ?? state.phase_text ?? 'Auf Sitzung warten …',
     darts, target, showZoom: targetPoint && (!!boundary || near),
     boundaryText: boundary ? `Spitze auf der ${boundary.side ?? target.field}-Seite, ${boundary.distance_mm ?? '?'} mm neben dem Draht` : 'Enger Cluster · Zielposition in der Mitte · Ausschnitt ±30 mm',
