@@ -234,15 +234,13 @@ def _check_empty_basis(states: dict[str, dict], report: VerifyReport,
         if kind == "empty":
             if basis is not None:
                 check = state.get("leer_basis") or {}
-                if check.get("state_id") in hidden:
-                    basis = state_id
-                    continue
+                ref_hidden = check.get("state_id") in hidden
                 changed = check.get("changed_px") or {}
                 limit = check.get("min_change_px", 0)
-                if (check.get("state_id") != basis or len(changed) != CAMERA_COUNT
+                if ((not ref_hidden and check.get("state_id") != basis) or len(changed) != CAMERA_COUNT
                         or set(changed) != set(state.get("cameras", {}))):
-                    report.errors.append(f"{state_id}: Leer-Basis {check.get('state_id')}, "
-                                         f"erwartet {basis}")
+                    shown = "verdeckt" if ref_hidden else check.get("state_id")
+                    report.errors.append(f"{state_id}: Leer-Basis {shown}, erwartet {basis}")
                 elif max(changed.values()) >= limit and BOARD_ACCEPTED not in state.get("flags", []):
                     report.errors.append(f"{state_id}: weicht von der Leer-Basis {basis} ab")
             basis = state_id
