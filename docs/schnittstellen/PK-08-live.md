@@ -1,0 +1,36 @@
+# PK-08 Schnittstelle Live-Strecke (Version 1)
+
+Verbindet Kameras, Erkennung und Spiel, ohne die Pakete zu vermischen. Erkennung und Regeln bleiben getrennt: Die Vision läuft als eigener Prozess in `vision/.venv` und kennt weder Spieler noch Visits. Der Server bindet automatische Quellen nur im Prozess an; HTTP bleibt `MANUELL` (PK-06). Entscheidung und verworfene Alternativen: E-16.
+
+## Protokoll Worker ↔ Server
+JSON Lines, UTF-8, je Zeile ein Objekt, Pflichtfeld `type`. Stdout ist reines Protokoll, Protokollmeldungen gehen auf stderr. Unbekannter `type`: ignorieren und zählen. Unlesbare Zeile: nie ein Spielkommando, Status `protokollfehler`.
+
+Worker an Server:
+| `type` | Felder |
+|---|---|
+| `hello` | `protocol` (1), `worker` (Version) |
+| `status` | `ready` (bool), `reason` (Text), `cameras` (Name → `{status, fps}`), `calibration` (Text) |
+| `dart` | `seq` (ab 1, je Worker-Lauf streng steigend), `quality` (`SICHER`, `UNSICHER`, `KEIN_TREFFER`), `segment` (`"T20"` oder null), `x_mm`, `y_mm`, `spread_mm`, `wire_distance_mm`, `cameras` (Liste) |
+| `board` | `seq`, `board` (`LEER`, `BELEGT`, `TEILENTNAHME`, `UNBEKANNT`), `evidence` (Text) |
+| `error` | `code`, `message` |
+
+Server an Worker:
+| `type` | Felder | Wirkung |
+|---|---|---|
+| `reset_visit` | `visit_id` | `DetectionMachine.reset_visit()` |
+| `stop` | – | sauber beenden, Kameras freigeben |
+
+## Worker (Teil b): `python -m localdarts_vision.live`
+Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erkennungstakt, Standard 10, Kamera-FPS ≠ Erkennungs-FPS). Ablauf: Rig starten, Identität per Bild prüfen (E-03), Kalibrierung laden und mit `compensate` gegen die Referenz prüfen, Leer-Referenz setzen, Takt: `feed` → Ausgaben als JSON. Nicht bereit: `status.ready=false` und Grund, keine Darts. Die Bildquelle ist injizierbar, damit Replay die Kameras ersetzt.
+
+## Bridge (Teil a): `localdarts.live`
+- `LiveBridge(session_lookup, clock, spawn, on_change)`: startet den Worker über eine injizierte Funktion (Fake in Tests), liest in eigenem Thread, sendet Kommandos über `GameSession.handle`.
+- Standard aus. `Settings.live_worker` (Liste von Argumenten oder `None`) aktiviert sie; `None` lässt den Server wie bisher manuell laufen. CLI: `--live-worker-arg` wiederholbar oder Standardbefehl über `--live`.
+- `attach(match_id)` beim Anlegen und Resume eines Matches; nur ein Match zur Zeit. Ohne Match verworfen und gezählt.
+- `dart` mit Segment → `RecordDart(command_id="live:<lauf>:<seq>", visit_id=aktuell, source=AUTOMATISCH, position=(x_mm, y_mm), uncertain=quality!="SICHER", detector="pk05")`. `KEIN_TREFFER` erzeugt keinen Wurf, nur einen sichtbaren Hinweis.
+- `board` → `ObserveBoard(command_id="live:<lauf>:<seq>", ...)`. `LEER` wird nur weitergegeben, wenn der Worker zuletzt `ready=true` meldete; ein Worker-Ausfall erzeugt `UNBEKANNT`, nie `LEER`.
+- Nach jedem angenommenen Kommando Hub benachrichtigen. Wechselt der Visit (auch durch manuelle Kommandos), sendet die Bridge `reset_visit`.
+- Abgelehnte Kommandos (`REJECTED`, `CONFLICT`) ändern nichts, werden gezählt und im Status sichtbar. `NOT_SAVED` stoppt die Automatik sichtbar.
+- Worker-Ausfall: Spiel bleibt manuell bedienbar. Neustart mit Backoff (1, 2, 5, 10 s, dann 30 s). Laufnummer wechselt, damit `command_id` eindeutig bleibt.
+- Beenden des Servers: `stop`, Frist, dann Prozess beenden. Kein verwaister Kameraprozess.
+- `GET /api/live`: `{enabled, running, ready, reason, cameras, calibration, attached_match, counters}`. WebSocket: `{"type":"live","live":...}` bei Statuswechsel. HTTP-`command_id` mit Präfix `live:` wird gesperrt wie `resume:` und `sys:`.
