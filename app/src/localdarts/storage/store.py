@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import sqlite3
 import threading
@@ -58,6 +59,10 @@ class CorruptDatabaseError(StorageError):
     """Datei beschädigt oder inkonsistent; es wird nichts repariert."""
 
 
+class RestoreInterruptedError(StorageError):
+    """Offenes Restore-Journal; vor dem Öffnen explizit zurückbauen."""
+
+
 @dataclass(frozen=True)
 class MatchSummary:
     match_id: str
@@ -89,7 +94,11 @@ class EventStore:
     """Eine Verbindung, ein Lock: sicher für gemeinsamen Zugriff mehrerer Threads."""
 
     def __init__(self, path: Path, allow_in_repo: bool = False) -> None:
-        path = Path(path).resolve()
+        supplied = Path(path)
+        path = supplied.resolve()
+        for parent in (supplied.parent, path.parent):
+            if os.path.lexists(parent / ".restore-journal.json"):
+                raise RestoreInterruptedError(f"Restore unterbrochen: {parent}")
         if not allow_in_repo and _inside_git_repo(path):
             raise StorageError(f"Datenstamm liegt in einem Git-Repository: {path}")
         self._lock = threading.RLock()

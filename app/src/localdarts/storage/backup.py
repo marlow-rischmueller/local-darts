@@ -1,0 +1,792 @@
+"""Backup/Restore (PK-09): verifizierte Generationen, Rotation, Restore. Nur Standardbibliothek.
+
+Das Modul nutzt nie die Verbindung oder den Lock des Stores: Der Snapshot läuft über eine eigene
+Nur-Lese-Verbindung im WAL-Betrieb. Ein laufender Wurf wird so weder blockiert noch kann ein
+Backup-Fehler den Store sperren. Aufrufer starten Backups außerhalb des Spielpfads.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import time
+import uuid
+from collections.abc import Iterable, Sequence
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime
+from importlib import metadata
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from localdarts.game import Event, Match
+
+from .store import SCHEMA_VERSION, EventStore, RestoreInterruptedError, StorageError
+
+FORMAT_VERSION = 1
+DB_NAME = "localdarts.db"
+MANIFEST_NAME = "manifest.json"
+FILES_DIR = "files"
+FAILURE_NAME = "failure.txt"
+SELF_HASH_KEY = "manifest_sha256"
+JOURNAL_NAME = ".restore-journal.json"
+_LIVE_NAMES = (DB_NAME, f"{DB_NAME}-wal", f"{DB_NAME}-shm", FILES_DIR)
+PROTECTED_REASONS = frozenset({"pre-update", "pre-migration", "pre-restore"})
+
+_GENERATION_PREFIX = "backup-"
+_TEMP_PREFIX = "tmp-"
+_FAILED_PREFIX = "failed-"
+_ATTEMPT_MARKER = ".localdarts-backup-attempt"
+_ATTEMPT_SIGNATURE = "localdarts-backup-attempt-v1\n"
+_STALE_TEMP_SECONDS = 24 * 3600  # jüngere tmp-Ordner können zu einem laufenden Backup gehören
+_CHUNK = 1024 * 1024
+
+
+class BackupError(StorageError):
+    """Sicherung nicht erstellt oder Backup-Bestand nicht bearbeitbar."""
+
+
+class RestoreRefused(BackupError):
+    """Restore abgelehnt; das Ziel bleibt unverändert."""
+
+
+class UnverifiedBackupError(RestoreRefused):
+    """Generation hat die Prüfung nicht bestanden."""
+
+
+class IncompatibleSchemaError(RestoreRefused):
+    """Generation stammt aus einem neueren Schema, als diese App lesen kann."""
+
+
+class TargetExistsError(RestoreRefused):
+    """Ziel enthält Daten und `overwrite` wurde nicht gesetzt."""
+
+
+@dataclass(frozen=True)
+class BackupResult:
+    path: Path
+    manifest: dict
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class VerifyResult:
+    ok: bool
+    problems: tuple[str, ...]
+    schema_version: int | None
+
+
+@dataclass(frozen=True)
+class BackupInfo:
+    path: Path
+    created_at: datetime | None
+    reason: str | None
+    problems: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class BackupListing:
+    valid: tuple[BackupInfo, ...]
+    defective: tuple[BackupInfo, ...]
+    failed: tuple[BackupInfo, ...]
+
+
+@dataclass(frozen=True)
+class RotationPolicy:
+    daily: int = 7
+    weekly: int = 4
+    monthly: int = 3
+
+    def __post_init__(self) -> None:
+        if min(self.daily, self.weekly, self.monthly) < 0:
+            raise ValueError("Aufbewahrung darf nicht negativ sein")
+
+
+@dataclass(frozen=True)
+class RotationResult:
+    kept: tuple[Path, ...]
+    deleted: tuple[Path, ...]
+
+
+@dataclass(frozen=True)
+class RestoreResult:
+    db_path: Path
+    files_dir: Path
+    previous_backup: Path | None
+
+
+@dataclass(frozen=True)
+class RecoveryResult:
+    target: Path
+    recovered: bool
+
+
+# --- Datei-Hilfen ------------------------------------------------------------------------
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _fsync_file(path: Path) -> None:
+    with path.open("r+b") as handle:
+        os.fsync(handle.fileno())
+
+
+def _fsync_dir(path: Path) -> None:
+    """Auf Windows lassen sich Ordner nicht öffnen; dort entfällt dieser Schritt."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _db_uri(path: Path, query: str) -> str:
+    return f"{path.resolve().as_uri()}?{query}"
+
+
+def _safe_name(name: str) -> bool:
+    """Reiner Dateiname ohne Pfadanteile, unter POSIX- wie Windows-Regeln."""
+    if not name or name in {".", ".."} or "\x00" in name or ":" in name:
+        return False
+    return PurePosixPath(name).name == name and PureWindowsPath(name).name == name
+
+
+def _safe_rel(rel: str) -> bool:
+    if rel == DB_NAME:
+        return True
+    head, sep, tail = rel.partition("/")
+    return head == FILES_DIR and bool(sep) and _safe_name(tail)
+
+
+def _self_hash(manifest: dict) -> str:
+    """Erkennt Beschädigung des Manifests selbst (kein Schutz gegen gezielte Fälschung)."""
+    body = {key: value for key, value in manifest.items() if key != SELF_HASH_KEY}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _app_version() -> str:
+    try:
+        return metadata.version("localdarts-app")
+    except metadata.PackageNotFoundError:
+        return "unbekannt"
+
+
+# --- Prüfung -----------------------------------------------------------------------------
+def _read_manifest(gen: Path, problems: list[str]) -> dict | None:
+    try:
+        manifest = json.loads((gen / MANIFEST_NAME).read_bytes().decode("utf-8"))
+    except FileNotFoundError:
+        problems.append("Manifest fehlt")
+        return None
+    except (OSError, ValueError) as exc:
+        problems.append(f"Manifest nicht lesbar: {exc}")
+        return None
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
+        problems.append("Manifest unvollständig")
+        return None
+    return manifest
+
+
+def _parse_time(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _check_manifest_fields(manifest: dict, problems: list[str]) -> None:
+    if manifest.get(SELF_HASH_KEY) != _self_hash(manifest):
+        problems.append("Manifest-Prüfsumme stimmt nicht")
+    if manifest.get("format_version") != FORMAT_VERSION:
+        problems.append(f"Unbekannte Formatversion: {manifest.get('format_version')!r}")
+    if _parse_time(manifest.get("created_at")) is None:
+        problems.append("Zeitpunkt im Manifest fehlt oder ist unlesbar")
+    for key in ("app_version", "reason"):
+        if not isinstance(manifest.get(key), str):
+            problems.append(f"Manifestfeld {key} fehlt")
+
+
+def _check_files(gen: Path, manifest: dict, problems: list[str]) -> None:
+    declared = manifest["files"]
+    if DB_NAME not in declared:
+        problems.append("Datenbank nicht im Manifest")
+    if (gen / FILES_DIR).is_symlink():
+        problems.append("files ist eine Verknüpfung")
+    for rel, meta in declared.items():
+        if not _safe_rel(rel):
+            problems.append(f"Unzulässiger Pfad im Manifest: {rel!r}")  # wird nie angefasst
+            continue
+        path = gen / rel
+        if path.is_symlink() or not path.is_file():
+            problems.append(f"Datei fehlt: {rel}")
+            continue
+        if not isinstance(meta, dict):
+            problems.append(f"Manifesteintrag ungültig: {rel}")
+            continue
+        try:
+            if path.stat().st_size != meta.get("size"):
+                problems.append(f"Größe weicht ab: {rel}")
+            elif _sha256(path) != meta.get("sha256"):
+                problems.append(f"Prüfsumme weicht ab: {rel}")
+        except OSError as exc:
+            problems.append(f"Datei nicht lesbar: {rel}: {exc}")
+    for folder, _, names in os.walk(gen):
+        for name in names:
+            rel = (Path(folder) / name).relative_to(gen).as_posix()
+            if rel != MANIFEST_NAME and rel not in declared:
+                problems.append(f"Nicht deklarierte Datei: {rel}")
+
+
+def _check_events(conn: sqlite3.Connection, problems: list[str]) -> None:
+    """Dieselbe Sicht wie `EventStore.load_match`: lückenlose seq, lesbare Daten, Replay gelingt."""
+    if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        problems.append("Events ohne zugehöriges Match")
+    if conn.execute(
+        "SELECT 1 FROM events e WHERE NOT EXISTS "
+        "(SELECT 1 FROM matches m WHERE m.match_id=e.match_id) LIMIT 1"
+    ).fetchone() is not None:
+        problems.append("Verwaiste Events ohne zugehöriges Match")
+    for (match_id,) in conn.execute("SELECT match_id FROM matches ORDER BY rowid").fetchall():
+        rows = conn.execute(
+            "SELECT seq, type, at, command_id, data_json FROM events WHERE match_id=? ORDER BY seq",
+            (match_id,),
+        ).fetchall()
+        if not rows:
+            problems.append(f"Match {match_id} ohne Events")
+            continue
+        if [row[0] for row in rows] != list(range(1, len(rows) + 1)):
+            problems.append(f"Lücke in seq von {match_id}")
+            continue
+        try:
+            Match.replay(
+                tuple(Event(seq=s, type=t, at=a, command_id=c, data=json.loads(d)) for s, t, a, c, d in rows)
+            )
+        except Exception as exc:  # noqa: BLE001 - jeder Replay-Fehler macht die Generation ungültig
+            problems.append(f"Replay von {match_id} scheitert: {exc}")
+
+
+def _check_db(path: Path, problems: list[str]) -> int | None:
+    """Liest nur (immutable): Die Prüfung legt keine -wal/-shm an und ändert die Generation nie."""
+    try:
+        with closing(sqlite3.connect(_db_uri(path, "mode=ro&immutable=1"), uri=True)) as conn:
+            result = [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()]
+            if result != ["ok"]:
+                problems.append(f"integrity_check: {result[:3]}")
+                return None
+            row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
+            if row is None:
+                problems.append("Schemaversion fehlt")
+                return None
+            version = int(row[0])
+            if version > SCHEMA_VERSION:
+                problems.append(f"Schemaversion {version} ist neuer als unterstützt ({SCHEMA_VERSION})")
+                return version
+            EventStore._verify_schema(conn)
+            expected_fk = [(0, 0, "matches", "match_id", "match_id", "NO ACTION", "NO ACTION", "NONE")]
+            if conn.execute("PRAGMA foreign_key_list(events)").fetchall() != expected_fk:
+                problems.append("Fremdschlüsseldefinition von events weicht vom Schema ab")
+            _check_events(conn, problems)
+            return version
+    except (sqlite3.Error, StorageError, ValueError) as exc:
+        problems.append(f"Datenbank nicht lesbar: {exc}")
+        return None
+
+
+def _inspect(gen: Path) -> tuple[VerifyResult, dict | None]:
+    problems: list[str] = []
+    if not gen.is_dir():
+        return VerifyResult(False, ("Generation nicht gefunden",), None), None
+    manifest = _read_manifest(gen, problems)
+    if manifest is not None:
+        _check_manifest_fields(manifest, problems)
+        _check_files(gen, manifest, problems)
+    db_version = None
+    if (gen / DB_NAME).is_file():
+        db_version = _check_db(gen / DB_NAME, problems)
+    else:
+        problems.append("Datenbank fehlt")
+    stated = manifest.get("schema_version") if manifest else None
+    if manifest is not None and db_version is not None and stated != db_version:
+        problems.append(f"Schemaversion im Manifest ({stated!r}) passt nicht zur Datenbank ({db_version})")
+    versions = [v for v in (db_version, stated) if isinstance(v, int) and not isinstance(v, bool)]
+    return VerifyResult(not problems, tuple(problems), max(versions, default=None)), manifest
+
+
+def verify_backup(path: Path) -> VerifyResult:
+    """Prüft Manifest, Prüfsummen, Vollständigkeit, SQLite-Integrität, Schema und Replay. Ändert nichts."""
+    return _inspect(Path(path))[0]
+
+
+# --- Erstellen ---------------------------------------------------------------------------
+def _snapshot(source: Path, dest: Path) -> int:
+    """Online-Backup als genau ein Schritt: Lesesnapshot, endet an einem Commit. Ergebnis ohne WAL."""
+    with closing(sqlite3.connect(_db_uri(source, "mode=ro"), uri=True, timeout=5.0)) as src:
+        with closing(sqlite3.connect(str(dest), isolation_level=None)) as out:
+            src.backup(out)
+            if out.execute("PRAGMA journal_mode=DELETE").fetchone()[0].lower() != "delete":
+                raise BackupError("Snapshot lässt sich nicht aus dem WAL-Modus lösen")
+            row = out.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
+    if row is None:
+        raise BackupError("Quelle enthält keine Schemaversion")
+    return int(row[0])
+
+
+def _copy_extras(extra_files: Sequence[Path], files_dir: Path) -> None:
+    names: set[str] = set()
+    files_dir.mkdir()
+    for raw in extra_files:
+        source = Path(raw)
+        if not _safe_name(source.name):
+            raise BackupError(f"Unzulässiger Dateiname: {source}")
+        if source.name.casefold() in names:
+            raise BackupError(f"Dateiname doppelt: {source.name}")
+        names.add(source.name.casefold())
+        if not source.is_file():
+            raise BackupError(f"Datei fehlt: {source}")
+        shutil.copyfile(source, files_dir / source.name)
+        _fsync_file(files_dir / source.name)
+    _fsync_dir(files_dir)
+
+
+def _extra_state(paths: Sequence[Path]) -> list[tuple[int, int, str]]:
+    """Hash und Metadaten einklammern; Aufrufer ersetzt Nebendateien atomar."""
+    result = []
+    for path in paths:
+        before = path.stat()
+        digest = _sha256(path)
+        after = path.stat()
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            return []  # wird bei nichtleeren Eingaben als instabil erkannt
+        result.append((after.st_size, after.st_mtime_ns, digest))
+    return result
+
+
+def _build(source: Path, work: Path, now: datetime, extra_files: Sequence[Path], reason: str) -> dict:
+    extra_files = tuple(Path(p) for p in extra_files)
+    for attempt in range(3):
+        before = _extra_state(extra_files)
+        schema_version = _snapshot(source, work / DB_NAME)
+        _fsync_file(work / DB_NAME)
+        _copy_extras(extra_files, work / FILES_DIR)
+        after = _extra_state(extra_files)
+        copied = [(p.stat().st_size, _sha256(p)) for p in
+                  (work / FILES_DIR / source.name for source in extra_files)]
+        if (len(before) == len(extra_files) and before == after
+                and copied == [(size, digest) for size, _, digest in before]):
+            break
+        if attempt == 2:
+            raise BackupError("Nebendateien während drei Snapshot-Versuchen verändert")
+        shutil.rmtree(work / FILES_DIR)
+        (work / DB_NAME).unlink()
+    entries = [work / DB_NAME, *sorted((work / FILES_DIR).iterdir())]
+    manifest = {
+        "format_version": FORMAT_VERSION,
+        "schema_version": schema_version,
+        "created_at": now.isoformat(),
+        "app_version": _app_version(),
+        "reason": reason,
+        "files": {
+            p.relative_to(work).as_posix(): {"sha256": _sha256(p), "size": p.stat().st_size} for p in entries
+        },
+    }
+    manifest[SELF_HASH_KEY] = _self_hash(manifest)
+    (work / MANIFEST_NAME).write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    _fsync_file(work / MANIFEST_NAME)
+    _fsync_dir(work)
+    return manifest
+
+
+def _publish(work: Path, backup_dir: Path, now: datetime) -> Path:
+    """Atomares Umbenennen; eine vorhandene Generation wird nie ersetzt."""
+    stem = f"{_GENERATION_PREFIX}{now:%Y%m%d-%H%M%S-%f}"
+    for number in range(1000):
+        candidate = backup_dir / (stem if number == 0 else f"{stem}-{number:03d}")
+        if candidate.exists():
+            continue
+        try:
+            os.rename(work, candidate)
+        except OSError:
+            if candidate.exists():
+                continue  # gleichzeitiger Lauf war schneller
+            raise
+        _fsync_dir(backup_dir)
+        return candidate
+    raise BackupError(f"Kein freier Generationsname für {stem}")
+
+
+def _mark_failed(work: Path, error: BaseException) -> None:
+    """Best effort: Auch ein nicht umbenennbarer tmp-Ordner wird als Fehlversuch gelistet."""
+    try:
+        (work / _ATTEMPT_MARKER).write_text(_ATTEMPT_SIGNATURE, encoding="utf-8")
+        (work / FAILURE_NAME).write_text(f"{type(error).__name__}: {error}", encoding="utf-8")
+        os.rename(work, work.with_name(_FAILED_PREFIX + work.name.removeprefix(_TEMP_PREFIX)))
+    except OSError:
+        pass
+
+
+def _purge_attempts(backup_dir: Path, protected_paths: Sequence[Path]) -> None:
+    """Nur eigene Versuche außerhalb geschützter Pfade und deren Vorfahren entfernen."""
+    protected = tuple(parent for path in protected_paths for parent in (path.absolute(), path.resolve()))
+    limit = time.time() - _STALE_TEMP_SECONDS
+    for entry in backup_dir.iterdir():
+        try:
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            resolved = entry.resolve()
+            if any(resolved.is_relative_to(path) or path.is_relative_to(resolved) for path in protected):
+                continue
+            marker = entry / _ATTEMPT_MARKER
+            if marker.is_symlink() or marker.read_text(encoding="utf-8") != _ATTEMPT_SIGNATURE:
+                continue
+            stale = entry.name.startswith(_TEMP_PREFIX) and entry.stat().st_mtime < limit
+            if stale or entry.name.startswith(_FAILED_PREFIX):
+                shutil.rmtree(entry)
+        except (OSError, ValueError):
+            continue  # bleibt sichtbar, der nächste erfolgreiche Lauf versucht es erneut
+
+
+def create_backup(
+    store_or_db_path: EventStore | Path | str,
+    backup_dir: Path,
+    *,
+    now: datetime,
+    extra_files: Iterable[Path] = (),
+    reason: str = "scheduled",
+) -> BackupResult:
+    source = store_or_db_path._path if isinstance(store_or_db_path, EventStore) else Path(store_or_db_path)
+    extras = tuple(Path(path) for path in extra_files)
+    result = _create_backup(source, Path(backup_dir), now=now, extra_files=extras, reason=reason)
+    _purge_attempts(Path(backup_dir), (source, *extras))
+    return result
+
+
+def _create_backup(
+    source: Path,
+    backup_dir: Path,
+    *,
+    now: datetime,
+    extra_files: Sequence[Path],
+    reason: str,
+) -> BackupResult:
+    """Erstellt eine Generation; der Aufrufer bereinigt mit seinem vollständigen Pfadschutz."""
+    try:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        work = backup_dir / f"{_TEMP_PREFIX}{uuid.uuid4().hex}"
+        work.mkdir()
+    except OSError as exc:
+        raise BackupError(f"Backup-Ordner nicht nutzbar: {exc}") from exc
+    try:
+        (work / _ATTEMPT_MARKER).write_text(_ATTEMPT_SIGNATURE, encoding="utf-8")
+        manifest = _build(source, work, now, tuple(extra_files), reason)
+        (work / _ATTEMPT_MARKER).unlink()
+        verdict, _ = _inspect(work)
+        if not verdict.ok:
+            raise BackupError(f"Prüfung gescheitert: {'; '.join(verdict.problems)}")
+        path = _publish(work, backup_dir, now)
+    except BackupError as exc:
+        _mark_failed(work, exc)
+        raise
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        _mark_failed(work, exc)
+        raise BackupError(f"Sicherung fehlgeschlagen: {exc}") from exc
+    except BaseException as exc:
+        _mark_failed(work, exc)
+        raise
+    return BackupResult(path, manifest, now)
+
+
+# --- Bestand -----------------------------------------------------------------------------
+def _failure_info(path: Path) -> BackupInfo:
+    try:
+        text = (path / FAILURE_NAME).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        text = "Abgebrochen oder noch laufend"
+    return BackupInfo(path, None, None, (text,))
+
+
+def _order(info: BackupInfo) -> tuple[datetime, str]:
+    return info.created_at or datetime.min, info.path.name
+
+
+def list_backups(backup_dir: Path) -> BackupListing:
+    """Prüft jede Generation vollständig; neueste zuerst. Fremde Einträge werden ignoriert."""
+    backup_dir = Path(backup_dir)
+    if not backup_dir.is_dir():
+        return BackupListing((), (), ())
+    valid: list[BackupInfo] = []
+    defective: list[BackupInfo] = []
+    failed: list[BackupInfo] = []
+    for entry in sorted(backup_dir.iterdir()):
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        if entry.name.startswith((_TEMP_PREFIX, _FAILED_PREFIX)):
+            failed.append(_failure_info(entry))
+        elif entry.name.startswith(_GENERATION_PREFIX):
+            verdict, manifest = _inspect(entry)
+            data = manifest or {}
+            reason = data.get("reason")
+            info = BackupInfo(
+                entry,
+                _parse_time(data.get("created_at")),
+                reason if isinstance(reason, str) else None,
+                verdict.problems,
+            )
+            (valid if verdict.ok else defective).append(info)
+    return BackupListing(
+        tuple(sorted(valid, key=_order, reverse=True)),
+        tuple(sorted(defective, key=_order, reverse=True)),
+        tuple(failed),
+    )
+
+
+def due_daily_backup(backup_dir: Path, *, now: datetime, changed_since_last: bool) -> bool:
+    """Fällig bei Änderung, wenn am Kalendertag von `now` noch keine gültige Generation entstand."""
+    if not changed_since_last:
+        return False
+    return all(info.created_at.date() != now.date() for info in list_backups(backup_dir).valid)
+
+
+def _select(infos: Sequence[BackupInfo], key, count: int) -> list[BackupInfo]:
+    """Je Zeitraum die neueste Generation, für die `count` neuesten Zeiträume mit Generation."""
+    newest: dict[Any, BackupInfo] = {}
+    for info in infos:  # neueste zuerst
+        newest.setdefault(key(info.created_at), info)
+    return list(newest.values())[:count]
+
+
+def rotate_backups(backup_dir: Path, policy: RotationPolicy, *, now: datetime) -> RotationResult:
+    """Löscht nur gültige, ungeschützte Generationen außerhalb der Fenster; nie die letzte intakte.
+
+    Die Fenster zählen vorhandene gültige Generationen, keine Kalendertage ab `now`. Generationen
+    aus der Zukunft von `now` (Uhr verstellt) belegen keinen Platz und bleiben erhalten.
+    """
+    valid = list_backups(backup_dir).valid
+    if not valid:
+        return RotationResult((), ())
+    regular = [i for i in valid if i.reason not in PROTECTED_REASONS and i.created_at <= now]
+    keep = {i.path for i in valid} - {i.path for i in regular}
+    keep.update(i.path for i in _select(regular, lambda t: t.date(), policy.daily))
+    keep.update(i.path for i in _select(regular, lambda t: t.isocalendar()[:2], policy.weekly))
+    keep.update(i.path for i in _select(regular, lambda t: (t.year, t.month), policy.monthly))
+    keep = keep or {valid[0].path}
+    deleted: list[Path] = []
+    errors: list[str] = []
+    for info in valid:
+        if info.path in keep:
+            continue
+        try:
+            shutil.rmtree(info.path)
+            deleted.append(info.path)
+        except OSError as exc:  # Reste erscheinen danach als defekt und bleiben sichtbar
+            errors.append(f"{info.path.name}: {exc}")
+    if errors:
+        raise BackupError(f"Rotation unvollständig: {'; '.join(errors)}")
+    return RotationResult(tuple(i.path for i in valid if i.path in keep), tuple(deleted))
+
+
+# --- Restore -----------------------------------------------------------------------------
+def _live_paths(target: Path) -> list[Path]:
+    return [target / name for name in _LIVE_NAMES if os.path.lexists(target / name)]
+
+
+def _has_data(target: Path) -> bool:
+    for path in _live_paths(target):
+        if path.name != FILES_DIR or path.is_symlink() or not path.is_dir() or any(path.iterdir()):
+            return True
+    return False
+
+
+def _safety_backup(target: Path, safety_dir: Path, now: datetime) -> Path:
+    """Sichert den Bestand vollständig oder gar nicht: Scheitert das, bleibt das Ziel unberührt."""
+    extras: list[Path] = []
+    files = target / FILES_DIR
+    if files.is_dir():
+        extras = sorted(files.iterdir())
+        if not all(p.is_file() and not p.is_symlink() for p in extras):
+            raise BackupError(f"Nicht sicherbarer Inhalt in {files}")
+    # Restore verlangt exklusiven Zugriff: DB und gegebenenfalls WAL können stabil kopiert
+    # werden. SQLite darf vor dem Journal nur an dieser Kopie SHM/WAL anlegen oder ändern.
+    with TemporaryDirectory(prefix="localdarts-pre-restore-") as temporary:
+        copied_db = Path(temporary) / DB_NAME
+        shutil.copyfile(target / DB_NAME, copied_db)
+        wal = target / f"{DB_NAME}-wal"
+        if wal.exists():
+            shutil.copyfile(wal, Path(temporary) / wal.name)
+        return _create_backup(copied_db, safety_dir, now=now, extra_files=extras, reason="pre-restore").path
+
+
+def _stage(gen: Path, staging: Path, manifest: dict) -> None:
+    """Nur geprüfte Manifest-Einträge kopieren und die Kopie erneut gegen das Manifest prüfen."""
+    (staging / FILES_DIR).mkdir(parents=True)
+    for rel, meta in manifest["files"].items():
+        if not _safe_rel(rel):  # bereits von verify abgewiesen; zweite Sperre vor dem Schreiben
+            raise UnverifiedBackupError(f"Unzulässiger Pfad im Manifest: {rel!r}")
+        copy = staging / rel
+        shutil.copyfile(gen / rel, copy)
+        _fsync_file(copy)
+        if _sha256(copy) != meta["sha256"]:
+            raise BackupError(f"Kopie weicht vom Manifest ab: {rel}")
+    _fsync_dir(staging / FILES_DIR)
+
+
+def _remove_live(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        path.unlink()
+
+
+def recover_interrupted_restore(target: Path) -> RecoveryResult:
+    """Journalgesteuerter Rückbau; konsumierte Altpfade werden nie erneut gelöscht.
+
+    Ein fehlender Altpfad bedeutet: noch nicht verschoben oder bereits zurückgesetzt.
+    Das Journal bleibt bis zum Abschluss aller unabhängigen Schritte bestehen.
+    """
+    target = Path(target).resolve()
+    journal = target / JOURNAL_NAME
+    if not os.path.lexists(journal):
+        return RecoveryResult(target, False)
+    try:
+        data = json.loads(journal.read_text(encoding="utf-8"))
+        token = data["token"]
+        originals = data["originals"]
+        if (data["version"] != 1 or data["intent"] != "restore"
+                or not isinstance(token, str) or len(token) != 32
+                or any(c not in "0123456789abcdef" for c in token)
+                or not isinstance(data["generation"], str)
+                or not isinstance(originals, list)
+                or any(name not in _LIVE_NAMES for name in originals)
+                or len(set(originals)) != len(originals)):
+            raise ValueError("Journalinhalt ungültig")
+        old = target / f".restore-old-{token}"
+        staging = target / f".restore-new-{token}"
+        if journal.is_symlink() or old.is_symlink() or staging.is_symlink():
+            raise ValueError("Journalpfade sind Verknüpfungen")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise BackupError(f"Restore-Journal nicht lesbar: {exc}") from exc
+    errors: list[OSError] = []
+    for name in _LIVE_NAMES:
+        original, held = target / name, old / name
+        if name in originals and os.path.lexists(held):
+            try:
+                _remove_live(original)
+            except OSError as exc:
+                errors.append(exc)
+            # Auch nach gescheitertem Entfernen alle Rückverschiebungen versuchen.
+            try:
+                os.replace(held, original)
+                _fsync_dir(old)
+                _fsync_dir(target)
+            except OSError as exc:
+                errors.append(exc)
+        elif name not in originals:
+            try:
+                _remove_live(original)
+            except OSError as exc:
+                errors.append(exc)
+        elif not os.path.lexists(original):
+            errors.append(OSError(f"Altbestand fehlt: {name}"))
+    try:
+        if staging.exists():
+            shutil.rmtree(staging)
+    except OSError as exc:
+        errors.append(exc)
+    try:
+        if old.exists():
+            old.rmdir()
+    except OSError as exc:
+        errors.append(exc)
+    if errors:
+        raise BackupError("Rückbau unvollständig: " + "; ".join(map(str, errors))) from errors[0]
+    _fsync_dir(target)
+    try:
+        journal.unlink()
+        _fsync_dir(target)
+    except OSError as exc:
+        raise BackupError(f"Journalabschluss fehlgeschlagen: {exc}") from exc
+    return RecoveryResult(target, True)
+
+
+def _swap(target: Path, staging: Path, old: Path, gen: Path) -> None:
+    """Fsync-Journal vor dem ersten Tausch; Journalentfernung ist der Commitpunkt."""
+    old.mkdir()
+    originals = [p.name for p in _live_paths(target)]
+    journal = target / JOURNAL_NAME
+    with journal.open("x", encoding="utf-8") as handle:
+        json.dump({"version": 1, "intent": "restore", "token": old.name.removeprefix(".restore-old-"),
+                   "generation": str(gen.resolve()), "originals": originals}, handle)
+        handle.flush()
+    _fsync_file(journal)
+    _fsync_dir(target)
+    try:
+        for name in originals:
+            os.replace(target / name, old / name)
+            _fsync_dir(old)
+            _fsync_dir(target)
+        for name in (DB_NAME, FILES_DIR):
+            os.replace(staging / name, target / name)
+            _fsync_dir(target)
+        journal.unlink()
+        _fsync_dir(target)
+    except OSError as exc:
+        detail = ""
+        try:
+            recover_interrupted_restore(target)
+        except BackupError as rollback:
+            detail = f"; {rollback}"
+        raise BackupError(f"Ziel nicht ersetzbar, ist der Store noch geöffnet? {exc}{detail}") from exc
+
+
+def restore_backup(
+    path: Path,
+    target: Path,
+    *,
+    overwrite: bool = False,
+    now: datetime | None = None,
+    safety_dir: Path | None = None,
+) -> RestoreResult:
+    """Stellt eine geprüfte Generation nach `target` her. Der Store auf `target` muss geschlossen sein."""
+    gen, target = Path(path).resolve(), Path(target).resolve()
+    safety = Path(safety_dir).resolve() if safety_dir is not None else gen.parent
+    if gen.is_relative_to(target) or safety.is_relative_to(target):
+        raise RestoreRefused("Quellgeneration und Vorsicherung müssen außerhalb des Ziels liegen")
+    if os.path.lexists(target / JOURNAL_NAME):
+        raise RestoreInterruptedError(f"Restore zuerst zurückbauen: {target}")
+    if (target / DB_NAME).is_symlink():
+        raise RestoreRefused(f"Ziel-Datenbank ist eine symbolische Verknüpfung: {target / DB_NAME}")
+    verdict, manifest = _inspect(gen)
+    if verdict.schema_version is not None and verdict.schema_version > SCHEMA_VERSION:
+        raise IncompatibleSchemaError(f"Schemaversion {verdict.schema_version} ist neuer als unterstützt")
+    if not verdict.ok or manifest is None:
+        raise UnverifiedBackupError(f"Generation ungeprüft: {'; '.join(verdict.problems)}")
+    has_data = _has_data(target)
+    if has_data and not overwrite:
+        raise TargetExistsError(f"Ziel enthält bereits Daten: {target}")
+    token = uuid.uuid4().hex
+    staging, old = target / f".restore-new-{token}", target / f".restore-old-{token}"
+    previous = None
+    try:
+        if has_data:
+            previous = _safety_backup(target, safety, now or datetime.now())
+            _purge_attempts(safety, (target, gen))
+        _stage(gen, staging, manifest)
+        _swap(target, staging, old, gen)
+    except OSError as exc:
+        raise BackupError(f"Restore fehlgeschlagen: {exc}") from exc
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+    return RestoreResult(target / DB_NAME, target / FILES_DIR, previous)
