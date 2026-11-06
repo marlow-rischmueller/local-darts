@@ -12,13 +12,13 @@ Autonome Entwicklung freigegeben (E-13 bis E-15, `CLAUDE.md`). Codex darf bis 07
 | Paket | Branch, Stand | Nächster Schritt |
 |---|---|---|
 | PK-05c Achsenfusion | `feature/pk-05c-achsen`, `11cca8e`. Codex Runde 1 NACHBESSERN mit 1 BLOCKER, 1 HOCH, 2 MITTEL (`.local/reviews/pk-05c-review-1.md`). Replay 4 → 15 `SICHER` ist daher **nicht belastbar** | Manager-Entwurf vor Nachbesserung: 1. Falscher sicherer Treffer D17 → S17 (6,21 mm Fehler bei 1,83 mm Restfehler): Restfehler begrenzt den Ortsfehler nicht, Drahtabstand muss eine aus Geometrie abgeleitete Unsicherheit abdecken, nicht bloß 4 mm. 2. Zwei Darts im selben Auswertefenster verschmelzen zu `SICHER`: Automat und Strukturprüfung nachweisbar dagegen sichern, die 5 von 650 Fälle und beide Review-Beispiele als Regressionstests aufnehmen. 3. Bandsuche: Texturprüfung auch für Zusatzstücke. 4. `pk10_*`-Werkzeuge kommen mit dem Merge von PK-10. Getrennte Test- und Implementierungsagenten |
-| PK-10b Linsenmodell | `feature/pk-10-linse`, `cd1ab86` plus Tests `36c4853`. Runde 1 NACHBESSERN | Codex-Implementierung läuft (Prompt `.local/reviews/pk-10b-impl-2.md`, Log `pk-10b-impl-2.log`), uncommittet im Worktree. Danach Suite, Commit, neue Review-Session |
+| PK-10b Linsenmodell | `feature/pk-10-linse`, CV 0,68 bis 0,78 mm auf allen echten Leerbildern, Runde 1 NACHBESSERN nachgebessert | Nachbesserung committet, 1276 passed mit Echtdaten (Manager). Codex Runde 2 läuft: `.local/reviews/pk-10b-review-2.md`, Prompt `pk-10b-prompt-2.md`; fehlt die Datei, Review neu starten |
 | PK-08a Bridge | `feature/pk-08-live`, Tests `22bc270` rot. Runde 1 NACHBESSERN | Frischer Agent setzt „Nachtrag nach Codex-Runde 1“ in `docs/schnittstellen/PK-08-live.md` um (Bindung), danach Review |
 | PK-08b Worker | noch nicht begonnen | `python -m localdarts_vision.live`, sendet `binding` in `dart` und `board`, beendet sich bei stdin-EOF, nutzt `DetectionMachine` |
 | PK-09 Backup | `feature/pk-09-backup`, Tests `9dcbc29` rot. Runde 1 NACHBESSERN | Frischer Agent setzt `.local/reviews/pk-09-nachbesserung-1.md` um, dann Review |
 | PK-08 UI | offen | `live`-Status in `app.js` anzeigen, Hinweis `dart_verworfen`; Live-Status beim Verbinden senden |
 
-**Laufende Hintergrundarbeit beim Schreiben:** Codex PK-10b-Implementierung, schreibt in den Worktree `pk-10`. Vor dem Fortsetzen mit `git -C .local/worktrees/pk-10 status --short` und dem Log prüfen, ob sie fertig ist.
+**Laufende Hintergrundarbeit beim Schreiben:** nur Codex-Review PK-10b Runde 2 (read-only).
 
 **Abendablauf nach Lichtring-Bestätigung durch den Nutzer** (gilt bis dahin als aus; keine Bewertung bei Tageslicht): Leerbilder je Kamera in einen neuen Ordner aufnehmen, `calibrate-fit` je Kamera mit neuem Zielordner, `overlay.png` sichten, Ergebnis nur über `--calibration-dir` nutzen; produktive Kalibrierung nicht überschreiben. Es gibt noch kein fertiges Leerbild-Aufnahmewerkzeug; `.local/start_2026-11-05/hw_probe.py` und `identity_probe.py` sind Vorlagen, der DSHOW-Index ist nicht stabil (E-03). Voraussetzung: PK-10b FREIGABE.
 
