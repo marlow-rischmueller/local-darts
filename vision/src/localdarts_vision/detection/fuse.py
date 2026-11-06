@@ -98,17 +98,13 @@ def _end_gap(a: CameraObservation, b: CameraObservation) -> float | None:
     return min(float(np.linalg.norm(x - y)) for x in ea for y in eb)
 
 
-def _position(obs_list, config: DetectionConfig) -> np.ndarray:
+def _position(obs_list, config: DetectionConfig, cand: np.ndarray) -> np.ndarray:
+    """Position aus dem gewählten Konsenskandidaten: Achsenschnitt, sonst Mittel der zum Kandidaten passenden Enden."""
     x = _intersect(obs_list, config)
     if x is not None and all(_tip_dist(o, x) <= config.agreement_mm for o in obs_list):
         return x
-    pts = []
-    for o in obs_list:
-        ends = _ends(o)
-        if ends:
-            ref = np.mean([e for oo in obs_list for e in _ends(oo)], axis=0)
-            pts.append(min(ends, key=lambda e: np.linalg.norm(e - ref)))
-    return np.mean(pts, axis=0)
+    pts = [min(ends, key=lambda e: np.linalg.norm(e - cand)) for ends in (_ends(o) for o in obs_list) if ends]
+    return np.mean(pts, axis=0) if pts else cand
 
 
 def _is_planar(used, config: DetectionConfig) -> bool:
@@ -172,7 +168,7 @@ def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart
 
     _, a, b, cand = best
     used = [o for o in found if o in (a, b) or _tip_dist(o, cand) <= config.agreement_mm]
-    pos = _position(used, config)
+    pos = _position(used, config, cand)
     if any(o.ambiguous for o in found):
         return _result(DartQuality.UNSICHER, pos, used, observations, config, "mehrdeutig")
     if len(used) < config.sicher_min_cameras:

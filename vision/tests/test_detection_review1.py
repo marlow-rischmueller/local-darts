@@ -258,3 +258,19 @@ def test_real_single_throws_are_not_flagged_wholesale_as_ambiguous():
                 flagged += o.ambiguous
     assert views > 0
     assert flagged / views <= 0.10, (flagged, views)
+
+
+@pytest.mark.parametrize("cams", [("S16", "S20", "S15"), ("S16", "S20"), ("S20", "S15")])
+def test_consensus_candidate_is_kept_when_axes_are_nearly_parallel(rig, cams):
+    """Review 3, Befund 2: gemeinsame Spitze (0, 130), Achsen 90/91/92 Grad, Längen 300/300/80 mm, beide Enden."""
+    p = np.array([0.0, 130.0])
+    spec = {"S16": (90.0, 300.0), "S20": (91.0, 300.0), "S15": (92.0, 80.0)}
+    obs = []
+    for cid in cams:
+        direction, length = spec[cid]
+        o = line_observation(rig[cid], p, direction, length)
+        far = o.axis_mm[1]
+        obs.append(dataclasses.replace(o, end_a_mm=o.tip_mm, end_b_mm=far))
+    result = fuse(obs)
+    assert math.hypot(result.x_mm - p[0], result.y_mm - p[1]) <= 0.5
+    assert result.segment == "S20"
