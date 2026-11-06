@@ -1,0 +1,458 @@
+"""Ablage eines Datensatzes (Format `localdarts.dataset/1`).
+
+Reihenfolge der Sicherheit: Burst in einen Tempordner, jedes PNG zurücklesen und gegen die
+Quelle prüfen, Ordner umbenennen, dann erst Ereignis `state_published`. Ein Ordner ohne Ereignis
+gilt beim Fortsetzen als nicht veröffentlicht und wandert nach `verworfen/`.
+`events.jsonl` ist eine Hash-Kette: Jede Zeile trägt den sha256 der Vorzeile.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import time
+from collections.abc import Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+
+from ..cli import find_git_root
+from ..recording.format import decode_png, detect_git_commit, encode_png, format_utc, utc_now
+from .plan import Plan
+
+DATASET_SCHEMA = "localdarts.dataset/1"
+DATASET_FILE = "dataset.json"
+PLAN_FILE = "plan.json"
+EVENTS_FILE = "events.jsonl"
+STATE_FILE = "state.json"
+STATES = "states"
+STATES_HOLDOUT = "states_holdout"
+DISCARDED = "verworfen"
+STAGING = ".tmp"
+HOLDOUT_LOG = "holdout_access.log"
+DATASET_WARNING = ("Hand platzierte Darts, keine geworfenen. Ersetzt keine Prüfung mit echten "
+                   "Würfen (Einschlagdynamik, Bewegungsunschärfe, Ereignisauslösung).")
+PNG_COMPRESSION = 1
+ESTIMATED_IMAGE_BYTES = int(1.5 * 1024 * 1024)
+FREE_SPACE_FACTOR = 1.5
+CALIBRATION_FILES = ("board.json", "baseline.json", "fit-report.json", "overlay.png")
+_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_RENAME_RETRIES = 5
+
+
+class StoreError(RuntimeError):
+    """Ablage verweigert oder inkonsistent."""
+
+
+class HoldoutLocked(StoreError):
+    """Zugriff auf zurückgehaltene Testdaten ohne ausdrückliche Freigabe."""
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    return sha256_bytes(path.read_bytes())
+
+
+def resolve_root(root: str | Path) -> Path:
+    """Datenstamm absolut; nie im Git-Repository (dieselbe Prüfung wie `record`)."""
+    resolved = Path(root).expanduser().absolute()
+    git_root = find_git_root(resolved)
+    if git_root is not None:
+        raise StoreError(f"Datenstamm {resolved} liegt im Git-Repository {git_root}. "
+                         "Bitte ein Verzeichnis außerhalb wählen.")
+    return resolved
+
+
+def dataset_path(root: str | Path, dataset_id: str) -> Path:
+    if not _ID_RE.match(dataset_id):
+        raise StoreError(f"Ungültige dataset_id: {dataset_id!r}")
+    return resolve_root(root) / "datasets" / dataset_id
+
+
+def estimate_images(plan: Plan, burst: int, cameras: int = 3) -> int:
+    """Obergrenze: je Schritt ein Burst und ein `before`-Burst, je Szene ein Leerbild."""
+    steps = sum(len(scene["steps"]) for scene in plan.scenes)
+    return (2 * steps + len(plan.scenes)) * burst * cameras
+
+
+def ensure_free_space(root: Path, plan: Plan, burst: int, cameras: int = 3) -> int:
+    """Verlangt das 1,5-Fache von `Bilder × 1,5 MB`; Rückgabe: freie Bytes."""
+    probe = Path(root)
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    free = shutil.disk_usage(probe).free
+    needed = int(estimate_images(plan, burst, cameras) * ESTIMATED_IMAGE_BYTES * FREE_SPACE_FACTOR)
+    if free < needed:
+        raise StoreError(f"Zu wenig Speicher unter {probe}: frei {free / 1e9:.1f} GB, "
+                         f"nötig {needed / 1e9:.1f} GB")
+    return free
+
+
+def _write_fsync(path: Path, data: bytes) -> None:
+    with open(path, "wb") as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def _dump_json(path: Path, obj: Any) -> str:
+    """Schreibt JSON dauerhaft (Temp + `os.replace`) und gibt den sha256 der Datei zurück."""
+    data = (json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    _write_fsync(tmp, data)
+    os.replace(tmp, path)
+    return sha256_bytes(data)
+
+
+def _rename(source: Path, target: Path) -> None:
+    # Unter Windows können Virenscanner frisch geschriebene Ordner kurz sperren.
+    for attempt in range(_RENAME_RETRIES):
+        try:
+            os.rename(source, target)
+            return
+        except PermissionError:
+            if attempt == _RENAME_RETRIES - 1:
+                raise
+            time.sleep(0.1 * (attempt + 1))
+
+
+def frame_stats(image: np.ndarray) -> dict[str, float]:
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    return {"mean": float(gray.mean()),
+            "saturated_fraction": float(np.count_nonzero(gray >= 250)) / gray.size,
+            "sharpness": float(cv2.Laplacian(gray, cv2.CV_64F).var())}
+
+
+def _store_frame(folder: Path, name: str, image: np.ndarray, t: float) -> dict[str, Any]:
+    """Schreibt ein Originalbild verlustfrei und liest es vor der Veröffentlichung zurück."""
+    data = encode_png(image, PNG_COMPRESSION)
+    path = folder / name
+    _write_fsync(path, data)
+    back = path.read_bytes()
+    digest = sha256_bytes(data)
+    if sha256_bytes(back) != digest:
+        raise StoreError(f"{name}: Rücklesen ergab andere Bytes")
+    decoded = decode_png(back)
+    if decoded is None or not np.array_equal(decoded, image):
+        raise StoreError(f"{name}: Rücklesen ergab ein anderes Bild")
+    return {"file": name, "sha256": digest, "t": t, **frame_stats(image)}
+
+
+def check_chain(data: bytes) -> tuple[list[dict], list[str]]:
+    """Prüft `seq` und Vorzeilen-Hash; Rückgabe: Ereignisse und Problembeschreibungen."""
+    events: list[dict] = []
+    problems: list[str] = []
+    prev: str | None = None
+    expected = 1
+    for number, line in enumerate(data.splitlines(), start=1):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            problems.append(f"Zeile {number}: kein JSON")
+            prev = sha256_bytes(line)
+            expected += 1
+            continue
+        if event.get("seq") != expected:
+            problems.append(f"Zeile {number}: seq {event.get('seq')}, erwartet {expected}")
+        if event.get("prev_sha256") != prev:
+            problems.append(f"Zeile {number}: Hash der Vorzeile stimmt nicht")
+        events.append(event)
+        prev = sha256_bytes(line)
+        expected += 1
+    return events, problems
+
+
+class EventLog:
+    """Append-only mit Hash-Kette; jede Zeile wird sofort auf die Platte geschrieben."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.seq = 0
+        self.prev: str | None = None
+
+    def load(self) -> list[dict]:
+        """Liest und prüft die Kette. Eine bei einem Absturz zerrissene letzte Zeile wird
+        abgeschnitten; ihr Rest bleibt in einer Nebendatei erhalten."""
+        data = self.path.read_bytes()
+        cut = data.rfind(b"\n") + 1
+        if cut < len(data):
+            torn = self.path.with_name(f"{self.path.name}.abgeschnitten.{int(time.time())}")
+            torn.write_bytes(data[cut:])
+            with open(self.path, "r+b") as fh:
+                fh.truncate(cut)
+                fh.flush()
+                os.fsync(fh.fileno())
+            data = data[:cut]
+        events, problems = check_chain(data)
+        if problems:
+            raise StoreError(f"{self.path}: Ereigniskette beschädigt: {problems[0]}")
+        lines = data.splitlines()
+        self.seq = len(lines)
+        self.prev = sha256_bytes(lines[-1]) if lines else None
+        return events
+
+    def append(self, event: str, **fields: Any) -> dict:
+        record = {"seq": self.seq + 1, "t": format_utc(utc_now()), "t_mono": time.monotonic(),
+                  "event": event, "prev_sha256": self.prev, **fields}
+        line = json.dumps(record, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        with open(self.path, "ab") as fh:
+            fh.write(line + b"\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        self.seq += 1
+        self.prev = sha256_bytes(line)
+        return record
+
+
+class DatasetStore:
+    def __init__(self, path: Path, plan: Plan) -> None:
+        self.path = path
+        self.plan = plan
+        self.dataset_id = path.name
+        self.log = EventLog(path / EVENTS_FILE)
+        self._states: dict[str, dict] = {}  # state_id -> Inhalt von state.json, in Reihenfolge
+        self._skipped: dict[str, str] = {}
+        self._next = 1
+        self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="localdarts-png")
+
+    # --- Anlegen und Fortsetzen -------------------------------------------------------------------
+
+    @classmethod
+    def create(cls, root: str | Path, dataset_id: str, plan: Plan,
+               meta: Mapping[str, Any]) -> DatasetStore:
+        path = dataset_path(root, dataset_id)
+        if path.exists():
+            raise StoreError(f"Datensatz existiert bereits: {path}. Fortsetzen mit --resume.")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.mkdir()
+        for sub in (STATES, STATES_HOLDOUT, DISCARDED, STAGING, "calibration"):
+            (path / sub).mkdir()
+        (path / PLAN_FILE).write_bytes(plan.data)
+        document = {"schema": DATASET_SCHEMA, "art": "hand_platziert", "warnung": DATASET_WARNING,
+                    "dataset_id": dataset_id, "plan_id": plan.plan_id, "plan_sha256": plan.sha256,
+                    "created_at": format_utc(utc_now()), "git": detect_git_commit(),
+                    "config": None, "cameras": None, "light": None, "calibration": None, **meta}
+        _dump_json(path / DATASET_FILE, document)
+        store = cls(path, plan)
+        store.log.path.touch()
+        store.log.append("dataset_created", plan_sha256=plan.sha256)
+        return store
+
+    @classmethod
+    def resume(cls, root: str | Path, dataset_id: str, plan: Plan,
+               calibration: Mapping[str, Any] | None = None) -> DatasetStore:
+        path = dataset_path(root, dataset_id)
+        if not (path / DATASET_FILE).is_file():
+            raise StoreError(f"Datensatz nicht gefunden: {path}")
+        document = json.loads((path / DATASET_FILE).read_text(encoding="utf-8"))
+        if document.get("plan_sha256") != plan.sha256 or sha256_file(path / PLAN_FILE) != plan.sha256:
+            raise StoreError("Plan-Hash weicht vom Datensatz ab, Abbruch.")
+        if _calibration_hashes(document.get("calibration")) != _calibration_hashes(calibration):
+            if calibration is not None or document.get("calibration"):
+                raise StoreError("Kalibrierung weicht vom Datensatz ab, Abbruch.")
+        store = cls(path, plan)
+        store._restore()
+        return store
+
+    def _restore(self) -> None:
+        known: dict[str, str] = {}
+        for event in self.log.load():
+            name = event["event"]
+            if name in ("state_published", "confirmed"):
+                known[event["state_id"]] = event["state_sha256"]
+            elif name == "verworfen":
+                known.pop(event["state_id"], None)
+            elif name == "step_skipped":
+                self._skipped.update(dict.fromkeys(event["steps"], event.get("reason", "")))
+        shutil.rmtree(self.path / STAGING, ignore_errors=True)
+        (self.path / STAGING).mkdir(exist_ok=True)
+        numbers = [0]
+        for sub in (STATES, STATES_HOLDOUT, DISCARDED):
+            for folder in sorted((self.path / sub).iterdir()):
+                if folder.name[:4].isdigit():
+                    numbers.append(int(folder.name[:4]))
+                if sub != DISCARDED and folder.name not in known:
+                    _rename(folder, self.path / DISCARDED / folder.name)
+                    self.log.append("verworfen", state_id=folder.name, grund="ohne_ereignis")
+        self._next = max(numbers) + 1
+        for state_id, expected in known.items():
+            folder = self._folder(state_id)
+            if not (folder / STATE_FILE).is_file():
+                raise StoreError(f"Veröffentlichter Zustand fehlt: {state_id}")
+            digest = sha256_file(folder / STATE_FILE)
+            state = json.loads((folder / STATE_FILE).read_text(encoding="utf-8"))
+            if digest != expected:
+                if not state.get("confirmed"):
+                    raise StoreError(f"state.json weicht vom Ereignis ab: {state_id}")
+                # Absturz zwischen `os.replace` und Ereignis: Die Bestätigung nachtragen.
+                self.log.append("confirmed", state_id=state_id, state_sha256=digest,
+                                step_id=state["step_id"], nachgetragen=True)
+            self._states[state_id] = state
+        self.log.append("sitzung_fortgesetzt", states=len(self._states))
+
+    # --- Metadaten --------------------------------------------------------------------------------
+
+    def update_meta(self, **fields: Any) -> None:
+        document = json.loads((self.path / DATASET_FILE).read_text(encoding="utf-8"))
+        document.update(fields)
+        _dump_json(self.path / DATASET_FILE, document)
+
+    def event(self, name: str, **fields: Any) -> None:
+        self.log.append(name, **fields)
+
+    def close(self) -> None:
+        self._pool.shutdown(wait=True)
+
+    # --- Zustände ---------------------------------------------------------------------------------
+
+    def _folder(self, state_id: str) -> Path:
+        for sub in (STATES, STATES_HOLDOUT):
+            folder = self.path / sub / state_id
+            if folder.is_dir():
+                return folder
+        return self.path / STATES / state_id
+
+    def state_folder(self, state_id: str) -> Path:
+        return self._folder(state_id)
+
+    @property
+    def states(self) -> list[dict]:
+        return list(self._states.values())
+
+    @property
+    def skipped(self) -> dict[str, str]:
+        return dict(self._skipped)
+
+    def publish(self, record: Mapping[str, Any],
+                bursts: Mapping[str, Sequence[tuple[np.ndarray, float]]],
+                devices: Mapping[str, Any] | None = None) -> dict:
+        """Veröffentlicht einen vollständigen Burst oder nichts."""
+        step_id = record["step_id"]
+        state_id = f"{self._next:04d}_{step_id}"
+        parent = STATES_HOLDOUT if record.get("split") == "holdout" else STATES
+        staging = self.path / STAGING / state_id
+        staging.mkdir(parents=True)
+        futures: dict[str, list[Future]] = {
+            camera: [self._pool.submit(_store_frame, staging, f"{camera}_{i}.png", image, t)
+                     for i, (image, t) in enumerate(frames)]
+            for camera, frames in bursts.items()}
+        wait([future for items in futures.values() for future in items])
+        try:
+            cameras = {camera: {"device": (devices or {}).get(camera),
+                                "frames": [future.result() for future in items]}
+                       for camera, items in futures.items()}
+            state = {"state_id": state_id, **record, "cameras": cameras,
+                     "captured_at": format_utc(utc_now()), "confirmed": None}
+            digest = _dump_json(staging / STATE_FILE, state)
+            _rename(staging, self.path / parent / state_id)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        self._next += 1
+        self._states[state_id] = state
+        self.log.append("state_published", state_id=state_id, state_sha256=digest, step_id=step_id,
+                        kind=record["kind"])
+        return state
+
+    def confirm(self, state_id: str, confirmed: Mapping[str, Any],
+                flags: Sequence[str] = (), darts_on_board: Sequence[int] | None = None) -> dict:
+        state = dict(self._states[state_id])
+        state["confirmed"] = dict(confirmed)
+        state["flags"] = list(dict.fromkeys([*state["flags"], *flags]))
+        if darts_on_board is not None:
+            state["darts_on_board"] = list(darts_on_board)
+        digest = _dump_json(self._folder(state_id) / STATE_FILE, state)
+        self._states[state_id] = state
+        self.log.append("confirmed", state_id=state_id, state_sha256=digest,
+                        step_id=state["step_id"], outcome=confirmed.get("outcome"))
+        return state
+
+    def discard(self, state_id: str, reason: str) -> None:
+        state = self._states[state_id]
+        _rename(self._folder(state_id), self.path / DISCARDED / state_id)
+        del self._states[state_id]
+        self.log.append("verworfen", state_id=state_id, step_id=state["step_id"], grund=reason)
+
+    def skip(self, steps: Sequence[str], reason: str) -> None:
+        self._skipped.update(dict.fromkeys(steps, reason))
+        self.log.append("step_skipped", steps=list(steps), reason=reason)
+
+    def read_frames(self, state_id: str, camera: str) -> list[np.ndarray]:
+        """Originalbilder eines Zustands in Burst-Reihenfolge."""
+        folder = self._folder(state_id)
+        images = []
+        for frame in self._states[state_id]["cameras"][camera]["frames"]:
+            image = decode_png((folder / frame["file"]).read_bytes())
+            if image is None:
+                raise StoreError(f"{state_id}: {frame['file']} nicht lesbar")
+            images.append(image)
+        return images
+
+    def install_calibration(self, source: Path, cameras: Sequence[str]) -> dict[str, dict]:
+        """Kopiert die Kalibrierung und liefert die Einträge für `dataset.json`."""
+        result = {}
+        for camera in cameras:
+            target = self.path / "calibration" / camera
+            target.mkdir(parents=True, exist_ok=True)
+            for name in CALIBRATION_FILES:
+                if (source / camera / name).is_file():
+                    shutil.copy2(source / camera / name, target / name)
+            result[camera] = describe_calibration(source / camera)
+        return result
+
+
+def describe_calibration(folder: Path) -> dict[str, Any]:
+    board = folder / "board.json"
+    data = json.loads(board.read_text(encoding="utf-8"))
+    report = folder / "fit-report.json"
+    cv_rms = None
+    if report.is_file():
+        cv = json.loads(report.read_text(encoding="utf-8")).get("cross_validation") or {}
+        cv_rms = cv.get("rms_mm")
+    return {"path": str(folder), "sha256": sha256_file(board),
+            "model": (data.get("projection") or {}).get("model", "homography"), "cv_rms_mm": cv_rms}
+
+
+def _calibration_hashes(calibration: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if not calibration:
+        return None
+    return {camera: entry.get("sha256") for camera, entry in calibration.items()}
+
+
+class DatasetView:
+    """Lesezugriff für Auswertungen. Holdout nur ausdrücklich, jede Öffnung wird protokolliert."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self.meta = json.loads((self.path / DATASET_FILE).read_text(encoding="utf-8"))
+        self.plan = json.loads((self.path / PLAN_FILE).read_text(encoding="utf-8"))
+        self.split_of = {scene["scene_id"]: scene["split"] for scene in self.plan["scenes"]}
+
+    def states(self, split: str = "dev", allow_holdout: bool = False) -> list[dict]:
+        if split == "holdout":
+            if not allow_holdout:
+                raise HoldoutLocked("Holdout gesperrt; nur mit allow_holdout=True")
+            with open(self.path / HOLDOUT_LOG, "a", encoding="utf-8") as fh:
+                fh.write(f"{format_utc(utc_now())}\tgeöffnet\n")
+        folder = self.path / (STATES_HOLDOUT if split == "holdout" else STATES)
+        result = []
+        for state_dir in sorted(p for p in folder.iterdir() if p.is_dir()):
+            file = state_dir / STATE_FILE
+            if file.is_file():
+                state = json.loads(file.read_text(encoding="utf-8"))
+                if self.split_of.get(state["scene_id"]) == split:
+                    state["dir"] = str(state_dir)
+                    result.append(state)
+        return result
+
+
+def open_dataset(path: str | Path) -> DatasetView:
+    return DatasetView(Path(path))
