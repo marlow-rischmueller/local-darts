@@ -11,6 +11,7 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → Codex-Review d
 | PK-05 | Erkennung und Board-Zustand, Replay gegen 45 Aufnahmen | `vision/.../detection` | DET-BASE-001/002; EVT-05, 06, 07 | PK-03, PK-04 | FERTIG (a Runde 5, b Runde 5, Grenzen dokumentiert) |
 | PK-06 | Server, API, WebSocket, Sicherheit | `app/.../server` | SEC-001/002, SEC-BASE-001; SYS-07, 08 | PK-01, PK-02 | FERTIG (Codex Runde 2 FREIGABE) |
 | PK-07 | TV-UI Hoch-/Querformat, Korrektur, manuelle Eingabe | `app/.../ui` | MVP §6 | PK-06 | FERTIG (Runde 6) |
-| PK-08 | Vertikale Live-Strecke Dell | `app`, `vision` | MVP-Abnahmeidee | PK-05, PK-07 | OFFEN |
-| PK-09 | Backup, Restore | `app/.../storage` | BKP-*; SYS-04…06 | PK-02 | OFFEN |
-| PK-10 | Linsenmodell und bessere Kalibrierung, Ursache von 2 bis 7 mm Abweichung beheben | `vision/.../calibration` | CAL-BASE-001, Genauigkeit Doppel/Triple | PK-04 | OFFEN, Vorschlag |
+| PK-08 | Vertikale Live-Strecke Dell | `app`, `vision` | MVP-Abnahmeidee | PK-05, PK-07 | IMPL (Teil a, Opus low) |
+| PK-09 | Backup, Restore | `app/.../storage` | BKP-*; SYS-04…06 | PK-02 | REVIEW (Runde 1 NACHBESSERN) |
+| PK-10 | Linsenmodell, Neukalibrierung aus Leerbildern | `vision/.../calibration` | CAL-BASE-001, Genauigkeit Doppel/Triple | PK-04 | TESTS (Teil b, Codex), Analyse fertig |
+| PK-05c | Fusion über Achsenschnitt, bessere Maske, Ursache der 24 `uneinig` | `vision/.../detection` | DET-BASE-001/002 | PK-05 | OFFEN |
