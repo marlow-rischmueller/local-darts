@@ -122,7 +122,7 @@ def verify_dataset(path: str | Path, *, include_holdout: bool = True) -> VerifyR
     visible_plan = {**plan, "scenes": [scene for scene in plan["scenes"]
                                      if include_holdout or scene.get("split") != "holdout"]}
     _check_plan(visible_plan, states, skipped, report)
-    _check_empty_basis(states, report)
+    _check_empty_basis(states, report, hidden=excluded_states if not include_holdout else frozenset())
     for state in states.values():
         for flag in state.get("flags", []):
             report.warnings.append(f"{state['state_id']}: Flag {flag}")
@@ -225,7 +225,8 @@ def _check_links(states: dict[str, dict], report: VerifyReport) -> None:
                 report.errors.append(f"{state_id}/{camera}: Nachher-Bilder gleichen dem Vorzustand")
 
 
-def _check_empty_basis(states: dict[str, dict], report: VerifyReport) -> None:
+def _check_empty_basis(states: dict[str, dict], report: VerifyReport,
+                       hidden: set[str] | frozenset[str] = frozenset()) -> None:
     """Jede `empty`-Aufnahme nach der ersten muss gegen die jeweilige Leer-Basis geprüft sein."""
     basis: str | None = None
     for state_id, state in states.items():
@@ -233,6 +234,9 @@ def _check_empty_basis(states: dict[str, dict], report: VerifyReport) -> None:
         if kind == "empty":
             if basis is not None:
                 check = state.get("leer_basis") or {}
+                if check.get("state_id") in hidden:
+                    basis = state_id
+                    continue
                 changed = check.get("changed_px") or {}
                 limit = check.get("min_change_px", 0)
                 if (check.get("state_id") != basis or len(changed) != CAMERA_COUNT
