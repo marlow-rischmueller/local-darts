@@ -71,3 +71,5 @@ Regeln:
 - Bindung: `CalibrationBaseline` enthält zusätzlich `homography_hash` (SHA-256 über die auf `h[2,2]` normalisierte, auf 8 signifikante Stellen formatierte Homographie) und `image_size`. Stimmen Kamera-ID, Erstellungszeit, Hash oder Bildgröße nicht, ist das Ergebnis `UNGUELTIG`; diese Prüfung läuft vor allen anderen.
 - Drahtmessung: Profile mit zusätzlichen Übergängen (Verdeckung, z. B. Darts; Schmitt-Trigger-Zählung) werden ausgeschlossen, die übrigen Sektoren zählen.
 - Belichtung: Einzelfeldhelligkeit wird auf einen Zielwert normiert, gesättigte Kanäle fließen nicht in die Helligkeit ein; die Ringkante nutzt Rot/Grün oder ersatzweise Helligkeit; die Probepunktschwelle ist relativ zum gemessenen Ringkontrast.
+
+**Bekannte Grenze (Manager-Entscheidung):** Bei einem starken Helligkeitssprung ab etwa +35 % mit Kanalsättigung kann eine unveränderte Kalibrierung als `ORIENTIERUNG_UNKLAR` abgelehnt werden. Das ist die sichere Richtung: Die Automatik bleibt gesperrt, das Spiel ist manuell bedienbar. Der Lichtring liefert feste Beleuchtung; der Fall tritt im Regelbetrieb nicht auf.
