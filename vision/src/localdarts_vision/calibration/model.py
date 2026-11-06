@@ -229,7 +229,7 @@ def load_calibrations(directory) -> dict[str, CameraCalibration]:
     root = Path(directory)
     result: dict[str, CameraCalibration] = {}
     try:
-        folders = sorted(p for p in root.iterdir() if p.is_dir())
+        folders = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("_"))
     except OSError as exc:
         raise CalibrationError(f"Kalibrierverzeichnis nicht lesbar: {root}: {exc}") from exc
     for folder in folders:

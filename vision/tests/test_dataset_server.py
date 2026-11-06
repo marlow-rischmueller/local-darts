@@ -32,6 +32,12 @@ class FakeSession:
     def skip_step(self, reason):
         return None
 
+    def accept_reference(self, payload):
+        if "reason" not in payload:
+            raise ConfirmError("reason fehlt")
+        self.confirmed.append(payload)
+        return None
+
 
 def _start(simulate):
     srv = make_server(FakeSession(), port=0, simulate=simulate)
@@ -91,6 +97,13 @@ def test_confirm_ok(server):
 
 def test_confirm_invalid_422(server):
     assert _req(server, "POST", "/api/confirm", {"step_id": "x"})[0] == 422
+
+
+def test_accept_reference_reaches_session(server):
+    body = {"reason": "Dart fiel heraus", "darts_on_board": []}
+    assert _req(server, "POST", "/api/accept_reference", body)[0] == 200
+    assert server.session.confirmed == [body]
+    assert _req(server, "POST", "/api/accept_reference", {})[0] == 422
 
 
 def test_wrong_host_403(server):

@@ -26,6 +26,7 @@ from .store import DatasetStore
 
 DEVICES = (0, 1, 2)
 WAIT_FRESH_S = 10.0
+IDENTITY_SETTLE_S = 5.0  # Belichtung regelt direkt nach dem Öffnen noch nach
 FPS_SETTLE_S = 2.2
 TICK_HZ = 12.0
 RECHECK_INTERVAL_S = 5.0
@@ -104,8 +105,7 @@ class LiveCameras:
         self._rig = rig
         rig.start()
         try:
-            generations, frames = self._wait_fresh(rig)
-            self._identify(rig, generations, frames)
+            self._identify_settled(rig)
             time.sleep(FPS_SETTLE_S)  # Fenster der FPS-Messung füllen
         except BaseException:
             rig.stop()
@@ -123,9 +123,24 @@ class LiveCameras:
         raise CameraError(f"Nicht alle Kameras liefern nach {WAIT_FRESH_S:g} s frische Bilder: "
                           f"{states}")
 
+    def _identify_settled(self, rig: CameraRig) -> None:
+        """Prüft bis `IDENTITY_SETTLE_S` lang neue Bilder, bis der Bildinhalt eindeutig ist."""
+        deadline = time.monotonic() + IDENTITY_SETTLE_S
+        generations, frames = self._wait_fresh(rig)
+        while True:
+            result = identify({d: entry[0] for d, entry in frames.items()}, self.references)
+            if result.status is IdentityStatus.EINDEUTIG or time.monotonic() >= deadline:
+                self._identify(rig, generations, result)
+                return
+            seen = {d: entry[1] for d, entry in frames.items()}
+            while time.monotonic() < deadline:
+                time.sleep(0.05)
+                generations, frames = self._wait_fresh(rig)
+                if all(frames[d][1] != t for d, t in seen.items()):
+                    break
+
     def _identify(self, rig: CameraRig, generations: Mapping[int, int | None],
-                  frames: Mapping[int, tuple[np.ndarray, float]]) -> None:
-        result = identify({d: entry[0] for d, entry in frames.items()}, self.references)
+                  result: Any) -> None:
         matches = {m.device: m for m in result.matches}
         certain = result.status is IdentityStatus.EINDEUTIG
         if certain:
@@ -173,13 +188,12 @@ class LiveCameras:
 
     def poll(self) -> tuple[dict, dict]:
         rig = self._rig
-        snapshot = rig.snapshot()
+        current = rig.read_consistent()  # Bild und Identität aus demselben Lock
         frames, health = {}, {}
         for camera, device in self._device_of.items():
-            entry = rig.latest(device)
-            info = snapshot[device]
-            if entry is not None:
-                frames[camera] = entry
+            info = current[device]
+            if info["frame"] is not None and info["identity_valid"]:
+                frames[camera] = info["frame"]
             reason = info["error"]
             if not info["identity_valid"]:
                 reason = "Identität ungültig (Gerät neu geöffnet)"
@@ -189,7 +203,7 @@ class LiveCameras:
                 reason = "Lesethread hängt, Neustart nötig"
             health[camera] = {"status": info["status"], "identity": info["identity_valid"],
                               "fps": info["fps"], "reason": reason}
-        self._maybe_recheck(all(snapshot[d]["identity_valid"] for d in self._device_of.values()))
+        self._maybe_recheck(all(current[d]["identity_valid"] for d in self._device_of.values()))
         return frames, health
 
     def image(self, camera: str) -> np.ndarray | None:
@@ -240,10 +254,14 @@ class TickLoop(threading.Thread):
 
 
 class Previews:
-    """JPEG-Vorschau aus dem gespeicherten Burst (`v=<state_id>`) oder dem letzten Live-Bild."""
+    """JPEG-Vorschau des gerade zu prüfenden Bursts (`v=<state_id>`) oder des Live-Bilds.
 
-    def __init__(self, source: FrameSource, store: DatasetStore, lock: Any) -> None:
-        self.source, self.store, self.lock = source, store, lock
+    Andere gespeicherte Zustände werden nie ausgeliefert: Das Live-Bild gehört zur laufenden Szene,
+    frühere Aufnahmen könnten dagegen Holdout-Daten sein und liefen an `allow_holdout` vorbei.
+    """
+
+    def __init__(self, source: FrameSource, store: DatasetStore, lock: Any, session: Any) -> None:
+        self.source, self.store, self.lock, self.session = source, store, lock, session
         self._saved: dict[tuple[str, str], bytes] = {}
         self._live: dict[str, tuple[float, bytes]] = {}
 
@@ -273,12 +291,11 @@ class Previews:
             self._live[camera] = (now, data)
             return data
         key = (version, camera)
-        if key not in self._saved:
-            with self.lock:
-                try:
-                    image = self.store.read_frames(version, camera)[-1]
-                except KeyError:
-                    return None
+        with self.lock:
+            if version != self.session.pending_state_id:
+                return None
+            image = None if key in self._saved else self.store.read_frames(version, camera)[-1]
+        if image is not None:
             if len(self._saved) >= PREVIEW_CACHE:
                 self._saved.pop(next(iter(self._saved)))
             self._saved[key] = self._encode(image)

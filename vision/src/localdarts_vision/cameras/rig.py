@@ -192,6 +192,15 @@ class CameraRig:
         with self._lock:
             return {device: self._describe(reader) for device, reader in self._readers.items()}
 
+    def read_consistent(self) -> dict[int, dict]:
+        """Je Gerät unter einem einzigen Lock: `frame` (Bild und Zeit oder `None`), `generation`,
+        `confirmed_generation` sowie alle Felder von `snapshot`. So gehören Bild und
+        Identitätsstatus sicher zusammen."""
+        with self._lock:
+            return {device: {**self._describe(reader), "frame": self._fresh(reader),
+                             "confirmed_generation": reader.confirmed_generation}
+                    for device, reader in self._readers.items()}
+
     # --- Zustand (Aufrufer halten `self._lock`) -------------------------------------------------
 
     def _fresh(self, reader: _Reader) -> tuple[np.ndarray, float] | None:

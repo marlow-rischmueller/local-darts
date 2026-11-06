@@ -50,6 +50,7 @@ class FakeRig:
         self.darts: dict[int, set[str]] = {}
         self.hand = False
         self.blob = False          # dauerhafte grossflaechige Aenderung
+        self.spots: set[tuple[int, int]] = set()  # klein: unter still_fraction, ueber min_change_px
         self.frozen: set[str] = set()
         self.missing: set[str] = set()
         self.stale: set[str] = set()   # Status != FRISCH bei weiterlaufenden Bildern
@@ -73,6 +74,8 @@ class FakeRig:
                 img[100:600, x:x + 8] = 20
         if self.blob:
             img[100:600, 800:1200] = 40
+        for x, y in self.spots:
+            img[y:y + 16, x:x + 16] = 20
         if self.hand:
             img[100:600, 200:800] = 30
         img += self.rng.integers(-2, 3, size=img.shape, dtype=np.int16)
