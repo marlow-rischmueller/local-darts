@@ -18,7 +18,7 @@ from localdarts.game import (
     parse_segment,
 )
 
-_RESERVED_PREFIXES = ("resume:", "sys:")
+_RESERVED_PREFIXES = ("resume:", "sys:", "live:")
 
 
 def _public_command_id(value: str) -> str:
