@@ -60,6 +60,7 @@ class Place:
     method: str = "klick_grafik"
     confirmed: bool = True                       # False: state.confirmed bleibt None
     flags: tuple[str, ...] = ()
+    remove_before: bool = False                  # vor dieser Platzierung wird das Board geleert (Zwischenentnahme)
 
 
 @dataclass
@@ -135,6 +136,9 @@ def build_dataset(tmp_path: Path, scenes: list[Scene], dataset_id: str = "dsA", 
         steps = []
         for i, place in enumerate(scene.places, start=1):
             x, y = place.target
+            if place.remove_before:
+                steps.append({"step_id": f"{scene.scene_id}-{i}r", "action": "remove",
+                              "darts": list(range(1, i)), "instruction": "zwischendurch entnehmen"})
             steps.append({"step_id": f"{scene.scene_id}-{i}", "action": "place", "dart": i,
                           "target": {"x_mm": x, "y_mm": y, "field": segment_at(x, y),
                                      "ring_zone": "x", "boundary": None},
@@ -211,8 +215,15 @@ def build_dataset(tmp_path: Path, scenes: list[Scene], dataset_id: str = "dsA", 
                            None, None)
         board: list[int] = []
         plan_steps = next(p for p in plan_scenes if p["scene_id"] == scene.scene_id)["steps"]
+        by_id = {s_["step_id"]: s_ for s_ in plan_steps}
         for i, place in enumerate(scene.places, start=1):
-            step = plan_steps[i - 1]
+            step = by_id[f"{scene.scene_id}-{i}"]
+            if place.remove_before:
+                prev = write_state(scene, "removed", "removed", f"{scene.scene_id}-{i}r", None, 0, prev,
+                                   [], by_id[f"{scene.scene_id}-{i}r"],
+                                   {"outcome": "bestaetigt", "note": "", "annotator": "test",
+                                    "confirmed_at": "2026-11-06T18:00:30+00:00"})
+                board = []
             if place.with_before:
                 prev = write_state(scene, "before", "before", f"{step['step_id']}-before", place,
                                    place.marker, prev, list(board), None, None)

@@ -327,3 +327,71 @@ def test_missing_dataset_aborts_cleanly(tmp_path, monkeypatch):
     register(monkeypatch, FakeLocator({1: sicher("S20")}))
     (built.path / "dataset.json").unlink()
     assert run_cli(built, tmp_path / "out") != 0
+
+
+# --- Review Runde 1: known_tips_mm und Entnahmen -------------------------------------------------
+
+
+def tips_of(fake):
+    return [tuple(tuple(tip) for tip in call.known_tips_mm) for call in fake.calls]
+
+
+def test_known_tips_do_not_depend_on_corrections_of_the_current_occupancy(tmp_path, monkeypatch):
+    built = standard(tmp_path)
+    answers = {1: sicher("S20"), 2: sicher("T20", T20_POS), 3: sicher("D20", D20_POS)}
+    plain = FakeLocator(answers)
+    register(monkeypatch, plain)
+    assert run_cli(built, tmp_path / "run1") == 0
+    assert tips_of(plain) == [(), (S20_POS,), (S20_POS, T20_POS)]
+    # Korrektur der Belegung der zweiten Platzierung von (1, 2) auf (2,): gleiche Bilder, gleiche Eingabe.
+    correct_dataset(built.path, built.after_id(2), [2], "Dart 1 verdeckt", "test")
+    corrected = FakeLocator(answers)
+    register(monkeypatch, corrected)
+    assert run_cli(built, tmp_path / "run2") == 0
+    assert tips_of(corrected) == tips_of(plain)
+    # ...und die Zeilen bleiben bei gleichen Bildern in known_tips_mm gleich.
+    assert [r["known_tips_mm"] for r in read_rows(tmp_path / "run1")] == [
+        r["known_tips_mm"] for r in read_rows(tmp_path / "run2")]
+
+
+def test_known_tips_ignore_a_correction_that_empties_the_occupancy(tmp_path, monkeypatch):
+    built = standard(tmp_path)
+    correct_dataset(built.path, built.after_id(3), [3], "nur Dart 3 steckt", "test")
+    fake = FakeLocator({1: sicher("S20"), 2: sicher("T20", T20_POS), 3: sicher("D20", D20_POS)})
+    register(monkeypatch, fake)
+    assert run_cli(built, tmp_path / "out") == 0
+    assert tips_of(fake) == [(), (S20_POS,), (S20_POS, T20_POS)]
+
+
+def test_no_old_tips_after_a_removal_even_if_the_next_placement_is_kein_treffer(tmp_path, monkeypatch):
+    scene = Scene("P01", [Place(1, S20_POS), Place(2, T20_POS, remove_before=True),
+                          Place(3, D20_POS)])
+    built = build_dataset(tmp_path, [scene])
+    correct_dataset(built.path, built.after_id(3), [1, 3], "Belegung gegen die Entnahme korrigiert", "test")
+    fake = FakeLocator({1: sicher("S20"), 2: make_result("KEIN_TREFFER"), 3: sicher("D20", D20_POS)})
+    register(monkeypatch, fake)
+    assert run_cli(built, tmp_path / "out") == 0
+    assert tips_of(fake) == [(), (), ()]
+
+
+def test_no_old_tips_after_a_removal_if_the_next_placement_is_not_evaluated(tmp_path, monkeypatch):
+    scene = Scene("P01", [Place(1, S20_POS), Place(2, T20_POS, remove_before=True, outcome="unbestimmt"),
+                          Place(3, D20_POS)])
+    built = build_dataset(tmp_path, [scene])
+    correct_dataset(built.path, built.after_id(3), [1, 3], "Belegung gegen die Entnahme korrigiert", "test")
+    fake = FakeLocator({1: sicher("S20"), 3: sicher("D20", D20_POS)})
+    register(monkeypatch, fake)
+    assert run_cli(built, tmp_path / "out") == 0
+    assert [r["step_id"] for r in read_rows(tmp_path / "out")] == ["P01-1", "P01-3"]
+    assert tips_of(fake) == [(), ()]
+
+
+def test_tips_survive_when_nothing_is_removed_between_placements(tmp_path, monkeypatch):
+    # Gegenfall: eine nicht bewertete Platzierung und ein KEIN_TREFFER loeschen nichts und fuegen nichts hinzu.
+    scene = Scene("P01", [Place(1, S20_POS), Place(2, T20_POS, outcome="unbestimmt"),
+                          Place(3, D20_POS)])
+    built = build_dataset(tmp_path, [scene])
+    fake = FakeLocator({1: sicher("S20"), 3: sicher("D20", D20_POS)})
+    register(monkeypatch, fake)
+    assert run_cli(built, tmp_path / "out") == 0
+    assert tips_of(fake) == [(), (S20_POS,)]

@@ -20,6 +20,7 @@ from evaluation_fakes import (
     Scene,
     build_dataset,
     marker_image,
+    sha,
 )
 from localdarts_vision.dataset.store import DatasetView, correct_dataset
 from localdarts_vision.evaluation import truth
@@ -292,3 +293,99 @@ def test_read_frames_rejects_a_changed_image(tmp_path):
     # Die unveraenderte Kamera bleibt lesbar.
     assert len(truth.read_frames(folder, "S15")) == 3
 
+
+
+# --- Pfadausbruch (Review Runde 1) ---------------------------------------------------------------
+
+
+@pytest.fixture
+def read_guard(monkeypatch):
+    """Meldet jeden Dateizugriff (open, Path.open, Path.read_bytes), dessen Pfad `states_holdout` nennt."""
+    import builtins
+    import io
+
+    touched: list[str] = []
+
+    def watch(path):
+        text = str(path).replace("\\", "/")
+        if "states_holdout" in text:
+            touched.append(text)
+
+    real_open, real_io_open = builtins.open, io.open
+    real_path_open, real_read_bytes = Path.open, Path.read_bytes
+
+    def guarded_open(file, *a, **k):
+        watch(file)
+        return real_open(file, *a, **k)
+
+    def guarded_io_open(file, *a, **k):
+        watch(file)
+        return real_io_open(file, *a, **k)
+
+    def guarded_path_open(self, *a, **k):
+        watch(self)
+        return real_path_open(self, *a, **k)
+
+    def guarded_read_bytes(self):
+        watch(self)
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(builtins, "open", guarded_open)
+    monkeypatch.setattr(io, "open", guarded_io_open)
+    monkeypatch.setattr(Path, "open", guarded_path_open)
+    monkeypatch.setattr(Path, "read_bytes", guarded_read_bytes)
+    return touched
+
+
+def _with_holdout(tmp_path):
+    built = build_dataset(tmp_path, [three("P01"), Scene("H01", [Place(7, S20_POS)], split="holdout")])
+    holdout_dir = built.state_dir(built.after_id(7))
+    return built, holdout_dir
+
+
+@pytest.mark.parametrize("state_id", [
+    "../states_holdout/{holdout}", "..", ".", "", "a/../../states_holdout/{holdout}",
+    "{holdout_abs}",
+])
+def test_state_dir_never_leaves_its_own_state_folder(tmp_path, read_guard, state_id):
+    built, holdout_dir = _with_holdout(tmp_path)
+    state_id = state_id.format(holdout=holdout_dir.name, holdout_abs=str(holdout_dir))
+    with pytest.raises(ValueError):
+        truth.state_dir(built.path, state_id)
+    assert read_guard == []
+
+
+def test_state_dir_still_resolves_a_regular_state(tmp_path):
+    built, _ = _with_holdout(tmp_path)
+    dev_id = built.after_id(1)
+    assert truth.state_dir(built.path, dev_id) == built.path / "states" / dev_id
+
+
+@pytest.mark.parametrize("how", ["relative", "absolute", "sibling_state", "subfolder_escape"])
+def test_a_frame_entry_cannot_point_at_holdout_or_other_files(tmp_path, read_guard, how):
+    import json
+
+    built, holdout_dir = _with_holdout(tmp_path)
+    secret = holdout_dir / "S15_0.png"
+    dev_dir = built.state_dir(built.after_id(1))
+    other_dir = built.state_dir(built.after_id(2))
+    target = {"relative": f"../../states_holdout/{holdout_dir.name}/S15_0.png",
+              "absolute": str(secret),
+              "sibling_state": f"../{other_dir.name}/S15_0.png",
+              "subfolder_escape": "sub/../../S15_1.png"}[how]
+    state_file = dev_dir / "state.json"
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    entry = state["cameras"]["S15"]["frames"][0]
+    # Hash passt zur Zieldatei: ein ungeprueftes Lesen wuerde also gelingen.
+    path = secret if how in ("relative", "absolute") else (
+        other_dir / "S15_0.png" if how == "sibling_state" else dev_dir.parent / "S15_1.png")
+    if path.is_file():
+        entry["sha256"] = sha(path.read_bytes())
+    entry["file"] = target
+    state_file.write_text(json.dumps(state), encoding="utf-8")
+    read_guard.clear()
+    with pytest.raises(ValueError):
+        truth.read_frame(dev_dir, "S15", 0)
+    with pytest.raises(ValueError):
+        truth.read_frames(dev_dir, "S15")
+    assert read_guard == []
