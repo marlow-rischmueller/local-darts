@@ -131,6 +131,7 @@ class FakeSource:
         self.camera_status = {cid: dict(info) for cid, info in CAM_OK.items()}
         self.raise_next: Exception | None = None
         self.taken: list[dict | None] = []
+        self.hold_next: tuple[threading.Event, threading.Event] | None = None
 
     def start(self) -> None:
         self.started = True
@@ -165,6 +166,10 @@ class FakeSource:
                     raise item
                 self.at, frames = item
                 self.taken.append(frames)
+                gate, self.hold_next = self.hold_next, None
+                if gate is not None:  # Bildsatz ist gelesen, aber noch nicht beim Worker angekommen
+                    gate[0].set()
+                    gate[1].wait(10)
                 return frames
         finally:
             self.blocked = False
@@ -252,7 +257,8 @@ def isolated(monkeypatch, tmp_path):
 
 
 class Worker:
-    def __init__(self, monkeypatch, calibration_dir, *, compensate=stub_compensate, extra_args=()) -> None:
+    def __init__(self, monkeypatch, calibration_dir, *, compensate=stub_compensate, extra_args=(),
+                 real_sleep=False) -> None:
         from localdarts_vision import live
 
         if compensate is not None:
@@ -265,6 +271,7 @@ class Worker:
         self.code = None
         self.error: BaseException | None = None
         self.index = 0
+        self.real_sleep = real_sleep
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def _factory(self, devices):
@@ -273,9 +280,9 @@ class Worker:
 
     def _run(self) -> None:
         try:
+            extra = {} if self.real_sleep else {"sleep": lambda _s: None}  # sonst: Standard-Taktpause
             self.code = self.live.main(self.argv, stdin=self.stdin, stdout=self.out, stderr=self.err,
-                                       source_factory=self._factory, clock=self.source.clock,
-                                       sleep=lambda _s: None)
+                                       source_factory=self._factory, clock=self.source.clock, **extra)
         except BaseException as exc:  # noqa: BLE001 - der Test muss jeden Absturz sehen
             self.error = exc
 
@@ -698,3 +705,117 @@ def test_real_compensation_with_identical_frames_makes_worker_ready(make_worker)
     worker.show(Scene((S3,)), SETTLE_WAIT)
     assert wait_until(lambda: darts(worker), "Dart")[0]["segment"] == "S3"
     worker.finish()
+
+
+# --------------------------------------------------------------------------- Codex-Runde 1 (PK-08b)
+
+MISS = FusedDart(DartQuality.KEIN_TREFFER, None, None, None, (), None, None, (), "kein_dart")
+
+
+@pytest.mark.parametrize("how", ["bind", "reset_visit"])
+def test_dart_of_frameset_read_before_a_new_mark_is_dropped(armed, how) -> None:
+    """Punkt 1: Die Marke gehört zum Bildsatz und wird vor `frames()` gelesen."""
+    entered, release = threading.Event(), threading.Event()
+    armed.source.hold_next = (entered, release)
+    SpyMachine.inject = [DartDetected(0.0, MISS)]
+    armed.show(EMPTY, DT)
+    assert entered.wait(TIMEOUT), "Bildsatz nie gelesen"
+    if how == "bind":
+        armed.send(type="bind", binding=2)
+        time.sleep(0.3)
+    else:
+        armed.send(type="reset_visit", visit_id="v2", binding=2)
+        wait_until(lambda: SpyMachine.instances[-1].reset_calls == 2, "zweiter reset_visit")
+    release.set()
+    armed.settle()
+    time.sleep(0.3)
+    assert darts(armed) == []  # weder mit Bindung 1 noch mit Bindung 2
+    SpyMachine.inject = [DartDetected(0.0, MISS)]
+    armed.show(EMPTY, DT)
+    assert wait_until(lambda: darts(armed), "Dart unter neuer Marke")[0]["binding"] == 2
+    armed.finish()
+
+
+def test_dart_dropped_when_bind_arrives_while_machine_is_computing(armed) -> None:
+    entered, release = threading.Event(), threading.Event()
+    SpyMachine.hold_dart = (entered, release)
+    armed.show(Scene((S20,)), SETTLE_WAIT)
+    assert entered.wait(TIMEOUT), "Maschine hat den Dart nie geliefert"
+    armed.send(type="bind", binding=2)
+    time.sleep(0.3)
+    release.set()
+    SpyMachine.hold_dart = None
+    armed.settle()
+    time.sleep(0.3)
+    assert darts(armed) == []
+    armed.finish()
+
+
+def _board_lines_after(worker: Worker, count: int) -> list[dict]:
+    return worker.messages("board")[count:]
+
+
+def test_leer_passes_after_outage_even_though_darts_are_blocked(armed) -> None:
+    """Punkt 2: Dart -> Ausfall -> Kamera zurück -> Darts entfernt -> leeres Board: LEER muss die Bridge erreichen."""
+    armed.show(Scene((S20,)), SETTLE_WAIT)
+    wait_until(lambda: darts(armed), "Dart")
+    armed.show(Scene((S20,)), 0.5, none=True)
+    wait_until(lambda: armed.messages("status")[-1]["ready"] is False, "ready=false")
+    sent_darts = len(darts(armed))
+    known = len(armed.messages("board"))
+    armed.show(Scene((S20,)), 0.4)
+    armed.show(Scene((S20,), hand=True), 0.8)
+    armed.show(EMPTY, 4.0)
+    wait_until(lambda: any(m["board"] == "LEER" for m in _board_lines_after(armed, known)), "LEER nach Wiederkehr")
+    after = _board_lines_after(armed, known)
+    assert {m["board"] for m in after} <= {"UNBEKANNT", "LEER"}  # BELEGT bleibt gesperrt
+    leer = [m for m in after if m["board"] == "LEER"][-1]
+    assert leer["binding"] == 1
+    assert len(darts(armed)) == sent_darts
+    assert armed.messages("status")[-1]["ready"] is True
+    armed.finish()
+
+
+def test_current_empty_board_is_resent_when_machine_already_holds_leer(armed) -> None:
+    """Punkt 2: Maschine hält LEER schon, die Bridge steht nach dem Ausfall auf UNBEKANNT."""
+    armed.show(EMPTY, 0.5, none=True)
+    wait_until(lambda: armed.messages("status")[-1]["ready"] is False, "ready=false")
+    known = len(armed.messages("board"))
+    armed.show(EMPTY, 1.0)
+    last = wait_until(lambda: (ms := _board_lines_after(armed, known)) and ms[-1]["board"] == "LEER" and ms[-1],
+                      "aktuelles LEER nach Wiederkehr")
+    assert last["binding"] == 1
+    armed.finish()
+
+
+def test_belegt_and_darts_stay_blocked_after_outage(armed) -> None:
+    armed.show(EMPTY, 0.5, none=True)
+    wait_until(lambda: armed.messages("status")[-1]["ready"] is False, "ready=false")
+    known = len(armed.messages("board"))
+    armed.show(EMPTY, 0.3)
+    armed.show(Scene((S20,), hand=True), 0.8)
+    armed.show(Scene((S20,)), SETTLE_WAIT)
+    armed.settle()
+    time.sleep(0.2)
+    assert darts(armed) == []
+    assert all(m["board"] in ("UNBEKANNT", "LEER") for m in _board_lines_after(armed, known))
+    armed.finish()
+
+
+# --------------------------------------------------------------------------- Stop in der Taktpause
+
+@pytest.mark.parametrize("how", ["stop", "eof"])
+def test_stop_interrupts_the_frame_period_pause(make_worker, how) -> None:
+    """Punkt 4: Mit `--fps 0.1` (10 s Takt) beendet `stop` oder EOF den Worker sofort, nicht erst nach der Pause."""
+    worker = make_worker(extra_args=("--fps", "0.1"), real_sleep=True)
+    worker.show(EMPTY, DT)
+    wait_until(lambda: len(worker.source.taken) == 1, "erster Bildsatz")
+    time.sleep(0.3)  # Worker steckt jetzt in der Taktpause
+    started = time.monotonic()
+    if how == "stop":
+        worker.send(type="stop")
+    else:
+        worker.stdin.close()
+    worker.thread.join(4.0)
+    assert not worker.thread.is_alive(), "Worker bleibt in der Taktpause hängen"
+    assert time.monotonic() - started < 4.0 and worker.error is None and worker.code == 0
