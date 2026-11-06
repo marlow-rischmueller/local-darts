@@ -16,6 +16,7 @@ from enum import Enum
 import cv2
 import numpy as np
 
+from ..calibration import segment_at, wire_distance_mm
 from .config import DetectionConfig
 from .fuse import DartQuality, FusedDart, fuse
 from .observe import CameraObservation, observe_camera
@@ -44,7 +45,10 @@ class MachineConfig:
     removal_min_cameras: int = 2         # in so vielen Kameras muss sie verschwinden
     multi_structure_cameras: int = 1     # ab so vielen Kameras mit mehreren Strukturen: UNSICHER
     tip_window_px: int = 8               # halbe Fensterbreite um eine bekannte Spitze im Bild
-    tip_present_px: int = 3              # so viele Pixel im Fenster: der Dart steckt noch
+    presence_min: float = 0.6            # Anteil der gespeicherten Dart-Projektion, der noch belegt sein muss
+    mix_width_ratio: float = 1.2         # Struktur an der Spitze so viel breiter als zuvor: Wackeln und neuer Dart
+    mix_min_cameras: int = 1             # in so vielen Kameras
+    crop_margin_px: int = 32             # Rand der lokalen Auswertungsausschnitte
     wobble_tip_mm: float = 8.0           # Achse der Änderung läuft so nah an einer bekannten Spitze vorbei
     wobble_axis_deg: float = 25.0        # höchstens so viel weicht ihre Achse von der des Darts ab
     wobble_corridor_px: int = 15         # Breite des Bandes um einen bekannten Dart im Bild
@@ -67,13 +71,25 @@ class BoardChanged:
     evidence: str
 
 
-@dataclass
+@dataclass(eq=False)
 class _KnownDart:
-    """Gemeldeter Dart: Die Spitze steht fest, die Achsen je Kamera folgen dem Wackeln."""
+    """Gemeldeter Dart: Die Spitze steht fest, Achsen und Projektion je Kamera folgen dem Wackeln."""
     x_mm: float
     y_mm: float
     axes_px: dict[str, Axis]
     axes_mm: dict[str, Axis]
+    masks: dict[str, np.ndarray]
+
+
+@dataclass(eq=False)
+class _Change:
+    """Zusammenhängende neue Struktur einer Kamera, lokal ausgewertet."""
+    camera_id: str
+    window: tuple[slice, slice]
+    selected: np.ndarray               # Maske innerhalb von `window`
+    area_px: int
+    observation: CameraObservation | None
+    dart: _KnownDart | None = None     # wackelnder Altdart, zu dem sie passt
 
 
 def _line_distance(point: tuple[float, float], axis: Axis) -> float:
@@ -102,6 +118,7 @@ class DetectionMachine:
         self._base: Frames = {}
         self._current: Frames | None = None    # letzter gültiger Bildsatz
         self._known: list[_KnownDart] = []
+        self._empty_masks: dict[int, np.ndarray] = {}   # nur innerhalb eines Aufrufs gültig
         self._last_motion = float("-inf")
         self._last_at: float | None = None
         self._confirm_since: float | None = None
@@ -132,6 +149,7 @@ class DetectionMachine:
         """Macht das aktuelle ruhige Bild zur Basis. Ohne gültige Bilder bleibt alles, wie es ist."""
         if self._empty is None or self._current is None:
             return
+        self._empty_masks = {}
         if self._last_at is None or self._last_at - self._last_motion >= self._config.settle_s:
             self._rebase()
         else:
@@ -145,6 +163,7 @@ class DetectionMachine:
         if not self._complete(frames):
             return self._lock(at, "bilder_fehlen")
 
+        self._empty_masks = {}
         events: list[DartDetected | BoardChanged] = []
         current = {cid: frames[cid].copy() for cid in self._calibrations}
         gap = self._last_at is not None and at - self._last_at > self._config.max_frame_gap_s
@@ -183,7 +202,8 @@ class DetectionMachine:
     def _difference(a: np.ndarray, b: np.ndarray) -> np.ndarray:
         diff = cv2.absdiff(a, b)
         if diff.ndim == 3:
-            diff = cv2.max(cv2.max(diff[..., 0], diff[..., 1]), diff[..., 2])
+            first, second, third = cv2.split(diff)
+            diff = cv2.max(cv2.max(first, second), third)
         return diff
 
     def _moved(self, previous: Frames, current: Frames) -> bool:
@@ -200,7 +220,11 @@ class DetectionMachine:
         return (self._difference(a, b) >= self._config.detection.diff_threshold).astype(np.uint8)
 
     def _empty_mask(self, images: Frames, cid: str) -> np.ndarray:
-        return self._change_mask(self._empty[cid], images[cid])
+        image = images[cid]
+        key = id(image)
+        if key not in self._empty_masks:
+            self._empty_masks[key] = self._change_mask(self._empty[cid], image)
+        return self._empty_masks[key]
 
     def _near_empty(self) -> bool:
         return all(cv2.countNonZero(self._empty_mask(self._current, cid)) <= self._config.empty_max_full_px
@@ -234,10 +258,14 @@ class DetectionMachine:
         was_empty = self._board is BoardObservation.LEER
         self._settle_on_current()
         self._rebase_pending = False
-        self._known = []
         if self._near_empty():
+            self._known = []
             self._board = self._board if was_empty else None  # LEER meldet nur die Bestätigung
         else:
+            occupied = {cid: self._empty_mask(self._current, cid) for cid in self._calibrations}
+            self._known = [dart for dart in self._known
+                           if self._missing_cameras(dart, occupied) < self._config.removal_min_cameras]
+            self._shrink_masks(occupied)
             self._board = BoardObservation.BELEGT
 
     def _covered(self, at: float, evidence: str, events: list) -> None:
@@ -258,8 +286,8 @@ class DetectionMachine:
     def _evaluate(self, at: float, events: list) -> None:
         config = self._config
         detection = config.detection
-        if any(cv2.countNonZero(self._change_mask(self._base[cid], self._current[cid])) > detection.max_area_px
-               for cid in self._calibrations):
+        changes_px = {cid: self._change_mask(self._base[cid], self._current[cid]) for cid in self._calibrations}
+        if any(cv2.countNonZero(mask) > detection.max_area_px for mask in changes_px.values()):
             self._covered(at, "grosse_abdeckung", events)
             return
         if self._near_empty():
@@ -277,7 +305,7 @@ class DetectionMachine:
         removed_cameras = 0
         k = max(1, detection.close_kernel_px)
         for cid in self._calibrations:
-            changed = self._change_mask(self._base[cid], self._current[cid])
+            changed = changes_px[cid]
             vanished[cid] = cv2.bitwise_and(changed, cv2.bitwise_not(occupied[cid] * 255))
             added[cid] = cv2.morphologyEx(cv2.bitwise_and(changed, occupied[cid]), cv2.MORPH_CLOSE,
                                           np.ones((k, k), np.uint8))
@@ -287,30 +315,42 @@ class DetectionMachine:
             before_px = cv2.countNonZero(self._empty_mask(self._base, cid))
             removed_cameras += before_px - cv2.countNonZero(occupied[cid]) >= config.removal_min_px
 
-        gone = [dart for dart in self._known if not self._still_there(dart, occupied)]
-        if removed_cameras >= config.removal_min_cameras and (gone or not self._known):
+        wobbling = [dart for dart in self._known if self._vanished_cameras(dart, vanished) >= config.wobble_min_cameras]
+        changes = [c for cid in self._calibrations for c in self._changes(cid, added[cid], wobbling)]
+        moved = {c.dart for c in changes if c.dart is not None}
+        gone = [dart for dart in self._known if dart not in moved
+                and self._missing_cameras(dart, occupied) >= config.removal_min_cameras]
+        if gone or (removed_cameras >= config.removal_min_cameras and not moved):
             self._known = [dart for dart in self._known if dart not in gone]
+            self._shrink_masks(occupied)
             self._settle_on_current()
             self._report(at, BoardObservation.TEILENTNAHME, "teilweise_rueckkehr", events)
             return
+        self._shrink_masks(occupied)
         if self._disturbed:
             self._settle_on_current()
             self._report(at, BoardObservation.BELEGT, "stand_nach_abdeckung", events)
             return
 
-        wobbling = [dart for dart in self._known if self._vanished_cameras(dart, vanished) >= config.wobble_min_cameras]
-        multi_cameras = 0
-        for cid in self._calibrations:
-            multi_cameras += self._drop_wobble(cid, wobbling, added[cid], cleaned) >= 2
+        mixed = [dart for dart in self._known if dart in moved
+                 and self._widened_cameras(dart, occupied) >= config.mix_min_cameras]
+        structures = dict.fromkeys(self._calibrations, 0)
+        for change in changes:
+            if change.dart is not None and change.dart not in mixed:
+                self._accept_wobble(change, cleaned)
+            elif change.area_px >= detection.min_area_px:
+                structures[change.camera_id] += 1
+        multi_cameras = sum(count >= 2 for count in structures.values())
 
-        observations = tuple(observe_camera(self._base[cid], cleaned[cid], calibration, detection)
-                             for cid, calibration in self._calibrations.items())
+        observations = tuple(self._observe_remaining(cid, cleaned[cid]) for cid in self._calibrations)
         dart = fuse(self._agreeing_tips(observations), detection)
+        if dart.quality is DartQuality.KEIN_TREFFER and mixed:
+            dart = self._mixed_dart(mixed[0], dart)
         if dart.quality is not DartQuality.KEIN_TREFFER:
-            if multi_cameras >= config.multi_structure_cameras or self._close_to_known(dart):
+            if mixed or multi_cameras >= config.multi_structure_cameras or self._close_to_known(dart):
                 dart = dataclasses.replace(dart, quality=DartQuality.UNSICHER)
             events.append(DartDetected(at, dart))
-            self._known.append(self._remember(dart))
+            self._known.append(self._remember(dart, cleaned))
             self._settle_on_current()
             self._report(at, BoardObservation.BELEGT, "neuer_dart", events)
         elif any(o.reason in ("nicht_laenglich", "zu_gross") for o in observations):
@@ -318,24 +358,56 @@ class DetectionMachine:
         else:
             self._settle_on_current()
 
-    def _remember(self, dart: FusedDart) -> _KnownDart:
+    @staticmethod
+    def _mixed_dart(anchor: _KnownDart, empty_result: FusedDart) -> FusedDart:
+        """Nicht trennbar: Rückfrage an der bekannten Spitze statt eines unterdrückten Darts."""
+        x, y = anchor.x_mm, anchor.y_mm
+        return dataclasses.replace(empty_result, quality=DartQuality.UNSICHER, x_mm=x, y_mm=y,
+                                   segment=segment_at(x, y), wire_distance_mm=wire_distance_mm(x, y))
+
+    def _remember(self, dart: FusedDart, cleaned: Frames) -> _KnownDart:
         found = [o for o in dart.observations if o.found and o.axis_px is not None and o.axis_mm is not None]
+        masks = {cid: self._change_mask(self._base[cid], cleaned[cid]) for cid in self._calibrations}
         return _KnownDart(dart.x_mm, dart.y_mm, {o.camera_id: o.axis_px for o in found},
-                          {o.camera_id: o.axis_mm for o in found})
+                          {o.camera_id: o.axis_mm for o in found}, masks)
 
     def _close_to_known(self, dart: FusedDart) -> bool:
         return any(math.hypot(dart.x_mm - k.x_mm, dart.y_mm - k.y_mm) <= self._config.close_dart_mm for k in self._known)
 
-    def _still_there(self, dart: _KnownDart, occupied: dict[str, np.ndarray]) -> bool:
+    def _missing_cameras(self, dart: _KnownDart, occupied: dict[str, np.ndarray]) -> int:
+        """Kameras, in denen die gespeicherte Projektion dieses Darts weitgehend verschwunden ist."""
         config = self._config
-        window = config.tip_window_px
-        empty_cameras = 0
-        for cid, calibration in self._calibrations.items():
-            x, y = calibration.to_image([(dart.x_mm, dart.y_mm)])[0]
-            x0, y0 = max(0, int(x) - window), max(0, int(y) - window)
-            patch = occupied[cid][y0:int(y) + window + 1, x0:int(x) + window + 1]
-            empty_cameras += cv2.countNonZero(patch) < config.tip_present_px
-        return empty_cameras < config.removal_min_cameras
+        count = 0
+        for cid, mask in dart.masks.items():
+            total = cv2.countNonZero(mask)
+            kept = cv2.countNonZero(cv2.bitwise_and(mask, occupied[cid]))
+            count += total > 0 and kept / total < config.presence_min and total - kept >= config.removal_min_px
+        return count
+
+    def _shrink_masks(self, occupied: dict[str, np.ndarray]) -> None:
+        for dart in self._known:
+            dart.masks = {cid: cv2.bitwise_and(mask, occupied[cid]) for cid, mask in dart.masks.items()}
+
+    def _width_at_tip(self, dart: _KnownDart, cid: str, occupied: np.ndarray) -> float:
+        """Fläche je Länge der Struktur, die an der Spitze dieses Darts hängt."""
+        x, y = self._calibrations[cid].to_image([(dart.x_mm, dart.y_mm)])[0]
+        window = self._config.tip_window_px
+        y0, x0 = max(0, int(y) - window), max(0, int(x) - window)
+        _, labels = cv2.connectedComponents(occupied, connectivity=8)
+        touching = np.unique(labels[y0:int(y) + window + 1, x0:int(x) + window + 1])
+        touching = touching[touching > 0]
+        if touching.size == 0:
+            return 0.0
+        ys, xs = np.nonzero(np.isin(labels, touching))
+        return ys.size / max(float(np.hypot(xs - x, ys - y).max()), 1.0)
+
+    def _widened_cameras(self, dart: _KnownDart, occupied: dict[str, np.ndarray]) -> int:
+        count = 0
+        for cid in self._calibrations:
+            before = self._width_at_tip(dart, cid, self._empty_mask(self._base, cid))
+            after = self._width_at_tip(dart, cid, occupied[cid])
+            count += before > 0 and after / before >= self._config.mix_width_ratio
+        return count
 
     def _corridor(self, dart: _KnownDart, cid: str) -> np.ndarray | None:
         axis = dart.axes_px.get(cid)
@@ -355,39 +427,71 @@ class DetectionMachine:
                 count += cv2.countNonZero(cv2.bitwise_and(mask, corridor)) >= self._config.wobble_min_vanished_px
         return count
 
-    def _drop_wobble(self, cid: str, wobbling: list[_KnownDart], added: np.ndarray, cleaned: Frames) -> int:
-        """Setzt Strukturen wackelnder Altdarts auf die Basis zurück und zählt die übrigen."""
+    def _window(self, cid: str, rect: tuple[int, int, int, int]) -> tuple[slice, slice]:
+        height, width = self._base[cid].shape[:2]
+        margin = self._config.crop_margin_px
+        x, y, w, h = rect
+        return (slice(max(0, y - margin), min(height, y + h + margin)),
+                slice(max(0, x - margin), min(width, x + w + margin)))
+
+    def _observe_window(self, cid: str, window: tuple[slice, slice], after: np.ndarray) -> CameraObservation:
+        """`observe_camera` auf einem Ausschnitt; `after` ist bereits zugeschnitten. Pixel zurück ins Vollbild."""
+        rows, cols = window
+        dx, dy = float(cols.start), float(rows.start)
+        calibration = self._calibrations[cid]
+        shift = np.array([[1.0, 0.0, -dx], [0.0, 1.0, -dy], [0.0, 0.0, 1.0]])
+        local = dataclasses.replace(calibration, homography=shift @ calibration.homography,
+                                    image_size=(cols.stop - cols.start, rows.stop - rows.start))
+        observation = observe_camera(self._base[cid][window], after, local, self._config.detection)
+        if observation.tip_px is None or observation.axis_px is None:
+            return observation
+        move = lambda point: (point[0] + dx, point[1] + dy)
+        return dataclasses.replace(observation, tip_px=move(observation.tip_px),
+                                   axis_px=(move(observation.axis_px[0]), move(observation.axis_px[1])))
+
+    def _observe_remaining(self, cid: str, cleaned: np.ndarray) -> CameraObservation:
+        rect = cv2.boundingRect(self._change_mask(self._base[cid], cleaned))
+        window = self._window(cid, rect)
+        return self._observe_window(cid, window, cleaned[window])
+
+    def _changes(self, cid: str, added: np.ndarray, wobbling: list[_KnownDart]) -> list[_Change]:
         detection = self._config.detection
         count, labels, stats, _ = cv2.connectedComponentsWithStats(added, connectivity=8)
-        structures = 0
-        base = self._base[cid]
+        changes = []
         for label in range(1, count):
             area = int(stats[label, cv2.CC_STAT_AREA])
             if area < detection.noise_area_px:
                 continue
-            selected = labels == label
-            if wobbling and self._belongs_to_wobble(cid, selected, wobbling, cleaned[cid]):
-                cleaned[cid][selected] = base[selected]
-            elif area >= detection.min_area_px:
-                structures += 1
-        return structures
+            window = self._window(cid, tuple(int(stats[label, i]) for i in (cv2.CC_STAT_LEFT, cv2.CC_STAT_TOP,
+                                                                            cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT)))
+            selected = labels[window] == label
+            observation = None
+            owner = None
+            if wobbling:
+                only = self._base[cid][window].copy()
+                only[selected] = self._current[cid][window][selected]
+                observation = self._observe_window(cid, window, only)
+                owner = self._owner(cid, window, selected, observation, wobbling)
+            changes.append(_Change(cid, window, selected, area, observation, owner))
+        return changes
 
-    def _belongs_to_wobble(self, cid: str, selected: np.ndarray, wobbling: list[_KnownDart], image: np.ndarray) -> bool:
-        config = self._config
-        base = self._base[cid]
-        only = base.copy()
-        only[selected] = image[selected]
-        observation = observe_camera(base, only, self._calibrations[cid], config.detection)
+    def _owner(self, cid, window, selected, observation, wobbling) -> _KnownDart | None:
         for dart in wobbling:
             if observation.found and observation.axis_mm is not None:
                 if self._matches(dart, cid, observation):
-                    self._follow(dart, cid, observation)
-                    return True
+                    return dart
             else:
                 corridor = self._corridor(dart, cid)
-                if corridor is not None and np.any(corridor[selected]):
-                    return True
-        return False
+                if corridor is not None and np.any(corridor[window][selected]):
+                    return dart
+        return None
+
+    def _accept_wobble(self, change: _Change, cleaned: Frames) -> None:
+        cid, window, selected = change.camera_id, change.window, change.selected
+        cleaned[cid][window][selected] = self._base[cid][window][selected]
+        change.dart.masks[cid][window][selected] = 1
+        if change.observation is not None and change.observation.found and change.observation.axis_mm is not None:
+            self._follow(change.dart, cid, change.observation)
 
     def _matches(self, dart: _KnownDart, cid: str, observation: CameraObservation) -> bool:
         config = self._config
