@@ -44,6 +44,7 @@ class IdentifiedRigSource:
         self._assignment: dict[str, int] = {}
         self._last_stamp: tuple[float, ...] | None = None
         self._last_identify: float | None = None
+        self._seen_generations: dict[int, int | None] | None = None  # Stand der letzten Auslieferung
         self.identity_note = ""
 
     def start(self) -> None:
@@ -55,16 +56,26 @@ class IdentifiedRigSource:
 
     def frames(self) -> dict[str, np.ndarray] | None:
         deadline = self._clock() + self._frame_wait_s
+        outage = False  # Ausfall seit der letzten Auslieferung beobachtet: erst `None`, dann wieder Bilder
         while not self._stop.is_set():
             generations = {device: self._rig.generation(device) for device in self._devices}  # VOR den Bildern
+            seen = self._seen_generations
+            if seen is not None and generations != seen:
+                outage = True
             raw = self._rig.frames()
-            if raw is not None:
+            if raw is None:
+                outage = outage or seen is not None
+            else:
                 if not all(self._rig.identity_valid(device) for device in self._devices):
-                    self._check_identity(raw, generations)
+                    if not self._check_identity(raw, generations):
+                        return None  # Generationswechsel während der Identifikation: neue Prüfung im nächsten Aufruf
                 if all(self._rig.identity_valid(device) for device in self._devices) and self._assignment:
                     stamp = tuple(raw[device][1] for device in sorted(raw))
-                    if stamp != self._last_stamp:
+                    if stamp != self._last_stamp and not self._stop.is_set():
                         self._last_stamp = stamp
+                        self._seen_generations = generations
+                        if outage:
+                            return None
                         return {camera: raw[device][0] for camera, device in self._assignment.items()}
             if self._clock() >= deadline:
                 return None
@@ -83,21 +94,22 @@ class IdentifiedRigSource:
                 "status": state, "fps": float(fps) if isinstance(fps, (int, float)) else 0.0}
         return result
 
-    def _check_identity(self, raw: dict[int, tuple[np.ndarray, float]], generations: dict[int, int | None]) -> None:
+    def _check_identity(self, raw: dict[int, tuple[np.ndarray, float]], generations: dict[int, int | None]) -> bool:
+        """Falsch, wenn sich während der Prüfung die Generation eines Geräts geändert hat."""
         now = self._clock()
         if self._last_identify is not None and now - self._last_identify < self._identify_interval_s:
-            return
+            return True
         self._last_identify = now
         try:
             result = self._identify({device: raw[device][0] for device in self._devices}, self._references)
         except Exception as exc:  # noqa: BLE001 - keine Zuordnung, kein Bild
             self._assignment = {}
             self.identity_note = f"Identitätsprüfung fehlgeschlagen: {exc!r}"
-            return
+            return True
         if result.status is not IdentityStatus.EINDEUTIG:
             self._assignment = {}
             self.identity_note = f"Kameras nicht eindeutig zugeordnet ({result.status.value})"
-            return
+            return True
         self._assignment = dict(result.assignment)
         self.identity_note = ""
         for device in self._devices:
@@ -105,4 +117,5 @@ class IdentifiedRigSource:
             if generation is None or not self._rig.confirm_identity(device, generation):
                 self._assignment = {}  # Gerät ist zwischenzeitlich ausgefallen: erneut prüfen
                 self._last_identify = None
-                return
+                return False
+        return True
