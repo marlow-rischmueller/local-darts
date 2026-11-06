@@ -104,6 +104,22 @@ def timing_document(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             "umgebung": environment(), "je_platzierung": list(records)}
 
 
+def automat_timing_document(timing: Mapping[str, Any]) -> dict[str, Any]:
+    """Automat: `feed_s` je Zustand, `init_s` und `summe_s` je Szene.
+
+    Kamera- und Fusionszeit sind ohne Eingriff in `detection/` nicht getrennt messbar: `null`.
+    """
+    states = list(timing["zustaende"])
+    return {"einheit": "s", "modus": "automat", "kamera": None, "fusion": None,
+            "vermerk": "Kamera- und Fusionszeit sind im Automaten nicht getrennt messbar (null); "
+                       "ausgewiesen sind feed_s je Zustand sowie init_s und summe_s je Szene.",
+            "n": len(states),
+            "gesamt": {"feed_s": stats([s["feed_s"] for s in states]),
+                       "bilddekodierung": stats([s["bilddekodierung"] for s in states]),
+                       "summe": stats([s["summe"] for s in states])},
+            "umgebung": environment(), "je_zustand": states, "je_szene": list(timing["szenen"])}
+
+
 # --- Markdown ----------------------------------------------------------------------------------------
 
 
