@@ -110,3 +110,33 @@ Anlass: Im Replay stimmen die Achsen der drei Kameras median auf 0,64 bis 1,38 m
 - `spread_mm` ist bei drei Achsen der Achsen-Restfehler, nicht mehr der größte Endpunktabstand. Neues Feld `FusedDart.axis_residual_mm: float | None`, `None` bei `KEIN_TREFFER`.
 - `max_tip_gap_mm` und die Flight-Regel gelten je Kamera. Entartete Achsen (Länge 0) zählen nicht als gültig.
 - Zwei Darts nebeneinander dürfen nicht zu einem sicheren Mittelpunkt verschmelzen: Da der Endpunktvergleich entfällt, braucht `observe_camera` dafür eine Strukturprüfung (Breite oder Restpixel), die `mehrdeutig` setzt.
+
+### Umsetzung Teil c (06.11.2026)
+- **`observe_camera`:** Enden nach Mindestbelegung (`end_min_px` Pixel auf 3 px Achsenlänge). Abgetrennte Stücke ab `tip_piece_min_px` (8) zählen zur Struktur, wenn mindestens `tip_piece_inside` (80 %) davon im Band liegen (`tip_band_px` 6 quer, `tip_band_len_px` 40 hinter dem Spitzenende). Danach wird die Achse neu gefittet. `axis_mm[1]` bleibt das Flight-Ende.
+- **Strukturprüfung:** `ambiguous` gilt auch, wenn auf mindestens `fork_fraction` (0,4) der Länge quer zur Achse eine Lücke ab `fork_gap_px` (6) bleibt. Replay-Einzelwürfe erreichen höchstens 0,33, das Beispiel zweier Darts aus `test_detection_review1.py` 0,56 und 0,61 in zwei Kameras und 0,15 in der dritten.
+- **`fuse`:** Position ist der Kleinste-Quadrate-Schnitt aller gültigen Achsen, solange jeder Endpunkt ihn stützt. Widerspricht ein Endpunkt (`max_tip_gap_mm` oder Flight-Regel), fällt die Kamera heraus; es bleibt die größte passende Gruppe. Bei Restfehler über der Grenze fällt eine Kamera nur heraus, wenn zwei Kameras in den Enden einig sind (`agreement_mm`) und ihr Endpunkt mehr als `outlier_tip_mm` (20) vom Paarschnitt abliegt. Fast parallele Gruppen nutzen weiter die Mitte der einigsten Enden.
+- **`spitze_unklar` und Selbstwiderspruch:** Ist das Spitzenende markiert unklar, gelten beide Richtungen. `SICHER` verlangt mindestens zwei Kameras mit prüfbarem Endpunkt. Liegt `tip_mm` weiter als `sicher_spread_mm` vom Ende der eigenen Achse, widerspricht sich die Beobachtung selbst (`streuung`). Das Maß „innerhalb 3 mm“ ist davon getrennt `axis_residual_mm`.
+- **`reason`-Werte:** neu `endpunkt` (drei gültige Achsen, weniger als drei passende Kameras), `winkel`, `achsen_restfehler`, `spitze_unklar`. Weiter `mehrdeutig`, `zu_wenig_kameras`, `textur_unbekannt`, `planar`, `streuung`, `drahtnah`, `uneinig`, `eine_kamera`.
+- `FusedDart.axis_residual_mm` ist der größte Querabstand aller gültigen Achsen zur gewählten Position, auch von Kameras, die nicht in `used_cameras` stehen, und dient so der Diagnose.
+
+### Replay Teil c (Teststatus REPLAY, 06.11.2026)
+Daten: 45 Aufnahmen vom 24.10.2026 mit den eingebetteten Homographien. Keine Wahrheit: `detection.label` stammt aus einem Fremdprogramm und ist nur Vergleichswert. Die Schwellen 3,0 mm und 40 mm sind unverändert. Rohdaten: `.local/pk05c/replay_axis.csv`, Auswertung `.local/pk05c/neu.csv` und `.local/pk05c/alt.csv`.
+
+| Größe | Vor Teil c | Nach Teil c |
+|---|---:|---:|
+| SICHER | 4 | 15 |
+| UNSICHER | 41 | 30 |
+| KEIN_TREFFER | 0 | 0 |
+| Segment gleich Fremdlabel, alle | 40 von 45 | 41 von 45 |
+| Segment gleich Fremdlabel, nur SICHER | 4 von 4 | 15 von 15 |
+| Abstand zur Fremdposition, Median | 3,7 mm | 2,6 mm |
+
+- Gründe nach Teil c: `endpunkt` 8, `uneinig` 7, `mehrdeutig` 6, `zu_wenig_kameras` 5, `drahtnah` 3, `achsen_restfehler` 1. Vor Teil c: `uneinig` 24, `zu_wenig_kameras` 12, `mehrdeutig` 3, `streuung` 2.
+- Alle 4 früheren SICHER bleiben SICHER, 11 UNSICHER werden SICHER, keine Rückstufung.
+- `axis_residual_mm` bei drei gefundenen Achsen (36 Aufnahmen): Median 1,98, P90 17,49, Maximum 154,83 mm; 24 davon höchstens 3,0 mm. Bei SICHER: Median 1,59, P90 2,45, Maximum 2,92 mm.
+- Tip-Gap je Kamera: bei SICHER (45 Werte) Median 3,2, P90 11,4, Maximum 13,8 mm. In allen 36 Aufnahmen mit drei Achsen (108 Werte) Median 3,7, P90 79,6, Maximum 328 mm, 15 Werte über 40 mm. Die Grenze 40 mm liegt damit deutlich über den sicheren Fällen und trennt grobe Maskenfehler ab.
+
+### Bekannte Grenzen Teil c
+- **Synthetik, zwei gleichzeitig neue Darts:** Zufallssweep aus zwei Läufen mit 8 bis 70 mm Abstand: 5 von 650 Paaren `SICHER`, davon 4 mehr als 4 mm neben beiden Darts (bis 14,4 mm, ein Fall mit 46,9 mm Dartabstand). Das geht über die Grenze aus Review 3 hinaus. Im Spiel wertet der Automat jeden Dart gegen das Bild davor aus, darum bleibt es eine dokumentierte Grenze ohne weitere Heuristik.
+- Die Fälle `endpunkt` mit kleinem Restfehler (zwei Aufnahmen, Gap 63,3 und 94,8 mm) passen nicht zu `max_tip_gap_mm`. Sie bleiben `UNSICHER`; die Maskenursache ist nicht untersucht.
+- `DetectionMachine._agreeing_tips` vertauscht Enden weiter nach Endpunktnähe, bevor `fuse` läuft. Vertauscht es ein richtiges Ende, greift die Flight-Regel und das Ergebnis wird `UNSICHER`. Das wirkt nur in die sichere Richtung, senkt aber möglicherweise die Quote; die Replay-Zahlen oben laufen ohne Automat.

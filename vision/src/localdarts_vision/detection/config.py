@@ -17,6 +17,13 @@ class DetectionConfig:
     shaft_min_fraction: float = 0.3   # mindestens dieser Längenanteil ab der Spitze fließt in den Achsfit ein
     end_fraction: float = 0.25        # Anteil der Länge an jedem Ende für den Breitenvergleich (Spitze = schmaler)
     slice_px: float = 3.0             # Abschnittsbreite entlang der Achse
+    end_min_px: int = 3               # so viele Pixel auf 3 px Achsenlänge gelten als Ende der Struktur (Mindestbelegung)
+    tip_band_px: float = 6.0          # halbe Breite des Bandes um die verlängerte Achse für abgetrennte Spitzen
+    tip_band_len_px: float = 40.0     # so weit hinter dem Spitzenende zählen abgetrennte Stücke zur Struktur
+    tip_piece_min_px: int = 8         # kleinere Stücke sind Rest- oder Schattenpixel und zählen nie
+    tip_piece_inside: float = 0.8     # so viel eines Stücks muss im Band liegen
+    fork_gap_px: float = 6.0          # Lücke quer zur Achse ab dieser Breite trennt zwei Strukturen
+    fork_fraction: float = 0.4        # Längenanteil mit Lücke, ab dem zwei Darts vermutet werden (Replay-Einzelwürfe: höchstens 0,33)
     # Fusion
     agreement_mm: float = 6.0         # Spitzen innerhalb dieser Entfernung stimmen überein
     min_axis_angle_deg: float = 8.0   # darunter gelten Achsen als fast parallel
@@ -29,7 +36,10 @@ class DetectionConfig:
     structure_residual: float = 0.05     # Anteil Pixel außerhalb des Dart-Bandes, ab dem eine zweite Struktur vermutet wird
     min_second_area_px: int = 120        # zweite Struktur mindestens so groß: mehrdeutig
     second_area_fraction: float = 0.5    # zweite getrennte Struktur mindestens so groß wie dieser Anteil der größten: mehrdeutig
-    sicher_spread_mm: float = 3.0        # SICHER: alle Kameras innerhalb dieser Entfernung von der Position
+    sicher_spread_mm: float = 3.0        # SICHER: Die gemeldete Spitze einer Kamera darf höchstens so weit vom Ende ihrer eigenen Achse liegen
+    axis_residual_mm: float = 3.0        # SICHER: größter Querabstand der Achsen zum gemeinsamen Schnitt
+    max_tip_gap_mm: float = 40.0         # SICHER: größter Abstand Endpunkt-Schnitt je Kamera (Länge von Spitze und Schaft)
+    outlier_tip_mm: float = 20.0         # Endpunkt so weit vom Schnitt zweier einiger Kameras: mehr als Parallaxe, Ausreißer
     sicher_min_cameras: int = 3          # SICHER braucht so viele Kameras mit gefundener Achse
     sat_high: int = 253                  # Pixel mit allen Kanälen >= sat_high gelten als gesättigt
     sat_low: int = 4                     # Pixel mit allen Kanälen <= sat_low gelten als abgedunkelt
