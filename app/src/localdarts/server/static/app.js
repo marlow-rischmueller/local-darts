@@ -27,6 +27,7 @@ const app = {
   multiplier: 1,
   correcting: null,
   inputVisit: null,
+  inputGen: 0,
   inflight: new Set(),
   cooldown: new Map(),
   socket: null,
@@ -129,6 +130,7 @@ async function send(build, lockKey, cooldownMs = 0) {
   if (app.inflight.has(lockKey)) return;
   if (Date.now() < (app.cooldown.get(lockKey) || 0)) return;
   const command = build(uuid());
+  const gen = app.inputGen;
   app.inflight.add(lockKey);
   render();
   show($("notice"), "");
@@ -149,9 +151,11 @@ async function send(build, lockKey, cooldownMs = 0) {
   if (d.state) applyState(d.state);
   if (res.code === 200) {
     setConn(true, "Verbunden");
-    app.correcting = null;
-    app.multiplier = 1;
-    app.inputVisit = null;
+    if (app.inputGen === gen) {  /* nur Eingabe zurücksetzen, die zu dieser Aktion gehört */
+      app.correcting = null;
+      app.multiplier = 1;
+      app.inputVisit = null;
+    }
     if (cooldownMs) app.cooldown.set(lockKey, Date.now() + cooldownMs);
   } else if (res.code === 503 || d.status === "NOT_SAVED") {
     show($("notice"), "Aktion nicht gespeichert. Bitte erneut versuchen.");
@@ -215,6 +219,7 @@ function render() {
     if (!s.empty) b.setAttribute("aria-label", `Dart ${i + 1} korrigieren, aktuell ${s.segment}`);
     b.addEventListener("click", () => {
       app.correcting = s.dartId;
+      app.inputGen++;
       app.inputVisit = app.state.current_visit_id;
       render();
     });
@@ -264,9 +269,8 @@ function submitSegment(segment) {
       `correct:${id}`);
   } else {
     const visit = st.current_visit_id;
-    const slot = (st.darts || []).filter((x) => x.visit_id === visit).length + 1;
     send((cid) => newCommand("record_dart", { visit_id: visit, segment, source: "MANUELL" }, () => cid),
-      `dart:${visit}:${slot}`);
+      "dart");
   }
 }
 
@@ -281,6 +285,7 @@ function buildPad() {
   for (const b of document.querySelectorAll("#mult button")) {
     b.addEventListener("click", () => {
       app.multiplier = Number(b.dataset.m);
+      app.inputGen++;
       if (app.multiplier !== 1 && app.state) app.inputVisit = app.state.current_visit_id;
       render();
     });
@@ -305,10 +310,10 @@ function buildPad() {
     dlg.close();
     send((cid) => newCommand("abort", {}, () => cid), "abort");
   });
-  $("cancel-correct").addEventListener("click", () => { app.correcting = null; render(); });
+  $("cancel-correct").addEventListener("click", () => { app.correcting = null; app.inputGen++; render(); });
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !$("confirm").open) {
-      if (app.correcting) { app.correcting = null; render(); }
+      if (app.correcting) { app.correcting = null; app.inputGen++; render(); }
     }
   });
 }
