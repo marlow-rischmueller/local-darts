@@ -60,8 +60,11 @@ const REQUEST_TIMEOUT_MS = (() => {
   return Number.isFinite(v) && v >= 100 && v <= 60000 ? v : 8000;
 })();
 
+const MAX_ATTEMPTS = 3;
+const TOTAL_LIMIT_MS = 20000;
+
 /* Zeitgrenze für den gesamten Request einschließlich Antwortkörper */
-async function api(method, path, body) {
+async function api(method, path, body, timeoutMs = REQUEST_TIMEOUT_MS) {
   const init = { method, headers: { "X-LocalDarts": "1" } };
   if (body !== undefined) {
     init.headers["Content-Type"] = "application/json";
@@ -69,7 +72,7 @@ async function api(method, path, body) {
   }
   const ctl = new AbortController();
   init.signal = ctl.signal;
-  const timer = setTimeout(() => ctl.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   const timeout = () => Object.assign(new Error("timeout"), { timeout: true });
   try {
     let r;
@@ -151,14 +154,19 @@ async function send(build, lockKey, cooldownMs = 0) {
   show($("notice"), "");
   let res = null;
   try {
-    let timeouts = 0;
+    /* Alle Transportfehler und Timeouts zählen: höchstens MAX_ATTEMPTS Versuche und
+       TOTAL_LIMIT_MS Gesamtdauer; Nutzlast und command_id bleiben gleich. */
+    const start = Date.now();
     for (let attempt = 0; res === null; attempt++) {
+      const left = TOTAL_LIMIT_MS - (Date.now() - start);
+      if (attempt >= MAX_ATTEMPTS || left <= 0) break;
       try {
-        res = await api("POST", `/api/matches/${encodeURIComponent(app.matchId)}/commands`, command);
-      } catch (e) {
-        if (e.timeout && ++timeouts >= 2) break;  /* einmal wiederholt: gleiche Nutzlast, gleiche command_id */
+        res = await api("POST", `/api/matches/${encodeURIComponent(app.matchId)}/commands`, command,
+          Math.min(REQUEST_TIMEOUT_MS, left));
+      } catch {
+        if (attempt + 1 >= MAX_ATTEMPTS) break;
         setConn(false, "Keine Verbindung, sende erneut ...");
-        await new Promise((ok) => setTimeout(ok, nextPollDelay(attempt)));
+        await new Promise((ok) => setTimeout(ok, Math.min(nextPollDelay(attempt), Math.max(0, left))));
       }
     }
   } finally {
