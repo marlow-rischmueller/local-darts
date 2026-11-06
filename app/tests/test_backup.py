@@ -22,13 +22,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import queue
 import sqlite3
+import subprocess
+import sys
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from localdarts.storage import backup as backup_module
+from localdarts.storage import store as store_module
 from helpers import config
 from localdarts.game import Match
 from localdarts.storage import EventStore, GameSession, StorageError
@@ -285,19 +291,26 @@ def test_bkp_003_n_garbage_db_with_matching_checksum_detected_by_integrity(tmp_p
 
 
 def test_bkp_003_n_events_gap_with_matching_checksum_detected(tmp_path):
-    """Lesbare Events: fehlende seq (Trigger entfernt, Prüfsumme nachgezogen) wird erkannt."""
+    """Fehlende seq bei unverändertem Schema und passenden Prüfsummen wird erkannt."""
     gen = _fresh(tmp_path)
     conn = sqlite3.connect(gen / "localdarts.db")
     try:
         conn.execute("PRAGMA journal_mode=DELETE")
+        schema = conn.execute("SELECT type, name, sql FROM sqlite_master ORDER BY name").fetchall()
+        trigger = conn.execute("SELECT sql FROM sqlite_master WHERE name='events_no_delete'").fetchone()[0]
         conn.execute("DROP TRIGGER events_no_delete")
         conn.execute("DELETE FROM events WHERE seq = 2")
+        conn.execute(trigger)
         conn.commit()
+        assert conn.execute("SELECT type, name, sql FROM sqlite_master ORDER BY name").fetchall() == schema
+        EventStore._verify_schema(conn)
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     finally:
         conn.close()
     refresh_checksum(gen, "localdarts.db")
     result = verify_backup(gen)
     assert not result.ok
+    assert any("Lücke in seq" in problem for problem in result.problems), result.problems
     assert not any("Prüfsumme" in problem for problem in result.problems), result.problems
 
 
@@ -537,7 +550,7 @@ def test_sys_04_open_visit_backup_restores_exact_snapshot_and_game_continues(tmp
         reopened.close()
 
 
-def test_sys_04_concurrent_writes_give_consistent_prefix_snapshots(tmp_path):
+def test_sys_04_concurrent_writes_give_consistent_prefix_snapshots(tmp_path, monkeypatch):
     """Während der Schreiber Darts, Korrekturen und Entnahmen schreibt, entstehen mehrere Backups.
 
     Jede Generation muss ein Präfix der finalen Eventfolge sein, genau an einer Kommandogrenze enden
@@ -546,13 +559,16 @@ def test_sys_04_concurrent_writes_give_consistent_prefix_snapshots(tmp_path):
     store, session, drv = open_visit_store(tmp_path)
     boundaries: list[int] = [len(session.events)]
     errors: list[BaseException] = []
-    started = threading.Event()
+    permits = queue.Queue()
+    committed = queue.Queue()
+    overlaps = []
     drv.after_send = lambda command, outcome: boundaries.append(len(session.events))
 
     def writer():
         try:
-            started.set()
             for round_no in range(25):
+                if permits.get(timeout=20) == "stop":
+                    return
                 drv.play_auto("S1")
                 target = drv.view.darts[-1].dart_id
                 drv.correct(target, "S2" if round_no % 2 else "S3")
@@ -560,18 +576,47 @@ def test_sys_04_concurrent_writes_give_consistent_prefix_snapshots(tmp_path):
                 drv.rearm()
                 drv.play_auto("S1")
                 drv.play_auto("S1")
+                committed.put(len(session.events))
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
 
-    thread = threading.Thread(target=writer)
+    # Native SQLite-Backup schrittweise: der erste Progress-Callback wartet auf
+    # einen bestätigten Schreibdurchlauf. Damit überlappt jeder Snapshot wirklich.
+    connect = sqlite3.connect
+
+    class InterleavedConnection(sqlite3.Connection):
+        def backup(self, destination, **kwargs):
+            signalled = False
+
+            def progress(status, remaining, total):
+                nonlocal signalled
+                if not signalled:
+                    signalled = True
+                    permits.put("write")
+                    overlaps.append(committed.get(timeout=20))
+
+            return super().backup(destination, pages=1, progress=progress)
+
+    def interleaved_connect(database, *args, **kwargs):
+        if kwargs.get("uri") and "mode=ro" in str(database) and "immutable" not in str(database):
+            kwargs["factory"] = InterleavedConnection
+        return connect(database, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", interleaved_connect)
+    thread = threading.Thread(target=writer, daemon=True)
     thread.start()
-    started.wait(10)
     gens = []
     try:
         for i in range(6):
             gens.append(create_backup(live_db(tmp_path), tmp_path / "b", now=NOW + timedelta(minutes=i)))
+        for _ in range(19):
+            permits.put("write")
+        for _ in range(19):
+            committed.get(timeout=20)
     finally:
-        thread.join(120)
+        permits.put("stop")
+        thread.join(25)
+    assert len(overlaps) == 6 and overlaps == sorted(set(overlaps))
     assert not thread.is_alive() and not errors, errors
     final = [norm(e) for e in store.load_events(MATCH_ID)]
     store.close()
@@ -583,6 +628,7 @@ def test_sys_04_concurrent_writes_give_consistent_prefix_snapshots(tmp_path):
         assert events == final[: len(events)]
         assert [e[0] for e in events] == list(range(1, len(events) + 1))
         assert len(events) in allowed, "Backup endet mitten in einem Kommando"
+        assert len(events) < len(final), "Snapshot darf nicht erst den Endstand sehen"
         reopened = EventStore(out.db_path)
         try:
             state = reopened.load_match(MATCH_ID).state()
@@ -690,3 +736,535 @@ def test_sys_06_corrupt_backup_with_overwrite_leaves_target_untouched(tmp_path):
     with pytest.raises(UnverifiedBackupError):
         restore_backup(b0.path, live_dir, overwrite=True, now=NOW, safety_dir=tmp_path / "s")
     assert sha256(live_dir / "localdarts.db") == before
+
+
+# --- Nachbesserung 1: verbindlicher Wiederanlaufvertrag ---------------------------------
+# Neue API (lokale Imports/Lookups verhindern einen Abbruch der gesamten Collection):
+# store.RestoreInterruptedError(StorageError), auch aus backup importierbar.
+# backup.recover_interrupted_restore(target: Path) -> RecoveryResult
+# RecoveryResult: target: Path (aufgelöst), recovered: bool (Journal bearbeitet).
+# Ohne Journal: recovered=False, keine Änderung. Vollständiger Rückbau: True.
+# Unvollständiger Rückbau: BackupError, Journal bleibt; alle Schritte versuchen.
+# Journalformat bleibt Implementierungsdetail; Name und Persistenz sind verbindlich.
+JOURNAL = ".restore-journal.json"
+
+
+def recovery_api():
+    recover = getattr(backup_module, "recover_interrupted_restore", None)
+    result_type = getattr(backup_module, "RecoveryResult", None)
+    interrupted = getattr(store_module, "RestoreInterruptedError", None)
+    assert callable(recover), "recover_interrupted_restore(target) fehlt"
+    assert isinstance(result_type, type), "RecoveryResult fehlt"
+    assert isinstance(interrupted, type) and issubclass(interrupted, StorageError)
+    assert getattr(backup_module, "RestoreInterruptedError", None) is interrupted
+    return recover, result_type, interrupted
+
+
+def tree_bytes(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def restore_case(tmp_path):
+    b0, target, newer = _live_with_newer_data(tmp_path)
+    (target / "files").mkdir()
+    (target / "files" / "config.json").write_bytes(b'{"live": true}')
+    return b0, target, newer
+
+
+@pytest.mark.parametrize("location", ["target", "files", "files/safety", "resolved"])
+@pytest.mark.parametrize("overwritten", [False, True])
+def test_revision_1_safety_inside_target_refused_before_writes(tmp_path, location, overwritten):
+    b0, target, _ = _live_with_newer_data(tmp_path)
+    if not overwritten:
+        target = tmp_path / "empty"
+    choices = {"target": target, "files": target / "files", "files/safety": target / "files" / "safety",
+               "resolved": target / ".." / target.name / "files" / "safety"}
+    before = tree_bytes(tmp_path)
+    with pytest.raises(RestoreRefused):
+        restore_backup(b0.path, target, overwrite=overwritten, safety_dir=choices[location], now=NOW)
+    assert tree_bytes(tmp_path) == before
+    assert not (target / JOURNAL).exists()
+    assert not (target / "files").exists()
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("explicit_safety", [False, True])
+def test_revision_1_source_in_target_refused_before_writes(tmp_path, nested, explicit_safety):
+    db = small_db(tmp_path)
+    target = tmp_path / "target"
+    # Quellgeneration ist entweder das Ziel selbst oder liegt darunter.
+    gen = create_backup(db, target / "files" / "backups", now=NOW).path
+    if not nested:
+        target = gen
+    before = tree_bytes(tmp_path)
+    with pytest.raises(RestoreRefused):
+        restore_backup(gen, target, overwrite=True, now=NOW,
+                       safety_dir=tmp_path / "safe" if explicit_safety else None)
+    assert tree_bytes(tmp_path) == before
+
+
+# os._exit umgeht auch finally-Blöcke: tatsächlicher Prozessabbruch an Dateisystemgrenzen.
+CRASH_SCRIPT = r"""
+import json, os, sys
+from pathlib import Path
+from localdarts.storage import backup as b
+
+gen, target, safety = map(Path, sys.argv[1:4])
+phase = sys.argv[4]
+mode = sys.argv[5]
+journal = target / ".restore-journal.json"
+replace, unlink, sync_file, sync_dir, rmtree = os.replace, os.unlink, b._fsync_file, b._fsync_dir, b.shutil.rmtree
+synced = False
+parent_synced = False
+
+def die(point):
+    if phase == point:
+        os._exit(73)
+
+def fsync_file(path):
+    global synced
+    sync_file(path)
+    if Path(path) == journal:
+        synced = True
+        die("journal_synced")
+
+def fsync_dir(path):
+    global parent_synced
+    sync_dir(path)
+    if Path(path) == target and synced:
+        parent_synced = True
+
+def move(source, dest, *args, **kwargs):
+    source, dest = Path(source), Path(dest)
+    if mode == "restore" and source.parent == target and dest.parent.name.startswith(".restore-old-"):
+        assert journal.exists(), "Kein Journal vor erstem Verschieben"
+        assert synced and parent_synced, "Journal/Verzeichnis nicht vor Tausch fsync-gesichert"
+        payload = journal.read_text(encoding="utf-8")
+        json.loads(payload)
+        assert gen.name in payload and "localdarts.db" in payload and "files" in payload
+        replace(source, dest, *args, **kwargs)
+        die("hold_" + source.name)
+        return
+    replace(source, dest, *args, **kwargs)
+    if mode == "restore" and source.parent.name.startswith(".restore-new-") and dest.parent == target:
+        die("install_" + dest.name)
+    if mode == "recover" and source.parent.name.startswith(".restore-old-") and dest.parent == target:
+        die("recover_" + dest.name)
+
+def remove(path, *args, **kwargs):
+    if Path(path) == journal:
+        die("journal_before_remove")
+        unlink(path, *args, **kwargs)
+        die("journal_removed")
+    else:
+        unlink(path, *args, **kwargs)
+
+def cleanup(path, *args, **kwargs):
+    if Path(path).name.startswith(".restore-old-"):
+        if mode == "restore":
+            assert not journal.exists(), "Altbestand vor Journalabschluss gelöscht"
+            die("old_cleanup")
+    return rmtree(path, *args, **kwargs)
+
+b._fsync_file, b._fsync_dir = fsync_file, fsync_dir
+os.replace, os.unlink, b.shutil.rmtree = move, remove, cleanup
+if mode == "restore":
+    # Sidecars erst nach abgeschlossener Vorsicherung materialisieren; kein SQLite-Handle offen.
+    safety_backup = b._safety_backup
+    def with_sidecars(*args, **kwargs):
+        result = safety_backup(*args, **kwargs)
+        for suffix in ("-wal", "-shm"):
+            (target / ("localdarts.db" + suffix)).write_bytes(b"")
+        return result
+    b._safety_backup = with_sidecars
+    b.restore_backup(gen, target, overwrite=True, safety_dir=safety)
+else:
+    b.recover_interrupted_restore(target)
+"""
+
+
+def crash_process(b0, target, phase, *, mode="restore"):
+    run = subprocess.run([sys.executable, "-c", CRASH_SCRIPT, str(b0.path), str(target),
+                          str(target.parent / "safety"), phase, mode],
+                         capture_output=True, text=True, timeout=30)
+    assert run.returncode == 73, (phase, run.returncode, run.stdout, run.stderr)
+
+
+RESTORE_CRASHES = ["journal_synced", "hold_localdarts.db", "hold_localdarts.db-wal",
+                   "hold_localdarts.db-shm", "hold_files", "install_localdarts.db", "install_files",
+                   "journal_before_remove", "journal_removed", "old_cleanup"]
+
+
+@pytest.mark.parametrize("phase", RESTORE_CRASHES)
+def test_revision_2_crash_each_restore_stage_blocks_or_commits_and_recovers(tmp_path, phase):
+    b0, target, newer = restore_case(tmp_path)
+    before = tree_bytes(target)
+    crash_process(b0, target, phase)
+    recover, result_type, interrupted = recovery_api()
+    journal = target / JOURNAL
+    if phase in {"journal_removed", "old_cleanup"}:
+        assert not journal.exists()
+        result = recover(target)
+        assert isinstance(result, result_type) and result.target == target.resolve() and result.recovered is False
+        installed = restored_events(type("Restored", (), {"db_path": target / "localdarts.db"}))
+        assert installed == newer[:len(installed)] and len(installed) < len(newer)
+    else:
+        assert journal.is_file()
+        after_crash = tree_bytes(target)
+        with pytest.raises(interrupted):
+            EventStore(target / "localdarts.db")
+        assert tree_bytes(target) == after_crash  # auch keine neue leere DB/WAL/SHM
+        result = recover(target)
+        assert isinstance(result, result_type) and result.target == target.resolve() and result.recovered is True
+        assert not journal.exists()
+        for rel, content in before.items():
+            assert (target / rel).read_bytes() == content
+        reopened = EventStore(target / "localdarts.db")
+        try:
+            assert [norm(e) for e in reopened.load_events(MATCH_ID)] == newer
+        finally:
+            reopened.close()
+    after = tree_bytes(target)
+    assert recover(target).recovered is False
+    assert tree_bytes(target) == after
+    assert verify_backup(b0.path).ok
+    assert any(i.reason == "pre-restore" for i in list_backups(target.parent / "safety").valid)
+
+
+@pytest.mark.parametrize("phase", ["recover_localdarts.db", "recover_localdarts.db-wal",
+                                   "recover_localdarts.db-shm", "recover_files",
+                                   "journal_before_remove", "journal_removed"])
+def test_revision_2_recovery_itself_can_crash_and_repeat(tmp_path, phase):
+    b0, target, newer = restore_case(tmp_path)
+    before = tree_bytes(target)
+    crash_process(b0, target, "journal_before_remove")
+    recover, _, interrupted = recovery_api()
+    crash_process(b0, target, phase, mode="recover")
+    if phase != "journal_removed":
+        assert (target / JOURNAL).exists()
+        with pytest.raises(interrupted):
+            EventStore(target / "localdarts.db")
+    recover(target)
+    assert not (target / JOURNAL).exists()
+    for rel, content in before.items():
+        assert (target / rel).read_bytes() == content
+    reopened = EventStore(target / "localdarts.db")
+    try:
+        assert [norm(e) for e in reopened.load_events(MATCH_ID)] == newer
+    finally:
+        reopened.close()
+    assert recover(target).recovered is False
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_revision_2_store_refuses_even_unreadable_journal_without_touching_db(tmp_path, existing):
+    _, _, interrupted = recovery_api()
+    target = tmp_path / "guarded"
+    target.mkdir()
+    if existing:
+        db = small_db(tmp_path)
+        (target / "localdarts.db").write_bytes(db.read_bytes())
+    (target / JOURNAL).write_bytes(b"incomplete json")
+    before = tree_bytes(target)
+    with pytest.raises(interrupted):
+        EventStore(target / "localdarts.db")
+    assert tree_bytes(target) == before
+
+
+def test_revision_2_recovery_without_journal_is_noop_including_missing_target(tmp_path):
+    recover, result_type, _ = recovery_api()
+    target = tmp_path / "missing"
+    result = recover(target)
+    assert isinstance(result, result_type) and result.target == target.resolve() and result.recovered is False
+    assert not target.exists()
+    target.mkdir()
+    (target / ".restore-old-unrelated").mkdir()
+    (target / ".restore-old-unrelated" / "keep").write_bytes(b"unrelated")
+    before = tree_bytes(target)
+    assert recover(target).recovered is False
+    assert tree_bytes(target) == before
+
+
+@pytest.mark.parametrize("fault", ["unlink_new_db", "return_old_files", "old_rmdir"])
+def test_revision_3_rollback_attempts_every_step_and_preserves_original_cause(tmp_path, monkeypatch, fault):
+    b0, target, newer = restore_case(tmp_path)
+    before = tree_bytes(target)
+    first = PermissionError("injected install files failure")
+    secondary = PermissionError("injected rollback " + fault)
+    replace, unlink, rmdir = os.replace, Path.unlink, Path.rmdir
+    attempted = []
+
+    def move(source, dest, *args, **kwargs):
+        source, dest = Path(source), Path(dest)
+        if source.parent.name.startswith(".restore-new-") and source.name == "files":
+            raise first
+        if source.parent.name.startswith(".restore-old-") and dest.parent == target:
+            attempted.append(source.name)
+            if fault == "return_old_files" and source.name == "files":
+                raise secondary
+        return replace(source, dest, *args, **kwargs)
+
+    def remove(path, *args, **kwargs):
+        if path == target / "localdarts.db" and fault == "unlink_new_db":
+            attempted.append("unlink")
+            raise secondary
+        return unlink(path, *args, **kwargs)
+
+    def remove_dir(path, *args, **kwargs):
+        if path.name.startswith(".restore-old-") and fault == "old_rmdir":
+            attempted.append("rmdir")
+            raise secondary
+        return rmdir(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", move)
+        patch.setattr(Path, "unlink", remove)
+        patch.setattr(Path, "rmdir", remove_dir)
+        with pytest.raises(BackupError) as raised:
+            restore_backup(b0.path, target, overwrite=True, safety_dir=tmp_path / "safe", now=NOW)
+    assert raised.value.__cause__ is first
+    assert str(first) in str(raised.value) and str(secondary) in str(raised.value)
+    assert {"localdarts.db", "files"} <= set(attempted)
+    if fault == "old_rmdir":
+        assert "rmdir" in attempted
+    recover, _, interrupted = recovery_api()
+    # Bei Cleanup-Fehler darf entweder bereits vollständig zurückgebaut sein,
+    # oder das Journal sichert den noch unvollständigen Rückbau ab.
+    complete = all((target / rel).is_file() and (target / rel).read_bytes() == content
+                   for rel, content in before.items())
+    if not complete:
+        assert (target / JOURNAL).is_file()
+        with pytest.raises(interrupted):
+            EventStore(target / "localdarts.db")
+    recover(target)
+    for rel, content in before.items():
+        assert (target / rel).read_bytes() == content
+    assert not (target / JOURNAL).exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="echte Windows-Delete-Share-Sperre")
+def test_revision_3_windows_open_handle_refuses_swap_and_preserves_live_data(tmp_path):
+    import ctypes
+    from ctypes import wintypes
+
+    b0, target, newer = restore_case(tmp_path)
+    before = tree_bytes(target)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                  wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    # GENERIC_READ, FILE_SHARE_READ|WRITE (bewusst ohne DELETE), OPEN_EXISTING.
+    handle = kernel.CreateFileW(str(target / "localdarts.db"), 0x80000000, 3, None, 3, 0x80, None)
+    assert handle != wintypes.HANDLE(-1).value, ctypes.get_last_error()
+    try:
+        with pytest.raises(BackupError) as raised:
+            restore_backup(b0.path, target, overwrite=True, safety_dir=tmp_path / "safe", now=NOW)
+        assert isinstance(raised.value.__cause__, OSError)
+    finally:
+        assert kernel.CloseHandle(handle)
+    for rel, content in before.items():
+        assert (target / rel).read_bytes() == content
+    assert not (target / JOURNAL).exists()
+    assert verify_backup(b0.path).ok
+
+
+@pytest.mark.parametrize("change", ["content_same_stat", "size", "mtime"])
+@pytest.mark.parametrize("persistent", [False, True])
+@pytest.mark.parametrize("moment", ["snapshot", "copy"])
+def test_revision_4_extra_changes_retry_whole_snapshot_at_most_three_times(
+    tmp_path, monkeypatch, change, persistent, moment,
+):
+    db = small_db(tmp_path)
+    extra = extras(tmp_path)[1]
+    snapshot = backup_module._snapshot
+    calls = []
+
+    def mutate_extra():
+        if persistent or len(calls) == 1:
+            stat = extra.stat()
+            if change == "content_same_stat":
+                raw = extra.read_bytes()
+                extra.write_bytes(raw.replace(b'7', b'8') if b'7' in raw else raw.replace(b'8', b'7'))
+                os.utime(extra, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                assert extra.stat().st_size == stat.st_size and extra.stat().st_mtime_ns == stat.st_mtime_ns
+            elif change == "size":
+                extra.write_bytes(extra.read_bytes() + b" ")
+                os.utime(extra, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            else:
+                os.utime(extra, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+
+    def unstable(source, dest):
+        version = snapshot(source, dest)
+        calls.append(dest)
+        if moment == "snapshot":
+            mutate_extra()
+        return version
+
+    copyfile = backup_module.shutil.copyfile
+
+    def unstable_copy(source, dest, *args, **kwargs):
+        if Path(source) == extra and moment == "copy":
+            mutate_extra()
+        return copyfile(source, dest, *args, **kwargs)
+
+    monkeypatch.setattr(backup_module, "_snapshot", unstable)
+    monkeypatch.setattr(backup_module.shutil, "copyfile", unstable_copy)
+    bdir = tmp_path / "unstable"
+    if persistent:
+        with pytest.raises(BackupError):
+            create_backup(db, bdir, now=NOW, extra_files=[extra])
+        assert len(calls) == 3
+        listing = list_backups(bdir)
+        assert listing.valid == () and len(listing.failed) == 1
+    else:
+        result = create_backup(db, bdir, now=NOW, extra_files=[extra])
+        assert len(calls) == 2
+        assert (result.path / "files" / extra.name).read_bytes() == extra.read_bytes()
+        assert verify_backup(result.path).ok
+        assert len(list_backups(bdir).valid) == 1 and list_backups(bdir).failed == ()
+
+
+def forge_event_fk(gen, *, orphan, missing_fk):
+    with sqlite3.connect(gen / "localdarts.db") as conn:
+        conn.execute("PRAGMA journal_mode=DELETE")
+        conn.execute("PRAGMA foreign_keys=OFF")
+        if missing_fk:
+            schema = conn.execute("SELECT sql FROM sqlite_master WHERE name='events'").fetchone()[0]
+            triggers = conn.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='events'").fetchall()
+            conn.execute("ALTER TABLE events RENAME TO saved_events")
+            for name in ("events_no_update", "events_no_delete", "events_no_replace"):
+                conn.execute("DROP TRIGGER " + name)
+            conn.execute(schema.replace("REFERENCES matches(match_id)", ""))
+            conn.execute("INSERT INTO events SELECT * FROM saved_events")
+            conn.execute("DROP TABLE saved_events")
+            for (sql,) in triggers:
+                conn.execute(sql)
+        if orphan:
+            conn.execute("DELETE FROM matches")
+        conn.commit()
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")} == {
+            "events_no_update", "events_no_delete", "events_no_replace",
+        }
+        if missing_fk:
+            assert conn.execute("PRAGMA foreign_key_list(events)").fetchall() == []
+            assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] > 0
+    refresh_checksum(gen, "localdarts.db")
+
+
+@pytest.mark.parametrize("orphan,missing_fk", [(True, False), (False, True), (True, True)])
+def test_revision_5_fk_definition_and_orphans_independently_rejected(tmp_path, orphan, missing_fk):
+    gen = _fresh(tmp_path)
+    forge_event_fk(gen, orphan=orphan, missing_fk=missing_fk)
+    verdict = verify_backup(gen)
+    assert not verdict.ok, "Verwaiste Events oder fehlende FK-Definition akzeptiert"
+    assert not any("Prüfsumme" in p or "integrity_check" in p for p in verdict.problems), verdict.problems
+    with pytest.raises(UnverifiedBackupError):
+        restore_backup(gen, tmp_path / "restore")
+    assert not (tmp_path / "restore").exists()
+
+
+def test_revision_5_orphan_generation_cannot_displace_last_intact_backup(tmp_path):
+    bdir, gens = daily_generations(tmp_path, 2, NOW)
+    forge_event_fk(gens[1].path, orphan=True, missing_fk=True)
+    result = rotate_backups(bdir, RotationPolicy(daily=1, weekly=0, monthly=0), now=NOW + timedelta(days=1))
+    assert gens[0].path in result.kept and gens[0].path not in result.deleted
+    assert gens[0].path.exists() and verify_backup(gens[0].path).ok
+    assert [i.path for i in list_backups(bdir).valid] == [gens[0].path]
+    assert [i.path for i in list_backups(bdir).defective] == [gens[1].path]
+
+
+def test_revision_7_manifest_uses_installed_localdarts_app_distribution(tmp_path, monkeypatch):
+    queried = []
+
+    def version(name):
+        queried.append(name)
+        if name != "localdarts-app":
+            raise backup_module.metadata.PackageNotFoundError(name)
+        return "9.8.7"
+
+    monkeypatch.setattr(backup_module.metadata, "version", version)
+    result = make_backup(tmp_path)
+    assert queried == ["localdarts-app"]
+    assert result.manifest["app_version"] == "9.8.7"
+
+
+@pytest.mark.parametrize("phase", ["journal_synced", "install_localdarts.db", "install_files"])
+def test_revision_2_crash_restoring_empty_target_recovers_to_empty(tmp_path, phase):
+    b0 = make_backup(tmp_path)
+    target = tmp_path / "empty"
+    crash_process(b0, target, phase)
+    recover, _, interrupted = recovery_api()
+    assert (target / JOURNAL).is_file()
+    before = tree_bytes(target)
+    with pytest.raises(interrupted):
+        EventStore(target / "localdarts.db")
+    assert tree_bytes(target) == before
+    assert recover(target).recovered is True
+    assert not (target / "localdarts.db").exists()
+    assert not (target / "files").exists()
+    assert not (target / JOURNAL).exists()
+    assert recover(target).recovered is False
+
+
+def test_revision_2_invalid_journal_recovery_refuses_without_changes(tmp_path):
+    recover, _, interrupted = recovery_api()
+    target = tmp_path / "invalid"
+    target.mkdir()
+    (target / JOURNAL).write_bytes(b"truncated json")
+    (target / "keep").write_bytes(b"unrelated")
+    before = tree_bytes(target)
+    with pytest.raises(BackupError):
+        recover(target)
+    assert tree_bytes(target) == before
+    with pytest.raises(interrupted):
+        EventStore(target / "localdarts.db")
+
+
+def test_revision_3_recovery_collects_errors_and_retries_remaining_paths(tmp_path, monkeypatch):
+    b0, target, _ = restore_case(tmp_path)
+    before = tree_bytes(target)
+    crash_process(b0, target, "journal_before_remove")
+    recover, _, interrupted = recovery_api()
+    replace = os.replace
+    attempted = []
+
+    def fail_independently(source, dest, *args, **kwargs):
+        source, dest = Path(source), Path(dest)
+        if source.parent.name.startswith(".restore-old-") and dest.parent == target:
+            attempted.append(source.name)
+            if source.name in {"localdarts.db", "files"}:
+                raise PermissionError("recovery blocked " + source.name)
+        return replace(source, dest, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", fail_independently)
+        with pytest.raises(BackupError) as raised:
+            recover(target)
+    assert set(attempted) == {"localdarts.db", "localdarts.db-wal", "localdarts.db-shm", "files"}
+    assert "recovery blocked localdarts.db" in str(raised.value)
+    assert "recovery blocked files" in str(raised.value)
+    assert (target / JOURNAL).is_file()
+    with pytest.raises(interrupted):
+        EventStore(target / "localdarts.db")
+    assert recover(target).recovered is True
+    for rel, content in before.items():
+        assert (target / rel).read_bytes() == content
+    assert not (target / JOURNAL).exists()
+
+
+def test_revision_5_orphan_query_independent_of_foreign_key_pragma(tmp_path):
+    """Isoliert die direkte Eventprüfung, damit die FK-Schemaprüfung sie nicht verdeckt."""
+    gen = _fresh(tmp_path)
+    forge_event_fk(gen, orphan=True, missing_fk=True)
+    conn = sqlite3.connect(gen / "localdarts.db")
+    try:
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        problems = []
+        backup_module._check_events(conn, problems)
+        assert problems, "Direkte Suche nach verwaisten Events fehlt"
+    finally:
+        conn.close()
