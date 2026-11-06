@@ -35,6 +35,7 @@ import json
 import math
 import os
 from dataclasses import replace
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -471,7 +472,7 @@ def test_fit_projection_rejects_unsafe_inputs_with_reason(tmp_path, case):
 def _without_timestamps(value):
     if isinstance(value, dict):
         return {k: _without_timestamps(v) for k, v in value.items()
-                if k not in {'created_at', 'measured_at', 'fitted_at', 'timestamp'}}
+                if k not in {'created_at', 'measured_at', 'fitted_at', 'timestamp', 'confirmed_at'}}
     if isinstance(value, list):
         return [_without_timestamps(v) for v in value]
     return value
@@ -507,7 +508,74 @@ def _cli_input(tmp_path):
 
 
 def _cli_args(images, start, out):
-    return ['--camera', 'S15', '--images', str(images), '--start', str(start), '--out', str(out)]
+    return ['--camera', 'S15', '--images', str(images), '--start', str(start), '--out', str(out),
+            '--confirm-board-empty']
+
+
+@pytest.mark.parametrize('confirmation', [{}, {'confirm_board_empty': False}], ids=['omitted', 'false'])
+def test_calibrate_fit_requires_confirmation_before_fit_or_writes(tmp_path, monkeypatch, confirmation):
+    module = importlib.import_module('localdarts_vision.calibration.fit_cli')
+    images, start = _cli_input(tmp_path)
+    out = tmp_path / 'new-parent' / 'unconfirmed'
+    before = {p.relative_to(tmp_path): p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()}
+    monkeypatch.setattr(module, 'fit_projection', lambda *a, **kw: pytest.fail('kein Fit ohne Bestätigung'))
+    with pytest.raises(CalibrationError, match='--confirm-board-empty'):
+        module.calibrate_fit(camera='S15', images=images, start=start, out=out, **confirmation)
+    assert not out.parent.exists()
+    assert {p.relative_to(tmp_path): p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()} == before
+
+
+def test_calibrate_fit_cli_without_confirmation_exits_one_before_fit(tmp_path, monkeypatch, capsys):
+    module = importlib.import_module('localdarts_vision.calibration.fit_cli')
+    images, start = _cli_input(tmp_path)
+    out = tmp_path / 'unconfirmed'
+    monkeypatch.setattr(module, 'fit_projection', lambda *a, **kw: pytest.fail('kein Fit ohne Bestätigung'))
+    args = _cli_args(images, start, out)
+    args.remove('--confirm-board-empty')
+    assert _cli(args) == 1
+    message = capsys.readouterr().err
+    assert '--confirm-board-empty' in message
+    assert 'leer' in message.casefold()
+    assert not out.exists()
+
+
+def test_calibrate_fit_records_confirmation_and_requests_overlay_inspection(tmp_path, monkeypatch, capsys):
+    module = importlib.import_module('localdarts_vision.calibration.fit_cli')
+    fit = importlib.import_module('localdarts_vision.calibration.fit')
+    images, start = _cli_input(tmp_path)
+    out = tmp_path / 'confirmed'
+    calibrated = _load(tmp_path, name='known-good.json')
+    monkeypatch.setattr(module, 'fit_projection', lambda *a, **kw:
+                        fit.FitResult(fit.FitStatus.ANGENOMMEN, calibrated, 'ok', {'test': 'confirmation'}))
+    before = datetime.now(timezone.utc)
+    assert _cli(_cli_args(images, start, out)) == 0
+    after = datetime.now(timezone.utc)
+    report = json.loads((out / 'fit-report.json').read_text(encoding='utf-8'))
+    data = json.loads((out / 'board.json').read_text(encoding='utf-8'))
+    assert data['fit'] == report
+    confirmation = report['board_empty']
+    confirmed_at = datetime.fromisoformat(confirmation['confirmed_at'])
+    assert confirmed_at.utcoffset().total_seconds() == 0
+    assert before <= confirmed_at <= after
+    assert report == {'test': 'confirmation', 'board_empty': {
+        'confirmed_by_user': True, 'confirmed_at': confirmation['confirmed_at'],
+        'limitation': 'Bildprüfung schließt dünne Darts nicht aus; Bestätigung und Overlay-Sichtprüfung nötig'}}
+    message = capsys.readouterr().out
+    assert str(out / 'overlay.png') in message
+    assert 'Sichtprüfung' in message
+
+
+@pytest.mark.parametrize('reason', ['cv_zu_gross', 'rest_zu_gross', 'bewegung_zwischen_bildern'])
+def test_calibrate_fit_confirmation_never_overrides_quality_rejection(tmp_path, monkeypatch, capsys, reason):
+    module = importlib.import_module('localdarts_vision.calibration.fit_cli')
+    fit = importlib.import_module('localdarts_vision.calibration.fit')
+    images, start = _cli_input(tmp_path)
+    out = tmp_path / 'rejected'
+    monkeypatch.setattr(module, 'fit_projection', lambda *a, **kw:
+                        fit.FitResult(fit.FitStatus.ABGELEHNT, None, reason, {}))
+    assert _cli(_cli_args(images, start, out)) == 1
+    assert reason in capsys.readouterr().err
+    assert not out.exists()
 
 
 def test_calibrate_fit_writes_new_directory_and_loadable_artifacts(tmp_path, monkeypatch):
@@ -792,17 +860,19 @@ def test_calibrate_fit_failed_publication_leaves_no_target_or_partial_board(
         injection.setattr(Path, 'write_bytes', fail_bytes)
         injection.setattr(Path, 'write_text', fail_text)
         with pytest.raises(failure, match='injected partial artifact write'):
-            module.calibrate_fit(camera='S15', images=images, start=start, out=out)
+            module.calibrate_fit(camera='S15', images=images, start=start, out=out, confirm_board_empty=True)
     assert len(observed) == 1, 'Fehlerinjektion muss einen echten Artefaktschreibzugriff treffen'
     assert not (out / 'board.json').exists(), 'Keine abgeschnittene/leere board.json veröffentlichen'
     assert not out.exists(), 'Abbruch darf keinen Zielordner hinterlassen'
     assert observed == [False], 'Ziel muss auch während des Schreibens unsichtbar bleiben'
     # Derselbe Zielpfad muss nach einem behandelbaren Abbruch wieder nutzbar sein.
-    module.calibrate_fit(camera='S15', images=images, start=start, out=out)
+    module.calibrate_fit(camera='S15', images=images, start=start, out=out, confirm_board_empty=True)
     assert {p.name for p in out.iterdir()} == {
         'board.json', 'baseline.json', 'board_reference.png', 'overlay.png', 'fit-report.json'}
     assert load_calibration(out / 'board.json').camera_id == 'S15'
-    assert json.loads((out / 'board.json').read_text(encoding='utf-8'))['fit'] == {'test': 'atomic'}
+    report = json.loads((out / 'fit-report.json').read_text(encoding='utf-8'))
+    assert json.loads((out / 'board.json').read_text(encoding='utf-8'))['fit'] == {
+        'test': 'atomic', 'board_empty': report['board_empty']}
 
 
 def _real_empty_images(camera, device):
