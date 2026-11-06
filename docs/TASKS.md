@@ -13,5 +13,7 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → Codex-Review d
 | PK-07 | TV-UI Hoch-/Querformat, Korrektur, manuelle Eingabe | `app/.../ui` | MVP §6 | PK-06 | FERTIG (Runde 6) |
 | PK-08 | Vertikale Live-Strecke Dell | `app`, `vision` | MVP-Abnahmeidee | PK-05, PK-07 | IMPL (Teil a, Opus low) |
 | PK-09 | Backup, Restore | `app/.../storage` | BKP-*; SYS-04…06 | PK-02 | REVIEW (Runde 1 NACHBESSERN) |
-| PK-10 | Linsenmodell, Neukalibrierung aus Leerbildern | `vision/.../calibration` | CAL-BASE-001, Genauigkeit Doppel/Triple | PK-04 | TESTS (Teil b, Codex), Analyse fertig |
+| PK-10 | Linsenmodell, Neukalibrierung aus Leerbildern | `vision/.../calibration` | CAL-BASE-001, Genauigkeit Doppel/Triple | PK-04 | FERTIG (Teil b Runde 3 FREIGABE, gemergt) |
 | PK-05c | Fusion über Achsenschnitt, bessere Maske, Ursache der 24 `uneinig` | `vision/.../detection` | DET-BASE-001/002 | PK-05 | OFFEN |
+| PK-11 | Aufnahmewerkzeug Ground Truth: Kern, Browser-Board, Pläne | `vision/.../dataset` | Auftrag 06.11. | PK-03, PK-04, PK-10 | REVIEW (Runde 1 NACHBESSERN) |
+| PK-12 | Optional, bei Bedarf: Kalibrierung mit beiden Ringkanten getrennt, boardspezifische Ringradien gemeinsam aus drei Kameras, ggf. `k2`; Farbunschärfe durch MJPG berücksichtigen, optional Nutzer-Messwerte des Boards; Bewertung an bestätigten Treffern nahe Drähten; Anwendung offline auf gespeicherte Daten | `vision/.../calibration` | E-19 | PK-11, Datensatz | OFFEN |
