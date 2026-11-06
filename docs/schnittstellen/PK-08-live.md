@@ -61,7 +61,8 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 - `live.main(argv, *, stdin, stdout, stderr, source_factory, clock, sleep) -> int`. `source_factory(devices)` liefert `start()`, `stop()`, `frames()` (blockiert, Dict je Kamera oder `None` bei unvollständigem Satz), `status()`. Identitätsprüfung liegt in der Quelle. Zeit für `feed` aus `clock()` direkt nach `frames()`.
 - `live.compensate` und `live.DetectionMachine` sind Modulattribute. Kalibrierverzeichnis `<dir>/<Kamera>/board.json` und `board_reference.png`.
 - `--devices 0,1,2`, Standard `0,1,2`.
-- Vor der ersten Marke sendet der Worker keine `dart`- und keine `board`-Zeile; `ready` bleibt `false`.
+- Vor der ersten Marke: Worker darf `ready=true` melden; Darts tragen `binding=0`, die Bridge verwirft sie als veraltet. `board`-Zeilen erst ab der ersten Marke. Ein `BELEGT` im selben Schritt wie ein Dart wird nicht gesondert gesendet.
 - Ungültige Eingabezeilen wirken nicht und bekommen keine Antwort auf stdout; Hinweis nur auf stderr.
 - Beim Rebinding wird ein noch berechneter Dart verworfen, nie unter neuer Bindung gesendet.
 - Nach Kameraausfall und wieder vollständigen Bildern: erst `status` mit `ready=true` senden, wenn Bildsätze wieder vollständig sind, der Automat bleibt bis zur nächsten Marke ohne Wertung. Der Exit-Code bei Kalibrierfehlern ist 0, wenn stdin-EOF den Worker sauber beendet.
+- Nach Kameraausfall oder Quellenfehler wertet der Worker erst nach dem nächsten `reset_visit` wieder, bis dahin nur `UNBEKANNT`. Marken müssen streng steigen. Offene Prüffrage: Geht ein LEER in dieser Sperre verloren, muss die Bridge das über `UNBEKANNT` absichern.
