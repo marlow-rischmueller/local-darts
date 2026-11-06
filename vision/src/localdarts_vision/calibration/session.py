@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import cached_property
 
 import cv2
 import numpy as np
@@ -36,6 +37,33 @@ class SessionCalibration:
     homography: np.ndarray
     correction: np.ndarray
     drift_px: float
+
+    @cached_property
+    def _mapping(self) -> CameraCalibration:
+        projection = self.base.projection
+        if projection is not None:
+            projection = replace(projection, homography_undistorted=self.correction @ self.base.mapping_homography)
+        return replace(self.base, homography=self.homography, projection=projection)
+
+    @property
+    def camera_id(self):
+        return self.base.camera_id
+
+    @property
+    def image_size(self):
+        return self.base.image_size
+
+    def to_image(self, points_mm) -> np.ndarray:
+        return self._mapping.to_image(points_mm)
+
+    def to_board(self, points_px) -> np.ndarray:
+        return self._mapping.to_board(points_px)
+
+    def mm_per_px(self, point_mm) -> float:
+        return self._mapping.mm_per_px(point_mm)
+
+    def cropped(self, offset_px, image_size) -> CameraCalibration:
+        return self._mapping.cropped(offset_px, image_size)
 
 
 def _board_mask(shape: tuple[int, int], base: CameraCalibration) -> np.ndarray:
@@ -75,7 +103,9 @@ def compensate(
         raise CalibrationError(f"zu wenige Merkmalspaare ({len(good)}) für die Driftbestimmung")
     src = np.float32([kp1[m.queryIdx].pt for m in good])
     dst = np.float32([kp2[m.trainIdx].pt for m in good])
-    corr, inl = cv2.findHomography(src, dst, cv2.RANSAC, RANSAC_THRESHOLD_PX)
+    # RANSAC threshold is measured in undistorted pixels for radial models.
+    fit_src, fit_dst = (src, dst) if base.projection is None else (base.undistort(src), base.undistort(dst))
+    corr, inl = cv2.findHomography(fit_src, fit_dst, cv2.RANSAC, RANSAC_THRESHOLD_PX)
     if corr is None or inl is None:
         raise CalibrationError("Driftbestimmung nicht belastbar (keine Korrektur gefunden)")
     inliers = inl.ravel().astype(bool)
@@ -100,8 +130,11 @@ def compensate(
             a = 2 * math.pi * k / SUPPORT_ANGLES
             support.append((r * math.sin(a), r * math.cos(a)))
     before = base.to_image(np.array(support))
-    v = corr @ np.vstack([before.T, np.ones(len(before))])
+    undistorted = base.undistort(before)
+    v = corr @ np.vstack([undistorted.T, np.ones(len(before))])
     after = (v[:2] / v[2]).T
+    if base.projection is not None:
+        after = base.projection.distort(after)
     drift = float(np.linalg.norm(after - before, axis=1).max())
     if drift > config.max_drift_px:
         raise CalibrationError(f"Drift {drift:.1f} px überschreitet Grenze {config.max_drift_px:.1f} px")
