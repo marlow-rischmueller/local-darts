@@ -159,14 +159,14 @@ def test_one_failed_state_does_not_taint_the_others(tmp_path, monkeypatch):
     assert type(locator.calls[1].calibrations["S16"]) is SessionCalibration
 
 
-def test_missing_reference_image_is_a_clear_abort_or_a_counted_lage_fehler(tmp_path, monkeypatch):
+@pytest.mark.parametrize("lage", ["szene", "zustand"])
+def test_missing_reference_image_aborts_before_any_locator_call(tmp_path, monkeypatch, lage):
     built = dataset(tmp_path, shifted_images)
     for cam in ("S15", "S16", "S20"):
         (built.calib_dir / cam / "board_reference.png").unlink()
     locator = fake()
     register(monkeypatch, locator)
-    code = run_cli(built, tmp_path / "out", lage="szene")
-    if code == 0:
-        assert all(r["lage_fehler"] for r in read_rows(tmp_path / "out"))
-    else:
-        assert locator.calls == []
+    out = tmp_path / "out"
+    assert run_cli(built, out, lage=lage) != 0
+    assert locator.calls == []
+    assert not out.exists()

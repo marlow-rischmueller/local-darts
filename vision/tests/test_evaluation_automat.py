@@ -66,3 +66,100 @@ def test_automat_results_are_deterministic(tmp_path_factory, run):
     again = tmp_path_factory.mktemp("automat2") / "out"
     assert run_cli(built, again, locator="pk05", modus="automat") == 0
     assert (again / "results.jsonl").read_bytes() == (out / "results.jsonl").read_bytes()
+
+
+# --- Review Runde 1 -------------------------------------------------------------------------------
+
+
+def late_images(role, scene, place, cam, frame):
+    """Dart erst im dritten Burstbild sichtbar; bei der Entnahme erst dort leer."""
+    if role == "after":
+        visible = VisibleScene(DARTS[1]) if frame == 2 else EMPTY
+    elif role == "removed":
+        visible = EMPTY if frame == 2 else VisibleScene(DARTS[1])
+    else:
+        visible = EMPTY
+    return render_all(visible, SEED, frame)[cam]
+
+
+@pytest.fixture(scope="module")
+def late(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("automat_late")
+    built = build_dataset(tmp, [Scene("P01", [Place(1, (S20.x, S20.y))])], images=late_images,
+                          calibrations=make_calibrations())
+    out = tmp / "out"
+    code = run_cli(built, out, locator="pk05", modus="automat")
+    return code, out
+
+
+def summary_of(out):
+    import json
+    return json.loads((out / "summary.json").read_text(encoding="utf-8"))
+
+
+def test_a_dart_visible_only_in_the_third_burst_image_is_assigned_to_its_placement(late):
+    code, out = late
+    assert code == 0
+    (row,) = read_rows(out)
+    assert row["outcome"].startswith("korrekt"), row["outcome"]
+    assert row["zusatz_ereignis"] == 0
+    assert summary_of(out)["ereignisse_ohne_platzierung"] == 0
+
+
+def test_an_empty_board_visible_only_in_the_third_burst_image_is_reported(late):
+    _, out = late
+    assert summary_of(out)["entnahme"] == {"erwartet": 1, "leer_gemeldet": 1}
+
+
+def test_scenes_without_an_evaluable_placement_still_count_their_removal(tmp_path):
+    def empty_images(role, scene, place, cam, frame):
+        return render_all(EMPTY, SEED, frame)[cam]
+
+    scene = Scene("P01", [Place(1, (S20.x, S20.y), outcome="unbestimmt")])
+    built = build_dataset(tmp_path, [scene], images=empty_images, calibrations=make_calibrations())
+    out = tmp_path / "out"
+    assert run_cli(built, out, locator="pk05", modus="automat") == 0
+    assert summary_of(out)["entnahme"]["erwartet"] == 1
+
+
+def test_removal_counter_covers_every_scene(run):
+    _, out, _ = run
+    assert summary_of(out)["entnahme"]["erwartet"] == 2
+    assert summary_of(out)["entnahme"]["leer_gemeldet"] <= 2
+
+
+def _walk(node):
+    yield node
+    if isinstance(node, dict):
+        for value in node.values():
+            yield from _walk(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _walk(value)
+
+
+def test_automat_timing_reports_feed_time_for_every_state_and_marks_camera_and_fusion_null(run):
+    import json
+
+    _, out, built = run
+    timing = json.loads((out / "timing.json").read_text(encoding="utf-8"))
+    nodes = [n for n in _walk(timing) if isinstance(n, dict)]
+    fed = {n["state_id"]: n["feed_s"] for n in nodes if "state_id" in n and "feed_s" in n}
+    expected = set()
+    for state_file in built.path.glob("states/*/state.json"):
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        if state["kind"] != "empty":                       # before, after und removed
+            expected.add(state["state_id"])
+    assert {json.loads(f.read_text(encoding="utf-8"))["kind"] for f in built.path.glob("states/*/state.json")} >= {
+        "before", "after", "removed"}
+    assert set(fed) == expected
+    assert all(isinstance(v, float) and v > 0 for v in fed.values())
+    assert any(isinstance(n.get("init_s"), float) and n["init_s"] >= 0 for n in nodes)
+    # Kamera- und Fusionszeit gibt es im Automaten nicht: ausdruecklich null, nie 0 und nie ein Platzhalter.
+    cams = [n["kamera"] for n in nodes if "kamera" in n]
+    fusions = [n["fusion"] for n in nodes if "fusion" in n]
+    assert cams and fusions
+    assert all(v is None for v in cams + fusions)
+    assert not [k for n in nodes for k in n if k.startswith("kamera_")]
+    assert any(isinstance(v, str) and v for n in nodes for k, v in n.items()
+               if k in ("vermerk", "hinweis")), "Vermerk zu null-Zeiten fehlt"
