@@ -163,3 +163,55 @@ def test_automat_timing_reports_feed_time_for_every_state_and_marks_camera_and_f
     assert not [k for n in nodes for k in n if k.startswith("kamera_")]
     assert any(isinstance(v, str) and v for n in nodes for k, v in n.items()
                if k in ("vermerk", "hinweis")), "Vermerk zu null-Zeiten fehlt"
+
+
+def test_scene_calibration_does_not_depend_on_evaluability(tmp_path, monkeypatch):
+    """Runde 2: Szene ohne bewertbare Platzierung bekommt dieselbe Lagekorrektur (SIFT je Kamera)."""
+    import cv2
+
+    from test_evaluation_lage import board_image, shifted_images
+
+    calls = []
+    real = cv2.SIFT_create
+    monkeypatch.setattr(cv2, "SIFT_create", lambda *a, **k: calls.append(1) or real(*a, **k))
+    references = {cam: board_image(None) for cam in ("S15", "S16", "S20")}
+    scene = Scene("P01", [Place(1, (S20.x, S20.y), outcome="unbestimmt")])
+    built = build_dataset(tmp_path, [scene], images=shifted_images, references=references)
+    assert run_cli(built, tmp_path / "out", locator="pk05", modus="automat", lage="szene") == 0
+    assert len(calls) == 3
+
+
+def test_scene_sum_includes_the_empty_reference_decoding(tmp_path, monkeypatch):
+    """Runde 2: Referenz lesen 5 s, Init 2 s, zwei Zustaende je 3 s -> summe_s = 13."""
+    import json
+    from types import SimpleNamespace
+
+    from localdarts_vision.evaluation import runner
+
+    now = [0.0]
+    monkeypatch.setattr(runner, "time", SimpleNamespace(perf_counter=lambda: now[0]))
+
+    def fake_reader_factory(prep):
+        cams = len(prep.base)
+
+        def reader(state_id, cam, frame):
+            now[0] += 5.0 / cams
+            return render_all(EMPTY, SEED, 0)[cam]
+        return reader
+
+    def fake_replay(calibrations, empty_images, infos, load_frames, config, timing):
+        now[0] += 2.0
+        timing["init_s"] = 2.0
+        return [SimpleNamespace(state_id=i.state_id, kind=i.kind, seconds=3.0, darts=[],
+                                expects_empty=False, reported_empty=0) for i in infos[:2]]
+
+    monkeypatch.setattr(runner, "_reader", fake_reader_factory)
+    monkeypatch.setattr(runner, "replay_scene", fake_replay)
+    scene = Scene("P01", [Place(1, (S20.x, S20.y), outcome="unbestimmt")])
+    built = build_dataset(tmp_path, [scene], images=lambda *a: render_all(EMPTY, SEED, a[4])[a[3]],
+                          calibrations=make_calibrations())
+    out = tmp_path / "out"
+    assert run_cli(built, out, locator="pk05", modus="automat") == 0
+    timing = json.loads((out / "timing.json").read_text(encoding="utf-8"))
+    sums = [n["summe_s"] for n in _walk(timing) if isinstance(n, dict) and "summe_s" in n]
+    assert sums == [pytest.approx(13.0)]
