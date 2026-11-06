@@ -164,27 +164,39 @@ def _run_einzeln(prepared, locator, options, references):
     for prep in prepared:
         reader = _reader(prep)
         provider = LageProvider(options.lage, prep.base, references)
-        tips: dict[str, dict[int, tuple[float, float]]] = {}
-        for placement in prep.truth.placements:
-            started = time.perf_counter()
-            before = {c: reader(placement.before_state_id, c, options.frame) for c in prep.base}
-            after = {c: reader(placement.state_id, c, options.frame) for c in prep.base}
-            decode_s = time.perf_counter() - started
-            lage = provider.calibrations_for(placement, reader)
-            scene_tips = tips.setdefault(placement.scene_id, {})
-            known = tuple(scene_tips[d] for d in prep.truth.occupancy.get(placement.state_id, ())
-                          if d != placement.dart and d in scene_tips)
-            started = time.perf_counter()
-            result = locator.locate(LocatorInput(before, after, dict(lage.calibrations), known))
-            locate_s = time.perf_counter() - started
-            if result.verdict != Verdict.KEIN_TREFFER and result.x_mm is not None:
-                scene_tips[placement.dart] = (result.x_mm, result.y_mm)
-            inner = getattr(locator, "last_timing", None) or {}
-            timings.append({"dataset_id": prep.dataset_id, "state_id": placement.state_id,
-                            "bilddekodierung": decode_s, "lage": lage.seconds, "verfahren": locate_s,
-                            "kameras": inner.get("kameras", {}), "fusion": inner.get("fusion"),
-                            "summe": decode_s + lage.seconds + locate_s})
-            rows.append(_row(placement, result, lage, known))
+        by_state = {p.state_id: p for p in prep.truth.placements}
+        order = {p.state_id: i for i, p in enumerate(prep.truth.placements)}
+        collected = []
+        for infos in prep.truth.scenes.values():
+            # Bekannte Spitzen: Ergebnisse früherer Platzierungen dieser Szene seit dem letzten removed/empty.
+            tips: list[tuple[float, float]] = []
+            for info in infos:
+                if info.kind in ("removed", "empty"):
+                    tips = []
+                    continue
+                placement = by_state.get(info.state_id)
+                if placement is None:
+                    continue
+                started = time.perf_counter()
+                before = {c: reader(placement.before_state_id, c, options.frame) for c in prep.base}
+                after = {c: reader(placement.state_id, c, options.frame) for c in prep.base}
+                decode_s = time.perf_counter() - started
+                lage = provider.calibrations_for(placement, reader)
+                known = tuple(tips)
+                started = time.perf_counter()
+                result = locator.locate(LocatorInput(before, after, dict(lage.calibrations), known))
+                locate_s = time.perf_counter() - started
+                if result.verdict != Verdict.KEIN_TREFFER and result.x_mm is not None:
+                    tips.append((result.x_mm, result.y_mm))
+                inner = getattr(locator, "last_timing", None) or {}
+                timing = {"dataset_id": prep.dataset_id, "state_id": placement.state_id,
+                          "bilddekodierung": decode_s, "lage": lage.seconds, "verfahren": locate_s,
+                          "kameras": inner.get("kameras", {}), "fusion": inner.get("fusion"),
+                          "summe": decode_s + lage.seconds + locate_s}
+                collected.append((order[placement.state_id], _row(placement, result, lage, known), timing))
+        collected.sort(key=lambda item: item[0])
+        rows += [item[1] for item in collected]
+        timings += [item[2] for item in collected]
     return rows, timings, {}
 
 
@@ -196,7 +208,7 @@ def _no_event_result() -> LocatorResult:
 
 
 def _run_automat(prepared, options, references):
-    rows, timings = [], []
+    rows, timings, scenes_timing = [], [], []
     expected_empty = reported_empty = unassigned = 0
     config = MachineConfig()
     for prep in prepared:
@@ -205,14 +217,16 @@ def _run_automat(prepared, options, references):
         by_state = {p.state_id: p for p in prep.truth.placements}
         for scene_id, infos in prep.truth.scenes.items():
             scene_placements = [p for p in prep.truth.placements if p.scene_id == scene_id]
-            if not scene_placements:
-                continue
-            empty_id = scene_placements[0].empty_state_id
             ids = [info.state_id for info in infos]
+            if scene_placements:
+                empty_id = scene_placements[0].empty_state_id
+            else:
+                empty_id = next((i.state_id for i in infos if i.kind == "empty"), None)
             if empty_id is None or empty_id not in ids:
                 raise EvaluationAbort(f"{prep.dataset_id}/{scene_id}: kein leerer Zustand als Referenz")
             lages = {p.state_id: provider.calibrations_for(p, reader) for p in scene_placements}
-            first = lages[scene_placements[0].state_id]
+            scene_calibrations = (lages[scene_placements[0].state_id].calibrations if scene_placements
+                                  else prep.base)
             decode_s: dict[str, float] = {}
 
             def load_frames(info, prep=prep, decode_s=decode_s):
@@ -223,10 +237,20 @@ def _run_automat(prepared, options, references):
                 return frames
 
             empty_images = {c: reader(empty_id, c, 0) for c in prep.base}
-            replays = replay_scene(first.calibrations, empty_images, infos[ids.index(empty_id) + 1:],
-                                   load_frames, config)
+            scene_timing: dict[str, float] = {}
+            replays = replay_scene(scene_calibrations, empty_images, infos[ids.index(empty_id) + 1:],
+                                   load_frames, config, scene_timing)
+            scene_sum = scene_timing.get("init_s", 0.0)
             for replay in replays:
                 placement = by_state.get(replay.state_id)
+                decode = decode_s.get(replay.state_id, 0.0)
+                lage_s = lages[placement.state_id].seconds if placement is not None else 0.0
+                state_sum = decode + lage_s + replay.seconds
+                scene_sum += state_sum
+                timings.append({"dataset_id": prep.dataset_id, "scene_id": scene_id,
+                                "state_id": replay.state_id, "art": replay.kind,
+                                "bilddekodierung": decode, "lage": lage_s, "feed_s": replay.seconds,
+                                "summe": state_sum})
                 if replay.kind == "removed" and replay.expects_empty:
                     expected_empty += 1
                     reported_empty += replay.reported_empty
@@ -240,19 +264,15 @@ def _run_automat(prepared, options, references):
                     result = _no_event_result()
                 rows_extra = {"zusatz_ereignis": max(0, len(replay.darts) - 1)}
                 rows.append((placement, _row(placement, result, lage, (), rows_extra)))
-                decode = decode_s.get(replay.state_id, 0.0)
-                timings.append({"dataset_id": prep.dataset_id, "state_id": placement.state_id,
-                                "bilddekodierung": decode, "lage": lage.seconds,
-                                "verfahren": replay.seconds, "kameras": {}, "fusion": None,
-                                "summe": decode + lage.seconds + replay.seconds})
+            scenes_timing.append({"dataset_id": prep.dataset_id, "scene_id": scene_id,
+                                  "init_s": scene_timing.get("init_s", 0.0), "summe_s": scene_sum})
     order = {(p.dataset_id, p.state_id): i
              for i, p in enumerate(p for prep in prepared for p in prep.truth.placements)}
     rows.sort(key=lambda item: order[(item[0].dataset_id, item[0].state_id)])
     extra = {"entnahme": {"erwartet": expected_empty, "leer_gemeldet": reported_empty},
              "ereignisse_ohne_platzierung": unassigned,
              "hinweis": "Handplatzierte Darts ohne Wurfdynamik: kein Wurfnachweis."}
-    order_timings = sorted(timings, key=lambda t: order[(t["dataset_id"], t["state_id"])])
-    return [row for _p, row in rows], order_timings, extra
+    return [row for _p, row in rows], {"zustaende": timings, "szenen": scenes_timing}, extra
 
 
 # --- Lauf --------------------------------------------------------------------------------------------
@@ -329,6 +349,7 @@ def run(options: Options) -> int:
     (options.out / "summary.json").write_bytes((report.dumps(summary, indent=2) + "\n").encode("utf-8"))
     (options.out / "summary.md").write_bytes(report.summary_markdown(report.clean(summary)).encode("utf-8"))
     (options.out / "timing.json").write_bytes(
-        (report.dumps(report.timing_document(timings), indent=2) + "\n").encode("utf-8"))
+        (report.dumps(report.automat_timing_document(timings) if options.modus == "automat"
+                      else report.timing_document(timings), indent=2) + "\n").encode("utf-8"))
     print(f"{len(rows)} Platzierungen bewertet, Ausgabe: {options.out}")
     return 0

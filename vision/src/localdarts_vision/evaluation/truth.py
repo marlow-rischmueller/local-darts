@@ -200,6 +200,13 @@ def load_placements(path: str | Path, split: str) -> list[Placement]:
 
 def state_dir(dataset_path: str | Path, state_id: str) -> Path:
     """Ordner eines Zustands. Nur `states/`; zurückgehaltene Daten sind hier nicht erreichbar."""
+    if (not isinstance(state_id, str) or state_id in ("", ".", "..") or "/" in state_id or "\\" in state_id
+            or ":" in state_id or "\x00" in state_id):
+        raise ValueError(f"Ungültige state_id {state_id!r}: genau ein Pfadsegment unter states/ erlaubt")
+    root = (Path(dataset_path) / STATES).resolve()
+    folder = (root / state_id).resolve()
+    if folder.parent != root:
+        raise ValueError(f"state_id {state_id!r} verlässt states/")
     return Path(dataset_path) / STATES / state_id
 
 
@@ -212,7 +219,14 @@ def _frame_entries(folder: Path, camera: str) -> list[dict[str, Any]]:
 
 
 def _read_entry(folder: Path, entry: dict[str, Any]) -> np.ndarray:
-    data = (folder / entry["file"]).read_bytes()
+    name = entry["file"]
+    if not isinstance(name, str) or not name:
+        raise ValueError(f"{folder.name}: ungültiger Bilddateiname {name!r}")
+    base = folder.resolve()
+    target = (base / name).resolve()
+    if Path(name).is_absolute() or base not in target.parents:
+        raise ValueError(f"{folder.name}: Bildpfad {name!r} liegt außerhalb des Zustandsordners")
+    data = target.read_bytes()
     if hashlib.sha256(data).hexdigest() != entry["sha256"]:
         raise ValueError(f"{folder.name}/{entry['file']}: sha256 weicht von state.json ab")
     image = decode_png(data)
