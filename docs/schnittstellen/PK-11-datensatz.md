@@ -55,6 +55,7 @@ Kein Fortschritt allein durch Zeit: Die einzige Zeitfunktion ist die Dauer der R
  "occlusion": "keine"|"teilweise"|"stark", "note": ""}
 ```
 - `field` wird ausdrücklich vom Nutzer gesetzt; der Server übernimmt nie selbst die Sollwerte. Fehlt `field` bei `bestaetigt`/`korrigiert`: HTTP 422.
+- Bei jedem `place` ist `occlusion` Pflicht (auch bei `unbestimmt`/`nicht_platziert`), sonst HTTP 422. Das Formular startet ohne Auswahl; gespeicherte Bestätigungen tragen `occlusion_explicit: true`.
 - `method="keine"` hat `x_mm=y_mm=uncertainty_mm=null`. Alle anderen Methoden verlangen `uncertainty_mm > 0`, `klick_grafik` und `sicht_soll` mindestens 2 mm.
 - `segment_at(position) != field`: gespeichert mit Flag `feld_position_widerspruch`, erst nach zweitem Absenden mit `"accept_conflict": true`.
 - Datei speichert `planned` und `confirmed` getrennt, dazu `annotator`, `confirmed_at`.
@@ -72,7 +73,7 @@ dataset.json            Schema localdarts.dataset/1, Art hand_platziert, Warntex
 plan.json               Kopie des Plans
 calibration/<Kamera>/   Kopie board.json, baseline.json, fit-report.json, overlay.png
 events.jsonl            append-only, je Zeile Ereignis, seq, Zeit, sha256 der Vorzeile
-korrekturen.jsonl       optionale separate Hashkette für nachträgliche Belegungskorrekturen
+korrekturen.jsonl       optionale separate Hashkette für Belegung, Dart-Set und Verdeckung
 states/<NNNN>_<step_id>/  state.json, <Kamera>_<i>.png (i=0..burst-1)
 verworfen/...           verworfene Aufnahmen
 holdout-Szenen liegen in states_holdout/ statt states/
@@ -121,14 +122,19 @@ Nur `127.0.0.1`; Standardport 8765, Host-Header muss `127.0.0.1:<port>` oder `lo
 - `calibrate --references <Ordner> --start <Ordner mit S15|S16|S20/board.json> --out <neuer Ordner> --confirm-board-empty [--images 8] [--interval 1.0]`: nimmt Leerbilder je Kamera in `<out>/_leerbilder/<Kamera>/` auf, ruft `calibrate_fit(..., confirm_board_empty=True)` je Kamera, Ziel `<out>/<Kamera>/`. Ohne `--confirm-board-empty` Abbruch vor Kamerazugriff. Abgelehnte Kamera: Bericht, Exit 1. Schreibt `<out>/kalibrierung.json` mit CV-RMS, Ergebnisstatus, Lichtangabe `--light`. Überschreibt nie eine vorhandene Kalibrierung.
 - `run --plan <datei> --dataset-id <id> --references <Ordner> --calibration <Ordner> --light lichtring_an [--scene <id>] [--port 8765] [--no-calibration]`, `run --resume <id> ...`
 - `verify <Ordner> [--json]`: Hash aller Bilder, Kette `events.jsonl`, `prev_state_id`, Vollständigkeit je Schritt, drei Kameras, Burstgröße, Bildgröße, vorher ≠ nachher, Dartzahlen stimmig, jede Szene endet leer und bestätigt, Flags, unbestätigte Schritte. Exit 0 nur ohne Fehler; Warnungen getrennt.
-- `report <Ordner>`: Tabelle je Schritt (Soll, Bestätigt, Flags, `changed_px` je Kamera) und Kontaktbogen `report.html` lokal.
-- `correct <Ordner> --state <state_id> --darts-on-board "2" --reason "..." --by nutzer`:
+- `report <Ordner> [--include-holdout]`: Tabelle je Schritt (Soll, Bestätigt, Flags, `changed_px` je Kamera) und Kontaktbogen `report.html` lokal. Ohne Freigabe erscheinen auch in Warnungen keine Holdout-Korrekturdetails.
+- `correct <Ordner> (--state <state_id> | --scene <scene_id>) [--darts-on-board "2"] [--dart-set 1|2] [--occlusion keine|teilweise|stark] --reason "..." --by nutzer`:
   hängt nur an `korrekturen.jsonl` an, verändert niemals Zustände, Bilder oder Ereignisse.
-  Leerer String bedeutet leeres Board. Jede Korrektur enthält Belegung, Grund und Urheber;
-  bei mehreren Korrekturen desselben Zustands gilt die letzte. `open_dataset(...).states()`
-  ergänzt `effective_darts_on_board` und `korrigiert` sowie bei Korrektur `korrektur`.
-  Ursprüngliche Belegung und historische Aufnahmekette bleiben erhalten. `verify` prüft
-  Kette und bekannte Zustands-IDs, meldet Korrekturen als Warnung; `report` zeigt sie.
+  Mindestens eine Art ist Pflicht; Szenen erlauben nur `dart_set`. Leere Belegung bedeutet leeres Board.
+  Records enthalten genau `state_id` oder `scene_id`, die angegebenen Korrekturfelder, `reason`, `by` und die bisherigen Kettenfelder. Alte Belegungsrecords bleiben gültig; ihre Bytes werden nicht verändert.
+  `open_dataset(...).states()` ergänzt `effective_darts_on_board`, `effective_dart_set`, `effective_occlusion`, `korrigiert` und ggf. `korrektur`. Je Art gilt die letzte Korrektur.
+  Set-Priorität: Szenenkorrektur vor Zustandskorrektur vor `state.dart_set` vor Plan-Szene vor 1.
+  Verdeckung: Korrektur vor Nutzerangabe mit `occlusion_explicit is True` vor Plan; Ausgabe `{"value": "keine|teilweise|stark|erwartet|unbekannt", "source": "korrektur|nutzer|plan"}`. Ohne explizite Angabe gilt bei `planned.occlusion_expected == true` der Wert `erwartet`, sonst `unbekannt`.
+  `verify` prüft Kette und bekannte Zustands-/Szenen-IDs und meldet Korrekturen als Warnung (Exit 0).
+- `coverage <Ordner> [<Ordner>...] [--json]`: rein lesend, nur `dev`/`probe`; bewertet sind Zustände mit `kind="after"`, `planned.action="place"`, `confirmed.outcome` in `bestaetigt`/`korrigiert` und gesetztem `confirmed.field`.
+  JSON: `{"datasets": {"<dataset_id>": {"n": 0, "sets": {"1": 0, "2": 0}, "sektoren": {"1": 0, "...": 0, "20": 0, "bull": 0, "miss": 0}, "ringe": {"single": 0, "double": 0, "triple": 0, "bull": 0, "miss": 0}, "tags": {}}}, "gesamt": {"...": "gleiche Zählfelder"}, "nur_holdout_sektoren": []}`.
+  Alle Set-/Sektor-/Ringschlüssel sind auch bei Null enthalten. Effektive Sets zählen, Sektor/Ring folgen dem bestätigten Feld (`S25`/`D25` beide Bull); Szenentags zählen je Platzierung einmal pro Tag. Gleiche Datensatz-IDs werden zusammengezählt.
+  `nur_holdout_sektoren` ist die sortierte Differenz der numerischen Plansektoren aus Holdout gegenüber allen Dev-/Probe-Plänen der übergebenen Ordner (auch noch nicht aufgenommenen Szenen). Keine Holdout-Zustände oder Bilder werden gelesen, kein `holdout_access.log` geschrieben.
 - `simulate --plan <datei> ...`: wie `run`, aber synthetische Kameras (ohne Hardware, gerenderte Szene mit Dart-Linien), Änderungen per `/api/sim/place`; nur mit `--simulate`-Flag aktiv. Dient Oberflächen- und Ablauftests.
 
 ## Tests

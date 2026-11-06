@@ -102,7 +102,7 @@ export function confirmPayload(form = {}) {
     position = { x_mm: Number(source.x_mm), y_mm: Number(source.y_mm), method, uncertainty_mm: Number(form.uncertainty_mm) };
     if (Math.hypot(position.x_mm, position.y_mm) > 225) return error('Position liegt außerhalb des Surrounds (225 mm).');
   }
-  const occlusion = form.occlusion ?? 'keine';
+  const occlusion = form.occlusion;
   if (!['keine', 'teilweise', 'stark'].includes(occlusion)) return error('Verdeckung ungültig.');
   const payload = { step_id: form.step_id, outcome: form.outcome, field: field || null, position, occlusion, note: String(form.note ?? '') };
   if (form.accept_conflict === true) payload.accept_conflict = true;
