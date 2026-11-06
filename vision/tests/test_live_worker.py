@@ -367,6 +367,10 @@ def armed(make_worker):
     worker.arm()
     worker.wait_ready()
     worker.bind(1)
+    # Marke wird vor frames() gelesen: erst nach mindestens einem Leerlauf-Bildsatz unter der neuen Marke
+    # darf ein Dart einer Einspeisung gelten (ein schon unterwegs befindlicher Bildsatz wird verworfen).
+    worker.show(EMPTY, 2 * DT)
+    worker.settle()
     return worker
 
 
@@ -781,10 +785,22 @@ def test_current_empty_board_is_resent_when_machine_already_holds_leer(armed) ->
     armed.show(EMPTY, 0.5, none=True)
     wait_until(lambda: armed.messages("status")[-1]["ready"] is False, "ready=false")
     known = len(armed.messages("board"))
-    armed.show(EMPTY, 1.0)
+    armed.show(EMPTY, 1.5)  # mehr als empty_confirm_s (1,0 s): LEER braucht nach dem Ausfall neue Bestätigung
     last = wait_until(lambda: (ms := _board_lines_after(armed, known)) and ms[-1]["board"] == "LEER" and ms[-1],
                       "aktuelles LEER nach Wiederkehr")
     assert last["binding"] == 1
+    armed.finish()
+
+
+def test_no_leer_after_outage_when_board_returns_occupied(armed) -> None:
+    """Ein LEER aus der Zeit vor dem Ausfall gilt nie: Kommt das Board belegt zurück, geht kein LEER hinaus."""
+    armed.show(EMPTY, 0.5, none=True)
+    wait_until(lambda: armed.messages("status")[-1]["ready"] is False, "ready=false")
+    known = len(armed.messages("board"))
+    armed.show(Scene((S20,)), 1.5)
+    armed.settle()
+    time.sleep(0.2)
+    assert all(m["board"] != "LEER" for m in _board_lines_after(armed, known))
     armed.finish()
 
 
