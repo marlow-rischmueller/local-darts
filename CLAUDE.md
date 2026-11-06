@@ -4,6 +4,7 @@
 - **Vorrang:** `docs/quellen/Initialauftrag_2026-11-05.md` ist verbindlich und ersetzt ältere Regeln zu Commits, Autonomie und Fremdcode auf Feature-Branches.
 - **Quellen:** Anforderungen v0.2 liegen entpackt unter `.local/quellen_2026-11-03/`; Neuaufbau aus dem ZIP im Projektstamm.
 - **Stand:** `docs/STATUS.md`, `docs/HANDOFF.md`, `docs/TASKS.md`, `docs/DECISIONS.md`.
+- **Datensatz:** Ablauf `docs/m3/PK-11-abendablauf.md`, Bericht `docs/m3/PK-11-abschlussbericht-2026-11-06.md`; Daten in `%USERPROFILE%\LocalDartsData\datasets\`, nie in Git.
 - **Architektur:** ADR-0005 (eigener Kern, dartscore nur als Referenz in `.local/oss_sandbox/`).
 - **Git:** lokal auf Feature-Branches committen, kein automatischer Merge nach `main`, kein Push.
 - **Rechner:** Dieser Dell (`Dart-PC`) ist Entwicklungs- und Zielsystem.
