@@ -3,8 +3,8 @@ import os
 import threading
 from pathlib import Path
 
-from dataset_fakes import T20, confirm_current, make_env, make_scene, state_jsons
-from dataset_pk11f_fakes import original_files, small_dataset
+from dataset_fakes import CAMS, T20, confirm_current, make_env, make_scene, state_jsons
+from dataset_pk11f_fakes import original_files, small_dataset, state_id
 from localdarts_vision.dataset.report import build_report
 from localdarts_vision.dataset.server import make_server
 from localdarts_vision.dataset.session import CaptureConfig
@@ -197,3 +197,40 @@ def test_full_verify_interleaved_scenes_no_errors(tmp_path, capsys):
     report = verify_dataset(ds)
     assert report.errors == [], report.errors
     assert cli(['verify', str(ds)]) == 0
+
+
+# --- Runde 4: Dev-Leeraufnahme mit Holdout-Basis wird weiter auf Dev-Zustand geprüft ----------------
+
+def _bad_dev_empty_dataset(tmp_path, changed_px, extra=None):
+    for sub in ('probe', 'real'):
+        (tmp_path / sub).mkdir()
+    probe = interleaved_dataset(tmp_path / 'probe')
+    basis = state_id(probe, 'H01-empty')
+    leer = {'state_id': basis, 'min_change_px': 10, 'changed_px': changed_px}
+    fields = {'D02-empty': {'leer_basis': leer, **(extra or {})}}
+    scenes = [make_scene('D01', 'FD', 'dev', spec=ONE), make_scene('H01', 'FH', 'holdout', spec=ONE),
+              make_scene('D02', 'FD', 'dev', spec=ONE)]
+    return small_dataset(tmp_path / 'real', scenes=scenes, state_fields=fields)
+
+
+def _filtered_errors(ds, monkeypatch):
+    holdout_guard(monkeypatch)
+    hidden = verify_dataset(ds, include_holdout=False)
+    monkeypatch.undo()
+    return hidden
+
+
+def test_filtered_verify_reports_incomplete_changed_px_on_dev_empty(tmp_path, monkeypatch):
+    ds = _bad_dev_empty_dataset(tmp_path, {})
+    assert verify_dataset(ds).errors
+    hidden = _filtered_errors(ds, monkeypatch)
+    assert any('D02-empty' in e for e in hidden.errors), hidden.errors
+    assert_no_holdout(chr(10).join(hidden.errors + hidden.warnings))
+
+
+def test_filtered_verify_reports_exceeded_limit_on_dev_empty(tmp_path, monkeypatch):
+    ds = _bad_dev_empty_dataset(tmp_path, dict.fromkeys(CAMS, 100))
+    assert verify_dataset(ds).errors
+    hidden = _filtered_errors(ds, monkeypatch)
+    assert any('D02-empty' in e for e in hidden.errors), hidden.errors
+    assert_no_holdout(chr(10).join(hidden.errors + hidden.warnings))
