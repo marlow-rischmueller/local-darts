@@ -129,6 +129,10 @@ class DetectionMachine:
     def state(self) -> str:
         return self._state
 
+    @property
+    def board(self) -> BoardObservation | None:
+        return self._board
+
     def set_empty_reference(self, frames: Frames) -> None:
         self._empty = None
         if not self._complete(frames):

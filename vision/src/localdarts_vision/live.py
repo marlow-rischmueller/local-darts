@@ -13,7 +13,9 @@ Festlegungen aus den Abnahmetests (Abweichungen vom Wortlaut des Vertrags, in PK
   ersten Marke tragen `binding` 0; die Bridge vergibt ab 1 und verwirft sie als `stale`.
 - Board-Zeilen gibt es erst ab der ersten Marke. `BELEGT` zusammen mit einem Dart wird nicht gesondert gemeldet.
 - Nach Ausfall der Bilder oder der Quelle wertet der Worker erst nach dem nächsten `reset_visit` wieder
-  (nur `UNBEKANNT` geht vorher hinaus).
+  (nur `UNBEKANNT` und `LEER` gehen vorher hinaus; `LEER` hebt die Sperre auf, siehe Nachtrag Runde 1).
+- Die Marke wird vor `frames()` gelesen und gehört zum Bildsatz; ändert sich die Marke bis zum Ende des Schritts,
+  wird ein Dart des Bildsatzes verworfen.
 """
 from __future__ import annotations
 
@@ -96,14 +98,16 @@ class _Worker:
         self._args = args
         self._stdin, self._stdout, self._stderr = stdin, stdout, stderr
         self._source_factory = source_factory
-        self._clock, self._sleep = clock, sleep
+        self._clock = clock
         self._period = 1.0 / args.fps
 
         self._out_lock = threading.Lock()
         self._lock = threading.RLock()          # schützt Automat, Marke und Zähler
         self._rebind_lock = threading.Lock()
-        self._rebinds = 0                       # zählt eingegangene reset_visit, auch vor Erhalt der Sperre
+        self._rebinds = 0                       # zählt eingegangene reset_visit und bind, auch vor Erhalt der Sperre
         self._stop = threading.Event()
+        # Standard-Taktpause: Event.wait, damit stop und stdin-EOF sie sofort beenden; Tests injizieren `sleep`
+        self._sleep: Callable[[float], Any] = self._stop.wait if sleep is None else sleep
         self._source_lock = threading.Lock()
         self._source: Any = None
         self._source_halted = False
@@ -172,8 +176,11 @@ class _Worker:
                     continue
                 self._send_dart(event)
             elif isinstance(event, BoardChanged):
-                if self._untrusted and event.board is not BoardObservation.UNBEKANNT:
-                    continue
+                if self._untrusted:
+                    if event.board is BoardObservation.LEER:
+                        self._untrusted = False  # LEER beruht nur auf der Leerreferenz, nicht auf bekannten Darts
+                    elif event.board is not BoardObservation.UNBEKANNT:
+                        continue
                 if with_dart and event.board is BoardObservation.BELEGT:
                     continue  # die dart-Zeile besagt es schon; keine doppelte Meldung desselben Ereignisses
                 if self._binding == 0:
@@ -245,6 +252,8 @@ class _Worker:
             if not _is_int(binding):
                 self._note("bind ungültig ignoriert")
                 return
+            with self._rebind_lock:
+                self._rebinds += 1
             with self._lock:
                 if binding <= self._binding:
                     self._note(f"bind mit nicht steigender Marke {binding} ignoriert")
@@ -331,6 +340,7 @@ class _Worker:
 
     def _loop(self, source: Any) -> None:
         while not self._stop.is_set():
+            gen = self._rebinds  # Marke und Zähler gehören zum Bildsatz: vor `frames()` lesen
             try:
                 frames = source.frames()
             except Exception as exc:  # noqa: BLE001
@@ -345,7 +355,7 @@ class _Worker:
             started = time.monotonic()
             try:
                 with self._lock:
-                    self._step(frames, at)
+                    self._step(frames, at, gen)
             except Exception as exc:  # noqa: BLE001 - ein Fehler darf den Prozess nicht beenden
                 self._internal_failed(exc, at)
                 self._sleep(ERROR_BACKOFF_S)
@@ -357,7 +367,7 @@ class _Worker:
     def _complete(self, frames: Any) -> bool:
         return bool(frames) and all(frames.get(cid) is not None for cid in self._calibrations)
 
-    def _step(self, frames: Any, at: float) -> None:
+    def _step(self, frames: Any, at: float, gen: int) -> None:
         complete = self._complete(frames)
         if self._machine is None:
             if not complete:
@@ -368,17 +378,28 @@ class _Worker:
                 return
             self._arm(frames, at)
             return
-        gen = self._rebinds
         if complete:
             self._last_error = None
             events = self._machine.feed({cid: frames[cid] for cid in self._calibrations}, at)
             self._status(True, "")
             self._send_events(events, drop_darts=self._rebinds != gen)
+            self._resend_leer()
         else:
             events = self._machine.feed(None, at)
             self._send_events(events, drop_darts=True)
             self._untrusted = True
             self._status(False, self._missing_reason())
+
+    def _resend_leer(self) -> None:
+        """Nach Wiederkehr der Bilder: hält die Maschine schon `LEER`, geht es ohne neues Ereignis nie hinaus."""
+        machine = self._machine
+        if not self._untrusted or machine is None or machine.board is not BoardObservation.LEER:
+            return
+        self._untrusted = False
+        if self._binding != 0:
+            self._seq += 1
+            self._emit({"type": "board", "seq": self._seq, "binding": self._binding,
+                        "board": BoardObservation.LEER.name, "evidence": "referenz_bestaetigt"})
 
     def _missing_reason(self) -> str:
         bad = {name: info["status"] for name, info in self._camera_status().items() if info["status"] != "OK"
@@ -442,7 +463,7 @@ def default_source_factory(calibration_dir: str | Path) -> SourceFactory:
 
 def main(argv: Sequence[str] | None = None, *, stdin: TextIO | None = None, stdout: TextIO | None = None,
          stderr: TextIO | None = None, source_factory: SourceFactory | None = None,
-         clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> int:
+         clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] | None = None) -> int:
     own_streams = stdin is None and stdout is None and stderr is None
     if own_streams:
         for stream, errors in ((sys.stdin, "replace"), (sys.stderr, "replace")):
