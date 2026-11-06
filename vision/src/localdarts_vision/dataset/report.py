@@ -65,7 +65,7 @@ def build_report(path: str | Path, include_holdout: bool = False) -> Path:
     thumbs = ds / REPORT_DIR
     thumbs.mkdir(exist_ok=True)
     cameras = sorted({camera for state in states for camera in state["cameras"]})
-    verified = verify_dataset(ds)
+    verified = verify_dataset(ds, include_holdout_corrections=include_holdout)
     rows, sheet = [], []
     for state in states:
         state_id = state["state_id"]
