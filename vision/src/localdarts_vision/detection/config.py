@@ -7,6 +7,8 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class DetectionConfig:
     axis_method: str = "pca"          # pca (bisheriger Fit) oder hough
+    position_method: str = "end_supported"  # alternativ supported_pair: unsichere Position ohne Endpunktveto
+    axis_close: bool = False         # zusätzlich in Achsrichtung schließen; PK-05c-Auswertungsprofil: True
     axis_pixel_error_px: float = 1.0  # ein Pixel Lokalisierungsfehler je Achsenende, vor mm-Fehlerfortpflanzung
     hough_min_length_px: int = 12     # vier 3-px-Abschnitte für einen Achsenkandidaten
     hough_max_gap_px: int = 6         # höchstens zwei fehlende Abschnitte überbrücken

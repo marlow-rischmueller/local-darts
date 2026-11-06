@@ -44,7 +44,34 @@ def _foreground(before: np.ndarray, after: np.ndarray, config: DetectionConfig) 
     k = max(1, int(config.close_kernel_px))
     if k > 1:
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
-    return mask
+    return _close_along_axis(mask, config) if config.axis_close else mask
+
+
+def _close_along_axis(mask, config):
+    """Schmale Längslücken verbinden, ohne den quadratischen Quer-Schließradius zu erhöhen.
+
+    Vorläufige Achse der Hauptkomponente; Linienkern mit doppeltem bisherigen
+    Radius (bei 5x5: 9 Pixel). Keine neue an Labels angepasste Längenschwelle.
+    Textur-, Verzweigungs- und Zweitstrukturprüfung folgen auf der resultierenden Maske.
+    """
+    if cv2.countNonZero(mask) > config.max_area_px:
+        return mask  # große Abdeckung/Lichtwechsel braucht keinen aufwendigen Achsfit
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    if count < 2 or config.close_kernel_px <= 1:
+        return mask
+    best = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    if stats[best, cv2.CC_STAT_AREA] < config.min_area_px:
+        return mask
+    ys, xs = np.nonzero(labels == best)
+    fit = _fit_axis(np.column_stack([xs, ys]).astype(float), config)
+    if fit is None:
+        return mask
+    radius = int(config.close_kernel_px) - 1
+    kernel = np.zeros((2 * radius + 1, 2 * radius + 1), np.uint8)
+    start = tuple(np.round(radius - radius * fit[1]).astype(int))
+    end = tuple(np.round(radius + radius * fit[1]).astype(int))
+    cv2.line(kernel, start, end, 1)
+    return cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
 
 
 def _fit_axis(pts: np.ndarray, config: DetectionConfig):
