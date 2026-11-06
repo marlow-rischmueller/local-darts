@@ -2,22 +2,41 @@
 
 import asyncio
 import threading
+from collections import deque
 
 _QUEUE_SIZE = 32
+
+
+class _MessageQueue(asyncio.Queue):
+    """Bis zu 32 Spielzustände und ein eigener Platz für den neuesten Live-Status."""
+
+    def _init(self, maxsize: int) -> None:
+        self._queue = deque()
+
+    def _put(self, message: dict) -> None:
+        live = message.get("type") == "live"
+        if live:
+            previous = next((m for m in self._queue if m.get("type") == "live"), None)
+        else:
+            states = [m for m in self._queue if m.get("type") != "live"]
+            previous = states[0] if len(states) >= _QUEUE_SIZE else None
+        if previous is not None:
+            self._queue.remove(previous)
+            self.task_done()
+        self._queue.append(message)
 
 
 class Subscription:
     def __init__(self, match_id: str, loop: asyncio.AbstractEventLoop) -> None:
         self.match_id = match_id
         self.loop = loop
-        self.queue: asyncio.Queue[dict] = asyncio.Queue(_QUEUE_SIZE)
+        self.queue: asyncio.Queue[dict] = _MessageQueue()
         self.closed = False
 
     def offer(self, message: dict) -> None:
-        """Läuft im Event-Loop. Jede Nachricht ist ein Vollzustand, also darf der älteste weichen."""
-        if self.queue.full():
-            self.queue.get_nowait()
-        self.queue.put_nowait(message)
+        """Läuft im Event-Loop; Statusmeldungen verdrängen keinen Spielzustand."""
+        if not self.closed:
+            self.queue.put_nowait(message)
 
 
 class Hub:
