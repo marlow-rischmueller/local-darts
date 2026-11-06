@@ -102,3 +102,11 @@ Nur synthetisch (`dataset/sim.py`, Fixtures), kein Zugriff auf `LocalDartsData`.
 - `position.method == "keine"`: `wire_distance_mm = None`, `truth_class = "ohne_position"`, `soll_abstand_mm = None`.
 - Fehlerart: Ist genau eine Seite MISS, gilt immer `miss`, vor `bull`.
 - Automat: `summary.json` enthält `entnahme = {"erwartet": n, "leer_gemeldet": m}`; `summary.md` vermerkt, dass kein Wurfnachweis vorliegt.
+
+## Nachtrag nach Codex-Runde 1 (06.11.2026, ersetzt Abweichendes oben)
+- Pfade: `state_dir` und Bildpfade müssen aufgelöst innerhalb `<Datensatz>/states/<state_id>/` liegen, sonst `ValueError` vor jedem Dateizugriff. Absolute oder ausbrechende Pfade werden nie geöffnet.
+- `known_tips_mm`: Ergebnisse (nicht `KEIN_TREFFER`) früherer Platzierungen derselben Szene seit dem letzten `empty` oder `removed`. Jeder `removed` oder `empty` leert die Liste, auch bei Teilentnahme. Kein Filter nach Belegung, Dart-Nummer oder sonstiger Wahrheit. Die Schleife läuft dafür über alle Zustände der Szene in Aufnahmereihenfolge, auch unbewertete Platzierungen.
+- Automat: Nach dem letzten Burstbild eines Zustands läuft das Replay mindestens `max(settle_s, empty_confirm_s)` + 0,5 s mit Wiederholung des letzten Bilds weiter, gemessen ab dem letzten Bild mit Bewegung; synthetische Zeit, kein `sleep`. Bei `removed` ohne Restdart darf die Leermeldung nicht an der Replaydauer scheitern.
+- Automat: Szenen ohne bewertbare Platzierung laufen vollständig durch, `entnahme.erwartet` zählt jede erwartete vollständige Entnahme.
+- Automat-Laufzeit: Getrennte Kamera- und Fusionszeiten gibt es ohne Eingriff in `detection/` nicht. `timing.json` weist im Automaten `kamera`, `fusion` als `null` mit Vermerk aus und je Zustand aller Arten `feed_s`, dazu `init_s` und die Summe je Szene.
+- Fehlt `board_reference.png` bei `szene` oder `zustand`: immer Abbruch vor dem ersten Verfahrensaufruf, kein Lauf mit Fehlerzeilen.
