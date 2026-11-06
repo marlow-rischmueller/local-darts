@@ -4,13 +4,16 @@ Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08).
 
 **Kurzstart:** Verbindlich ist `docs/quellen/Initialauftrag_2026-11-05.md`, ergänzt um E-07 bis E-12 in `docs/DECISIONS.md`. Quellen v0.2: `.local/quellen_2026-11-03/`. Tests: `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten: `LOCALDARTS_TEST_DATA=<Projekt>\.local`), `cd app; .venv\Scripts\python.exe -m pytest`, `cd app; node --test tests/ui/logic.test.mjs`.
 
-## STOPP: Autonome Entwicklung pausiert (Nutzerauftrag)
-Keine weiteren Implementierungsaufgaben, bis der Nutzer die Modellstrategie festlegt. Bericht: `docs/MODELLVERGLEICH.md`. Bis dahin bleibt Sonnet Standard; Opus low war nur für den Vergleich erlaubt.
+## Laufend (Session 06.11.2026)
+Autonome Entwicklung wieder freigegeben (E-13 bis E-15, `CLAUDE.md`). Codex darf bis 07.11.2026, 00:16 MEZ auch entwickeln.
+
+- **PK-10a Analyse:** Codex, Worktree `.local/worktrees/pk-10`, Branch `feature/pk-10-linse`; Prompt und Log `.local/pk10/`.
+- **PK-09 Tests:** Claude-Testagent (Sonnet), Worktree `.local/worktrees/pk-09`, Branch `feature/pk-09-backup`.
 
 - **Branch:** `feature/mvp-auto-x01`, kein Push, kein Merge nach `main` (`main` = `7b922d9`).
 - **Uncommittet:** nur die Auftragsdateien im Projektstamm (bewusst).
-- **Worktrees:** `.local/worktrees/pk-03`, `pk-04`, `pk-05`, alle sauber und gemergt, können entfernt werden.
-- **Laufende Agenten:** keine.
+- **Worktrees:** `pk-03`, `pk-04`, `pk-05` sauber und gemergt, können entfernt werden; `pk-09`, `pk-10` aktiv. Worktrees haben keine eigene venv: `PYTHONPATH=<worktree>\vision\src` mit `vision\.venv` des Hauptprojekts.
+- **Laufende Agenten:** siehe oben.
 - **Letzte Tests (06.11.2026, Dell):** `vision` 1161 passed mit Echtdaten, `app` 843 passed, Node 18 passed.
 - **Sicherung:** `%USERPROFILE%\LocalDartsBackups\2026-11-05_vor_entwicklungsstart\` (Stand vor Entwicklung).
 
@@ -31,6 +34,6 @@ Keine weiteren Implementierungsaufgaben, bis der Nutzer die Modellstrategie fest
 - Sporadisch je einmal: `test_sys01…[kill]` und `test_live::test_user_interrupt_during_api_recording_closes_cleanly`, Ursache offen.
 - Nachbesserungen PK-05 und PK-07 nicht zusammen unter Last gemessen.
 
-**Offen beim Nutzer:** Modellstrategie; `CLAUDE.md` um die Handoff-Regel E-08 ergänzen (Vorschlag, Änderung braucht Freigabe); Lichtring für den Live-Test; dartscore-Ausführung bleibt gesperrt.
+**Offen beim Nutzer:** Lichtring für den Live-Test; dartscore-Ausführung bleibt gesperrt; Codex-Kontingentreset löst nur der Nutzer ein.
 
-**Nächste sichere Schritte nach Freigabe:** PK-10 Linsenmodell gegen Leerbilder und Replay, dann PK-08 (Rig, Automat, Server; Live-Test mit Lichtring), danach PK-09.
+**Nächste sichere Schritte:** PK-10 Analyse auswerten, Implementierung nach TDD; PK-09 parallel; dann PK-08 (Rig, Automat, Server; Live-Test mit Lichtring); sporadische Tests untersuchen.
