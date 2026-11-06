@@ -6,7 +6,8 @@ Zeilenquelle). Ein einziger Test startet einen echten Python-Einzeiler.
 Präzisierte Schnittstelle (vom Implementierer einzuhalten, siehe Bericht):
 
     from localdarts.live import LiveBridge
-    LiveBridge(command, session_lookup, clock, spawn=None, on_change=None, wait=None)
+    LiveBridge(command, session_lookup, clock, spawn=None, on_change=None, wait=None,
+               boot_id=None)
         command         Liste der Worker-Argumente (Settings.live_worker)
         session_lookup  match_id -> GameSession | None
         clock           () -> float (Zeitstempel der Kommandos, `at`)
@@ -17,6 +18,10 @@ Präzisierte Schnittstelle (vom Implementierer einzuhalten, siehe Bericht):
                         kind "live" nach Statuswechsel; match_id None ohne Match.
         wait            (sekunden, stopped: threading.Event) -> bool (True = Stop);
                         Standard: stopped.wait(sekunden). Nur fuer den Backoff.
+        boot_id         injizierbarer Text; Standard je Instanz zufällig/eindeutig.
+    reset_visit: {type, visit_id, binding}; bind: {type, binding} ohne Automatenreset.
+    dart/board: binding ist Pflicht, visit_id-Echo entfällt.
+    command_id: live:<boot>:<lauf>:<seq>, auch lost/end enthalten boot.
     bridge.start() / bridge.stop(grace=2.0)
     bridge.attach(match_id) -> bool   (False bei unbekanntem Match)  / bridge.detach()
     bridge.notify_changed(match_id)   (nach manuellen Kommandos: Visit-Wechsel pruefen)
@@ -25,6 +30,7 @@ Präzisierte Schnittstelle (vom Implementierer einzuhalten, siehe Bericht):
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import queue
 import subprocess
@@ -39,8 +45,11 @@ from localdarts.game import (
     CorrectDart,
     ManualNext,
     MatchConfig,
+    ObserveBoard,
+    OperatingMode,
     Outcome,
     Source,
+    SetMode,
     parse_segment,
 )
 from localdarts.storage import EventStore, GameSession
@@ -54,6 +63,7 @@ STATUS_KEYS = {
     "enabled", "running", "ready", "reason", "cameras", "calibration",
     "attached_match", "counters", "run", "automation", "notice",
 }
+BOOT_ID = "test-boot"
 
 
 def wait_for(condition, timeout=5.0, what="Bedingung"):
@@ -143,6 +153,15 @@ class FakeProc:
     def resets(self) -> list[str]:
         return [m["visit_id"] for m in self.sent if m.get("type") == "reset_visit"]
 
+    def bindings(self) -> list[dict]:
+        return [m for m in self.sent if m.get("type") in ("reset_visit", "bind")]
+
+    def binding(self) -> int:
+        wait_for(lambda: self.bindings(), what="Bindung beim Worker")
+        value = self.bindings()[-1]["binding"]
+        assert type(value) is int, "binding muss eine ganze Zahl sein (kein bool)"
+        return value
+
     def stops(self) -> int:
         return sum(1 for m in self.sent if m.get("type") == "stop")
 
@@ -203,11 +222,11 @@ def cfg(match_id="m1", players=("Anna", "Ben"), **extra):
 
 
 class Env:
-    def __init__(self, tmp_path, config=None, flaky=False):
+    def __init__(self, tmp_path, config=None, flaky=False, boot_id=BOOT_ID, resume=False):
         from localdarts.live import LiveBridge
 
         config = config or cfg()
-        self.store = EventStore(tmp_path / "live.db")
+        self.boot_id = boot_id
         self.sessions: dict = {}
         self.spawner = Spawner()
         self.clock = Tick()
@@ -218,8 +237,13 @@ class Env:
         self.bridge = LiveBridge(
             ["fake-worker", "--x"], self.sessions.get, self.clock,
             spawn=self.spawner, on_change=lambda *a: self.changes.append(a), wait=self._wait,
+            boot_id=boot_id,
         )
-        self.add_match(config)
+        self.store = EventStore(tmp_path / "live.db")
+        if resume:
+            self.sessions[config.match_id] = GameSession.resume(self.store, config.match_id, self.clock())
+        else:
+            self.add_match(config)
         self.mid = config.match_id
 
     def _wait(self, seconds, stopped):
@@ -251,6 +275,7 @@ class Env:
         wait_for(lambda: self.spawner.procs, what="Worker gestartet")
         if attach:
             assert self.bridge.attach(self.mid) is True
+            self.proc.binding()
 
     def line(self, message):
         """Zeile an den aktuellen Worker; wartet, bis die Bridge sie vollständig verarbeitet hat."""
@@ -263,14 +288,26 @@ class Env:
         self.line({"type": "status", "ready": ok, "reason": extra.pop("reason", ""),
                    "cameras": extra.pop("cameras", {}), "calibration": extra.pop("calibration", "ok")})
 
+    def binding(self):
+        if self.bridge.status()["attached_match"] is None:
+            return 0  # Ohne Match muss die Zeile bereits als discarded enden.
+        return self.proc.binding()
+
     def dart(self, seq, segment="T20", quality="SICHER", **extra):
         msg = {"type": "dart", "seq": seq, "quality": quality, "segment": segment, "x_mm": 1.5,
-               "y_mm": -2.5, "spread_mm": 1.0, "wire_distance_mm": 3.0, "cameras": ["c0", "c1"]}
+               "y_mm": -2.5, "spread_mm": 1.0, "wire_distance_mm": 3.0, "cameras": ["c0", "c1"],
+               "binding": self.binding()}
         msg.update(extra)
         self.line(msg)
 
     def board(self, seq, state, **extra):
-        self.line({"type": "board", "seq": seq, "board": state, "evidence": "test", **extra})
+        mid = self.bridge.status()["attached_match"]
+        before_visit = self.sessions[mid].state().current_visit_id if mid else None
+        self.line({"type": "board", "seq": seq, "board": state, "evidence": "test",
+                   "binding": self.binding(), **extra})
+        if mid and self.sessions[mid].state().current_visit_id != before_visit:
+            visit = self.sessions[mid].state().current_visit_id
+            wait_for(lambda: self.proc.resets()[-1:] == [visit], what="Reset nach Board-Finalisierung")
 
     def close(self):
         self.bridge.stop()
@@ -365,7 +402,7 @@ def test_normal_visit_switches_player_and_sends_reset_visit(env):
     assert view.scores["Anna"] == 501 - 60 - 5 - 2
     assert [d.source for d in view.darts] == [Source.AUTOMATISCH] * 3
     wait_for(lambda: env.proc.resets() == ["v0001", "v0002"], what="reset_visit v0002")
-    assert list(dict.fromkeys(env.live_ids())) == [f"live:1:{i}" for i in range(1, 7)]  # LEER erzeugt zwei Events
+    assert list(dict.fromkeys(env.live_ids())) == [f"live:{BOOT_ID}:1:{i}" for i in range(1, 7)]  # LEER erzeugt zwei Events
     assert env.counters["forwarded"] == 6
 
 
@@ -379,7 +416,7 @@ def test_dart_fields_reach_the_core(env):
     assert dart.source is Source.AUTOMATISCH
     assert tuple(dart.position) == (12.5, -3.0)
     assert dart.uncertain is True
-    recorded = [e for e in env.session.events if e.command_id == "live:1:2"][0]
+    recorded = [e for e in env.session.events if e.command_id == f"live:{BOOT_ID}:1:2"][0]
     assert recorded.data["detector"] == "pk05"
     assert recorded.data["visit_id"] == "v0001"
     assert recorded.at > 5_000.0  # Zeit stammt aus der injizierten clock
@@ -457,7 +494,8 @@ def test_state_change_is_published_only_for_accepted_commands(env):
     env.changes.clear()
     env.session.handle(ManualNext("man-x", 99.0, "v0001"))
     env.dart(2, "T20")            # Visit gewechselt, Automatik nach manual_next nicht scharf
-    assert env.counters["rejected"] == 1
+    assert env.counters["stale"] == 1
+    assert env.bridge.status()["notice"] == "dart_verworfen"
     assert ("state", env.mid) not in env.changes
 
 
@@ -502,7 +540,7 @@ def test_duplicate_line_is_not_counted_twice(env):
     env.dart(2, "T20")
     env.board(1, "LEER")
     assert len(env.view().darts) == 1
-    assert env.live_ids() == ["live:1:1", "live:1:2"]
+    assert env.live_ids() == [f"live:{BOOT_ID}:1:1", f"live:{BOOT_ID}:1:2"]
     assert env.counters["duplicates"] == 2
     assert env.counters["forwarded"] == 2
 
@@ -533,7 +571,7 @@ def test_worker_restart_with_same_seq_gets_new_run_number(env):
     env.dart(2, "S20")
     assert len(env.view().darts) == 2
     ids = env.live_ids()
-    assert "live:1:2" in ids and "live:2:2" in ids and len(set(ids)) == len(ids)
+    assert f"live:{BOOT_ID}:1:2" in ids and f"live:{BOOT_ID}:2:2" in ids and len(set(ids)) == len(ids)
 
 
 # ------------------------------------------------------------------- Sicherheit
@@ -574,6 +612,14 @@ def test_malformed_lines_never_become_commands_and_bridge_survives(env):
     env.board(1, "LEER")
     events_before = len(env.session.events)
     for text in BAD_LINES:
+        # Die bestehende Syntax-/Werteprüfung darf nicht durch fehlende Bindung
+        # kurzgeschlossen werden; allein die jeweils defekte Nutzlast ist ungültig.
+        try:
+            message = json.loads(text)
+        except ValueError:
+            message = None
+        if isinstance(message, dict) and message.get("type") in ("dart", "board"):
+            text = json.dumps({**message, "binding": env.binding()})
         env.line(text)
     assert len(env.session.events) == events_before
     assert env.counters["protocol_errors"] == len(BAD_LINES)
@@ -750,7 +796,8 @@ def test_real_subprocess_exit_and_stop(tmp_path):
         "threading.Thread(target=b,daemon=True).start()\n"
         "time.sleep(60)\n"   # ignoriert stdin/stop: Bridge muss hart beenden
     )
-    bridge = LiveBridge([sys.executable, "-c", code], {}.get, Tick(), on_change=lambda *a: None)
+    bridge = LiveBridge([sys.executable, "-c", code], {}.get, Tick(), on_change=lambda *a: None,
+                        boot_id=BOOT_ID)
     try:
         bridge.start()
         wait_for(lambda: bridge.status()["ready"] is True, timeout=15, what="echter Worker bereit")
@@ -800,7 +847,7 @@ def test_match_switch_restarts_worker_and_isolates_matches(env):
     assert len(env.session.events) == a_events           # Match A unberührt
     other = env.sessions["m2"]
     assert [d.raw_segment.code for d in other.state().darts] == ["S5"]
-    assert all(i.startswith("live:2:") for i in env.live_ids(other))
+    assert all(i.startswith(f"live:{BOOT_ID}:2:") for i in env.live_ids(other))
     wait_for(lambda: env.spawner.procs[-1].resets()[:1] == ["v0001"], what="Reset für m2")
 
 
@@ -824,22 +871,382 @@ def test_detach_discards_further_lines(env):
 
 
 def test_late_dart_of_old_visit_is_dropped(env):
-    """Entscheidung: `dart` darf optional `visit_id` (Echo des letzten reset_visit) tragen.
-    Weicht sie vom aktuellen Visit ab, wird der Dart verworfen (`stale`), nie dem neuen Spieler gutgeschrieben."""
+    """EVT-03: Die alte Bindung darf dem neuen Spieler keinen Dart zuordnen."""
     env.start()
     env.ready()
     env.board(1, "LEER")
+    old_binding = env.binding()
     play_visit(env, 2, ["T20", "T20", "T20"])
     wait_for(lambda: env.proc.resets() == ["v0001", "v0002"], what="Wechsel auf Ben")
     before = len(env.session.events)
-    env.dart(8, "S1", visit_id="v0001")
+    env.dart(8, "S1", binding=old_binding)
     assert len(env.session.events) == before
     assert env.counters["stale"] == 1
-    env.dart(9, "S2", visit_id="v0002")        # passender Echo wird angenommen
+    assert env.binding() > old_binding
+    env.dart(9, "S2")        # neue Bindung wird angenommen
     assert env.view().darts[-1].player == "Ben"
 
 
+# ----------------------------------------- Gegenfälle aus Review 1 / Nachtrag
+
+@pytest.mark.parametrize("kind", ["dart", "board"])
+@pytest.mark.parametrize("bad", ["missing", None, "wrong", True, "1", 1.5])
+def test_missing_or_invalid_binding_never_becomes_a_command(env, kind, bad):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    message = {"type": kind, "seq": 2, "board": "BELEGT", "evidence": "test",
+               "quality": "SICHER", "segment": "T20", "x_mm": 1, "y_mm": 2}
+    if bad != "missing":
+        message["binding"] = env.binding() + 1 if bad == "wrong" else bad
+    before = env.session.events
+    view = env.view()
+    env.changes.clear()
+    env.line(message)
+    assert env.session.events == before
+    assert env.view() == view
+    assert env.counters["stale"] == 1
+    if kind == "dart":
+        assert env.bridge.status()["notice"] == "dart_verworfen"
+        assert ("live", env.mid) in env.changes
+
+
+@pytest.mark.parametrize("board", ["LEER", "BELEGT", "TEILENTNAHME", "UNBEKANNT"])
+def test_no_board_value_is_forwarded_while_not_ready(env, board):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    env.ready(ok=False)
+    before = env.session.events
+    env.board(3, board)
+    assert env.session.events == before
+    assert env.view().board is BoardState.UNBEKANNT
+    assert env.view().armed is False
+    assert env.counters["not_ready"] == 1
+    env.ready()
+    assert env.view().armed is False
+    env.dart(4, "S1")  # ready allein ersetzt keinen gültigen Boardnachweis.
+    assert len(env.view().darts) == 1
+    assert env.counters["rejected"] == 1
+    env.board(5, "BELEGT")
+    env.dart(6, "S2")
+    assert len(env.view().darts) == 2
+
+
+def test_error_loses_readiness_until_explicit_ready_true(env):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    env.changes.clear()
+    env.line({"type": "error", "code": "camera_lost", "message": "Kamera ausgefallen"})
+    assert env.bridge.status()["ready"] is False
+    assert env.bridge.status()["notice"] == "worker_fehler"
+    assert env.bridge.status()["reason"] == "Kamera ausgefallen"
+    assert env.view().board is BoardState.UNBEKANNT and env.view().armed is False
+    assert ("state", env.mid) in env.changes and ("live", env.mid) in env.changes
+    before = env.session.events
+    env.line({"type": "error", "code": "camera_lost", "message": "Noch ausgefallen"})
+    for seq, board in enumerate(["LEER", "BELEGT", "TEILENTNAHME", "UNBEKANNT"], 3):
+        env.board(seq, board)
+    env.dart(7, "S1")
+    assert env.session.events == before
+    assert env.view().current_visit_id == "v0001"
+    assert env.counters["not_ready"] == 5
+    env.line({"type": "hello", "protocol": 1, "worker": "test"})
+    assert env.bridge.status()["ready"] is False
+    env.ready()
+    assert env.view().armed is False
+    env.board(8, "BELEGT")
+    env.dart(9, "S2")
+    assert len(env.view().darts) == 2
+
+
+def test_partial_takeout_does_not_finalize_or_rearm_evt05(env):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    play_visit(env, 2, ["T20", "S5", "D1"], final=None)
+    view = env.view()
+    resets = env.proc.resets()
+    env.board(6, "TEILENTNAHME")  # Zwei entfernt, einer steckt noch: kein Takeout.
+    partial = env.view()
+    assert partial.board is BoardState.TEILENTNAHME and partial.armed is False
+    assert partial.current_visit_id == view.current_visit_id == "v0001"
+    assert partial.current_player == "Anna" and partial.scores == view.scores
+    assert partial.darts == view.darts and env.proc.resets() == resets
+    assert not any(e.type == "VISIT_FINALIZED" for e in env.session.events)
+    env.dart(7, "S1")
+    assert env.view().darts == view.darts
+    assert env.counters["rejected"] == 1
+    env.board(8, "LEER")
+    assert env.view().current_visit_id == "v0002" and env.view().current_player == "Ben"
+    assert len(env.view().darts) == 3
+    assert sum(e.type == "VISIT_FINALIZED" for e in env.session.events) == 1
+
+
+def test_every_board_command_including_loss_is_bound_to_its_visit(env, monkeypatch):
+    commands = []
+    handle = env.session.handle
+
+    def capture(command):
+        commands.append((command, env.view().current_visit_id))
+        return handle(command)
+
+    monkeypatch.setattr(env.session, "handle", capture)
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    env.board(3, "BELEGT")
+    env.board(4, "LEER")  # ObserveBoard muss v0001 nennen, obwohl es v0002 öffnet.
+    env.ready(ok=False)
+    env.ready()
+    env.board(5, "BELEGT")
+    env.proc.end(1)
+    wait_for(lambda: env.waits, what="Worker-Ende vollständig verarbeitet")
+    boards = [(c, visit) for c, visit in commands if isinstance(c, ObserveBoard)]
+    assert len(boards) == 6
+    assert all(c.visit_id == visit for c, visit in boards)
+    assert all(c.command_id.startswith(f"live:{BOOT_ID}:1:") for c, _ in boards)
+    assert any(":lost:" in c.command_id for c, _ in boards)
+    assert any(c.command_id.endswith(":end") for c, _ in boards)
+
+
+@pytest.mark.parametrize("boots", [("boot-a", "boot-b"), (None, None)], ids=["injected", "random-default"])
+def test_server_restart_resume_uses_new_boot_for_seq_lost_and_end(tmp_path, boots):
+    first = Env(tmp_path, boot_id=boots[0])
+    try:
+        first.start()
+        first.ready()
+        first.board(1, "LEER")
+        first.dart(2)
+        first.ready(ok=False)  # persistiertes lost:1
+        first.ready()
+        first.board(3, "BELEGT")
+        first.proc.end(1)  # persistiertes end
+        wait_for(lambda: first.waits, what="erster Server ausgefallen")
+        old_events = first.session.events
+        first_boot = first.live_ids()[0].split(":")[1]
+        assert first_boot and (boots[0] is None or first_boot == boots[0])
+    finally:
+        first.close()
+
+    second = Env(tmp_path, boot_id=boots[1], resume=True)
+    try:
+        assert second.session.handle(SetMode("manual-resume", 99, OperatingMode.AUTOMATIK_FREI)).status == "ACCEPTED"
+        second.start()
+        second.ready()
+        assert second.bridge.status()["run"] == 1  # Beide Server haben gleiche Laufnummern.
+        second.board(1, "LEER")
+        second.dart(2, "S20")
+        assert len(second.view().darts) == 2
+        assert second.view().darts[-1].raw_segment == parse_segment("S20")
+        second.ready(ok=False)
+        assert second.view().board is BoardState.UNBEKANNT and second.view().armed is False
+        second.ready()
+        second.board(3, "BELEGT")
+        second.proc.end(1)
+        wait_for(lambda: second.waits, what="zweiter Server ausgefallen")
+        assert second.view().board is BoardState.UNBEKANNT and second.view().armed is False
+        assert second.counters["duplicates"] == 0
+        assert second.session.events[:len(old_events)] == old_events
+        new_events = second.session.events[len(old_events):]
+        second_boot = next(e.command_id.split(":")[1] for e in new_events if e.command_id.startswith("live:"))
+        assert second_boot and second_boot != first_boot
+        assert boots[1] is None or second_boot == boots[1]
+        ids = set(second.live_ids())
+        for boot in (first_boot, second_boot):
+            assert {f"live:{boot}:1:1", f"live:{boot}:1:2", f"live:{boot}:1:3"} <= ids
+            assert any(i.startswith(f"live:{boot}:1:lost:") for i in ids)
+            assert f"live:{boot}:1:end" in ids
+    finally:
+        second.close()
+
+
 # --------------------------------------------------------------------- Server
+
+class ObservedRLock:
+    """Meldet den Sperrversuch des Readers vor dem blockierenden acquire.
+
+    Der Test hält den echten HTTP-Lock. Kein Sleep entscheidet die Reihenfolge.
+    Funktioniert sowohl bei früher Sperrung als auch beim bisherigen handle-Lock.
+    """
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self.owner = threading.get_ident()
+        self.observe = False
+        self.attempted = threading.Event()
+
+    def acquire(self, *args, **kwargs):
+        if self.observe and threading.get_ident() != self.owner:
+            self.attempted.set()
+        return self._lock.acquire(*args, **kwargs)
+
+    def release(self):
+        self._lock.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *_exc):
+        self.release()
+
+
+def _server_line(bridge, proc, message):
+    before = bridge.status()["counters"]["lines"]
+    proc.feed(message)
+    wait_for(lambda: bridge.status()["counters"]["lines"] == before + 1,
+             what=f"Serverzeile verarbeitet: {message}")
+
+
+def _server_ready(bridge, proc):
+    _server_line(bridge, proc, {"type": "hello", "protocol": 1, "worker": "test"})
+    _server_line(bridge, proc, {"type": "status", "ready": True})
+
+
+def _locked_command(matches, mid, **body):
+    from localdarts.server.schemas import COMMAND
+
+    response = matches.command(mid, COMMAND.validate_python(body))
+    assert response.status_code == 200, response.body
+
+
+def test_buffered_old_board_lines_cannot_finalize_new_manual_visit(tmp_path):
+    from test_server_support import new_match
+
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    matches = app.state.matches
+    matches._lock = lock = ObservedRLock()
+    with _client(app) as client:
+        mid = new_match(client)["match_id"]
+        wait_for(lambda: spawner.procs, what="Worker")
+        bridge, proc = app.state.live, spawner.procs[0]
+        _server_ready(bridge, proc)
+        binding = proc.binding()
+        _server_line(bridge, proc, {"type": "board", "seq": 1, "board": "LEER", "binding": binding})
+        _server_line(bridge, proc, {"type": "dart", "seq": 2, "quality": "SICHER",
+                                  "segment": "T20", "x_mm": 0, "y_mm": 0, "binding": binding})
+        before_lines = bridge.status()["counters"]["lines"]
+        with lock:
+            lock.observe = True
+            proc.feed({"type": "board", "seq": 3, "board": "BELEGT", "binding": binding})
+            proc.feed({"type": "board", "seq": 4, "board": "LEER", "binding": binding})
+            assert lock.attempted.wait(5), "Boardzeile muss vor HTTP auf die Sperre warten"
+            lock.observe = False
+            _locked_command(matches, mid, type="manual_next", command_id="manual-next", visit_id="v0001")
+            _locked_command(matches, mid, type="record_dart", command_id="manual-dart", visit_id="v0002",
+                            segment="S5", source="MANUELL")
+            before = matches.view(mid)
+            events = matches._sessions[mid].events
+        wait_for(lambda: bridge.status()["counters"]["lines"] == before_lines + 2,
+                 what="beide gepufferten Boardzeilen verarbeitet")
+        assert matches.view(mid) == before
+        assert matches._sessions[mid].events == events
+        assert before.current_visit_id == "v0002" and before.current_player == "Ben"
+        assert bridge.status()["counters"]["stale"] == 2
+        wait_for(lambda: proc.resets()[-1:] == ["v0002"], what="Reset des neuen Visits")
+        assert proc.binding() > binding
+
+
+def test_correction_drops_waiting_checkout_dart_and_only_binds_worker(tmp_path):
+    from test_server_support import new_match
+
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    matches = app.state.matches
+    matches._lock = lock = ObservedRLock()
+    with _client(app) as client:
+        mid = new_match(client, players=["Anna"], start_score=301)["match_id"]
+        wait_for(lambda: spawner.procs, what="Worker")
+        bridge, proc = app.state.live, spawner.procs[0]
+        _server_ready(bridge, proc)
+        binding = proc.binding()
+        _server_line(bridge, proc, {"type": "board", "seq": 1, "board": "LEER", "binding": binding})
+        for seq in (2, 3, 4):
+            _server_line(bridge, proc, {"type": "dart", "seq": seq, "quality": "SICHER",
+                                      "segment": "T20", "x_mm": 0, "y_mm": 0, "binding": binding})
+        _server_line(bridge, proc, {"type": "board", "seq": 5, "board": "BELEGT", "binding": binding})
+        _server_line(bridge, proc, {"type": "board", "seq": 6, "board": "LEER", "binding": binding})
+        wait_for(lambda: proc.resets()[-1:] == ["v0002"], what="Reset v0002")
+        binding = proc.binding()
+        for seq, segment in enumerate(["T20", "T7"], 7):
+            _server_line(bridge, proc, {"type": "dart", "seq": seq, "quality": "SICHER",
+                                      "segment": segment, "x_mm": 0, "y_mm": 0, "binding": binding})
+        _server_line(bridge, proc, {"type": "board", "seq": 9, "board": "BELEGT", "binding": binding})
+        _server_line(bridge, proc, {"type": "board", "seq": 10, "board": "LEER", "binding": binding})
+        wait_for(lambda: proc.resets()[-1:] == ["v0003"], what="Reset v0003 bei Rest 40")
+        binding = proc.binding()
+        _server_line(bridge, proc, {"type": "dart", "seq": 11, "quality": "SICHER",
+                                  "segment": "D20", "x_mm": 0, "y_mm": 0, "binding": binding})
+        assert matches.view(mid).provisional_checkout is True
+        resets = proc.resets()
+        binding_messages = len(proc.bindings())
+        before_lines = bridge.status()["counters"]["lines"]
+        with lock:
+            lock.observe = True
+            proc.feed({"type": "dart", "seq": 12, "quality": "SICHER", "segment": "D10",
+                       "x_mm": 1, "y_mm": 1, "binding": binding})
+            assert lock.attempted.wait(5), "Dart muss während Checkout auf Sperre warten"
+            lock.observe = False
+            view = matches.view(mid)
+            _locked_command(matches, mid, type="correct_dart", command_id="correction",
+                            dart_id=view.darts[-1].dart_id, segment="S20", base_revision=view.revision)
+            corrected = matches.view(mid)
+            events = matches._sessions[mid].events
+        wait_for(lambda: bridge.status()["counters"]["lines"] == before_lines + 1,
+                 what="wartender Dart verworfen")
+        assert matches.view(mid) == corrected and matches._sessions[mid].events == events
+        assert corrected.provisional_checkout is False and corrected.scores["Anna"] == 20
+        assert bridge.status()["counters"]["stale"] == 1
+        assert bridge.status()["notice"] == "dart_verworfen"
+        wait_for(lambda: len(proc.bindings()) > binding_messages, what="neue Bindung nach Korrektur")
+        assert proc.resets() == resets  # Bekannte Darts im Worker bleiben erhalten.
+        assert proc.bindings()[-1]["type"] == "bind" and proc.binding() > binding
+        bridge.notify_changed(mid)  # verspätete HTTP-Benachrichtigung darf nicht erneut resetten.
+        assert proc.resets() == resets
+        _server_line(bridge, proc, {"type": "dart", "seq": 13, "quality": "SICHER", "segment": "D10",
+                                  "x_mm": 1, "y_mm": 1, "binding": proc.binding()})
+        assert matches.view(mid).provisional_checkout is True
+        assert len(matches.view(mid).darts) == len(corrected.darts) + 1
+
+
+@pytest.mark.parametrize("state_first", [True, False], ids=["state-before-live", "state-amid-live"])
+def test_hub_live_overflow_preserves_last_state_and_coalesces_live(state_first):
+    from localdarts.server.hub import Hub, Subscription
+
+    async def scenario():
+        hub = Hub()
+        sub = Subscription("m1", asyncio.get_running_loop())
+        other = Subscription("m2", asyncio.get_running_loop())
+        hub.subscribe(sub)
+        hub.subscribe(other)
+        state = {"type": "state", "state": {"revision": 7, "scores": {"Anna": 441}}}
+        if state_first:
+            hub.publish("m1", state)
+        for n in range(100):
+            hub.publish("m1", {"type": "live", "live": {"reason": str(n)}})
+            if not state_first and n == 50:
+                hub.publish("m1", state)
+        # FIFO-Barriere: Alle call_soon_threadsafe-Angebote müssen vorher laufen.
+        barrier = asyncio.get_running_loop().create_future()
+        asyncio.get_running_loop().call_soon(barrier.set_result, None)
+        await barrier
+        messages = []
+        while not sub.queue.empty():
+            messages.append(sub.queue.get_nowait())
+        assert [m for m in messages if m["type"] == "state"] == [state]
+        assert [m for m in messages if m["type"] == "live"] == [{"type": "live", "live": {"reason": "99"}}]
+        assert other.queue.empty()
+        hub.unsubscribe(sub)
+        hub.unsubscribe(other)
+
+    asyncio.run(scenario())
+
 
 def _app(tmp_path, spawner, worker=("fake",)):
     from localdarts.server import Settings, create_app
@@ -904,9 +1311,10 @@ def test_live_darts_reach_the_match_over_the_bridge(tmp_path):
         proc = spawner.procs[0]
         proc.feed({"type": "hello", "protocol": 1, "worker": "t"})
         proc.feed({"type": "status", "ready": True, "reason": "", "cameras": {}, "calibration": "ok"})
-        proc.feed({"type": "board", "seq": 1, "board": "LEER", "evidence": "t"})
+        binding = proc.binding()
+        proc.feed({"type": "board", "seq": 1, "board": "LEER", "evidence": "t", "binding": binding})
         proc.feed({"type": "dart", "seq": 2, "quality": "SICHER", "segment": "T20", "x_mm": 1.0,
-                   "y_mm": 2.0, "spread_mm": 1, "wire_distance_mm": 1, "cameras": ["a"]})
+                   "y_mm": 2.0, "spread_mm": 1, "wire_distance_mm": 1, "cameras": ["a"], "binding": binding})
         wait_for(lambda: get_state(client, mid)["darts"], what="Live-Dart im Match")
         live_dart = get_state(client, mid)["darts"][0]
         assert live_dart["source"] == "AUTOMATISCH" and live_dart["segment"] == "T20"
@@ -955,6 +1363,8 @@ def test_http_cannot_use_live_prefix_or_automatic_source(tmp_path):
         r = command(client, mid, "record_dart", command_id="live:x", visit_id=vid, segment="T20")
         assert r.status_code == 422
         r = command(client, mid, "manual_next", command_id="live:1:5", visit_id=vid)
+        assert r.status_code == 422
+        r = command(client, mid, "manual_next", command_id="live:boot:1:5", visit_id=vid)
         assert r.status_code == 422
         r = command(client, mid, "record_dart", visit_id=vid, segment="T20", source="AUTOMATISCH")
         assert r.status_code == 422
