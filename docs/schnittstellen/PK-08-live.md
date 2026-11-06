@@ -34,3 +34,14 @@ Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erke
 - Worker-Ausfall: Spiel bleibt manuell bedienbar. Neustart mit Backoff (1, 2, 5, 10 s, dann 30 s). Laufnummer wechselt, damit `command_id` eindeutig bleibt.
 - Beenden des Servers: `stop`, Frist, dann Prozess beenden. Kein verwaister Kameraprozess.
 - `GET /api/live`: `{enabled, running, ready, reason, cameras, calibration, attached_match, counters}`. WebSocket: `{"type":"live","live":...}` bei Statuswechsel. HTTP-`command_id` mit Präfix `live:` wird gesperrt wie `resume:` und `sys:`.
+
+## Präzisierung nach Testentwurf (06.11.2026)
+Öffentliche Form und Zähler stehen in `app/tests/test_live_bridge.py`. Festlegungen:
+- `LiveBridge(command, session_lookup, clock, spawn=None, on_change=None, wait=None)` mit `start`, `stop(grace=2.0)`, `attach`, `detach`, `notify_changed`, `status`. `create_app(settings, clock=..., live_spawn=None)`, `Settings.live_worker: list[str] | None = None`.
+- `dart` trägt optional `visit_id`, das Echo des letzten `reset_visit`. Weicht sie vom aktuellen Visit ab, wird der Dart verworfen (`stale`). Der Worker von Teil b sendet sie immer.
+- Gleiche `seq` im selben Lauf: `duplicates`. Kleinere `seq`: `stale`. Nichts davon wird weitergegeben.
+- `dart` wird nur bei `ready=true` weitergegeben, sonst `not_ready`. Wechsel von `ready=true` auf `false` und Worker-Ende erzeugen `ObserveBoard(UNBEKANNT)`.
+- `hello` mit falschem `protocol`: Dieser Lauf wird nie bereit. `segment=null` ist nur bei `KEIN_TREFFER` gültig.
+- Match-Wechsel: Worker stoppen und neuen Lauf starten, damit keine alte Zeile das falsche Match trifft.
+- `NOT_SAVED`: Automatik bleibt aus, bis ein erneutes `attach` sie aktiviert.
+- Backoff 1, 2, 5, 10, dann 30 s; Reset, sobald ein Worker 60 s lang `ready=true` war.
