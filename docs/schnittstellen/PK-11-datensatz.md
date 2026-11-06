@@ -27,14 +27,15 @@ Board-mm wie `calibration/board.py`: Ursprung Bullmitte, `x` rechts, `y` oben (B
 Rein logisch, ohne Threads und Uhrzeitquelle, alles injizierbar. Eingabe je Tick: `update(frames, now)` mit `frames: {camera_id: (bgr, t)}` nur frischer Bilder bzw. fehlender Kamera; Kamerazustand aus `CameraRig.snapshot()` als Argument `health`.
 
 Zustände (`phase`):
-`STARTEN`, `REFERENZ_STABILISIERT` (wartet auf Ruhe aller Kameras), `BEREIT` (Referenz liegt, Nutzer platziert), `AENDERUNG_ERKANNT` (Bewegung läuft), `RUHE_ABWARTEN`, `AUFNAHME` (Burst läuft), `BESTAETIGUNG` (Nutzer entscheidet), `SZENE_ENDE`, `PLAN_ENDE`, `KAMERA_FEHLER`.
+`STARTEN`, `REFERENZ_STABILISIERT` (wartet auf Ruhe aller Kameras), `BEREIT` (Referenz liegt, Nutzer platziert), `AENDERUNG_ERKANNT` (Bewegung läuft), `RUHE_ABWARTEN`, `AUFNAHME` (Burst läuft), `BESTAETIGUNG` (Nutzer entscheidet), `BOARD_ABWEICHUNG` (Board passt nicht zur letzten Aufnahme), `SZENE_ENDE`, `PLAN_ENDE`, `KAMERA_FEHLER`.
 
 Ablauf je Schritt:
-1. Referenz: Alle drei Kameras frisch, Identität gültig, Bewegung `≤ still_fraction` über `settle_s`. Dann Burst `before` speichern, außer die letzte Nachher-Aufnahme desselben Boardzustands ist höchstens `reuse_before_s` alt und aktuell unverändert: Dann verweist `before` per `state_id` darauf (`prev_state_id` bleibt gesetzt) und es wird kein Burst geschrieben. Ist der Unterschied zur letzten Aufnahme größer als `min_change_px`: neuer Burst und Qualitätsflag `zustand_verschoben`.
+1. Referenz: Alle drei Kameras frisch, Identität gültig, Bewegung `≤ still_fraction` über `settle_s`. Dann Burst `before` speichern, außer die letzte Nachher-Aufnahme desselben Boardzustands ist höchstens `reuse_before_s` alt und aktuell unverändert: Dann verweist `before` per `state_id` darauf (`prev_state_id` bleibt gesetzt) und es wird kein Burst geschrieben. Erreicht der Unterschied zur letzten Aufnahme `min_change_px` (im Betrieb wie nach Wiederaufnahme): kein `before`, Phase `BOARD_ABWEICHUNG` mit `deviation` in `/api/state`. Verschwindet die Abweichung, geht es automatisch weiter. Ausweg: `accept_reference` (neuer `before`-Burst mit den Flags `zustand_verschoben` und `zustand_verschoben_bestaetigt`, Feld `abweichung`, genannte statt geplanter Belegung; genannt werden nur Darts, die laut Protokoll stecken) oder `skip_step`. Beim Akzeptieren wird das reduzierte Bild je Kamera festgehalten (`abweichung.basis`: sha256, Form, `changed_px` des Bursts); weicht der Burst davon um mindestens `min_change_px` ab, entsteht kein `before` (Ereignis `referenz_verworfen`, zurück nach `BOARD_ABWEICHUNG`). `skip_step` verwirft immer die Referenz; die nächste wird gegen die letzte Aufnahme erfasst.
+   Leer-Basis: Die Sitzung hält datensatzweit die letzte nachweislich leere Aufnahme (erstes `empty`, jedes spätere `empty`, bestätigte `removed` mit `leer_technisch_bestaetigt`; nach Wiederaufnahme daraus wiederhergestellt). Jedes weitere `empty` wird dagegen verglichen und trägt das Ergebnis in `leer_basis` (`state_id`, `min_change_px`, `changed_px`). Ab `min_change_px` kein `empty`, `BOARD_ABWEICHUNG` mit „Board ist nicht leer“. `accept_reference` mit Darts meldet sie nur (Ereignis `darts_gemeldet`), die Szene bleibt gesperrt, bis sie entfernt sind; mit leerer Liste bestätigt der Nutzer ein leeres Board (z. B. Lichtänderung), `empty` erhält die Flags `zustand_verschoben` und `zustand_verschoben_bestaetigt`.
 2. Änderung: Mindestens eine Kamera mit Bewegung `> motion_fraction` oder Differenz zur Referenz `≥ min_change_px`.
 3. Ruhe: Alle drei Kameras frisch und Bewegung `≤ still_fraction` über `settle_s`.
 4. Prüfung vor Aufnahme: Differenz je Kamera gegen Referenz. Keine Kamera `≥ min_change_px`: zurück nach `BEREIT`, Protokoll `aenderung_verworfen`, keine Aufnahme. Weniger als drei Kameras: Aufnahme mit Flag `aenderung_nicht_in_allen_kameras`. Anteil geänderter Pixel `> max_change_fraction` in einer Kamera: Flag `grossflaechige_aenderung`.
-5. Burst `after`: `burst` aufeinanderfolgende, **paarweise verschiedene und zeitlich neuere** Originalbilder je Kamera. Gleiche Bytes oder `t` nicht neuer als das letzte Bild: nicht zählen. Burst nach `burst_timeout_s` unvollständig: Aufnahme ungültig, nichts wird veröffentlicht, Zustand `KAMERA_FEHLER` oder zurück zu `RUHE_ABWARTEN`.
+5. Burst `after`: `burst` aufeinanderfolgende, **paarweise verschiedene und zeitlich neuere** Originalbilder je Kamera. Gleiche Bytes oder `t` nicht neuer als das letzte Bild: nicht zählen. Burst nach `burst_timeout_s` unvollständig: Aufnahme ungültig, nichts wird veröffentlicht, Zustand `KAMERA_FEHLER` oder zurück zu `RUHE_ABWARTEN`. Für alle Burstarten gilt: Erreichen zwei Bilder einer Kamera paarweise `min_change_px`, wird der Burst verworfen (Ereignis `burst_inkonsistent`), danach `RUHE_ABWARTEN`, bei `empty`/`before` `REFERENZ_STABILISIERT`. Das gilt auch für `manual_capture`. Bis zum nächsten veröffentlichten Burst zeigt `/api/state` den Zähler je Schritt in `notice` („Bild nicht ruhig, Aufnahme wiederholt, n-mal“) und `burst_inkonsistent` in `capture.flags`.
 6. `BESTAETIGUNG`: Weiter erst nach `confirm`. Eine Kamera, die fehlt, blockiert: Es entsteht nie ein gültiger Zustand mit weniger als drei Kameras.
 7. `remove`: Wie 2 bis 5, zusätzlich Vergleich gegen die `empty`-Aufnahme der Szene: Differenz je Kamera `< min_change_px` setzt `leer_technisch_bestaetigt: true`, sonst Flag `leer_nicht_bestaetigt`; Nutzer bestätigt immer ausdrücklich. Ohne Nutzerbestätigung kein Fortschritt.
 
@@ -69,11 +70,11 @@ holdout-Szenen liegen in states_holdout/ statt states/
 ```
 `state.json`: `state_id`, `scene_id`, `step_id`, `kind` (`empty`, `before`, `after`, `removed`), `prev_state_id`, `darts_on_board` (Liste Dart-Nummern), `ausloeser`, `flags`, `change` (je Kamera `changed_px`, `changed_fraction`), `cameras` (je Kamera `device`, `frames`: `file`, `sha256`, `t`, `mean`, `saturated_fraction`, `sharpness`), `captured_at`, `planned`, `confirmed` (nach `confirm`).
 
-Veröffentlichung atomar: Burst in Tempordner, alle PNG geschrieben und zurückgelesen, Umbenennen, dann Ereignis `state_published`. `confirm` schreibt `state.json` per Temp+`os.replace` und Ereignis `confirmed`.
+Veröffentlichung atomar: Burst in Tempordner, alle PNG geschrieben und zurückgelesen, Umbenennen, dann Ereignis `state_published`. `confirm` schreibt zuerst Ereignis `bestaetigung_vorgemerkt` mit dem neuen Hash, dann `state.json` per Temp+`os.replace`, dann Ereignis `confirmed`.
 
 `dataset.json` enthält je Kamera: Identitätsnachweis (`method`: `bildinhalt` oder `manuell_zugewiesen`, Inlier), FourCC, Größe, FPS gemessen, Backend, Geräteindex; `light` (Nutzerangabe, z. B. `lichtring_an`); `calibration` je Kamera (Pfad, `sha256` von board.json, Modell, CV-RMS). Fehlt die Kalibrierung, Start nur mit `--no-calibration` und Flag.
 
-Wiederaufnahme: `dataset run --resume <id>` liest `events.jsonl`, setzt nach dem letzten bestätigten Schritt fort, prüft Kette, Plan-Hash und gleiche Kalibrierung. Unbestätigte Aufnahme wird wieder zur Bestätigung vorgelegt. Abweichender Hash: Abbruch.
+Wiederaufnahme: `dataset run --resume <id>` liest `events.jsonl`, setzt nach dem letzten bestätigten Schritt fort, prüft Kette, Plan-Hash und gleiche Kalibrierung. Unbestätigte Aufnahme wird wieder zur Bestätigung vorgelegt. Abweichender Hash: Abbruch; einzige Ausnahme ist ein noch unbestätigter Zustand, dessen Hash zu `bestaetigung_vorgemerkt` passt (Absturz zwischen `os.replace` und Ereignis, `confirmed` mit `nachgetragen: true`). Fehlt das Ereignis `verworfen` und liegt der unveränderte Ordner unter `verworfen/`, wird es nachgetragen. `simulate --resume` auf realen Daten und umgekehrt bricht ab.
 
 Holdout: `open_dataset(path).states(split="dev")`; `split="holdout"` nur mit `allow_holdout=True`, jede Öffnung wird nach `holdout_access.log` geschrieben.
 
@@ -84,10 +85,11 @@ Nur `127.0.0.1`; Standardport 8765, Host-Header muss `127.0.0.1:<port>` oder `lo
 |---|---|---|
 | GET | `/api/state` | Zustand, Polling 250 ms |
 | GET | `/api/plan` | Plan (nur laufende Sitzung) |
-| GET | `/api/preview/<kamera>.jpg?v=<state_id|live>` | Vorschau, JPEG, max. 640 px |
+| GET | `/api/preview/<kamera>.jpg?v=<state_id|live>` | Vorschau, JPEG, max. 640 px; gespeichert nur der aktuell zu prüfende Zustand |
 | POST | `/api/confirm` | Bestätigung |
 | POST | `/api/manual_capture` | `{}` |
 | POST | `/api/retake` | `{}` |
+| POST | `/api/accept_reference` | `{"reason": "...", "darts_on_board": [1]}`, nur in `BOARD_ABWEICHUNG` |
 | POST | `/api/skip_step` | `{"reason": "..."}`, Schritt und Abhängige als `uebersprungen` markiert |
 
 `/api/state`:
