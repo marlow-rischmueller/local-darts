@@ -93,10 +93,17 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--include-holdout", action="store_true")
     correct = sub.add_parser("correct", help="Belegung append-only nachträglich korrigieren")
     correct.add_argument("folder")
-    correct.add_argument("--state", required=True)
-    correct.add_argument("--darts-on-board", required=True, help="Nummern durch Komma getrennt; leer erlaubt")
+    target = correct.add_mutually_exclusive_group(required=True)
+    target.add_argument("--state")
+    target.add_argument("--scene")
+    correct.add_argument("--dart-set", type=int, choices=(1, 2))
+    correct.add_argument("--occlusion", choices=("keine", "teilweise", "stark"))
+    correct.add_argument("--darts-on-board", help="Nummern durch Komma getrennt; leer erlaubt")
     correct.add_argument("--reason", required=True)
     correct.add_argument("--by", required=True)
+    coverage = sub.add_parser("coverage", help="Bewertete Platzierungen nach Set, Sektor, Ring und Tag")
+    coverage.add_argument("folders", nargs="+")
+    coverage.add_argument("--json", action="store_true")
     return parser
 
 
@@ -254,13 +261,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_run(args, args.command == "simulate")
         if args.command == "verify":
             return _cmd_verify(args)
+        if args.command == "coverage":
+            from .coverage import coverage
+            result = coverage(args.folders)
+            if args.json:
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+            else:
+                for name, counts in result["datasets"].items():
+                    print(f"{name}: {counts}")
+                print(f"Gesamt: {result['gesamt']}")
+                print(f"Nur Holdout-Sektoren: {result['nur_holdout_sektoren']}")
+            return 0
         if args.command == "correct":
-            parts = args.darts_on_board.replace(",", " ").split()
+            parts = args.darts_on_board.replace(",", " ").split() if args.darts_on_board is not None else []
             if any(p not in ("1", "2", "3") for p in parts):
                 raise StoreError("--darts-on-board: nur Dartnummern 1 bis 3")
-            result = correct_dataset(args.folder, args.state, [int(p) for p in parts],
-                                     args.reason, args.by)
-            print(f"Korrektur {result['seq']}: {args.state} -> {result['darts_on_board']}")
+            result = correct_dataset(args.folder, args.state,
+                                     [int(p) for p in parts] if args.darts_on_board is not None else None,
+                                     args.reason, args.by, scene_id=args.scene,
+                                     dart_set=args.dart_set, occlusion=args.occlusion)
+            print(f"Korrektur {result['seq']}: {args.state or args.scene}")
             return 0
         return _cmd_report(args)
     except (StoreError, PlanError, CameraError, CalibrationError, CaptureError, OSError) as exc:

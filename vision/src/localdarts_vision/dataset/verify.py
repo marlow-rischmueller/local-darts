@@ -52,7 +52,7 @@ def _png_size(data: bytes) -> tuple[int, int] | None:
     return struct.unpack(">II", data[16:24])
 
 
-def verify_dataset(path: str | Path) -> VerifyReport:
+def verify_dataset(path: str | Path, *, include_holdout_corrections: bool = True) -> VerifyReport:
     ds = Path(path)
     report = VerifyReport(str(ds))
     try:
@@ -86,11 +86,23 @@ def verify_dataset(path: str | Path) -> VerifyReport:
         corrections = read_corrections(ds)
     except (StoreError, ValueError, OSError) as exc:
         report.errors.append(f"korrekturen.jsonl: {exc}")
+    scenes = {scene["scene_id"]: scene for scene in plan["scenes"]}
     for correction in corrections:
-        if correction['state_id'] not in states:
-            report.errors.append(f"Korrektur: unbekannte state_id {correction['state_id']}")
-        report.warnings.append(f"Korrektur {correction['seq']}: {correction['state_id']} -> "
-                               f"{correction['darts_on_board']} ({correction['by']}: {correction['reason']})")
+        state_id = correction.get("state_id")
+        scene_id = correction.get("scene_id")
+        if state_id is not None and state_id not in states:
+            report.errors.append(f"Korrektur: unbekannte state_id {state_id}")
+        if scene_id is not None and scene_id not in scenes:
+            report.errors.append(f"Korrektur: unbekannte scene_id {scene_id}")
+        target_scene = scene_id or states.get(state_id, {}).get("scene_id")
+        if not include_holdout_corrections and (
+                scenes.get(target_scene, {}).get("split") == "holdout"
+                or (state_id and (ds / STATES_HOLDOUT / state_id).is_dir())):
+            continue
+        details = {key: correction[key] for key in
+                   ("darts_on_board", "dart_set", "occlusion") if key in correction}
+        report.warnings.append(f"Korrektur {correction['seq']}: {state_id or scene_id} -> "
+                               f"{details} ({correction['by']}: {correction['reason']})")
     _check_images(ds, states, burst, report)
     _check_links(states, report)
     _check_plan(plan, states, skipped, report)
