@@ -215,3 +215,47 @@ def test_scene_sum_includes_the_empty_reference_decoding(tmp_path, monkeypatch):
     timing = json.loads((out / "timing.json").read_text(encoding="utf-8"))
     sums = [n["summe_s"] for n in _walk(timing) if isinstance(n, dict) and "summe_s" in n]
     assert sums == [pytest.approx(13.0)]
+
+
+def test_scene_sum_includes_scene_calibration_time_without_evaluable_placement(tmp_path, monkeypatch):
+    """Runde 3: --lage szene, Lagekorrektur 7 s, Referenz 5 s, Init 2 s, Replay 3 s -> summe_s = 17."""
+    import json
+    from types import SimpleNamespace
+
+    from localdarts_vision.evaluation import lage, runner
+
+    now = [0.0]
+    monkeypatch.setattr(runner, "time", SimpleNamespace(perf_counter=lambda: now[0]))
+
+    def fake_scene_calibrations(self, dataset_id, scene_id, empty_state_id, reader):
+        now[0] += 7.0
+        return make_calibrations(), 7.0
+
+    def fake_reader_factory(prep):
+        cams = len(prep.base)
+
+        def reader(state_id, cam, frame):
+            now[0] += 5.0 / cams
+            return render_all(EMPTY, SEED, 0)[cam]
+        return reader
+
+    def fake_replay(calibrations, empty_images, infos, load_frames, config, timing):
+        now[0] += 2.0
+        timing["init_s"] = 2.0
+        return [SimpleNamespace(state_id=i.state_id, kind=i.kind, seconds=3.0, darts=[],
+                                expects_empty=False, reported_empty=0) for i in infos[:1]]
+
+    monkeypatch.setattr(lage.LageProvider, "scene_calibrations", fake_scene_calibrations)
+    monkeypatch.setattr(runner, "_reader", fake_reader_factory)
+    monkeypatch.setattr(runner, "replay_scene", fake_replay)
+    from test_evaluation_lage import board_image
+
+    references = {cam: board_image(None) for cam in ("S15", "S16", "S20")}
+    scene = Scene("P01", [Place(1, (S20.x, S20.y), outcome="unbestimmt")])
+    built = build_dataset(tmp_path, [scene], images=lambda *a: render_all(EMPTY, SEED, a[4])[a[3]],
+                          calibrations=make_calibrations(), references=references)
+    out = tmp_path / "out"
+    assert run_cli(built, out, locator="pk05", modus="automat", lage="szene") == 0
+    timing = json.loads((out / "timing.json").read_text(encoding="utf-8"))
+    sums = [n["summe_s"] for n in _walk(timing) if isinstance(n, dict) and "summe_s" in n]
+    assert sums == [pytest.approx(17.0)]
