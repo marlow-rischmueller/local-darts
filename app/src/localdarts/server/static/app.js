@@ -55,16 +55,31 @@ function show(node, text) {
 
 /* Netzwerk */
 
+const REQUEST_TIMEOUT_MS = (() => {
+  const v = Number(new URLSearchParams(location.search).get("request_timeout_ms"));
+  return Number.isFinite(v) && v >= 100 && v <= 60000 ? v : 8000;
+})();
+
+/* Zeitgrenze für den gesamten Request einschließlich Antwortkörper */
 async function api(method, path, body) {
   const init = { method, headers: { "X-LocalDarts": "1" } };
   if (body !== undefined) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
-  const r = await fetch(path, init);
-  let data = null;
-  try { data = await r.json(); } catch { data = null; }
-  return { code: r.status, data };
+  const ctl = new AbortController();
+  init.signal = ctl.signal;
+  const timer = setTimeout(() => ctl.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = () => Object.assign(new Error("timeout"), { timeout: true });
+  try {
+    let r;
+    try { r = await fetch(path, init); } catch (e) { throw ctl.signal.aborted ? timeout() : e; }
+    let data = null;
+    try { data = await r.json(); } catch { if (ctl.signal.aborted) throw timeout(); data = null; }
+    return { code: r.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function setConn(ok, text) {
@@ -136,16 +151,25 @@ async function send(build, lockKey, cooldownMs = 0) {
   show($("notice"), "");
   let res = null;
   try {
+    let timeouts = 0;
     for (let attempt = 0; res === null; attempt++) {
       try {
         res = await api("POST", `/api/matches/${encodeURIComponent(app.matchId)}/commands`, command);
-      } catch {
+      } catch (e) {
+        if (e.timeout && ++timeouts >= 2) break;  /* einmal wiederholt: gleiche Nutzlast, gleiche command_id */
         setConn(false, "Keine Verbindung, sende erneut ...");
         await new Promise((ok) => setTimeout(ok, nextPollDelay(attempt)));
       }
     }
   } finally {
     app.inflight.delete(lockKey);
+  }
+  if (res === null) {
+    setConn(false, "Keine Antwort vom Server");
+    show($("notice"), "Keine Antwort vom Server. Bitte Stand prüfen und erneut versuchen.");
+    loadState().catch(() => {});
+    render();
+    return;
   }
   const d = res.data || {};
   if (d.state) applyState(d.state);

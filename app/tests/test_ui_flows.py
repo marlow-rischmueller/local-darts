@@ -381,3 +381,41 @@ def test_selection_made_before_pending_response_survives_it(page, server):
     page.wait(IDLE)
     s = state(server, mid)
     assert [d["segment"] for d in s["darts"]] == ["D10"]
+
+
+HANG = """(() => {
+  const orig = window.fetch.bind(window);
+  window.__ids = [];
+  window.__mode = %s;
+  window.__hang = true;
+  const never = (signal) => new Promise((_, rej) => signal.addEventListener(
+    'abort', () => rej(new DOMException('abort', 'AbortError'))));
+  window.fetch = (u, i) => {
+    if (window.__hang && i && i.method === 'POST' && String(u).endsWith('/commands')) {
+      window.__ids.push(JSON.parse(i.body).command_id);
+      if (window.__mode === 'fetch') return never(i.signal);
+      return orig(u, i).then((r) => ({ status: r.status, json: () => never(i.signal) }));
+    }
+    return orig(u, i);
+  };
+})()"""
+
+
+@pytest.mark.parametrize("mode", ["fetch", "body"])
+def test_hanging_request_times_out_retries_once_and_releases_lock(page, server, mode):
+    st = new_match(server)
+    mid = st["match_id"]
+    page.goto(f"{server}/?match={mid}&request_timeout_ms=300")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.js(HANG % json.dumps(mode))
+    page.click_text("#numbers button", "20")
+    page.wait("!document.getElementById('notice').hidden", "Fehleranzeige nach Zeitgrenze", timeout=5)
+    ids = page.js("window.__ids")
+    assert len(ids) == 2 and ids[0] == ids[1], ids
+    page.js("window.__hang = false")
+    page.click_text("#numbers button", "5")  # Sperre ist gelöst
+    page.wait("document.querySelectorAll('.slot:not(:disabled)').length >= 1 && "
+              "document.getElementById('game').getAttribute('aria-busy') === 'false'", "Antwort")
+    time.sleep(0.5)
+    darts = [d["segment"] for d in state(server, mid)["darts"]]
+    assert darts == (["S5"] if mode == "fetch" else ["S20", "S5"])
