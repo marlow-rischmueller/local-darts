@@ -261,3 +261,9 @@ test('Belegung wird ausdrücklich gelesen', async () => {
   assert.ok(acceptPayload({ reason: 'x', darts: '1,1' }).error);
   assert.ok(acceptPayload({ reason: 'x', darts: '4' }).error);
 });
+
+test('Hinweis der Sitzung steht im Banner', async () => {
+  const { viewModel } = await load();
+  const vm = viewModel({ phase: 'RUHE_ABWARTEN', notice: 'Bild nicht ruhig, Aufnahme wiederholt, 2-mal' });
+  assert.match(vm.banner.text, /wiederholt, 2-mal/);
+});

@@ -890,3 +890,156 @@ def test_identity_window_starts_after_first_fresh_frames(scripted, monkeypatch):
     source = LiveCameras({c: None for c in CAMS})
     source.start()
     assert len(calls) == 2
+
+
+# --- Review 3 --------------------------------------------------------------------------------------
+
+def _scenes():
+    return [make_scene("P01", "F01", spec=ONE), make_scene("P02", "F02", spec=ONE)]
+
+
+def _empty_of(ds, scene_id):
+    return [s for s in state_jsons(ds) if s["kind"] == "empty" and s["scene_id"] == scene_id]
+
+
+def _stray_dart(tmp_path):
+    """Dart 1 aufnehmen, `retake`, überspringen; die Entnahme entfällt, der Dart bleibt stecken."""
+    e = make_env(tmp_path, scenes=_scenes())
+    e.drv.until("BEREIT")
+    e.rig.place(1)
+    e.drv.until("BESTAETIGUNG")
+    e.session.retake()
+    e.session.skip_step("Schritt nicht möglich")
+    return e
+
+
+def test_stray_dart_blocks_empty_of_next_scene(tmp_path):
+    e = _stray_dart(tmp_path)
+    assert e.drv.until(("BOARD_ABWEICHUNG", "BEREIT")) == "BOARD_ABWEICHUNG"
+    e.drv.run(3)
+    state = e.session.state()
+    assert state["scene"]["scene_id"] == "P02" and "Board ist nicht leer" in state["phase_text"]
+    assert not _empty_of(e.ds, "P02")
+    e.rig.remove([1])
+    assert e.drv.until("BEREIT") == "BEREIT"
+    first = _empty_of(e.ds, "P01")[0]
+    empty = _empty_of(e.ds, "P02")[0]
+    assert empty["flags"] == [] and empty["leer_basis"]["state_id"] == first["state_id"]
+
+
+def test_resume_before_empty_runs_same_check(tmp_path):
+    e = _stray_dart(tmp_path)
+    e.drv.until(("BOARD_ABWEICHUNG", "BEREIT"))
+    del e.session, e.store
+    e2 = make_env(tmp_path, scenes=_scenes(), resume=True)
+    e2.rig.place(1)
+    assert e2.drv.until(("BOARD_ABWEICHUNG", "BEREIT")) == "BOARD_ABWEICHUNG"
+    assert not _empty_of(e2.ds, "P02")
+
+
+def test_reported_darts_keep_scene_locked_until_removed(tmp_path):
+    e = _stray_dart(tmp_path)
+    e.drv.until("BOARD_ABWEICHUNG")
+    e.drv.run(2)
+    e.session.accept_reference({"reason": "Dart steckt noch", "darts_on_board": [1]})
+    e.drv.run(3)
+    state = e.session.state()
+    assert state["phase"] == "BOARD_ABWEICHUNG" and state["deviation"]["darts_on_board"] == [1]
+    assert not _empty_of(e.ds, "P02")
+    e.rig.remove([1])
+    assert e.drv.until("BEREIT") == "BEREIT"
+    assert _empty_of(e.ds, "P02")[0]["darts_on_board"] == []
+
+
+def test_empty_accept_after_light_change_is_flagged(tmp_path):
+    e = _stray_dart(tmp_path)
+    e.drv.until("BOARD_ABWEICHUNG")
+    e.drv.run(2)
+    e.session.accept_reference({"reason": "Licht verändert, Board leer", "darts_on_board": []})
+    assert e.drv.until("BEREIT") == "BEREIT"
+    empty = _empty_of(e.ds, "P02")[0]
+    assert "zustand_verschoben_bestaetigt" in empty["flags"] and empty["darts_on_board"] == []
+
+
+def test_manual_capture_cannot_bypass_empty_check(tmp_path):
+    e = _stray_dart(tmp_path)
+    e.drv.until("REFERENZ_STABILISIERT")
+    with pytest.raises(CaptureError):
+        e.session.manual_capture(e.drv.t)
+
+
+def test_empty_basis_follows_confirmed_empty_and_resume(tmp_path):
+    e = make_env(tmp_path, scenes=_scenes())
+    _dart_one_confirmed(e)
+    e.rig.remove([1])
+    e.drv.until("BESTAETIGUNG")
+    confirm_current(e.session)
+    removed = _state(e.ds, "P01-2")
+    assert removed["leer_technisch_bestaetigt"] is True
+    del e.session, e.store
+    e2 = make_env(tmp_path, scenes=_scenes(), resume=True)
+    assert e2.drv.until("BEREIT") == "BEREIT"
+    assert _empty_of(e2.ds, "P02")[0]["leer_basis"]["state_id"] == removed["state_id"]
+    assert verify_dataset(e2.ds).errors == [x for x in verify_dataset(e2.ds).errors
+                                            if "Leer-Basis" not in x]
+
+
+def test_verify_finds_empty_without_basis_check(tmp_path):
+    e = _stray_dart(tmp_path)
+    e.session._empty_basis = None  # Sperre ausgeschaltet: `empty` entsteht mit steckendem Dart
+    assert e.drv.until(("BOARD_ABWEICHUNG", "BEREIT")) == "BEREIT"
+    assert any("Leer-Basis" in text for text in verify_dataset(e.ds).errors)
+
+
+def test_verify_finds_empty_deviating_from_basis(tmp_path, monkeypatch):
+    e = make_env(tmp_path, scenes=_scenes())
+    real = e.store.publish
+
+    def publish(record, bursts, devices=None):
+        if record.get("leer_basis"):
+            record["leer_basis"]["changed_px"]["S15"] = 500
+        return real(record, bursts, devices)
+
+    monkeypatch.setattr(e.store, "publish", publish)
+    _dart_one_confirmed(e)
+    e.rig.remove([1])
+    e.drv.until("BESTAETIGUNG")
+    confirm_current(e.session)
+    e.drv.until("BEREIT")
+    assert any("Leer-Basis" in text for text in verify_dataset(e.ds).errors)
+
+
+def _flicker_once(e):
+    e.rig.spots.clear()
+    e.drv.until("AUFNAHME")
+    e.drv.tick()
+    e.rig.spots.add((640, 300))
+    assert e.drv.until(("RUHE_ABWARTEN", "BESTAETIGUNG")) == "RUHE_ABWARTEN"
+
+
+def test_repeated_inconsistent_bursts_are_visible(tmp_path):
+    e = _two(tmp_path)
+    e.drv.until("BEREIT")
+    e.rig.place(1)
+    _flicker_once(e)
+    assert e.session.state()["notice"] == "Bild nicht ruhig, Aufnahme wiederholt, 1-mal"
+    _flicker_once(e)
+    state = e.session.state()
+    assert state["notice"] == "Bild nicht ruhig, Aufnahme wiederholt, 2-mal"
+    assert "burst_inkonsistent" in state["capture"]["flags"]
+    assert e.drv.until("BESTAETIGUNG") == "BESTAETIGUNG"
+    assert e.session.state()["notice"] is None
+    assert "burst_inkonsistent" not in e.session.state()["capture"]["flags"]
+
+
+def test_manual_inconsistent_burst_sets_flag_and_publishes_nothing(tmp_path):
+    e = _two(tmp_path)
+    e.drv.until("BEREIT")
+    e.drv.run(2)
+    count = len(state_dirs(e.ds))
+    e.session.manual_capture(e.drv.t)
+    _spot_in_burst(e, wait=False)
+    assert e.drv.until(("RUHE_ABWARTEN", "BESTAETIGUNG")) == "RUHE_ABWARTEN"
+    state = e.session.state()
+    assert "burst_inkonsistent" in state["capture"]["flags"] and state["notice"]
+    assert len(state_dirs(e.ds)) == count
