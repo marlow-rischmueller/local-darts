@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 import cv2
@@ -31,8 +32,18 @@ def _overlay(calibration, image, geometry):
     return result
 
 
-def calibrate_fit(*, camera, images, start, out) -> None:
-    """Erzeugt neue board/Baseline/Referenz/Overlay/Report, ohne Eingaben zu schreiben."""
+def calibrate_fit(*, camera, images, start, out, confirm_board_empty: bool = False) -> None:
+    """Erzeugt neue Artefakte nach Nutzerbestätigung eines leeren Boards im Bildsatz."""
+    if confirm_board_empty is not True:
+        raise CalibrationError(
+            "Leeres Board in allen Eingabebildern ausdrücklich mit --confirm-board-empty bestätigen; "
+            "die Bildprüfung schließt dünne Darts nicht aus. Overlay-Sichtprüfung nötig."
+        )
+    board_empty = {
+        "confirmed_by_user": True,
+        "confirmed_at": datetime.now(timezone.utc).isoformat(),
+        "limitation": "Bildprüfung schließt dünne Darts nicht aus; Bestätigung und Overlay-Sichtprüfung nötig",
+    }
     target = Path(out)
     if target.exists():
         raise CalibrationError(f"Ziel muss ein neuer Ordner sein; board.json wird nie überschrieben: {target}")
@@ -66,7 +77,8 @@ def calibrate_fit(*, camera, images, start, out) -> None:
         if not ok:
             raise CalibrationError(f"PNG nicht kodierbar: {name}")
         encoded[name] = data.tobytes()
-    report_text = json.dumps(fitted.report, indent=2, ensure_ascii=False, allow_nan=False)
+    report = {**fitted.report, "board_empty": board_empty}
+    report_text = json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False)
     target.parent.mkdir(parents=True, exist_ok=True)
     # Same filesystem: the complete directory becomes visible in one rename.
     # TemporaryDirectory also cleans up write errors and KeyboardInterrupt.
@@ -77,7 +89,7 @@ def calibrate_fit(*, camera, images, start, out) -> None:
             (pending / name).write_bytes(data)
         save_baseline(pending / "baseline.json", baseline)
         (pending / "fit-report.json").write_text(report_text, encoding="utf-8")
-        save_calibration(pending / "board.json", cal, fit=fitted.report)
+        save_calibration(pending / "board.json", cal, fit=report)
         if target.exists():
             raise CalibrationError(f"Ziel wurde während des Fits angelegt: {target}")
         pending.rename(target)
