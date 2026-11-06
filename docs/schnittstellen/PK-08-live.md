@@ -56,3 +56,12 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 - `error` gilt als Verlust der Bereitschaft (wie `ready=false`, mit `UNBEKANNT`), bis der Worker wieder `ready=true` meldet.
 - `command_id`: `live:<boot>:<lauf>:<seq>`. `boot` ist je Bridge-Instanz eindeutig (Standard zufällig, in Tests injizierbar über `boot_id`). Eigene IDs wie `lost` und `end` enthalten `boot` ebenfalls.
 - Hub: `live` belegt einen eigenen Platz je Abonnement (nur der neueste Stand). Ein `state` wird nie durch `live` verdrängt.
+
+## Festlegungen PK-08b (07.11.2026)
+- `live.main(argv, *, stdin, stdout, stderr, source_factory, clock, sleep) -> int`. `source_factory(devices)` liefert `start()`, `stop()`, `frames()` (blockiert, Dict je Kamera oder `None` bei unvollständigem Satz), `status()`. Identitätsprüfung liegt in der Quelle. Zeit für `feed` aus `clock()` direkt nach `frames()`.
+- `live.compensate` und `live.DetectionMachine` sind Modulattribute. Kalibrierverzeichnis `<dir>/<Kamera>/board.json` und `board_reference.png`.
+- `--devices 0,1,2`, Standard `0,1,2`.
+- Vor der ersten Marke sendet der Worker keine `dart`- und keine `board`-Zeile; `ready` bleibt `false`.
+- Ungültige Eingabezeilen wirken nicht und bekommen keine Antwort auf stdout; Hinweis nur auf stderr.
+- Beim Rebinding wird ein noch berechneter Dart verworfen, nie unter neuer Bindung gesendet.
+- Nach Kameraausfall und wieder vollständigen Bildern: erst `status` mit `ready=true` senden, wenn Bildsätze wieder vollständig sind, der Automat bleibt bis zur nächsten Marke ohne Wertung. Der Exit-Code bei Kalibrierfehlern ist 0, wenn stdin-EOF den Worker sauber beendet.
