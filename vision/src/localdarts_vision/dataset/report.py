@@ -74,7 +74,12 @@ def build_report(path: str | Path, include_holdout: bool = False) -> Path:
         row = "".join(f"<td>{escape(str(cell))}</td>" for cell in cells)
         row += f"<td>{_confirmed(state)}</td>"
         row += f"<td class=f>{escape(', '.join(state.get('flags', [])))}</td>"
-        row += f"<td>{escape(str(state.get('darts_on_board')))}</td>"
+        occupancy = str(state.get('darts_on_board'))
+        if state.get('korrigiert'):
+            correction = state['korrektur']
+            occupancy += (f" → {state['effective_darts_on_board']} (Korrektur: "
+                          f"{correction['by']}: {correction['reason']})")
+        row += f"<td>{escape(occupancy)}</td>"
         row += "".join(f"<td>{change.get(c, {}).get('changed_px', '')}</td>" for c in cameras)
         rows.append(f"<tr>{row}</tr>")
         images = []

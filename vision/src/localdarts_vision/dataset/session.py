@@ -181,7 +181,8 @@ class CaptureSession:
         skipped = self.store.skipped
         basis = next((s for s in reversed(states) if s["kind"] == "empty"
                       or (s["kind"] == "removed" and s["confirmed"]
-                          and s.get("leer_technisch_bestaetigt"))), None)
+                          and s.get("leer_technisch_bestaetigt")
+                          and not s["darts_on_board"])), None)
         if basis is not None:
             self._empty_basis = self._reduced_of(basis["state_id"])
             self._empty_basis_id = basis["state_id"]
@@ -206,12 +207,10 @@ class CaptureSession:
                     position = step_index
                     break
                 self._confirmed[step["step_id"]] = state["confirmed"]
-                if step["action"] == "place":
-                    if state["confirmed"]["outcome"] != "nicht_platziert":
-                        board.append(step["dart"])
-                else:
-                    board = [d for d in board if d not in step["darts"]]
-                    removed.update(step["darts"])
+                named = list(state["darts_on_board"])
+                removed.update(set(board) - set(named))
+                removed.difference_update(named)
+                board = named
             if position is not None:
                 self._scene_index, self._step_index = index, position
                 self._board, self._removed = board, removed
@@ -247,7 +246,19 @@ class CaptureSession:
     @property
     def _step(self) -> dict | None:
         steps = self._scene["steps"]
-        return steps[self._step_index] if self._step_index < len(steps) else None
+        if self._step_index >= len(steps):
+            return None
+        step = steps[self._step_index]
+        if step["action"] == "remove":
+            darts = [d for d in step["darts"] if d in self._board]
+            if darts != step["darts"]:
+                stay = [d for d in self._board if d not in darts]
+                instruction = "Bitte Darts {} entfernen; {}.".format(
+                    ", ".join(map(str, darts)) or "keine",
+                    "Darts " + ", ".join(map(str, stay)) + " stecken lassen" if stay
+                    else "danach Board leer prüfen")
+                return {**step, "darts": darts, "instruction": instruction}
+        return step
 
     def _event(self, name: str, **fields: Any) -> None:
         self.store.event(name, **fields)
@@ -602,14 +613,21 @@ class CaptureSession:
             if any(v["changed_fraction"] > self.config.max_change_fraction for v in change.values()):
                 flags.append("grossflaechige_aenderung")
         if kind == "after":
-            darts = [*self._board, step["dart"]]
+            darts = list(dict.fromkeys([*self._board, step["dart"]]))
+            if step["dart"] in self._board:
+                flags.append("dart_bereits_gesteckt")
         elif kind == "removed":
             darts = [d for d in self._board if d not in step["darts"]]
-            if not darts and self._empty is not None:
-                empty = all(self._diff(reduced[c], self._empty[c], c)[0]
-                            < self.config.min_change_px for c in self.cameras)
+            basis = self._empty_basis if self._empty_basis is not None else self._empty
+            if basis is not None:
+                changed = {c: self._diff(reduced[c], basis[c], c)[0] for c in self.cameras}
+                extra["leer_vergleich"] = {"state_id": self._empty_basis_id,
+                    "min_change_px": self.config.min_change_px, "changed_px": changed}
+                empty = all(px < self.config.min_change_px for px in changed.values())
                 extra["leer_technisch_bestaetigt"] = empty
-                if not empty:
+                if darts and empty:
+                    flags.append("leer_statt_teilentnahme")
+                elif not darts and not empty:
                     flags.append("leer_nicht_bestaetigt")
         if burst.accepted is not None:
             darts = list(burst.accepted["darts_on_board"])
@@ -626,6 +644,7 @@ class CaptureSession:
         else:
             step_id = step["step_id"]
         return {"scene_id": scene["scene_id"], "step_id": step_id, "for_step": step["step_id"],
+                "dart_set": scene.get("dart_set"),
                 "split": scene["split"], "kind": kind,
                 "prev_state_id": self._last.state_id if kind != "empty" and self._last else None,
                 "darts_on_board": darts, "ausloeser": burst.ausloeser,
@@ -770,24 +789,40 @@ class CaptureSession:
                      "annotator": self.annotator, "confirmed_at": format_utc(utc_now())}
         darts = None
         if step["action"] == "place":
+            if step["dart"] in self._board and outcome != "nicht_platziert":
+                raise ConfirmError(f"Dart {step['dart']} steckt laut bestätigter Belegung noch; "
+                                   "Aufnahme wiederholen und tatsächliche Belegung korrigieren")
             self._check_place(payload, step, outcome, confirmed, flags)
             if outcome == "nicht_platziert":
                 darts = list(self._board)
         elif outcome in ("unbestimmt", "nicht_platziert"):
             raise ConfirmError("Entnahme kann nur bestätigt oder korrigiert werden")
+        else:
+            if "leer_statt_teilentnahme" in self._pending["flags"] and "darts_on_board" not in payload:
+                raise ConfirmError("darts_on_board ist bei leer_statt_teilentnahme Pflicht")
+            if "darts_on_board" in payload:
+                darts = payload["darts_on_board"]
+                if (not isinstance(darts, list) or not all(type(d) is int for d in darts)
+                        or len(set(darts)) != len(darts) or not set(darts) <= set(self._board)):
+                    raise ConfirmError("darts_on_board muss eine eindeutige Teilmenge der steckenden Darts sein")
+                if set(darts) != set(self._pending["darts_on_board"]):
+                    flags.append("belegung_korrigiert")
+                confirmed["darts_on_board"] = list(darts)
+        previous_board = set(self._board)
         state = self.store.confirm(self._pending["state_id"], confirmed, flags, darts)
         self._confirmed[step["step_id"]] = confirmed
         self._board = list(state["darts_on_board"])
-        if state.get("leer_technisch_bestaetigt"):
+        if state.get("leer_technisch_bestaetigt") and not self._board:
             self._empty_basis, self._empty_basis_id = self._last.reduced, state["state_id"]
-        if step["action"] == "remove":
-            self._removed.update(step["darts"])
+        self._removed.update(previous_board - set(self._board))
+        self._removed.difference_update(self._board)
         self._pending = None
         self._ref = None
         self._notice = None
         self._step_index += 1
-        if outcome == "nicht_platziert":
-            self._skip_dependents("dart_nicht_platziert")
+        if outcome == "nicht_platziert" or "belegung_korrigiert" in flags:
+            self._skip_dependents("belegung_korrigiert" if "belegung_korrigiert" in flags
+                                  else "dart_nicht_platziert")
         self._skip_done_steps()
         if self._step is None:
             self._after_step()
@@ -852,6 +887,9 @@ class CaptureSession:
             "schema": 1, "dataset_id": self.dataset_id, "plan_id": self.plan.plan_id,
             "split": scene["split"], "phase": self.phase, "phase_text": self._phase_text(step),
             "scene": {"scene_id": scene["scene_id"], "index": self._scene_index + 1,
+                      "dart_set": scene.get("dart_set"),
+                      "dart_set_changed": self._scene_index > 0 and scene.get("dart_set")
+                      != self._scenes[self._scene_index - 1].get("dart_set"),
                       "count": len(self._scenes), "tags": scene.get("tags", [])},
             "step": None if step is None else {
                 **step, "index": steps_before + self._step_index + 1, "count": steps_total},
@@ -860,6 +898,9 @@ class CaptureSession:
                             "motion": cam.motion, "changed_px": cam.changed_px,
                             "reason": cam.reason} for c, cam in self._cams.items()},
             "capture": {"state_id": pending["state_id"] if pending else None,
+                        "darts_on_board": list(pending["darts_on_board"]) if pending else [],
+                        "darts_before": list(self._board),
+                        "leer_vergleich": pending.get("leer_vergleich") if pending else None,
                         "flags": pending["flags"] if pending
                         else ["burst_inkonsistent"] if repeats else [],
                         "ausloeser": pending["ausloeser"] if pending else None,
@@ -897,11 +938,15 @@ class CaptureSession:
         pending_step = self._pending["for_step"] if self._pending else None
         result = []
         skipped = self.store.skipped
-        for planned in scene["steps"]:
+        latest = {}
+        for i, planned in enumerate(scene["steps"]):
+            if planned["action"] == "place" and (planned["dart"] not in latest or i <= self._step_index):
+                latest[planned["dart"]] = planned
+        for planned in latest.values():
             if planned["action"] != "place" or planned["step_id"] in skipped:
                 continue
             dart = planned["dart"]
-            if dart in self._removed:
+            if dart in self._removed and not (step and step["action"] == "place" and step["dart"] == dart):
                 continue
             step_id = planned["step_id"]
             confirmed = self._confirmed.get(step_id)

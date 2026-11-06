@@ -96,6 +96,9 @@ def _check_scene(scene: Any, seen_scenes: set[str], seen_steps: set[str],
     if sid in seen_scenes:
         raise PlanError(f"scene_id doppelt: {sid}")
     seen_scenes.add(sid)
+    if "dart_set" in scene and (type(scene["dart_set"]) is not int
+                                or scene["dart_set"] not in (1, 2)):
+        raise PlanError(f"{sid}: unbekanntes dart_set {scene['dart_set']!r}")
     split, family = scene.get("split"), scene.get("family")
     if split not in SPLITS:
         raise PlanError(f"{sid}: unbekannter split {split!r}")

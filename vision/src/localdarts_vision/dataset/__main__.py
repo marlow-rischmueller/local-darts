@@ -31,6 +31,7 @@ from .store import (
     describe_calibration,
     ensure_free_space,
     resolve_root,
+    correct_dataset,
 )
 from .verify import format_report, verify_dataset
 
@@ -90,6 +91,12 @@ def build_parser() -> argparse.ArgumentParser:
     report = sub.add_parser("report", help="report.html erzeugen")
     report.add_argument("folder")
     report.add_argument("--include-holdout", action="store_true")
+    correct = sub.add_parser("correct", help="Belegung append-only nachträglich korrigieren")
+    correct.add_argument("folder")
+    correct.add_argument("--state", required=True)
+    correct.add_argument("--darts-on-board", required=True, help="Nummern durch Komma getrennt; leer erlaubt")
+    correct.add_argument("--reason", required=True)
+    correct.add_argument("--by", required=True)
     return parser
 
 
@@ -247,6 +254,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_run(args, args.command == "simulate")
         if args.command == "verify":
             return _cmd_verify(args)
+        if args.command == "correct":
+            parts = args.darts_on_board.replace(",", " ").split()
+            if any(p not in ("1", "2", "3") for p in parts):
+                raise StoreError("--darts-on-board: nur Dartnummern 1 bis 3")
+            result = correct_dataset(args.folder, args.state, [int(p) for p in parts],
+                                     args.reason, args.by)
+            print(f"Korrektur {result['seq']}: {args.state} -> {result['darts_on_board']}")
+            return 0
         return _cmd_report(args)
     except (StoreError, PlanError, CameraError, CalibrationError, CaptureError, OSError) as exc:
         print(f"Fehler: {exc}", file=sys.stderr)

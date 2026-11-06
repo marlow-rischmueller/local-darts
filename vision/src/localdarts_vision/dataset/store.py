@@ -33,6 +33,8 @@ DATASET_SCHEMA = "localdarts.dataset/1"
 DATASET_FILE = "dataset.json"
 PLAN_FILE = "plan.json"
 EVENTS_FILE = "events.jsonl"
+CORRECTIONS_FILE = "korrekturen.jsonl"
+DART_SETS = {"1": "Standard", "2": "kürzer"}
 STATE_FILE = "state.json"
 STATES = "states"
 STATES_HOLDOUT = "states_holdout"
@@ -172,6 +174,11 @@ def check_chain(data: bytes) -> tuple[list[dict], list[str]]:
             prev = sha256_bytes(line)
             expected += 1
             continue
+        if not isinstance(event, dict):
+            problems.append(f"Zeile {number}: JSON-Objekt erwartet")
+            prev = sha256_bytes(line)
+            expected += 1
+            continue
         if event.get("seq") != expected:
             problems.append(f"Zeile {number}: seq {event.get('seq')}, erwartet {expected}")
         if event.get("prev_sha256") != prev:
@@ -263,7 +270,8 @@ class DatasetStore:
         document = {"schema": DATASET_SCHEMA, "art": "hand_platziert", "warnung": DATASET_WARNING,
                     "dataset_id": dataset_id, "plan_id": plan.plan_id, "plan_sha256": plan.sha256,
                     "created_at": format_utc(utc_now()), "git": detect_git_commit(),
-                    "config": None, "cameras": None, "light": None, "calibration": None, **meta}
+                    "config": None, "cameras": None, "light": None, "calibration": None, **meta,
+                    "dart_sets": DART_SETS}
         _dump_json(path / DATASET_FILE, document)
         store = cls(path, plan)
         store.log.path.touch()
@@ -491,6 +499,7 @@ class DatasetView:
         self.split_of = {scene["scene_id"]: scene["split"] for scene in self.plan["scenes"]}
 
     def states(self, split: str = "dev", allow_holdout: bool = False) -> list[dict]:
+        corrections = {c["state_id"]: c for c in read_corrections(self.path)}
         if split == "holdout":
             if not allow_holdout:
                 raise HoldoutLocked("Holdout gesperrt; nur mit allow_holdout=True")
@@ -504,9 +513,63 @@ class DatasetView:
                 state = json.loads(file.read_text(encoding="utf-8"))
                 if self.split_of.get(state["scene_id"]) == split:
                     state["dir"] = str(state_dir)
+                    correction = corrections.get(state["state_id"])
+                    state["effective_darts_on_board"] = list(
+                        correction["darts_on_board"] if correction else state["darts_on_board"])
+                    state["korrigiert"] = correction is not None
+                    if correction:
+                        state["korrektur"] = correction
                     result.append(state)
         return result
 
 
 def open_dataset(path: str | Path) -> DatasetView:
     return DatasetView(Path(path))
+
+
+def _check_correction(record: Mapping[str, Any]) -> None:
+    darts = record.get("darts_on_board")
+    if (not isinstance(darts, list) or not all(type(d) is int and d in (1, 2, 3) for d in darts)
+            or len(set(darts)) != len(darts)):
+        raise StoreError("Korrektur: darts_on_board muss eindeutige Dartnummern 1 bis 3 enthalten")
+    for name in ("state_id", "reason", "by"):
+        if not isinstance(record.get(name), str) or not record[name].strip():
+            raise StoreError(f"Korrektur: {name} fehlt")
+
+
+def read_corrections(path: str | Path) -> list[dict]:
+    file = Path(path) / CORRECTIONS_FILE
+    if not file.exists():
+        return []
+    data = file.read_bytes()
+    records, problems = check_chain(data)
+    if data and not data.endswith(b"\n"):
+        problems.append("unvollständige letzte Zeile")
+    if problems:
+        raise StoreError(f"{CORRECTIONS_FILE}: {problems[0]}")
+    for record in records:
+        _check_correction(record)
+    return records
+
+
+def correct_dataset(path: str | Path, state_id: str, darts_on_board: list[int],
+                    reason: str, by: str) -> dict:
+    """Nur den Korrekturstrom ergänzen; Originalzustände und Ereignisse bleiben unverändert."""
+    ds = Path(path)
+    if not (ds / DATASET_FILE).is_file():
+        raise StoreError(f"Datensatz nicht gefunden: {ds}")
+    record = {"state_id": state_id, "darts_on_board": darts_on_board,
+              "reason": reason.strip(), "by": by.strip()}
+    _check_correction(record)
+    known = {p.parent.name for sub in (STATES, STATES_HOLDOUT)
+             for p in (ds / sub).glob(f"*/{STATE_FILE}")}
+    if state_id not in known:
+        raise StoreError(f"Korrektur: unbekannte state_id {state_id}")
+    read_corrections(ds)  # Nie eine beschädigte oder zerrissene Kette reparieren/überschreiben.
+    log = EventLog(ds / CORRECTIONS_FILE)
+    if log.path.exists():
+        data = log.path.read_bytes()
+        lines = data.splitlines()
+        log.seq = len(lines)
+        log.prev = sha256_bytes(lines[-1]) if lines else None
+    return log.append("korrektur", **record)

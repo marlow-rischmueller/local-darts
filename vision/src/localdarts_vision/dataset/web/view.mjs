@@ -32,6 +32,7 @@ export function viewModel(input = {}) {
     const actual = d.confirmed?.position;
     const p = point(actual) && actual.method !== 'keine' ? actual : d.planned;
     return { dart: d.dart, label: String(d.dart ?? '?'), kind: d.status ?? 'offen',
+      removing: state.step?.action === 'remove' && list(state.step.darts).includes(d.dart),
       x_mm: p?.x_mm ?? null, y_mm: p?.y_mm ?? null, planned: d.planned ?? null,
       confirmed: d.confirmed ?? null, positionKnown: point(actual) && actual.method !== 'keine',
       field: d.confirmed?.field ?? d.planned?.field ?? '—' };
@@ -42,9 +43,17 @@ export function viewModel(input = {}) {
   const boundary = target?.boundary;
   const deviation = phase === 'BOARD_ABWEICHUNG' ? state.deviation ?? {} : null;
   const expected = list(deviation?.darts_on_board).join(', ');
+  const emptyWarning = phase === 'BESTAETIGUNG' && list(state.capture?.flags).includes('leer_statt_teilentnahme');
+  const setText = state.scene?.dart_set ? `${state.scene.dart_set_changed ? 'SETWECHSEL · ' : ''}Set ${state.scene.dart_set} verwenden` : '';
+  const boundaryHint = phase === 'BESTAETIGUNG' && boundary ? 'Spitze prüfen; im Zweifel Unbestimmt wählen.' : '';
   return {
-    phase, banner: { text: [title, state.phase_text, state.notice, ...errors].filter(Boolean).join(' · '), severity },
-    instruction: step.action === 'remove' ? 'Alle Darts entfernen' : step.instruction ?? state.phase_text ?? 'Auf Sitzung warten …',
+    phase, banner: { text: [setText, title, state.phase_text, step.action === 'remove' ? step.instruction : '',
+      emptyWarning ? 'Board wirkt leer statt Teilentnahme. Belegung mit „Steckt noch“ ausdrücklich prüfen.' : '',
+      boundaryHint, state.notice, ...errors].filter(Boolean).join(' · '),
+      severity: emptyWarning || state.scene?.dart_set_changed && ['STARTEN', 'REFERENZ_STABILISIERT'].includes(phase) ? 'warnung' : severity },
+    instruction: step.instruction ?? state.phase_text ?? 'Auf Sitzung warten …',
+    occupancy: list(state.capture?.darts_before).map(dart => ({ dart,
+      checked: list(state.capture?.darts_on_board).includes(dart) })),
     darts, target, showZoom: targetPoint && (!!boundary || near),
     boundaryText: boundary ? `Spitze auf der ${boundary.side ?? target.field}-Seite, ${boundary.distance_mm ?? '?'} mm neben dem Draht` : 'Enger Cluster · Zielposition in der Mitte · Ausschnitt ±30 mm',
     showConfirm: phase === 'BESTAETIGUNG', showManual: !['BESTAETIGUNG', 'BOARD_ABWEICHUNG'].includes(phase),
