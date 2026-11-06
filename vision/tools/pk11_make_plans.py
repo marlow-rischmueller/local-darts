@@ -4,7 +4,6 @@ Kein Kamerazugriff. Alle Maße sind Sollmaße, keine gemessene Ground Truth.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import random
@@ -206,7 +205,13 @@ def make_main():
             radius = rng.uniform(178, 195)
             miss.append(target(radius * math.sin(angle), radius * math.cos(angle), "surround"))
         scenes.append(scene(f"HM{j+1}", f"HMF{j+1}", split, miss))
-    scenes.sort(key=lambda s: s["split"] == "holdout")  # stabile Reihenfolge
+    # Familien bleiben zusammen: ca. 30 % kürzere Darts, auch pro Split/Klasse.
+    short_families = {"HF05", "HF10", "HBF2", "HMF2", "HF03"}
+    for s in scenes:
+        s["dart_set"] = 2 if s["family"] in short_families else 1
+    # dev 1 -> dev 2 -> holdout 2 -> holdout 1: nur zwei Setwechsel.
+    scenes.sort(key=lambda s: (s["split"] == "holdout",
+                              s["dart_set"] if s["split"] == "dev" else -s["dart_set"]))
     return plan("haupt-v1", scenes)
 
 
@@ -228,6 +233,98 @@ def boundary_distance(t):
 
 def placements(p):
     return [st for s in p["scenes"] for st in s["steps"] if st["action"] == "place"]
+
+
+def sector_counts(p):
+    fields = Counter(st["target"]["field"] for st in placements(p))
+    return {n: sum(fields[f"{prefix}{n}"] for prefix in "SDT") for n in range(1, 21)}
+
+
+def make_parts(mainplan):
+    """Feste, klassengemischte Auswahl ganzer dev-Szenen; keine Zieländerungen.
+
+    Die ersten 16 Platzierungen enthalten bereits alle geforderten Klassen.
+    Drei Set-Blöcke (20/18/22) begrenzen Setwechsel auf zwei. Die sechs
+    ausschließlich im Holdout vorhandenen Sektoren bleiben unangetastet.
+    """
+    blocks = (
+        (1, "H01A HB1 H20C HM1 H18B H01B H04B H15B".split()),
+        (2, "H17A HB2 H12A HM2 H02A H05A".split()),
+        (1, "H10A H07A H19B H18A H03B H16A H03A H10B H07B".split()),
+    )
+    by_id = {s["scene_id"]: s for s in mainplan["scenes"]}
+    selected = []
+    for dart_set, ids in blocks:
+        for sid in ids:
+            s = by_id[sid]
+            assert s["split"] == "dev" and s["dart_set"] == dart_set
+            selected.append(s)
+    chosen = {s["scene_id"] for s in selected}
+    def part(suffix, scenes):
+        return dict(mainplan, plan_id=f"haupt-v1-{suffix}",
+                    title=f"PK-11 haupt-v1-{suffix}", scenes=scenes)
+    parts = (
+        part("teil1", selected),
+        part("teil2", [s for s in mainplan["scenes"]
+                       if s["split"] == "dev" and s["scene_id"] not in chosen]),
+        part("holdout", [s for s in mainplan["scenes"] if s["split"] == "holdout"]),
+    )
+    check_parts(mainplan, parts)
+    return parts
+
+
+def set_blocks(p):
+    blocks = []
+    for s in p["scenes"]:
+        count = len(placements({"scenes": [s]}))
+        if blocks and blocks[-1][0] == s["dart_set"]:
+            blocks[-1][1] += count
+        else:
+            blocks.append([s["dart_set"], count])
+    return blocks
+
+
+def check_parts(mainplan, parts):
+    original = {s["scene_id"]: s for s in mainplan["scenes"]}
+    assert len(original) == len(mainplan["scenes"])
+    seen = set()
+    for p, split in zip(parts, ("dev", "dev", "holdout"), strict=True):
+        check(p)
+        for s in p["scenes"]:
+            sid = s["scene_id"]
+            assert sid not in seen, f"Doppelte Szene in Teilplänen: {sid}"
+            assert s == original[sid], f"Veränderte Szene: {sid}"
+            assert s["split"] == split
+            seen.add(sid)
+    assert seen == set(original), "Teilpläne sind keine exakte Partition"
+    first = parts[0]
+    assert 58 <= len(placements(first)) <= 62
+    counts = sector_counts(first)
+    available = sector_counts({"scenes": [s for s in mainplan["scenes"] if s["split"] == "dev"]})
+    assert {n for n, count in counts.items() if count} == {n for n, count in available.items() if count}
+    assert max(counts.values()) - min(c for c in counts.values() if c) <= 1
+    required = ("bull", "miss", "double_boundary", "triple_boundary", "sector_boundary",
+                "cluster", "occlusion", "partial", "single", "two", "three")
+    # Volle Klassenabdeckung schon vor dem ersten Drittel, auch innerhalb
+    # einer Szene nach jeder einzelnen Platzierung nachvollziehbar.
+    prefix = []
+    for s in first["scenes"]:
+        prefix.append(s)
+        if len(placements({"scenes": prefix})) >= 16:
+            break
+    for p in (first, {"scenes": prefix}):
+        c = coverage(p)
+        assert all(c[k] > 0 for k in required)
+        assert "zwei_nah_einer_weit" in {tag for s in p["scenes"] for tag in s["tags"]}
+        ts = [st["target"] for st in placements(p)]
+        assert {"D25", "S25"} <= {t["field"] for t in ts}
+        assert set(ZONES) <= {t["ring_zone"] for t in ts}
+        names = {t["boundary"]["name"] for t in ts if t["boundary"]}
+        assert {"double_innen", "triple_innen", "triple_aussen"} <= names
+    blocks = set_blocks(first)
+    assert [b[0] for b in blocks] in ([1, 2], [1, 2, 1])
+    short = sum(n for dart_set, n in blocks if dart_set == 2)
+    assert .25 <= short / len(placements(first)) <= .35
 
 
 def check(p):
@@ -268,7 +365,7 @@ def check(p):
                 assert abs(boundary_distance(t) - b["distance_mm"]) <= 0.5
         assert not board and s["steps"][-1]["action"] == "remove"
         assert "leer" in s["steps"][-1]["instruction"]
-        if "cluster" in s["tags"] and p["plan_id"] == "haupt-v1":
+        if "cluster" in s["tags"] and p["plan_id"].startswith("haupt-v1"):
             ts = [st["target"] for st in s["steps"] if st["action"] == "place"]
             assert len(ts) == 3 and len({t["field"] for t in ts}) == 1
             for a, b in ((ts[0], ts[1]), (ts[0], ts[2]), (ts[1], ts[2])):
@@ -299,6 +396,14 @@ def check_requirements(probe, main):
     assert [s["scene_id"] for s in probe["scenes"]] == [f"P{i:02d}" for i in range(1, 9)]
     split_order = [s["split"] for s in main["scenes"]]
     assert split_order == sorted(split_order, key=lambda s: s == "holdout")
+    family_sets = {}
+    for s in main["scenes"]:
+        assert family_sets.setdefault(s["family"], s["dart_set"]) == s["dart_set"]
+    for split in ("dev", "holdout"):
+        all_steps = placements({"scenes": [s for s in main["scenes"] if s["split"] == split]})
+        short_steps = placements({"scenes": [s for s in main["scenes"]
+                                           if s["split"] == split and s["dart_set"] == 2]})
+        assert .25 <= len(short_steps) / len(all_steps) <= .35
     ts = [st["target"] for st in placements(main)]
     for n in range(1, 21):
         nt = [t for t in ts if t["field"] in (f"S{n}", f"D{n}", f"T{n}")]
@@ -338,13 +443,33 @@ def main():
     check_requirements(probe, mainplan)
     out = ROOT / "vision/datasets/plans"
     out.mkdir(parents=True, exist_ok=True)
-    for p in (probe, mainplan):
+    mainpath = out / "haupt-v1.json"
+    original_bytes = mainpath.read_bytes() if mainpath.exists() else None
+    if original_bytes is not None:
+        source = load_plan(mainpath).raw
+        assert source == mainplan, "Bestehender Hauptplan weicht vom Generator ab"
+    else:
+        source = mainplan
+    parts = make_parts(source)
+    for p in (probe, mainplan, *parts):
         path = out / f"{p['plan_id']}.json"
         data = (json.dumps(p, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        path.write_bytes(data)
+        if path != mainpath or original_bytes is None:
+            if not path.exists() or path.read_bytes() != data:
+                path.write_bytes(data)
         loaded = load_plan(path)
         assert loaded.place_count == len(placements(p))
-        print(f"{p['plan_id']}: {loaded.place_count} Platzierungen; load_plan OK; sha256 {hashlib.sha256(data).hexdigest()}")
+        print(f"{p['plan_id']}: {loaded.place_count} Platzierungen; load_plan OK; sha256 {loaded.sha256}")
+    if original_bytes is not None:
+        assert mainpath.read_bytes() == original_bytes, "Hauptplan wurde verändert"
+    check_parts(load_plan(mainpath).raw, tuple(load_plan(out / f"{p['plan_id']}.json").raw for p in parts))
+    first = parts[0]
+    print("\nTeil1-Abdeckung:", coverage(first))
+    print("Teil1-Sektoren:", sector_counts(first))
+    print("Nur im Holdout vorhandene Sektoren:", [n for n, c in sector_counts(first).items() if not c])
+    print("Teil1-Set-Blöcke (Set, Platzierungen):", set_blocks(first))
+    print("Teil1-Set-Verteilung:", dict(Counter(s["dart_set"] for s in first["scenes"]
+                                                for st in s["steps"] if st["action"] == "place")))
     print("\nAbdeckung (Grenzfälle = Platzierungen; Cluster/Verdeckung/Teilentnahme = Szenen)")
     print("Plan/Split       Plätze Szenen Familien Bull Miss D/S T/S Sektor Cluster Verdeckt Teil Einzeln Zwei Drei")
     for p, split in ((probe, "probe"), (mainplan, "dev"), (mainplan, "holdout"), (mainplan, None)):
@@ -357,6 +482,15 @@ def main():
     for n in range(1, 21):
         counts = [sum(t["field"] in (f"S{n}", f"D{n}", f"T{n}") and t["ring_zone"] == z for t in ts) for z in ZONES]
         print(f"{n:6} | " + " | ".join(f"{v:12}" for v in counts) + f" | {sum(counts)}")
+    print("\nDart-Sets: Split / Set / Plätze / Szenen / Bull / Miss / D/S / T/S / Sektor / Cluster / Teil")
+    for split in ("dev", "holdout", None):
+        for dart_set in (1, 2):
+            selected = [s for s in mainplan["scenes"] if s["dart_set"] == dart_set
+                        and (split is None or s["split"] == split)]
+            c = coverage({"scenes": selected})
+            print(f"{split or 'gesamt'} / {dart_set}: " + " / ".join(str(c[k]) for k in (
+                "placements", "scenes", "bull", "miss", "double_boundary", "triple_boundary",
+                "sector_boundary", "cluster", "partial")))
 
 
 if __name__ == "__main__":

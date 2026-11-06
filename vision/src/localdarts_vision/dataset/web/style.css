@@ -97,3 +97,8 @@ input, select, textarea { min-height: 2.2rem; margin-top: .15rem; }
 }
 @media (orientation: landscape) { .zoom-panel .dartboard { max-height: 25dvh; } body[data-phase="BESTAETIGUNG"] .zoom-panel .small { display: none; } }
 @media (max-height: 600px) { .zoom-panel .small { display: none; } }
+.marker.removing .remove-ring { fill: #ff743333; stroke: #ff7433; stroke-width: 2; }
+.marker.removing .label-bg { fill: #ff7433; stroke: #fff; stroke-width: 1; }
+#occupancy { border: 2px solid #ffb04a; margin: .4rem 0; }
+#occupancy-options { display: flex; gap: 1rem; flex-wrap: wrap; }
+#occupancy-options input { width: 1.2rem; height: 1.2rem; }

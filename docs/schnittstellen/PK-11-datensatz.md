@@ -19,6 +19,8 @@ Board-mm wie `calibration/board.py`: Ursprung Bullmitte, `x` rechts, `y` oben (B
    ]}]}
 ```
 - `split`: `probe`, `dev`, `holdout`; eine Familie gehört nur zu einem Split.
+- Szene optional `dart_set`: ganze Zahl 1 (Standard) oder 2 (kürzer), sonst `PlanError`.
+  API `scene.dart_set`, `state.json.dart_set`, `dataset.json.dart_sets` = `{"1":"Standard","2":"kürzer"}`.
 - `dart`: 1, 2, 3, stabile Identität innerhalb der Szene. Nach einem `place` steckt er bis zu einem `remove`.
 - `boundary`: `null` oder `{"kind": "ring"|"sector", "name": "double_innen"|"S20/S5"|..., "distance_mm": 2.0, "side": "S20"}`; `side` ist das Feld, in dem die Spitze liegen soll.
 - Gültig nur, wenn: `segment_at(x,y) == field`; Szene startet leer und endet leer; höchstens drei Darts gleichzeitig; keine doppelte Dart-Nummer; `step_id` eindeutig; `boundary.distance_mm` weicht höchstens 0,5 mm vom berechneten Abstand zur genannten Grenze ab; `MISS` liegt innerhalb r ≤ 225 mm (Surround). `load_plan(path) -> Plan` lehnt alles andere mit `PlanError` ab.
@@ -37,7 +39,7 @@ Ablauf je Schritt:
 4. Prüfung vor Aufnahme: Differenz je Kamera gegen Referenz. Keine Kamera `≥ min_change_px`: zurück nach `BEREIT`, Protokoll `aenderung_verworfen`, keine Aufnahme. Weniger als drei Kameras: Aufnahme mit Flag `aenderung_nicht_in_allen_kameras`. Anteil geänderter Pixel `> max_change_fraction` in einer Kamera: Flag `grossflaechige_aenderung`.
 5. Burst `after`: `burst` aufeinanderfolgende, **paarweise verschiedene und zeitlich neuere** Originalbilder je Kamera. Gleiche Bytes oder `t` nicht neuer als das letzte Bild: nicht zählen. Burst nach `burst_timeout_s` unvollständig: Aufnahme ungültig, nichts wird veröffentlicht, Zustand `KAMERA_FEHLER` oder zurück zu `RUHE_ABWARTEN`. Für alle Burstarten gilt: Erreichen zwei Bilder einer Kamera paarweise `min_change_px`, wird der Burst verworfen (Ereignis `burst_inkonsistent`), danach `RUHE_ABWARTEN`, bei `empty`/`before` `REFERENZ_STABILISIERT`. Das gilt auch für `manual_capture`. Bis zum nächsten veröffentlichten Burst zeigt `/api/state` den Zähler je Schritt in `notice` („Bild nicht ruhig, Aufnahme wiederholt, n-mal“) und `burst_inkonsistent` in `capture.flags`.
 6. `BESTAETIGUNG`: Weiter erst nach `confirm`. Eine Kamera, die fehlt, blockiert: Es entsteht nie ein gültiger Zustand mit weniger als drei Kameras.
-7. `remove`: Wie 2 bis 5, zusätzlich Vergleich gegen die `empty`-Aufnahme der Szene: Differenz je Kamera `< min_change_px` setzt `leer_technisch_bestaetigt: true`, sonst Flag `leer_nicht_bestaetigt`; Nutzer bestätigt immer ausdrücklich. Ohne Nutzerbestätigung kein Fortschritt.
+7. Jedes `remove` speichert `leer_vergleich` (`state_id`, `min_change_px`, `changed_px` aller drei Kameras) gegen die Leer-Basis. Alle Werte `< min_change_px` setzen `leer_technisch_bestaetigt: true`; erwartet die Entnahme noch Darts, zusätzlich Flag `leer_statt_teilentnahme`. Eine erwartete vollständige Entnahme mit Reständerung erhält `leer_nicht_bestaetigt`. Nutzer bestätigt immer ausdrücklich. Die Anzeige übernimmt die konkrete Plananweisung und hebt die zu entfernenden Darts hervor.
 
 Bewegung und Differenz: Graubild, Kantenlänge halbiert zweimal (Faktor 4), Gaußfilter 5×5, Betrag der Differenz `> pixel_threshold` zählt, Anteil bzw. Anzahl im reduzierten Bild. Maske optional aus Kalibrierung (Boardumkreis r ≤ 225 mm); ohne Kalibrierung ganzes Bild. Standardwerte in `CaptureConfig`: `settle_s=1.5`, `pixel_threshold=12`, `still_fraction=0.0015`, `motion_fraction=0.003`, `min_change_px=25`, `max_change_fraction=0.15`, `burst=3`, `burst_timeout_s=3.0`, `reuse_before_s=120`. Die Werte sind vorläufig und werden am Abend gemessen.
 
@@ -56,6 +58,12 @@ Kein Fortschritt allein durch Zeit: Die einzige Zeitfunktion ist die Dauer der R
 - `method="keine"` hat `x_mm=y_mm=uncertainty_mm=null`. Alle anderen Methoden verlangen `uncertainty_mm > 0`, `klick_grafik` und `sicht_soll` mindestens 2 mm.
 - `segment_at(position) != field`: gespeichert mit Flag `feld_position_widerspruch`, erst nach zweitem Absenden mit `"accept_conflict": true`.
 - Datei speichert `planned` und `confirmed` getrennt, dazu `annotator`, `confirmed_at`.
+- Bei `remove` optional `darts_on_board`: eindeutige Liste als Teilmenge der vor der
+  Entnahme protokollierten Darts. Ohne Liste gilt die Planerwartung; abweichende Angabe
+  wird mit `belegung_korrigiert` und `confirmed.darts_on_board` gespeichert und gilt für
+  Folgeschritte und Wiederaufnahme. Bei `leer_statt_teilentnahme` ist die Liste Pflicht
+  (sonst HTTP 422). Kontrollkästchen „Steckt noch“ bestätigen die tatsächliche Belegung.
+- Bei Grenzfällen in `BESTAETIGUNG`: „Spitze prüfen; im Zweifel Unbestimmt wählen.“
 
 ## Ablage
 Datenstamm: `LOCALDARTS_DATA_DIR`, Standard `%USERPROFILE%\LocalDartsData`, nie im Git-Repository (Prüfung wie `record`). Ziel: `<Datenstamm>/datasets/<dataset_id>/`.
@@ -64,6 +72,7 @@ dataset.json            Schema localdarts.dataset/1, Art hand_platziert, Warntex
 plan.json               Kopie des Plans
 calibration/<Kamera>/   Kopie board.json, baseline.json, fit-report.json, overlay.png
 events.jsonl            append-only, je Zeile Ereignis, seq, Zeit, sha256 der Vorzeile
+korrekturen.jsonl       optionale separate Hashkette für nachträgliche Belegungskorrekturen
 states/<NNNN>_<step_id>/  state.json, <Kamera>_<i>.png (i=0..burst-1)
 verworfen/...           verworfene Aufnahmen
 holdout-Szenen liegen in states_holdout/ statt states/
@@ -113,6 +122,13 @@ Nur `127.0.0.1`; Standardport 8765, Host-Header muss `127.0.0.1:<port>` oder `lo
 - `run --plan <datei> --dataset-id <id> --references <Ordner> --calibration <Ordner> --light lichtring_an [--scene <id>] [--port 8765] [--no-calibration]`, `run --resume <id> ...`
 - `verify <Ordner> [--json]`: Hash aller Bilder, Kette `events.jsonl`, `prev_state_id`, Vollständigkeit je Schritt, drei Kameras, Burstgröße, Bildgröße, vorher ≠ nachher, Dartzahlen stimmig, jede Szene endet leer und bestätigt, Flags, unbestätigte Schritte. Exit 0 nur ohne Fehler; Warnungen getrennt.
 - `report <Ordner>`: Tabelle je Schritt (Soll, Bestätigt, Flags, `changed_px` je Kamera) und Kontaktbogen `report.html` lokal.
+- `correct <Ordner> --state <state_id> --darts-on-board "2" --reason "..." --by nutzer`:
+  hängt nur an `korrekturen.jsonl` an, verändert niemals Zustände, Bilder oder Ereignisse.
+  Leerer String bedeutet leeres Board. Jede Korrektur enthält Belegung, Grund und Urheber;
+  bei mehreren Korrekturen desselben Zustands gilt die letzte. `open_dataset(...).states()`
+  ergänzt `effective_darts_on_board` und `korrigiert` sowie bei Korrektur `korrektur`.
+  Ursprüngliche Belegung und historische Aufnahmekette bleiben erhalten. `verify` prüft
+  Kette und bekannte Zustands-IDs, meldet Korrekturen als Warnung; `report` zeigt sie.
 - `simulate --plan <datei> ...`: wie `run`, aber synthetische Kameras (ohne Hardware, gerenderte Szene mit Dart-Linien), Änderungen per `/api/sim/place`; nur mit `--simulate`-Flag aktiv. Dient Oberflächen- und Ablauftests.
 
 ## Tests

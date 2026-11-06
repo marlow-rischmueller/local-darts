@@ -42,9 +42,10 @@
         <div id="previews" class="previews"></div>
         <p id="capture-info" class="small"></p>
         <form id="confirm-form">
+          <fieldset id="occupancy" hidden><legend>Steckt noch · Belegung auf allen Bildern prüfen</legend><div id="occupancy-options"></div></fieldset>
           <div class="confirm-row">
             <button id="confirm-target" class="primary" type="button">Feld wie geplant bestätigen</button>
-            <button id="confirm-empty" class="primary" type="button" hidden>Board ist leer – Entnahme bestätigen</button>
+            <button id="confirm-empty" class="primary" type="button" hidden>Belegung bestätigen · Entnahme</button>
             <label>Unsicherheit <select id="uncertainty" name="uncertainty_mm"><option value="2">2 mm</option><option value="3" selected>3 mm</option><option value="5">5 mm</option><option value="10">10 mm</option></select></label>
             <label>Verdeckung <select id="occlusion" name="occlusion"><option value="keine">Keine</option><option value="teilweise">Teilweise</option><option value="stark">Stark</option></select></label>
           </div>

@@ -21,6 +21,8 @@ from .store import (
     check_chain,
     sha256_bytes,
     sha256_file,
+    read_corrections,
+    StoreError,
 )
 
 CAMERA_COUNT = 3
@@ -79,6 +81,16 @@ def verify_dataset(path: str | Path) -> VerifyReport:
 
     burst = (meta.get("config") or {}).get("burst")
     states = _load_states(ds, latest, report)
+    corrections = []
+    try:
+        corrections = read_corrections(ds)
+    except (StoreError, ValueError, OSError) as exc:
+        report.errors.append(f"korrekturen.jsonl: {exc}")
+    for correction in corrections:
+        if correction['state_id'] not in states:
+            report.errors.append(f"Korrektur: unbekannte state_id {correction['state_id']}")
+        report.warnings.append(f"Korrektur {correction['seq']}: {correction['state_id']} -> "
+                               f"{correction['darts_on_board']} ({correction['by']}: {correction['reason']})")
     _check_images(ds, states, burst, report)
     _check_links(states, report)
     _check_plan(plan, states, skipped, report)
@@ -88,7 +100,8 @@ def verify_dataset(path: str | Path) -> VerifyReport:
             report.warnings.append(f"{state['state_id']}: Flag {flag}")
     if not meta.get("calibration"):
         report.warnings.append("Datensatz ohne Kalibrierung")
-    report.stats = {"states": len(states), "events": len(events), "skipped_steps": len(skipped)}
+    report.stats = {"states": len(states), "events": len(events), "skipped_steps": len(skipped),
+                    "corrections": len(corrections)}
     return report
 
 
@@ -191,15 +204,17 @@ def _check_empty_basis(states: dict[str, dict], report: VerifyReport) -> None:
         if kind == "empty":
             if basis is not None:
                 check = state.get("leer_basis") or {}
-                changed = (check.get("changed_px") or {}).values()
+                changed = check.get("changed_px") or {}
                 limit = check.get("min_change_px", 0)
-                if check.get("state_id") != basis or not changed:
+                if (check.get("state_id") != basis or len(changed) != CAMERA_COUNT
+                        or set(changed) != set(state.get("cameras", {}))):
                     report.errors.append(f"{state_id}: Leer-Basis {check.get('state_id')}, "
                                          f"erwartet {basis}")
-                elif max(changed) >= limit and BOARD_ACCEPTED not in state.get("flags", []):
+                elif max(changed.values()) >= limit and BOARD_ACCEPTED not in state.get("flags", []):
                     report.errors.append(f"{state_id}: weicht von der Leer-Basis {basis} ab")
             basis = state_id
-        elif kind == "removed" and state.get("confirmed") and state.get("leer_technisch_bestaetigt"):
+        elif (kind == "removed" and state.get("confirmed") and state.get("leer_technisch_bestaetigt")
+              and not state.get("darts_on_board")):
             basis = state_id
 
 
@@ -286,8 +301,31 @@ def _check_sequence(scene: dict, own: list[dict], by_step: dict[str, dict], skip
             if not confirmed:
                 continue
             if step["action"] == "remove":
-                board = [d for d in board if d not in step["darts"]]
+                remaining = [d for d in board if d not in step["darts"]]
+                comparison = state.get("leer_vergleich") or {}
+                changed = comparison.get("changed_px") or {}
+                if comparison and (len(changed) != CAMERA_COUNT
+                                   or set(changed) != set(state.get("cameras", {}))):
+                    report.errors.append(f"{state_id}: Leer-Vergleich enthält nicht alle Kameras")
+                looks_empty = bool(changed) and all(px < comparison.get("min_change_px", 0)
+                                                     for px in changed.values())
+                if remaining and looks_empty and "darts_on_board" not in confirmed:
+                    report.errors.append(f"{state_id}: leer_statt_teilentnahme ohne bestätigte Belegung")
+                if "leer_statt_teilentnahme" in state.get("flags", []) and "darts_on_board" not in confirmed:
+                    report.errors.append(f"{state_id}: darts_on_board fehlt bei leer_statt_teilentnahme")
+                if "darts_on_board" in confirmed:
+                    named = confirmed["darts_on_board"]
+                    if (not isinstance(named, list) or not all(type(d) is int for d in named)
+                            or len(set(named)) != len(named) or not set(named) <= set(board)):
+                        report.errors.append(f"{state_id}: korrigierte Belegung ist keine Teilmenge von {board}")
+                    else:
+                        if set(named) != set(remaining) and "belegung_korrigiert" not in state.get("flags", []):
+                            report.errors.append(f"{state_id}: Flag belegung_korrigiert fehlt")
+                        remaining = list(named)
+                board = remaining
             elif confirmed.get("outcome") != "nicht_platziert":
+                if step["dart"] in board:
+                    report.errors.append(f"{state_id}: Dart {step['dart']} steckt bereits")
                 board.append(step["dart"])
             expected = list(board)
         if sorted(state.get("darts_on_board", [])) != sorted(expected):

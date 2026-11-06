@@ -14,8 +14,9 @@ $env:PYTHONPATH = Join-Path (Get-Location) 'vision/src'
 & 'C:\Users\Darts\Projects\CustomDartSoftware\vision\.venv\Scripts\python.exe' vision/tools/pk11_make_plans.py
 ```
 
-Schreibt `vision/datasets/plans/{probe,haupt}-v1.json`; prüft Geometrie, Ringzonen,
-berechnete Grenzabstände, Zustandsfolgen, Klassenabdeckung und beide Dateien mit
+Schreibt `vision/datasets/plans/{probe,haupt}-v1.json` und die drei Haupt-Teilpläne;
+ein vorhandenes `haupt-v1.json` bleibt bytegleich. Prüft Geometrie, Ringzonen,
+berechnete Grenzabstände, Zustandsfolgen, Klassenabdeckung und alle Dateien mit
 `load_plan`. Koordinaten: Bullmitte, x rechts, y oben, 20 oben; Maße in mm.
 Sektorabstand ist der senkrechte Abstand zum Draht, kein Bogenmaß.
 
@@ -60,7 +61,7 @@ Entnahme erfordert erneute technische Leerprüfung und ausdrückliche Bestätigu
 | P08-01 | Dart 1 von 3: D12, Ringmitte |
 | P08-02 | Dart 2 von 3: T14, Ringmitte |
 | P08-03 | Dart 3 von 3: S9, äußeres Single mittig |
-| P08-04 | Nur Dart 2 entfernen; [1,3] bleiben, keine Leerprüfung |
+| P08-04 | Nur Dart 2 entfernen; [1,3] bleiben, Leer-Vergleich erkennt versehentlich vollständige Entnahme |
 | P08-05 | Dart 2 von 3: neu auf S8, inneres Single mittig |
 | P08-06 | Entfernen [1,2,3], erneut leer prüfen/bestätigen |
 
@@ -71,6 +72,16 @@ beschädigte Dateien prüfen. Hauptaufnahme erst nach bestandener technischer Pr
 ## Hauptplan und Abdeckung
 
 125 Platzierungen in 51 Szenen; mit geeigneter vollständiger Probe insgesamt 150.
+`dart_set`: 1 = Standard, 2 = kürzer. Familien verwenden genau ein Set.
+Set 1: **86/125 (68,8 %)**, Set 2: **39/125 (31,2 %)** Platzierungen;
+dev 60/27, holdout 26/12 (Set 1/2). Set-2-Familien:
+HF05, HF10, HBF2, HMF2, HF03. Reihenfolge dev Set 1 → dev Set 2 →
+holdout Set 2 → holdout Set 1: nur zwei Wechsel. Das Banner nennt das Set durchgehend.
+Set 2 enthält Bull/Miss 3/2, Double-/Triple-/Sektorgrenzen 10/12/6,
+Cluster 2 und Teilentnahme 1. Seltene Holdout-Klassen Bull, Miss und Teilentnahme
+haben jeweils nur eine Familie und bleiben deshalb dort vollständig bei Set 1.
+`probe-v1.json` bleibt unverändert, SHA256
+`29c2d9742a3df644082037bc04676e5c1026bbf1b05a0865693b855627df005f`.
 Mehrere Klassen dürfen dieselbe Platzierung verwenden. Zeilen mit Grenzen zählen
 Platzierungen, Cluster/Verdeckung/Teilentnahme zählen Szenen.
 
@@ -101,6 +112,34 @@ Alle 20 Winkelrichtungen und alle Quadranten sind vertreten. Die fünf Cluster
 liegen winkelgleichmäßig bei 0°, 72°, 144°, 216°, 288°. Kamerapositionen sind noch
 unbekannt: Nähe zu tatsächlichen Kamera-Verbindungslinien vor Ort prüfen und
 protokollieren; gleichmäßige Winkelabdeckung ersetzt diese konkrete Prüfung nicht.
+
+## PK-11e: Hauptaufnahme in Teilen
+
+**Heute nur `vision/datasets/plans/haupt-v1-teil1.json`: 60 Platzierungen,
+23 ganze dev-Szenen.** `haupt-v1-teil2.json` enthält die übrigen 27 dev-Platzierungen
+in 12 Szenen; `haupt-v1-holdout.json` alle 38 Holdout-Platzierungen in 16 Szenen.
+Die `plan_id` entspricht jeweils dem Dateistamm. Alle drei bilden eine vom
+Generator geprüfte exakte Partition von `haupt-v1.json`; Szenen einschließlich
+IDs, Familien, Splits, Schritten und `dart_set` bleiben unverändert.
+
+Teil 1: Bull/Outer Bull 7, Miss 4, Double-/Single-Grenzen 15,
+Triple-/Single-Grenzen 18, Sektorgrenzen 13; Cluster/Verdeckung 1/1,
+Teilentnahmen 3, Ein-/Zwei-/Drei-Dart-Szenen 2/8/13. Zwei nahe plus einer weit
+und alle vier Feld-Ringbereiche sind enthalten. Alle Klassen kommen bereits
+innerhalb der ersten 16 Platzierungen vor, also vor einem Drittel. Die feste
+Reihenfolge mischt Klassen innerhalb jedes Set-Blocks: Set 1 (20 Platzierungen)
+→ Set 2 (18) → Set 1 (22), zwei Wechsel; gesamt Set 1/2 = 42/18 (70/30 %).
+
+Alle **14 verfügbaren dev-Sektoren** sind mit jeweils 3–4 Platzierungen vertreten.
+Alle 20 sind unter den Vorgaben unmöglich: 6, 8, 9, 11, 13 und 14 liegen im
+unveränderten Hauptplan ausschließlich im Holdout und werden nicht vorgezogen.
+
+Später Teil 2 in seiner festen Reihenfolge aufnehmen; abgeschlossene Szenen
+nicht nochmals über den vollständigen Hauptplan aufnehmen. Bei Unterbrechung
+den Stand protokollieren, unvollständige Szenen kennzeichnen und nach den
+bestehenden Regeln fortsetzen/wiederholen; Familien und Splits beibehalten.
+**Holdout an einem anderen Tag** aufnehmen und erst nach Einfrieren des
+Verfahrens gemäß den folgenden Zugriffsregeln auswerten.
 
 ## Vorab festgelegter Split und Datennutzung
 
@@ -149,4 +188,4 @@ praktisch erreichbare 2-mm-Sollabstände und gemessene Positionsunsicherheit.
 
 Loader-Abweichung vom Vertrag: Bei Sektorgrenzen vergleicht `plan.py` für `side`
 nur die Sektornummer (würde also z. B. `D20` als Seite eines `S20`-Ziels zulassen).
-Der Generator prüft strenger immer `side == field`; beide Pläne erfüllen den Vertrag.
+Der Generator prüft strenger immer `side == field`; alle Pläne erfüllen den Vertrag.
