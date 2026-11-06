@@ -274,3 +274,17 @@ def test_consensus_candidate_is_kept_when_axes_are_nearly_parallel(rig, cams):
     result = fuse(obs)
     assert math.hypot(result.x_mm - p[0], result.y_mm - p[1]) <= 0.5
     assert result.segment == "S20"
+
+
+@pytest.mark.parametrize("x", [40.47, 40.97])
+@pytest.mark.parametrize("sigma", [0.0, 1.5])
+def test_single_dart_near_a_wire_is_never_a_wrong_sure_segment(rig, x, sigma):
+    """Review 4: Drahtabstand 1.6 mm, gemeinsamer Bildfitfehler ~1.7 mm; SICHER nur mit Drahtabstand >= 4 mm."""
+    spec = DartSpec(x, 20.50, 33.08, 45.31, roll_deg=133.64)
+    sim = Sim(rig, noise_sigma=sigma)
+    fb, fa = sim.frames(()), sim.frames((spec,))
+    result = fuse(tuple(observe_camera(fb[c], fa[c], cam.calibration()) for c, cam in rig.items()))
+    assert DetectionConfig().min_wire_margin_mm == 4.0
+    if result.quality is DartQuality.SICHER:
+        assert result.segment == expected_label(spec.x, spec.y)
+        assert result.wire_distance_mm >= 4.0

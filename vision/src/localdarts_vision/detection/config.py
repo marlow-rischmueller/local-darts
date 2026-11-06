@@ -20,7 +20,7 @@ class DetectionConfig:
     # Fusion
     agreement_mm: float = 6.0         # Spitzen innerhalb dieser Entfernung stimmen überein
     min_axis_angle_deg: float = 8.0   # darunter gelten Achsen als fast parallel
-    min_wire_margin_mm: float = 1.0   # Mindestabstand zum Draht für SICHER (zusätzlich zu spread_mm)
+    min_wire_margin_mm: float = 4.0   # Mindestabstand zum Draht für SICHER (zusätzlich zu spread_mm)
     plausible_radius_mm: float = 260.0   # Boardprojektion der Spitze weiter außen: das andere Achsenende gewinnt
     end_width_ratio: float = 1.4         # darunter gilt der Breitenunterschied der Enden als unklar (Spitze mehrdeutig)
     light_corr: float = 0.85             # normierte Korrelation Vorher/Nachher im Kandidaten: Boardtextur bleibt erhalten
