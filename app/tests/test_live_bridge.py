@@ -365,7 +365,7 @@ def test_normal_visit_switches_player_and_sends_reset_visit(env):
     assert view.scores["Anna"] == 501 - 60 - 5 - 2
     assert [d.source for d in view.darts] == [Source.AUTOMATISCH] * 3
     wait_for(lambda: env.proc.resets() == ["v0001", "v0002"], what="reset_visit v0002")
-    assert env.live_ids() == [f"live:1:{i}" for i in range(1, 7)]
+    assert list(dict.fromkeys(env.live_ids())) == [f"live:1:{i}" for i in range(1, 7)]  # LEER erzeugt zwei Events
     assert env.counters["forwarded"] == 6
 
 
@@ -942,7 +942,7 @@ def test_resume_attaches_the_match(tmp_path):
         mid = new_match(client)["match_id"]
     with _client(_app(tmp_path, Spawner())) as client:
         assert client.get("/api/live").json()["attached_match"] is None
-        assert client.post(f"/api/matches/{mid}/resume", headers=SAME).status_code == 200
+        assert client.post(f"/api/matches/{mid}/resume", json={}, headers=SAME).status_code == 200
         assert client.get("/api/live").json()["attached_match"] == mid
 
 
