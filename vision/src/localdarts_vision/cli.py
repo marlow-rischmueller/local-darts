@@ -174,6 +174,14 @@ def build_parser() -> argparse.ArgumentParser:
             cmd.add_argument("--list", action="store_true", help="jeden Frame einzeln ausgeben")
             cmd.add_argument("--tolerance-ms", type=float, metavar="MS",
                              help="zusätzlich zeitbasierte Frame-Sätze mit dieser Toleranz bilden")
+    fit = sub.add_parser("calibrate-fit", help="Linsenmodell offline aus Leerbildern fitten")
+    fit.add_argument("--camera", required=True, help="Kamera-ID der Startkalibrierung")
+    fit.add_argument("--images", required=True, help="Ordner mit BGR-Leerbildern")
+    fit.add_argument("--start", required=True, help="Startdatei board.json (nur lesen)")
+    fit.add_argument("--out", required=True, help="Neuer Ausgabeordner")
+    fit.add_argument("--confirm-board-empty", action="store_true",
+                     help="bestätigen, dass das Board in allen Eingabebildern leer ist; "
+                          "Bildprüfung schließt dünne Darts nicht aus, Overlay-Sichtprüfung nötig")
     return parser
 
 
@@ -195,6 +203,20 @@ def main(argv: Sequence[str] | None = None, *,
     robust_output_streams()
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "calibrate-fit":
+            from .calibration.fit_cli import calibrate_fit
+            from .calibration.model import CalibrationError
+
+            try:
+                calibrate_fit(camera=args.camera, images=args.images, start=args.start, out=args.out,
+                              confirm_board_empty=args.confirm_board_empty)
+            except (CalibrationError, OSError, ValueError) as exc:
+                print(f"Fehler: {exc}", file=sys.stderr)
+                return EXIT_FAILED
+            print(f"Kalibrierung geschrieben: {Path(args.out) / 'board.json'}")
+            print(f"Overlay zur Sichtprüfung: {Path(args.out) / 'overlay.png'}")
+            print("Sichtprüfung nötig: Overlay und Leerreferenz auf Darts und andere Fremdobjekte prüfen.")
+            return EXIT_OK
         if args.command == "record":
             return _cmd_record(args, os.environ, capture_factory)
         if args.command == "info":
