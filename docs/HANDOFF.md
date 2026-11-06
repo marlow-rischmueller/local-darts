@@ -4,8 +4,14 @@ Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08).
 
 **Kurzstart:** Verbindlich ist `docs/quellen/Initialauftrag_2026-11-05.md`, ergänzt um E-07 bis E-12 in `docs/DECISIONS.md`. Quellen v0.2: `.local/quellen_2026-11-03/`. Tests: `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten: `LOCALDARTS_TEST_DATA=<Projekt>\.local`), `cd app; .venv\Scripts\python.exe -m pytest`, `cd app; node --test tests/ui/logic.test.mjs`.
 
-## Stand 06.11.2026, 16:50: Vorbereitung Abendaufnahme (Vorrang)
-Auftrag: `docs/quellen/Auftrag_2026-11-06_Datensatz.md`, Frist 19:00. Schnittstelle: `docs/schnittstellen/PK-11-datensatz.md`. **PK-10b fertig**: Codex Runde 3 FREIGABE, 1283 passed mit Echtdaten, gemergt in `feature/mvp-auto-x01` (`338f4a5`). Laufend: PK-11a Kern, Server, CLI (`feature/pk-11a-datensatz`, Worktree `pk-11a`, Tests `60116e8`, Claude-Agent Opus medium); PK-11b Browser-UI (`feature/pk-11b-ui`, Worktree `pk-11b`, Codex); danach PK-11c Pläne (Prompt `.local/reviews/pk-11c-prompt.md`). Neukalibrierung erst nach ausdrücklicher Nutzerbestätigung (am Board, Lichtring an, Board leer, Beginn frei). Produktive Kalibrierung bleibt `.local/oss_sandbox/dartscore_home/data/calibration/`.
+## Stand 06.11.2026, 18:52: Vorbereitung Abendaufnahme (Vorrang)
+Auftrag: `docs/quellen/Auftrag_2026-11-06_Datensatz.md`. Ablauf und Befehle: `docs/m3/PK-11-abendablauf.md`. Format: `docs/schnittstellen/PK-11-datensatz.md`. Pläne: `docs/m3/PK-11-datensatzplan.md`.
+- **PK-10b** fertig, Runde 3 FREIGABE, gemergt (`338f4a5`).
+- **PK-11a/b/c** auf `feature/pk-11a-datensatz` integriert (Worktree `pk-11a`; UI aus `feature/pk-11b-ui`, Pläne `73f8093`). Noch nicht in `feature/mvp-auto-x01`. Codex Runde 1 NACHBESSERN (`.local/reviews/pk-11a-review-1.md`, 5 HOCH, 4 MITTEL), Nachbesserung läuft (Claude Opus medium), Runde 2 offen. Keine echte Aufnahme vor Abschluss der Befunde.
+- **Hardware, Lichtring an, 18:44 bis 18:50 (AKTUELLE_HARDWARE):** `check`: 29,7 FPS je Kamera, MJPG, 1280×720, 0 Wiederholbilder. Gerät 0 = S16, 1 = S20, 2 = S15. Sättigungswarnung S16 (25 % Zentrum), S15. Ruhemessung 150 s (`.local/pk11/noise-1.json`): bei `pixel_threshold=12` Bewegung und Änderung 0 auf allen Kameras, Tick 5,8 ms; Standardwerte bleiben. Änderung durch echten Dart noch nicht gemessen.
+- **Vorabkalibrierung** `.local/kalibrierung/2026-11-06_abend/`: ANGENOMMEN S15 0,69 mm, S16 0,70 mm, S20 0,78 mm CV-RMS; Overlays vom Manager gesichtet, passen, kein Dart sichtbar. Nutzerabnahme offen; Nutzer bestätigte Lichtring und freies Board und gab die Vorabkalibrierung frei. Produktive Kalibrierung unverändert.
+- **Simuliert:** Probeplan 25 Platzierungen über Server, `verify` Exit 0.
+- **Vorfall:** Codex-Limit 17:10, Warte-Shells prüften nur Ausgabedatei, Ausfall erst 18:38 bemerkt. Codex künftig immer direkt als Hintergrundbefehl starten, damit das Prozessende meldet.
 
 ## Vorheriger Stand 06.11.2026
 Autonome Entwicklung freigegeben (E-13 bis E-15, `CLAUDE.md`). Codex darf bis 07.11.2026, 00:16 MEZ auch entwickeln; den Kontingentreset löst nur der Nutzer ein.
