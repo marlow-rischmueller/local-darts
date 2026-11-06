@@ -1,4 +1,4 @@
-"""PK-10b RED-Vertrag; ausschließlich synthetische Tests, kein Kamerazugriff.
+"""PK-10b RED-Vertrag; synthetische und optionale Echtdaten, kein Kamerazugriff.
 
 Verbindlich: docs/schnittstellen/PK-10-linsenmodell.md und der konkrete Vorschlag
 in docs/m3/PK-10-linsenmodell-analyse.md. Orakel/Renderer benutzen keine Produkt-
@@ -7,7 +7,7 @@ Projektion. Die Rasterbilder erben die PK-04-Ringkonvention aus calib_helpers.
 Präzisierungen der noch nicht vorhandenen Python-Schnittstelle für die Umsetzung:
 * model.save_calibration(path, calibration, *, fit=None): Schema 2 bei projection;
   fit ist ein JSON-kompatibles Provenienz-Dict und wird unverändert gespeichert.
-* fit.fit_projection(images, start, geometry, *, max_start_shift_mm=10.0,
+* fit.fit_projection(images, start, geometry, *, max_start_shift_mm=20.0,
   min_sectors=14): images ist eine Sequenz von BGR-uint8-Arrays; keine Dateipfade.
 * fit.FitStatus.ANGENOMMEN / ABGELEHNT; FitResult hat status, calibration
   (CameraCalibration bei Annahme, None bei Ablehnung), details (str), report (dict).
@@ -19,9 +19,13 @@ Präzisierungen der noch nicht vorhandenen Python-Schnittstelle für die Umsetzu
 * CLI-Artefakte direkt im --out: board.json, baseline.json, board_reference.png,
   overlay.png, fit-report.json. Verweigerung liefert einen Exitcode != 0.
 
-Diese Namen/Reportstruktur sind Testpräzisierungen, keine bereits dokumentierte
-API. Die Schnittstelle legt weder Fit-Toleranzen noch die exakte Außendomäne fest.
-Hier: weit außerhalb des Bildes -> CalibrationError; keine Grenzpixelpolitik.
+Nachtrag Runde 1 ist verbindlich: Defaults 20 mm Startrest nach grober Suche,
+1,5 mm CV/Training und 1,8 mm je Bild unter dem gemeinsamen Modell.
+Zusätzliche Reportpräzisierung: parameters enthält die gleichnamigen Grenzen;
+image_rms_mm ist ein Dict SHA-256(BGR-Bytes) -> RMS in mm unter dem gemeinsamen
+finalen Modell. Ablehnungsgründe stehen als stabile Tokens in details.
+Die exakte Außendomäne bleibt offen: weit außerhalb -> CalibrationError;
+keine Grenzpixelpolitik.
 """
 from __future__ import annotations
 
@@ -30,6 +34,7 @@ import importlib
 import json
 import math
 import os
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -599,3 +604,250 @@ def test_optional_real_fit_improves_spatial_cv_over_old_homography(tmp_path, dev
     assert radial < old, (camera, radial, old)
     assert start_path.read_bytes() == original
     # Dies vergleicht ausschließlich Geometriekanten; keine Labels/Trefferquote.
+
+
+# Nachbesserung zu Review 1, Befunde 1–5. Die älteren expliziten 10-mm-Tests
+# bleiben unverändert; diese Fälle benutzen die verbindlichen neuen Defaults.
+def _refit(images, start):
+    module = importlib.import_module('localdarts_vision.calibration.fit')
+    return module.fit_projection(images, start, BoardGeometry())
+
+
+def _rejected(result, *reasons):
+    module = importlib.import_module('localdarts_vision.calibration.fit')
+    assert result.status is module.FitStatus.ABGELEHNT, (result.details, result.report)
+    assert result.calibration is None
+    assert any(reason in result.details for reason in reasons), result.details
+
+
+def _assert_quality_report(result, images):
+    import hashlib
+    report = result.report
+    for name, limit in (('max_start_shift_mm', 20.0), ('max_cv_rms_mm', 1.5),
+                        ('max_train_rms_mm', 1.5), ('max_image_rms_mm', 1.8)):
+        assert report['parameters'][name] == limit
+    _assert_cv(report)
+    assert 0 <= report['cross_validation']['rms_mm'] <= 1.5
+    assert 0 <= report['normal_rms_mm'] <= 1.5
+    expected_hashes = {hashlib.sha256(image.tobytes()).hexdigest() for image in images}
+    errors = report['image_rms_mm']
+    assert set(errors) == expected_hashes
+    assert all(math.isfinite(value) and 0 <= value <= 1.8 for value in errors.values())
+
+
+def test_refit_accepts_clean_images_with_documented_quality_limits(tmp_path):
+    start = load_calibration(write_board_json(tmp_path / 'start.json', tilted_homography()))
+    images = [_render(), _render(textured=True)]
+    result = _refit(images, start)
+    _accepted(result)
+    _assert_quality_report(result, images)
+
+
+def test_refit_rejects_nonradial_sinusoidal_image_deformation(tmp_path):
+    start = load_calibration(write_board_json(tmp_path / 'start.json', tilted_homography()))
+    x, y = np.meshgrid(np.arange(IMAGE_SIZE[0], dtype=np.float32),
+                       np.arange(IMAGE_SIZE[1], dtype=np.float32))
+    # Ortsabhängige Verformung kann weder H noch k1 darstellen; volle Scheibe
+    # bleibt sichtbar. Kein Rauschen und kein zufälliger Optimiererzustand.
+    warped = cv2.remap(_render(), x + 16 * np.sin(y / 45),
+                       y + 12 * np.sin(x / 60), cv2.INTER_LINEAR,
+                       borderMode=cv2.BORDER_CONSTANT, borderValue=(60, 60, 60))
+    result = _refit([warped], start)
+    _rejected(result, 'cv_zu_gross', 'rest_zu_gross')
+
+
+def test_refit_rejects_oppositely_shifted_frames_under_shared_model(tmp_path):
+    import hashlib
+    start = load_calibration(write_board_json(tmp_path / 'start.json', tilted_homography()))
+    frame = _render()
+    images = [cv2.warpAffine(frame, translation(dx, 0)[:2], IMAGE_SIZE,
+                             borderValue=(60, 60, 60)) for dx in (-6, 6)]
+    result = _refit(images, start)
+    _rejected(result, 'bewegung_zwischen_bildern')
+    # Ein separater Fit je Bild würde hier fälschlich etwa 0,07 mm CV melden.
+    # Die räumliche CV muss die gemeinsame Abbildung auf beiden Bildern prüfen.
+    assert result.report['cross_validation']['rms_mm'] > 1.5
+    errors = result.report['image_rms_mm']
+    assert set(errors) == {hashlib.sha256(image.tobytes()).hexdigest() for image in images}
+    assert all(math.isfinite(value) and value > 1.8 for value in errors.values())
+
+
+def _foreign_object(frame, kind):
+    image = frame.copy()
+    if kind == 'hand':
+        # Hautfarbene Handfläche um den Bull mit fünf Fingern. Ringe und die
+        # meisten Sektorkanten bleiben auswertbar: reine Fitgüte reicht nicht.
+        bull = tuple(np.rint(_truth(tilted_homography(), [[0, 0]])[0]).astype(int))
+        cv2.ellipse(image, bull, (48, 57), 15, 0, 360, (105, 155, 205), -1)
+        for dx, length in ((-34, 50), (-17, 70), (0, 80), (17, 72), (34, 55)):
+            a = (bull[0] + dx, bull[1] - 25)
+            b = (a[0] + 8, a[1] - length)
+            cv2.line(image, a, b, (105, 155, 205), 15, cv2.LINE_AA)
+    else:
+        assert kind == 'dart'
+        # Spitze im Einzelfeld, Schaft und Flight deutlich sichtbar. Auch ein
+        # identischer Dart in jedem Bild darf keine Leerreferenz ergeben.
+        tip = np.rint(_truth(tilted_homography(), [[35, 45]])[0]).astype(int)
+        end = tip + [92, -70]
+        cv2.line(image, tuple(tip), tuple(end), (185, 185, 185), 5, cv2.LINE_AA)
+        flight = np.array([end + [-12, 0], end + [12, -28],
+                           end + [32, -25], end + [18, 7]], np.int32)
+        cv2.fillConvexPoly(image, flight, (210, 70, 25))
+    assert np.count_nonzero(image != frame) > 500
+    return image
+
+
+def _object_set(kind, occurrence):
+    clean = _render()
+    dirty = _foreign_object(clean, kind)
+    return [clean, dirty, clean.copy()] if occurrence == 'one' else [dirty, dirty.copy(), dirty.copy()]
+
+
+@pytest.mark.parametrize('kind', ['hand', 'dart'])
+@pytest.mark.parametrize('occurrence', ['one', 'all'])
+def test_refit_rejects_foreign_objects_even_when_repeated(tmp_path, kind, occurrence):
+    start = load_calibration(write_board_json(tmp_path / 'start.json', tilted_homography()))
+    _rejected(_refit(_object_set(kind, occurrence), start), 'fremdobjekt_verdacht')
+
+
+@pytest.mark.parametrize('kind', ['hand', 'dart'])
+@pytest.mark.parametrize('occurrence', ['one', 'all'])
+def test_calibrate_fit_foreign_objects_never_publish_reference(tmp_path, kind, occurrence):
+    images = tmp_path / 'images'
+    images.mkdir()
+    for i, image in enumerate(_object_set(kind, occurrence)):
+        assert cv2.imwrite(str(images / f'{i}.png'), image)
+    start = write_board_json(tmp_path / 'start.json', tilted_homography(), 'S15')
+    before = {p: p.read_bytes() for p in (start, *images.iterdir())}
+    out = tmp_path / 'rejected-object'
+    assert _cli(_cli_args(images, start, out)) != 0
+    assert not out.exists()
+    assert all(path.read_bytes() == content for path, content in before.items())
+
+
+@pytest.mark.parametrize('dx,dy', [(-6, 0), (6, 0), (0, -6), (0, 6)])
+def test_refit_accepts_six_pixel_start_errors_synthetic(tmp_path, dx, dy):
+    start = load_calibration(write_board_json(tmp_path / 'start.json',
+                                             translation(dx, dy) @ tilted_homography()))
+    images = [_render(), _render(textured=True)]
+    result = _refit(images, start)
+    cal = _accepted(result)
+    error = np.linalg.norm(cal.to_board(_truth(tilted_homography(), _support())) - _support(), axis=1)
+    assert error.max() < FIT_MAX_ERROR_MM
+    _assert_quality_report(result, images)
+
+
+def test_refit_still_rejects_synthetic_wrong_camera_geometry(tmp_path):
+    # Gleiche ID/Bildgröße: prüft tatsächlich die Geometrie, nicht nur CLI-ID.
+    other_h = translation(100, -70) @ tilted_homography()
+    start = load_calibration(write_board_json(tmp_path / 'wrong-camera.json', other_h, 'S15'))
+    result = _refit([_render()], start)
+    module = importlib.import_module('localdarts_vision.calibration.fit')
+    assert result.status is module.FitStatus.ABGELEHNT, result.details
+    assert result.calibration is None
+    assert result.details.strip()
+
+
+def test_calibrate_fit_still_rejects_wrong_camera_id(tmp_path):
+    images, start = _cli_input(tmp_path)
+    args = _cli_args(images, start, tmp_path / 'wrong-camera')
+    args[1] = 'S20'
+    original = start.read_bytes()
+    assert _cli(args) != 0
+    assert not (tmp_path / 'wrong-camera').exists()
+    assert start.read_bytes() == original
+
+
+@pytest.mark.parametrize('artifact', ['overlay.png', 'fit-report.json', 'board.json'])
+@pytest.mark.parametrize('failure', [OSError, KeyboardInterrupt], ids=['write-error', 'interrupted'])
+def test_calibrate_fit_failed_publication_leaves_no_target_or_partial_board(
+        tmp_path, monkeypatch, artifact, failure):
+    module = importlib.import_module('localdarts_vision.calibration.fit_cli')
+    fit = importlib.import_module('localdarts_vision.calibration.fit')
+    images, start = _cli_input(tmp_path)
+    out = tmp_path / 'atomic-output'
+    # Nur den teuren Fit ersetzen: echte Encoder, Baseline, Writer und
+    # Verzeichnisveröffentlichung laufen. Fitqualität prüfen separate Tests.
+    calibrated = _load(tmp_path, name='known-good.json')
+    monkeypatch.setattr(module, 'fit_projection', lambda *a, **kw:
+                        fit.FitResult(fit.FitStatus.ANGENOMMEN, calibrated, 'ok', {'test': 'atomic'}))
+    write_bytes, write_text = Path.write_bytes, Path.write_text
+    observed = []
+
+    def fail_bytes(path, data, *args, **kwargs):
+        if path.name == artifact:
+            observed.append(out.exists())
+            write_bytes(path, data[:1], *args, **kwargs)
+            raise failure('injected partial artifact write')
+        return write_bytes(path, data, *args, **kwargs)
+
+    def fail_text(path, data, *args, **kwargs):
+        if path.name == artifact:
+            observed.append(out.exists())
+            write_text(path, data[:1], *args, **kwargs)
+            raise failure('injected partial artifact write')
+        return write_text(path, data, *args, **kwargs)
+
+    with monkeypatch.context() as injection:
+        injection.setattr(Path, 'write_bytes', fail_bytes)
+        injection.setattr(Path, 'write_text', fail_text)
+        with pytest.raises(failure, match='injected partial artifact write'):
+            module.calibrate_fit(camera='S15', images=images, start=start, out=out)
+    assert len(observed) == 1, 'Fehlerinjektion muss einen echten Artefaktschreibzugriff treffen'
+    assert not (out / 'board.json').exists(), 'Keine abgeschnittene/leere board.json veröffentlichen'
+    assert not out.exists(), 'Abbruch darf keinen Zielordner hinterlassen'
+    assert observed == [False], 'Ziel muss auch während des Schreibens unsichtbar bleiben'
+    # Derselbe Zielpfad muss nach einem behandelbaren Abbruch wieder nutzbar sein.
+    module.calibrate_fit(camera='S15', images=images, start=start, out=out)
+    assert {p.name for p in out.iterdir()} == {
+        'board.json', 'baseline.json', 'board_reference.png', 'overlay.png', 'fit-report.json'}
+    assert load_calibration(out / 'board.json').camera_id == 'S15'
+    assert json.loads((out / 'board.json').read_text(encoding='utf-8'))['fit'] == {'test': 'atomic'}
+
+
+def _real_empty_images(camera, device):
+    value = os.environ.get('LOCALDARTS_TEST_DATA')
+    if not value:
+        pytest.skip('LOCALDARTS_TEST_DATA nicht gesetzt')
+    root = Path(value)
+    start_path = root / 'oss_sandbox/dartscore_home/data/calibration' / camera / 'board.json'
+    paths = sorted((root / 'start_2026-11-05/leerbilder').glob(f'd{device}_*.jpg'))
+    if not start_path.is_file() or len(paths) < 19:
+        pytest.skip(f'Kalibrierung oder 19 Leerbilder für {camera} fehlen unter {root}')
+    images = [cv2.imdecode(np.frombuffer(paths[i].read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+              for i in (0, 9, 18)]
+    assert all(image is not None for image in images)
+    return start_path, images
+
+
+@pytest.mark.replay
+@pytest.mark.parametrize('device,camera', [(0, 'S16'), (1, 'S20'), (2, 'S15')])
+@pytest.mark.parametrize('dx,dy', [(0, 0), (-6, 0), (6, 0), (0, -6), (0, 6)])
+def test_optional_real_refit_accepts_empty_frames_and_six_pixel_start_errors(device, camera, dx, dy):
+    path, images = _real_empty_images(camera, device)
+    original = path.read_bytes()
+    start = load_calibration(path)
+    assert start.projection is None, 'Replay prüft ausdrücklich den Wechsel vom alten Linsenmodell'
+    shifted = replace(start, homography=translation(dx, dy) @ start.homography)
+    result = _refit(images, shifted)
+    _accepted(result)
+    _assert_quality_report(result, images)
+    assert path.read_bytes() == original
+
+
+@pytest.mark.replay
+@pytest.mark.parametrize('device,camera,wrong_device,wrong_camera', [
+    (0, 'S16', 1, 'S20'), (0, 'S16', 2, 'S15'),
+    (1, 'S20', 0, 'S16'), (1, 'S20', 2, 'S15'),
+    (2, 'S15', 0, 'S16'), (2, 'S15', 1, 'S20'),
+])
+def test_optional_real_refit_still_rejects_wrong_camera(device, camera, wrong_device, wrong_camera):
+    path, _ = _real_empty_images(camera, device)
+    wrong_path, images = _real_empty_images(wrong_camera, wrong_device)
+    originals = {p: p.read_bytes() for p in (path, wrong_path)}
+    result = _refit(images, load_calibration(path))
+    module = importlib.import_module('localdarts_vision.calibration.fit')
+    assert result.status is module.FitStatus.ABGELEHNT, (camera, wrong_camera, result.details)
+    assert result.calibration is None
+    assert result.details.strip()
+    assert all(p.read_bytes() == content for p, content in originals.items())
