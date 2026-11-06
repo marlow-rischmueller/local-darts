@@ -31,6 +31,7 @@ class FusedDart:
     observations: tuple[CameraObservation, ...]
     reason: str = ""
     axis_residual_mm: float | None = None   # größter Querabstand aller gültigen Achsen zur Position
+    position_uncertainty_mm: float | None = None  # geometrisch fortgepflanztes Fehlerbudget, kein Konfidenzintervall
 
 
 def _axis(obs: CameraObservation):
@@ -215,10 +216,37 @@ def _result(quality, pos, used, valid, observations, config, reason="") -> Fused
     wire = wire_distance_mm(x, y)
     three_axes = len(used) >= config.sicher_min_cameras
     spread = _residual(used, pos) if three_axes else max(_tip_dist(o, pos) for o in used)
-    if quality is DartQuality.SICHER and wire < max(spread, config.min_wire_margin_mm):
+    uncertainty = _position_uncertainty(used, pos) if three_axes else None
+    if quality is DartQuality.SICHER and wire < max(spread, uncertainty, config.min_wire_margin_mm):
         quality, reason = DartQuality.UNSICHER, "drahtnah"
     return FusedDart(quality, x, y, segment_at(x, y), tuple(o.camera_id for o in used), spread, wire,
-                     observations, reason, _residual(valid, pos) if valid else None)
+                     observations, reason, _residual(valid, pos) if valid else None, uncertainty)
+
+
+def _position_uncertainty(group, pos) -> float:
+    """Fortpflanzung beschränkter Querfehler durch den LS-Schnitt N^+ b.
+
+    Je Achse: beobachteter maximaler Restfehler plus Pixelbudget, am Schnitt
+    zwischen den Enden interpoliert bzw. außerhalb konservativ extrapoliert.
+    Das Maximum der Norm über die Ecken des Fehlerquaders ist exakt für dieses
+    linearisierte Modell; kleine Schnittwinkel vergrößern es automatisch.
+    Gemeinsame Kalibrier-/Modellfehler sind damit nicht statistisch begrenzt.
+    """
+    normals, budgets = [], []
+    residual = _residual(group, pos)
+    for obs in group:
+        p, d = _axis(obs)
+        normals.append([-d[1], d[0]])
+        length = np.linalg.norm(np.array(obs.axis_mm[1]) - p)
+        t = float((pos - p) @ d / length)
+        e0, e1 = obs.axis_endpoint_error_mm
+        budgets.append(residual + abs(1 - t) * e0 + abs(t) * e1)
+    normal_matrix = np.array(normals)
+    if np.linalg.matrix_rank(normal_matrix) < 2:
+        return float("inf")
+    inverse = np.linalg.pinv(normal_matrix)
+    corners = np.array(list(itertools.product((-1., 1.), repeat=len(group)))) * budgets
+    return float(np.linalg.norm(corners @ inverse.T, axis=1).max())
 
 
 def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart:
