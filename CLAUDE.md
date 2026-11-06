@@ -9,7 +9,15 @@
 - **Rechner:** Dieser Dell (`Dart-PC`) ist Entwicklungs- und Zielsystem.
 - **Tests:** `cd vision; .venv\Scripts\python.exe -m pytest` und `cd app; .venv\Scripts\python.exe -m pytest`.
 - **Review:** `codex review` startet der Manager, nie der Implementierer.
-- **Modelle:** Manager Opus; Subagenten standardmäßig aktuelles Sonnet mit so wenig Effort wie vertretbar. Stärkeres Modell erst nach zwei negativen Codex-Reviews mit erfolgloser Nachbesserung (E-07).
+- **Modelle:** Manager Opus. Subagenten wählt der Manager frei aus Sonnet oder Opus 5.5 je Low/Medium/High; Sonnet ist Standard für einfache und normale Aufgaben, Opus auch ohne vorheriges negatives Review für komplexe Aufgaben. Maßstab ist die Gesamteffizienz bis zur Freigabe; Wahl bei relevanten Aufgaben knapp vermerken (E-13, ersetzt E-07).
+- **Agenten:** getrennte Test- und Implementierungsagenten mit frischem Kontext, TDD, unabhängiges Codex-Review, Feature-Branches und Worktrees. Höchstens ein Claude-Entwicklungsagent gleichzeitig, dazu höchstens ein Codex-Entwicklungsagent, insgesamt maximal zwei parallele Implementierungen (E-14).
+- **Codex-Sonderfreigabe:** bis 07.11.2026, 00:16 Uhr MEZ darf Codex auch reguläre Entwicklungsaufgaben übernehmen, Implementierung und Review in getrennten Sessions. Den Kontingentreset löst nur der Nutzer ein. Danach gelten wieder die regulären Delegationsregeln (E-14).
+
+## Handoff und Context des Managers *(Nutzerregel seit 06.11.2026, E-15)*
+- Nur der Manager pflegt `docs/HANDOFF.md`. Er aktualisiert die Datei regelmäßig, insbesondere nach abgeschlossenen Aufgabenpaketen, wichtigen Commits, Codex-Freigaben, wesentlichen technischen Entscheidungen, neuen Blockern und Änderungen an laufenden Aufgaben oder Worktrees. Sie gibt den tatsächlichen Stand wieder und ist für eine neue Session unmittelbar verwendbar.
+- Context-Richtwerte der Manager-Session (organisatorisch, keine Hooks): unter 100K normal; ab etwa 100K beobachten; ab etwa 150K Handoff prüfen und Sessionwechsel vorbereiten; ab etwa 200K am nächsten sicheren Punkt vollständigen Handoff erstellen und Wechsel empfehlen; ab etwa 220K keine neuen umfangreichen Aufgaben, laufende Arbeit sicher abschließen oder dokumentiert übergeben. Früherer Wechsel ist erlaubt. Auto-Compact bleibt aktiv.
+- Vor einem Sessionwechsel: Git- und Aufgabenstatus prüfen, laufende Agenten und Worktrees erfassen, Tests und Reviews dokumentieren, Entscheidungen sichern, `docs/HANDOFF.md` aktualisieren, sicheren nächsten Schritt festhalten, dann Wechsel empfehlen.
+- Kein globales automatisches Handoff-System, keine umfangreichen Hooks oder Monitoring-Dienste ohne gesonderten Auftrag.
 
 ## Auftrag
 Baue eine lokale, offlinefähige, benutzerfreundliche Steel-Darts-Anwendung. Drei OV9732-Kameras und eine **lokal auf der Ziel-CPU laufende Treffererkennung** (klassische Bildverarbeitung, geometrische Verfahren, kompakte ML-Modelle oder hybride Kombinationen) sind verbindliche Zielrichtung *(präzisiert am 18.10.2026, siehe `docs/adr/ADR-0001-erkennungsverfahren-ml-zulaessig.md`)*. Prüfe zuerst bewährte Open-Source-Lösungen; entwickle nicht neu, was zuverlässig und lizenzkonform übernommen werden kann.
