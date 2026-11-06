@@ -50,6 +50,7 @@ function paint() {
   $('phase').textContent = vm.banner.text;
   $('phase').className = `banner ${vm.banner.severity}`;
   $('session').textContent = `${state.dataset_id ?? 'Sitzung'} · ${state.plan_id ?? 'Plan'} · ${state.split ?? '—'}`;
+  document.body.dataset.phase = vm.phase;
   $('instruction').textContent = vm.instruction;
   if (vm.phase === 'SZENE_ENDE') $('instruction').textContent = 'Szene abgeschlossen · Board leer bestätigt';
   if (vm.phase === 'PLAN_ENDE') $('instruction').textContent = 'Plan abgeschlossen';
@@ -58,11 +59,11 @@ function paint() {
   $('flags').textContent = vm.flags.length ? `Aufnahmehinweise: ${vm.flags.join(' · ')}` : '';
   $('flags').hidden = !vm.flags.length;
   const cameras = cameraIds.map((id) => vm.cameras.find((c) => c.id === id) ?? { id, status: 'FEHLT', ok: false, reason: 'Keine Kameradaten' });
-  html($('cameras'), cameras.map((c) => `<article class="camera ${c.ok ? '' : 'bad'}"><h2>${esc(c.id)}</h2>
-    <p>${esc(c.status)}${c.identity === false ? ' · Identität fehlt' : ''}</p>
-    <p>${Number.isFinite(c.fps) ? c.fps.toFixed(1) : '—'} FPS</p>
-    <meter min="0" max="0.01" low="0.0015" high="0.003" optimum="0" value="${Number.isFinite(c.motion) ? Math.max(0, c.motion) : 0}" aria-label="Bewegung ${esc(c.id)}"></meter>
-    <p>Bewegung ${Number.isFinite(c.motion) ? `${(c.motion * 100).toFixed(3)} %` : '—'}</p><p>changed_px: ${esc(c.changed_px ?? '—')}</p>${c.reason ? `<p>${esc(c.reason)}</p>` : ''}</article>`).join(''));
+  html($('cameras'), cameras.map((c) => `<div class="camera ${c.ok ? '' : 'bad'}"><b>${esc(c.id)}</b>
+    <span class="cstatus">${esc(c.status)}${c.identity === false ? ' · Identität fehlt' : ''}</span>
+    <span>${Number.isFinite(c.fps) ? c.fps.toFixed(1) : '—'} FPS</span>
+    <meter min="0" max="0.01" low="0.0015" high="0.003" optimum="0" value="${Number.isFinite(c.motion) ? Math.max(0, c.motion) : 0}" aria-label="Bewegung ${esc(c.id)}" title="Bewegung ${Number.isFinite(c.motion) ? `${(c.motion * 100).toFixed(3)} %` : '—'}"></meter>
+    <span>${esc(c.changed_px ?? '—')} px</span>${c.reason ? `<span class="creason">${esc(c.reason)}</span>` : ''}</div>`).join(''));
   const markers = markerMarkup(vm.darts), boundary = boundaryMarkup(vm.target);
   boards.forEach((svg) => {
     html(svg.querySelector('[data-layer="markers"]'), markers);
@@ -70,6 +71,7 @@ function paint() {
     svg.classList.toggle('can-select', vm.showConfirm && state.step?.action !== 'remove');
   });
   $('zoom-panel').hidden = !vm.showZoom;
+  document.querySelector('.guide').classList.toggle('has-zoom', !!vm.showZoom);
   if (vm.showZoom) $('zoom-svg').setAttribute('viewBox', zoomViewBox(vm.target));
   $('boundary-text').textContent = vm.boundaryText;
   $('fallback').hidden = !vm.showManual;
@@ -180,7 +182,7 @@ boards.forEach((svg) => svg.addEventListener('click', (event) => {
   if (p.x_mm < vx || p.x_mm > vx + vw || -p.y_mm < vy || -p.y_mm > vy + vh || Math.hypot(p.x_mm, p.y_mm) > 225) return;
   $('x-mm').value = String(p.x_mm); $('y-mm').value = String(p.y_mm);
   $('method').value = 'klick_grafik'; $('field').value = segmentAt(p.x_mm, p.y_mm);
-  resetConflict(); coordinateMode(); message('Klickposition gesetzt. Bitte Feld prüfen und „Korrektur bestätigen“ wählen.');
+  $('more').open = true; resetConflict(); coordinateMode(); message('Klickposition gesetzt. Bitte Feld prüfen und „Korrektur bestätigen“ wählen.');
 }));
 $('confirm-form').addEventListener('submit', (event) => { event.preventDefault(); submit('korrigiert'); });
 $('confirm-form').addEventListener('input', () => { resetConflict(); coordinateMode(); });
@@ -208,6 +210,14 @@ $('skip-form').addEventListener('submit', (event) => {
   if (!reason) return message('Zum Überspringen einen Grund angeben.');
   if (state.phase !== 'BESTAETIGUNG') void action('skip_step', { reason });
 });
+const lightbox = $('lightbox');
+function closeLightbox() { lightbox.hidden = true; }
+$('previews').addEventListener('click', (event) => {
+  if (event.target.tagName !== 'IMG') return;
+  lightbox.querySelector('img').src = event.target.src; lightbox.hidden = false;
+});
+lightbox.addEventListener('click', closeLightbox);
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeLightbox(); });
 $('previews').addEventListener('error', (event) => {
   if (event.target.tagName === 'IMG') event.target.parentElement.querySelector('.preview-error').hidden = false;
 }, true);
