@@ -35,6 +35,6 @@ Autonome Entwicklung wieder freigegeben (E-13 bis E-15, `CLAUDE.md`). Codex darf
 - Sporadisch je einmal: `test_sys01…[kill]` und `test_live::test_user_interrupt_during_api_recording_closes_cleanly`, Ursache offen.
 - Nachbesserungen PK-05 und PK-07 nicht zusammen unter Last gemessen.
 
-**Offen beim Nutzer:** Lichtring für den Live-Test einschalten (aktuell aus); dartscore-Ausführung bleibt gesperrt; Codex-Kontingentreset löst nur der Nutzer ein.
+**Offen beim Nutzer:** Lichtring gilt als aus, bis der Nutzer das Einschalten bestätigt (geplant Abend 06.11.2026, dann Neukalibrierung; Manager meldet sich dann); dartscore-Ausführung bleibt gesperrt; Codex-Kontingentreset löst nur der Nutzer ein.
 
 **Nächste sichere Schritte:** PK-10 Analyse auswerten, Implementierung nach TDD; PK-09 parallel; dann PK-08 (Rig, Automat, Server; Live-Test mit Lichtring); sporadische Tests untersuchen.
