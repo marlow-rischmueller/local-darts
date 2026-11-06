@@ -7,12 +7,14 @@ Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08).
 ## Laufend (Session 06.11.2026)
 Autonome Entwicklung wieder freigegeben (E-13 bis E-15, `CLAUDE.md`). Codex darf bis 07.11.2026, 00:16 MEZ auch entwickeln.
 
-- **PK-10a Analyse:** Codex, Worktree `.local/worktrees/pk-10`, Branch `feature/pk-10-linse`; Prompt und Log `.local/pk10/`.
-- **PK-09 Tests:** Claude-Testagent (Sonnet), Worktree `.local/worktrees/pk-09`, Branch `feature/pk-09-backup`.
+- **PK-10:** Analyse fertig (`docs/m3/PK-10-linsenmodell-analyse.md` auf `feature/pk-10-linse`). Ergebnis: Linsenmodell H+k1 lohnt, Hauptursache von `uneinig` ist aber die Spitzenortung (E-17, E-18). PK-10b: Codex-Testsession läuft, danach getrennte Implementierungssession. Logs `.local/pk10/`. Muss bis zur Abendkalibrierung nutzbar sein.
+- **PK-08a Bridge:** Tests `3cbfba8`, Implementierung Opus low läuft, Worktree `pk-08`, Branch `feature/pk-08-live`. Danach Teil b (Worker `localdarts_vision.live`).
+- **PK-09:** `0470ca8` auf `feature/pk-09-backup`, Codex Runde 1 NACHBESSERN. Festlegungen `.local/reviews/pk-09-nachbesserung-1.md`; wartet auf freien Agentenplatz.
+- **PK-05c (neu):** Fusion auf Achsenschnitt, Maske verbessern; Start nach PK-08a.
 
 - **Branch:** `feature/mvp-auto-x01`, kein Push, kein Merge nach `main` (`main` = `7b922d9`).
 - **Uncommittet:** nur die Auftragsdateien im Projektstamm (bewusst).
-- **Worktrees:** `pk-03`, `pk-04`, `pk-05` sauber und gemergt, können entfernt werden; `pk-09`, `pk-10` aktiv. Worktrees haben keine eigene venv: `PYTHONPATH=<worktree>\vision\src` mit `vision\.venv` des Hauptprojekts.
+- **Worktrees:** `pk-03`, `pk-04`, `pk-05` sauber und gemergt, können entfernt werden; `pk-08`, `pk-09`, `pk-10` aktiv. Worktrees haben keine eigene venv: `PYTHONPATH=<worktree>\vision\src` mit `vision\.venv` des Hauptprojekts.
 - **Laufende Agenten:** siehe oben.
 - **Letzte Tests (06.11.2026, Dell):** `vision` 1161 passed mit Echtdaten, `app` 843 passed, Node 18 passed.
 - **Sicherung:** `%USERPROFILE%\LocalDartsBackups\2026-11-05_vor_entwicklungsstart\` (Stand vor Entwicklung).
@@ -37,4 +39,4 @@ Autonome Entwicklung wieder freigegeben (E-13 bis E-15, `CLAUDE.md`). Codex darf
 
 **Offen beim Nutzer:** Lichtring gilt als aus, bis der Nutzer das Einschalten bestätigt (geplant Abend 06.11.2026, dann Neukalibrierung; Manager meldet sich dann); dartscore-Ausführung bleibt gesperrt; Codex-Kontingentreset löst nur der Nutzer ein.
 
-**Nächste sichere Schritte:** PK-10 Analyse auswerten, Implementierung nach TDD; PK-09 parallel; dann PK-08 (Rig, Automat, Server; Live-Test mit Lichtring); sporadische Tests untersuchen.
+**Nächste sichere Schritte:** PK-08a prüfen, PK-10b umsetzen, PK-05c starten, PK-09 nachbessern, PK-08b; Abendkalibrierung nach Lichtring-Bestätigung; sporadische Tests untersuchen.
