@@ -11,6 +11,7 @@ keine Aufnahme, auch keine Bestätigung: Ein Zustand mit weniger als drei Kamera
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import zlib
 from collections.abc import Mapping, Sequence
@@ -111,6 +112,7 @@ class _Burst:
     crcs: dict[str, set] = dc_field(default_factory=dict)
     last_t: dict[str, float] = dc_field(default_factory=dict)
     accepted: dict | None = None  # vom Nutzer genannte Belegung (`accept_reference`)
+    basis: dict[str, np.ndarray] | None = None  # Bildstand beim Akzeptieren
 
 
 @dataclass
@@ -476,6 +478,11 @@ class CaptureSession:
         if all(len(frames) >= size for frames in burst.frames.values()):
             if not self._burst_consistent(burst):
                 self._abort_burst("burst_inkonsistent")
+            elif (changed := self._accepted_slipped(burst)) is not None:
+                self._burst = None
+                self._still_since = None
+                self._event("referenz_verworfen", changed_px=changed)
+                self._enter_deviation(changed)
             elif self._before_slipped(burst):
                 self._abort_burst("board_abweichung_im_burst")
             else:
@@ -492,6 +499,17 @@ class CaptureSession:
                     if self._diff(first, second, camera)[0] >= self.config.min_change_px:
                         return False
         return True
+
+    def _accepted_slipped(self, burst: _Burst) -> dict[str, int] | None:
+        """Der Burst muss den Bildstand zeigen, den der Nutzer akzeptiert hat; die Vergleichswerte
+        wandern in `state.json`. Rückgabe: geänderte Pixel, wenn er das nicht tut."""
+        if burst.basis is None:
+            return None
+        changed = {c: self._diff(mean_reduced([image for image, _ in burst.frames[c]]),
+                                 burst.basis[c], c)[0] for c in self.cameras}
+        for camera, count in changed.items():
+            burst.accepted["basis"][camera]["changed_px"] = count
+        return changed if any(v >= self.config.min_change_px for v in changed.values()) else None
 
     def _before_slipped(self, burst: _Burst) -> bool:
         """Eine Referenz ohne Nutzerbestätigung muss noch die letzte Aufnahme zeigen."""
@@ -625,11 +643,15 @@ class CaptureSession:
             raise ConfirmError(f"darts_on_board {darts} passt nicht zu den Darts {self._board}")
         if not self._stable():
             raise CaptureError("Board noch nicht ruhig")
+        basis = {c: self._cams[c].reduced.copy() for c in self.cameras}
         accepted = {"reason": reason.strip(), "darts_on_board": darts,
-                    "darts_erwartet": list(self._board), "changed_px": self._deviation}
+                    "darts_erwartet": list(self._board), "changed_px": self._deviation,
+                    "basis": {c: {"sha256": hashlib.sha256(image.tobytes()).hexdigest(),
+                                  "shape": list(image.shape)} for c, image in basis.items()}}
         self._event("referenz_akzeptiert", **accepted, step_id=self._step["step_id"])
         self._start_burst("before", ACCEPT_TRIGGER, ["zustand_verschoben", BOARD_ACCEPTED])
         self._burst.accepted = accepted
+        self._burst.basis = basis
 
     def retake(self) -> None:
         """Verwirft die unbestätigte Aufnahme (Ordner bleibt unter `verworfen/`)."""
@@ -659,6 +681,7 @@ class CaptureSession:
             self.retake()
         self._burst = None
         self._deviation = None
+        self._ref = None  # Neue Referenz erzwingen: Ein stehen gebliebener Dart muss auffallen.
         self.store.skip([step["step_id"]], reason)
         self._step_index += 1
         self._skip_dependents(reason)

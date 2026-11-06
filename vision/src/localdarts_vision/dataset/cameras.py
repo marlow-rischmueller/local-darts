@@ -124,9 +124,10 @@ class LiveCameras:
                           f"{states}")
 
     def _identify_settled(self, rig: CameraRig) -> None:
-        """Prüft bis `IDENTITY_SETTLE_S` lang neue Bilder, bis der Bildinhalt eindeutig ist."""
-        deadline = time.monotonic() + IDENTITY_SETTLE_S
+        """Prüft ab den ersten frischen Bildern bis `IDENTITY_SETTLE_S` lang neue Bilder, bis der
+        Bildinhalt eindeutig ist."""
         generations, frames = self._wait_fresh(rig)
+        deadline = time.monotonic() + IDENTITY_SETTLE_S
         while True:
             result = identify({d: entry[0] for d, entry in frames.items()}, self.references)
             if result.status is IdentityStatus.EINDEUTIG or time.monotonic() >= deadline:

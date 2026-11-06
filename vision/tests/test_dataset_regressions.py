@@ -787,3 +787,106 @@ def test_calibrations_skip_internal_folders(tmp_path):
     (tmp_path / "_leerbilder").mkdir()
     (tmp_path / "_leerbilder" / "board.json").write_text("kein json", encoding="utf-8")
     assert load_calibrations(tmp_path) == {}
+
+
+# --- Review 2 --------------------------------------------------------------------------------------
+
+def _accept_ready(tmp_path, spots):
+    e = _two(tmp_path)
+    _dart_one_confirmed(e)
+    del e.session, e.store
+    e2 = _resume(tmp_path)
+    e2.rig.place(1)
+    e2.rig.spots.update(spots)
+    e2.drv.until("BOARD_ABWEICHUNG")
+    e2.drv.run(2)
+    return e2
+
+
+def test_accepted_burst_must_match_accepted_image(tmp_path):
+    kept, lost = (640, 300), (900, 300)
+    e = _accept_ready(tmp_path, {kept, lost})
+    count = len(state_dirs(e.ds))
+    e.session.accept_reference({"reason": "Belichtung", "darts_on_board": [1]})
+    e.rig.spots.discard(lost)  # Änderung nach der Akzeptanz, unter `still_fraction`
+    assert e.drv.until(("BOARD_ABWEICHUNG", "BEREIT")) == "BOARD_ABWEICHUNG"
+    assert len(state_dirs(e.ds)) == count
+    assert "referenz_verworfen" in events_text(e.ds)
+
+
+def test_accepted_state_records_comparison_basis(tmp_path):
+    e = _accept_ready(tmp_path, {(640, 300)})
+    e.session.accept_reference({"reason": "Belichtung", "darts_on_board": [1]})
+    e.drv.until("BEREIT")
+    before = [s for s in state_jsons(e.ds) if s["kind"] == "before"][-1]
+    basis = before["abweichung"]["basis"]
+    assert set(basis) == set(CAMS)
+    for entry in basis.values():
+        assert len(entry["sha256"]) == 64
+        assert entry["changed_px"] < e.config.min_change_px
+
+
+def _skip_keeps_dart(tmp_path, prepare):
+    e = make_env(tmp_path, scenes=[make_scene(spec=THREE)])
+    e.drv.until("BEREIT")
+    e.rig.place(1)
+    prepare(e)
+    e.session.skip_step("Schritt nicht möglich")
+    return e
+
+
+def _retake_first(e):
+    e.drv.until("BESTAETIGUNG")
+    e.session.retake()
+
+
+def _at_confirmation(e):
+    e.drv.until("BESTAETIGUNG")
+
+
+def _during_rest(e):
+    e.drv.until("RUHE_ABWARTEN")
+
+
+@pytest.mark.parametrize("prepare", [_retake_first, _at_confirmation, _during_rest])
+def test_skip_step_never_keeps_old_reference(tmp_path, prepare):
+    e = _skip_keeps_dart(tmp_path, prepare)
+    assert e.drv.until(("BOARD_ABWEICHUNG", "BESTAETIGUNG")) == "BOARD_ABWEICHUNG"
+    assert e.session.state()["step"]["step_id"] == "P01-2"
+    assert not [s for s in state_jsons(e.ds) if s["step_id"] == "P01-2"]
+
+
+def test_skip_step_recovers_when_dart_is_removed(tmp_path):
+    e = _skip_keeps_dart(tmp_path, _retake_first)
+    e.drv.until("BOARD_ABWEICHUNG")
+    e.rig.remove([1])
+    assert e.drv.until("BEREIT") == "BEREIT"
+    e.rig.place(2)
+    e.drv.until("BESTAETIGUNG")
+    assert _state_pending(e)["darts_on_board"] == [2]
+
+
+def _state_pending(e):
+    return _state(e.ds, "P01-2")
+
+
+class _LateRig(_ScriptRig):
+    """Liefert erst nach `DELAY` Sekunden überhaupt Bilder."""
+
+    DELAY = 0.5
+
+    def __init__(self, devices, opener):
+        super().__init__(devices, opener)
+        self.ready_at = time.monotonic() + self.DELAY
+
+    def frames(self):
+        return None if time.monotonic() < self.ready_at else super().frames()
+
+
+def test_identity_window_starts_after_first_fresh_frames(scripted, monkeypatch):
+    monkeypatch.setattr(cams, "CameraRig", _LateRig)
+    calls = scripted([_result(IdentityStatus.UNBEKANNT),
+                      _result(IdentityStatus.EINDEUTIG, ASSIGNMENT)])
+    source = LiveCameras({c: None for c in CAMS})
+    source.start()
+    assert len(calls) == 2
