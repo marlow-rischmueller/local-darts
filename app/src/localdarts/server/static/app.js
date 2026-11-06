@@ -27,9 +27,8 @@ const app = {
   multiplier: 1,
   correcting: null,
   inputVisit: null,
-  busy: false,
-  lastDone: { key: null, at: 0 },
-  tries: new Map(),
+  inflight: new Set(),
+  cooldown: new Map(),
   socket: null,
   attempt: 0,
   timer: null,
@@ -122,26 +121,30 @@ function connect() {
   ws.onerror = () => ws.close();
 }
 
-/* Kommandos: genau eine command_id je Aktion, Wiederholung nach Netzfehler mit derselben ID */
+/* Kommandos: jede bewusste Aktion bekommt eine neue command_id; nur die
+   Transportwiederholung nach einem Netzfehler nutzt dieselbe ID.
+   lockKey sperrt dieselbe Aktion, solange sie läuft; cooldownMs sperrt sie danach kurz. */
 
-async function send(make, key, intent) {
-  if (app.busy) return;
-  if (app.lastDone.key === key && Date.now() - app.lastDone.at < 500) return;
-  const n = app.tries.get(intent) || 0;
-  const command = make(n === 0 ? intent : `${intent}:r${n}`);
-  app.busy = true;
+async function send(build, lockKey, cooldownMs = 0) {
+  if (app.inflight.has(lockKey)) return;
+  if (Date.now() < (app.cooldown.get(lockKey) || 0)) return;
+  const command = build(uuid());
+  app.inflight.add(lockKey);
   render();
   show($("notice"), "");
   let res = null;
-  for (let attempt = 0; res === null; attempt++) {
-    try {
-      res = await api("POST", `/api/matches/${encodeURIComponent(app.matchId)}/commands`, command);
-    } catch {
-      setConn(false, "Keine Verbindung, sende erneut ...");
-      await new Promise((ok) => setTimeout(ok, nextPollDelay(attempt)));
+  try {
+    for (let attempt = 0; res === null; attempt++) {
+      try {
+        res = await api("POST", `/api/matches/${encodeURIComponent(app.matchId)}/commands`, command);
+      } catch {
+        setConn(false, "Keine Verbindung, sende erneut ...");
+        await new Promise((ok) => setTimeout(ok, nextPollDelay(attempt)));
+      }
     }
+  } finally {
+    app.inflight.delete(lockKey);
   }
-  app.busy = false;
   const d = res.data || {};
   if (d.state) applyState(d.state);
   if (res.code === 200) {
@@ -149,13 +152,7 @@ async function send(make, key, intent) {
     app.correcting = null;
     app.multiplier = 1;
     app.inputVisit = null;
-    app.lastDone = { key, at: Date.now() };
-    if (d.status === "ACCEPTED" || d.status === "DUPLICATE") app.tries.delete(intent);
-  } else {
-    app.tries.set(intent, n + 1);
-  }
-  if (res.code === 200) {
-    /* Erfolg bereits verbucht */
+    if (cooldownMs) app.cooldown.set(lockKey, Date.now() + cooldownMs);
   } else if (res.code === 503 || d.status === "NOT_SAVED") {
     show($("notice"), "Aktion nicht gespeichert. Bitte erneut versuchen.");
   } else if (d.status === "CONFLICT") {
@@ -205,7 +202,7 @@ function render() {
     const b = el("button", "slot");
     b.type = "button";
     b.dataset.slot = String(i);
-    b.disabled = s.empty || app.busy;
+    b.disabled = s.empty;
     b.append(el("span", "slot-n", `Dart ${i + 1}`));
     b.append(el("span", "slot-v", s.empty ? "-" : s.segment));
     const marks = [];
@@ -241,15 +238,16 @@ function render() {
   if (app.correcting && idx < 0) app.correcting = null;
   $("pad-hint").textContent = idx >= 0 ? `Dart ${idx + 1} korrigieren: neues Feld wählen` : "Dart eingeben";
   $("cancel-correct").hidden = idx < 0;
-  const lock = app.busy || ended;
+  const lock = ended;
   for (const b of document.querySelectorAll("#mult button")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.m) === app.multiplier));
     b.disabled = lock;
   }
   for (const b of document.querySelectorAll("#numbers button, #miss")) b.disabled = lock;
   $("bull").disabled = lock || app.multiplier === 3;
-  $("next").disabled = lock;
-  $("pause").disabled = lock;
+  $("game").setAttribute("aria-busy", String(app.inflight.size > 0));
+  $("next").disabled = lock || app.inflight.has("next");
+  $("pause").disabled = lock || app.inflight.has("mode");
   $("pause").textContent = vm.mode === "PAUSE" ? "Fortsetzen" : "Pause";
   $("abort").disabled = lock;
   if (ended && $("confirm").open) $("confirm").close();
@@ -263,12 +261,12 @@ function submitSegment(segment) {
     if (!dart || dart.visit_id !== st.current_visit_id) return;
     const id = app.correcting;
     send((cid) => ({ type: "correct_dart", command_id: cid, dart_id: id, segment, base_revision: st.revision }),
-      `correct:${id}:${segment}`, `correct:${id}:${st.revision}`);
+      `correct:${id}`);
   } else {
-    const slot = (st.darts || []).filter((x) => x.visit_id === st.current_visit_id).length + 1;
     const visit = st.current_visit_id;
+    const slot = (st.darts || []).filter((x) => x.visit_id === visit).length + 1;
     send((cid) => newCommand("record_dart", { visit_id: visit, segment, source: "MANUELL" }, () => cid),
-      `dart:${segment}`, `dart:${visit}:${slot}`);
+      `dart:${visit}:${slot}`);
   }
 }
 
@@ -293,11 +291,11 @@ function buildPad() {
     const st = app.state;
     if (!st) return;
     const visit = st.current_visit_id;
-    send((cid) => newCommand("manual_next", { visit_id: visit }, () => cid), "next", `next:${visit}`);
+    send((cid) => newCommand("manual_next", { visit_id: visit }, () => cid), "next", 500);
   });
   $("pause").addEventListener("click", () => {
     const mode = app.vm && app.vm.mode === "PAUSE" ? "AUTOMATIK_FREI" : "PAUSE";
-    send((cid) => newCommand("set_mode", { mode }, () => cid), `mode:${mode}`, `${uuid()}`);
+    send((cid) => newCommand("set_mode", { mode }, () => cid), "mode");
   });
   const dlg = $("confirm");
   $("abort").addEventListener("click", () => { dlg.showModal(); $("confirm-no").focus(); });
@@ -305,7 +303,7 @@ function buildPad() {
   $("confirm-no").addEventListener("click", () => dlg.close());
   $("confirm-yes").addEventListener("click", () => {
     dlg.close();
-    send((cid) => newCommand("abort", {}, () => cid), "abort", uuid());
+    send((cid) => newCommand("abort", {}, () => cid), "abort");
   });
   $("cancel-correct").addEventListener("click", () => { app.correcting = null; render(); });
   document.addEventListener("keydown", (ev) => {
