@@ -65,7 +65,7 @@ Deterministisch einschließlich Bildreihenfolge. Zunächst sucht der Fit eine gr
 Die Fremdobjektprüfung vergleicht Aufnahmen im gemeinsamen entzerrten Boardchart (1 mm Raster) miteinander und mit robusten Lab-Farbverteilungen der erwarteten Zellen je Sektor und Ring. Die vier Boardfarben werden zusätzlich über die Zellen hinweg verglichen, damit vollständig verdeckte Einzelzellen nicht ihre eigene Referenz bilden. Draht-/Farbgrenzen und schmale Interpolationssäume bleiben aus der Flächenprüfung ausgenommen. Zusammenhängende Abweichungen ab 20 mm² bei mindestens 10 mm Ausdehnung ergeben `fremdobjekt_verdacht`; die Flächen je Bild stehen unter `foreign_objects`. Das ist eine geometrische Bildprüfung, kein universeller Objekterkenner; sehr kleine oder farblich ununterscheidbare Verdeckungen bleiben eine Grenze. Das Overlay ist weiterhin visuell zu prüfen. Die Funktion liest und schreibt keine Dateien.
 
 ## Werkzeug
-`python -m localdarts_vision calibrate-fit --camera S15 --images <Ordner> --start <board.json> --out <Ordner>` veröffentlicht `board.json`, `baseline.json`, `board_reference.png`, `overlay.png` (Ringe und Drähte im Bild) und `fit-report.json` in einem **neuen** Ordner. Jeder bestehende Zielordner, insbesondere eine bestehende `board.json`, führt vor dem Fit zum Abbruch. Die Kamera-ID muss zur Startdatei passen. Referenz ist das nach BGR-Hash erste Leerbild; jedes Eingabebild muss die Fit- und Fremdobjektprüfung bestehen. Fit, Baseline und PNG-Kodierung werden vor dem Schreiben geprüft. Alle Artefakte entstehen in einem temporären Nachbarordner; erst ein abschließendes Umbenennen veröffentlicht den vollständigen Zielordner. Schreibfehler und Unterbrechungen hinterlassen keinen Zielordner; bei einem harten Prozessabbruch kann ein unveröffentlichter Tempordner verbleiben. Abgelehnte Fits erzeugen keine `board.json`. Erfolg: Exitcode 0, Verweigerung/Fehler: 1. Identische Eingaben ergeben identische Ausgaben bis auf Zeitstempel. Kein Kamerazugriff; Bilder liefert ein getrennter Schritt.
+`python -m localdarts_vision calibrate-fit --camera S15 --images <Ordner> --start <board.json> --out <Ordner> --confirm-board-empty` veröffentlicht `board.json`, `baseline.json`, `board_reference.png`, `overlay.png` (Ringe und Drähte im Bild) und `fit-report.json` in einem **neuen** Ordner. Jeder bestehende Zielordner, insbesondere eine bestehende `board.json`, führt vor dem Fit zum Abbruch. Die Kamera-ID muss zur Startdatei passen. Referenz ist das nach BGR-Hash erste Leerbild; jedes Eingabebild muss die Fit- und Fremdobjektprüfung bestehen. Fit, Baseline und PNG-Kodierung werden vor dem Schreiben geprüft. Alle Artefakte entstehen in einem temporären Nachbarordner; erst ein abschließendes Umbenennen veröffentlicht den vollständigen Zielordner. Schreibfehler und Unterbrechungen hinterlassen keinen Zielordner; bei einem harten Prozessabbruch kann ein unveröffentlichter Tempordner verbleiben. Abgelehnte Fits erzeugen keine `board.json`. Erfolg: Exitcode 0, Verweigerung/Fehler: 1. Identische Eingaben ergeben identische Ausgaben bis auf Zeitstempel. Kein Kamerazugriff; Bilder liefert ein getrennter Schritt.
 
 ## Nachtrag nach Codex-Runde 1 (06.11.2026)
 Review: `.local/reviews/pk-10b-review-1.md`. Festlegungen:
@@ -74,3 +74,21 @@ Review: `.local/reviews/pk-10b-review-1.md`. Festlegungen:
 3. **Fremdobjekte:** Fit prüft Bilder gegen Abweichungen untereinander (Bewegung im Satz) und gegen das erwartete Boardmuster im entzerrten Bild (Zellen je Sektor und Ring). Grund `fremdobjekt_verdacht`. Hand und Dart im Bild führen zu `ABGELEHNT`; die vorhandenen Leerbilder bleiben `ANGENOMMEN`. `overlay.png` bleibt zusätzlich zur Sichtprüfung nötig.
 4. **Starttoleranz:** Vor dem Fit läuft eine grobe Translationssuche bis 12 px; `max_start_shift_mm` zählt erst danach und liegt bei 20. Ein Start, der um ±6 px in x oder y danebenliegt, ist auf den echten Leerbildern anzunehmen. Falsche Kameras bleiben abgelehnt.
 5. **Atomar:** Das Werkzeug schreibt alles in einen Temp-Ordner neben dem Ziel und benennt ihn zuletzt um. Ein abgebrochener Lauf hinterlässt keinen Zielordner.
+
+## Nachtrag nach Codex-Runde 2 (06.11.2026)
+
+Review: `.local/reviews/pk-10b-review-2.md`, letzter offener Befund 3. Die Aussage aus Runde 1, dass jeder Dart zur Ablehnung führt, gilt nicht: Dünne Darts können trotz Fremdobjektprüfung unerkannt bleiben. Es gibt keinen zuverlässigen Bildbeweis für ein leeres Board. Ein Dart im Bildsatz macht die Leerreferenz fragwürdig; die Geometrie bleibt durch räumliche Kreuzvalidierung (CV) und die unveränderten Qualitätsgrenzen geprüft. Ein angenommener Fit bestätigt daher keine dartfreie Referenz.
+
+Die Absicherung erfolgt über ausdrückliche Nutzerbestätigung eines leeren Boards in **allen** Eingabebildern und anschließende Overlay-Sichtprüfung. `calibrate_fit(*, camera, images, start, out, confirm_board_empty: bool = False)` bricht ohne `confirm_board_empty=True` mit `CalibrationError` ab, bevor ein Fit läuft oder Dateien geschrieben werden. Die CLI verlangt dafür `--confirm-board-empty` (`store_true`); ohne Option folgen eine klare Meldung und Exitcode 1. Die Bestätigung umgeht keine Qualitätsprüfung: Abgelehnte Fits bleiben abgelehnt.
+
+`fit-report.json` und der `fit`-Block von `board.json` erhalten denselben zusätzlichen Eintrag:
+
+```json
+"board_empty": {
+  "confirmed_by_user": true,
+  "confirmed_at": "<ISO-8601 UTC>",
+  "limitation": "Bildprüfung schließt dünne Darts nicht aus; Bestätigung und Overlay-Sichtprüfung nötig"
+}
+```
+
+Nach Erfolg gibt die CLI den Pfad von `overlay.png` und den Hinweis auf die nötige Sichtprüfung aus. Nutzer müssen Overlay und Leerreferenz auf Darts und andere Fremdobjekte prüfen; der Zeitstempel dokumentiert die Bestätigung, keinen automatisch erbrachten Leerbildnachweis.
