@@ -96,7 +96,8 @@ export function markerMarkup(darts = []) {
     const planned = d.planned;
     const displaced = kind === 'bestaetigt' && planned && Number.isFinite(planned.x_mm) && Number.isFinite(planned.y_mm) &&
       Math.hypot(planned.x_mm - d.x_mm, planned.y_mm - d.y_mm) > 0.01;
-    return `<g class="marker ${kind}${kind === 'bestaetigt' && d.positionKnown === false ? ' position-unknown' : ''}" data-dart="${escapeHTML(d.dart)}" data-x-mm="${d.x_mm}" data-y-mm="${d.y_mm}">
+    return `<g class="marker ${kind}${d.removing ? ' removing' : ''}${kind === 'bestaetigt' && d.positionKnown === false ? ' position-unknown' : ''}" data-dart="${escapeHTML(d.dart)}" data-x-mm="${d.x_mm}" data-y-mm="${d.y_mm}">
+      ${d.removing ? `<circle class="remove-ring" cx="${x}" cy="${y}" r="7"/>` : ''}
       ${displaced ? `<line class="deviation" x1="${planned.x_mm}" y1="${-planned.y_mm}" x2="${x}" y2="${y}"/><circle class="planned-point" cx="${planned.x_mm}" cy="${-planned.y_mm}" r="1"/>` : ''}
       ${kind === 'naechster' ? `<circle class="pulse" cx="${x}" cy="${y}" r="4"/><path class="crosshair" d="M ${x - 8} ${y} h 5 M ${x + 3} ${y} h 5 M ${x} ${y - 8} v 5 M ${x} ${y + 3} v 5"/>` : ''}
       <circle class="dart-point" cx="${x}" cy="${y}" r="1"/>

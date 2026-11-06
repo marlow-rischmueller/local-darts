@@ -83,6 +83,7 @@ function paint() {
   $('confirmation').hidden = !vm.showConfirm;
   $('retake').hidden = !vm.showRetake;
   const removing = state.step?.action === 'remove';
+  $('occupancy').hidden = !removing;
   $('correction').hidden = removing;
   $('confirm-target').hidden = removing;
   $('confirm-empty').hidden = !removing;
@@ -92,6 +93,11 @@ function paint() {
   if (vm.showConfirm && formKey !== currentKey()) {
     formKey = currentKey();
     $('confirm-form').reset();
+    html($('occupancy-options'), vm.occupancy.map(d => `<label><input type="checkbox" name="remaining-dart" value="${d.dart}" ${d.checked ? 'checked' : ''}> Dart ${d.dart} · Steckt noch</label>`).join(''));
+    // Set actual checkbox values after reset, even when markup matches the preceding capture.
+    $('occupancy-options').querySelectorAll('input').forEach(input => {
+      input.checked = vm.occupancy.some(d => d.dart === Number(input.value) && d.checked);
+    });
     resetConflict(); message(); coordinateMode();
   } else if (!vm.showConfirm) {
     formKey = ''; resetConflict(); selection = null; drawSelection();
@@ -197,8 +203,8 @@ $('uncertain').addEventListener('click', () => submit('unbestimmt'));
 $('not-placed').addEventListener('click', () => submit('nicht_platziert'));
 $('confirm-empty').addEventListener('click', () => {
   if (state.phase !== 'BESTAETIGUNG' || state.step?.action !== 'remove') return;
-  // Removal confirms an empty board, not a dart field or target coordinate.
   void action('confirm', { step_id: state.step.step_id, outcome: 'bestaetigt', field: null,
+    darts_on_board: [...$('occupancy-options').querySelectorAll('input:checked')].map(input => Number(input.value)),
     position: { x_mm: null, y_mm: null, method: 'keine', uncertainty_mm: null },
     occlusion: $('occlusion').value, note: $('note').value });
 });

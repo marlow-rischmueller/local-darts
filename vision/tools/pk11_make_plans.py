@@ -206,7 +206,13 @@ def make_main():
             radius = rng.uniform(178, 195)
             miss.append(target(radius * math.sin(angle), radius * math.cos(angle), "surround"))
         scenes.append(scene(f"HM{j+1}", f"HMF{j+1}", split, miss))
-    scenes.sort(key=lambda s: s["split"] == "holdout")  # stabile Reihenfolge
+    # Familien bleiben zusammen: ca. 30 % kürzere Darts, auch pro Split/Klasse.
+    short_families = {"HF05", "HF10", "HBF2", "HMF2", "HF03"}
+    for s in scenes:
+        s["dart_set"] = 2 if s["family"] in short_families else 1
+    # dev 1 -> dev 2 -> holdout 2 -> holdout 1: nur zwei Setwechsel.
+    scenes.sort(key=lambda s: (s["split"] == "holdout",
+                              s["dart_set"] if s["split"] == "dev" else -s["dart_set"]))
     return plan("haupt-v1", scenes)
 
 
@@ -299,6 +305,14 @@ def check_requirements(probe, main):
     assert [s["scene_id"] for s in probe["scenes"]] == [f"P{i:02d}" for i in range(1, 9)]
     split_order = [s["split"] for s in main["scenes"]]
     assert split_order == sorted(split_order, key=lambda s: s == "holdout")
+    family_sets = {}
+    for s in main["scenes"]:
+        assert family_sets.setdefault(s["family"], s["dart_set"]) == s["dart_set"]
+    for split in ("dev", "holdout"):
+        all_steps = placements({"scenes": [s for s in main["scenes"] if s["split"] == split]})
+        short_steps = placements({"scenes": [s for s in main["scenes"]
+                                           if s["split"] == split and s["dart_set"] == 2]})
+        assert .25 <= len(short_steps) / len(all_steps) <= .35
     ts = [st["target"] for st in placements(main)]
     for n in range(1, 21):
         nt = [t for t in ts if t["field"] in (f"S{n}", f"D{n}", f"T{n}")]
@@ -357,6 +371,15 @@ def main():
     for n in range(1, 21):
         counts = [sum(t["field"] in (f"S{n}", f"D{n}", f"T{n}") and t["ring_zone"] == z for t in ts) for z in ZONES]
         print(f"{n:6} | " + " | ".join(f"{v:12}" for v in counts) + f" | {sum(counts)}")
+    print("\nDart-Sets: Split / Set / Plätze / Szenen / Bull / Miss / D/S / T/S / Sektor / Cluster / Teil")
+    for split in ("dev", "holdout", None):
+        for dart_set in (1, 2):
+            selected = [s for s in mainplan["scenes"] if s["dart_set"] == dart_set
+                        and (split is None or s["split"] == split)]
+            c = coverage({"scenes": selected})
+            print(f"{split or 'gesamt'} / {dart_set}: " + " / ".join(str(c[k]) for k in (
+                "placements", "scenes", "bull", "miss", "double_boundary", "triple_boundary",
+                "sector_boundary", "cluster", "partial")))
 
 
 if __name__ == "__main__":
