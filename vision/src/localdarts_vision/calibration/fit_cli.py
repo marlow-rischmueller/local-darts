@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import tempfile
 from pathlib import Path
 
 import cv2
@@ -66,10 +67,17 @@ def calibrate_fit(*, camera, images, start, out) -> None:
             raise CalibrationError(f"PNG nicht kodierbar: {name}")
         encoded[name] = data.tobytes()
     report_text = json.dumps(fitted.report, indent=2, ensure_ascii=False, allow_nan=False)
-    target.mkdir(parents=True, exist_ok=False)
-    for name, data in encoded.items():
-        (target / name).write_bytes(data)
-    save_baseline(target / "baseline.json", baseline)
-    (target / "fit-report.json").write_text(report_text, encoding="utf-8")
-    # board.json is the final artifact, never a partial/rejected fit marker.
-    save_calibration(target / "board.json", cal, fit=fitted.report)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Same filesystem: the complete directory becomes visible in one rename.
+    # TemporaryDirectory also cleans up write errors and KeyboardInterrupt.
+    with tempfile.TemporaryDirectory(prefix=f".{target.name}-", dir=target.parent) as staging:
+        pending = Path(staging) / "artifacts"
+        pending.mkdir()
+        for name, data in encoded.items():
+            (pending / name).write_bytes(data)
+        save_baseline(pending / "baseline.json", baseline)
+        (pending / "fit-report.json").write_text(report_text, encoding="utf-8")
+        save_calibration(pending / "board.json", cal, fit=fitted.report)
+        if target.exists():
+            raise CalibrationError(f"Ziel wurde während des Fits angelegt: {target}")
+        pending.rename(target)
