@@ -323,3 +323,61 @@ def test_abort_dialog_is_modal_and_restores_focus(page, server):
     page.wait("!document.getElementById('confirm').open", "Dialog geschlossen")
     page.wait("document.activeElement.id === 'abort'", "Fokus zurück")
     assert state(server, st["match_id"])["status"] == "LAEUFT"
+
+
+HOLD = """(() => {
+  const orig = window.fetch.bind(window);
+  window.__pending = null;
+  window.fetch = (u, i) => {
+    if (i && i.method === 'POST' && String(u).endsWith('/commands')) {
+      return orig(u, i).then((r) => new Promise((ok) => { window.__pending = () => ok(r); }));
+    }
+    return orig(u, i);
+  };
+})()"""
+
+
+def release(page) -> None:
+    page.wait("window.__pending !== null", "gehaltene Antwort")
+    page.js("(() => { const f = window.__pending; window.__pending = null; f(); })()")
+
+
+def test_no_second_dart_while_first_response_pending_after_push(page, server):
+    st = new_match(server)
+    page.goto(f"{server}/?match={st['match_id']}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.js(HOLD)
+    page.click_text("#numbers button", "20")
+    page.wait(f"{SLOT0} === 'S20'", "Push vor HTTP-Antwort")
+    assert page.js("window.__pending === null") is False  # Antwort liegt noch beim Test
+    page.click_text("#numbers button", "20")  # Antwort steht noch aus
+    release(page)
+    page.wait(IDLE)
+    time.sleep(0.5)
+    assert len(state(server, st["match_id"])["darts"]) == 1
+    page.click_text("#numbers button", "20")  # danach sofort wieder frei
+    release(page)
+    page.wait("document.querySelectorAll('.slot:not(:disabled)').length === 2", "zweiter Dart")
+    assert len(state(server, st["match_id"])["darts"]) == 2
+
+
+def test_selection_made_before_pending_response_survives_it(page, server):
+    st = new_match(server)
+    mid = st["match_id"]
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.js(HOLD)
+    page.click_text("#numbers button", "10")
+    page.wait(f"{SLOT0} === 'S10'", "Push vor HTTP-Antwort")
+    page.click(".slot[data-slot='0']")
+    page.click_text("#mult button", "Double")
+    release(page)
+    page.wait(IDLE)
+    assert page.js("document.querySelector('.slot.selected') !== null")
+    assert page.js("document.querySelector('#mult [aria-pressed=true]').textContent") == "Double"
+    page.click_text("#numbers button", "10")
+    page.wait(f"{SLOT0} === 'D10'", "Korrektur statt zweitem Dart")
+    release(page)
+    page.wait(IDLE)
+    s = state(server, mid)
+    assert [d["segment"] for d in s["darts"]] == ["D10"]
