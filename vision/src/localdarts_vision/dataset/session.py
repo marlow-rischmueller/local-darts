@@ -854,7 +854,7 @@ class CaptureSession:
         elif not isinstance(field, str) or field not in VALID_FIELDS:
             raise ConfirmError(f"Unbekanntes Feld: {field!r}")
         occlusion = payload.get("occlusion")
-        if occlusion is None and outcome in ("bestaetigt", "korrigiert"):
+        if occlusion is None:
             raise ConfirmError("occlusion fehlt")
         if occlusion is not None and occlusion not in OCCLUSIONS:
             raise ConfirmError(f"Unbekannte Verdeckung: {occlusion!r}")
@@ -869,7 +869,7 @@ class CaptureSession:
             flags.append("feld_weicht_von_soll")
         if outcome == "nicht_platziert":
             flags.append("nicht_platziert")
-        confirmed.update(field=field, position=position, occlusion=occlusion)
+        confirmed.update(field=field, position=position, occlusion=occlusion, occlusion_explicit=True)
 
     # --- Abschluss und Zustand ---------------------------------------------------------------------
 

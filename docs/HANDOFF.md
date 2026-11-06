@@ -4,6 +4,19 @@ Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08, E-15).
 
 **Kurzstart:** Verbindlich sind `docs/quellen/Initialauftrag_2026-11-05.md`, `docs/quellen/Auftrag_2026-11-06_Datensatz.md` und `docs/DECISIONS.md`. Quellen v0.2: `.local/quellen_2026-11-03/`. Tests: `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten: `LOCALDARTS_TEST_DATA=<Projekt>\.local`, rund 11 min), `cd app; .venv\Scripts\python.exe -m pytest`, `cd app; node --test tests/ui/logic.test.mjs`, `node --test vision/tests/web/`.
 
+## Stand 06.11.2026, 23:35: neue Session, Auftrag „Entwicklung nach Datensatzaufnahme“
+Claude-5-h-Limit lief 22:50 bis 23:30 aus, Agenten fortgesetzt.
+| Paket | Stand |
+|---|---|
+| PK-14 | `feature/pk-14`, Werkzeug `f594297`, Vertrag `docs/schnittstellen/PK-14-auswertung.md`. Codex Runde 1 NACHBESSERN (`.local/reviews/pk-14-review-1.md`), Tests `eb67b48`, Implementierung läuft. Automat-Modus bis dahin ungültig |
+| Vorläufige Baseline | `.local/pk14/baseline-1$1-*` (Ordnername Tippfehler), Lage `szene`: 85 Darts, 58,8 % Feld korrekt, 1 SICHER, 0 falsch SICHER, 0 nicht erkannt, `uneinig` 61. Vor Freigabe des Werkzeugs nicht als Ergebnis verwenden; Lauf ohne Set-Korrektur |
+| Ursachen | Analyse läuft, `.local/pk14/analyse/ursachen.md` |
+| PK-11f | `feature/pk-11f`, Codex Runde 1 NACHBESSERN, Runde 2 im Review. Danach mergen und Teil-1-Set-Korrektur per `dataset correct --scene` anwenden |
+| PK-09 | `feature/pk-09-backup`, Runde 2 NACHBESSERN (2 HOCH), Runde 3 läuft; Vorgaben `.local/reviews/pk-09-prompt-r3-*.md` |
+| PK-08a | Auftrag bereit: `.local/reviews/pk-08a-prompt-impl-2.md` |
+
+Lagekorrektur geprüft: `compensate` gegen `board_reference.png` 0 Ausfälle bei 116 Zuständen, Burst-Streuung rund 0,02 px, 0,27 s je Aufruf (`.local/pk14/lage_check.*`). Die Kalibrierung wird nur per Hash gegen `dataset.json` zugelassen.
+
 ## Stand 06.11.2026, Abend: Sessionwechsel
 **Heutiges Ergebnis:** PK-10b und PK-11 fertig und in `feature/mvp-auto-x01` gemergt. Kalibrierung und 85 Platzierungen aufgenommen. Bericht: `docs/m3/PK-11-abschlussbericht-2026-11-06.md`. Nächster inhaltlicher Schritt: Erkennung gegen den Datensatz messen.
 
