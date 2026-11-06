@@ -2,26 +2,35 @@
 
 Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08).
 
-**Kurzstart:** Verbindlich ist `docs/quellen/Initialauftrag_2026-11-05.md`, ergänzt um E-07 bis E-09 in `docs/DECISIONS.md`. Quellen v0.2: `.local/quellen_2026-11-03/`. Tests: `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten: `LOCALDARTS_TEST_DATA=<Projekt>\.local`), `cd app; .venv\Scripts\python.exe -m pytest`.
+**Kurzstart:** Verbindlich ist `docs/quellen/Initialauftrag_2026-11-05.md`, ergänzt um E-07 bis E-12 in `docs/DECISIONS.md`. Quellen v0.2: `.local/quellen_2026-11-03/`. Tests: `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten: `LOCALDARTS_TEST_DATA=<Projekt>\.local`), `cd app; .venv\Scripts\python.exe -m pytest`, `cd app; node --test tests/ui/logic.test.mjs`.
 
-- **Branch:** `feature/mvp-auto-x01`, kein Push, kein Merge nach `main`.
-- **Uncommittet:** Auftragsdateien im Projektstamm (bewusst); Worktrees siehe unten.
-- **Sicherung:** `%USERPROFILE%\LocalDartsBackups\2026-11-05_vor_entwicklungsstart\`.
+## STOPP: Autonome Entwicklung pausiert (Nutzerauftrag)
+Keine weiteren Implementierungsaufgaben, bis der Nutzer die Modellstrategie festlegt. Bericht: `docs/MODELLVERGLEICH.md`. Bis dahin bleibt Sonnet Standard; Opus low war nur für den Vergleich erlaubt.
 
-| Paket | Stand | Tests | Codex |
-|---|---|---|---|
-| PK-01 | fertig | Dell, 555 grün (`app`) | Runde 4 FREIGABE |
-| PK-02 | fertig | Dell, 835 grün (`app`) | Runde 6 FREIGABE |
-| PK-03 | gemergt `e0ce0de` | Dell, 436 grün | Runde 5 FREIGABE mit dokumentierten Grenzen |
-| PK-04 | Worktree `pk-04`, Nachbesserung uncommittet nach Limit | Dell, 662 grün (Stand vor Fix) | Runde 4 NACHBESSERN; Fix läuft |
-| PK-05a (V1, Sonnet) | Worktree `pk-05` | Dell, 243 grün | Runde 3 NACHBESSERN; Rest offen |
-| PK-05b (V2, Opus low) | Worktree `pk-05`, committet Runde-2-Stand | Dell, 52 grün | Runde 2 NACHBESSERN; Fix durch Limit abgebrochen, ohne Änderungen |
-| PK-06 (V3, Opus low) | fertig | Dell, 210 grün | Runde 2 FREIGABE |
-| PK-07 (V4, Sonnet) | im Branch | Dell, 835 grün, Node 18 | Runde 2 NACHBESSERN; Fix läuft |
-| PK-08, PK-09 | offen | – | – |
+- **Branch:** `feature/mvp-auto-x01`, kein Push, kein Merge nach `main` (`main` = `7b922d9`).
+- **Uncommittet:** nur die Auftragsdateien im Projektstamm (bewusst).
+- **Worktrees:** `.local/worktrees/pk-03`, `pk-04`, `pk-05`, alle sauber und gemergt, können entfernt werden.
+- **Laufende Agenten:** keine.
+- **Letzte Tests (06.11.2026, Dell):** `vision` 1161 passed mit Echtdaten, `app` 843 passed, Node 18 passed.
+- **Sicherung:** `%USERPROFILE%\LocalDartsBackups\2026-11-05_vor_entwicklungsstart\` (Stand vor Entwicklung).
 
-**Modellvergleich (E-09):** V1 PK-05a Sonnet, V2 PK-05b Opus low, V3 PK-06 Opus low, V4 PK-07 Sonnet. Danach verbindlicher Stopp bis zur Nutzerentscheidung.
+| Paket | Stand | Codex |
+|---|---|---|
+| PK-01 X01-Kern | gemergt | Runde 4 FREIGABE |
+| PK-02 Persistenz | gemergt | Runde 6 FREIGABE |
+| PK-03 Kamera | gemergt | Runde 5 FREIGABE, Grenzen |
+| PK-04 Kalibrierung | gemergt | Runde 7 FREIGABE, Grenzen |
+| PK-05a/b Erkennung | gemergt | je Runde 5 FREIGABE, Grenzen |
+| PK-06 Server | gemergt | Runde 2 FREIGABE |
+| PK-07 TV-UI | gemergt | Runde 6 FREIGABE |
+| PK-08 Live-Strecke, PK-09 Backup, PK-10 Linsenmodell | offen | – |
 
-**Offen:** Sporadisch je einmal: `test_sys01…[kill]` (60 Läufe grün) und `test_live::test_user_interrupt_during_api_recording_closes_cleanly`. Echte Kalibrierungen weichen am Doppelring je Sektor 2 bis 7 mm ab, vermutlich fehlende Linsenentzerrung: eigenes Paket vor dem Live-Test nötig. Replay PK-05a: 30 von 45 `UNSICHER`, Ursache offen. Live-Test braucht den Lichtring; Nutzer meldet sich. dartscore-Ausführung bleibt gesperrt.
+**Offene Fehler und Risiken**
+- Echte Kalibrierungen weichen am Doppelring je Sektor 2 bis 7 mm ab, vermutlich fehlende Linsenentzerrung. Replay: nur 4 von 45 echten Würfen `SICHER`, 24 `uneinig`. Bleibt das so, werden Doubles und Triples unzuverlässig.
+- Schwellen von PK-05 sind synthetisch; am echten Board nachziehen.
+- Sporadisch je einmal: `test_sys01…[kill]` und `test_live::test_user_interrupt_during_api_recording_closes_cleanly`, Ursache offen.
+- Nachbesserungen PK-05 und PK-07 nicht zusammen unter Last gemessen.
 
-**Nächster Schritt:** Reviews auswerten, PK-02 abschließen, PK-04 mergen, dann PK-05 und V3/V4.
+**Offen beim Nutzer:** Modellstrategie; `CLAUDE.md` um die Handoff-Regel E-08 ergänzen (Vorschlag, Änderung braucht Freigabe); Lichtring für den Live-Test; dartscore-Ausführung bleibt gesperrt.
+
+**Nächste sichere Schritte nach Freigabe:** PK-10 Linsenmodell gegen Leerbilder und Replay, dann PK-08 (Rig, Automat, Server; Live-Test mit Lichtring), danach PK-09.

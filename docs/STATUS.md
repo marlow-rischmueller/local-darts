@@ -23,6 +23,8 @@ Die Zuordnung DSHOW ↔ Kamera hat sich gegenüber dem 24.10. erneut geändert (
 | Ebene | Inhalt |
 |---|---|
 | Historisch | M0, M1a abgenommen; M1b offen |
-| Implementiert | `vision/` Aufnahme/Replay, X01-Kern (`app/src/localdarts/game`); Persistenz, Kamera und Kalibrierung in Prüfung; Erkennung, Server, UI fehlen |
-| Unabhängig geprüft | PK-01 (Codex Runde 4, `URTEIL: FREIGABE`, Commit `cb5bf34`) |
-| Nutzerabnahme | ADR-0005 bestätigt (05.11.2026); MVP offen |
+| Implementiert | X01-Kern, Persistenz, Server, TV-UI, Kamerabetrieb, Kalibrierung, Erkennung; einzeln, noch **nicht** zur Live-Strecke verbunden |
+| Getestet | SIMULIERT und REPLAY; 06.11.2026, Dell: `vision` 1161 grün mit Echtdaten, `app` 843 grün, Node 18 grün |
+| Unabhängig geprüft | PK-01 bis PK-07 mit Codex-FREIGABE, teils mit dokumentierten Grenzen (`docs/reviews/`) |
+| Nutzerabnahme | ADR-0005 bestätigt; MVP offen |
+| Nicht nachgewiesen | automatisches Spiel am Board, Trefferquote, Latenz live; PK-08, PK-09, PK-10 offen |
