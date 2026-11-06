@@ -193,6 +193,9 @@ def test_correction_replaces_dart(page, server):
     assert len(s["darts"]) == 1 and s["darts"][0]["segment"] == "D10" and s["scores"]["Anna"] == 481
 
 
+IDLE = "document.getElementById('game').getAttribute('aria-busy') === 'false'"
+
+
 def test_double_click_next_player_moves_only_once(page, server):
     st = new_match(server, ("Anna", "Ben", "Cleo"))
     mid = st["match_id"]
@@ -200,21 +203,52 @@ def test_double_click_next_player_moves_only_once(page, server):
     page.wait("document.querySelectorAll('.card').length === 3")
     page.js("(() => { const b = document.getElementById('next'); b.click(); b.click(); })()")
     page.wait("document.querySelector('.card.active .name').textContent.startsWith('Ben')", "Ben am Wurf")
-    page.js("document.getElementById('next').click()")  # direkt nach der Antwort
+    # Push kann vor der HTTP-Antwort eintreffen: auf den wieder aktivierten Button warten.
+    page.wait(f"!document.getElementById('next').disabled && {IDLE}", "Antwort abgeschlossen")
+    page.js("document.getElementById('next').click()")  # Doppelklick nach schneller Antwort
     time.sleep(1.0)
     assert state(server, mid)["current_player"] == "Ben"
     assert page.js("document.querySelector('.card.active .name').textContent.startsWith('Ben')")
 
 
-def test_double_click_dart_counts_once(page, server):
+def test_three_quick_identical_darts_all_count(page, server):
     st = new_match(server)
     page.goto(f"{server}/?match={st['match_id']}")
     page.wait("document.querySelectorAll('.card').length === 2")
-    page.click_text("#numbers button", "20")
-    page.wait(f"{SLOT0} === 'S20'")
-    page.click_text("#numbers button", "20")  # sofort danach, gleiche Aktion
-    time.sleep(1.0)
+    for n in range(1, 4):
+        page.click_text("#numbers button", "20")
+        page.wait(f"document.querySelectorAll('.slot:not(:disabled)').length === {n} && {IDLE}", f"Dart {n}")
+    s = state(server, st["match_id"])
+    assert [d["segment"] for d in s["darts"]] == ["S20", "S20", "S20"] and s["scores"]["Anna"] == 441
+
+
+def test_double_click_same_dart_in_one_tick_counts_once(page, server):
+    st = new_match(server)
+    page.goto(f"{server}/?match={st['match_id']}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.js("""(() => { const b = [...document.querySelectorAll('#numbers button')]
+      .find((x) => x.textContent === '20'); b.click(); b.click(); })()""")
+    page.wait(f"{SLOT0} === 'S20' && {IDLE}")
+    time.sleep(0.5)
     assert len(state(server, st["match_id"])["darts"]) == 1
+
+
+def test_rejected_dart_then_reload_and_continue(page, server):
+    st = new_match(server)
+    mid = st["match_id"]
+    call(server, "POST", f"/api/matches/{mid}/commands", {"type": "set_mode", "command_id": "p1", "mode": "PAUSE"})
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.click_text("#numbers button", "20")
+    page.wait(f"document.getElementById('notice').textContent.startsWith('Abgelehnt') && {IDLE}", "Ablehnung")
+    assert state(server, mid)["darts"] == []
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    page.click("#pause")  # Beschriftung "Fortsetzen"
+    page.wait("document.getElementById('banner').hidden", "Pause beendet")
+    page.click_text("#numbers button", "20")
+    page.wait(f"{SLOT0} === 'S20'", "Dart angenommen")
+    assert [d["segment"] for d in state(server, mid)["darts"]] == ["S20"]
 
 
 def test_resume_after_restart(page, tmp_path):
