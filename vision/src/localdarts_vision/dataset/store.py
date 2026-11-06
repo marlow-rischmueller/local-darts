@@ -499,7 +499,8 @@ class DatasetView:
         self.split_of = {scene["scene_id"]: scene["split"] for scene in self.plan["scenes"]}
 
     def states(self, split: str = "dev", allow_holdout: bool = False) -> list[dict]:
-        corrections = {c["state_id"]: c for c in read_corrections(self.path)}
+        corrections = read_corrections(self.path)
+        scenes = {s["scene_id"]: s for s in self.plan["scenes"]}
         if split == "holdout":
             if not allow_holdout:
                 raise HoldoutLocked("Holdout gesperrt; nur mit allow_holdout=True")
@@ -513,12 +514,31 @@ class DatasetView:
                 state = json.loads(file.read_text(encoding="utf-8"))
                 if self.split_of.get(state["scene_id"]) == split:
                     state["dir"] = str(state_dir)
-                    correction = corrections.get(state["state_id"])
+                    own = [c for c in corrections if c.get("state_id") == state["state_id"]]
+                    scene_set = [c for c in corrections if c.get("scene_id") == state["scene_id"]]
+                    latest = {key: c for c in own for key in
+                              ("darts_on_board", "dart_set", "occlusion") if key in c}
+                    occupancy = latest.get("darts_on_board")
                     state["effective_darts_on_board"] = list(
-                        correction["darts_on_board"] if correction else state["darts_on_board"])
-                    state["korrigiert"] = correction is not None
-                    if correction:
-                        state["korrektur"] = correction
+                        occupancy["darts_on_board"] if occupancy else state["darts_on_board"])
+                    state["effective_dart_set"] = (
+                        scene_set[-1]["dart_set"] if scene_set else
+                        latest["dart_set"]["dart_set"] if "dart_set" in latest else
+                        state.get("dart_set") or scenes[state["scene_id"]].get("dart_set") or 1)
+                    confirmed = state.get("confirmed") or {}
+                    if "occlusion" in latest:
+                        value, source = latest["occlusion"]["occlusion"], "korrektur"
+                    elif (confirmed.get("occlusion_explicit") is True
+                          and confirmed.get("occlusion") in ("keine", "teilweise", "stark")):
+                        value, source = confirmed["occlusion"], "nutzer"
+                    else:
+                        value = "erwartet" if (state.get("planned") or {}).get(
+                            "occlusion_expected") is True else "unbekannt"
+                        source = "plan"
+                    state["effective_occlusion"] = {"value": value, "source": source}
+                    state["korrigiert"] = bool(own or scene_set)
+                    if own or scene_set:
+                        state["korrektur"] = occupancy or (own + scene_set)[-1]
                     result.append(state)
         return result
 
@@ -528,11 +548,24 @@ def open_dataset(path: str | Path) -> DatasetView:
 
 
 def _check_correction(record: Mapping[str, Any]) -> None:
-    darts = record.get("darts_on_board")
-    if (not isinstance(darts, list) or not all(type(d) is int and d in (1, 2, 3) for d in darts)
-            or len(set(darts)) != len(darts)):
-        raise StoreError("Korrektur: darts_on_board muss eindeutige Dartnummern 1 bis 3 enthalten")
-    for name in ("state_id", "reason", "by"):
+    targets = [key for key in ("state_id", "scene_id") if key in record]
+    if len(targets) != 1:
+        raise StoreError("Korrektur: genau state_id oder scene_id erforderlich")
+    kinds = {key for key in ("darts_on_board", "dart_set", "occlusion") if key in record}
+    if not kinds:
+        raise StoreError("Korrektur: mindestens eine Korrekturart erforderlich")
+    if "scene_id" in record and kinds != {"dart_set"}:
+        raise StoreError("Korrektur: Szene erlaubt nur dart_set")
+    if "darts_on_board" in kinds:
+        darts = record["darts_on_board"]
+        if (not isinstance(darts, list) or not all(type(d) is int and d in (1, 2, 3) for d in darts)
+                or len(set(darts)) != len(darts)):
+            raise StoreError("Korrektur: darts_on_board muss eindeutige Dartnummern 1 bis 3 enthalten")
+    if "dart_set" in kinds and (type(record["dart_set"]) is not int or record["dart_set"] not in (1, 2)):
+        raise StoreError("Korrektur: unbekanntes dart_set")
+    if "occlusion" in kinds and record["occlusion"] not in ("keine", "teilweise", "stark"):
+        raise StoreError("Korrektur: unbekannte Verdeckung")
+    for name in (*targets, "reason", "by"):
         if not isinstance(record.get(name), str) or not record[name].strip():
             raise StoreError(f"Korrektur: {name} fehlt")
 
@@ -552,19 +585,27 @@ def read_corrections(path: str | Path) -> list[dict]:
     return records
 
 
-def correct_dataset(path: str | Path, state_id: str, darts_on_board: list[int],
-                    reason: str, by: str) -> dict:
+def correct_dataset(path: str | Path, state_id: str | None = None,
+                    darts_on_board: list[int] | None = None, reason: str = "", by: str = "",
+                    *, scene_id: str | None = None, dart_set: int | None = None,
+                    occlusion: str | None = None) -> dict:
     """Nur den Korrekturstrom ergänzen; Originalzustände und Ereignisse bleiben unverändert."""
     ds = Path(path)
     if not (ds / DATASET_FILE).is_file():
         raise StoreError(f"Datensatz nicht gefunden: {ds}")
-    record = {"state_id": state_id, "darts_on_board": darts_on_board,
-              "reason": reason.strip(), "by": by.strip()}
+    record = {key: value for key, value in {
+        "state_id": state_id, "scene_id": scene_id, "darts_on_board": darts_on_board,
+        "dart_set": dart_set, "occlusion": occlusion, "reason": reason, "by": by
+    }.items() if value is not None}
     _check_correction(record)
     known = {p.parent.name for sub in (STATES, STATES_HOLDOUT)
              for p in (ds / sub).glob(f"*/{STATE_FILE}")}
-    if state_id not in known:
+    if state_id is not None and state_id not in known:
         raise StoreError(f"Korrektur: unbekannte state_id {state_id}")
+    if scene_id is not None:
+        plan = json.loads((ds / PLAN_FILE).read_text(encoding="utf-8"))
+        if scene_id not in {s["scene_id"] for s in plan["scenes"]}:
+            raise StoreError(f"Korrektur: unbekannte scene_id {scene_id}")
     read_corrections(ds)  # Nie eine beschädigte oder zerrissene Kette reparieren/überschreiben.
     log = EventLog(ds / CORRECTIONS_FILE)
     if log.path.exists():
