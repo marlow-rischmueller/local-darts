@@ -1,4 +1,5 @@
 """PK-11f Nachbesserung: Standard-Report liest Holdout nie; verify bleibt vollständig; HTTP/Resume-Regressionen."""
+import os
 import threading
 from pathlib import Path
 
@@ -16,19 +17,32 @@ SECRETS = ('H01', 'H02', 'holdout_flag_geheim')
 
 
 def holdout_guard(monkeypatch):
-    real_open, real_iterdir = Path.open, Path.iterdir
+    def check(path, what):
+        parts = Path(os.fspath(path)).parts
+        assert 'states_holdout' not in parts, f'Report greift auf Holdout zu ({what}): {path}'
+
+    for name in ('glob', 'rglob', 'iterdir', 'is_dir', 'exists', 'stat'):
+        def make(real, name=name):
+            def guarded(path, *args, **kwargs):
+                check(path, name)
+                return real(path, *args, **kwargs)
+            return guarded
+        monkeypatch.setattr(Path, name, make(getattr(Path, name)))
+    for name in ('scandir', 'listdir'):
+        def make_os(real, name=name):
+            def guarded(path='.', *args, **kwargs):
+                check(path, f'os.{name}')
+                return real(path, *args, **kwargs)
+            return guarded
+        monkeypatch.setattr(os, name, make_os(getattr(os, name)))
+    real_open = Path.open
 
     def guarded_open(path, *args, **kwargs):
-        assert 'states_holdout' not in path.parts, f'Report liest Holdout: {path}'
+        check(path, 'open')
         assert path.name != 'holdout_access.log', 'Report protokolliert Holdout-Zugriff'
         return real_open(path, *args, **kwargs)
 
-    def guarded_iterdir(path):
-        assert 'states_holdout' not in path.parts, f'Report listet Holdout: {path}'
-        return real_iterdir(path)
-
     monkeypatch.setattr(Path, 'open', guarded_open)
-    monkeypatch.setattr(Path, 'iterdir', guarded_iterdir)
 
 
 def assert_no_holdout(text):
@@ -155,3 +169,31 @@ def test_resume_open_legacy_dataset_without_occlusion_explicit(tmp_path):
         confirm_current(e2.session)
     finally:
         e2.store.close()
+
+
+# --- Dev -> Holdout -> Dev: Leer-Basis zeigt auf unsichtbaren Holdout-Zustand --------------------
+
+def interleaved_dataset(tmp_path):
+    scenes = [make_scene('D01', 'FD', 'dev', spec=ONE), make_scene('H01', 'FH', 'holdout', spec=ONE),
+              make_scene('D02', 'FD', 'dev', spec=ONE)]
+    return small_dataset(tmp_path, scenes=scenes)
+
+
+def test_default_report_interleaved_scenes_no_holdout_id_no_false_error(tmp_path, monkeypatch):
+    ds = interleaved_dataset(tmp_path)
+    assert verify_dataset(ds).ok
+    holdout_guard(monkeypatch)
+    hidden = verify_dataset(ds, include_holdout=False)
+    page = build_report(ds).read_text(encoding='utf-8')
+    monkeypatch.undo()
+    assert hidden.errors == [], hidden.errors
+    assert_no_holdout(chr(10).join(hidden.errors + hidden.warnings) + page)
+    assert 'Leer-Basis' not in page
+    assert not (ds / 'holdout_access.log').exists()
+
+
+def test_full_verify_interleaved_scenes_no_errors(tmp_path, capsys):
+    ds = interleaved_dataset(tmp_path)
+    report = verify_dataset(ds)
+    assert report.errors == [], report.errors
+    assert cli(['verify', str(ds)]) == 0
