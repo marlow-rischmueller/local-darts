@@ -66,3 +66,10 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 - Beim Rebinding wird ein noch berechneter Dart verworfen, nie unter neuer Bindung gesendet.
 - Nach Kameraausfall und wieder vollständigen Bildern: erst `status` mit `ready=true` senden, wenn Bildsätze wieder vollständig sind, der Automat bleibt bis zur nächsten Marke ohne Wertung. Der Exit-Code bei Kalibrierfehlern ist 0, wenn stdin-EOF den Worker sauber beendet.
 - Nach Kameraausfall oder Quellenfehler wertet der Worker erst nach dem nächsten `reset_visit` wieder, bis dahin nur `UNBEKANNT`. Marken müssen streng steigen. Offene Prüffrage: Geht ein LEER in dieser Sperre verloren, muss die Bridge das über `UNBEKANNT` absichern.
+
+## Nachtrag nach Codex-Runde 1 PK-08b (07.11.2026)
+1. **Bindung am Bild:** Die Marke wird **vor** `frames()` gelesen und gehört zum Bildsatz. Ein Dart aus diesem Bildsatz geht nur hinaus, wenn die aktuelle Marke nach `_step()` noch gleich ist; sonst wird er verworfen, nie neu gebunden.
+2. **Wiederanlauf:** In der Sperre nach Kameraausfall geht `BELEGT` und jeder Dart nicht hinaus, `LEER` aber schon: Er beruht nur auf dem Vergleich mit der Leerreferenz, nicht auf bekannten Darts. Der Worker sendet nach Wiederkehr vollständiger Bilder den aktuellen Boardzustand, falls die Maschine bereits `LEER` hält. `DetectionMachine` bekommt dafür die Lese-Eigenschaft `board`. Ein `reset_visit` oder `LEER` hebt die Sperre auf.
+3. **Quelle:** `frames()` gibt nach jedem Generationswechsel oder Lesefehler mindestens einmal `None` zurück, bevor wieder Bilder kommen, auch wenn Identifikation in derselben Warteschleife gelingt.
+4. **Stop:** Taktpause über `threading.Event.wait`, `stop` und stdin-EOF unterbrechen sie sofort; `sleep`-Injektion bleibt für Tests.
+5. **Tests der echten Quelle** mit Fake-Rig unter `vision/tests/`: permutierte Indizes mit korrekten Kamera-IDs, unbekannte und mehrdeutige Identität, Prüfausnahme, Generationswechsel während Identifikation und Teilbestätigung, erneute Zuordnung nach Ausfall, kurzer Ausfall mit `None`, unveränderte Zeitstempel, Stop während Warten, Identifikation und blockiertem Lesen.
