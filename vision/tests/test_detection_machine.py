@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import time
 
 import cv2
 import numpy as np
@@ -536,3 +537,91 @@ def test_empty_after_time_step_back_needs_full_confirmation() -> None:
     empty = boards(events, BoardObservation.LEER)
     assert len(empty) == 1
     assert empty[0].at >= -50.0 + DT + CONFIRM - EPS
+
+
+# --- Regressionen Codex-Review 2 ---------------------------------------------------------------
+
+STEEP = Dart(0.0, 130.0, tilt_deg=50.0, azimuth_deg=0.0)
+WOBBLED = Dart(0.0, 130.0, tilt_deg=40.0, azimuth_deg=0.0)
+
+
+@pytest.mark.parametrize("seed", [3, 11])
+@pytest.mark.parametrize("offset", [2.0, 4.0, 8.0])
+def test_new_dart_during_wobble_is_not_discarded(seed: int, offset: float) -> None:
+    sim = start(seed)
+    sim.hold(Scene((STEEP,)), 1.5)
+    sim.hold(Scene((WOBBLED, Dart(offset, 130.0, tilt_deg=40.0, azimuth_deg=0.0))), 1.5)
+    found = hits(sim.events)
+    assert len(found) == 2
+    assert found[1].dart.quality is DartQuality.UNSICHER
+    assert found[1].dart.segment == "S20"
+
+
+@pytest.mark.parametrize("tilts", [(50.0, 35.0), (35.0, 50.0), (20.0, 26.0), (45.0, 30.0)])
+def test_pure_wobble_is_not_taken_for_a_mixed_case(tilts) -> None:
+    """Gegenfall: Ohne neuen Dart bleibt es bei einem Treffer."""
+    sim = start()
+    sim.hold(Scene((Dart(0.0, 130.0, tilt_deg=tilts[0], azimuth_deg=0.0),)), 1.5)
+    sim.hold(Scene((Dart(0.0, 130.0, tilt_deg=tilts[1], azimuth_deg=0.0),)), 1.5)
+    assert len(hits(sim.events)) == 1
+
+
+def test_wobble_after_reset_visit_gives_no_second_hit() -> None:
+    sim = start()
+    sim.hold(Scene((S20,)), 1.5)
+    sim.machine.reset_visit()
+    sim.hold(Scene((Dart(0.0, 130.0, tilt_deg=26.0, azimuth_deg=170.0),)), 1.5)
+    assert len(hits(sim.events)) == 1
+
+
+def test_removed_dart_is_forgotten_by_reset_visit() -> None:
+    """Gegenfall: Nach Entnahme und reset_visit zählt die alte Spitze nicht mehr."""
+    sim = start()
+    throw(sim, S20, S6)
+    sim.hold(Scene((S6,)), 1.5)
+    sim.machine.reset_visit()
+    sim.events.clear()
+    sim.hold(Scene((S6, S20)), 1.5)
+    assert [e.dart.segment for e in hits(sim.events)] == ["S20"]
+
+
+@pytest.mark.parametrize("hand", [False, True], ids=["ohne_hand", "mit_hand"])
+def test_partial_removal_of_close_darts(hand: bool) -> None:
+    sim = start()
+    near = Dart(4.0, 130.0)
+    throw(sim, S20, near)
+    sim.events.clear()
+    if hand:
+        sim.hold(Scene((S20, near), hand=True), 0.8)
+    sim.hold(Scene((S20,)), 3.0)
+    assert len(boards(sim.events, BoardObservation.TEILENTNAHME)) == 1
+    assert boards(sim.events, BoardObservation.LEER) == []
+    assert hits(sim.events) == []
+
+
+def test_close_darts_stay_when_nothing_is_removed() -> None:
+    """Gegenfall: Hand kommt und geht, beide Darts stecken weiter."""
+    sim = start()
+    on_board = throw(sim, S20, Dart(4.0, 130.0))
+    sim.events.clear()
+    sim.hold(Scene(on_board, hand=True), 0.8)
+    sim.hold(Scene(on_board), 2.0)
+    assert boards(sim.events, BoardObservation.TEILENTNAHME) == []
+
+
+def test_wobble_evaluation_stays_in_budget() -> None:
+    """Budget 150 ms; die Grenze ist großzügig, weil Tests parallel laufen können."""
+    machine = DetectionMachine(make_calibrations(), MachineConfig(settle_s=0.3, empty_confirm_s=0.6))
+    machine.set_empty_reference(render_all(EMPTY, 3, 0))
+    index, now = 1, 0.0
+    longest = 0.0
+    for scene in (Scene((STEEP,)), Scene((WOBBLED,))):
+        for _ in range(15):
+            frames = render_all(scene, 3, index)
+            begin = time.perf_counter()
+            machine.feed(frames, now)
+            longest = max(longest, time.perf_counter() - begin)
+            index += 1
+            now += DT
+    print(f"laengste Auswertung {longest * 1000:.0f} ms")
+    assert longest < 0.4
