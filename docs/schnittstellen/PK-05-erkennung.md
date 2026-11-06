@@ -104,3 +104,9 @@ Anlass: Im Replay stimmen die Achsen der drei Kameras median auf 0,64 bis 1,38 m
 - Mindestwinkel: Die drei Achsen müssen paarweise ausreichend verschieden sein, sonst ist der Schnitt schlecht bestimmt und das Ergebnis höchstens `UNSICHER`.
 - Zwei Achsen liefern immer nur `UNSICHER`, weil ihr Schnitt keinen Restfehler kennt.
 - Bestehende Sperren bleiben: mehrdeutige Struktur, Lichtwechsel, fehlende Textur, Muster in der Ebene.
+
+### Festlegungen des Managers zu Teil c (06.11.2026)
+- Winkel strikt paarweise: Für `SICHER` müssen alle drei Achsenpaare mindestens `min_axis_angle_deg` auseinanderliegen. Grund: Bei einem fast parallelen Paar bestimmt nur eine Kamera die Lage entlang dieser Linie, der Restfehler prüft dann nichts mehr. Der Dart liegt in diesem Fall nahe der Verbindungslinie zweier Kameras und wird `UNSICHER` gewertet und angezeigt (E-10). Zwei Alt-Tests erwarteten hier `SICHER` und wurden bewusst verschärft.
+- `spread_mm` ist bei drei Achsen der Achsen-Restfehler, nicht mehr der größte Endpunktabstand. Neues Feld `FusedDart.axis_residual_mm: float | None`, `None` bei `KEIN_TREFFER`.
+- `max_tip_gap_mm` und die Flight-Regel gelten je Kamera. Entartete Achsen (Länge 0) zählen nicht als gültig.
+- Zwei Darts nebeneinander dürfen nicht zu einem sicheren Mittelpunkt verschmelzen: Da der Endpunktvergleich entfällt, braucht `observe_camera` dafür eine Strukturprüfung (Breite oder Restpixel), die `mehrdeutig` setzt.
