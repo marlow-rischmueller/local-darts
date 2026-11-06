@@ -2,3 +2,4 @@
 // Keep `node --test vision/tests/web/` usable without npm or configuration.
 require('./board.test.mjs');
 require('./view.test.mjs');
+require('./occlusion.test.mjs');
