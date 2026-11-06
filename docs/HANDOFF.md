@@ -20,12 +20,14 @@ Autonome Entwicklung freigegeben (E-13 bis E-15, `CLAUDE.md`). Codex darf bis 07
 
 **Laufende Hintergrundarbeit beim Schreiben:** keine.
 
+**Bestandsanalyse Erkennung 06.11.2026:** `docs/m3/erkennung-bestandsanalyse-2026-11-06.md`, uncommittet. Niedrige SICHER-Quote kommt überwiegend von Maske und Achsfindung, nicht von der Kalibrierung (Oktoberkalibrierung beim Replay 8 bis 23 min alt; H+k1 15 → 17 SICHER). **Wartet auf Nutzerentscheidung** zur Reihenfolge (Wahrheitsdatensatz, Hough-Variante, Verfahren A/B). Bis dahin keine Erkennungsänderung.
+
 **Abendablauf nach Lichtring-Bestätigung durch den Nutzer** (gilt bis dahin als aus; keine Bewertung bei Tageslicht): Leerbilder je Kamera in einen neuen Ordner aufnehmen, `calibrate-fit` je Kamera mit neuem Zielordner, `overlay.png` sichten, Ergebnis nur über `--calibration-dir` nutzen; produktive Kalibrierung nicht überschreiben. Es gibt noch kein fertiges Leerbild-Aufnahmewerkzeug; `.local/start_2026-11-05/hw_probe.py` und `identity_probe.py` sind Vorlagen, der DSHOW-Index ist nicht stabil (E-03). Voraussetzung: PK-10b FREIGABE.
 
 **PK-05c geklärt durch Review:** Die beiden Winkelverschärfungen sind berechtigt. Die Selbstwiderspruchs-Regel ist nur Eingabeprüfung, `outlier_tip_mm` schützt nicht vor dem BLOCKER. Das Argument „jeder Dart gegen das Bild davor“ ist widerlegt. `fork_fraction` ist kein unabhängiger Sicherheitsnachweis. Darts nahe der Verbindungslinie zweier Kameras bleiben absichtlich `UNSICHER`.
 
 - **Branch:** `feature/mvp-auto-x01`, kein Push, kein Merge nach `main` (`main` = `7b922d9`).
-- **Uncommittet:** nur die Auftragsdateien im Projektstamm (bewusst).
+- **Uncommittet:** Auftragsdateien im Projektstamm (bewusst), Bestandsanalyse und diese Handoff-Änderung.
 - **Worktrees:** `pk-03`, `pk-04`, `pk-05` sauber und gemergt, können entfernt werden; `pk-05c`, `pk-08`, `pk-09`, `pk-10` aktiv. Worktrees haben keine eigene venv: `PYTHONPATH=<worktree>\vision\src` mit `vision\.venv` des Hauptprojekts.
 - **Letzte Tests (06.11.2026, Dell):** `vision` 1161 passed mit Echtdaten, `app` 843 passed, Node 18 passed.
 - **Sicherung:** `%USERPROFILE%\LocalDartsBackups\2026-11-05_vor_entwicklungsstart\` (Stand vor Entwicklung).
