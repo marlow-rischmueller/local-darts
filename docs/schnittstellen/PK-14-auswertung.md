@@ -110,3 +110,8 @@ Nur synthetisch (`dataset/sim.py`, Fixtures), kein Zugriff auf `LocalDartsData`.
 - Automat: Szenen ohne bewertbare Platzierung laufen vollständig durch, `entnahme.erwartet` zählt jede erwartete vollständige Entnahme.
 - Automat-Laufzeit: Getrennte Kamera- und Fusionszeiten gibt es ohne Eingriff in `detection/` nicht. `timing.json` weist im Automaten `kamera`, `fusion` als `null` mit Vermerk aus und je Zustand aller Arten `feed_s`, dazu `init_s` und die Summe je Szene.
 - Fehlt `board_reference.png` bei `szene` oder `zustand`: immer Abbruch vor dem ersten Verfahrensaufruf, kein Lauf mit Fehlerzeilen.
+
+## Nachtrag nach Codex-Runde 2 (06.11.2026)
+- **Grenze:** Der Holdout-Schutz wirkt gegen versehentliche Nutzung. Ein gezielt manipulierter Datensatzordner, etwa eine Junction unter `states/`, ist nicht im Bedrohungsmodell (Manager-Entscheidung, Review-Befund BLOCKER Runde 2 heruntergestuft: `DatasetView.states()` gehört zu `dataset/`, der Datensatz ist vertrauenswürdig und per `verify` geprüft).
+- Lage im Automaten: Die Kalibrierung einer Szene hängt nie von der Bewertbarkeit ab. Szenen ohne bewertbare Platzierung bekommen dieselbe Lagekorrektur wie alle anderen.
+- `summe_s` je Szene enthält auch die Dekodierung der Leerreferenz.
