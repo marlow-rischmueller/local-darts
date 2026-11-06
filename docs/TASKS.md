@@ -5,11 +5,11 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → Codex-Review d
 | Paket | Ziel | Komponenten | Anforderungen / Fälle | Abhängig von | Status |
 |---|---|---|---|---|---|
 | PK-01 | X01-Kern, Event-Sourcing, Zustandsvertrag | `app/src/localdarts/game` | GAME-001…011, RULE-001, GAME-BASE-001/002; X01-01…19, EVT-01…04, 07, 08, 11, 12, 13, 14, 17 | – | FERTIG (Codex Runde 4 FREIGABE) |
-| PK-02 | Append-only-Persistenz, Crash-Grenzen | `app/.../storage` | DATA-*, DATA-BASE-*; SYS-01…03 | PK-01 | OFFEN |
+| PK-02 | Append-only-Persistenz, Crash-Grenzen | `app/.../storage` | DATA-*, DATA-BASE-*; SYS-01…03 | PK-01 | FERTIG (Codex Runde 6 FREIGABE) |
 | PK-03 | Kameraidentität per Bild, Frische, Status | `vision/.../cameras` | CAM-001…007, CAM-BASE-001; EVT-15, 16 | – | OFFEN |
 | PK-04 | Kalibrierung laden, Gültigkeit, Punkt→Segment | `vision/.../calibration` | CAL-BASE-001; SYS-10, 11 | PK-03 | OFFEN |
 | PK-05 | Erkennung und Board-Zustand, Replay gegen 45 Aufnahmen | `vision/.../detection` | DET-BASE-001/002; EVT-05, 06, 07 | PK-03, PK-04 | OFFEN |
-| PK-06 | Server, API, WebSocket, Sicherheit | `app/.../server` | SEC-001/002, SEC-BASE-001; SYS-07, 08 | PK-01, PK-02 | OFFEN |
+| PK-06 | Server, API, WebSocket, Sicherheit | `app/.../server` | SEC-001/002, SEC-BASE-001; SYS-07, 08 | PK-01, PK-02 | FERTIG (Codex Runde 2 FREIGABE) |
 | PK-07 | TV-UI Hoch-/Querformat, Korrektur, manuelle Eingabe | `app/.../ui` | MVP §6 | PK-06 | OFFEN |
 | PK-08 | Vertikale Live-Strecke Dell | `app`, `vision` | MVP-Abnahmeidee | PK-05, PK-07 | OFFEN |
 | PK-09 | Backup, Restore | `app/.../storage` | BKP-*; SYS-04…06 | PK-02 | OFFEN |
