@@ -319,9 +319,12 @@ class DetectionMachine:
         changes = [c for cid in self._calibrations for c in self._changes(cid, added[cid], wobbling)]
         self._apply_majority(changes, wobbling)
         moved = {c.dart for c in changes if c.dart is not None}
-        gone = [dart for dart in self._known if dart not in moved
+        confirmed = {dart for dart in moved if len({c.camera_id for c in changes if c.dart is dart
+                                                    and c.observation is not None and c.observation.found})
+                     >= config.wobble_min_cameras}
+        gone = [dart for dart in self._known if dart not in confirmed
                 and self._missing_cameras(dart, occupied) >= config.removal_min_cameras]
-        removal = bool(gone) or (removed_cameras >= config.removal_min_cameras and not moved)
+        removal = bool(gone) or (removed_cameras >= config.removal_min_cameras and not confirmed)
         fresh_cameras = {c.camera_id for c in changes if c.dart is None and c.area_px >= detection.min_area_px
                          and c.observation is not None and c.observation.found}
         unclear_removal = removal and not self._disturbed and len(fresh_cameras) >= config.removal_min_cameras

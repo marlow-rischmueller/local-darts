@@ -673,3 +673,37 @@ def test_absence_without_new_structure_stays_partial_removal(seed: int) -> None:
     sim.hold(Scene((S6,)), 1.5)
     assert len(boards(sim.events, BoardObservation.TEILENTNAHME)) == 1
     assert hits(sim.events) == []
+
+
+# --- Regressionen Codex-Review 4 ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("seed", [3, 11])
+@pytest.mark.parametrize("hand", [False, True], ids=["ohne_hand", "mit_hand"])
+def test_small_remainder_does_not_overrule_confirmed_absence(seed: int, hand: bool) -> None:
+    sim = start(seed)
+    near = Dart(4.0, 130.0, tilt_deg=35.0, azimuth_deg=120.0)
+    throw(sim, S20, near)
+    sim.events.clear()
+    if hand:
+        sim.hold(Scene((S20, near), hand=True), 0.8)
+    sim.hold(Scene((near,)), 3.0)
+    assert len(boards(sim.events, BoardObservation.TEILENTNAHME)) == 1
+    assert hits(sim.events) == []
+    assert len(sim.machine._known) == 1
+
+
+@pytest.mark.parametrize("seed", [3, 11])
+@pytest.mark.parametrize("hand", [False, True], ids=["ohne_hand", "mit_hand"])
+def test_confirmed_wobble_of_close_darts_is_no_removal(seed: int, hand: bool) -> None:
+    """Gegenfall: In zwei Kameras bestätigtes Wackeln bleibt Wackeln."""
+    sim = start(seed)
+    near = Dart(4.0, 130.0, tilt_deg=35.0, azimuth_deg=120.0)
+    throw(sim, S20, near)
+    sim.events.clear()
+    moved = Dart(0.0, 130.0, tilt_deg=26.0, azimuth_deg=170.0)
+    if hand:
+        sim.hold(Scene((S20, near), hand=True), 0.8)
+    sim.hold(Scene((moved, near)), 3.0)
+    assert boards(sim.events, BoardObservation.TEILENTNAHME) == []
+    assert len(sim.machine._known) == 2
