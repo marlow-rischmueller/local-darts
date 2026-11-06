@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from importlib import metadata
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from localdarts.game import Event, Match
@@ -39,6 +40,8 @@ PROTECTED_REASONS = frozenset({"pre-update", "pre-migration", "pre-restore"})
 _GENERATION_PREFIX = "backup-"
 _TEMP_PREFIX = "tmp-"
 _FAILED_PREFIX = "failed-"
+_ATTEMPT_MARKER = ".localdarts-backup-attempt"
+_ATTEMPT_SIGNATURE = "localdarts-backup-attempt-v1\n"
 _STALE_TEMP_SECONDS = 24 * 3600  # jüngere tmp-Ordner können zu einem laufenden Backup gehören
 _CHUNK = 1024 * 1024
 
@@ -427,23 +430,31 @@ def _publish(work: Path, backup_dir: Path, now: datetime) -> Path:
 def _mark_failed(work: Path, error: BaseException) -> None:
     """Best effort: Auch ein nicht umbenennbarer tmp-Ordner wird als Fehlversuch gelistet."""
     try:
+        (work / _ATTEMPT_MARKER).write_text(_ATTEMPT_SIGNATURE, encoding="utf-8")
         (work / FAILURE_NAME).write_text(f"{type(error).__name__}: {error}", encoding="utf-8")
         os.rename(work, work.with_name(_FAILED_PREFIX + work.name.removeprefix(_TEMP_PREFIX)))
     except OSError:
         pass
 
 
-def _purge_attempts(backup_dir: Path) -> None:
-    """Fehlversuche entfernen; junge tmp-Ordner bleiben, sie können zu einem laufenden Backup gehören."""
+def _purge_attempts(backup_dir: Path, protected_paths: Sequence[Path]) -> None:
+    """Nur eigene Versuche außerhalb geschützter Pfade und deren Vorfahren entfernen."""
+    protected = tuple(parent for path in protected_paths for parent in (path.absolute(), path.resolve()))
     limit = time.time() - _STALE_TEMP_SECONDS
     for entry in backup_dir.iterdir():
         try:
             if entry.is_symlink() or not entry.is_dir():
                 continue
+            resolved = entry.resolve()
+            if any(resolved.is_relative_to(path) or path.is_relative_to(resolved) for path in protected):
+                continue
+            marker = entry / _ATTEMPT_MARKER
+            if marker.is_symlink() or marker.read_text(encoding="utf-8") != _ATTEMPT_SIGNATURE:
+                continue
             stale = entry.name.startswith(_TEMP_PREFIX) and entry.stat().st_mtime < limit
             if stale or entry.name.startswith(_FAILED_PREFIX):
                 shutil.rmtree(entry)
-        except OSError:
+        except (OSError, ValueError):
             continue  # bleibt sichtbar, der nächste erfolgreiche Lauf versucht es erneut
 
 
@@ -456,7 +467,21 @@ def create_backup(
     reason: str = "scheduled",
 ) -> BackupResult:
     source = store_or_db_path._path if isinstance(store_or_db_path, EventStore) else Path(store_or_db_path)
-    backup_dir = Path(backup_dir)
+    extras = tuple(Path(path) for path in extra_files)
+    result = _create_backup(source, Path(backup_dir), now=now, extra_files=extras, reason=reason)
+    _purge_attempts(Path(backup_dir), (source, *extras))
+    return result
+
+
+def _create_backup(
+    source: Path,
+    backup_dir: Path,
+    *,
+    now: datetime,
+    extra_files: Sequence[Path],
+    reason: str,
+) -> BackupResult:
+    """Erstellt eine Generation; der Aufrufer bereinigt mit seinem vollständigen Pfadschutz."""
     try:
         backup_dir.mkdir(parents=True, exist_ok=True)
         work = backup_dir / f"{_TEMP_PREFIX}{uuid.uuid4().hex}"
@@ -464,7 +489,9 @@ def create_backup(
     except OSError as exc:
         raise BackupError(f"Backup-Ordner nicht nutzbar: {exc}") from exc
     try:
+        (work / _ATTEMPT_MARKER).write_text(_ATTEMPT_SIGNATURE, encoding="utf-8")
         manifest = _build(source, work, now, tuple(extra_files), reason)
+        (work / _ATTEMPT_MARKER).unlink()
         verdict, _ = _inspect(work)
         if not verdict.ok:
             raise BackupError(f"Prüfung gescheitert: {'; '.join(verdict.problems)}")
@@ -478,7 +505,6 @@ def create_backup(
     except BaseException as exc:
         _mark_failed(work, exc)
         raise
-    _purge_attempts(backup_dir)
     return BackupResult(path, manifest, now)
 
 
@@ -591,7 +617,15 @@ def _safety_backup(target: Path, safety_dir: Path, now: datetime) -> Path:
         extras = sorted(files.iterdir())
         if not all(p.is_file() and not p.is_symlink() for p in extras):
             raise BackupError(f"Nicht sicherbarer Inhalt in {files}")
-    return create_backup(target / DB_NAME, safety_dir, now=now, extra_files=extras, reason="pre-restore").path
+    # Restore verlangt exklusiven Zugriff: DB und gegebenenfalls WAL können stabil kopiert
+    # werden. SQLite darf vor dem Journal nur an dieser Kopie SHM/WAL anlegen oder ändern.
+    with TemporaryDirectory(prefix="localdarts-pre-restore-") as temporary:
+        copied_db = Path(temporary) / DB_NAME
+        shutil.copyfile(target / DB_NAME, copied_db)
+        wal = target / f"{DB_NAME}-wal"
+        if wal.exists():
+            shutil.copyfile(wal, Path(temporary) / wal.name)
+        return _create_backup(copied_db, safety_dir, now=now, extra_files=extras, reason="pre-restore").path
 
 
 def _stage(gen: Path, staging: Path, manifest: dict) -> None:
@@ -731,6 +765,8 @@ def restore_backup(
         raise RestoreRefused("Quellgeneration und Vorsicherung müssen außerhalb des Ziels liegen")
     if os.path.lexists(target / JOURNAL_NAME):
         raise RestoreInterruptedError(f"Restore zuerst zurückbauen: {target}")
+    if (target / DB_NAME).is_symlink():
+        raise RestoreRefused(f"Ziel-Datenbank ist eine symbolische Verknüpfung: {target / DB_NAME}")
     verdict, manifest = _inspect(gen)
     if verdict.schema_version is not None and verdict.schema_version > SCHEMA_VERSION:
         raise IncompatibleSchemaError(f"Schemaversion {verdict.schema_version} ist neuer als unterstützt")
@@ -745,6 +781,7 @@ def restore_backup(
     try:
         if has_data:
             previous = _safety_backup(target, safety, now or datetime.now())
+            _purge_attempts(safety, (target, gen))
         _stage(gen, staging, manifest)
         _swap(target, staging, old, gen)
     except OSError as exc:
