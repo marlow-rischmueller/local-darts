@@ -886,7 +886,8 @@ else:
 def crash_process(b0, target, phase, *, mode="restore"):
     run = subprocess.run([sys.executable, "-c", CRASH_SCRIPT, str(b0.path), str(target),
                           str(target.parent / "safety"), phase, mode],
-                         capture_output=True, text=True, timeout=30)
+                         capture_output=True, text=True, timeout=30,
+                         env={**os.environ, "PYTHONPATH": str(Path(backup_module.__file__).parents[2])})
     assert run.returncode == 73, (phase, run.returncode, run.stdout, run.stderr)
 
 
