@@ -218,7 +218,8 @@ def baseline_matches(baseline: CalibrationBaseline, calibration: CameraCalibrati
 def save_baseline(path, baseline: CalibrationBaseline) -> None:
     """Schreibt den Basiswert atomar in eine eigene Datei (nie in board.json)."""
     path = Path(path)
-    if path.name == "board.json":
+    board = path.parent / "board.json"
+    if path.name.casefold() == "board.json" or (board.exists() and path.exists() and os.path.samefile(path, board)):
         raise CalibrationError("Basiswert darf nicht in board.json gespeichert werden")
     data = {
         "camera_id": baseline.camera_id,
