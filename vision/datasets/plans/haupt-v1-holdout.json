@@ -1,0 +1,1052 @@
+{
+  "schema": "localdarts.dataset-plan/1",
+  "plan_id": "haupt-v1-holdout",
+  "title": "PK-11 haupt-v1-holdout",
+  "kind": "hand_platziert",
+  "warning": "hand_platziert, ersetzt keine Wurfprüfung",
+  "seed": 20261106,
+  "scenes": [
+    {
+      "scene_id": "H13A",
+      "family": "HF03",
+      "split": "holdout",
+      "tags": [
+        "drei",
+        "ringgrenze",
+        "verteilt",
+        "zwei_nah_einer_weit"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": 155.973269,
+            "y_mm": 50.678787,
+            "field": "D13",
+            "ring_zone": "double",
+            "boundary": {
+              "kind": "ring",
+              "name": "double_innen",
+              "distance_mm": 2,
+              "side": "D13"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 3: Bitte D13 2 mm von double_innen auf der Seite D13 platzieren.",
+          "step_id": "H13A-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": 152.169043,
+            "y_mm": 49.442719,
+            "field": "S13",
+            "ring_zone": "single_aussen",
+            "boundary": {
+              "kind": "ring",
+              "name": "double_innen",
+              "distance_mm": 2,
+              "side": "S13"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 3: Bitte S13 2 mm von double_innen auf der Seite S13 platzieren. 4 mm radial innen neben Dart 1.",
+          "step_id": "H13A-02"
+        },
+        {
+          "action": "place",
+          "dart": 3,
+          "target": {
+            "x_mm": 95.4,
+            "y_mm": 0.0,
+            "field": "S6",
+            "ring_zone": "single_innen",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_innen",
+              "distance_mm": 4,
+              "side": "S6"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 3 von 3: Bitte S6 4 mm von triple_innen auf der Seite S6 platzieren.",
+          "step_id": "H13A-03"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2,
+            3
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H13A-04"
+        }
+      ],
+      "dart_set": 2
+    },
+    {
+      "scene_id": "H13B",
+      "family": "HF03",
+      "split": "holdout",
+      "tags": [
+        "einzeln",
+        "ringgrenze"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": 96.437131,
+            "y_mm": 31.334323,
+            "field": "T13",
+            "ring_zone": "triple",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_innen",
+              "distance_mm": 2,
+              "side": "T13"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 1: Bitte T13 2 mm von triple_innen auf der Seite T13 platzieren.",
+          "step_id": "H13B-01"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H13B-02"
+        }
+      ],
+      "dart_set": 2
+    },
+    {
+      "scene_id": "H13C",
+      "family": "HF03",
+      "split": "holdout",
+      "tags": [
+        "cluster",
+        "drei",
+        "gleiches_segment",
+        "verdeckung"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": 126.871245,
+            "y_mm": 45.428815,
+            "field": "S13",
+            "ring_zone": "single_aussen",
+            "boundary": null
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 3: Bitte S13 im Bereich single_aussen mittig platzieren.",
+          "step_id": "H13C-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": 128.107313,
+            "y_mm": 41.624589,
+            "field": "S13",
+            "ring_zone": "single_aussen",
+            "boundary": null
+          },
+          "occlusion_expected": true,
+          "instruction": "Dart 2 von 3: Bitte S13 im Bereich single_aussen mittig platzieren. 4 mm tangential neben Dart 1; Schäfte überlappen lassen.",
+          "step_id": "H13C-02"
+        },
+        {
+          "action": "place",
+          "dart": 3,
+          "target": {
+            "x_mm": 129.343381,
+            "y_mm": 37.820363,
+            "field": "S13",
+            "ring_zone": "single_aussen",
+            "boundary": null
+          },
+          "occlusion_expected": true,
+          "instruction": "Dart 3 von 3: Bitte S13 im Bereich single_aussen mittig platzieren. 4 mm tangential neben Dart 2; Schäfte überlappen lassen.",
+          "step_id": "H13C-03"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2,
+            3
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H13C-04"
+        }
+      ],
+      "dart_set": 2
+    },
+    {
+      "scene_id": "H06A",
+      "family": "HF03",
+      "split": "holdout",
+      "tags": [
+        "drei",
+        "ringgrenze",
+        "verteilt",
+        "zwei_nah_einer_weit"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": 166.0,
+            "y_mm": 0.0,
+            "field": "D6",
+            "ring_zone": "double",
+            "boundary": {
+              "kind": "ring",
+              "name": "double_innen",
+              "distance_mm": 4,
+              "side": "D6"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 3: Bitte D6 4 mm von double_innen auf der Seite D6 platzieren.",
+          "step_id": "H06A-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": 158.0,
+            "y_mm": 0.0,
+            "field": "S6",
+            "ring_zone": "single_aussen",
+            "boundary": {
+              "kind": "ring",
+              "name": "double_innen",
+              "distance_mm": 4,
+              "side": "S6"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 3: Bitte S6 4 mm von double_innen auf der Seite S6 platzieren. 8 mm radial innen neben Dart 1.",
+          "step_id": "H06A-02"
+        },
+        {
+          "action": "place",
+          "dart": 3,
+          "target": {
+            "x_mm": 92.632905,
+            "y_mm": 30.098255,
+            "field": "S13",
+            "ring_zone": "single_innen",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_innen",
+              "distance_mm": 2,
+              "side": "S13"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 3 von 3: Bitte S13 2 mm von triple_innen auf der Seite S13 platzieren.",
+          "step_id": "H06A-03"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2,
+            3
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H06A-04"
+        }
+      ],
+      "dart_set": 2
+    },
+    {
+      "scene_id": "H06B",
+      "family": "HF03",
+      "split": "holdout",
+      "tags": [
+        "ringgrenze",
+        "sektorgrenze",
+        "zwei"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": 103.4,
+            "y_mm": 0.0,
+            "field": "T6",
+            "ring_zone": "triple",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_innen",
+              "distance_mm": 4,
+              "side": "T6"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 2: Bitte T6 4 mm von triple_innen auf der Seite T6 platzieren.",
+          "step_id": "H06B-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": 164.534396,
+            "y_mm": 22.009828,
+            "field": "D6",
+            "ring_zone": "double",
+            "boundary": {
+              "kind": "sector",
+              "name": "S6/S13",
+              "distance_mm": 4,
+              "side": "D6"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 2: Bitte D6 4 mm von S6/S13 auf der Seite D6 platzieren.",
+          "step_id": "H06B-02"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H06B-03"
+        }
+      ],
+      "dart_set": 2
+    },
+    {
+      "scene_id": "H08A",
+      "family": "HF08",
+      "split": "holdout",
+      "tags": [
+        "drei",
+        "ringgrenze",
+        "sektorgrenze",
+        "verteilt"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -155.973269,
+            "y_mm": -50.678787,
+            "field": "D8",
+            "ring_zone": "double",
+            "boundary": {
+              "kind": "ring",
+              "name": "double_innen",
+              "distance_mm": 2,
+              "side": "D8"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 3: Bitte D8 2 mm von double_innen auf der Seite D8 platzieren.",
+          "step_id": "H08A-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": -104.045583,
+            "y_mm": -33.806459,
+            "field": "S8",
+            "ring_zone": "single_aussen",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_aussen",
+              "distance_mm": 2,
+              "side": "S8"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 3: Bitte S8 2 mm von triple_aussen auf der Seite S8 platzieren.",
+          "step_id": "H08A-02"
+        },
+        {
+          "action": "place",
+          "dart": 3,
+          "target": {
+            "x_mm": -57.218826,
+            "y_mm": -7.037642,
+            "field": "S11",
+            "ring_zone": "single_innen",
+            "boundary": {
+              "kind": "sector",
+              "name": "S11/S8",
+              "distance_mm": 2,
+              "side": "S11"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 3 von 3: Bitte S11 2 mm von S11/S8 auf der Seite S11 platzieren.",
+          "step_id": "H08A-03"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2,
+            3
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H08A-04"
+        }
+      ],
+      "dart_set": 1
+    },
+    {
+      "scene_id": "H08B",
+      "family": "HF08",
+      "split": "holdout",
+      "tags": [
+        "ringgrenze",
+        "sektorgrenze",
+        "zwei"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -100.241357,
+            "y_mm": -32.570391,
+            "field": "T8",
+            "ring_zone": "triple",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_aussen",
+              "distance_mm": 2,
+              "side": "T8"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 2: Bitte T8 2 mm von triple_aussen auf der Seite T8 platzieren.",
+          "step_id": "H08B-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": -101.424791,
+            "y_mm": -20.113969,
+            "field": "T8",
+            "ring_zone": "triple",
+            "boundary": {
+              "kind": "sector",
+              "name": "S8/S11",
+              "distance_mm": 4,
+              "side": "T8"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 2: Bitte T8 4 mm von S8/S11 auf der Seite T8 platzieren.",
+          "step_id": "H08B-02"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H08B-03"
+        }
+      ],
+      "dart_set": 1
+    },
+    {
+      "scene_id": "H11A",
+      "family": "HF08",
+      "split": "holdout",
+      "tags": [
+        "drei",
+        "ringgrenze",
+        "sektorgrenze",
+        "verteilt"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -166.0,
+            "y_mm": -0.0,
+            "field": "D11",
+            "ring_zone": "double",
+            "boundary": {
+              "kind": "ring",
+              "name": "double_innen",
+              "distance_mm": 4,
+              "side": "D11"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 3: Bitte D11 4 mm von double_innen auf der Seite D11 platzieren.",
+          "step_id": "H11A-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": -111.4,
+            "y_mm": -0.0,
+            "field": "S11",
+            "ring_zone": "single_aussen",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_aussen",
+              "distance_mm": 4,
+              "side": "S11"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 3: Bitte S11 4 mm von triple_aussen auf der Seite S11 platzieren.",
+          "step_id": "H11A-02"
+        },
+        {
+          "action": "place",
+          "dart": 3,
+          "target": {
+            "x_mm": -56.593089,
+            "y_mm": -10.988395,
+            "field": "S8",
+            "ring_zone": "single_innen",
+            "boundary": {
+              "kind": "sector",
+              "name": "S8/S11",
+              "distance_mm": 2,
+              "side": "S8"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 3 von 3: Bitte S8 2 mm von S8/S11 auf der Seite S8 platzieren.",
+          "step_id": "H11A-03"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2,
+            3
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H11A-04"
+        }
+      ],
+      "dart_set": 1
+    },
+    {
+      "scene_id": "H11B",
+      "family": "HF08",
+      "split": "holdout",
+      "tags": [
+        "ringgrenze",
+        "sektorgrenze",
+        "zwei"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -103.4,
+            "y_mm": -0.0,
+            "field": "T11",
+            "ring_zone": "triple",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_aussen",
+              "distance_mm": 4,
+              "side": "T11"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 2: Bitte T11 4 mm von triple_aussen auf der Seite T11 platzieren.",
+          "step_id": "H11B-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": -57.428745,
+            "y_mm": -5.045959,
+            "field": "S11",
+            "ring_zone": "single_innen",
+            "boundary": {
+              "kind": "sector",
+              "name": "S11/S8",
+              "distance_mm": 4,
+              "side": "S11"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 2: Bitte S11 4 mm von S11/S8 auf der Seite S11 platzieren.",
+          "step_id": "H11B-02"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H11B-03"
+        }
+      ],
+      "dart_set": 1
+    },
+    {
+      "scene_id": "H14A",
+      "family": "HF09",
+      "split": "holdout",
+      "tags": [
+        "drei",
+        "ringgrenze",
+        "verteilt",
+        "zwei_nah_einer_weit"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -155.973269,
+            "y_mm": 50.678787,
+            "field": "D14",
+            "ring_zone": "double",
+            "boundary": {
+              "kind": "ring",
+              "name": "double_innen",
+              "distance_mm": 2,
+              "side": "D14"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 3: Bitte D14 2 mm von double_innen auf der Seite D14 platzieren.",
+          "step_id": "H14A-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": -152.169043,
+            "y_mm": 49.442719,
+            "field": "S14",
+            "ring_zone": "single_aussen",
+            "boundary": {
+              "kind": "ring",
+              "name": "double_innen",
+              "distance_mm": 2,
+              "side": "S14"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 3: Bitte S14 2 mm von double_innen auf der Seite S14 platzieren. 4 mm radial innen neben Dart 1.",
+          "step_id": "H14A-02"
+        },
+        {
+          "action": "place",
+          "dart": 3,
+          "target": {
+            "x_mm": -77.180221,
+            "y_mm": 56.074713,
+            "field": "S9",
+            "ring_zone": "single_innen",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_innen",
+              "distance_mm": 4,
+              "side": "S9"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 3 von 3: Bitte S9 4 mm von triple_innen auf der Seite S9 platzieren.",
+          "step_id": "H14A-03"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2,
+            3
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H14A-04"
+        }
+      ],
+      "dart_set": 1
+    },
+    {
+      "scene_id": "H14B",
+      "family": "HF09",
+      "split": "holdout",
+      "tags": [
+        "einzeln",
+        "ringgrenze"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -96.437131,
+            "y_mm": 31.334323,
+            "field": "T14",
+            "ring_zone": "triple",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_innen",
+              "distance_mm": 2,
+              "side": "T14"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 1: Bitte T14 2 mm von triple_innen auf der Seite T14 platzieren.",
+          "step_id": "H14B-01"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H14B-02"
+        }
+      ],
+      "dart_set": 1
+    },
+    {
+      "scene_id": "H14C",
+      "family": "HF09",
+      "split": "holdout",
+      "tags": [
+        "cluster",
+        "drei",
+        "gleiches_segment",
+        "verdeckung"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -129.343381,
+            "y_mm": 37.820363,
+            "field": "S14",
+            "ring_zone": "single_aussen",
+            "boundary": null
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 3: Bitte S14 im Bereich single_aussen mittig platzieren.",
+          "step_id": "H14C-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": -128.107313,
+            "y_mm": 41.624589,
+            "field": "S14",
+            "ring_zone": "single_aussen",
+            "boundary": null
+          },
+          "occlusion_expected": true,
+          "instruction": "Dart 2 von 3: Bitte S14 im Bereich single_aussen mittig platzieren. 4 mm tangential neben Dart 1; Schäfte überlappen lassen.",
+          "step_id": "H14C-02"
+        },
+        {
+          "action": "place",
+          "dart": 3,
+          "target": {
+            "x_mm": -126.871245,
+            "y_mm": 45.428815,
+            "field": "S14",
+            "ring_zone": "single_aussen",
+            "boundary": null
+          },
+          "occlusion_expected": true,
+          "instruction": "Dart 3 von 3: Bitte S14 im Bereich single_aussen mittig platzieren. 4 mm tangential neben Dart 2; Schäfte überlappen lassen.",
+          "step_id": "H14C-03"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2,
+            3
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H14C-04"
+        }
+      ],
+      "dart_set": 1
+    },
+    {
+      "scene_id": "H09A",
+      "family": "HF09",
+      "split": "holdout",
+      "tags": [
+        "drei",
+        "ringgrenze",
+        "sektorgrenze",
+        "teilentnahme",
+        "verteilt",
+        "zwei_nah_einer_weit"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -134.296821,
+            "y_mm": 97.572352,
+            "field": "D9",
+            "ring_zone": "double",
+            "boundary": {
+              "kind": "ring",
+              "name": "double_innen",
+              "distance_mm": 4,
+              "side": "D9"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 3: Bitte D9 4 mm von double_innen auf der Seite D9 platzieren.",
+          "step_id": "H09A-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": -127.824685,
+            "y_mm": 92.87007,
+            "field": "S9",
+            "ring_zone": "single_aussen",
+            "boundary": {
+              "kind": "ring",
+              "name": "double_innen",
+              "distance_mm": 4,
+              "side": "S9"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 3: Bitte S9 4 mm von double_innen auf der Seite S9 platzieren. 8 mm radial innen neben Dart 1.",
+          "step_id": "H09A-02"
+        },
+        {
+          "action": "place",
+          "dart": 3,
+          "target": {
+            "x_mm": -92.632905,
+            "y_mm": 30.098255,
+            "field": "S14",
+            "ring_zone": "single_innen",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_innen",
+              "distance_mm": 2,
+              "side": "S14"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 3 von 3: Bitte S14 2 mm von triple_innen auf der Seite S14 platzieren.",
+          "step_id": "H09A-03"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            2
+          ],
+          "instruction": "Bitte nur Dart 2 entfernen; Darts 1 und 3 stecken lassen.",
+          "step_id": "H09A-04"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": -118.149687,
+            "y_mm": 64.689577,
+            "field": "S9",
+            "ring_zone": "single_aussen",
+            "boundary": {
+              "kind": "sector",
+              "name": "S9/S14",
+              "distance_mm": 4,
+              "side": "S9"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 3: Bitte S9 4 mm von S9/S14 auf der Seite S9 platzieren. Dart 2 neu platzieren.",
+          "step_id": "H09A-05"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2,
+            3
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H09A-06"
+        }
+      ],
+      "dart_set": 1
+    },
+    {
+      "scene_id": "H09B",
+      "family": "HF09",
+      "split": "holdout",
+      "tags": [
+        "einzeln",
+        "ringgrenze"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -83.652357,
+            "y_mm": 60.776995,
+            "field": "T9",
+            "ring_zone": "triple",
+            "boundary": {
+              "kind": "ring",
+              "name": "triple_innen",
+              "distance_mm": 4,
+              "side": "T9"
+            }
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 1: Bitte T9 4 mm von triple_innen auf der Seite T9 platzieren.",
+          "step_id": "H09B-01"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "H09B-02"
+        }
+      ],
+      "dart_set": 1
+    },
+    {
+      "scene_id": "HB3",
+      "family": "HBF3",
+      "split": "holdout",
+      "tags": [
+        "bull",
+        "drei"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -1.732051,
+            "y_mm": -1.0,
+            "field": "D25",
+            "ring_zone": "bull_innen",
+            "boundary": null
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 3: Bitte D25 im Bereich bull_innen mittig platzieren.",
+          "step_id": "HB3-01"
+        },
+        {
+          "action": "place",
+          "dart": 2,
+          "target": {
+            "x_mm": -5.0,
+            "y_mm": 8.660254,
+            "field": "S25",
+            "ring_zone": "bull_aussen",
+            "boundary": null
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 2 von 3: Bitte S25 im Bereich bull_aussen mittig platzieren.",
+          "step_id": "HB3-02"
+        },
+        {
+          "action": "place",
+          "dart": 3,
+          "target": {
+            "x_mm": 12.0,
+            "y_mm": 0.0,
+            "field": "S25",
+            "ring_zone": "bull_aussen",
+            "boundary": null
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 3 von 3: Bitte S25 im Bereich bull_aussen mittig platzieren.",
+          "step_id": "HB3-03"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1,
+            2,
+            3
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "HB3-04"
+        }
+      ],
+      "dart_set": 1
+    },
+    {
+      "scene_id": "HM3",
+      "family": "HMF3",
+      "split": "holdout",
+      "tags": [
+        "einzeln",
+        "miss"
+      ],
+      "steps": [
+        {
+          "action": "place",
+          "dart": 1,
+          "target": {
+            "x_mm": -183.526191,
+            "y_mm": -0.0,
+            "field": "MISS",
+            "ring_zone": "surround",
+            "boundary": null
+          },
+          "occlusion_expected": false,
+          "instruction": "Dart 1 von 1: Bitte MISS im Bereich surround mittig platzieren.",
+          "step_id": "HM3-01"
+        },
+        {
+          "action": "remove",
+          "darts": [
+            1
+          ],
+          "instruction": "Bitte alle Darts entfernen; Board erneut leer prüfen und bestätigen.",
+          "step_id": "HM3-02"
+        }
+      ],
+      "dart_set": 1
+    }
+  ]
+}
