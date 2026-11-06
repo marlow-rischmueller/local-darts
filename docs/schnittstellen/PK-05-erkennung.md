@@ -1,0 +1,94 @@
+# PK-05 Schnittstelle Erkennung (Version 1)
+
+Paket `localdarts_vision.detection`. Nur numpy und OpenCV. Keine Thread-, Uhr- oder Kamera-Abhängigkeit: Alles läuft als reine Funktionen und ein Automat, der Bilder und Zeiten übergeben bekommt, damit Replay Live-Kameras ersetzt. Anforderungen: DET-BASE-001/002, GAME-007/008, Fälle EVT-05, 06, 07, 15.
+
+## Teil a: Dart aus Vorher-/Nachher-Bildern
+
+```python
+@dataclass(frozen=True)
+class DetectionConfig:
+    diff_threshold: int = 25; min_area_px: int = 120; max_area_px: int = 60000
+    agreement_mm: float = 6.0; ...        # alle Schwellen benannt, keine Magie im Code
+
+@dataclass(frozen=True)
+class CameraObservation:
+    camera_id: str; found: bool; reason: str; area_px: int
+    tip_px: tuple[float, float] | None
+    axis_px: tuple[tuple[float, float], tuple[float, float]] | None   # zwei Punkte der Schaftachse
+    tip_mm: tuple[float, float] | None
+    axis_mm: tuple[tuple[float, float], tuple[float, float]] | None    # Achse in der Board-Ebene
+
+observe_camera(before, after, calibration, config=DetectionConfig()) -> CameraObservation
+```
+- Differenz vor/nach, Vordergrund, größte zusammenhängende, längliche Struktur.
+- Die Schaftachse wird robust gefittet (PCA oder Hough). Die Spitze ist das boardseitige Ende der Achse.
+- Sehr große Differenzen (Hand, Beleuchtung) ergeben `found=False`, `reason="zu_gross"`.
+
+```python
+class DartQuality(Enum): SICHER, UNSICHER, KEIN_TREFFER
+
+@dataclass(frozen=True)
+class FusedDart:
+    quality: DartQuality; x_mm: float | None; y_mm: float | None; segment: str | None
+    used_cameras: tuple[str, ...]; spread_mm: float | None; wire_distance_mm: float | None
+    observations: tuple[CameraObservation, ...]
+
+fuse(observations, config=DetectionConfig()) -> FusedDart
+```
+- Die Achsen werden in der Board-Ebene geschnitten. Je Kamerapaar entsteht ein Schnittpunkt mit Fehler = Abstand zu den Einzelspitzen der beteiligten Kameras. Gewählt wird das Paar mit dem kleinsten Fehler (Grundlage: Autodarts-Auswertung im Altbericht, eigene Umsetzung).
+- Fast parallele Achsen liefern keinen Schnittpunkt. Dann gilt die Mitte der zwei einigsten Einzelspitzen.
+- `SICHER` nur, wenn mindestens zwei Kameras innerhalb `agreement_mm` übereinstimmen. Eine einzelne Kamera: `UNSICHER`. Keine: `KEIN_TREFFER`, `segment=None`. Es wird nie ein Treffer erfunden.
+- Liegt die Position näher als `spread_mm` an einem Draht: `UNSICHER`, wahrscheinlichster Wert bleibt.
+
+## Teil b: Zustandsautomat
+
+```python
+class BoardObservation(Enum): LEER, BELEGT, TEILENTNAHME, UNBEKANNT
+
+@dataclass(frozen=True)
+class DartDetected: at: float; dart: FusedDart
+@dataclass(frozen=True)
+class BoardChanged: at: float; board: BoardObservation; evidence: str
+
+class DetectionMachine:
+    def __init__(self, calibrations, config=MachineConfig())
+    def set_empty_reference(self, frames: dict[str, np.ndarray]) -> None
+    def feed(self, frames: dict[str, np.ndarray] | None, at: float) -> list[DartDetected | BoardChanged]
+    def reset_visit(self) -> None
+    @property
+    def state(self) -> str
+```
+- Zustände: `RUHE`, `BEWEGUNG`, `BEREIT_ZUR_AUSWERTUNG`, `ENTNAHME`, `GESPERRT`.
+- `frames=None` oder fehlende Kamera: `BoardChanged(UNBEKANNT)`, keine Treffer und kein `LEER` (EVT-15).
+- Nach Bewegung wird gewartet, bis `settle_s` lang keine Änderung vorliegt. Danach Vergleich mit dem letzten ruhigen Stand.
+- Kleine, längliche Änderung: `DartDetected`. Große Änderung mit Rückkehr zur Leer-Referenz: `BoardChanged(LEER)`.
+- `LEER` nur, wenn alle Kameras aktuell sind und über `empty_confirm_s` Sekunden nahe an der Leer-Referenz liegen. Timeouts erzeugen nie `LEER` (EVT-06).
+- Teilweise Rückkehr zur Referenz: `TEILENTNAHME` (EVT-05). Große Abdeckung ohne Rückkehr: `UNBEKANNT`.
+- Ein bereits gemeldeter Dart wird bei Bewegung anderer Darts nicht doppelt gemeldet.
+- Der Automat kennt keine Spielregeln, Spieler oder Visits.
+
+## Festlegungen des Managers zu Teil b (05.11.2026)
+- Alle Namen werden aus `localdarts_vision.detection` exportiert. `MachineConfig(settle_s=0.3, empty_confirm_s=1.0, ...)`.
+- Frische prüft nicht der Automat: Der Aufrufer übergibt `CameraRig.frames()`, das bei nicht frischen Bildern `None` liefert. Eingefrorene Bilder kommen so als `None` an (EVT-15).
+- `BoardChanged` wird nur bei einem Wechsel gemeldet, nie wiederholt je Bild.
+- Nach einem Ausfall bleibt der Automat `GESPERRT`. Ein währenddessen gesteckter Dart wird nicht nachgemeldet. Erst verifiziert `LEER` oder `reset_visit` mit gültigen Bildern hebt die Sperre auf.
+- `reset_visit` macht das aktuelle ruhige Bild zur Basis: Steckende Darts werden nicht neu gemeldet, auf leerem Board folgt `RUHE`.
+- Hand in einer Kamera bei zwei optisch leeren Kameras: `UNBEKANNT`.
+- Zwei Darts innerhalb von `settle_s` sind außerhalb dieses Pakets; der Automat meldet dann mehrere Strukturen als `FusedDart` mit `UNSICHER` und erfindet keinen zweiten Treffer.
+- Nach Review 1: Die Leerbestätigung zählt nur vollständig geprüfte Bildsätze. Ein Zeitrücksprung sperrt wie ein Ausfall (`evidence="zeitruecksprung"`). Eine Änderung gilt nur als Wackeln, wenn ihre Achse durch die bekannte Spitze läuft (`wobble_tip_mm`), aus derselben Richtung kommt (`wobble_axis_deg`) und im Band des Altdarts Pixel verschwunden sind; sonst neuer Dart, nahe einem Altdart höchstens `UNSICHER`.
+- Laufzeit: Eine Auswertung darf 150 ms dauern, wenn der Aufrufer den nächsten Bildsatz überspringt. Der Automat hat keine Queue.
+
+## Festlegungen des Managers zu Teil a (05.11.2026)
+- Zwei Kameras, deren Spitzen weiter als `agreement_mm` auseinanderliegen: immer `UNSICHER`, auch wenn sich die Achsen schneiden. Ein falscher sicherer Treffer ist schlimmer als eine Rückfrage.
+- Eine Kamera: `UNSICHER`, Position ist ihre Spitze, Segment gesetzt.
+- „Fast parallel“: Achsenwinkel unter `min_axis_angle_deg = 8.0`.
+- `spread_mm` = größter Abstand der verwendeten Punkte zur gewählten Position. `SICHER` verlangt `wire_distance_mm >= spread_mm`.
+- `reason`-Werte: `keine_aenderung`, `zu_klein`, `zu_gross`, `nicht_laenglich`.
+- Ein globaler Helligkeitssprung ergibt `zu_gross`; es wird nicht normalisiert.
+
+## Nachtrag Manager nach Review 2 zu Teil a (06.11.2026)
+- `SICHER` verlangt ab sofort: drei Kameras mit gefundener Achse, gewählte Position innerhalb `sicher_spread_mm` (3,0) aller drei, keine Mehrdeutigkeit, keine planare Deckung. Zwei Kameras ergeben höchstens `UNSICHER`.
+- Das Spitzenende wählt `fuse` per Konsens über alle Kamerakombinationen; `observe_camera` liefert beide Enden.
+- `mehrdeutig` hängt nur noch an nachgewiesenen zusätzlichen Strukturen oder Achsen, nicht am Flächenverhältnis.
+- Eine nicht aussagekräftige Texturprüfung (Sättigung, konstante Werte) gilt als unbekannt und verhindert `SICHER`.
+- **Dokumentierte Grenze (Review 3):** Zwei Darts, die innerhalb eines Ruheintervalls (`settle_s` = 0,3 s) gleichzeitig landen, sich dabei in allen drei Kameras so überlagern, dass kein Restpixel- oder Zweitstrukturmerkmal anschlägt, und deren Spitzen wenige Millimeter auseinanderliegen, können zu einer sicheren Zwischenposition verschmelzen (Beispiel: Spitzen (48,06; 67,28) und (55,13; 69,66), Ergebnis SICHER bei (51,6; 69,9), Streuung 2,9 mm). Im Spiel ist das praktisch ausgeschlossen, weil der Automat jeden Dart gegen das Bild davor auswertet. Folge: Eine Zwischenposition ist möglich, die Korrektur des Darts bleibt jederzeit möglich. Es gibt dafür keine weitere Heuristik.
