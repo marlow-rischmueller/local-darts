@@ -212,10 +212,33 @@ def test_frozen_camera_does_not_prevent_rest() -> None:
     assert rig.states[-1] != "BEWEGUNG"
 
 
+@pytest.mark.parametrize("width", [4, 5])
+def test_low_contrast_shaft_without_flight_is_below_motion_limit(width: int) -> None:
+    """Festlegung 3: 4/5×120 px, Kontrast 30, kein Flight: keine Bewegung/Auswertung.
+
+    Die volle Leerprüfung sieht die Struktur. Das ist eine dokumentierte Grenze,
+    kein Nachweis für die Erkennung echter geworfener Darts mit Flights.
+    """
+    reference = {cid: np.full_like(image, 100) for cid, image in render_all(EMPTY, 3, 0).items()}
+    shaft = {cid: image.copy() for cid, image in reference.items()}
+    for image in shaft.values():
+        h, w = image.shape[:2]
+        image[h // 2 - 60:h // 2 + 60, w // 2:w // 2 + width] = 130
+    machine = DetectionMachine(make_calibrations())
+    machine.set_empty_reference(reference)
+    machine.feed(reference, 0.0)
+    assert not machine._moved(reference, shaft)
+    events = []
+    for step in range(1, 31):
+        events.extend(machine.feed(shaft, round(step * DT, 6)))
+    assert all(machine._deviating_px(cid) == 120 * width for cid in CAMERAS)
+    assert events == []
+    assert machine.state == "RUHE"
+
+
 # --- Echte Bilder (lesend, nur dev/probe, ohne Daten übersprungen) --------------------------------------
 
 DATASETS = ("probe-2026-11-06", "haupt-teil1-2026-11-06")
-MAX_SCENES_REPLAY = 3
 
 
 def _dataset_root() -> Path:
@@ -320,47 +343,85 @@ def test_real_removals_are_motion(real_scenes) -> None:
     assert missed == [], f"keine Bewegung bei {len(missed)} von {total} Entnahmen: {missed[:10]}"
 
 
-@pytest.mark.replay
-def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes) -> None:
-    """Die Burstbilder laufen zyklisch weiter: Ruhe muss auf echtem Rauschen eintreten, und LEER folgt der Entnahme."""
+def _cyclic_scene(path, cameras, base, infos):
+    """Alle Burstbilder zyklisch, echte Maschine und Standardzeiten, frischer Start je Szene."""
     from localdarts_vision.evaluation.automat import FRAME_STEP_S, rest_steps
     from localdarts_vision.evaluation.truth import read_frame, state_dir
 
+    empty = next((i for i in infos if i.kind == "empty" and not i.darts), None)
+    assert empty is not None, f"keine Leerreferenz: {path.name}, {infos[0].state_id}"
+    config = MachineConfig()
+    machine = DetectionMachine(base, config)
+    machine.set_empty_reference({c: read_frame(state_dir(path, empty.state_id), c, 0) for c in cameras})
+    step = 0
+    previous = empty
+    for info in infos[infos.index(empty) + 1:]:
+        burst = _burst(path, cameras, info.state_id)
+        assert burst, f"keine Burstbilder: {info.state_id}"
+        events = []
+        for i in range(len(burst) + rest_steps(config)):
+            events.extend(machine.feed(burst[i % len(burst)], round(step * FRAME_STEP_S, 6)))
+            step += 1
+        yield previous, info, events, machine.state
+        previous = info
+
+
+@pytest.mark.replay
+def test_real_hb1_partial_removal_never_creates_a_hit(real_scenes) -> None:
+    """Festlegung 4: HB1 vollständig bis zur echten Teilentnahme einspielen."""
+    target = "0014_HB1-04"
+    for path, cameras, base, truth in real_scenes:
+        for infos in truth.scenes.values():
+            ids = [i.state_id for i in infos]
+            if target not in ids:
+                continue
+            prefix = infos[:ids.index(target) + 1]
+            rows = list(_cyclic_scene(path, cameras, base, prefix))
+            previous, info, events, state = rows[-1]
+            assert info.state_id == target and info.kind == "removed"
+            assert 0 < len(info.darts) < len(previous.darts)
+            assert any(hits(row[2]) for row in rows[:-1]), "Vorbedingung: kein Dart vor Teilentnahme erkannt"
+            assert hits(events) == [], f"zusätzlicher Treffer bei {target}: {events}"
+            assert empties(events) == []
+            assert all(e.board in (BoardObservation.TEILENTNAHME, BoardObservation.UNBEKANNT)
+                       for e in events if isinstance(e, BoardChanged)), events
+            assert state not in ("BEWEGUNG", "GESPERRT")
+            return
+    pytest.skip(f"keine Dev-/Probe-Daten für {target}")
+
+
+@pytest.mark.replay
+@pytest.mark.sweep
+def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes) -> None:
+    """Festlegung 5: Alle Szenen, alle Ereignisse und Endzustände ohne eingefrorenes Schlussbild."""
     seen_states = 0
     stuck = []
     missing_empty = []
+    false_empty = []
+    removal_hits = []
     full_removals = 0
     scenes_done = 0
+    expected_scenes = sum(len(truth.scenes) for _, _, _, truth in real_scenes)
     for path, cameras, base, truth in real_scenes:
         for scene_id, infos in truth.scenes.items():
-            if scenes_done >= MAX_SCENES_REPLAY:
-                break
-            placements = [p for p in truth.placements if p.scene_id == scene_id]
-            ids = [i.state_id for i in infos]
-            empty_id = (placements[0].empty_state_id if placements
-                        else next((i.state_id for i in infos if i.kind == "empty"), None))
-            if empty_id is None or empty_id not in ids:
-                continue
-            config = MachineConfig()
-            machine = DetectionMachine(base, config)
-            machine.set_empty_reference({c: read_frame(state_dir(path, empty_id), c, 0) for c in cameras})
-            step = 0
-            for info in infos[ids.index(empty_id) + 1:]:
-                burst = _burst(path, cameras, info.state_id)
-                reported_empty = False
-                for i in range(len(burst) + rest_steps(config)):
-                    events = machine.feed(burst[i % len(burst)], round(step * FRAME_STEP_S, 6))
-                    reported_empty |= any(isinstance(e, BoardChanged) and e.board is BoardObservation.LEER
-                                          for e in events)
-                    step += 1
+            for previous, info, events, state in _cyclic_scene(path, cameras, base, infos):
                 seen_states += 1
-                if machine.state == "BEWEGUNG":
-                    stuck.append((path.name, info.state_id))
+                if state in ("BEWEGUNG", "GESPERRT"):
+                    stuck.append((path.name, info.state_id, state))
+                if info.darts and empties(events):
+                    false_empty.append((path.name, info.state_id))
+                if (info.kind == "removed" or len(info.darts) < len(previous.darts)) and hits(events):
+                    removal_hits.append((path.name, info.state_id, len(hits(events))))
                 if info.kind == "removed" and not info.darts:
                     full_removals += 1
-                    if not reported_empty:
+                    if not empties(events):
                         missing_empty.append((path.name, info.state_id))
             scenes_done += 1
     assert seen_states > 0, "keine Zustände eingespielt"
-    assert stuck == [], f"nie Ruhe in {len(stuck)} von {seen_states} Zuständen: {stuck[:10]}"
-    assert len(missing_empty) <= 1, f"LEER fehlt in {len(missing_empty)} von {full_removals} Entnahmen: {missing_empty}"
+    assert scenes_done == expected_scenes
+    assert full_removals > 0, "keine vollständigen Entnahmen eingespielt"
+    assert not (stuck or false_empty or removal_hits or len(missing_empty) > 1), (
+        f"{scenes_done} Szenen, {seen_states} Zustände; keine Ruhe: {stuck}; "
+        f"falsches LEER: {false_empty}; Treffer bei Entnahmen: {removal_hits}; "
+        f"LEER fehlt bei {len(missing_empty)}/{full_removals} Entnahmen: {missing_empty}"
+    )
