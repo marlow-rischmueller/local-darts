@@ -300,8 +300,7 @@ def create_app(
                 return
             await websocket.accept()
             await websocket.send_json({"type": "state", "state": state})
-            if settings.live_worker is not None:
-                await websocket.send_json({"type": "live", "live": bridge.status()})
+            await websocket.send_json({"type": "live", "live": bridge.status()})
             await _stream(websocket, subscription)
         except (WebSocketDisconnect, RuntimeError):
             pass
