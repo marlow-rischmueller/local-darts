@@ -150,7 +150,8 @@ h2 { font-size: 1.1em; }
 }
 
 /* Live board: same DOM in both orientations, no state loss when rotating. */
-#game { font-size: clamp(14px, 1.8vmin, 42px); grid-template-areas: "banner" "notice" "live" "players" "board" "visit" "pad" "actions" "details"; grid-template-rows: none; }
+#game { font-size: clamp(14px, 1.8vmin, 42px); grid-template-areas: "turn" "banner" "notice" "live" "players" "board" "visit" "pad" "actions" "details"; grid-template-rows: none; }
+.turn-status { grid-area: turn; margin: 0; padding: .45em .7em; border: .12em solid var(--accent); border-radius: .4em; background: var(--panel); color: var(--fg); font-size: 1.15em; font-weight: 700; overflow-wrap: anywhere; }
 #board-panel { grid-area: board; min-width: 0; text-align: center; }
 #board-host { line-height: 0; }
 .dartboard { display: block; width: min(90vw, 49vh); max-width: 100%; height: auto; margin: auto; }
@@ -170,7 +171,7 @@ h2 { font-size: 1.1em; }
 #report-download { color: var(--accent); align-self: center; font-size: .8em; overflow-wrap: anywhere; }
 @media (orientation: landscape) {
   body { height: auto; min-height: 100vh; }
-  #game { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-areas: "banner banner" "notice notice" "live live" "board players" "board visit" "board pad" "actions actions" "details details"; grid-template-rows: none; align-content: start; }
+  #game { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-areas: "turn turn" "banner banner" "notice notice" "live live" "board players" "board visit" "board pad" "actions actions" "details details"; grid-template-rows: none; align-content: start; }
   .dartboard { width: min(44vw, 74vh); }
   .card { grid-template-columns: 1fr auto; text-align: left; padding: .2em .5em; }
   .rest { grid-row: 1 / span 2; grid-column: 2; }

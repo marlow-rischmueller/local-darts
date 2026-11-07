@@ -40,7 +40,55 @@ function bannerFor(s) {
   return null;
 }
 
-export function viewModel(state) {
+function visitNumber(id, phases = {}) {
+  const numbered = /^v(\d+)$/.exec(id || "");
+  if (numbered) return Number(numbered[1]);
+  const index = Object.keys(phases).indexOf(id);
+  return index >= 0 ? index + 1 : "?";
+}
+
+function turnStatusFor(s, previous) {
+  const number = visitNumber(s.current_visit_id, s.visit_phases);
+  const phase = s.phase || (s.visit_phases || {})[s.current_visit_id];
+  const heading = `Aufnahme ${number} · ${phase === "FINAL" ? "bestätigt" : "vorläufig"}`;
+  if (s.status === "BEENDET") return `${heading}. Spiel gewonnen${s.winner ? `: ${s.winner}` : ""}.`;
+  if (s.status === "ABGEBROCHEN") return `${heading}. Test beendet.`;
+  if (s.status === "HISTORISCH_KONFLIKT") return `${heading}. Historischer Konflikt – Spielverlauf prüfen.`;
+  if (s.mode === "PAUSE") return `${heading}. Pause – zum Weiterspielen fortsetzen.`;
+  if (s.mode === "RECOVERY_PRUEFUNG") return `${heading}. Board prüfen – Wiederherstellung bestätigen.`;
+  if (s.board === "TEILENTNAHME") return `${heading}. Teilentnahme – bitte alle Darts entfernen.`;
+
+  const darts = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id && !d.removed);
+  if (s.provisional_bust || s.provisional_checkout || darts.length >= 3 || phase === "VORLAEUFIG_GESPERRT") {
+    const result = s.provisional_bust ? "Überworfen (vorläufig). "
+      : s.provisional_checkout ? "Checkout (vorläufig). " : "";
+    return `${heading}. ${result}Bitte Darts entfernen.`;
+  }
+
+  const waiting = s.board === "UNBEKANNT" || !s.armed;
+  if (darts.length) {
+    const last = darts[darts.length - 1];
+    const quality = last.source === "MANUELL" ? "manuell ergänzt"
+      : `erkannt (${last.uncertain ? "UNSICHER" : "SICHER"})`;
+    const next = waiting ? "Position prüfen. Board prüfen – Automatik wartet; manuelle Ergänzung möglich."
+      : `Position prüfen oder weiterwerfen: bereit für Dart ${darts.length + 1}.`;
+    return `${heading}. Dart ${darts.length} ${quality}. ${next}`;
+  }
+  if (waiting) return `${heading}. Board prüfen – Automatik wartet; manuelle Ergänzung möglich.`;
+
+  // A manual next may retain a previously empty board. Only an observed new
+  // empty-board transition can announce acceptance of the preceding visit.
+  const tookOut = previous && previous.match_id === s.match_id
+    && previous.current_visit_id !== s.current_visit_id
+    && s.revision > previous.revision
+    && previous.board !== "LEER_VERIFIZIERT" && s.board === "LEER_VERIFIZIERT"
+    && (s.visit_phases || {})[previous.current_visit_id] === "FINAL";
+  const accepted = tookOut
+    ? `Board leer – Aufnahme ${visitNumber(previous.current_visit_id, s.visit_phases)} bestätigt. ` : "";
+  return `${accepted}${heading}. Bereit für Dart 1.`;
+}
+
+export function viewModel(state, previousState = null) {
   const s = state || {};
   const scores = s.scores || {};
   const legs = s.legs || {};
@@ -87,5 +135,6 @@ export function viewModel(state) {
     revision: s.revision ?? null,
     status: s.status ?? null,
     mode: s.mode ?? null,
+    turnStatus: turnStatusFor(s, previousState),
   };
 }

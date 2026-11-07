@@ -24,6 +24,7 @@ const BOARD = {
 const app = {
   matchId: new URLSearchParams(location.search).get("match"),
   state: null,
+  previousState: null,
   vm: null,
   live: null,
   report: null,
@@ -97,6 +98,7 @@ function setConn(ok, text) {
 function applyState(state) {
   if (!state || state.match_id !== app.matchId) return;
   if (app.state && state.revision < app.state.revision) return;
+  if (app.state && state.revision > app.state.revision) app.previousState = app.state;
   app.state = state;
   if (app.inputVisit && app.inputVisit !== state.current_visit_id) {
     app.correcting = null;
@@ -234,10 +236,12 @@ function renderLive() {
 
 function render() {
   if (!app.state) return;
-  const vm = viewModel(app.state);
+  const vm = viewModel(app.state, app.previousState);
   app.vm = vm;
   $("start").hidden = true;
   $("game").hidden = false;
+  // Avoid re-announcing unchanged instructions when a duplicate state arrives.
+  if ($("turn-status").textContent !== vm.turnStatus) $("turn-status").textContent = vm.turnStatus;
   renderLive();
 
   const banner = $("banner");
@@ -431,6 +435,7 @@ function returnToStart() {
   app.socket = null;
   if (socket) socket.close();
   app.state = null;
+  app.previousState = null;
   app.vm = null;
   app.live = null;
   app.matchId = null;
@@ -519,6 +524,7 @@ function buildPad() {
 function enterMatch(id) {
   app.matchId = id;
   app.state = null;
+  app.previousState = null;
   app.report = null;
   history.replaceState(null, "", `?match=${encodeURIComponent(id)}`);
   loadState().catch(() => {}).then(() => connect());
