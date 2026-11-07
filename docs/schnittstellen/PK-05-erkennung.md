@@ -60,6 +60,7 @@ class DetectionMachine:
 ```
 - Zustände: `RUHE`, `BEWEGUNG`, `BEREIT_ZUR_AUSWERTUNG`, `ENTNAHME`, `GESPERRT`.
 - `frames=None` oder fehlende Kamera: `BoardChanged(UNBEKANNT)`, keine Treffer und kein `LEER` (EVT-15).
+- Bewegung zwischen zwei Bildsätzen (PK-05f): je Kamera verkleinertes (Faktor `scale_divisor`), geglättetes Bild; mindestens `motion_min_px` Pixel mit Differenz über `motion_threshold`. Sensorrauschen allein ist keine Bewegung.
 - Nach Bewegung wird gewartet, bis `settle_s` lang keine Änderung vorliegt. Danach Vergleich mit dem letzten ruhigen Stand.
 - Kleine, längliche Änderung: `DartDetected`. Große Änderung mit Rückkehr zur Leer-Referenz: `BoardChanged(LEER)`.
 - `LEER` nur, wenn alle Kameras aktuell sind und über `empty_confirm_s` Sekunden nahe an der Leer-Referenz liegen. Timeouts erzeugen nie `LEER` (EVT-06).
