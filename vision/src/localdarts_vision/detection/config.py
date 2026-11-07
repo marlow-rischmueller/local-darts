@@ -10,7 +10,7 @@ class DetectionConfig:
     position_method: str = "supported_pair"  # unsichere Position ohne Endpunktveto; alternativ end_supported
     axis_close: bool = True          # zusätzlich in Achsrichtung schließen (gemessenes Profil PK-05c)
     axis_pixel_error_px: float = 1.0  # Untergrenze Lokalisierungsfehler je Achsenende, vor mm-Fehlerfortpflanzung
-    axis_shape_error_px: float = 40.0  # Formfehler der Achse: Pixelbudget mindestens dieser Wert / Streckung (Abstimm-Sweeps, siehe PK-05-erkennung.md)
+    axis_shape_error_px: float = 70.0  # Formfehler der Achse: Pixelbudget mindestens dieser Wert / Streckung (eingefroren Runde 4, Reserve 1,46, siehe PK-05-erkennung.md)
     hough_min_length_px: int = 12     # vier 3-px-Abschnitte für einen Achsenkandidaten
     hough_max_gap_px: int = 6         # höchstens zwei fehlende Abschnitte überbrücken
     hough_votes: int = 8             # acht Stützpixel, analog tip_piece_min_px
@@ -32,7 +32,7 @@ class DetectionConfig:
     tip_piece_min_px: int = 8         # kleinere Stücke sind Rest- oder Schattenpixel und zählen nie
     tip_piece_inside: float = 0.8     # so viel eines Stücks muss im Band liegen
     tip_zone_px: float = 15.0         # so weit ab dem Spitzenende braucht die Struktur eigene Texturevidenz
-    shadow_gains: tuple[float, ...] = (1.0, 0.8)  # Abdunklung; band / Faktor < light_min_texture: einfarbiger Dart trifft nie
+    shadow_gains: tuple[float, ...] = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2)  # Raster der Abdunklung; einfarbiger Dart scheitert an der Korrelation
     shadow_band: float = 4.0          # zulässige Abweichung von der Kennlinie (Grauwerte)
     fork_gap_px: float = 6.0          # Lücke quer zur Achse ab dieser Breite trennt zwei Strukturen
     fork_fraction: float = 0.4        # Längenanteil mit Lücke, ab dem zwei Darts vermutet werden (Replay-Einzelwürfe: höchstens 0,33)
