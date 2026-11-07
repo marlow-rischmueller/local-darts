@@ -2,6 +2,7 @@
 // Keine neue Produktions-Exportfunktion und keine vorgeschriebene DOM-ID für Live.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import * as board from "../../src/localdarts/server/static/board.js";
 import * as logic from "../../src/localdarts/server/static/logic.js";
 
 class Element {
@@ -23,7 +24,33 @@ class Element {
   replaceChildren(...children) { this._text = ""; this.children = children; }
   setAttribute(key, value) { this.attributes[key] = String(value); }
   addEventListener(name, callback) { this.listeners[name] = callback; }
-  querySelector() { return null; }
+  getAttribute(key) { return this.attributes[key]; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 480, height: 480 }; }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  querySelectorAll(selector) {
+    const matches = (n) => {
+      const attr = /^\[([^=\]]+)(?:="([^"]*)")?\]$/.exec(selector);
+      if (attr) return Object.hasOwn(n.attributes || {}, attr[1]) && (attr[2] === undefined || n.attributes[attr[1]] === attr[2]);
+      return n.tagName === selector;
+    };
+    return this.children.flatMap((c) => c instanceof Element ? [...(matches(c) ? [c] : []), ...c.querySelectorAll(selector)] : []);
+  }
+  insertAdjacentHTML(_where, markup) {
+    const stack = [this];
+    for (const token of markup.matchAll(/<\/?[a-z][^>]*>|[^<]+/gi)) {
+      const text = token[0];
+      if (text.startsWith("</")) { if (stack.length > 1) stack.pop(); continue; }
+      if (!text.startsWith("<")) { if (text.trim()) stack.at(-1).append(text); continue; }
+      const tag = /^<([a-z]+)/i.exec(text)[1];
+      const node = new Element(tag);
+      for (const attr of text.matchAll(/([\w-]+)="([^"]*)"/g)) {
+        node.setAttribute(attr[1], attr[2]);
+        if (attr[1].startsWith("data-")) node.dataset[attr[1].slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = attr[2];
+      }
+      stack.at(-1).append(node);
+      if (!text.endsWith("/>")) stack.push(node);
+    }
+  }
   focus() {}
 }
 
@@ -60,8 +87,10 @@ export async function liveHarness(matchState, live, { initialLive = false } = {}
   // main(), connect(), ws.onmessage und render() läuft unverändert.
   source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/logic\.js["'];?/m,
     "const { viewModel, segmentFromInput, newCommand, nextPollDelay } = logic;");
+  source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/board\.js["'];?/m,
+    "const { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } = board;");
   runInNewContext(source, {
-    logic, document, location: { search: "?match=m1", href: "http://127.0.0.1:8765/?match=m1", protocol: "http:" },
+    logic, board, document, location: { search: "?match=m1", href: "http://127.0.0.1:8765/?match=m1", protocol: "http:" },
     URL, URLSearchParams, AbortController, WebSocket: Socket,
     history: { replaceState() {} },
     crypto: { randomUUID: () => "test-command" },
@@ -83,6 +112,9 @@ export async function liveHarness(matchState, live, { initialLive = false } = {}
   await settle();
   return {
     requests, nodes, failures,
+    async click(id) { nodes.get(id).listeners.click(); await settle(); },
+    async clickSlot(index) { nodes.get("slots").children[index].children[0].listeners.click(); await settle(); },
+    async clickBoard(x, y) { nodes.get("board-host").querySelector("svg").listeners.click({ clientX: x, clientY: y }); await settle(); },
     async message(message) { sockets.at(-1).onmessage({ data: JSON.stringify(message) }); await settle(); },
     // Verbindungsabbruch, Ablauf des Wiederverbindungs-Timers, neuer Socket (ohne live-Nachricht).
     async reconnect() {

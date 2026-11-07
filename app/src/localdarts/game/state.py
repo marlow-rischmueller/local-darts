@@ -59,6 +59,7 @@ class DartView:
     checkout: bool = False
     voided: bool = False
     corrected_position: tuple[float, ...] | None = None
+    removed: bool = False
 
 
 @dataclass(frozen=True)
@@ -134,7 +135,7 @@ class GameState:
             if visit.visit_id in self.conflicts:
                 return VisitPhase.HISTORISCH_KONFLIKT
             return VisitPhase.FINAL
-        if visit.checkout or visit.bust or len(visit.darts) >= SLOTS_PER_VISIT:
+        if visit.checkout or visit.bust or sum(not d.removed for d in visit.darts) >= SLOTS_PER_VISIT:
             return VisitPhase.VORLAEUFIG_GESPERRT
         return VisitPhase.OFFEN
 
@@ -158,6 +159,8 @@ class GameState:
                 self._on_dart(data)
             case EventType.DART_CORRECTED:
                 self._on_correction(data)
+            case EventType.DART_REMOVED | EventType.DART_RESTORED | EventType.DART_CORRECTION_RESET:
+                self._on_edit(event.type, data)
             case EventType.VISIT_FINALIZED:
                 self._on_finalized(data)
             case EventType.BOARD_OBSERVED:
@@ -202,9 +205,21 @@ class GameState:
                         dart,
                         segment=parse_segment(data["segment"]),
                         corrected=True,
-                        corrected_position=position or dart.corrected_position,
+                        corrected_position=position,
                     )
         self._rescore(reconcile=True)
+
+    def _on_edit(self, event_type: str, data: dict) -> None:
+        for index, dart in enumerate(self.current.darts):
+            if dart.dart_id == data["dart_id"]:
+                if event_type == EventType.DART_CORRECTION_RESET:
+                    edited = replace(dart, segment=dart.raw_segment, corrected=False,
+                                     corrected_position=None)
+                else:
+                    edited = replace(dart, removed=event_type == EventType.DART_REMOVED)
+                self.current.darts[index] = edited
+                break
+        self._rescore()
 
     def _on_finalized(self, data: dict) -> None:
         visit = self.current
