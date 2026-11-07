@@ -63,11 +63,12 @@ h2 { font-size: 1.1em; }
 #game {
   display: grid; gap: var(--gap);
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "banner" "notice" "players" "visit" "pad" "actions";
-  grid-template-rows: auto auto auto auto 1fr auto;
+  grid-template-areas: "banner" "notice" "live" "players" "visit" "pad" "actions";
+  grid-template-rows: auto auto auto auto auto 1fr auto;
 }
 #banner { grid-area: banner; }
 #notice { grid-area: notice; }
+#live-status { grid-area: live; overflow-wrap: anywhere; }
 .players { grid-area: players; }
 .visit { grid-area: visit; }
 .pad { grid-area: pad; }
@@ -131,8 +132,8 @@ h2 { font-size: 1.1em; }
   body { height: 100vh; }
   #game {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    grid-template-areas: "banner banner" "notice notice" "players pad" "visit pad" "actions pad";
-    grid-template-rows: auto auto 1fr auto auto;
+    grid-template-areas: "banner banner" "notice notice" "live live" "players pad" "visit pad" "actions pad";
+    grid-template-rows: auto auto auto 1fr auto auto;
   }
   .players { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
   .players[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
