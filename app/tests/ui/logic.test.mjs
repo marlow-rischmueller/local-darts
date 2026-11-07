@@ -221,3 +221,18 @@ test("Live-Wiederkehr aktualisiert den sichtbaren Status ohne state-Nachricht", 
   assert.match(ui.text(), /Kamera Testwiederkehr/);
   assert.doesNotMatch(ui.text(), /Kamera Testausfall/);
 });
+
+test("Neuverbindung ohne live-Nachricht verwirft den veralteten Live-Status", async () => {
+  const ui = await liveHarness(state(), liveStatus({ reason: "Veralteter Testgrund bereit" }),
+    { initialLive: true });
+  assert.match(ui.text(), /Veralteter Testgrund bereit/);
+  await ui.reconnect();
+  assert.doesNotMatch(ui.text(), /Veralteter Testgrund bereit/);
+});
+
+test("Neuverbindung zeigt den neu gesendeten Live-Status", async () => {
+  const ui = await liveHarness(state(), liveStatus({ reason: "Alter Testgrund" }), { initialLive: true });
+  await ui.reconnect();
+  await ui.message({ type: "live", live: liveStatus({ ready: false, reason: "Neuer Testgrund" }) });
+  assert.match(ui.text(), /Neuer Testgrund/);
+});

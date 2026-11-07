@@ -382,6 +382,27 @@ def test_websocket_connection_receives_current_live_without_new_worker_event(wor
             assert body == {'type': 'live', 'live': expected}
 
 
+def test_websocket_connection_receives_live_even_when_disabled(worker):
+    import anyio
+
+    with make_client(worker.app(enabled=False)) as client:
+        mid = new_match(client)['match_id']
+        expected = client.get('/api/live').json()
+        assert expected['enabled'] is False
+        with client.websocket_connect(f'{WS_BASE}/ws/matches/{mid}', headers=OWN_ORIGIN) as ws:
+            assert ws.receive_json()['type'] == 'state'
+
+            async def receive_with_deadline():
+                with anyio.fail_after(1):
+                    return await ws._send_rx.receive()
+
+            try:
+                message = ws.portal.call(receive_with_deadline)
+            except TimeoutError:
+                pytest.fail('Ohne Live fehlt beim Verbinden der Status enabled=false', pytrace=False)
+            assert json.loads(message['text']) == {'type': 'live', 'live': expected}
+
+
 @pytest.mark.parametrize('python_source', ['cli', 'environment', 'raw-command'])
 def test_cli_preserves_configured_python_and_external_calibration_path(worker, monkeypatch, python_source):
     from localdarts.server import __main__ as cli
