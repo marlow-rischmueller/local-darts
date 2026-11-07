@@ -25,6 +25,26 @@ Worker ergänzt `capture_ref/debug`; Bindung erhält Match-/Visit-Kontext für Z
 Der bekannte rote Replaytest bleibt unverändert. Neue Tests/Review noch ausstehend.
 Netzwerksicherung wird vorbereitet, Transfer erst nach ausdrücklicher Nutzerbestätigung.
 
+Zwischenprüfung 07.11., ca. 16:57 MEZ: gezielt mit echten vorhandenen Aufnahmen
+`test_real_single_throws_are_not_flagged_wholesale_as_ambiguous` plus
+`test_detection_machine.py` und `test_detection_empty.py`: **152 bestanden, 1 rot**
+in 351,44 s. Rot unverändert `(20,130)` mehrdeutige Kamerasichten (Grenze 10 %),
+kein Test abgeschwächt. Neues unabhängiges Review `review_live501` läuft separat;
+frühe Befunde zu Korrekturpunkt-Gültigkeit, alter Visit-Zuordnung in Diagnosen
+und sichtbaren Berichtfehlern an Implementierer übermittelt. Noch keine Endfreigabe.
+Kalibrierung zusätzlich außerhalb des Repos gesichert unter demselben Backupordner
+als `kalibrierung_2026-11-06_abend`: **40 Dateien, sämtliche SHA-256 identisch**.
+
+17:05 MEZ: beide Implementierer fertig, Worktrees sauber. A `7f886bf`: 339
+Python-Fokustests, 31 Node-Tests und 2 echte Edge/CDP-Abläufe (Quer-/Hochformat,
+Rotation) grün; Browser benötigte Eskalation für lokalen Debugport, kein Hardwarezugriff.
+B `c4223ec`: 160 bestehende und 23 neue Tests grün. Unabhängige frische Session
+hat beide Enddiffs freigegeben: `.local/reviews/pk15-review-a-7f886bf.md` und
+`pk15-review-b-c4223ec.md`; eigene Reviewerläufe A 32 Python + 7 Node, B 23 grün,
+zusätzlich echter Windows-venv-Prozessbaum mit Fake beendet. Integration folgt jetzt.
+Root erstellt Start-/Backup-Helfer (`tools/`), separater Testautor prüft sie;
+noch kein Netzwerktransfer und keine Hardware. Kein anderer Implementierer aktiv.
+
 Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08, E-15).
 
 **Kurzstart:** Verbindlich sind `docs/quellen/Initialauftrag_2026-11-05.md`, `docs/quellen/Auftrag_2026-11-06_Datensatz.md` und `docs/DECISIONS.md`. Quellen v0.2: `.local/quellen_2026-11-03/`. Tests: `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten: `LOCALDARTS_TEST_DATA=<Projekt>\.local`, rund 11 min), `cd app; .venv\Scripts\python.exe -m pytest`, `cd app; node --test tests/ui/logic.test.mjs`, `node --test vision/tests/web/`.
