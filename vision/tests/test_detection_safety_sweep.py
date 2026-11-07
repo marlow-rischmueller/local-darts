@@ -31,7 +31,7 @@ SEED_TUNING = 20261107   # Stichprobe, die zur Abstimmung dienen darf
 SEED_SECOND = 20261108   # zweite Stichprobe, nie zur Abstimmung verwenden
 # Rechenzeit: Fusion läuft für JEDEN Fall, der Automat für alle Doppelankünfte und jeden dritten Einzeldart
 # (sonst über 5 Minuten je Stichprobe auf dem Dell). Auf 1 setzen = Automat für alle Fälle.
-MACHINE_SINGLE_STRIDE = 3
+MACHINE_SINGLE_STRIDE = int(os.environ.get("LOCALDARTS_SWEEP_MACHINE_STRIDE", "3"))  # 1 = voller Abnahmelauf
 RING_RADII_MM = (6.35, 15.9, 99.4, 107.4, 162.0)
 
 
