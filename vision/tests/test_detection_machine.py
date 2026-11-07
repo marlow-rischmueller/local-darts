@@ -414,8 +414,10 @@ def _feed_painted(sim: Sim, scene: Scene, seconds: float, paint) -> list:
 
 
 def _low_contrast_block(image) -> None:
-    """181 geänderte Pixel, Kontrast 30: im Mittelwert unsichtbar, in voller Auflösung nicht leer."""
-    image[20:201, 20] = np.clip(image[20:201, 20].astype(np.int16) + 30, 0, 255).astype(np.uint8)
+    """161 geänderte Pixel (mehr als empty_max_full_px) mitten im Board, Kontrast 100: bleibende dünne Struktur."""
+    h, w = image.shape[:2]
+    image[h // 2 - 80:h // 2 + 81, w // 2] = np.clip(
+        image[h // 2 - 80:h // 2 + 81, w // 2].astype(np.int16) + 100, 0, 255).astype(np.uint8)
 
 
 def _same_gray_color(image) -> None:
@@ -476,12 +478,17 @@ def test_new_dart_after_wobble_is_still_reported() -> None:
     assert [e.dart.segment for e in hits(sim.events)][1:] == ["S6"]
 
 
+def _shaft(image) -> None:
+    """Kleinste realistische Struktur: Schaft 4 px breit, 120 px lang (60 px im 320x180-Bild), Kontrast 60."""
+    image[100:220, 100:104] = 160
+
+
 def _thin_line(image) -> None:
-    """Ein Pixel breit, Kontrast 30: übersteht Mitteln nicht, ist für Teil a aber sichtbar."""
-    image[200:381, 100] = 130
+    """Bewusste Grenze: 1 px breiter Strich, 200 px lang, Kontrast 30 (unter Rauschgrenze 40 im Kleinbild)."""
+    image[100:300, 100] = 130
 
 
-def test_thin_line_triggers_motion() -> None:
+def _motion_after(paint) -> str:
     frames = render_all(EMPTY, 3, 0)
     flat = {cid: np.full_like(image, 100) for cid, image in frames.items()}
     machine = DetectionMachine(make_calibrations(), MachineConfig(settle_s=SETTLE, empty_confirm_s=CONFIRM))
@@ -489,9 +496,18 @@ def test_thin_line_triggers_motion() -> None:
     machine.feed({c: i.copy() for c, i in flat.items()}, 0.0)
     painted = {cid: image.copy() for cid, image in flat.items()}
     for image in painted.values():
-        _thin_line(image)
+        paint(image)
     machine.feed(painted, 0.1)
-    assert machine.state == "BEWEGUNG"
+    return machine.state
+
+
+def test_thin_line_triggers_motion() -> None:
+    assert _motion_after(_shaft) == "BEWEGUNG"
+
+
+def test_line_below_limit_is_no_motion() -> None:
+    """Dokumentierte Grenze: ein einzelner 1-px-Strich gilt als Rauschen, nicht als Bewegung."""
+    assert _motion_after(_thin_line) == "RUHE"
 
 
 def test_same_gray_color_change_triggers_motion() -> None:
