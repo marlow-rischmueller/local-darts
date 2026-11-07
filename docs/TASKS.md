@@ -1,5 +1,14 @@
 # Aufgaben
 
+## PK-15 – Live-501 am 07.11.2026 bis 19:00 MEZ (aktuelle Priorität)
+
+Plan und Abnahme: `docs/m3/PK-15-live501-spieltest.md`. Alles außerhalb dieses
+Spieltests ist bis zur Vorbereitung zurückgestellt. A: UI/Engine-Edition/Bericht
+auf `feature/live501-ui` (IMPL, Tests separat RED nachgewiesen). B: Worker-Stopp,
+Bildarchiv/Diagnose auf `feature/live501-worker` (IMPL). Maximal zwei Implementierer.
+Manager führt Integration, relevante Suiten und unabhängige Reviews aus; Hardware
+erst nach Nutzermeldung. Keine aktuelle Hardwarefreigabe und kein neues Verfahren B.
+
 Ablauf je Paket: Testagent → frischer Implementierungsagent → Codex-Review durch Manager (Initialauftrag §4). Status: `OFFEN`, `TESTS`, `IMPL`, `REVIEW`, `FERTIG`, `REVIEW_AUSSTEHEND`.
 
 | Paket | Ziel | Komponenten | Anforderungen / Fälle | Abhängig von | Status |
