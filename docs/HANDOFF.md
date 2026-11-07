@@ -1,5 +1,30 @@
 # Übergabe
 
+## 07.11.2026: Codex bereitet Live-501 bis 19:00 MEZ vor (IN ARBEIT)
+
+Neuester Nutzerauftrag: Codex übernimmt Manager und Entwicklung, maximal zwei
+Implementierungsagenten, unabhängiges Review in frischer Session. Nur dieses Ziel;
+keine Hardware vor Bereitschaftsmeldung, kein Verfahren B, kein Push/main-Merge.
+Basis geprüft: `feature/mvp-auto-x01`, `5a3c8d4`; zwei unversionierte Auftragsdateien
+im Stamm bleiben unangetastet. Keine AGENTS.md vorhanden gewesen; kurzer Verweis ergänzt.
+
+Quellcodesicherung vor Änderungen: `%USERPROFILE%\LocalDartsBackups\2026-11-07_vor_codex_live501\source-5a3c8d4.zip`,
+SHA-256 `8DACEBB4676B785C8E138CE2A009EC18E34E360C1C1048DA00933C9C8B2396F4`.
+Die alten Python-PIDs 17320/12488 gehörten zu EINEM verwaisten UI-Testserver
+auf Port 53929 (`%TEMP%\pk08c-green-5e51e521c774427199d5f4d5652134c5\uidata0`).
+Beendet per eindeutig geprüfter CIM-Prozesszuordnung; keine Kameraprozesse gestartet.
+
+Aktive Aufgaben: unabhängiger Testautor `tests_live501` (nur neue Tests im Hauptbaum);
+Implementierer `worker_data` auf `feature/live501-worker`, Worktree `.local/worktrees/live501-worker`
+(Worker-Stopp, Originalbilder, Diagnose/Audit, Bridge). Paket A danach in frischer
+Implementierung: Board-UI, Korrekturen/Entfernen/Undo in bestehender Engine, Spielbericht.
+Gemeinsamer Vertrag: Board-mm x rechts/y oben; Rohposition `position`, Korrektur
+`corrected_position`; Entfernung eigenes `removed`, nicht vorhandenes `voided`.
+Worker ergänzt `capture_ref/debug`; Bindung erhält Match-/Visit-Kontext für Zuordnung.
+
+Der bekannte rote Replaytest bleibt unverändert. Neue Tests/Review noch ausstehend.
+Netzwerksicherung wird vorbereitet, Transfer erst nach ausdrücklicher Nutzerbestätigung.
+
 Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08, E-15).
 
 **Kurzstart:** Verbindlich sind `docs/quellen/Initialauftrag_2026-11-05.md`, `docs/quellen/Auftrag_2026-11-06_Datensatz.md` und `docs/DECISIONS.md`. Quellen v0.2: `.local/quellen_2026-11-03/`. Tests: `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten: `LOCALDARTS_TEST_DATA=<Projekt>\.local`, rund 11 min), `cd app; .venv\Scripts\python.exe -m pytest`, `cd app; node --test tests/ui/logic.test.mjs`, `node --test vision/tests/web/`.

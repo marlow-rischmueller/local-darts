@@ -2,6 +2,20 @@
 
 Knapp; wichtige Weichen als ADR.
 
+### E-26 – 07.11.2026: kontrollierter Live-501-Spieltest
+
+Neuer Nutzerauftrag ersetzt die zeitlich abgelaufene Codex-Sonderfreigabe und die
+Claude-Modellvorgaben: Codex koordiniert und entwickelt bis zur Vorbereitung des
+ersten Live-501-Double-Out-Spiels, maximal zwei Implementierer parallel. Vorhandene
+Engine und offline UI bleiben maßgeblich. TDD für neue kritische Spielkommandos durch
+separaten Testautor, Review in frischer unabhängiger Session. Beim eng begrenzten
+Worker-Stopp-/Bildarchiv-Paket schreibt der Implementierer selbst Regressionstests;
+dies ist eine dokumentierte Abweichung zur vollständigen Testautoren-Trennung,
+unabhängiges Review bleibt erforderlich. Keine Modellbenchmarks, kein Verfahren B.
+Hardware erst nach Bereitschaftsmeldung, Netzwerktransfer erst nach Bestätigung.
+Korrektur und Entnahmeakzeptanz sind keine millimetergenaue Ground Truth. Reversibel
+auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach main.
+
 | Nr. | Datum | Entscheidung | Grund | Verworfen | Reversibel | Bezug |
 |---|---|---|---|---|---|---|
 | E-01 | 05.11.2026 | Eigener Kern, dartscore nur Referenz | Vertragslücken sitzen im Kern | Fork, Teilübernahme | ja (Branch) | ADR-0005 |
