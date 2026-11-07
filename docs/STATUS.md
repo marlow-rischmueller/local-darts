@@ -1,6 +1,6 @@
 # Status
 
-**Stand:** 06.11.2026, Branch `feature/mvp-auto-x01`. Die reale Repository- und Testlage hat Vorrang vor diesem Text.
+**Stand:** 07.11.2026, Branch `feature/mvp-auto-x01`. Die reale Repository- und Testlage hat Vorrang vor diesem Text.
 
 ## Umgebung (AKTUELLE_HARDWARE)
 Dell OptiPlex 3090, i3-10100, 16 GB, UHD 630, Windows 11 Pro 26200, Python 3.13.16, Node 24.22.1, Codex CLI 0.166.0 (ausführbar geprüft).
@@ -19,6 +19,8 @@ Das Repo entspricht exakt dem Snapshot vom 25.10.2026 (`diff -rq` leer); `main` 
 | 3 Kameras, Lichtring an, `dataset check` | AKTUELLE_HARDWARE, 06.11.2026 | je 29,7 FPS, MJPG, 1280×720, 0 Wiederholbilder, Identität per Bildinhalt; S16 0, S20 1, S15 2 |
 | Kalibrierung `2026-11-06_abend` | AKTUELLE_HARDWARE | ANGENOMMEN, CV-RMS 0,69 / 0,70 / 0,78 mm, vorläufig abgenommen, nicht produktiv |
 | Datensatz hand_platziert | AKTUELLE_HARDWARE | 85 Platzierungen, `verify` OK, Bericht `docs/m3/PK-11-abschlussbericht-2026-11-06.md`; Erkennung darauf NOT_RUN |
+| Erkennung Dev und Probe, 85 hand platziert, Commit `c5bb6ff` | REPLAY | Feld korrekt 75 / 75 / 77 von 85 auf Bild 0 / 1 / 2, Automat 70; `SICHER` 1 / 0 / 0, Automat 1; 0 falsch `SICHER`; Entnahme 32 von 32, 0 falsche `LEER` (`.local/pk14/final-1/`, `docs/m3/PK-14-baseline-2026-11-06.md`). Baseline vorher 50 / 56 / 59 |
+| Sicherheits-Sweep je 2.000 Einzeldarts, 650 Paare | SIMULIERT | Frischer Kontrollseed 88419026: 0 falsche Felder, 0 Fehler über Unsicherheit, 0 Paare `SICHER` |
 
 Die Zuordnung DSHOW ↔ Kamera hat sich gegenüber dem 24.10. erneut geändert (damals 0 = S15, 2 = S16).
 
@@ -26,8 +28,8 @@ Die Zuordnung DSHOW ↔ Kamera hat sich gegenüber dem 24.10. erneut geändert (
 | Ebene | Inhalt |
 |---|---|
 | Historisch | M0, M1a abgenommen; M1b offen |
-| Implementiert | X01-Kern, Persistenz, Server, TV-UI, Kamerabetrieb, Kalibrierung, Erkennung; einzeln, noch **nicht** zur Live-Strecke verbunden |
-| Getestet | SIMULIERT und REPLAY; 06.11.2026, Dell: Commit `c178078`: `vision` 1442 grün mit Echtdaten, `app` 843 grün, Node UI 18 grün, Node Aufnahme 78 grün |
-| Unabhängig geprüft | PK-01 bis PK-07, PK-10b, PK-11 mit Codex-FREIGABE, teils mit dokumentierten Grenzen (`docs/reviews/`) |
+| Implementiert | X01-Kern, Persistenz, Backup, Server, TV-UI, Kamerabetrieb, Kalibrierung, Erkennung, Live-Worker, App-Anbindung; Live-Strecke nur mit Fakes geprüft |
+| Getestet | SIMULIERT und REPLAY; 07.11.2026, Dell: Commit `c5bb6ff`: `vision` 2243 grün, 1 rot (`test_real_single_throws_are_not_flagged_wholesale_as_ambiguous`: 20 von 130 Kamerasichten `mehrdeutig` statt höchstens 10 %), 1 übersprungen; `app` 1049 grün, 4 übersprungen; Node UI 24 grün |
+| Unabhängig geprüft | PK-01 bis PK-11, PK-11f, PK-14 mit Codex-FREIGABE, PK-05c, e, f mit Manager-Grenzen und begrenztem Abschlussreview |
 | Nutzerabnahme | ADR-0005 bestätigt; MVP offen |
-| Nicht nachgewiesen | automatisches Spiel am Board, Trefferquote, Latenz live, Wurfdaten; PK-08, PK-09 offen |
+| Nicht nachgewiesen | automatisches Spiel am Board, Trefferquote bei echten Würfen, Latenz live, echte Bildquelle mit Hardware |
