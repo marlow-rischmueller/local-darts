@@ -265,3 +265,41 @@ Bilder sind Wiederholungen derselben Darts, nicht 255 Versuche. 0 falsch bei 2 o
 3. **Unsicherheit als Sperre:** `single.uncovered == 0` ist harte Abnahme, im Sweep und im Automaten aggregiert.
 4. **Formen:** Sweep mit Barrel-/Schaftradien im Bereich der echten Sets und Neigungen bis 75°. Kamerageometrie bleibt das aufgebaute Rig.
 5. **Schatten:** Angeschlossene texturerhaltende Schatten mit Spitzenversatz unter 3 px bleiben dokumentierte Grenze, sofern das Pixelbudget sie deckt; Test belegt die Deckung.
+
+## Runde 4 PK-05c: Eingefrorene Grenzen (07.11.2026, ersetzt Abweichendes oben)
+Status **SIMULIERT / HAND PLATZIERT**, Review ausstehend. Abstimmung nur auf Seed 20261107 und den neuen Seeds 20261211 bis 20261215, je 2.000 Einzeldarts mit variierenden Formen und Neigungen bis 75°. Seed 20261108 diente nicht zur Abstimmung. Analyse: `.local/pk05c/r4/`.
+
+**Eingefroren:** `axis_shape_error_px=70`, `axis_pixel_error_px=1`, `shadow_gains=(1,0; 0,9; …; 0,2)`, `shadow_band=4`, `light_corr=0,85`, `light_min_texture=6`, `const_after_std=1`, `tip_zone_px=15`, `min_core_width_mm=3`, `max_core_width_mm=10`. Änderungen daran brauchen eine neue Abstimmung und einen frischen Kontrollseed.
+
+**Regel für `axis_shape_error_px`:** Vor der Auswertung der letzten Seeds festgelegt: kleinster 10er-Wert, bei dem das größte Verhältnis Ortsfehler/Unsicherheit über alle Abstimmseeds höchstens 0,714 beträgt (Reserve mindestens 1,4). Zwischenwerte sind nicht fein abgestimmt.
+
+| `axis_shape_error_px` | SICHER von 12.000 (Fusion) | größtes Fehler/Unsicherheit | Reserve |
+|---|---:|---:|---:|
+| 60 | 1.301 | 0,80 | 1,25 |
+| **70** | **1.020** | **0,685** | **1,46** |
+| 80 | 822 | 0,60 | 1,67 |
+
+**Schatten (Grenze aus Festlegung 5):** Die Ursache war die feste Faktorliste 1,0/0,8; ein multiplikativer Schatten mit Faktor 0,4 bis 0,6 lag auf keiner Kennlinie. `_tip_zone_keeps_board` prüft jetzt das Raster 1,0 bis 0,2 in Schritten von 0,1. Zusätzlich muss die Gruppe im Nachher-Bild streuen (`const_after_std`) und mit dem Vorher-Bild korrelieren (`light_corr`): Bei kleinem Faktor deckt das Band sonst einen einfarbigen Dart ab. Treffer setzen `texture_unknown`, die Position bleibt unverändert. Abdunklung unter Faktor 0,2 ist nicht abgedeckt.
+
+### Messung Runde 4
+Stand `e5fca3a`, `dirty: False`. **Sweep, voller Abnahmelauf (`LOCALDARTS_SWEEP_MACHINE_STRIDE=1`), je 2.000 Einzeldarts, 650 Doppelankünfte, 150 Paare unter 8 mm:**
+
+| Seed | SICHER Fusion / Automat | falsche Felder | größter Ortsfehler (Unsicherheit dort) | Fehler > Unsicherheit | Paar SICHER |
+|---|---|---:|---|---:|---:|
+| 20261107 Abstimmung | 168 / 171 | 0 | 7,45 mm (15,77 mm) | 0 | 0 |
+| 20261108 zweite Stichprobe | 169 / 173 | 0 | 3,08 mm (7,30 mm) | 0 | 0 |
+
+Der frische Kontrollseed aus Festlegung 2 steht aus, der Manager wählt ihn. **Seed 20261108 ist keine unberührte Kontrolle:** Der RED-Lauf hat ihn ausgewertet, der einzige ungedeckte Fall (3,709 mm gegen 3,689 mm) kann nur von dort stammen, denn Seed 20261107 war bei `axis_shape_error_px=40` auch mit vollem Automaten grün. Dass dieser Stand nachgezogen werden musste, ging aus dem Fall hervor; der Wert 70 kommt allein aus den Abstimmseeds.
+
+**Dev/Probe, 85 hand platzierte Darts je Lauf, Lage `szene`, ein OpenCV-Thread, Dell i3-10100, kein Holdout** (`.local/pk14/pk05c-r4/`, Vergleich Runde 3: Feld 75/75/77/70, SICHER 2/0/1/2):
+
+| Lauf | Feld korrekt [Wilson] | SICHER korrekt | falsch SICHER |
+|---|---|---:|---:|
+| Bild 0 | 75/85 = 88,2 % [79,7; 93,5] | 1 | 0 |
+| Bild 1 | 75/85 = 88,2 % [79,7; 93,5] | 0 | 0 |
+| Bild 2 | 77/85 = 90,6 % [82,5; 95,2] | 0 | 0 |
+| Automat, Bild 0 | 70/85 = 82,4 % | 1 | 0 |
+
+Bei je einer Freigabe sagt 0 falsch fast nichts über die Fehlerrate. Die Grenzen sind an der Simulation gemessen, die reale `SICHER`-Quote liegt bei 0 bis 1 von 85.
+
+**Laufzeit:** Die Messläufe entstanden unter Fremdlast: Median 160 bis 209 ms, Maximum 312 ms, nicht vergleichbar mit Runde 3 (88 bis 89 ms). Wiederholung Bild 0 bei geringerer Last: 127 / 161 / 170 ms (Median / P95 / Maximum), `results.jsonl` bytegleich. Wechselnder A/B-Lauf im selben Prozess: Das Faktorraster kostet rund 7 ms je Platzierung (Zonenprüfung 2,7 auf 9,8 ms, drei Kameras 89,1 auf 96,2 ms). Diese Werte stammen von synthetischen Bildern. Eine Messung ohne Last steht aus.

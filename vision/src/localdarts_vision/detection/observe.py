@@ -362,8 +362,9 @@ def _texture_state(before, after, sel_rows, sel_cols, config) -> str:
 def _tip_zone_keeps_board(before, after, pts, c, u, t_tip, sign, config) -> bool:
     """Das boardseitige Ende braucht eigene Evidenz: Ein dort angeschlossenes Stück, das die Boardtextur erhält
     (Schatten, Boardkante), verlängert die Struktur ohne Dart. Sucht in der Endzone eine Pixelgruppe, die der Kennlinie
-    Nachher = Faktor * Vorher + Versatz folgt, obwohl ihr Vorher-Bild Textur hat. Ein Dart ersetzt das Board: Er folgt
-    keiner solchen Kennlinie; die weiche Kante eines Darts folgt ihr nur als Linie, nicht als Fläche."""
+    Nachher = Faktor * Vorher + Versatz folgt, obwohl ihr Vorher-Bild Textur hat und beide Bilder korrelieren. Ein Dart
+    ersetzt das Board: Er folgt keiner solchen Kennlinie; die weiche Kante eines Darts folgt ihr nur als Linie, nicht als
+    Fläche. Das Faktorraster ist dicht genug, dass ein Faktor dazwischen eine texturierte Gruppe nicht verfehlt."""
     zone = ((pts - c) @ u - t_tip) * sign <= config.tip_zone_px
     rows, cols = pts[zone, 1].astype(int), pts[zone, 0].astype(int)
     b, a = before[rows, cols].astype(float), after[rows, cols].astype(float)
@@ -374,7 +375,10 @@ def _tip_zone_keeps_board(before, after, pts, c, u, t_tip, sign, config) -> bool
         for centre in np.unique(np.round(rest / config.shadow_band)) * config.shadow_band:
             group = np.abs(rest - centre) <= config.shadow_band
             if (group.sum() < config.tip_piece_min_px or b[group].std() < config.light_min_texture
+                    or a[group].std() < config.const_after_std  # konstant: Das Band allein trennt keinen einfarbigen Dart
                     or a[group].mean() >= b[group].mean()):  # Schatten dunkeln ab
+                continue
+            if np.corrcoef(b[group], a[group])[0, 1] < config.light_corr:
                 continue
             patch = np.zeros((rows.max() - rows.min() + 1, cols.max() - cols.min() + 1), np.uint8)
             patch[rows[group] - rows.min(), cols[group] - cols.min()] = 1
