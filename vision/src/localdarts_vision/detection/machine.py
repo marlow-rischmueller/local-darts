@@ -48,7 +48,7 @@ class MachineConfig:
     motion_min_px: int = MOTION_MIN_PX   # so viele geänderte Pixel im verkleinerten Bild je Kamera gelten als Bewegung
     empty_max_full_px: int = 60          # höchstens so viele Pixel dürfen je Kamera von der Referenz abweichen (PK-05e: leer höchstens 32, belegt in jeder Kamera mindestens 442)
     empty_tolerance_px: int = 2          # so weit dürfen Kanten gegenüber der Referenz wandern (gemessen bis 1,1 px, Vertrag 1,5 px)
-    empty_radius_mm: float = 350.0       # nur hier zählt die Leerprüfung; außerhalb liegt der Raum hinter dem Board
+    empty_radius_mm: float = 190.0       # nur hier zählt die Leerprüfung (Doppelring 170 mm + Rand); Surround und Raum dahinter sind irrelevant
     removal_min_px: int = 150            # so viel Dart-Fläche muss je Kamera verschwinden
     removal_min_cameras: int = 2         # in so vielen Kameras muss sie verschwinden
     multi_structure_cameras: int = 1     # ab so vielen Kameras mit mehreren Strukturen: UNSICHER
