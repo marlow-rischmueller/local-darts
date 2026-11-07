@@ -23,6 +23,7 @@ from localdarts.live import LiveBridge
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
 
 from .hub import Hub, Subscription
+from .report import build_report, report_filename, save_report
 from .schemas import COMMAND, NewMatch
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
@@ -46,9 +47,10 @@ def _invalid() -> HTTPException:
     return HTTPException(422, "invalid_request")
 
 
-def _envelope(status_code: int, status: str, reason: str, view: MatchView) -> JSONResponse:
+def _envelope(status_code: int, status: str, reason: str, view: MatchView, report: dict | None = None) -> JSONResponse:
     content = {"status": status, "reason": reason, "state": state_json(view)}
-    return JSONResponse(content, status_code)
+    headers = {"X-LocalDarts-Report": "saved" if report["saved"] else "not_saved"} if report else None
+    return JSONResponse(content, status_code, headers=headers)
 
 
 class _LiveSession:
@@ -69,15 +71,33 @@ class _LiveSession:
 class Matches:
     """Sitzungen im Speicher. Der Lock hält Änderung und Benachrichtigung in gleicher Reihenfolge."""
 
-    def __init__(self, store: EventStore, hub: Hub, clock: Callable[[], float]) -> None:
+    def __init__(self, store: EventStore, hub: Hub, clock: Callable[[], float], report_dir: Path) -> None:
         self.store = store
         self.hub = hub
         self.clock = clock
         self._sessions: dict[str, GameSession] = {}
+        self.report_dir = report_dir
+        self.report_status: dict[str, dict] = {}
         self._lock = threading.RLock()
 
     def _publish(self, match_id: str, view: MatchView) -> None:
-        self.hub.publish(match_id, {"type": "state", "state": state_json(view)})
+        report = self._save_report(match_id)
+        self.hub.publish(match_id, {"type": "state", "state": state_json(view), "report": report})
+
+    def _save_report(self, match_id: str) -> dict:
+        try:
+            report = build_report(self.store.load_events(match_id))
+            save_report(self.report_dir, report)
+            status = {"saved": True, "event_seq": report["events"][-1]["seq"]}
+        except (StorageError, sqlite3.Error, OSError, ValueError):
+            status = {"saved": False, "error": "report_not_saved"}
+        self.report_status[match_id] = status
+        return status
+
+    def report(self, match_id: str) -> dict:
+        with self._lock:
+            self.view(match_id)  # Unknown match returns 404, never an empty report.
+            return build_report(self.store.load_events(match_id))
 
     def _stored(self, match_id: str) -> MatchView | None:
         try:
@@ -113,6 +133,7 @@ class Matches:
                 raise HTTPException(409, "match_exists")
             session = GameSession.start(self.store, config, self.clock())
             self._sessions[match_id] = session
+            self._save_report(match_id)
             return session.state()
 
     def command(self, match_id: str, body) -> JSONResponse:
@@ -125,8 +146,10 @@ class Matches:
             code = _STATUS_CODES[outcome.status]
             if outcome.status == "ACCEPTED":
                 self._publish(match_id, view)
+            else:
+                self._save_report(match_id)
         reason = "not_saved" if outcome.status == "NOT_SAVED" else outcome.reason  # ohne Interna
-        return _envelope(code, outcome.status, reason, view)
+        return _envelope(code, outcome.status, reason, view, self.report_status.get(match_id))
 
     def live_session(self, match_id: str) -> _LiveSession | None:
         session = self._sessions.get(match_id)
@@ -208,7 +231,7 @@ def create_app(
 ) -> FastAPI:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     store = EventStore(settings.data_dir / _DB_FILE)
-    matches = Matches(store, Hub(), clock)
+    matches = Matches(store, Hub(), clock, settings.data_dir / "reports")
 
     def live_changed(kind: str, match_id: str | None) -> None:
         if match_id is None:
@@ -257,12 +280,29 @@ def create_app(
         except ValidationError:
             raise _invalid() from None
         state = state_json(matches.create(parsed))
+        bridge.start()
         bridge.attach(state["match_id"])
         return JSONResponse(state, 201)
 
     @app.get("/api/matches/{match_id}")
     def get_match(match_id: str) -> dict:
         return state_json(matches.view(match_id))
+
+    @app.get("/api/matches/{match_id}/report")
+    def match_report(match_id: str) -> JSONResponse:
+        report = matches.report(match_id)
+        return JSONResponse(report, headers={"Content-Disposition": f'attachment; filename="{report_filename(report["match_id"])}"'})
+
+    @app.post("/api/matches/{match_id}/end-test")
+    def end_test(match_id: str) -> dict:
+        if matches.view(match_id).status not in _ENDED:
+            raise HTTPException(409, "match_still_running")
+        attached = bridge.status().get("attached_match")
+        if attached not in (None, match_id):
+            raise HTTPException(409, "different_match_attached")
+        bridge.stop()
+        bridge.detach()
+        return {"status": "stopped", "live": bridge.status()}
 
     @app.post("/api/matches/{match_id}/commands")
     def post_command(match_id: str, body: Body) -> JSONResponse:
@@ -278,6 +318,7 @@ def create_app(
     def resume_match(match_id: str) -> JSONResponse:
         response = matches.resume(match_id)
         if response.status_code == 200:
+            bridge.start()
             bridge.attach(match_id)
         return response
 
@@ -299,7 +340,8 @@ def create_app(
                 await websocket.close(code=1008)
                 return
             await websocket.accept()
-            await websocket.send_json({"type": "state", "state": state})
+            await websocket.send_json({"type": "state", "state": state,
+                                       "report": matches.report_status.get(match_id)})
             await websocket.send_json({"type": "live", "live": bridge.status()})
             await _stream(websocket, subscription)
         except (WebSocketDisconnect, RuntimeError):

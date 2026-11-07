@@ -42,6 +42,30 @@ class CorrectDart:
 
 
 @dataclass(frozen=True)
+class RemoveDart:
+    command_id: str
+    at: float
+    dart_id: str
+    base_revision: int | None
+
+
+@dataclass(frozen=True)
+class RestoreDart:
+    command_id: str
+    at: float
+    dart_id: str
+    base_revision: int | None
+
+
+@dataclass(frozen=True)
+class ResetDartCorrection:
+    command_id: str
+    at: float
+    dart_id: str
+    base_revision: int | None
+
+
+@dataclass(frozen=True)
 class ObserveBoard:
     """`visit_id=None` meint den aktuellen Visit."""
 
@@ -72,4 +96,5 @@ class AbortMatch:
     at: float
 
 
-Command = RecordDart | CorrectDart | ObserveBoard | ManualNext | SetMode | AbortMatch
+Command = (RecordDart | CorrectDart | RemoveDart | RestoreDart | ResetDartCorrection
+           | ObserveBoard | ManualNext | SetMode | AbortMatch)

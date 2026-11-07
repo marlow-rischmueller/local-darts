@@ -55,7 +55,7 @@ export function viewModel(state) {
   }));
   const mine = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id);
   const slots = [1, 2, 3].map((n) => {
-    const d = mine.find((x) => x.slot === n);
+    const d = mine.find((x) => !x.removed && x.slot === n);
     if (!d) {
       return { segment: null, uncertain: false, corrected: false, empty: true, dartId: null };
     }
@@ -65,12 +65,18 @@ export function viewModel(state) {
       corrected: Boolean(d.corrected),
       empty: false,
       dartId: d.dart_id,
+      points: segmentValue(d.segment),
+      source: d.source,
+      voided: Boolean(d.voided),
     };
   });
-  const sum = slots.reduce((acc, x) => acc + segmentValue(x.segment), 0);
+  // The effective visit result comes from the engine, including Bust/In rules.
+  const sum = Number.isFinite(s.visit_start_score) && Number.isFinite(scores[s.current_player])
+    ? s.visit_start_score - scores[s.current_player]
+    : slots.reduce((acc, x) => acc + (x.voided ? 0 : segmentValue(x.segment)), 0);
   return {
     players,
-    visit: { slots, sum },
+    visit: { slots, sum, darts: mine, removed: mine.filter((d) => d.removed) },
     banner: bannerFor(s),
     warnings: Array.isArray(s.warnings) ? [...s.warnings] : [],
     armed: Boolean(s.armed),
