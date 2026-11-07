@@ -378,6 +378,69 @@ def test_empty_after_partial_removal_under_noise() -> None:
     assert len(empties(rig.events)) == 1
 
 
+# --- Regressionen zu den Festlegungen nach Codex-Runde 1 -------------------------------------------------
+
+
+def _center_line(reference, contrast: int, cameras=CAMERAS):
+    frames = {cid: image.copy() for cid, image in reference.items()}
+    for cid in cameras:
+        image = frames[cid]
+        h, w = image.shape[:2]
+        line = image[h // 2 - 80:h // 2 + 81, w // 2]
+        line[:] = np.clip(line.astype(np.int16) + contrast, 0, 255).astype(np.uint8)
+    return frames
+
+
+@pytest.mark.parametrize("visible", [tuple(CAMERAS), *((cid,) for cid in CAMERAS)],
+                         ids=["alle", *CAMERAS])
+def test_known_projection_at_contrast_30_blocks_empty_in_every_saved_camera(visible) -> None:
+    """Festlegung 1: Auch eine einzige erhaltene Projektion sperrt LEER trotz Min/Max-Nähe.
+
+    Der 1×161-px-Strich wird zuerst mit hohem Kontrast als Dart erkannt. Danach
+    bleibt dieselbe Projektion dauerhaft mit dem ursprünglichen Kontrast 30 stehen.
+    Keine Injektion in den Dart-Speicher; die Zeitlücke löst die erste Auswertung aus.
+    """
+    machine = DetectionMachine(make_calibrations())
+    sim = Sim(machine)
+    reference = render_all(EMPTY, sim.seed, 0)
+    machine.set_empty_reference(reference)
+    sim.hold_frames(reference, 1.5)
+    sim.index += 20
+    detected = sim.hold_frames(_center_line(reference, 100), 2.0)
+    assert len(hits(detected)) == 1
+    assert len(machine._known) == 1
+    known = machine._known[0]
+    assert all(cv2.countNonZero(known.masks[cid]) > 0 for cid in visible)
+    remainder = _center_line(reference, 30, visible)
+    # Die volle Differenz sieht die gespeicherte Projektion noch; nur die
+    # tolerante Leerprüfung unterschätzt sie. Genau dafür gilt Festlegung 1.
+    for cid in visible:
+        mask = machine._change_mask(reference[cid], remainder[cid])
+        kept = cv2.countNonZero(cv2.bitwise_and(known.masks[cid], mask))
+        assert kept / cv2.countNonZero(known.masks[cid]) >= machine._config.presence_min
+    events = sim.hold_frames(remainder, 4.0)
+    assert all(machine._deviating_px(cid) <= machine._config.empty_max_full_px for cid in CAMERAS)
+    assert empties(events) == []
+    assert hits(events) == []
+    gone = sim.now
+    events = sim.hold_frames(reference, 4.0)
+    assert len(empties(events)) == 1
+    assert empties(events)[0].at >= gone + machine._config.empty_confirm_s - EPS
+
+
+def test_unknown_persistent_line_at_contrast_30_does_not_block_empty() -> None:
+    """Festlegung 2: Fremde 1-px-Struktur ohne bekannten Dart darf LEER zulassen."""
+    machine = DetectionMachine(make_calibrations())
+    sim = Sim(machine)
+    reference = render_all(EMPTY, sim.seed, 0)
+    machine.set_empty_reference(reference)
+    events = sim.hold_frames(_center_line(reference, 30), 4.0)
+    assert len(empties(events)) == 1
+    assert empties(events)[0].at >= machine._config.empty_confirm_s - EPS
+    assert hits(events) == []
+    assert machine.state == "RUHE"
+
+
 # --- Echte Bilder (lesend, ohne Daten übersprungen) --------------------------------------------------------
 
 DATASETS = ("probe-2026-11-06", "haupt-teil1-2026-11-06")
