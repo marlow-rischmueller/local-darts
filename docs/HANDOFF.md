@@ -1,5 +1,37 @@
 # Übergabe
 
+## 07.11.2026 Abend: ERSTER LIVE-501-TEST ABGESCHLOSSEN (Session-Ende)
+
+Erstmals lief die Live-501-Oberfläche mit allen drei echten OV9732-Kameras (Lichtring an,
+Kalibrierung 06.11. vorläufig, ~30 FPS je Kamera). Grafische Trefferanzeige, Mauskorrektur,
+Scoreboard und Aufnahmebestätigung funktionierten grundsätzlich. Simulierte Tests: App 1109 grün /
+4 skipped, UI-Node 39 grün, Vision-Fokus (Machine/Leer) 152 grün nach Radiusänderung.
+
+**Daten:** zwei Live-Läufe mit 9 und 29 Wurf-Captures (insgesamt 38), 286 Dateien, ca. 193 MB
+Originalbilder (vor/nach) und Ereignisse, dazu 2 Spielberichte. Lokal: `C:\Users\Darts\LocalDartsData\live501`.
+Kopie: `Z:\LocalDartsBackups\CustomDartSoftware\2026-11-07_live501` (Helfer `tools/Backup-Live501.ps1 -Transfer`;
+`manifest.json` mit SHA-256 je Datei, 2371 Dateien inkl. Datensätze/Kalibrierung; der Helfer bricht bei Hash-Abweichung ab.
+Erster Versuch scheiterte daran, weil der Worker noch schrieb; zweiter Versuch nach Serverstopp meldete "vollständig kopiert und geprüft").
+Originale bleiben lokal erhalten. Server beendet; die 501-Partie wurde OHNE abschließenden Double-Out-Checkout beendet.
+
+**Änderungen heute:** Statuszeile (Codex-Rest, unverändert übernommen) `2ef42c6`; Leerprüfung nur bis 190 mm
+(Doppelring + Rand, vorher 350 mm; Surround irrelevant) `4840fc6`. Problem: Automatik blieb bei "Teilentnahme"
+hängen, u. a. nachdem sich der Surround bewegt hatte (Vermutung des Nutzers, nicht belegt). LEER kam im Log nur über
+`referenz_bestaetigt` (Neubindung), nicht über echte Entnahmeerkennung. Radiusänderung nur simuliert getestet.
+
+**Offen:**
+- 190-mm-Änderung am echten Board prüfen.
+- Trefferkorrektheit der 38 Captures NICHT ausgewertet; nicht als korrekt erkannte Treffer zählen.
+- Funktion "Leerbild neu aufnehmen" im Livebetrieb fehlt (heute nur per Neustart).
+- Codex-Reviews von Statuszeile (`2ef42c6`) und Radius (`4840fc6`): AUSSTEHEND.
+- Roter Replaytest 20/130 mehrdeutige Kamerasichten (Grenze 10 %) unverändert.
+- Vollständiges 501-Double-Out-Spiel inkl. Checkout noch nie abgeschlossen.
+
+**Nächste Schritte:** (1) Reviews nachholen; (2) 38 Captures und Korrekturereignisse systematisch auswerten,
+unterschieden nach falsch lokalisiert / nicht erkannt / Zustands- bzw. Entnahmeerkennung; (3) Leer-/Teilentnahme
+anhand echter Daten verbessern; (4) 190 mm am Board prüfen; (5) Leerbild-Neuaufnahme im Livebetrieb; (6) vollständiger
+501-Double-Out-Test bis Checkout. Start: `powershell -ExecutionPolicy Bypass -File tools\Start-Live501.ps1 -Live`, http://127.0.0.1:8765/.
+
 ## 07.11.2026: Codex bereitet Live-501 bis 19:00 MEZ vor (IN ARBEIT)
 
 Neuester Nutzerauftrag: Codex übernimmt Manager und Entwicklung, maximal zwei

@@ -33,3 +33,4 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → Codex-Review d
 | PK-05d | Verfahren B, unabhängige Spitzenschätzung je Kamera | `vision/.../detection` | Auftrag 06.11. §10 | PK-14 | Negatives Experiment, nicht gemergt (E-24) |
 | PK-05e | Leererkennung auf echten Bildern | `vision/.../detection` | MVP Entnahme | PK-05c | FERTIG mit Grenzen (gemergt) |
 | PK-05f | Bewegung und Ruhe auf echten Bildern | `vision/.../detection` | MVP Live | PK-05c | FERTIG mit Grenzen (gemergt) |
+| PK-16 | Nach erstem Live-501-Test 07.11.2026: Reviews von `2ef42c6`/`4840fc6`; 38 Live-Captures systematisch auswerten (falsch lokalisiert / nicht erkannt / Entnahmezustand); Leer-/Teilentnahme verbessern; 190 mm am Board prüfen; Leerbild-Neuaufnahme im Livebetrieb; vollständiges 501-Double-Out-Spiel | `app`, `vision/.../detection` | Live-Test 07.11. | PK-15 | OFFEN |
