@@ -17,7 +17,7 @@
     <form id="new" autocomplete="off">
       <fieldset class="names">
         <legend>Spieler (1 bis 4)</legend>
-        <input name="p1" type="text" maxlength="64" aria-label="Spieler 1" placeholder="Spieler 1">
+        <input name="p1" type="text" maxlength="64" aria-label="Spieler 1" placeholder="Spieler 1" value="Spieler 1">
         <input name="p2" type="text" maxlength="64" aria-label="Spieler 2" placeholder="Spieler 2">
         <input name="p3" type="text" maxlength="64" aria-label="Spieler 3" placeholder="Spieler 3">
         <input name="p4" type="text" maxlength="64" aria-label="Spieler 4" placeholder="Spieler 4">
@@ -52,11 +52,17 @@
     <div id="banner" class="banner" role="status" hidden></div>
     <p id="notice" class="notice" role="alert" hidden></p>
     <p id="live-status" class="notice" role="status" hidden></p>
+    <section id="board-panel" aria-label="Dartpositionen">
+      <div id="board-host"></div>
+      <p id="board-hint" class="hint">Dart 1–3 auswählen, dann zur Korrektur auf das Board klicken.</p>
+      <p class="hint">Punkt: aktuelle Position · Kreuz: Rohposition bei Korrektur. Ohne Position kein Marker.</p>
+    </section>
     <section id="players" class="players" aria-label="Spieler"></section>
     <section id="visit" class="visit" aria-label="Aktueller Besuch">
       <ol id="slots" class="slots"></ol>
       <div class="sum">Summe <strong id="sum">0</strong></div>
       <div id="flags" class="flags"></div>
+      <div id="removed-darts" class="removed-darts"></div>
     </section>
     <section id="pad" class="pad" aria-label="Manuelle Eingabe">
       <p id="pad-hint" class="hint">Dart eingeben</p>
@@ -72,11 +78,21 @@
       </div>
     </section>
     <section class="actions" aria-label="Aktionen">
-      <button type="button" id="next" class="primary">Nächster Spieler</button>
+      <button type="button" id="next" class="primary">Nächster Spieler · manuell bestätigen</button>
       <button type="button" id="pause">Pause</button>
       <button type="button" id="abort" class="danger">Abbrechen</button>
-      <button type="button" id="cancel-correct" hidden>Korrektur verwerfen</button>
+      <button type="button" id="cancel-correct" hidden>Auswahl aufheben</button>
+      <button type="button" id="remove-dart" hidden>Falsches Ereignis entfernen</button>
+      <button type="button" id="reset-correction" hidden>Korrektur rückgängig</button>
+      <button type="button" id="new-501" hidden>Neues 501</button>
+      <button type="button" id="end-test" hidden>Test beenden</button>
+      <a id="report-download" download>Spielbericht herunterladen</a>
     </section>
+    <details id="diagnostics">
+      <summary>Details und Diagnose</summary>
+      <p>Match-ID = Test-ID. Entnahme und manuelle Bestätigung sind Nutzerakzeptanz, keine unabhängige Ground Truth. Manuell bestätigen liefert keinen Boardleer-Nachweis.</p>
+      <pre id="diagnostic-json"></pre>
+    </details>
     <dialog id="confirm" class="confirm" aria-label="Spiel abbrechen">
       <p>Spiel wirklich abbrechen?</p>
       <button type="button" id="confirm-yes" class="danger">Ja, abbrechen</button>

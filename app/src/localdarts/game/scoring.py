@@ -55,7 +55,14 @@ class Scoreboard:
         visit.start_score = start_rest
         visit.checkout = visit.bust = False
 
+        slot = 0
         for index, dart in enumerate(visit.darts):
+            if dart.removed:
+                visit.darts[index] = replace(dart, slot=0, score_after=rest,
+                                            bust=False, checkout=False, voided=False)
+                continue
+            slot += 1
+            dart = replace(dart, slot=slot)
             if visit.checkout or visit.bust:
                 visit.darts[index] = replace(
                     dart, score_after=rest, bust=False, checkout=False, voided=True

@@ -1,6 +1,6 @@
 """Reiner, deterministischer X01-Spielkern ohne Uhr, I/O und Zufall."""
 
-from .commands import AbortMatch, CorrectDart, ManualNext, ObserveBoard, RecordDart, SetMode, Source
+from .commands import AbortMatch, CorrectDart, RemoveDart, RestoreDart, ResetDartCorrection, ManualNext, ObserveBoard, RecordDart, SetMode, Source
 from .config import InRule, MatchConfig, OutRule
 from .dart import Segment, parse_segment
 from .events import Event, EventType
@@ -11,6 +11,9 @@ __all__ = [
     "AbortMatch",
     "BoardState",
     "CorrectDart",
+    "RemoveDart",
+    "RestoreDart",
+    "ResetDartCorrection",
     "DartView",
     "Event",
     "EventType",

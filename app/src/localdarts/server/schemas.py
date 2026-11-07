@@ -7,6 +7,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
 from localdarts.game import (
     AbortMatch,
     CorrectDart,
+    RemoveDart,
+    RestoreDart,
+    ResetDartCorrection,
     InRule,
     ManualNext,
     MatchConfig,
@@ -105,6 +108,18 @@ class CorrectDartBody(_Body):
         )
 
 
+class DartEditBody(_Body):
+    type: Literal["remove_dart", "restore_dart", "reset_dart_correction"]
+    command_id: CommandId
+    dart_id: Id
+    base_revision: Revision
+
+    def to_command(self, at: float):
+        command_type = {"remove_dart": RemoveDart, "restore_dart": RestoreDart,
+                        "reset_dart_correction": ResetDartCorrection}[self.type]
+        return command_type(self.command_id, at, self.dart_id, self.base_revision)
+
+
 class ManualNextBody(_Body):
     type: Literal["manual_next"]
     command_id: CommandId
@@ -133,7 +148,7 @@ class AbortBody(_Body):
 
 COMMAND = TypeAdapter(
     Annotated[
-        Union[RecordDartBody, CorrectDartBody, ManualNextBody, SetModeBody, AbortBody],
+        Union[RecordDartBody, CorrectDartBody, DartEditBody, ManualNextBody, SetModeBody, AbortBody],
         Field(discriminator="type"),
     ]
 )

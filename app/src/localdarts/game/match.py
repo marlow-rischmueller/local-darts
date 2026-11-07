@@ -8,6 +8,9 @@ from .commands import (
     AbortMatch,
     Command,
     CorrectDart,
+    RemoveDart,
+    RestoreDart,
+    ResetDartCorrection,
     ManualNext,
     ObserveBoard,
     RecordDart,
@@ -89,7 +92,7 @@ class Match:
         if game.finished and game.conflicts and self._evaluates(command):
             return REJECTED, "historischer_konflikt"
         if game.mode is OperatingMode.PAUSE and isinstance(
-            command, (RecordDart, CorrectDart, ManualNext)
+            command, (RecordDart, CorrectDart, RemoveDart, RestoreDart, ResetDartCorrection, ManualNext)
         ):
             return REJECTED, "paused"
         if getattr(command, "base_revision", None) not in (None, game.revision):
@@ -105,6 +108,19 @@ class Match:
                 return REJECTED, "not_armed"
         if isinstance(command, CorrectDart) and game.find_dart(command.dart_id) is None:
             return REJECTED, "unknown_dart"
+        if isinstance(command, (RemoveDart, RestoreDart, ResetDartCorrection)):
+            dart = game.find_dart(command.dart_id)
+            if dart is None:
+                return REJECTED, "unknown_dart"
+            if dart.visit_id != game.current.visit_id or game.current.closed:
+                return REJECTED, "visit_finalized"
+            if isinstance(command, RemoveDart) and dart.removed:
+                return REJECTED, "dart_removed"
+            if isinstance(command, RestoreDart):
+                if not dart.removed:
+                    return REJECTED, "dart_not_removed"
+                if sum(not d.removed for d in game.current.darts) >= 3:
+                    return REJECTED, "visit_full"
         if isinstance(command, SetMode) and command.mode is game.mode:
             return REJECTED, "mode_unchanged"
         return None
@@ -121,7 +137,7 @@ class Match:
             command.board is BoardState.LEER_VERIFIZIERT
             and game.mode is not OperatingMode.PAUSE
             and game.occupied
-            and bool(game.current.darts)
+            and any(not d.removed for d in game.current.darts)
         )
 
     def _visit_is_stale(self, command: Command) -> bool:
@@ -138,6 +154,12 @@ class Match:
                 return (self._record_dart(command),)
             case CorrectDart():
                 return (self._append(EventType.DART_CORRECTED, command, command_payload(command)),)
+            case RemoveDart():
+                return (self._append(EventType.DART_REMOVED, command, command_payload(command)),)
+            case RestoreDart():
+                return (self._append(EventType.DART_RESTORED, command, command_payload(command)),)
+            case ResetDartCorrection():
+                return (self._append(EventType.DART_CORRECTION_RESET, command, command_payload(command)),)
             case ManualNext():
                 occupied = self._game.board in (
                     BoardState.BELEGT_VERIFIZIERT,
@@ -154,10 +176,11 @@ class Match:
 
     def _record_dart(self, command: RecordDart) -> Event:
         visit = self._game.current
-        slot = len(visit.darts) + 1
+        ordinal = len(visit.darts) + 1
+        slot = sum(not d.removed for d in visit.darts) + 1
         data = {
             **command_payload(command),
-            "dart_id": f"{visit.visit_id}-d{slot}",
+            "dart_id": f"{visit.visit_id}-d{ordinal}",
             "slot": slot,
             "player": visit.player,
         }

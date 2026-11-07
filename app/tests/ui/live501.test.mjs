@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { segmentAt, clickToBoard, boardMarkup } from "../../src/localdarts/server/static/board.js";
+import { viewModel } from "../../src/localdarts/server/static/logic.js";
+import { liveHarness } from "./live-harness.mjs";
+
+const dart = (over = {}) => ({ dart_id: "v1-d1", slot: 1, visit_id: "v1", player: "A",
+  raw_segment: "S20", segment: "S20", position: [1, 130], corrected_position: null,
+  source: "AUTOMATISCH", uncertain: true, corrected: false, removed: false, ...over });
+const state = (over = {}) => ({ match_id: "m1", status: "LAEUFT", revision: 8,
+  mode: "AUTOMATIK_FREI", board: "BELEGT_VERIFIZIERT", armed: true,
+  current_player: "A", current_visit_id: "v1", phase: "OFFEN", visit_start_score: 501,
+  scores: { A: 481 }, legs: { A: 0 }, sets: { A: 0 }, darts: [dart()], warnings: [], ...over });
+const posted = (h) => h.requests.filter((r) => r.init.method === "POST").map((r) => JSON.parse(r.init.body));
+
+test("board geometry: clockwise sectors, all rings, real click coordinates with letterboxing", () => {
+  assert.equal(segmentAt(0, 130), "S20");
+  assert.equal(segmentAt(130, 0), "S6");
+  assert.equal(segmentAt(0, -130), "S3");
+  assert.equal(segmentAt(-130, 0), "S11");
+  for (const [radius, code] of [[0, "D25"], [12, "S25"], [100, "T20"], [165, "D20"], [175, "MISS"]]) {
+    assert.equal(segmentAt(0, radius), code);
+  }
+  assert.equal(segmentAt(NaN, 1), null);
+  assert.deepEqual(clickToBoard(260, 80, { left: 20, top: 10, width: 480, height: 480 }, "-240 -240 480 480"), { x_mm: 0, y_mm: 170 });
+  assert.deepEqual(clickToBoard(240, 200, { left: 0, top: 0, width: 480, height: 600 }, "-240 -240 480 480"), { x_mm: 0, y_mm: 100 });
+  assert.match(boardMarkup(), /data-field="T20"/);
+});
+
+test("only active darts occupy slots and visit sum uses the engine Bust result", () => {
+  const vm = viewModel(state({ scores: { A: 501 }, provisional_bust: true,
+    darts: [dart({ removed: true, slot: 0 }), dart({ dart_id: "v1-d2", slot: 1, segment: "T20" })] }));
+  assert.equal(vm.visit.slots[0].dartId, "v1-d2");
+  assert.equal(vm.visit.removed.length, 1);
+  assert.equal(vm.visit.sum, 0);
+});
+
+test("real UI selection sends a revisioned position correction, removal and reset", async () => {
+  const h = await liveHarness(state({ darts: [dart({ corrected: true, corrected_position: [2, 103] })] }), null);
+  assert.match(h.nodes.get("diagnostic-json").textContent, /corrected_position/);
+  assert.match(h.nodes.get("slots").textContent, /manuell bestätigt; Automatik: UNSICHER/);
+  await h.clickSlot(0);
+  await h.clickBoard(240, 137);
+  assert.deepEqual(posted(h)[0], { type: "correct_dart", command_id: "test-command", dart_id: "v1-d1", segment: "T20", base_revision: 8, position: [0, 103] });
+  await h.clickSlot(0);
+  await h.click("remove-dart");
+  assert.equal(posted(h)[1].type, "remove_dart");
+  await h.clickSlot(0);
+  await h.click("reset-correction");
+  assert.equal(posted(h)[2].type, "reset_dart_correction");
+});
+
+test("removed event stays visible and can be restored", async () => {
+  const h = await liveHarness(state({ darts: [dart({ removed: true, slot: 0 })] }), null);
+  assert.match(h.nodes.get("removed-darts").textContent, /Rohfeld S20/);
+  const restore = h.nodes.get("removed-darts").children[0].children[1];
+  restore.listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(posted(h)[0].type, "restore_dart");
+  assert.equal(posted(h)[0].base_revision, 8);
+});
+
+test("segment-only correction has no invented current marker, original stays explicit", async () => {
+  const h = await liveHarness(state({ darts: [dart({ corrected: true, segment: "D20" })] }), null);
+  const svg = h.nodes.get("board-host").querySelector("svg");
+  const markers = svg.querySelector('[data-layer="markers"]');
+  assert.match(markers.textContent, /R1/);
+  assert.equal(markers.querySelectorAll("circle").length, 0);
+});
+
+test("automatic report failure is visible without opening details", async () => {
+  const h = await liveHarness(state(), null);
+  await h.message({ type: "state", state: state(), report: { saved: false } });
+  assert.match(h.nodes.get("flags").textContent, /Zusatzbericht NICHT gespeichert/);
+});
+
+test("new 501 returns to the default form only after a deliberate action", async () => {
+  const h = await liveHarness(state({ status: "BEENDET", winner: "A" }), null);
+  assert.equal(h.nodes.get("game").hidden, false);
+  assert.equal(h.nodes.get("new-501").hidden, false);
+  await h.click("new-501");
+  assert.equal(h.nodes.get("game").hidden, true);
+  assert.equal(h.nodes.get("start").hidden, false);
+});
