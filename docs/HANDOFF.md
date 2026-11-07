@@ -4,33 +4,24 @@ Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08, E-15).
 
 **Kurzstart:** Verbindlich sind `docs/quellen/Initialauftrag_2026-11-05.md`, `docs/quellen/Auftrag_2026-11-06_Datensatz.md` und `docs/DECISIONS.md`. Quellen v0.2: `.local/quellen_2026-11-03/`. Tests: `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten: `LOCALDARTS_TEST_DATA=<Projekt>\.local`, rund 11 min), `cd app; .venv\Scripts\python.exe -m pytest`, `cd app; node --test tests/ui/logic.test.mjs`, `node --test vision/tests/web/`.
 
-## Stand 07.11.2026, 05:35
+## Stand 07.11.2026, 08:00: sicherer Punkt, Sessionwechsel empfohlen
+**Branch:** `feature/mvp-auto-x01`, kein Push, kein Merge nach `main`. Uncommittet nur die zwei Auftragsdateien im Projektstamm (deshalb `dirty: True` in `.local/pk14/final-1`). Laufende Agenten: keine.
+
 | Paket | Stand |
 |---|---|
-| PK-05c | `feature/pk-05c-achsen`, Runde 3 NACHBESSERN, Festlegungen `9b4887a` (Doppelankunft unter 8 mm heruntergestuft auf Grenze), Testauftrag `.local/reviews/pk-05c-prompt-r4-tests.md`; danach Implementierung, frischer Kontrollseed nach Einfrieren (`LOCALDARTS_SWEEP_CONTROL_SEED`), Review |
-| PK-05e/f | `feature/pk-05e` `9273ca0`, Basis PK-05c: `LEER` 32/32, 0 falsch; `_moved` real 0/302 Fehlbewegungen; Zyklisches Replay 121/121 Ruhe; 2 Tests werden angepasst; Review offen. Offen: Teilentnahme `0014_HB1-04` ohne Board-Änderung prüfen |
-| PK-05d | Negatives Experiment, nicht gemergt, E-24 |
-| PK-08a/b | `feature/pk-08-live`, a FREIGABE, b Runde 3 NACHBESSERN (1 HOCH), Runde 4 Tests laufen mit Sol, Vorgabe `.local/reviews/pk-08b-prompt-r4-tests.md`. Nach Freigabe mergen. `machine.py` kollidiert mit PK-05e beim Merge |
-| Dann | App startet Worker, UI-Live-Status, Hardwarelauf; Modellvergleich aus echten Ergebnissen (`.local/reviews/agent_stats3.py`, `docs/MODELLVERGLEICH.md`) |
+| PK-05c, e, f Erkennung, Leerprüfung, Ruhe | Gemergt, Abschlussreview FREIGABE im bewusst begrenzten Umfang, Manager-Grenzen E-25. Feld 75/75/77 von 85, Automat 70, `SICHER` 1/0/0, 0 falsch, Entnahme 32/32, 0 falsche `LEER` (`.local/pk14/final-1/`). Frischer Kontrollseed 88419026 bestanden. Eingefrorene Parameter: `docs/schnittstellen/PK-05-erkennung.md` Runde 4 |
+| PK-05d Verfahren B | Negativ, nicht gemergt, E-24 |
+| PK-08a, b, c Live | Gemergt, Codex FREIGABE; nur mit Fakes geprüft |
+| PK-09, PK-11f, PK-14 | Gemergt, FREIGABE |
+| Modellvergleich | `docs/MODELLVERGLEICH.md`, Abschnitt 07.11.2026, Vorschlag, keine Entscheidung |
 
-## Stand 07.11.2026, 02:30
-PK-05c Runde 3 `06d415d` fertig (Opus high): Sweep Stride 1 je 2.000 Einzeldarts, 650 Paare, 0 falsche Felder, 0 Paare SICHER, beide Seeds; Feld 75/75/77 von 85, SICHER 2/0/1, 0 falsch, Automat 70. Offen Codex-Review Runde 3 ab 05:01 (auch PK-08b Runde 2). PK-05e in `.local/worktrees/pk-05e`, Vertrag `docs/schnittstellen/PK-05e-leererkennung.md`, Basis `feature/pk-05c-achsen`. Danach App-Anbindung Worker und UI-Status.
+**Tests `c5bb6ff`:** `vision` 2243 grün, 1 rot, 1 übersprungen (mit `LOCALDARTS_TEST_DATA`, 30 min); `app` 1049 grün, 4 übersprungen; Node UI 24 grün. **Rot:** `test_real_single_throws_are_not_flagged_wholesale_as_ambiguous`: 20 von 130 Kamerasichten der echten Würfe vom 24.10. sind `mehrdeutig` (Grenze 10 %), wohl `max_core_width_mm=10`. Nicht abgeschwächt, Wirkung nur Richtung `UNSICHER`. War bei allen Agentenläufen übersprungen, weil `LOCALDARTS_TEST_DATA` fehlte. Vor dem Spieltest klären.
 
-## Stand 07.11.2026, 00:27
-PK-05c: `feature/pk-05c-achsen` `1ec775b`, Astra fertig, vom Manager reproduziert: PCA 77/74/76 von 85, 0 falsch SICHER, 2 bis 3 SICHER; Review Runde 2 läuft, Vergleich `.local/pk14/pk05c/comparison.md`, Prüfläufe `.local/pk14/pk05c-pruefung/`. Noch offen: getrennter Agent für Gegenfälle (E-22), Automat mit neuer Erkennung. PK-14, PK-11f, PK-09 gemergt; Bericht `docs/m3/PK-14-baseline-2026-11-06.md`. PK-08a FREIGABE, PK-08b Runde 2 läuft. Neu: PK-05e Leererkennung (0 von 32 Entnahmen). Codex-5-h-Limit 88 % um 00:25, Reset laut `~/.codex/sessions/.../rollout-*.jsonl` (`rate_limits.primary.resets_at`) 05:01; Wochenlimit 14 %. Nutzerauftrag: PK-05d mit Sol (`gpt-6.1-sol`, kein Astra) fortsetzen, `codex exec resume 01a1b309-051e-7002-9d29-dd8bc4174fdc`, Auftrag `.local/reviews/pk-05d-astra-resume.md`; bei erschöpftem Limit Reset abwarten (05:01), dann weiterlaufen lassen, falls noch aktiv eine Stunde warten. PK-05c Review Runde 2 NACHBESSERN (1 BLOCKER, 1 HOCH, 2 MITTEL), Festlegungen `ebf0379`, Testauftrag `.local/reviews/pk-05c-prompt-r3-tests.md`.
+**Erster Hardwarelauf 07:55, unvollständig:** `python -m localdarts_vision.live` gegen `.local/kalibrierung/2026-11-06_abend`: nur `IDENTITAET_UNBESTAETIGT`, rund 15 FPS, kurz `SCHWARZ`. Auch `dataset check` findet 0 Inlier, dasselbe Werkzeug lief am 06.11. Hypothese: Lichtring aus oder Blick verändert, ungeprüft, Nutzer fragen. **Worker-Fehler bei echter Quelle:** `stop` beendet ihn nicht innerhalb 15 s, Testskript musste ihn abbrechen; prüfen, ob Identifikation oder Rig blockiert. Skript `.local/pk14/scripts/live_smoke.py` (`reset_visit` braucht noch `visit_id`, Skript anpassen).
 
-## Stand 06.11.2026, 23:35: neue Session, Auftrag „Entwicklung nach Datensatzaufnahme“
-Claude-5-h-Limit lief 22:50 bis 23:30 aus, Agenten fortgesetzt. Offener Nutzerauftrag: Nach Abschluss der Pakete Modellvergleich Codex-Modelle und Subagenten analog `docs/MODELLVERGLEICH.md`, nur aus echten Entwicklungsergebnissen, keine simulierten Tests. Nutzer will laufend über Codex-Läufe informiert werden. Codex-Limit 23:55 alle Läufe abgebrochen, wartet auf Reset durch Nutzer. Danach nur `codex exec resume` für PK-05c und PK-05d (`.local/reviews/pk-05*-astra-resume.md`), keine neuen Astra-Läufe (E-22).
-| Paket | Stand |
-|---|---|
-| PK-14 | `feature/pk-14`, Werkzeug `f594297`, Vertrag `docs/schnittstellen/PK-14-auswertung.md`. Codex Runde 1 NACHBESSERN (`.local/reviews/pk-14-review-1.md`), Tests `eb67b48`, Implementierung läuft. Automat-Modus bis dahin ungültig |
-| Vorläufige Baseline | `.local/pk14/baseline-1$1-*` (Ordnername Tippfehler), Lage `szene`: 85 Darts, 58,8 % Feld korrekt, 1 SICHER, 0 falsch SICHER, 0 nicht erkannt, `uneinig` 61. Vor Freigabe des Werkzeugs nicht als Ergebnis verwenden; Lauf ohne Set-Korrektur |
-| Ursachen | Analyse läuft, `.local/pk14/analyse/ursachen.md` |
-| PK-11f | `feature/pk-11f`, Codex Runde 1 NACHBESSERN, Runde 2 im Review. Danach mergen und Teil-1-Set-Korrektur per `dataset correct --scene` anwenden |
-| PK-09 | `feature/pk-09-backup`, Runde 2 NACHBESSERN (2 HOCH), Runde 3 läuft; Vorgaben `.local/reviews/pk-09-prompt-r3-*.md` |
-| PK-08a | Auftrag bereit: `.local/reviews/pk-08a-prompt-impl-2.md` |
+**Nächste Schritte:** 1. Nutzer: Lichtring an bestätigen, dann `dataset check` und Hardwarelauf wiederholen. 2. `stop`-Blockade beheben. 3. Roten Replaytest klären. 4. App mit Worker und erster X01-Probelauf mit dem Nutzer. 5. Laufzeit in Ruhe messen, Erkennung Bild 0 bis 2 im Median 91 ms gemessen, Rechner war belegt. 6. Teil 2, Holdout, PK-11g, PK-13, PK-12 nach Bedarf. Offen beim Nutzer: Kalibrierung produktiv, Einstufungen E-25, Modellempfehlung.
 
-Lagekorrektur geprüft: `compensate` gegen `board_reference.png` 0 Ausfälle bei 116 Zuständen, Burst-Streuung rund 0,02 px, 0,27 s je Aufruf (`.local/pk14/lage_check.*`). Die Kalibrierung wird nur per Hash gegen `dataset.json` zugelassen.
+**Prüfpunkte für echte Würfe:** Wurfdynamik, Wackeln, `0008_P02-02-before`-Zusatzereignis, Auto-Belichtung, Personen im Hintergrund, Doppelankunft, `SICHER`-Quote nahe 0: Fast jeder Dart bleibt `UNSICHER`, jeder Zehnte falsch.
 
 ## Stand 06.11.2026, Abend: Sessionwechsel
 **Heutiges Ergebnis:** PK-10b und PK-11 fertig und in `feature/mvp-auto-x01` gemergt. Kalibrierung und 85 Platzierungen aufgenommen. Bericht: `docs/m3/PK-11-abschlussbericht-2026-11-06.md`. Nächster inhaltlicher Schritt: Erkennung gegen den Datensatz messen.
