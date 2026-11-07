@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -87,11 +89,20 @@ class Source:
     def status(self): return {}
 raise SystemExit(main(sys.argv[1:], source_factory=lambda devices: Source()))
 '''
+    child_env = os.environ.copy()
+    vision_src = str(Path(__file__).resolve().parents[1] / "src")
+    child_env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (vision_src, child_env.get("PYTHONPATH")) if part)
     proc = subprocess.Popen([sys.executable, "-c", script, "--calibration-dir", str(calibration_dir)],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, encoding="utf8")
+                            text=True, encoding="utf8", env=child_env)
     try:
-        assert json.loads(proc.stdout.readline())["type"] == "hello"
+        first_line = proc.stdout.readline()
+        if not first_line:
+            out, err = proc.communicate(timeout=3)
+            pytest.fail(f"Worker exited before hello (exit={proc.returncode}); "
+                        f"stdout={out!r}; stderr={err!r}")
+        assert json.loads(first_line)["type"] == "hello"
         time.sleep(0.2)
         started = time.monotonic()
         out, err = proc.communicate('{"type":"reset_visit","visit_id":"v","binding":1}\n'
