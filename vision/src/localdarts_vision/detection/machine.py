@@ -2,7 +2,9 @@
 
 `feed` vergleicht Bildsätze per Maximalaggregation der Farbdifferenzen, damit dünne Linien und gleich helle
 Farbänderungen erhalten bleiben. Die Leerprüfung läuft in voller Auflösung bei jedem Bildsatz, solange das Board
-nicht als leer gilt. Die teure Auswertung läuft nur einmal nach `settle_s` Ruhe. Sie darf 150 ms dauern, wenn der
+nicht als leer gilt. Sie zählt nur Pixel um das Board, die außerhalb des Wertebereichs der Referenz in ihrer direkten
+Umgebung liegen: So bleibt eine Lageverschiebung der Kanten um bis zu `empty_tolerance_px` folgenlos, ein Dart oder
+eine Lichtänderung nicht. Die teure Auswertung läuft nur einmal nach `settle_s` Ruhe. Sie darf 150 ms dauern, wenn der
 Aufrufer den nächsten Bildsatz überspringt; der Automat puffert nichts.
 """
 from __future__ import annotations
@@ -35,12 +37,14 @@ class BoardObservation(Enum):
 @dataclass(frozen=True)
 class MachineConfig:
     settle_s: float = 0.3                # so lange ohne Bewegung, bevor ausgewertet wird
-    empty_confirm_s: float = 1.0         # so lange ununterbrochen vollständig geprüft leer für LEER
+    empty_confirm_s: float = 1.0         # so lange ununterbrochen ruhig und vollständig geprüft leer für LEER
     max_frame_gap_s: float = 1.0         # größere Lücke zwischen Bildsätzen unterbricht Ruhe und Bestätigung
     scale_divisor: int = 4               # Kantenlänge des Max-Poolings der Bewegungsprüfung
     motion_threshold: int = 20           # Farbdifferenz, ab der ein gepoolter Wert als geändert gilt
     motion_min_px: int = 3               # so viele geänderte gepoolte Werte je Kamera gelten als Bewegung
-    empty_max_full_px: int = 60          # höchstens so viele Pixel dürfen je Kamera von der Referenz abweichen
+    empty_max_full_px: int = 60          # höchstens so viele Pixel dürfen je Kamera von der Referenz abweichen (PK-05e: leer höchstens 32, belegt in jeder Kamera mindestens 442)
+    empty_tolerance_px: int = 2          # so weit dürfen Kanten gegenüber der Referenz wandern (gemessen bis 1,1 px, Vertrag 1,5 px)
+    empty_radius_mm: float = 350.0       # nur hier zählt die Leerprüfung; außerhalb liegt der Raum hinter dem Board
     removal_min_px: int = 150            # so viel Dart-Fläche muss je Kamera verschwinden
     removal_min_cameras: int = 2         # in so vielen Kameras muss sie verschwinden
     multi_structure_cameras: int = 1     # ab so vielen Kameras mit mehreren Strukturen: UNSICHER
@@ -115,6 +119,7 @@ class DetectionMachine:
         self._state = "GESPERRT"
         self._board: BoardObservation | None = None
         self._empty: Frames | None = None
+        self._empty_bounds: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         self._base: Frames = {}
         self._current: Frames | None = None    # letzter gültiger Bildsatz
         self._known: list[_KnownDart] = []
@@ -134,6 +139,7 @@ class DetectionMachine:
         if not self._complete(frames):
             raise ValueError("Leer-Referenz braucht ein Bild je kalibrierter Kamera")
         self._empty = {cid: frames[cid].copy() for cid in self._calibrations}
+        self._empty_bounds = {cid: self._bounds(cid, image) for cid, image in self._empty.items()}
         self._base = dict(self._empty)
         self._current = dict(self._empty)
         self._known = []
@@ -172,7 +178,7 @@ class DetectionMachine:
         self._last_at = at
         if moved:
             self._last_motion = at
-        if gap or self._board is BoardObservation.LEER or not self._near_empty():
+        if gap or moved or self._board is BoardObservation.LEER or not self._near_empty():
             self._confirm_since = None
         elif self._confirm_since is None:
             self._confirm_since = at
@@ -199,12 +205,14 @@ class DetectionMachine:
         return all(frames[cid].shape == self._empty[cid].shape for cid in self._calibrations)
 
     @staticmethod
-    def _difference(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-        diff = cv2.absdiff(a, b)
+    def _strongest_channel(diff: np.ndarray) -> np.ndarray:
         if diff.ndim == 3:
             first, second, third = cv2.split(diff)
             diff = cv2.max(cv2.max(first, second), third)
         return diff
+
+    def _difference(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        return self._strongest_channel(cv2.absdiff(a, b))
 
     def _moved(self, previous: Frames, current: Frames) -> bool:
         step = max(1, self._config.scale_divisor)
@@ -226,9 +234,32 @@ class DetectionMachine:
             self._empty_masks[key] = self._change_mask(self._empty[cid], image)
         return self._empty_masks[key]
 
+    def _bounds(self, cid: str, image: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Hellster und dunkelster Wert der Referenz in der Umgebung jedes Pixels, dazu die Prüffläche im Bild."""
+        size = 2 * self._config.empty_tolerance_px + 1
+        kernel = np.ones((size, size), np.uint8)
+        return cv2.dilate(image, kernel), cv2.erode(image, kernel), self._check_region(cid, image.shape[:2])
+
+    def _check_region(self, cid: str, shape: tuple[int, int]) -> np.ndarray:
+        """Kreis um das Board im Bild. Reicht er über den Horizont der Kamera, zählt das ganze Bild: Das meldet nie zu früh."""
+        calibration = self._calibrations[cid]
+        angles = np.linspace(0.0, 2.0 * math.pi, 180, endpoint=False)
+        ring = self._config.empty_radius_mm * np.column_stack((np.sin(angles), np.cos(angles)))
+        scale = calibration.homography[2]
+        if np.any((ring @ scale[:2] + scale[2]) * scale[2] <= 0):
+            return np.full(shape, 255, np.uint8)
+        region = np.zeros(shape, np.uint8)
+        cv2.fillPoly(region, [np.round(calibration.to_image(ring)).astype(np.int32)], 255)
+        return region
+
+    def _deviating_px(self, cid: str) -> int:
+        high, low, region = self._empty_bounds[cid]
+        image = self._current[cid]
+        outside = self._strongest_channel(cv2.max(cv2.subtract(image, high), cv2.subtract(low, image)))
+        return cv2.countNonZero(cv2.inRange(outside, self._config.detection.diff_threshold, 255) & region)
+
     def _near_empty(self) -> bool:
-        return all(cv2.countNonZero(self._empty_mask(self._current, cid)) <= self._config.empty_max_full_px
-                   for cid in self._calibrations)
+        return all(self._deviating_px(cid) <= self._config.empty_max_full_px for cid in self._calibrations)
 
     # --- Übergänge --------------------------------------------------------------------------------
 
