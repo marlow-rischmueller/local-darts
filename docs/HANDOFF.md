@@ -4,6 +4,15 @@ Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08, E-15).
 
 **Kurzstart:** Verbindlich sind `docs/quellen/Initialauftrag_2026-11-05.md`, `docs/quellen/Auftrag_2026-11-06_Datensatz.md` und `docs/DECISIONS.md`. Quellen v0.2: `.local/quellen_2026-11-03/`. Tests: `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten: `LOCALDARTS_TEST_DATA=<Projekt>\.local`, rund 11 min), `cd app; .venv\Scripts\python.exe -m pytest`, `cd app; node --test tests/ui/logic.test.mjs`, `node --test vision/tests/web/`.
 
+## Stand 07.11.2026, 05:35
+| Paket | Stand |
+|---|---|
+| PK-05c | `feature/pk-05c-achsen`, Runde 3 NACHBESSERN, Festlegungen `9b4887a` (Doppelankunft unter 8 mm heruntergestuft auf Grenze), Testauftrag `.local/reviews/pk-05c-prompt-r4-tests.md`; danach Implementierung, frischer Kontrollseed nach Einfrieren (`LOCALDARTS_SWEEP_CONTROL_SEED`), Review |
+| PK-05e/f | `feature/pk-05e` `9273ca0`, Basis PK-05c: `LEER` 32/32, 0 falsch; `_moved` real 0/302 Fehlbewegungen; Zyklisches Replay 121/121 Ruhe; 2 Tests werden angepasst; Review offen. Offen: Teilentnahme `0014_HB1-04` ohne Board-Änderung prüfen |
+| PK-05d | Negatives Experiment, nicht gemergt, E-24 |
+| PK-08a/b | `feature/pk-08-live`, a FREIGABE, b Runde 3 NACHBESSERN (1 HOCH), Runde 4 Tests laufen mit Sol, Vorgabe `.local/reviews/pk-08b-prompt-r4-tests.md`. Nach Freigabe mergen. `machine.py` kollidiert mit PK-05e beim Merge |
+| Dann | App startet Worker, UI-Live-Status, Hardwarelauf; Modellvergleich aus echten Ergebnissen (`.local/reviews/agent_stats3.py`, `docs/MODELLVERGLEICH.md`) |
+
 ## Stand 07.11.2026, 02:30
 PK-05c Runde 3 `06d415d` fertig (Opus high): Sweep Stride 1 je 2.000 Einzeldarts, 650 Paare, 0 falsche Felder, 0 Paare SICHER, beide Seeds; Feld 75/75/77 von 85, SICHER 2/0/1, 0 falsch, Automat 70. Offen Codex-Review Runde 3 ab 05:01 (auch PK-08b Runde 2). PK-05e in `.local/worktrees/pk-05e`, Vertrag `docs/schnittstellen/PK-05e-leererkennung.md`, Basis `feature/pk-05c-achsen`. Danach App-Anbindung Worker und UI-Status.
 
