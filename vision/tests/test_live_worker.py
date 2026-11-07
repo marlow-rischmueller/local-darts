@@ -589,6 +589,8 @@ def test_bind_changes_only_the_mark_not_the_machine(armed) -> None:
     armed.show(Scene((S20,)), SETTLE_WAIT)
     wait_until(lambda: darts(armed), "erster Dart")
     armed.send(type="bind", binding=3)
+    armed.show(Scene((S20,)), 2 * DT)   # Marke erst verarbeiten: ein Dart aus laufendem Bildsatz wird sonst verworfen
+    armed.settle()
     armed.show(Scene((S20, S6)), SETTLE_WAIT)
     found = wait_until(lambda: len(darts(armed)) >= 2 and darts(armed), "zweiter Dart")
     assert SpyMachine.instances[-1].reset_calls == 1
