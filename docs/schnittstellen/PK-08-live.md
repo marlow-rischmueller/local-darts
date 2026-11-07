@@ -73,3 +73,8 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 3. **Quelle:** `frames()` gibt nach jedem Generationswechsel oder Lesefehler mindestens einmal `None` zurück, bevor wieder Bilder kommen, auch wenn Identifikation in derselben Warteschleife gelingt.
 4. **Stop:** Taktpause über `threading.Event.wait`, `stop` und stdin-EOF unterbrechen sie sofort; `sleep`-Injektion bleibt für Tests.
 5. **Tests der echten Quelle** mit Fake-Rig unter `vision/tests/`: permutierte Indizes mit korrekten Kamera-IDs, unbekannte und mehrdeutige Identität, Prüfausnahme, Generationswechsel während Identifikation und Teilbestätigung, erneute Zuordnung nach Ausfall, kurzer Ausfall mit `None`, unveränderte Zeitstempel, Stop während Warten, Identifikation und blockiertem Lesen.
+
+## Nachtrag nach Codex-Runde 2 PK-08b (07.11.2026)
+1. **Atomar:** Bindung und Rebinding-Zähler sind ein gemeinsamer Wert, unter einer Sperre gesetzt und gelesen. Kein Fenster, in dem ein Zähler ohne zugehörige Bindung sichtbar ist.
+2. **`LEER` wiederholen:** Nach jeder neuen Marke (`bind`, `reset_visit`) sendet der Worker `LEER` mit der neuen Bindung erneut, wenn der Automat aktuell ein bestätigtes `LEER` hält und seither keine Bewegung lag. So kann ein von der Bridge als veraltet verworfenes `LEER` den Wiederanlauf nicht blockieren. Die Bridge muss wiederholtes `LEER` idempotent behandeln.
+3. Integrationstest Worker–Bridge: Ausfall, neues `LEER`, manuelle Revision mit neuer Bindung, wiederholtes `LEER`, Bridge verlässt `UNBEKANNT`.
