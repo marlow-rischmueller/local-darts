@@ -18,4 +18,5 @@ addopts = "-ra --strict-markers"
 xfail_strict = true
 markers = [
     "replay: Tests mit echten, lokal vorhandenen Daten (LOCALDARTS_TEST_DATA); ohne Daten übersprungen",
+    "sweep: Sicherheits-Sweep der Erkennung (PK-05c); läuft standardmäßig, abwählbar mit -m \"not sweep\"",
 ]

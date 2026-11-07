@@ -59,7 +59,8 @@ def camera_entry(observation: Any) -> dict[str, Any]:
             "area_px": int(observation.area_px), "tip_mm": observation.tip_mm,
             "axis_mm": observation.axis_mm, "ambiguous": bool(observation.ambiguous),
             "tip_ambiguous": bool(observation.tip_ambiguous),
-            "texture_unknown": bool(observation.texture_unknown)}
+            "texture_unknown": bool(observation.texture_unknown),
+            "axis_endpoint_error_mm": observation.axis_endpoint_error_mm}
 
 
 def result_from_fused(fused: FusedDart, cameras: Mapping[str, Mapping[str, Any]] | None = None) -> LocatorResult:
@@ -101,4 +102,20 @@ class Pk05Locator:
         return result_from_fused(fused, entries)
 
 
-REGISTRY: dict[str, Callable[[], Locator]] = {"pk05": lambda: Pk05Locator()}
+class Pk05cLocator(Pk05Locator):
+    name = "pk05c"
+
+    def __init__(self, config: DetectionConfig | None = None) -> None:
+        super().__init__(config or DetectionConfig())
+
+
+class Pk05cHoughLocator(Pk05cLocator):
+    name = "pk05c_hough"
+
+    def __init__(self) -> None:
+        super().__init__(DetectionConfig(axis_method="hough"))
+
+
+REGISTRY: dict[str, Callable[[], Locator]] = {
+    "pk05": Pk05Locator, "pk05c": Pk05cLocator, "pk05c_hough": Pk05cHoughLocator,
+}

@@ -1,8 +1,11 @@
 """PK-05 Teil b: Zustandsautomat über Bildsätze. Deterministisch; Zeiten kommen vom Aufrufer.
 
-`feed` vergleicht Bildsätze per Maximalaggregation der Farbdifferenzen, damit dünne Linien und gleich helle
-Farbänderungen erhalten bleiben. Die Leerprüfung läuft in voller Auflösung bei jedem Bildsatz, solange das Board
-nicht als leer gilt. Die teure Auswertung läuft nur einmal nach `settle_s` Ruhe. Sie darf 150 ms dauern, wenn der
+`feed` vergleicht Bildsätze wie die Aufnahmesitzung (PK-11, PK-05f): Kantenlänge geviertelt (Flächenmittel), Gaußfilter
+5×5, dann zählen Pixel, deren stärkster Farbkanal über `motion_threshold` abweicht. Das mittelt das Sensorrauschen
+echter Kameras weg; Max-Pooling hätte es verstärkt und nie Ruhe zugelassen. Die Leerprüfung läuft in voller Auflösung bei jedem Bildsatz, solange das Board
+nicht als leer gilt. Sie zählt nur Pixel um das Board, die außerhalb des Wertebereichs der Referenz in ihrer direkten
+Umgebung liegen: So bleibt eine Lageverschiebung der Kanten um bis zu `empty_tolerance_px` folgenlos, ein Dart oder
+eine Lichtänderung nicht. Die teure Auswertung läuft nur einmal nach `settle_s` Ruhe. Sie darf 150 ms dauern, wenn der
 Aufrufer den nächsten Bildsatz überspringt; der Automat puffert nichts.
 """
 from __future__ import annotations
@@ -25,6 +28,9 @@ Frames = dict[str, np.ndarray]
 Axis = tuple[tuple[float, float], tuple[float, float]]
 
 
+MOTION_MIN_PX = 40
+
+
 class BoardObservation(Enum):
     LEER = "leer"
     BELEGT = "belegt"
@@ -35,12 +41,14 @@ class BoardObservation(Enum):
 @dataclass(frozen=True)
 class MachineConfig:
     settle_s: float = 0.3                # so lange ohne Bewegung, bevor ausgewertet wird
-    empty_confirm_s: float = 1.0         # so lange ununterbrochen vollständig geprüft leer für LEER
+    empty_confirm_s: float = 1.0         # so lange ununterbrochen ruhig und vollständig geprüft leer für LEER
     max_frame_gap_s: float = 1.0         # größere Lücke zwischen Bildsätzen unterbricht Ruhe und Bestätigung
-    scale_divisor: int = 4               # Kantenlänge des Max-Poolings der Bewegungsprüfung
-    motion_threshold: int = 20           # Farbdifferenz, ab der ein gepoolter Wert als geändert gilt
-    motion_min_px: int = 3               # so viele geänderte gepoolte Werte je Kamera gelten als Bewegung
-    empty_max_full_px: int = 60          # höchstens so viele Pixel dürfen je Kamera von der Referenz abweichen
+    scale_divisor: int = 4               # Kantenlänge, um die das Graubild der Bewegungsprüfung verkleinert wird
+    motion_threshold: int = 12           # Differenz im geglätteten, verkleinerten Bild, ab der ein Pixel als geändert gilt
+    motion_min_px: int = MOTION_MIN_PX   # so viele geänderte Pixel im verkleinerten Bild je Kamera gelten als Bewegung
+    empty_max_full_px: int = 60          # höchstens so viele Pixel dürfen je Kamera von der Referenz abweichen (PK-05e: leer höchstens 32, belegt in jeder Kamera mindestens 442)
+    empty_tolerance_px: int = 2          # so weit dürfen Kanten gegenüber der Referenz wandern (gemessen bis 1,1 px, Vertrag 1,5 px)
+    empty_radius_mm: float = 350.0       # nur hier zählt die Leerprüfung; außerhalb liegt der Raum hinter dem Board
     removal_min_px: int = 150            # so viel Dart-Fläche muss je Kamera verschwinden
     removal_min_cameras: int = 2         # in so vielen Kameras muss sie verschwinden
     multi_structure_cameras: int = 1     # ab so vielen Kameras mit mehreren Strukturen: UNSICHER
@@ -116,8 +124,10 @@ class DetectionMachine:
         self._board: BoardObservation | None = None
         self._confirmed_empty = False
         self._empty: Frames | None = None
+        self._empty_bounds: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         self._base: Frames = {}
         self._current: Frames | None = None    # letzter gültiger Bildsatz
+        self._reduced: tuple[Frames, dict[str, np.ndarray]] | None = None   # verkleinerte Bilder von `_current`
         self._known: list[_KnownDart] = []
         self._empty_masks: dict[int, np.ndarray] = {}   # nur innerhalb eines Aufrufs gültig
         self._last_motion = float("-inf")
@@ -144,6 +154,7 @@ class DetectionMachine:
         if not self._complete(frames):
             raise ValueError("Leer-Referenz braucht ein Bild je kalibrierter Kamera")
         self._empty = {cid: frames[cid].copy() for cid in self._calibrations}
+        self._empty_bounds = {cid: self._bounds(cid, image) for cid, image in self._empty.items()}
         self._base = dict(self._empty)
         self._current = dict(self._empty)
         self._known = []
@@ -184,8 +195,7 @@ class DetectionMachine:
         if moved:
             self._last_motion = at
             self._confirmed_empty = False
-            self._confirm_since = None
-        if gap or self.confirmed_empty or not self._near_empty():
+        if gap or moved or self.confirmed_empty or not self._near_empty():
             self._confirm_since = None
         elif self._confirm_since is None:
             self._confirm_since = at
@@ -212,20 +222,36 @@ class DetectionMachine:
         return all(frames[cid].shape == self._empty[cid].shape for cid in self._calibrations)
 
     @staticmethod
-    def _difference(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-        diff = cv2.absdiff(a, b)
+    def _strongest_channel(diff: np.ndarray) -> np.ndarray:
         if diff.ndim == 3:
             first, second, third = cv2.split(diff)
             diff = cv2.max(cv2.max(first, second), third)
         return diff
 
-    def _moved(self, previous: Frames, current: Frames) -> bool:
+    def _difference(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        return self._strongest_channel(cv2.absdiff(a, b))
+
+    def _reduce(self, image: np.ndarray) -> np.ndarray:
+        """Kantenlänge durch `scale_divisor` (Flächenmittel), Gaußfilter 5×5. Die Farbkanäle bleiben getrennt, damit
+        eine Farbänderung gleicher Grauhelligkeit sichtbar bleibt."""
         step = max(1, self._config.scale_divisor)
-        kernel = np.ones((step, step), np.uint8)
+        height, width = image.shape[:2]
+        small = cv2.resize(image, (max(1, width // step), max(1, height // step)), interpolation=cv2.INTER_AREA)
+        return cv2.GaussianBlur(small, (5, 5), 0)
+
+    def _reduced_of(self, frames: Frames) -> dict[str, np.ndarray]:
+        cached = self._reduced
+        if cached is not None and cached[0] is frames:
+            return cached[1]
+        return {cid: self._reduce(frames[cid]) for cid in self._calibrations}
+
+    def _moved(self, previous: Frames, current: Frames) -> bool:
+        before, after = self._reduced_of(previous), self._reduced_of(current)
+        self._reduced = (current, after)
         threshold = self._config.motion_threshold
-        for cid, image in current.items():
-            pooled = cv2.dilate(self._difference(previous[cid], image), kernel)[::step, ::step]
-            if np.count_nonzero(pooled >= threshold) >= self._config.motion_min_px:
+        for cid in self._calibrations:
+            changed = self._difference(before[cid], after[cid]) > threshold
+            if np.count_nonzero(changed) >= self._config.motion_min_px:
                 return True
         return False
 
@@ -239,9 +265,48 @@ class DetectionMachine:
             self._empty_masks[key] = self._change_mask(self._empty[cid], image)
         return self._empty_masks[key]
 
+    def _bounds(self, cid: str, image: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Hellster und dunkelster Wert der Referenz in der Umgebung jedes Pixels, dazu die Prüffläche im Bild."""
+        size = 2 * self._config.empty_tolerance_px + 1
+        kernel = np.ones((size, size), np.uint8)
+        return cv2.dilate(image, kernel), cv2.erode(image, kernel), self._check_region(cid, image.shape[:2])
+
+    def _check_region(self, cid: str, shape: tuple[int, int]) -> np.ndarray:
+        """Kreis um das Board im Bild. Reicht er über den Horizont der Kamera, zählt das ganze Bild: Das meldet nie zu früh."""
+        calibration = self._calibrations[cid]
+        angles = np.linspace(0.0, 2.0 * math.pi, 180, endpoint=False)
+        ring = self._config.empty_radius_mm * np.column_stack((np.sin(angles), np.cos(angles)))
+        scale = calibration.homography[2]
+        if np.any((ring @ scale[:2] + scale[2]) * scale[2] <= 0):
+            return np.full(shape, 255, np.uint8)
+        region = np.zeros(shape, np.uint8)
+        cv2.fillPoly(region, [np.round(calibration.to_image(ring)).astype(np.int32)], 255)
+        return region
+
+    def _deviating_mask(self, cid: str) -> np.ndarray:
+        high, low, region = self._empty_bounds[cid]
+        image = self._current[cid]
+        outside = self._strongest_channel(cv2.max(cv2.subtract(image, high), cv2.subtract(low, image)))
+        return cv2.inRange(outside, self._config.detection.diff_threshold, 255) & region
+
+    def _deviating_px(self, cid: str) -> int:
+        return cv2.countNonZero(self._deviating_mask(cid))
+
     def _near_empty(self) -> bool:
-        return all(cv2.countNonZero(self._empty_mask(self._current, cid)) <= self._config.empty_max_full_px
-                   for cid in self._calibrations)
+        if any(self._deviating_px(cid) > self._config.empty_max_full_px for cid in self._calibrations):
+            return False
+        # Die Kantentoleranz darf eine gespeicherte Dart-Projektion nicht verschlucken.
+        # Jede Kamera mit erhaltener Projektion sperrt LEER, unabhängig von der
+        # Kameramehrheit, die für eine Teilentnahme ausreicht.
+        return not any(self._present(dart) for dart in self._known)
+
+    def _present(self, dart: _KnownDart) -> bool:
+        for cid, mask in dart.masks.items():
+            total = cv2.countNonZero(mask)
+            kept = cv2.countNonZero(cv2.bitwise_and(mask, self._empty_mask(self._current, cid)))
+            if total and kept / total >= self._config.presence_min:
+                return True
+        return False
 
     # --- Übergänge --------------------------------------------------------------------------------
 
@@ -278,7 +343,8 @@ class DetectionMachine:
         else:
             occupied = {cid: self._empty_mask(self._current, cid) for cid in self._calibrations}
             self._known = [dart for dart in self._known
-                           if self._missing_cameras(dart, occupied) < self._config.removal_min_cameras]
+                           if self._missing_cameras(dart, occupied) < self._config.removal_min_cameras
+                           or self._present(dart)]
             self._shrink_masks(occupied)
             self._board = BoardObservation.BELEGT
 
@@ -342,9 +408,13 @@ class DetectionMachine:
         removal = bool(gone) or (removed_cameras >= config.removal_min_cameras and not confirmed)
         fresh_cameras = {c.camera_id for c in changes if c.dart is None and c.area_px >= detection.min_area_px
                          and c.observation is not None and c.observation.found}
-        unclear_removal = removal and not self._disturbed and len(fresh_cameras) >= config.removal_min_cameras
+        # Auch eine Entnahme kann durch freigelegte und verschobene Restdarts
+        # neue Strukturen liefern (HB1-04). Netto verschwundene Fläche in der
+        # Kameramehrheit hat Vorrang vor diesen vermeintlichen Treffern.
+        unclear_removal = (removal and removed_cameras < config.removal_min_cameras
+                           and not self._disturbed and len(fresh_cameras) >= config.removal_min_cameras)
         if removal and not unclear_removal:
-            self._known = [dart for dart in self._known if dart not in gone]
+            self._known = [dart for dart in self._known if dart not in gone or self._present(dart)]
             self._shrink_masks(occupied)
             self._settle_on_current()
             self._report(at, BoardObservation.TEILENTNAHME, "teilweise_rueckkehr", events)
@@ -393,7 +463,10 @@ class DetectionMachine:
 
     def _remember(self, dart: FusedDart, cleaned: Frames) -> _KnownDart:
         found = [o for o in dart.observations if o.found and o.axis_px is not None and o.axis_mm is not None]
-        masks = {cid: self._change_mask(self._base[cid], cleaned[cid]) for cid in self._calibrations}
+        # Verschobene Boardkanten sind keine Dart-Projektion. Sonst könnte ein
+        # Board-Versatz als bekannter Dart selbst nach der Entnahme LEER sperren.
+        masks = {cid: cv2.bitwise_and(self._change_mask(self._base[cid], cleaned[cid]),
+                                     self._deviating_mask(cid)) for cid in self._calibrations}
         return _KnownDart(dart.x_mm, dart.y_mm, {o.camera_id: o.axis_px for o in found},
                           {o.camera_id: o.axis_mm for o in found}, masks)
 
@@ -569,5 +642,6 @@ class DetectionMachine:
             if flip:
                 o = result[i]
                 result[i] = dataclasses.replace(o, tip_px=o.axis_px[1], tip_mm=o.axis_mm[1],
-                                                axis_px=o.axis_px[::-1], axis_mm=o.axis_mm[::-1])
+                                                axis_px=o.axis_px[::-1], axis_mm=o.axis_mm[::-1],
+                                                axis_endpoint_error_mm=o.axis_endpoint_error_mm[::-1])
         return tuple(result)

@@ -207,10 +207,9 @@ def _no_event_result() -> LocatorResult:
     return LocatorResult(Verdict.KEIN_TREFFER, None, None, None, "kein_ereignis", None, None, (), {})
 
 
-def _run_automat(prepared, options, references):
+def _run_automat(prepared, options, references, config):
     rows, timings, scenes_timing = [], [], []
     expected_empty = reported_empty = unassigned = 0
-    config = MachineConfig()
     for prep in prepared:
         reader = _reader(prep)
         provider = LageProvider(options.lage, prep.base, references)
@@ -304,8 +303,8 @@ def run(options: Options) -> int:
                               f"(bekannt: {', '.join(sorted(locator_module.REGISTRY))})")
     locator = factory()
     if options.modus == "automat" and not isinstance(locator, Pk05Locator):
-        raise EvaluationAbort("Der Automat verwendet die DetectionMachine (pk05); "
-                              "andere Verfahren laufen im Modus einzeln")
+        raise EvaluationAbort("Der Automat verwendet die DetectionMachine; "
+                              "fremde Verfahren laufen im Modus einzeln")
 
     seen: set[str] = set()
     prepared: list[Prepared] = []
@@ -327,7 +326,8 @@ def run(options: Options) -> int:
     if options.modus == "einzeln":
         rows, timings, extra = _run_einzeln(prepared, locator, options, references)
     else:
-        rows, timings, extra = _run_automat(prepared, options, references)
+        machine_config = MachineConfig(detection=locator.config)
+        rows, timings, extra = _run_automat(prepared, options, references, machine_config)
 
     excluded: Counter = Counter()
     for prep in prepared:
@@ -348,7 +348,7 @@ def run(options: Options) -> int:
         "ausgeschlossen_details": [item for p in prepared for item in p.truth.excluded_items],
     }
     if options.modus == "automat":
-        meta["maschinen_config"] = asdict(MachineConfig())
+        meta["maschinen_config"] = asdict(machine_config)
     summary = report.build_summary(meta, rows, excluded, extra)
     options.out.mkdir(parents=True, exist_ok=False)
     (options.out / "results.jsonl").write_bytes(report.jsonl_bytes(rows))
