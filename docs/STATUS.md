@@ -1,5 +1,11 @@
 # Status
 
+## 07.11.2026 Abend: erster Live-501-Test durchgeführt
+Drei OV9732 live betrieben; Board-UI, Mauskorrektur, Scoreboard, Bestätigung grundsätzlich funktionsfähig.
+38 Wurf-Captures (2 Läufe), ~193 MB, gesichert nach `Z:` (Manifest mit SHA-256). Trefferkorrektheit noch nicht
+ausgewertet. Entnahmeerkennung hing teils bei Teilentnahme; Nachbesserung Leerradius 190 mm (`4840fc6`), nur simuliert
+geprüft. Reviews ausstehend, Replaytest 20/130 rot, kein Checkout-Spiel abgeschlossen. Details: `docs/HANDOFF.md`.
+
 ## Aktuelle Vorbereitung 07.11.2026: erster Live-501-Test
 
 Codex koordiniert gemäß neuem Nutzerauftrag; Plan `docs/m3/PK-15-live501-spieltest.md`.
