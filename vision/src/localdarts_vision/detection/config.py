@@ -7,9 +7,10 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class DetectionConfig:
     axis_method: str = "pca"          # pca (bisheriger Fit) oder hough
-    position_method: str = "end_supported"  # alternativ supported_pair: unsichere Position ohne Endpunktveto
-    axis_close: bool = False         # zusätzlich in Achsrichtung schließen; PK-05c-Auswertungsprofil: True
-    axis_pixel_error_px: float = 1.0  # ein Pixel Lokalisierungsfehler je Achsenende, vor mm-Fehlerfortpflanzung
+    position_method: str = "supported_pair"  # unsichere Position ohne Endpunktveto; alternativ end_supported
+    axis_close: bool = True          # zusätzlich in Achsrichtung schließen (gemessenes Profil PK-05c)
+    axis_pixel_error_px: float = 1.0  # Untergrenze Lokalisierungsfehler je Achsenende, vor mm-Fehlerfortpflanzung
+    axis_shape_error_px: float = 40.0  # Formfehler der Achse: Pixelbudget mindestens dieser Wert / Streckung (Abstimm-Sweeps, siehe PK-05-erkennung.md)
     hough_min_length_px: int = 12     # vier 3-px-Abschnitte für einen Achsenkandidaten
     hough_max_gap_px: int = 6         # höchstens zwei fehlende Abschnitte überbrücken
     hough_votes: int = 8             # acht Stützpixel, analog tip_piece_min_px
@@ -30,8 +31,16 @@ class DetectionConfig:
     tip_band_len_px: float = 40.0     # so weit hinter dem Spitzenende zählen abgetrennte Stücke zur Struktur
     tip_piece_min_px: int = 8         # kleinere Stücke sind Rest- oder Schattenpixel und zählen nie
     tip_piece_inside: float = 0.8     # so viel eines Stücks muss im Band liegen
+    tip_zone_px: float = 15.0         # so weit ab dem Spitzenende braucht die Struktur eigene Texturevidenz
+    shadow_gains: tuple[float, ...] = (1.0, 0.8)  # Abdunklung; band / Faktor < light_min_texture: einfarbiger Dart trifft nie
+    shadow_band: float = 4.0          # zulässige Abweichung von der Kennlinie (Grauwerte)
     fork_gap_px: float = 6.0          # Lücke quer zur Achse ab dieser Breite trennt zwei Strukturen
     fork_fraction: float = 0.4        # Längenanteil mit Lücke, ab dem zwei Darts vermutet werden (Replay-Einzelwürfe: höchstens 0,33)
+    core_start: float = 0.15          # Körperbereich ab diesem Längenanteil ab der Spitze
+    core_end: float = 0.6             # bis zu diesem Längenanteil
+    core_quantile: float = 25.0       # Perzentil der Abschnittsbreiten im Körperbereich
+    max_core_width_mm: float = 10.0   # breiter: zwei Darts ohne Lücke (Abstimm-Sweeps: Einzeldart P99 9,3 mm, Paar ab 12 mm)
+    min_core_width_mm: float = 3.0    # schmaler: kein Dartkörper, z. B. Flightkante (Abstimm-Sweeps: SICHER ab 6,0 mm, Flightkante 1,7 mm)
     fork_tip_slices: int = 2          # zwei benachbarte 3-px-Abschnitte mit geteiltem Schaft: mehrdeutig
     # Fusion
     agreement_mm: float = 6.0         # Spitzen innerhalb dieser Entfernung stimmen überein

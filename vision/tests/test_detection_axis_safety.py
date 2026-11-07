@@ -234,8 +234,11 @@ def test_axis_proposal_preserves_safe_solution_exactly(scene):
     assert fuse(obs, DetectionConfig(position_method="supported_pair")) == original
 
 
-@pytest.mark.parametrize("name", ["pk05c", "pk05c_hough"])
-def test_evaluation_rejects_axis_profile_in_unconfigured_machine(tmp_path, name):
+def test_evaluation_rejects_foreign_locator_in_machine(tmp_path, monkeypatch):
+    """Festlegung 4 hebt die Sperre für die eigenen Profile auf; der Automat läuft mit deren Konfiguration.
+    Ein Verfahren ohne DetectionMachine bleibt ausgeschlossen."""
+    from localdarts_vision.evaluation import locator
     from localdarts_vision.evaluation.runner import Options, EvaluationAbort, run
+    monkeypatch.setitem(locator.REGISTRY, "fremd", object)
     with pytest.raises(EvaluationAbort, match="Modus einzeln"):
-        run(Options([tmp_path / 'dataset'], tmp_path, tmp_path / 'out', locator=name, modus='automat'))
+        run(Options([tmp_path / 'dataset'], tmp_path, tmp_path / 'out', locator="fremd", modus='automat'))
