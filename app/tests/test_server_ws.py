@@ -19,6 +19,14 @@ def url(match_id: str, base: str = WS_BASE) -> str:
     return f"{base}/ws/matches/{match_id}"
 
 
+def read_connect(ws) -> dict:
+    """Liest die beiden Verbindungsnachrichten (Zustand + `live`), erwartet `live` zwingend."""
+    first, second = ws.receive_json(), ws.receive_json()
+    live = [m for m in (first, second) if m.get("type") == "live"]
+    assert len(live) == 1, f"genau eine live-Nachricht erwartet: {first!r} {second!r}"
+    return second if first is live[0] else first
+
+
 def assert_refused(client, target: str, headers: dict) -> None:
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(target, headers=headers) as ws:
@@ -28,13 +36,13 @@ def assert_refused(client, target: str, headers: dict) -> None:
 def test_state_on_connect(client):
     state = new_match(client)
     with client.websocket_connect(url(state["match_id"]), headers=OWN_ORIGIN) as ws:
-        assert unwrap(ws.receive_json()) == state
+        assert unwrap(read_connect(ws)) == state
 
 
 def test_state_after_change(client):
     mid = new_match(client)["match_id"]
     with client.websocket_connect(url(mid), headers=OWN_ORIGIN) as ws:
-        ws.receive_json()
+        read_connect(ws)
         state = ok(dart(client, mid, "T20"))
         assert unwrap(ws.receive_json()) == state
 
@@ -42,7 +50,7 @@ def test_state_after_change(client):
 def test_no_message_on_duplicate(client):
     mid = new_match(client)["match_id"]
     with client.websocket_connect(url(mid), headers=OWN_ORIGIN) as ws:
-        ws.receive_json()
+        read_connect(ws)
         first = ok(dart(client, mid, "T20", command_id="c1"))
         assert unwrap(ws.receive_json())["revision"] == first["revision"]
 
@@ -54,7 +62,7 @@ def test_no_message_on_duplicate(client):
 def test_no_message_on_rejected(client):
     mid = new_match(client)["match_id"]
     with client.websocket_connect(url(mid), headers=OWN_ORIGIN) as ws:
-        ws.receive_json()
+        read_connect(ws)
         assert dart(client, mid, "T20", visit_id="alt").status_code == 409
         state = ok(dart(client, mid, "S1"))
         assert unwrap(ws.receive_json())["revision"] == state["revision"]
@@ -64,8 +72,8 @@ def test_two_clients_receive_same_revision(client):
     mid = new_match(client)["match_id"]
     with client.websocket_connect(url(mid), headers=OWN_ORIGIN) as ws1:
         with client.websocket_connect(url(mid), headers=OWN_ORIGIN) as ws2:
-            ws1.receive_json()
-            ws2.receive_json()
+            read_connect(ws1)
+            read_connect(ws2)
             state = ok(dart(client, mid, "T20"))
             one, two = unwrap(ws1.receive_json()), unwrap(ws2.receive_json())
             assert one["revision"] == two["revision"] == state["revision"]
@@ -76,7 +84,7 @@ def test_other_match_is_not_notified(client):
     watched = new_match(client)["match_id"]
     other = new_match(client)["match_id"]
     with client.websocket_connect(url(watched), headers=OWN_ORIGIN) as ws:
-        ws.receive_json()
+        read_connect(ws)
         ok(dart(client, other, "T20"))
         state = ok(dart(client, watched, "S1"))
         message = unwrap(ws.receive_json())
@@ -86,7 +94,7 @@ def test_other_match_is_not_notified(client):
 def test_disconnected_client_does_not_break_commands(client):
     mid = new_match(client)["match_id"]
     with client.websocket_connect(url(mid), headers=OWN_ORIGIN) as ws:
-        ws.receive_json()
+        read_connect(ws)
     ok(dart(client, mid, "T20"))
 
 
