@@ -352,6 +352,29 @@ def play_visit(e: Env, seq: int, segments, final="LEER") -> int:
 
 # ------------------------------------------------------------------ Normalablauf
 
+def test_repeated_leer_with_new_sequences_is_idempotent_after_takeout(env):
+    """Neue seq sind keine Protokollduplikate; LEER darf den nächsten Visit nicht schließen."""
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    env.board(3, "BELEGT")
+    env.board(4, "LEER")
+    before = env.view()
+    assert before.current_visit_id == "v0002" and before.armed
+    binding = env.binding()
+    resets = env.proc.resets()
+    counters = env.counters
+    for seq in (5, 6, 7):
+        env.board(seq, "LEER")
+        assert env.view() == before
+        assert env.binding() == binding
+        assert env.proc.resets() == resets
+    assert env.counters["forwarded"] == counters["forwarded"] + 3
+    for name in ("stale", "duplicates", "rejected", "conflicts", "not_saved"):
+        assert env.counters[name] == counters[name]
+
+
 def test_status_has_contract_keys_before_start(env):
     status = env.bridge.status()
     assert STATUS_KEYS <= set(status)

@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -714,6 +715,145 @@ def test_real_compensation_with_identical_frames_makes_worker_ready(make_worker)
 # --------------------------------------------------------------------------- Codex-Runde 1 (PK-08b)
 
 MISS = FusedDart(DartQuality.KEIN_TREFFER, None, None, None, (), None, None, (), "kein_dart")
+
+
+# --------------------------------------------------------------------------- Codex-Runde 3 (PK-08b)
+
+def _synchronous_worker():
+    """Echter Worker/Automat, aber Schritte und Quellzeit vollständig vom Test gesteuert."""
+    from localdarts_vision import live
+
+    worker = live._Worker(SimpleNamespace(fps=10), io.StringIO(), io.StringIO(), io.StringIO(),
+                          None, lambda: 0.0, lambda _s: None)
+    worker._calibrations = make_calibrations()
+    worker._machine = DetectionMachine(worker._calibrations)
+    worker._machine.set_empty_reference(render_all(EMPTY, SEED, 0))
+    worker._handle_line(json.dumps({"type": "reset_visit", "visit_id": "v1", "binding": 1}))
+    return worker
+
+
+def _worker_messages(worker, kind):
+    return [m for line in worker._stdout.getvalue().splitlines()
+            if (m := _strict(line))["type"] == kind]
+
+
+@pytest.mark.parametrize("how", ["bind", "reset_visit"])
+def test_counter_and_binding_cannot_expose_a_mixed_frameset(how):
+    """Review 2: Zähler schon erhöht, Bindung noch 1; bind(2) endet vor _step.
+
+    Die injizierte Sperre hält den Eingabethread vor seinem ersten acquire an.
+    Bei atomarer Übernahme bleibt damit auch der Zähler noch unverändert.
+    Events erzwingen jede Kante; die Timeouts dienen nur als Deadlock-Wache.
+    """
+    worker = _synchronous_worker()
+    attempted, release, bound = threading.Event(), threading.Event(), threading.Event()
+    original_lock = worker._lock
+    errors = []
+
+    class InputGate:
+        def __enter__(self):
+            if threading.current_thread() is writer:
+                attempted.set()
+                assert release.wait(5), "Bildsatz muss vor Bindungsübernahme gelesen werden"
+            original_lock.acquire()
+            return self
+
+        def __exit__(self, *_exc):
+            original_lock.release()
+
+    def bind():
+        try:
+            worker._handle_line(json.dumps({"type": how, "binding": 2, "visit_id": "v2"}))
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            bound.set()
+
+    class Source:
+        def frames(self):
+            assert worker._binding == 1
+            release.set()
+            assert bound.wait(5), "Neue Bindung muss vor _step vollständig übernommen sein"
+            assert worker._binding == 2
+            return render_all(EMPTY, SEED, 1)
+
+        def status(self):
+            return CAM_OK
+
+    # Nur den Detektionsinhalt injizieren; _loop, _step und Protokollausgabe bleiben echt.
+    hit = FusedDart(quality=DartQuality.SICHER, segment="S20", x_mm=0.0, y_mm=-100.0,
+                    used_cameras=tuple(CAMERAS), spread_mm=0.0, wire_distance_mm=5.0,
+                    observations=(), reason="test")
+
+    def detect(_frames, _at):
+        worker._stop.set()  # genau ein Schleifendurchlauf, unabhängig von der Rechendauer
+        return [DartDetected(0.0, hit)]
+
+    worker._machine.feed = detect
+    worker._lock = InputGate()
+    worker._sleep = lambda _s: worker._stop.set()
+    writer = threading.Thread(target=bind, daemon=True)
+    writer.start()
+    try:
+        assert attempted.wait(5), "Eingabethread muss vor Bindungsübernahme anhalten"
+        worker._loop(Source())
+    finally:
+        release.set()
+        writer.join(5)
+    assert not writer.is_alive() and not errors, errors
+    assert _worker_messages(worker, "dart") == [], "Alter Bildsatz darf niemals Bindung 2 erhalten"
+    # Die neue Marke muss danach normal nutzbar bleiben.
+    worker._step(render_all(EMPTY, SEED, 2), DT, worker._rebinds)
+    assert [m["binding"] for m in _worker_messages(worker, "dart")] == [2]
+
+
+@pytest.mark.parametrize("how", ["bind", "reset_visit"])
+def test_confirmed_leer_is_repeated_for_each_new_binding_after_outage(how):
+    """Review 2: Das erste LEER kann in der Bridge veralten; keine neue Bewegung nötig."""
+    from localdarts_vision.detection import BoardObservation
+
+    worker = _synchronous_worker()
+    worker._step(None, 0.0, worker._rebinds)
+    assert worker._untrusted
+    empty = render_all(EMPTY, SEED, 0)
+    for index in range(1, 41):
+        worker._step(empty, index * DT, worker._rebinds)
+    assert worker._machine.board is BoardObservation.LEER
+    assert not worker._untrusted
+    original = [m for m in _worker_messages(worker, "board") if m["board"] == "LEER"]
+    assert original and original[-1]["binding"] == 1
+
+    tick = 41
+    for binding in (2, 3):
+        before = len(_worker_messages(worker, "board"))
+        worker._handle_line(json.dumps({"type": how, "binding": binding, "visit_id": "v1"}))
+        for _ in range(10):
+            worker._step(empty, tick * DT, worker._rebinds)
+            tick += 1
+        repeated = _worker_messages(worker, "board")[before:]
+        assert any(m["board"] == "LEER" and m["binding"] == binding for m in repeated), (
+            "Bestätigtes LEER muss nach jeder neuen Marke erneut hinaus", binding, repeated)
+    boards = _worker_messages(worker, "board")
+    assert [m["seq"] for m in boards] == sorted({m["seq"] for m in boards})
+
+
+@pytest.mark.parametrize("how", ["bind", "reset_visit"])
+def test_confirmed_leer_is_not_repeated_after_new_motion(how):
+    """Die Wiederholung darf einen historischen Leerzustand während Bewegung nicht erneuern."""
+    from localdarts_vision.detection import BoardObservation
+
+    worker = _synchronous_worker()
+    empty = render_all(EMPTY, SEED, 0)
+    for index in range(40):
+        worker._step(empty, index * DT, worker._rebinds)
+    assert worker._machine.board is BoardObservation.LEER
+    moving = render_all(Scene((S20,), hand=True), SEED, 0)
+    worker._step(moving, 40 * DT, worker._rebinds)
+    before = len(_worker_messages(worker, "board"))
+    worker._handle_line(json.dumps({"type": how, "binding": 2, "visit_id": "v1"}))
+    worker._step(moving, 41 * DT, worker._rebinds)
+    assert not any(m["board"] == "LEER" for m in _worker_messages(worker, "board")[before:])
+
 
 
 @pytest.mark.parametrize("how", ["bind", "reset_visit"])
