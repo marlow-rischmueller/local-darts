@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from localdarts.game import MatchStatus, MatchView, OperatingMode
+from localdarts.live import LiveBridge
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
 
 from .hub import Hub, Subscription
@@ -48,6 +49,21 @@ def _invalid() -> HTTPException:
 def _envelope(status_code: int, status: str, reason: str, view: MatchView) -> JSONResponse:
     content = {"status": status, "reason": reason, "state": state_json(view)}
     return JSONResponse(content, status_code)
+
+
+class _LiveSession:
+    """Automatische Kommandos laufen unter demselben Lock wie HTTP-Kommandos."""
+
+    def __init__(self, session: GameSession, lock: threading.RLock) -> None:
+        self._session = session
+        self._lock = lock
+
+    def handle(self, command):
+        with self._lock:
+            return self._session.handle(command)
+
+    def state(self) -> MatchView:
+        return self._session.state()
 
 
 class Matches:
@@ -112,6 +128,17 @@ class Matches:
         reason = "not_saved" if outcome.status == "NOT_SAVED" else outcome.reason  # ohne Interna
         return _envelope(code, outcome.status, reason, view)
 
+    def live_session(self, match_id: str) -> _LiveSession | None:
+        session = self._sessions.get(match_id)
+        return _LiveSession(session, self._lock) if session else None
+
+    def publish_state(self, match_id: str) -> None:
+        """Für Änderungen der Live-Bridge. Unter dem Lock kann kein älterer Zustand überholen."""
+        with self._lock:
+            session = self._sessions.get(match_id)
+            if session is not None:
+                self._publish(match_id, session.state())
+
     def resume(self, match_id: str) -> JSONResponse:
         with self._lock:
             view = self.view(match_id)
@@ -174,15 +201,33 @@ async def _stream(websocket: WebSocket, subscription: Subscription) -> None:
         group.start_soon(first_ends, send_states)
 
 
-def create_app(settings: Settings, clock: Callable[[], float] = time.time) -> FastAPI:
+def create_app(
+    settings: Settings,
+    clock: Callable[[], float] = time.time,
+    live_spawn: Callable | None = None,
+) -> FastAPI:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     store = EventStore(settings.data_dir / _DB_FILE)
     matches = Matches(store, Hub(), clock)
 
+    def live_changed(kind: str, match_id: str | None) -> None:
+        if match_id is None:
+            return
+        if kind == "state":
+            matches.publish_state(match_id)
+        else:
+            matches.hub.publish(match_id, {"type": "live", "live": bridge.status()})
+
+    bridge = LiveBridge(settings.live_worker, matches.live_session, clock, spawn=live_spawn, on_change=live_changed)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        yield
-        store.close()
+        bridge.start()
+        try:
+            yield
+        finally:
+            await run_in_threadpool(bridge.stop)  # vor store.close: Der Worker-Ausfall wird noch gespeichert
+            store.close()
 
     app = FastAPI(
         telemetry=_TELEMETRY_OFF,
@@ -192,6 +237,7 @@ def create_app(settings: Settings, clock: Callable[[], float] = time.time) -> Fa
         lifespan=lifespan,
     )
     app.state.matches = matches
+    app.state.live = bridge
     app.add_middleware(SecurityMiddleware, settings=settings)
     for error in _STORE_ERRORS:
         app.add_exception_handler(error, _storage_failed)
@@ -210,7 +256,9 @@ def create_app(settings: Settings, clock: Callable[[], float] = time.time) -> Fa
             parsed = NewMatch.model_validate_json(body)
         except ValidationError:
             raise _invalid() from None
-        return JSONResponse(state_json(matches.create(parsed)), 201)
+        state = state_json(matches.create(parsed))
+        bridge.attach(state["match_id"])
+        return JSONResponse(state, 201)
 
     @app.get("/api/matches/{match_id}")
     def get_match(match_id: str) -> dict:
@@ -222,11 +270,20 @@ def create_app(settings: Settings, clock: Callable[[], float] = time.time) -> Fa
             parsed = COMMAND.validate_json(body)
         except ValidationError:
             raise _invalid() from None
-        return matches.command(match_id, parsed)
+        response = matches.command(match_id, parsed)
+        bridge.notify_changed(match_id)
+        return response
 
     @app.post("/api/matches/{match_id}/resume")
     def resume_match(match_id: str) -> JSONResponse:
-        return matches.resume(match_id)
+        response = matches.resume(match_id)
+        if response.status_code == 200:
+            bridge.attach(match_id)
+        return response
+
+    @app.get("/api/live")
+    def live_status() -> dict:
+        return bridge.status()
 
     @app.websocket("/ws/matches/{match_id}")
     async def watch_match(websocket: WebSocket, match_id: str) -> None:

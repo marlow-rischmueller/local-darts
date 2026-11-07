@@ -12,6 +12,7 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8765
     max_body_bytes: int = 16384
+    live_worker: list[str] | None = None  # None: rein manueller Betrieb
 
     def __post_init__(self) -> None:
         if self.host not in _LOOPBACK:
@@ -20,3 +21,5 @@ class Settings:
             raise ValueError("port muss zwischen 1 und 65535 liegen")
         if self.max_body_bytes < 1:
             raise ValueError("max_body_bytes muss positiv sein")
+        if self.live_worker is not None and not self.live_worker:
+            raise ValueError("live_worker darf nicht leer sein")

@@ -1,0 +1,674 @@
+"""Bridge zwischen Vision-Worker und `GameSession` (docs/schnittstellen/PK-08-live.md).
+
+Threads: Ein Lese-Thread überwacht den Worker und ruft die Sitzung, je Lauf schreibt ein eigener
+Thread nach stdin, damit ein hängender Worker den Spielablauf nie blockiert. `self._lock` schützt nur
+den eigenen Zustand und wird nie während Sitzungs- oder Rückrufaufrufen gehalten.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+import subprocess
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from pathlib import Path
+from uuid import uuid4
+
+from localdarts.game import BoardState, ObserveBoard, Outcome, RecordDart, Source, parse_segment
+
+log = logging.getLogger(__name__)
+
+PROTOCOL = 1
+_BACKOFF = (1, 2, 5, 10, 30)
+_STABLE_SECONDS = 60.0
+_DETECTOR = "pk05"
+_QUALITIES = ("SICHER", "UNSICHER", "KEIN_TREFFER")
+_BOARDS = {
+    "LEER": BoardState.LEER_VERIFIZIERT,
+    "BELEGT": BoardState.BELEGT_VERIFIZIERT,
+    "TEILENTNAHME": BoardState.TEILENTNAHME,
+    "UNBEKANNT": BoardState.UNBEKANNT,
+}
+_OUTBOX_SIZE = 8
+_STOP_DELIVERY_SECONDS = 1.0
+_TERMINATE_SECONDS = 2.0
+_POLL_SECONDS = 0.01
+_MAX_TEXT = 500
+_COUNTERS = (
+    "lines", "forwarded", "duplicates", "rejected", "conflicts", "not_saved", "discarded",
+    "ignored_unknown", "protocol_errors", "no_hit", "not_ready", "stale", "restarts",
+)
+
+
+class _ProtocolError(ValueError):
+    pass
+
+
+def default_worker_command(python: str | os.PathLike[str] | None = None) -> list[str]:
+    """Standardbefehl: Python aus `vision/.venv` dieses Checkouts, falls keiner angegeben ist."""
+    if python is None:
+        root = Path(__file__).resolve().parents[4]
+        relative = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
+        python = root.joinpath("vision", ".venv", *relative)
+    return [str(python), "-m", "localdarts_vision.live"]
+
+
+def _popen(command: list[str]) -> subprocess.Popen:
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+
+
+def _sequence(message: dict) -> int:
+    seq = message.get("seq")
+    if type(seq) is not int or seq < 1:
+        raise _ProtocolError("seq")
+    return seq
+
+
+def _millimetres(message: dict, key: str) -> float:
+    value = message.get(key)
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise _ProtocolError(key)
+    return float(value)
+
+
+def _text(message: dict, key: str) -> str:
+    value = message.get(key, "")
+    if not isinstance(value, str):
+        raise _ProtocolError(key)
+    return value[:_MAX_TEXT]
+
+
+class _Run:
+    """Ein Worker-Lauf: Prozess, Ausgangspuffer und Zustand der Zeilen."""
+
+    def __init__(self, number: int, proc, match_id: str | None) -> None:
+        self.number = number
+        self.proc = proc
+        self.match_id = match_id  # Match, an das dieser Lauf gebunden war; bleibt nach detach gesetzt.
+        self.seen: set[int] = set()
+        self.max_seq = 0
+        self.ready = False
+        self.ready_since: float | None = None
+        self.stable = False
+        self.blocked = False
+        self.retiring = False
+        self.sent_visit: str | None = None
+        self.binding = 0
+        self.revision: int | None = None
+        self.lost = 0
+        self.stop_written = threading.Event()
+        self._outbox: deque[dict] = deque(maxlen=_OUTBOX_SIZE)
+        self._changed = threading.Condition()
+        self._closed = False
+        self._stop_posted = False
+        threading.Thread(target=self._write, name=f"live-write-{number}", daemon=True).start()
+
+    def post(self, message: dict) -> None:
+        """Blockiert nie."""
+        with self._changed:
+            if not self._closed and not self._stop_posted:
+                if message["type"] == "reset_visit":
+                    self._outbox.clear()
+                elif message["type"] == "bind":
+                    # Eine neue Marke darf einen noch ausstehenden Automatenreset nicht verdrängen.
+                    self._outbox = deque(
+                        (m for m in self._outbox if m["type"] != "bind"), maxlen=_OUTBOX_SIZE)
+                self._outbox.append(message)
+                self._changed.notify()
+
+    def post_stop(self) -> None:
+        with self._changed:
+            if self._stop_posted:
+                return
+            self._stop_posted = True
+            self._outbox.clear()
+            self._outbox.append({"type": "stop"})
+            self._changed.notify()
+
+    def close(self) -> None:
+        with self._changed:
+            self._closed = True
+            self._changed.notify()
+
+    def _next(self) -> dict | None:
+        with self._changed:
+            while not self._outbox and not self._closed:
+                self._changed.wait()
+            return self._outbox.popleft() if self._outbox else None
+
+    def _write(self) -> None:
+        stdin = self.proc.stdin
+        try:
+            while (message := self._next()) is not None:
+                stdin.write(json.dumps(message) + "\n")
+                stdin.flush()
+                if message["type"] == "stop":
+                    break
+        except (OSError, ValueError):
+            pass  # Worker weg: Das Ende meldet der Lese-Thread.
+        finally:
+            self.stop_written.set()
+            try:
+                stdin.close()
+            except (OSError, ValueError):
+                pass
+
+    def note_ready(self, ready: bool) -> None:
+        now = time.monotonic()
+        if self.ready_since is not None and now - self.ready_since >= _STABLE_SECONDS:
+            self.stable = True
+        self.ready = ready
+        if not ready:
+            self.ready_since = None
+        elif self.ready_since is None:
+            self.ready_since = now
+
+
+def _await_exit(proc, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while proc.poll() is None:
+        if time.monotonic() >= end:
+            return False
+        time.sleep(_POLL_SECONDS)
+    return True
+
+
+def _shut_down(run: _Run, grace: float) -> None:
+    """`stop`, Frist, dann hart beenden: Es bleibt kein Prozess zurück."""
+    proc = run.proc
+    run.post_stop()
+    run.stop_written.wait(_STOP_DELIVERY_SECONDS)
+    if _await_exit(proc, grace):
+        return
+    try:
+        proc.terminate()
+        if not _await_exit(proc, _TERMINATE_SECONDS):
+            proc.kill()
+            proc.wait(_TERMINATE_SECONDS)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.warning("Worker ließ sich nicht beenden: %s", exc)
+
+
+class LiveBridge:
+    def __init__(
+        self,
+        command: list[str] | None,
+        session_lookup: Callable,
+        clock: Callable[[], float],
+        spawn: Callable | None = None,
+        on_change: Callable[[str, str | None], None] | None = None,
+        wait: Callable[[float, threading.Event], bool] | None = None,
+        boot_id: str | None = None,
+    ) -> None:
+        self._command = list(command) if command else None  # None: abgeschaltet
+        self._boot_id = uuid4().hex if boot_id is None else boot_id
+        self._lookup = session_lookup
+        self._clock = clock
+        self._spawn = spawn or _popen
+        self._on_change = on_change or (lambda _kind, _match_id: None)
+        self._wait = wait or (lambda seconds, stopped: stopped.wait(seconds))
+        self._lock = threading.RLock()
+        self._sync_lock = threading.RLock()  # Nach dem Sitzungslock: Bindung und Kommando atomar.
+        self._stopped = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._grace = 2.0
+        self._run: _Run | None = None
+        self._run_number = 0
+        self._attached: str | None = None
+        self._automation = "aktiv"
+        self._counters = dict.fromkeys(_COUNTERS, 0)
+        self._reason = ""
+        self._cameras: dict = {}
+        self._calibration = ""
+        self._notice: str | None = None
+
+    # ------------------------------------------------------------ öffentlich
+
+    def status(self) -> dict:
+        with self._lock:
+            run = self._run
+            return {
+                "enabled": self._command is not None,
+                "running": run is not None,
+                "ready": run is not None and run.ready,
+                "reason": self._reason,
+                "cameras": dict(self._cameras),
+                "calibration": self._calibration,
+                "attached_match": self._attached,
+                "counters": dict(self._counters),
+                "run": self._run_number,
+                "automation": self._automation,
+                "notice": self._notice,
+            }
+
+    def start(self) -> None:
+        with self._lock:
+            if self._command is None or self._thread is not None:
+                return
+            self._stopped.clear()
+            self._thread = threading.Thread(target=self._supervise, name="live-read", daemon=True)
+            self._thread.start()
+
+    def stop(self, grace: float = 2.0) -> None:
+        with self._lock:
+            self._grace = grace
+            self._stopped.set()
+            run, thread = self._run, self._thread
+            self._thread = None
+        if run is not None:
+            _shut_down(run, grace)
+        if thread is not None:
+            thread.join(grace + _STOP_DELIVERY_SECONDS + 2 * _TERMINATE_SECONDS + 1)
+            if thread.is_alive():
+                log.error("Lese-Thread der Live-Bridge endet nicht")
+
+    def attach(self, match_id: str) -> bool:
+        if self._command is None or self._session(match_id) is None:
+            return False
+        with self._lock:
+            self._attached = match_id
+            self._automation = "aktiv"
+            if self._notice == "automatik_gestoppt":
+                self._notice = None
+            run = self._run
+            if run is not None:
+                if run.match_id in (None, match_id):
+                    run.match_id = match_id
+                else:
+                    self._retire(run)
+        self._emit("live", match_id)
+        self._sync_visit()
+        return True
+
+    def detach(self) -> None:
+        with self._lock:
+            self._attached = None
+        self._emit("live", None)
+
+    def notify_changed(self, match_id: str) -> None:
+        with self._lock:
+            attached = self._attached
+        if attached == match_id:
+            self._sync_visit()
+
+    # ------------------------------------------------------------ Hilfen
+
+    def _count(self, name: str) -> None:
+        with self._lock:
+            self._counters[name] += 1
+
+    def _emit(self, kind: str, match_id: str | None) -> None:
+        try:
+            self._on_change(kind, match_id)
+        except Exception:
+            log.exception("Benachrichtigung fehlgeschlagen")
+
+    def _publish_status(self, **fields) -> None:
+        """Übernimmt Statusfelder; `live` geht nur bei einer tatsächlichen Änderung hinaus."""
+        with self._lock:
+            changed = any(getattr(self, f"_{key}") != value for key, value in fields.items())
+            for key, value in fields.items():
+                setattr(self, f"_{key}", value)
+            match_id = self._attached
+        if changed:
+            self._emit("live", match_id)
+
+    def _session(self, match_id: str):
+        try:
+            return self._lookup(match_id)
+        except Exception:
+            log.exception("Sitzung %s nicht lesbar", match_id)
+            return None
+
+    def _retire(self, run: _Run) -> None:
+        """Beendet einen Lauf für den Match-Wechsel, ohne den Aufrufer warten zu lassen."""
+        if run.retiring:
+            return
+        run.retiring = True
+        run.note_ready(False)
+        threading.Thread(target=_shut_down, args=(run, self._grace), name="live-retire", daemon=True).start()
+
+    def _sync_visit(self) -> None:
+        with self._lock:
+            run, match_id = self._run, self._attached
+        if run is None or match_id is None or run.retiring:
+            return
+        session = self._session(match_id)
+        if session is None:
+            return
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            with self._lock:
+                if self._run is not run or self._attached != match_id or run.retiring:
+                    return
+            self._sync_binding(run, session.state())
+
+    def _sync_binding(self, run: _Run, view) -> bool:
+        """Unter Sitzungs- und Sync-Lock; eigene Revisionen werden in _forward übernommen."""
+        changed_visit = run.sent_visit != view.current_visit_id
+        changed = changed_visit or run.revision != view.revision
+        if changed:
+            run.binding += 1
+            run.revision = view.revision
+            run.sent_visit = view.current_visit_id
+            message = {"type": "reset_visit" if changed_visit else "bind", "binding": run.binding}
+            if changed_visit:
+                message["visit_id"] = run.sent_visit
+            run.post(message)
+        return changed
+
+    def _valid_binding(self, run: _Run, session, message: dict) -> bool:
+        with self._lock:
+            if self._run is not run or self._attached != run.match_id or run.retiring:
+                self._count("discarded")
+                return False
+        changed = self._sync_binding(run, session.state())
+        binding = message.get("binding")
+        if changed or type(binding) is not int or binding != run.binding:
+            self._count("stale")
+            if message["type"] == "dart":
+                self._publish_status(notice="dart_verworfen")
+            return False
+        return True
+
+    # ------------------------------------------------------------ Überwachung
+
+    def _supervise(self) -> None:
+        failures = 0
+        restart = False
+        while not self._stopped.is_set():
+            if restart:
+                self._count("restarts")
+            run = self._launch()
+            switched = False
+            if run is not None:
+                self._read(run)
+                switched = self._finish(run)
+                if run.stable:
+                    failures = 0
+            if self._stopped.is_set():
+                break
+            restart = not switched
+            if switched:
+                continue
+            delay = _BACKOFF[min(failures, len(_BACKOFF) - 1)]
+            failures += 1
+            if self._wait(delay, self._stopped):
+                break
+
+    def _launch(self) -> _Run | None:
+        with self._lock:
+            self._run_number += 1
+            number = self._run_number
+        try:
+            proc = self._spawn(self._command)
+        except Exception as exc:
+            log.warning("Worker nicht gestartet: %s", exc)
+            self._publish_status(reason="Worker nicht gestartet", notice="worker_ausfall")
+            return None
+        with self._lock:
+            run = _Run(number, proc, self._attached)
+            self._run = run
+            self._reason, self._cameras, self._calibration = "", {}, ""
+            attached = self._attached
+        self._emit("live", attached)
+        if self._stopped.is_set():  # stop() lief vor der Anmeldung und kennt diesen Lauf nicht.
+            _shut_down(run, self._grace)
+        self._sync_visit()
+        return run
+
+    def _read(self, run: _Run) -> None:
+        try:
+            for text in run.proc.stdout:
+                self._line(run, text)
+        except (OSError, ValueError) as exc:
+            log.warning("Lesen vom Worker abgebrochen: %s", exc)
+
+    def _finish(self, run: _Run) -> bool:
+        """Räumt den Lauf ab. True bei geplantem Match-Wechsel."""
+        with self._lock:
+            run.note_ready(False)
+            retiring = run.retiring
+            self._run = None
+            target = self._attached if run.match_id == self._attached else None
+        if run.proc.poll() is None:  # stdout zu, Prozess lebt noch
+            _shut_down(run, self._grace)
+        run.close()
+        if retiring:
+            return True
+        self._publish_status(reason="Worker beendet", cameras={}, notice="worker_ausfall")
+        if target is not None:
+            self._mark_unknown(target, self._command_id(run, "end"))
+        return False
+
+    def _mark_unknown(self, match_id: str, command_id: str) -> None:
+        """Ausfall heißt UNBEKANNT, nie LEER. Ein bereits unbekanntes Board bleibt ohne neues Event."""
+        session = self._session(match_id)
+        with self._lock:
+            active = self._automation == "aktiv"
+        if session is None or not active:
+            return
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            view = session.state()
+            with self._lock:
+                run = self._run
+            if run is not None and run.match_id == match_id:
+                self._sync_binding(run, view)
+            if view.board is BoardState.UNBEKANNT:
+                return
+            self._forward(match_id, session, ObserveBoard(
+                command_id, self._clock(), BoardState.UNBEKANNT, visit_id=view.current_visit_id))
+
+    # ------------------------------------------------------------ Zeilen
+
+    def _line(self, run: _Run, text: str) -> None:
+        """Keine Zeile darf den Lese-Thread beenden. `lines` steigt erst nach vollständiger Verarbeitung."""
+        try:
+            self._dispatch(run, text)
+        except _ProtocolError as exc:
+            self._protocol_error(str(exc))
+        except (ValueError, TypeError, OverflowError, RecursionError) as exc:
+            self._protocol_error(type(exc).__name__)
+        except Exception:
+            log.exception("Zeile nicht verarbeitet")
+        finally:
+            self._count("lines")
+
+    def _protocol_error(self, detail: str) -> None:
+        log.warning("Protokollfehler: %s", detail)
+        self._count("protocol_errors")
+        self._publish_status(notice="protokollfehler")
+
+    def _dispatch(self, run: _Run, text: str) -> None:
+        message = json.loads(text)
+        if not isinstance(message, dict):
+            raise _ProtocolError("kein Objekt")
+        kind = message.get("type")
+        if not isinstance(kind, str):
+            raise _ProtocolError("type")
+        handler = {
+            "hello": self._on_hello,
+            "status": self._on_status,
+            "dart": self._on_dart,
+            "board": self._on_board,
+            "error": self._on_error,
+        }.get(kind)
+        if handler is None:
+            self._count("ignored_unknown")
+            return
+        handler(run, message)
+
+    def _target(self, run: _Run) -> tuple[str, object] | None:
+        """Match und Sitzung dieser Zeile; None, wenn sie verworfen wird."""
+        with self._lock:
+            match_id = self._attached if self._run is run and not run.retiring else None
+        session = self._session(match_id) if match_id else None
+        if session is None:
+            self._count("discarded")
+            return None
+        return match_id, session
+
+    def _accepts_seq(self, run: _Run, seq: int) -> bool:
+        if seq in run.seen:
+            self._count("duplicates")
+            return False
+        run.seen.add(seq)
+        if seq < run.max_seq:
+            self._count("stale")
+            return False
+        run.max_seq = seq
+        return True
+
+    def _automation_active(self) -> bool:
+        with self._lock:
+            active = self._automation == "aktiv"
+        if not active:
+            self._count("discarded")
+        return active
+
+    def _on_hello(self, run: _Run, message: dict) -> None:
+        protocol = message.get("protocol")
+        if type(protocol) is int and protocol == PROTOCOL:
+            return
+        run.blocked = True
+        self._set_ready(run, False)
+        self._publish_status(reason=f"Protokollversion {protocol!r} nicht unterstützt")
+        raise _ProtocolError("protocol")
+
+    def _on_status(self, run: _Run, message: dict) -> None:
+        ready = message.get("ready")
+        cameras = message.get("cameras", {})
+        if not isinstance(ready, bool) or not isinstance(cameras, dict):
+            raise _ProtocolError("status")
+        reason, calibration = _text(message, "reason"), _text(message, "calibration")
+        if run.blocked:
+            reason = self._reason
+        self._publish_status(reason=reason, cameras=cameras, calibration=calibration)
+        self._set_ready(run, ready and not run.blocked)
+
+    def _set_ready(self, run: _Run, ready: bool) -> None:
+        with self._lock:
+            before = run.ready
+            run.note_ready(ready)
+            match_id = self._attached if self._run is run and not run.retiring else None
+            if before and not ready:
+                run.lost += 1
+            lost = run.lost
+        if before != ready:
+            self._emit("live", match_id)
+        if before and not ready and match_id is not None:
+            self._mark_unknown(match_id, self._command_id(run, f"lost:{lost}"))
+
+    def _on_error(self, run: _Run, message: dict) -> None:
+        code, text = message.get("code"), message.get("message")
+        if not isinstance(code, str) or not isinstance(text, str):
+            raise _ProtocolError("error")
+        self._publish_status(reason=text[:_MAX_TEXT], notice="worker_fehler")
+        self._set_ready(run, False)
+
+    def _on_board(self, run: _Run, message: dict) -> None:
+        seq = _sequence(message)
+        name = message.get("board")
+        if not isinstance(name, str) or name not in _BOARDS:
+            raise _ProtocolError("board")
+        state = _BOARDS[name]
+        evidence = _text(message, "evidence")
+        target = self._target(run)
+        if target is None or not self._accepts_seq(run, seq):
+            return
+        if not run.ready:
+            self._count("not_ready")
+            return
+        if self._automation_active():
+            match_id, session = target
+            with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+                if not self._valid_binding(run, session, message):
+                    return
+                command = ObserveBoard(self._command_id(run, seq), self._clock(), state,
+                                       evidence=evidence, visit_id=run.sent_visit)
+                self._forward(match_id, session, command)
+
+    def _on_dart(self, run: _Run, message: dict) -> None:
+        seq = _sequence(message)
+        quality = message.get("quality")
+        if not isinstance(quality, str) or quality not in _QUALITIES:
+            raise _ProtocolError("quality")
+        hit = quality != "KEIN_TREFFER"
+        code = message.get("segment")
+        if (code is None and hit) or (code is not None and not isinstance(code, str)):
+            raise _ProtocolError("segment")
+        segment = None if code is None else parse_segment(code)
+        position = (_millimetres(message, "x_mm"), _millimetres(message, "y_mm")) if hit else None
+        target = self._target(run)
+        if target is None or not self._accepts_seq(run, seq):
+            return
+        if not run.ready:
+            self._count("not_ready")
+            return
+        match_id, session = target
+        if not self._automation_active():
+            return
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            if not self._valid_binding(run, session, message):
+                return
+            if not hit:
+                self._count("no_hit")
+                self._publish_status(notice="kein_treffer")
+                return
+            self._record_dart(run, match_id, session, seq, segment, position, quality)
+
+    def _record_dart(self, run, match_id, session, seq, segment, position, quality) -> None:
+        command = RecordDart(
+            command_id=self._command_id(run, seq),
+            at=self._clock(),
+            visit_id=run.sent_visit,
+            segment=segment,
+            source=Source.AUTOMATISCH,
+            position=position,
+            uncertain=quality != "SICHER",
+            detector=_DETECTOR,
+        )
+        if self._forward(match_id, session, command).status == "ACCEPTED":
+            self._publish_status(notice=None)
+
+    def _command_id(self, run: _Run, seq: int | str) -> str:
+        return f"live:{self._boot_id}:{run.number}:{seq}"
+
+    def _forward(self, match_id: str, session, command) -> Outcome:
+        try:
+            outcome = session.handle(command)
+        except Exception as exc:  # Unerwartet: lieber sichtbar anhalten als weiter automatisch zählen.
+            log.exception("Kommando %s fehlgeschlagen", command.command_id)
+            outcome = Outcome("NOT_SAVED", type(exc).__name__)
+        status = outcome.status
+        if status == "ACCEPTED":
+            run = self._run
+            if run is not None and run.match_id == match_id:
+                run.revision = session.state().revision
+            self._count("forwarded")
+            self._emit("state", match_id)
+            self._sync_visit()
+        elif status == "DUPLICATE":
+            self._count("duplicates")
+        elif status == "CONFLICT":
+            self._count("conflicts")
+            self._publish_status(notice="abgelehnt")
+        elif status == "REJECTED":
+            self._count("rejected")
+            self._publish_status(notice="abgelehnt")
+        else:
+            self._count("not_saved")
+            self._publish_status(automation="gestoppt", notice="automatik_gestoppt")
+        return outcome
