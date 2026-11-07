@@ -257,3 +257,10 @@ Status **SIMULIERT / HAND PLATZIERT**, Review ausstehend. Abstimmung nur auf See
 | Automat, Bild 0 | 70/85 = 82,4 % | 2 | 0 | nicht getrennt messbar |
 
 Bilder sind Wiederholungen derselben Darts, nicht 255 Versuche. 0 falsch bei 2 oder 1 Freigabe: Wilson [0; 65,8] und [0; 79,3] %. Die Schwellen sind an der Simulation gemessen; eine Übertragung auf Wurfdaten ist nicht belegt. Im Automaten sind 0 von 32 Entnahmen als leer gemeldet, die Leererkennung ist hier nicht Gegenstand.
+
+## Festlegungen nach Codex-Runde 3 PK-05c (07.11.2026)
+1. **Grenze, Manager-Entscheidung:** Zwei gleichzeitig ankommende Darts unter 8 mm Abstand mit gleicher Pose (Review BLOCKER Runde 3) sind Doppelankünfte, die sich physisch kaum von einem Dart trennen lassen: Barrels berühren sich bei rund 7 mm, zwischen zwei Würfen liegt mehr als die Ruhezeit 0,3 s. Das Ergebnis liegt innerhalb der Unsicherheit beider Spitzen, das Feld ist richtig, es fehlt ein Dart; das fällt auf und ist korrigierbar. Kein falsches Feld, Befund heruntergestuft auf dokumentierte Grenze. Prüffall für echte Würfe.
+2. **Frische Kontrolle:** Parameter einfrieren, dann ein neuer, zuvor nie ausgewerteter Seed als Abnahme. Seed wird erst nach dem Einfrieren gewählt und notiert.
+3. **Unsicherheit als Sperre:** `single.uncovered == 0` ist harte Abnahme, im Sweep und im Automaten aggregiert.
+4. **Formen:** Sweep mit Barrel-/Schaftradien im Bereich der echten Sets und Neigungen bis 75°. Kamerageometrie bleibt das aufgebaute Rig.
+5. **Schatten:** Angeschlossene texturerhaltende Schatten mit Spitzenversatz unter 3 px bleiben dokumentierte Grenze, sofern das Pixelbudget sie deckt; Test belegt die Deckung.
