@@ -271,14 +271,30 @@ class DetectionMachine:
         cv2.fillPoly(region, [np.round(calibration.to_image(ring)).astype(np.int32)], 255)
         return region
 
-    def _deviating_px(self, cid: str) -> int:
+    def _deviating_mask(self, cid: str) -> np.ndarray:
         high, low, region = self._empty_bounds[cid]
         image = self._current[cid]
         outside = self._strongest_channel(cv2.max(cv2.subtract(image, high), cv2.subtract(low, image)))
-        return cv2.countNonZero(cv2.inRange(outside, self._config.detection.diff_threshold, 255) & region)
+        return cv2.inRange(outside, self._config.detection.diff_threshold, 255) & region
+
+    def _deviating_px(self, cid: str) -> int:
+        return cv2.countNonZero(self._deviating_mask(cid))
 
     def _near_empty(self) -> bool:
-        return all(self._deviating_px(cid) <= self._config.empty_max_full_px for cid in self._calibrations)
+        if any(self._deviating_px(cid) > self._config.empty_max_full_px for cid in self._calibrations):
+            return False
+        # Die Kantentoleranz darf eine gespeicherte Dart-Projektion nicht verschlucken.
+        # Jede Kamera mit erhaltener Projektion sperrt LEER, unabhängig von der
+        # Kameramehrheit, die für eine Teilentnahme ausreicht.
+        return not any(self._present(dart) for dart in self._known)
+
+    def _present(self, dart: _KnownDart) -> bool:
+        for cid, mask in dart.masks.items():
+            total = cv2.countNonZero(mask)
+            kept = cv2.countNonZero(cv2.bitwise_and(mask, self._empty_mask(self._current, cid)))
+            if total and kept / total >= self._config.presence_min:
+                return True
+        return False
 
     # --- Übergänge --------------------------------------------------------------------------------
 
@@ -314,7 +330,8 @@ class DetectionMachine:
         else:
             occupied = {cid: self._empty_mask(self._current, cid) for cid in self._calibrations}
             self._known = [dart for dart in self._known
-                           if self._missing_cameras(dart, occupied) < self._config.removal_min_cameras]
+                           if self._missing_cameras(dart, occupied) < self._config.removal_min_cameras
+                           or self._present(dart)]
             self._shrink_masks(occupied)
             self._board = BoardObservation.BELEGT
 
@@ -377,9 +394,13 @@ class DetectionMachine:
         removal = bool(gone) or (removed_cameras >= config.removal_min_cameras and not confirmed)
         fresh_cameras = {c.camera_id for c in changes if c.dart is None and c.area_px >= detection.min_area_px
                          and c.observation is not None and c.observation.found}
-        unclear_removal = removal and not self._disturbed and len(fresh_cameras) >= config.removal_min_cameras
+        # Auch eine Entnahme kann durch freigelegte und verschobene Restdarts
+        # neue Strukturen liefern (HB1-04). Netto verschwundene Fläche in der
+        # Kameramehrheit hat Vorrang vor diesen vermeintlichen Treffern.
+        unclear_removal = (removal and removed_cameras < config.removal_min_cameras
+                           and not self._disturbed and len(fresh_cameras) >= config.removal_min_cameras)
         if removal and not unclear_removal:
-            self._known = [dart for dart in self._known if dart not in gone]
+            self._known = [dart for dart in self._known if dart not in gone or self._present(dart)]
             self._shrink_masks(occupied)
             self._settle_on_current()
             self._report(at, BoardObservation.TEILENTNAHME, "teilweise_rueckkehr", events)
@@ -428,7 +449,10 @@ class DetectionMachine:
 
     def _remember(self, dart: FusedDart, cleaned: Frames) -> _KnownDart:
         found = [o for o in dart.observations if o.found and o.axis_px is not None and o.axis_mm is not None]
-        masks = {cid: self._change_mask(self._base[cid], cleaned[cid]) for cid in self._calibrations}
+        # Verschobene Boardkanten sind keine Dart-Projektion. Sonst könnte ein
+        # Board-Versatz als bekannter Dart selbst nach der Entnahme LEER sperren.
+        masks = {cid: cv2.bitwise_and(self._change_mask(self._base[cid], cleaned[cid]),
+                                     self._deviating_mask(cid)) for cid in self._calibrations}
         return _KnownDart(dart.x_mm, dart.y_mm, {o.camera_id: o.axis_px for o in found},
                           {o.camera_id: o.axis_mm for o in found}, masks)
 
