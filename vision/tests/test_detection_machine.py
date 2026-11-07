@@ -45,6 +45,29 @@ def start(seed: int = 3) -> Sim:
     return sim
 
 
+@pytest.mark.parametrize("reset", [False, True], ids=["ohne_reset", "reset_visit"])
+@pytest.mark.parametrize("occupied", [False, True], ids=["wieder_leer", "dart_steckt"])
+def test_empty_motion_requires_fresh_confirmation_without_duplicate_board(reset, occupied):
+    """PK-08b Review 3: LEER bleibt als Zustand, seine Bestätigung muss neu entstehen."""
+    sim = start()
+    assert sim.machine.confirmed_empty
+    # Nur ein bewegtes Bild: keine Abdeckungsauswertung, Board bleibt LEER.
+    sim.hold(Scene(hand=True), DT)
+    assert sim.machine.board is BoardObservation.LEER
+    assert not sim.machine.confirmed_empty
+    if reset:
+        sim.machine.reset_visit()
+    scene = Scene((S20,)) if occupied else EMPTY
+    sim.hold(scene, CONFIRM - DT)
+    assert not sim.machine.confirmed_empty
+    assert boards(sim.events, BoardObservation.LEER) == []
+    sim.hold(scene, AFTER_CONFIRM)
+    assert sim.machine.confirmed_empty is (not occupied)
+    assert boards(sim.events, BoardObservation.LEER) == []
+    if occupied:
+        assert sim.machine.board is BoardObservation.BELEGT
+
+
 def throw(sim: Sim, *darts: Dart) -> tuple[Dart, ...]:
     on_board: tuple[Dart, ...] = ()
     for dart in darts:
