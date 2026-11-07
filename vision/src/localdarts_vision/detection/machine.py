@@ -1,7 +1,8 @@
 """PK-05 Teil b: Zustandsautomat über Bildsätze. Deterministisch; Zeiten kommen vom Aufrufer.
 
-`feed` vergleicht Bildsätze per Maximalaggregation der Farbdifferenzen, damit dünne Linien und gleich helle
-Farbänderungen erhalten bleiben. Die Leerprüfung läuft in voller Auflösung bei jedem Bildsatz, solange das Board
+`feed` vergleicht Bildsätze wie die Aufnahmesitzung (PK-11, PK-05f): Kantenlänge geviertelt (Flächenmittel), Gaußfilter
+5×5, dann zählen Pixel, deren stärkster Farbkanal über `motion_threshold` abweicht. Das mittelt das Sensorrauschen
+echter Kameras weg; Max-Pooling hätte es verstärkt und nie Ruhe zugelassen. Die Leerprüfung läuft in voller Auflösung bei jedem Bildsatz, solange das Board
 nicht als leer gilt. Sie zählt nur Pixel um das Board, die außerhalb des Wertebereichs der Referenz in ihrer direkten
 Umgebung liegen: So bleibt eine Lageverschiebung der Kanten um bis zu `empty_tolerance_px` folgenlos, ein Dart oder
 eine Lichtänderung nicht. Die teure Auswertung läuft nur einmal nach `settle_s` Ruhe. Sie darf 150 ms dauern, wenn der
@@ -27,6 +28,9 @@ Frames = dict[str, np.ndarray]
 Axis = tuple[tuple[float, float], tuple[float, float]]
 
 
+MOTION_MIN_PX = 40
+
+
 class BoardObservation(Enum):
     LEER = "leer"
     BELEGT = "belegt"
@@ -39,9 +43,9 @@ class MachineConfig:
     settle_s: float = 0.3                # so lange ohne Bewegung, bevor ausgewertet wird
     empty_confirm_s: float = 1.0         # so lange ununterbrochen ruhig und vollständig geprüft leer für LEER
     max_frame_gap_s: float = 1.0         # größere Lücke zwischen Bildsätzen unterbricht Ruhe und Bestätigung
-    scale_divisor: int = 4               # Kantenlänge des Max-Poolings der Bewegungsprüfung
-    motion_threshold: int = 20           # Farbdifferenz, ab der ein gepoolter Wert als geändert gilt
-    motion_min_px: int = 3               # so viele geänderte gepoolte Werte je Kamera gelten als Bewegung
+    scale_divisor: int = 4               # Kantenlänge, um die das Graubild der Bewegungsprüfung verkleinert wird
+    motion_threshold: int = 12           # Differenz im geglätteten, verkleinerten Bild, ab der ein Pixel als geändert gilt
+    motion_min_px: int = MOTION_MIN_PX   # so viele geänderte Pixel im verkleinerten Bild je Kamera gelten als Bewegung
     empty_max_full_px: int = 60          # höchstens so viele Pixel dürfen je Kamera von der Referenz abweichen (PK-05e: leer höchstens 32, belegt in jeder Kamera mindestens 442)
     empty_tolerance_px: int = 2          # so weit dürfen Kanten gegenüber der Referenz wandern (gemessen bis 1,1 px, Vertrag 1,5 px)
     empty_radius_mm: float = 350.0       # nur hier zählt die Leerprüfung; außerhalb liegt der Raum hinter dem Board
@@ -122,6 +126,7 @@ class DetectionMachine:
         self._empty_bounds: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         self._base: Frames = {}
         self._current: Frames | None = None    # letzter gültiger Bildsatz
+        self._reduced: tuple[Frames, dict[str, np.ndarray]] | None = None   # verkleinerte Bilder von `_current`
         self._known: list[_KnownDart] = []
         self._empty_masks: dict[int, np.ndarray] = {}   # nur innerhalb eines Aufrufs gültig
         self._last_motion = float("-inf")
@@ -214,13 +219,27 @@ class DetectionMachine:
     def _difference(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         return self._strongest_channel(cv2.absdiff(a, b))
 
-    def _moved(self, previous: Frames, current: Frames) -> bool:
+    def _reduce(self, image: np.ndarray) -> np.ndarray:
+        """Kantenlänge durch `scale_divisor` (Flächenmittel), Gaußfilter 5×5. Die Farbkanäle bleiben getrennt, damit
+        eine Farbänderung gleicher Grauhelligkeit sichtbar bleibt."""
         step = max(1, self._config.scale_divisor)
-        kernel = np.ones((step, step), np.uint8)
+        height, width = image.shape[:2]
+        small = cv2.resize(image, (max(1, width // step), max(1, height // step)), interpolation=cv2.INTER_AREA)
+        return cv2.GaussianBlur(small, (5, 5), 0)
+
+    def _reduced_of(self, frames: Frames) -> dict[str, np.ndarray]:
+        cached = self._reduced
+        if cached is not None and cached[0] is frames:
+            return cached[1]
+        return {cid: self._reduce(frames[cid]) for cid in self._calibrations}
+
+    def _moved(self, previous: Frames, current: Frames) -> bool:
+        before, after = self._reduced_of(previous), self._reduced_of(current)
+        self._reduced = (current, after)
         threshold = self._config.motion_threshold
-        for cid, image in current.items():
-            pooled = cv2.dilate(self._difference(previous[cid], image), kernel)[::step, ::step]
-            if np.count_nonzero(pooled >= threshold) >= self._config.motion_min_px:
+        for cid in self._calibrations:
+            changed = self._difference(before[cid], after[cid]) > threshold
+            if np.count_nonzero(changed) >= self._config.motion_min_px:
                 return True
         return False
 
