@@ -58,3 +58,10 @@ Gespeichert werden nur Änderungspixel außerhalb der tolerierten Referenz-Kante
 CLI mit `--modus automat --lage keine`: ebenfalls 32/32; 85 Platzierungen (2 korrekt `SICHER`, 68 korrekt `UNSICHER`, 14 falsch `UNSICHER`, 1 nicht erkannt, 0 falsch `SICHER`). Ausgabe: `%TEMP%\pk05e-r2-final-automat-20261107-063011\`. Abweichung zur früheren Auswertung: keine Lagekorrektur; die Datensatz-Kalibrierkopie enthält keine `board_reference.png`, die ursprünglichen Kalibrierordner sind nicht lesbar. Ein Ereignis ohne Platzierung verbleibt bei `0008_P02-02-before` (Dartzahl unverändert, keine Entnahme); mit der unveränderten Maschine aus `HEAD` identisch reproduziert.
 
 **Tests:** Vorgegebener Aufruf aus `vision` mit der bestehenden Projekt-venv und `PYTHONPATH=src`: `python -m pytest -p no:cacheprovider tests/test_detection_empty.py tests/test_detection_motion.py tests/test_detection_machine.py -q`. **177 bestanden, null Fehler, null übersprungen**, 1.039,25 s unter paralleler Rechnerlast: 63 Leererkennung, 29 Bewegung, 85 Zustandsmaschine, einschließlich `replay` und `sweep`. Tests unverändert, keine vermuteten Testfehler. `observe.py`, `fuse.py` und Pakete unverändert; keine venv im Worktree, kein Commit.
+
+## Festlegungen nach Codex-Runde 2 (07.11.2026), Manager
+Die Befunde zeigen synthetische Randfälle; weitere Regelrunden ohne echte Würfe bringen zunehmend Überanpassung. Deshalb bewusste, offene Grenzen, an echten Würfen zu prüfen:
+- **Präsenz bei Schattenwegfall:** Eine fremde dünne Struktur neben wegfallendem Schatten kann `LEER` erreichen (Review BLOCKER, heruntergestuft; dasselbe 1-px-Muster wie Grenze 2). Falsches `LEER` bleibt bei echten Darts unbelegt, kein echter Fall in 89 belegten Zuständen.
+- **Teilentnahme mit gleichzeitigem Lagesprung 1 px** kann einen `UNSICHER`-Kandidaten erzeugen: provisorisch, sichtbar, korrigierbar. Gemessener Sprung bisher unter 0,7 px.
+- **`LEER` bleibt aus** bei künstlich geschrumpfter Maske und Lagesprung: Sichere Richtung; Weiterschalten bleibt manuell möglich.
+- **`0008_P02-02-before`:** Trefferereignis ohne Dartänderung, Ursache offen; beim ersten Spieltest gezielt beobachten.
