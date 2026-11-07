@@ -7,6 +7,7 @@ den eigenen Zustand und wird nie während Sitzungs- oder Rückrufaufrufen gehalt
 
 from __future__ import annotations
 
+import codecs
 import json
 import logging
 import math
@@ -39,6 +40,7 @@ _STOP_DELIVERY_SECONDS = 1.0
 _TERMINATE_SECONDS = 2.0
 _POLL_SECONDS = 0.01
 _MAX_TEXT = 500
+_STDERR_BYTES = 65_536
 _COUNTERS = (
     "lines", "forwarded", "duplicates", "rejected", "conflicts", "not_saved", "discarded",
     "ignored_unknown", "protocol_errors", "no_hit", "not_ready", "stale", "restarts",
@@ -63,6 +65,7 @@ def _popen(command: list[str]) -> subprocess.Popen:
         command,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
@@ -110,6 +113,7 @@ class _Run:
         self.revision: int | None = None
         self.lost = 0
         self.stop_written = threading.Event()
+        self.stderr_thread: threading.Thread | None = None
         self._outbox: deque[dict] = deque(maxlen=_OUTBOX_SIZE)
         self._changed = threading.Condition()
         self._closed = False
@@ -234,6 +238,7 @@ class LiveBridge:
         self._cameras: dict = {}
         self._calibration = ""
         self._notice: str | None = None
+        self._stderr = ""
 
     # ------------------------------------------------------------ öffentlich
 
@@ -252,6 +257,7 @@ class LiveBridge:
                 "run": self._run_number,
                 "automation": self._automation,
                 "notice": self._notice,
+                "stderr": self._stderr,
             }
 
     def start(self) -> None:
@@ -424,6 +430,10 @@ class LiveBridge:
             self._reason, self._cameras, self._calibration = "", {}, ""
             attached = self._attached
         self._emit("live", attached)
+        if getattr(proc, "stderr", None) is not None:
+            run.stderr_thread = threading.Thread(
+                target=self._read_stderr, args=(run,), name=f"live-stderr-{number}", daemon=True)
+            run.stderr_thread.start()
         if self._stopped.is_set():  # stop() lief vor der Anmeldung und kennt diesen Lauf nicht.
             _shut_down(run, self._grace)
         self._sync_visit()
@@ -436,6 +446,27 @@ class LiveBridge:
         except (OSError, ValueError) as exc:
             log.warning("Lesen vom Worker abgebrochen: %s", exc)
 
+    def _read_stderr(self, run: _Run) -> None:
+        """Unabhängig von stdout leeren, auch ohne Zeilenumbruch und bei UTF-8-Teilzeichen."""
+        stream = run.proc.stderr
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        try:
+            while True:
+                chunk = stream.buffer.read1(4096)
+                text = decoder.decode(chunk, final=not chunk)
+                if text:
+                    with self._lock:
+                        tail = (self._stderr + text).encode("utf-8")[-_STDERR_BYTES:]
+                        self._stderr = tail.decode("utf-8", errors="ignore")
+                        attached = self._attached
+                    self._emit("live", attached)
+                if not chunk:
+                    break
+        except (OSError, ValueError):
+            pass
+        finally:
+            stream.close()
+
     def _finish(self, run: _Run) -> bool:
         """Räumt den Lauf ab. True bei geplantem Match-Wechsel."""
         with self._lock:
@@ -445,6 +476,8 @@ class LiveBridge:
             target = self._attached if run.match_id == self._attached else None
         if run.proc.poll() is None:  # stdout zu, Prozess lebt noch
             _shut_down(run, self._grace)
+        if run.stderr_thread is not None:
+            run.stderr_thread.join(_TERMINATE_SECONDS)
         run.close()
         if retiring:
             return True
@@ -555,7 +588,10 @@ class LiveBridge:
         reason, calibration = _text(message, "reason"), _text(message, "calibration")
         if run.blocked:
             reason = self._reason
-        self._publish_status(reason=reason, cameras=cameras, calibration=calibration)
+        fields = dict(reason=reason, cameras=cameras, calibration=calibration)
+        if ready and not run.blocked and self._notice in ("worker_ausfall", "worker_fehler"):
+            fields["notice"] = None
+        self._publish_status(**fields)
         self._set_ready(run, ready and not run.blocked)
 
     def _set_ready(self, run: _Run, ready: bool) -> None:

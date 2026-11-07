@@ -300,6 +300,7 @@ def create_app(
                 return
             await websocket.accept()
             await websocket.send_json({"type": "state", "state": state})
+            await websocket.send_json({"type": "live", "live": bridge.status()})
             await _stream(websocket, subscription)
         except (WebSocketDisconnect, RuntimeError):
             pass

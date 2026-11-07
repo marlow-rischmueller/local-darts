@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as logic from "../../src/localdarts/server/static/logic.js";
+import { liveHarness } from "./live-harness.mjs";
 
 const { viewModel, segmentFromInput, newCommand, nextPollDelay } = logic;
 
@@ -171,4 +172,67 @@ test("nextPollDelay steigt und ist begrenzt", () => {
   assert.ok(delays[39] <= 60000);
   assert.equal(delays[39], delays[38]);
   assert.ok(nextPollDelay(1000) <= 60000);
+});
+
+// PK-08c: echte Nachrichtenverarbeitung und sichtbare Ausgabe der app.js.
+// Texte/DOM-IDs sind frei; der konkrete Worker-Grund muss erkennbar bleiben.
+const liveStatus = (over = {}) => ({
+  enabled: true, running: true, ready: true, reason: "Testworker bereit",
+  cameras: {}, calibration: "test", attached_match: "m1", counters: {},
+  run: 1, automation: "aktiv", notice: null, ...over,
+});
+
+test("Live-Status ist beim Verbinden auch ohne späteren Statuswechsel sichtbar", async () => {
+  const ui = await liveHarness(state(), liveStatus({ ready: false, reason: "Kalibrierung Test fehlt" }),
+    { initialLive: true });
+  assert.deepEqual(ui.failures, []);
+  assert.match(ui.text(), /Kalibrierung Test fehlt/);
+});
+
+test("live-Nachricht zeigt Worker-Ausfall und lässt manuelle Eingabe nutzbar", async () => {
+  const ui = await liveHarness(state(), liveStatus());
+  await ui.message({ type: "live", live: liveStatus({
+    running: false, ready: false, reason: "Worker Testabsturz", notice: "worker_ausfall",
+  }) });
+  assert.equal(ui.nodes.get("numbers").children[0].disabled, false);
+  await ui.clickNumber();
+  const request = ui.requests.find((r) => r.init.method === "POST");
+  assert.ok(request, "manueller Dart muss gesendet werden");
+  const body = JSON.parse(request.init.body);
+  assert.equal(body.type, "record_dart");
+  assert.equal(body.source, "MANUELL");
+  assert.match(ui.text(), /Worker Testabsturz/);
+});
+
+test("dart_verworfen ist sichtbar und verlangt manuelles Nachtragen", async () => {
+  const ui = await liveHarness(state(), liveStatus());
+  const rest = ui.nodes.get("players").textContent;
+  await ui.message({ type: "live", live: liveStatus({ notice: "dart_verworfen" }) });
+  assert.equal(ui.nodes.get("players").textContent, rest, "Live-Hinweis verändert keinen Spielstand");
+  assert.match(ui.text(), /verworfen/i);
+  assert.match(ui.text(), /manuell|nachtragen/i);
+});
+
+test("Live-Wiederkehr aktualisiert den sichtbaren Status ohne state-Nachricht", async () => {
+  const ui = await liveHarness(state(), liveStatus());
+  await ui.message({ type: "live", live: liveStatus({ ready: false, reason: "Kamera Testausfall" }) });
+  assert.match(ui.text(), /Kamera Testausfall/);
+  await ui.message({ type: "live", live: liveStatus({ reason: "Kamera Testwiederkehr" }) });
+  assert.match(ui.text(), /Kamera Testwiederkehr/);
+  assert.doesNotMatch(ui.text(), /Kamera Testausfall/);
+});
+
+test("Neuverbindung ohne live-Nachricht verwirft den veralteten Live-Status", async () => {
+  const ui = await liveHarness(state(), liveStatus({ reason: "Veralteter Testgrund bereit" }),
+    { initialLive: true });
+  assert.match(ui.text(), /Veralteter Testgrund bereit/);
+  await ui.reconnect();
+  assert.doesNotMatch(ui.text(), /Veralteter Testgrund bereit/);
+});
+
+test("Neuverbindung zeigt den neu gesendeten Live-Status", async () => {
+  const ui = await liveHarness(state(), liveStatus({ reason: "Alter Testgrund" }), { initialLive: true });
+  await ui.reconnect();
+  await ui.message({ type: "live", live: liveStatus({ ready: false, reason: "Neuer Testgrund" }) });
+  assert.match(ui.text(), /Neuer Testgrund/);
 });
