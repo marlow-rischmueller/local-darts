@@ -184,7 +184,8 @@ class DetectionMachine:
         if moved:
             self._last_motion = at
             self._confirmed_empty = False
-        if gap or self._board is BoardObservation.LEER or not self._near_empty():
+            self._confirm_since = None
+        if gap or self.confirmed_empty or not self._near_empty():
             self._confirm_since = None
         elif self._confirm_since is None:
             self._confirm_since = at
@@ -288,7 +289,7 @@ class DetectionMachine:
 
     def _confirm_empty(self, at: float, events: list) -> None:
         since = self._confirm_since
-        if self._board is BoardObservation.LEER or since is None or at - since < self._config.empty_confirm_s:
+        if self.confirmed_empty or since is None or at - since < self._config.empty_confirm_s:
             return
         self._settle_on_current()
         self._known = []
