@@ -57,6 +57,12 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 - `command_id`: `live:<boot>:<lauf>:<seq>`. `boot` ist je Bridge-Instanz eindeutig (Standard zufällig, in Tests injizierbar über `boot_id`). Eigene IDs wie `lost` und `end` enthalten `boot` ebenfalls.
 - Hub: `live` belegt einen eigenen Platz je Abonnement (nur der neueste Stand). Ein `state` wird nie durch `live` verdrängt.
 
+## Festlegungen PK-08c (07.11.2026)
+- `status()["stderr"]` ist das jüngste stderr-Ende als Text, maximal 65.536 UTF-8-Bytes. Separates Lesen verhindert blockierte Worker; das Ende bleibt über Ausfall und Neustart erhalten.
+- Keine Neustartgrenze: Nach 1, 2, 5, 10 s bleibt der Backoff bei 30 s. Der Ausfall bleibt sichtbar, manuelles Spielen bleibt möglich.
+- Bei aktiviertem Live folgt beim WebSocket-Verbinden auf den initialen `state` der aktuelle `live`-Status, auch ohne weiteren Worker-Statuswechsel. Ohne Live bleibt der manuelle Stream unverändert. Die UI zeigt Ausfall, Wiederkehr und `dart_verworfen` mit Aufforderung zum manuellen Nachtragen. Wiederbereitschaft löscht den Worker-Ausfallhinweis.
+- Live bleibt optional und standardmäßig aus. Prozessprüfungen verwenden ausschließlich externe Testdaten und Fake-Worker, keine Kamera oder produktive Kalibrierung.
+
 ## Festlegungen PK-08b (07.11.2026)
 - `live.main(argv, *, stdin, stdout, stderr, source_factory, clock, sleep) -> int`. `source_factory(devices)` liefert `start()`, `stop()`, `frames()` (blockiert, Dict je Kamera oder `None` bei unvollständigem Satz), `status()`. Identitätsprüfung liegt in der Quelle. Zeit für `feed` aus `clock()` direkt nach `frames()`.
 - `live.compensate` und `live.DetectionMachine` sind Modulattribute. Kalibrierverzeichnis `<dir>/<Kamera>/board.json` und `board_reference.png`.

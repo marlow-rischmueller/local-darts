@@ -24,6 +24,7 @@ const app = {
   matchId: new URLSearchParams(location.search).get("match"),
   state: null,
   vm: null,
+  live: null,
   multiplier: 1,
   correcting: null,
   inputVisit: null,
@@ -126,6 +127,10 @@ function connect() {
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === "state") applyState(msg.state);
+      if (msg.type === "live") {
+        app.live = msg.live;
+        renderLive();
+      }
     } catch { /* ungültige Nachricht ignorieren */ }
   };
   ws.onclose = () => {
@@ -204,12 +209,30 @@ async function send(build, lockKey, cooldownMs = 0) {
 
 /* Darstellung */
 
+function renderLive() {
+  const live = app.live;
+  if (!live || !live.enabled) { show($("live-status"), ""); return; }
+  const active = live.ready && live.automation !== "gestoppt";
+  const parts = [active ? "Live-Erkennung bereit" : "Live-Erkennung ausgefallen oder nicht bereit. Manuell weiterspielen."];
+  if (live.reason) parts.push(live.reason);
+  const notices = {
+    dart_verworfen: "Dart verworfen. Bitte manuell nachtragen.",
+    automatik_gestoppt: "Automatik gestoppt: Aktion nicht gespeichert.",
+    kein_treffer: "Kein Treffer erkannt. Bitte Wurf prüfen.",
+    protokollfehler: "Protokollfehler bei der Live-Erkennung.",
+    abgelehnt: "Automatisches Kommando abgelehnt. Bitte Stand prüfen.",
+  };
+  if (notices[live.notice]) parts.push(notices[live.notice]);
+  show($("live-status"), parts.join(" "));
+}
+
 function render() {
   if (!app.state) return;
   const vm = viewModel(app.state);
   app.vm = vm;
   $("start").hidden = true;
   $("game").hidden = false;
+  renderLive();
 
   const banner = $("banner");
   const text = vm.banner === "SIEGER" ? `Sieger: ${vm.winner}` : BANNERS[vm.banner];
