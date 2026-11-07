@@ -1,4 +1,5 @@
 import { viewModel, segmentFromInput, newCommand, nextPollDelay } from "./logic.js";
+import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 
 const $ = (id) => document.getElementById(id);
 const BANNERS = {
@@ -25,6 +26,7 @@ const app = {
   state: null,
   vm: null,
   live: null,
+  report: null,
   multiplier: 1,
   correcting: null,
   inputVisit: null,
@@ -80,7 +82,7 @@ async function api(method, path, body, timeoutMs = REQUEST_TIMEOUT_MS) {
     try { r = await fetch(path, init); } catch (e) { throw ctl.signal.aborted ? timeout() : e; }
     let data = null;
     try { data = await r.json(); } catch { if (ctl.signal.aborted) throw timeout(); data = null; }
-    return { code: r.status, data };
+    return { code: r.status, data, report: r.headers?.get("X-LocalDarts-Report") };
   } finally {
     clearTimeout(timer);
   }
@@ -126,7 +128,7 @@ function connect() {
   ws.onmessage = (ev) => {
     try {
       const msg = JSON.parse(ev.data);
-      if (msg.type === "state") applyState(msg.state);
+      if (msg.type === "state") { if (msg.report) app.report = msg.report; applyState(msg.state); }
       if (msg.type === "live") {
         app.live = msg.live;
         renderLive();
@@ -185,6 +187,7 @@ async function send(build, lockKey, cooldownMs = 0) {
     return;
   }
   const d = res.data || {};
+  if (res.report) app.report = { saved: res.report === "saved" };
   if (d.state) applyState(d.state);
   if (res.code === 200) {
     setConn(true, "Verbunden");
@@ -204,12 +207,15 @@ async function send(build, lockKey, cooldownMs = 0) {
   } else {
     show($("notice"), `Abgelehnt: ${d.reason || d.detail || res.code}`);
   }
+  if (app.report && !app.report.saved) show($("notice"), "Spiel gespeichert, Zusatzbericht nicht gespeichert. JSON-Download erneut versuchen.");
   render();
+  return res.code === 200;
 }
 
 /* Darstellung */
 
 function renderLive() {
+  renderDiagnostics();
   const live = app.live;
   if (!live || !live.enabled) { show($("live-status"), ""); return; }
   const active = live.ready && live.automation !== "gestoppt";
@@ -265,7 +271,10 @@ function render() {
     b.append(el("span", "slot-n", `Dart ${i + 1}`));
     b.append(el("span", "slot-v", s.empty ? "-" : s.segment));
     const marks = [];
-    if (s.uncertain) marks.push("unsicher");
+    if (!s.empty) marks.push(s.source === "MANUELL" ? "manuell ergänzt" :
+      `${s.corrected ? "manuell bestätigt; Automatik: " : ""}${s.uncertain ? "UNSICHER" : "SICHER"}`);
+    if (!s.empty) marks.push(`${s.voided ? 0 : s.points} Punkte`);
+    if (s.voided) marks.push("nicht gewertet");
     if (s.corrected) marks.push("korrigiert");
     if (marks.length) b.append(el("span", "slot-m", marks.join(", ")));
     if (s.uncertain) b.classList.add("uncertain");
@@ -285,12 +294,15 @@ function render() {
     const again = slots.querySelector(`[data-slot="${focusedSlot}"]`);
     if (again && !again.disabled) again.focus();
   }
+  renderBoard();
+  renderRemoved();
   $("sum").textContent = String(vm.visit.sum);
 
   const flags = $("flags");
   flags.replaceChildren();
   flags.append(el("span", "flag", BOARD[vm.board] || ""));
   flags.append(el("span", vm.armed ? "flag" : "flag bad", vm.armed ? "Automatik bereit" : "Automatik gesperrt"));
+  if (app.report && !app.report.saved) flags.append(el("span", "flag bad", "Zusatzbericht NICHT gespeichert"));
   for (const w of vm.warnings) flags.append(el("span", "flag bad", WARNINGS[w] || w));
 
   const ended = vm.status === "BEENDET" || vm.status === "ABGEBROCHEN";
@@ -310,17 +322,26 @@ function render() {
   $("pause").disabled = lock || app.inflight.has("mode");
   $("pause").textContent = vm.mode === "PAUSE" ? "Fortsetzen" : "Pause";
   $("abort").disabled = lock;
+  const selected = (app.state.darts || []).find((d) => d.dart_id === app.correcting);
+  const editable = !ended && vm.mode !== "PAUSE" && selected && !selected.removed
+    && selected.visit_id === app.state.current_visit_id && app.state.phase !== "FINAL";
+  $("remove-dart").hidden = !editable;
+  $("reset-correction").hidden = !editable || !selected.corrected;
+  $("new-501").hidden = !ended;
+  $("end-test").hidden = false;
+  $("report-download").href = `/api/matches/${encodeURIComponent(app.matchId)}/report`;
+  renderDiagnostics();
   if (ended && $("confirm").open) $("confirm").close();
 }
 
-function submitSegment(segment) {
+function submitSegment(segment, position) {
   const st = app.state;
   if (!st) return;
   if (app.correcting) {
     const dart = (st.darts || []).find((x) => x.dart_id === app.correcting);
     if (!dart || dart.visit_id !== st.current_visit_id) return;
     const id = app.correcting;
-    send((cid) => ({ type: "correct_dart", command_id: cid, dart_id: id, segment, base_revision: st.revision }),
+    send((cid) => ({ type: "correct_dart", command_id: cid, dart_id: id, segment, base_revision: st.revision, ...(position ? { position } : {}) }),
       `correct:${id}`);
   } else {
     const visit = st.current_visit_id;
@@ -329,7 +350,127 @@ function submitSegment(segment) {
   }
 }
 
+function renderDiagnostics() {
+  const node = $("diagnostic-json");
+  if (node) node.textContent = JSON.stringify({ match: app.state, live: app.live, report: app.report }, null, 2);
+}
+
+function selectDart(id) {
+  app.correcting = id;
+  app.inputGen++;
+  app.inputVisit = app.state.current_visit_id;
+  render();
+}
+
+function editDart(type, id) {
+  const st = app.state;
+  if (!st) return;
+  send((cid) => ({ type, command_id: cid, dart_id: id, base_revision: st.revision }), `${type}:${id}`);
+}
+
+function renderRemoved() {
+  const box = $("removed-darts");
+  box.replaceChildren();
+  const ended = ["BEENDET", "ABGEBROCHEN"].includes(app.state.status);
+  for (const dart of app.vm.visit.removed) {
+    const row = el("div", "removed-row");
+    row.append(el("span", "", `Entfernt: ${dart.dart_id} · ${dart.segment} ? Rohfeld ${dart.raw_segment} · ${dart.uncertain ? "UNSICHER" : "SICHER"}`));
+    const restore = el("button", "", "Wiederherstellen");
+    restore.type = "button";
+    restore.dataset.dartId = dart.dart_id;
+    restore.disabled = ended || app.state.mode === "PAUSE" || app.vm.visit.slots.every((s) => !s.empty);
+    restore.addEventListener("click", () => editDart("restore_dart", dart.dart_id));
+    row.append(restore);
+    box.append(row);
+  }
+}
+
+function renderBoard() {
+  const svg = $("board-host").querySelector("svg");
+  if (!svg) return;
+  const layer = svg.querySelector('[data-layer="markers"]');
+  const darts = app.vm.visit.darts.filter((d) => !d.removed);
+  const point = (d) => d.corrected ? d.corrected_position : d.position;
+  const located = darts.filter((d) => Array.isArray(point(d)));
+  const anchors = labelOffsets(located.map((d) => {
+    const p = point(d);
+    return { x: p[0], y: -p[1] };
+  }));
+  const markup = located.map((d, index) => {
+    const [x, y] = point(d);
+    const a = anchors[index];
+    const raw = d.corrected_position && d.position;
+    return `<g class="game-marker ${d.uncertain ? "uncertain" : "certain"} ${d.dart_id === app.correcting ? "selected" : ""} ${d.voided ? "voided" : ""}" data-dart-id="${escapeHTML(d.dart_id)}" role="button" tabindex="0" aria-label="Dart ${d.slot}, ${d.voided ? "nicht gewertet, " : ""}${d.source === "MANUELL" ? "manuell ergänzt" : d.uncertain ? "UNSICHER" : "SICHER"}">
+      ${raw ? `<path class="raw-point" d="M ${raw[0]-3} ${-raw[1]-3} l 6 6 M ${raw[0]-3} ${-raw[1]+3} l 6 -6"/><line class="correction-line" x1="${raw[0]}" y1="${-raw[1]}" x2="${x}" y2="${-y}"/>` : ""}
+      <circle class="hit-target" cx="${x}" cy="${-y}" r="8"/>
+      <circle class="position-point" cx="${x}" cy="${-y}" r="1.5"/>
+      <line x1="${x}" y1="${-y}" x2="${a.x}" y2="${a.y}"/>
+      <circle class="marker-label-bg" cx="${a.x}" cy="${a.y}" r="6"/>
+      <text x="${a.x}" y="${a.y}" text-anchor="middle" dominant-baseline="central">${d.slot}</text></g>`;
+  }).join("");
+  const rawOnly = darts.filter((d) => d.corrected && !d.corrected_position && d.position).map((d) => {
+    const [x, y] = d.position;
+    return `<g class="game-marker raw-only" data-dart-id="${escapeHTML(d.dart_id)}" role="button" tabindex="0" aria-label="Rohposition Dart ${d.slot}; aktuelle Korrektur ohne Position"><path class="raw-point" d="M ${x-3} ${-y-3} l 6 6 M ${x-3} ${-y+3} l 6 -6"/><text x="${x+8}" y="${-y}">R${d.slot}</text></g>`;
+  }).join("");
+  layer.replaceChildren();
+  layer.insertAdjacentHTML("beforeend", markup + rawOnly);
+  for (const marker of layer.querySelectorAll("[data-dart-id]")) {
+    marker.addEventListener("click", (ev) => { ev.stopPropagation(); selectDart(marker.dataset.dartId); });
+    marker.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectDart(marker.dataset.dartId); }
+    });
+  }
+  $("board-hint").textContent = app.correcting
+    ? "Position korrigieren: auf das Board klicken. Die Rohposition bleibt gespeichert."
+    : "Dart 1–3 auswählen, dann zur Korrektur auf das Board klicken.";
+}
+
+function returnToStart() {
+  clearTimeout(app.timer);
+  const socket = app.socket;
+  app.socket = null;
+  if (socket) socket.close();
+  app.state = null;
+  app.vm = null;
+  app.live = null;
+  app.matchId = null;
+  app.correcting = null;
+  app.inputVisit = null;
+  history.replaceState(null, "", location.pathname || "/");
+  $("game").hidden = true;
+  $("start").hidden = false;
+  loadResumable();
+}
+
 function buildPad() {
+  $("board-host").insertAdjacentHTML("beforeend", boardMarkup());
+  const board = $("board-host").querySelector("svg");
+  if (board) board.addEventListener("click", (ev) => {
+    if (!app.correcting || !app.state || app.state.mode === "PAUSE"
+      || ["BEENDET", "ABGEBROCHEN"].includes(app.state.status)
+      || app.state.phase === "FINAL") return;
+    const p = clickToBoard(ev.clientX, ev.clientY, board.getBoundingClientRect(), board.getAttribute("viewBox"));
+    const segment = segmentAt(p.x_mm, p.y_mm);
+    if (segment) submitSegment(segment, [p.x_mm, p.y_mm]);
+  });
+  $("remove-dart").addEventListener("click", () => editDart("remove_dart", app.correcting));
+  $("reset-correction").addEventListener("click", () => editDart("reset_dart_correction", app.correcting));
+  $("new-501").addEventListener("click", returnToStart);
+  $("end-test").addEventListener("click", async () => {
+    if (!app.state) return;
+    const id = app.matchId;
+    if (!["BEENDET", "ABGEBROCHEN"].includes(app.state.status)) {
+      const accepted = await send((cid) => newCommand("abort", {}, () => cid), "abort");
+      if (!accepted) return;
+    }
+    try {
+      const result = await api("POST", `/api/matches/${encodeURIComponent(id)}/end-test`, {});
+      if (result.code !== 200) { show($("notice"), "Live-Stopp fehlgeschlagen. Serverterminal mit Strg+C schließen."); return; }
+      const reportFailed = app.report && !app.report.saved;
+      returnToStart();
+      show($("start-msg"), `Test beendet. Serverterminal mit Strg+C schließen. Spieldaten sind lokal gespeichert.${reportFailed ? " Zusatzbericht nicht gespeichert; JSON-Download erneut versuchen." : ""}`);
+    } catch { show($("notice"), "Keine Stoppbestätigung. Serverterminal mit Strg+C schließen."); }
+  });
   const box = $("numbers");
   for (let n = 1; n <= 20; n++) {
     const b = el("button", "num", String(n));
@@ -378,6 +519,7 @@ function buildPad() {
 function enterMatch(id) {
   app.matchId = id;
   app.state = null;
+  app.report = null;
   history.replaceState(null, "", `?match=${encodeURIComponent(id)}`);
   loadState().catch(() => {}).then(() => connect());
 }
