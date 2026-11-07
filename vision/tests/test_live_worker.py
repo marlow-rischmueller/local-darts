@@ -738,6 +738,100 @@ def _worker_messages(worker, kind):
 
 
 @pytest.mark.parametrize("how", ["bind", "reset_visit"])
+@pytest.mark.parametrize("occupied", [False, True], ids=["wieder_leer", "dart_steckt"])
+def test_review3_motion_after_stale_leer_recovers_worker_bridge(monkeypatch, tmp_path, how, occupied):
+    """Echte Worker-Zeilen -> JSONL-Reader -> Bridge -> persistierte GameSession."""
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.syspath_prepend(str(root / "app" / "src"))
+    monkeypatch.syspath_prepend(str(root / "app" / "tests"))
+    from localdarts.game import BoardState, CorrectDart, parse_segment
+    from localdarts_vision.detection import BoardObservation
+    from test_live_bridge import Env, wait_for
+
+    env = Env(tmp_path)
+    try:
+        env.start()
+        env.ready()
+        env.board(1, "LEER")
+        env.dart(2)
+        worker = _synchronous_worker()
+        assert env.binding() == worker._binding == 1
+        worker._seq = 2  # Bereits an die Bridge gelieferter Spielbeginn.
+        cursor = 0
+        tick = 0
+
+        def step(scene=EMPTY, *, missing=False):
+            nonlocal cursor, tick
+            worker._step(None if missing else render_all(scene, SEED, tick), tick * DT,
+                         worker._rebinds)
+            tick += 1
+            lines = worker._stdout.getvalue().splitlines()
+            result = [_strict(line) for line in lines[cursor:]]
+            cursor = len(lines)
+            return result
+
+        for message in step(missing=True):
+            env.line(message)
+        assert env.view().board is BoardState.UNBEKANNT and not env.view().armed
+        pending = []
+        for _ in range(20):
+            for message in step():
+                if message["type"] == "board" and message["board"] == "LEER":
+                    pending.append(message)
+                else:
+                    env.line(message)
+        assert len(pending) == 1 and pending[0]["binding"] == 1
+        assert worker._machine.confirmed_empty
+        view = env.view()
+        outcome = env.session.handle(CorrectDart(
+            "review3-correction", env.clock(), view.darts[-1].dart_id,
+            parse_segment("S20"), view.revision))
+        assert outcome.status == "ACCEPTED"
+        env.bridge.notify_changed(env.mid)
+        wait_for(lambda: env.binding() > 1, what="Marke nach manueller Revision")
+        corrected = env.view()
+        stale = env.counters["stale"]
+        env.line(pending[0])
+        assert env.counters["stale"] == stale + 1
+        assert env.view() == corrected
+
+        # Bewegung vor Übernahme der neuen Marke entwertet das alte LEER.
+        for message in step(Scene(hand=True)):
+            env.line(message)
+        assert worker._machine.board is BoardObservation.LEER
+        assert not worker._machine.confirmed_empty
+        worker._handle_line(json.dumps({"type": how, "binding": env.binding(), "visit_id": "v1"}))
+        scene = Scene((S20,)) if occupied else EMPTY
+        after_motion = []
+        for _ in range(10):  # 0.9 s seit erstem Rückkehrbild: noch keine Bestätigung.
+            after_motion.extend(step(scene))
+        assert not any(m["type"] == "board" and m["board"] == "LEER" for m in after_motion)
+        for _ in range(20):
+            after_motion.extend(step(scene))
+        repeated = [m for m in after_motion if m["type"] == "board" and m["board"] == "LEER"]
+        assert len(repeated) == (0 if occupied else 1), after_motion
+        if occupied:
+            for message in after_motion:
+                if message["type"] != "dart":
+                    env.line(message)
+            assert not worker._machine.confirmed_empty
+            assert env.view().board is BoardState.UNBEKANNT and not env.view().armed
+        else:
+            for message in after_motion:
+                env.line(message)
+            recovered = env.view()
+            assert recovered.board is BoardState.LEER_VERIFIZIERT and recovered.armed
+            assert recovered.scores == corrected.scores
+            assert repeated[0]["binding"] == worker._binding
+            assert repeated[0]["seq"] > pending[0]["seq"]
+            for _ in range(20):
+                assert not [m for m in step() if m["type"] == "board"]
+            assert env.view() == recovered
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("how", ["bind", "reset_visit"])
 def test_counter_and_binding_cannot_expose_a_mixed_frameset(how):
     """Review 2: Zähler schon erhöht, Bindung noch 1; bind(2) endet vor _step.
 
