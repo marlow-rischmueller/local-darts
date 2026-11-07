@@ -8,6 +8,7 @@ den eigenen Zustand und wird nie während Sitzungs- oder Rückrufaufrufen gehalt
 from __future__ import annotations
 
 import codecs
+import copy
 import json
 import logging
 import math
@@ -239,6 +240,7 @@ class LiveBridge:
         self._calibration = ""
         self._notice: str | None = None
         self._stderr = ""
+        self._last_detection: dict | None = None
 
     # ------------------------------------------------------------ öffentlich
 
@@ -258,6 +260,7 @@ class LiveBridge:
                 "automation": self._automation,
                 "notice": self._notice,
                 "stderr": self._stderr,
+                "last_detection": copy.deepcopy(self._last_detection),
             }
 
     def start(self) -> None:
@@ -372,6 +375,8 @@ class LiveBridge:
             message = {"type": "reset_visit" if changed_visit else "bind", "binding": run.binding}
             if changed_visit:
                 message["visit_id"] = run.sent_visit
+            message["context"] = {"match_id": run.match_id, "visit_id": run.sent_visit,
+                                  "command_prefix": self._command_id(run, "")}
             run.post(message)
         return changed
 
@@ -647,6 +652,23 @@ class LiveBridge:
             raise _ProtocolError("segment")
         segment = None if code is None else parse_segment(code)
         position = (_millimetres(message, "x_mm"), _millimetres(message, "y_mm")) if hit else None
+        # Keep the original diagnosis before stale/not-ready/no-hit filtering.
+        # Match history remains the accepted game events; this is test evidence.
+        diagnosis = {key: message[key] for key in (
+            "seq", "binding", "quality", "segment", "x_mm", "y_mm", "spread_mm", "wire_distance_mm", "cameras"
+        ) if key in message}
+        for key in ("debug", "capture_ref"):
+            value = message.get(key)
+            if isinstance(value, dict):
+                try:
+                    encoded = json.dumps(value, allow_nan=False)
+                except (ValueError, TypeError):
+                    continue
+                diagnosis[key] = value if len(encoded.encode("utf8")) <= 65_536 else {"truncated": True}
+        diagnosis.update(command_id=self._command_id(run, seq), match_id=run.match_id,
+                         visit_id=run.sent_visit if type(message.get("binding")) is int
+                         and message["binding"] == run.binding else None, run=run.number)
+        self._publish_status(last_detection=diagnosis)
         target = self._target(run)
         if target is None or not self._accepts_seq(run, seq):
             return
