@@ -215,3 +215,45 @@ Die geometrische Unsicherheit ist ein konservativ fortgepflanztes **Modellbudget
 3. **Maskenschluss:** Die Texturprüfung gilt für jedes durch Schluss angebundene Stück, angeschlossene Schatten und Boardkanten als Gegenfälle.
 4. **Ein Profil:** Das gemessene Profil wird Standard von `DetectionConfig`, `MachineConfig().detection` nutzt es. Die Einschränkung in `runner.py` fällt für dieses Profil; Automat und `einzeln` werden auf derselben Konfiguration gemessen.
 5. **Keine Quote erzwingen:** 0 `SICHER` auf dem Datensatz wäre besser als eine unbelegte Freigabe.
+
+## Runde 3 PK-05c: Freigabe aus Sweep-Messung (07.11.2026, ersetzt Abweichendes oben)
+Status **SIMULIERT / HAND PLATZIERT**, Review ausstehend. Abstimmung nur auf Seed 20261107 sowie den zusätzlichen Seeds 20261201 und 20261202. Seed 20261108 ist Kontrolle: kein Wert stammt von ihm. Analyse: `.local/pk05c/r3/`.
+
+**Profil:** `DetectionConfig()` ist jetzt das gemessene Profil (`pca`, `supported_pair`, `axis_close=True`), `MachineConfig().detection` nutzt es, `pk05` und `pk05c` sind identisch. Die Sperre in `runner.py` entfällt; der Automat läuft mit der Konfiguration des gewählten Verfahrens, fremde Verfahren bleiben abgelehnt.
+
+**Unsicherheit (Ursache des Reviewbefunds 1):** Gemessen je Kamera am wahren Dart: Querfehler der Achse an der Spitze P50 0,35, P99 5,2, Maximum 11,3 px. Ein Pixel Budget war zu klein. Der Fehler hängt an der Streckung (Länge / mittlere Breite im Bild): Zeigt der Dart zur Kamera, beherrscht der Flight den Fit. Streckung 4 bis 5: bis 11,3 px, 14 bis 20: bis 2,5 px.
+- Pixelbudget je Achsenende: `max(axis_pixel_error_px, axis_shape_error_px / Streckung)`, sonst unverändert Jacobian, Rest und Schnittwinkel über `N⁺`.
+- `axis_shape_error_px=40`: Reserve 1,39 gegenüber dem größten Verhältnis Ortsfehler/Unsicherheit auf 6.000 Abstimmdarts.
+
+| `axis_shape_error_px` | SICHER von 6.000 | größtes Fehler/Unsicherheit |
+|---|---:|---:|
+| 30 | 1.270 | 0,95 |
+| **40** | **1.110** | **0,72** |
+| 50 | 902 | 0,59 |
+
+**Dartkörper (`CameraObservation.core_width_mm`):** Unteres Quartil der Abschnittsbreiten bei 15 bis 60 % der Länge ab der Spitze, Maßstab kleinster Singulärwert des Jacobians (Bildrichtung ohne Verkürzung). Außerhalb `min_core_width_mm` (3) bis `max_core_width_mm` (10) gilt die Struktur als `mehrdeutig`.
+- Obergrenze, Reviewbefund 2: Überlagerte Darts ohne Lücke. Seeds 20261107 und 20261201: Einzeldart SICHER P99 9,3 mm, zuvor unerkannte Paare ab 12 mm. Paare unter 8 mm Abstand sind nicht beprobt.
+- Untergrenze: Eine hochkant gesehene Flightkante wirkt wie ein gestreckter Dart (1,7 mm, nächste Freigabe 6,0 mm; ein einziger Fall, Ortsfehler 8,5 mm).
+
+**Maskenschluss (Reviewbefund 3):** Jedes durch den Achsschluss angebundene Stück ab `tip_piece_min_px` bekommt eine eigene Texturprüfung. Erhält es den Boardzustand, unterbleibt die Anbindung; unklare Textur setzt `texture_unknown`. Kleinere Stücke schließen nur Lücken innerhalb der Struktur. Pixel aus dem Achsschluss zählen nicht zur Texturprüfung der Hauptkomponente. Direkt angeschlossene Stücke prüft `_tip_zone_keeps_board` in den ersten `tip_zone_px` (15) ab der Spitze: Eine flächige, abgedunkelte Pixelgruppe, die `Nachher = Faktor * Vorher + Versatz` folgt (`shadow_gains` 1,0 und 0,8, `shadow_band` 4) und Textur hat, setzt `texture_unknown`.
+
+**Vorschlag `supported_pair`:** Nur noch bei `uneinig` und `mehrdeutig`, ohne Präfix im `reason`. Eine durch Endpunkte gestützte Gruppe (`endpunkt`) und der Dreiachsenschnitt bleiben bestehen.
+
+### Messung Runde 3
+**Sweep, voller Abnahmelauf (`LOCALDARTS_SWEEP_MACHINE_STRIDE=1`), je 2.000 Einzeldarts und 650 Doppelankünfte:**
+
+| Seed | SICHER Fusion / Automat | falsche Felder | größter Ortsfehler (Unsicherheit dort) | Fehler > Unsicherheit | Paar SICHER |
+|---|---|---:|---|---:|---:|
+| 20261107 Abstimmung | 377 / 384 | 0 | 6,06 mm (8,38 mm) | 0 | 0 |
+| 20261108 Kontrolle | 364 / 366 | 0 | 3,96 mm (5,57 mm) | 0 | 0 |
+
+**Dev/Probe, 85 hand platzierte Darts je Lauf, Lage `szene`, ein OpenCV-Thread, Dell i3-10100, kein Holdout** (`.local/pk14/pk05c-r3/`, Vergleichswerte Stand `1ec775b`: Feld 77/74/76, SICHER 2/3/2):
+
+| Lauf | Feld korrekt [Wilson] | SICHER korrekt | falsch SICHER | Erkennung Median / P95 / Maximum ms |
+|---|---|---:|---:|---|
+| Bild 0 | 75/85 = 88,2 % [79,7; 93,5] | 2 | 0 | 89 / 102 / 118 |
+| Bild 1 | 75/85 = 88,2 % [79,7; 93,5] | 0 | 0 | 88 / 103 / 119 |
+| Bild 2 | 77/85 = 90,6 % [82,5; 95,2] | 1 | 0 | 89 / 101 / 123 |
+| Automat, Bild 0 | 70/85 = 82,4 % | 2 | 0 | nicht getrennt messbar |
+
+Bilder sind Wiederholungen derselben Darts, nicht 255 Versuche. 0 falsch bei 2 oder 1 Freigabe: Wilson [0; 65,8] und [0; 79,3] %. Die Schwellen sind an der Simulation gemessen; eine Übertragung auf Wurfdaten ist nicht belegt. Im Automaten sind 0 von 32 Entnahmen als leer gemeldet, die Leererkennung ist hier nicht Gegenstand.

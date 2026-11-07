@@ -274,8 +274,12 @@ def _fuse_end_supported(observations, config: DetectionConfig) -> FusedDart:
     return _result(quality, pos, used, valid, observations, config, reason)
 
 
+# Nur hier ist die Position selbst fraglich: keine durch Endpunkte gestützte Gruppe oder eine überlagerte Struktur.
+PROPOSAL_REASONS = ("uneinig", "mehrdeutig")
+
+
 def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart:
-    """Freigabe und Positionsvorschlag getrennt: supported_pair ändert nur UNSICHER.
+    """Freigabe und Positionsvorschlag getrennt: supported_pair ändert nur unsichere Fälle aus `PROPOSAL_REASONS`.
 
     Kurze Masken dürfen den Achsenschnitt als Vorschlag nicht verhindern. SICHER
     behält sämtliche Endpunkt-, Struktur- und Unsicherheitsprüfungen sowie seine
@@ -286,7 +290,7 @@ def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart
         raise ValueError(f"Unbekanntes Positionsverfahren: {config.position_method}")
     observations = tuple(observations)
     original = _fuse_end_supported(observations, config)
-    if config.position_method == "end_supported" or original.quality is not DartQuality.UNSICHER:
+    if config.position_method == "end_supported" or original.reason not in PROPOSAL_REASONS:
         return original
     valid = sorted((o for o in observations if o.found and o.axis_mm is not None
                     and np.all(np.isfinite(o.axis_mm)) and o.tip_mm is not None
@@ -306,5 +310,4 @@ def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart
             _, _, used, pos = min(candidates, key=lambda a: a[:2])
     if pos is None:
         return original
-    return _result(DartQuality.UNSICHER, pos, used, valid, observations, config,
-                   "achsenvorschlag_" + (original.reason or "unsicher"))
+    return _result(DartQuality.UNSICHER, pos, used, valid, observations, config, original.reason)

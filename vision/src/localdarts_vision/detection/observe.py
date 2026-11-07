@@ -30,13 +30,16 @@ class CameraObservation:
     end_a_width_px: float = 0.0
     end_b_width_px: float = 0.0
     axis_endpoint_error_mm: tuple[float, float] = (0.0, 0.0)  # Querfehler an axis_mm[0/1]; exakte Eingaben: 0
+    elongation: float = 0.0        # Länge / mittlere Breite der Struktur im Bild; klein: Dart zeigt zur Kamera
+    core_width_mm: float = 0.0     # Breite des Dartkörpers vor dem Flight, quer zur Blickrichtung
 
 
 def _fail(cid: str, reason: str, area: int = 0) -> CameraObservation:
     return CameraObservation(cid, False, reason, int(area), None, None, None, None)
 
 
-def _foreground(before: np.ndarray, after: np.ndarray, config: DetectionConfig) -> np.ndarray:
+def _foreground(before: np.ndarray, after: np.ndarray, config: DetectionConfig):
+    """Liefert (Maske ohne Achsschluss, Maske, Texturzweifel eines angebundenen Stücks)."""
     diff = cv2.absdiff(after, before)
     if diff.ndim == 3:
         diff = cv2.max(cv2.max(diff[..., 0], diff[..., 1]), diff[..., 2])
@@ -44,34 +47,66 @@ def _foreground(before: np.ndarray, after: np.ndarray, config: DetectionConfig) 
     k = max(1, int(config.close_kernel_px))
     if k > 1:
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
-    return _close_along_axis(mask, config) if config.axis_close else mask
+    if not config.axis_close:
+        return mask, mask, False
+    closed, doubtful = _close_along_axis(mask, before, after, config)
+    return mask, closed, doubtful
 
 
-def _close_along_axis(mask, config):
+def _close_along_axis(mask, before, after, config):
     """Schmale Längslücken verbinden, ohne den quadratischen Quer-Schließradius zu erhöhen.
 
     Vorläufige Achse der Hauptkomponente; Linienkern mit doppeltem bisherigen
     Radius (bei 5x5: 9 Pixel). Keine neue an Labels angepasste Längenschwelle.
-    Textur-, Verzweigungs- und Zweitstrukturprüfung folgen auf der resultierenden Maske.
+    Jedes angebundene Stück ab `tip_piece_min_px` braucht eigene Texturevidenz: Erhält es den Boardzustand,
+    unterbleibt seine Anbindung, unklare Textur meldet Zweifel. Kleinere Stücke zählen nur innerhalb der Struktur.
     """
     if cv2.countNonZero(mask) > config.max_area_px:
-        return mask  # große Abdeckung/Lichtwechsel braucht keinen aufwendigen Achsfit
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+        return mask, False  # große Abdeckung/Lichtwechsel braucht keinen aufwendigen Achsfit
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if count < 2 or config.close_kernel_px <= 1:
-        return mask
+        return mask, False
     best = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     if stats[best, cv2.CC_STAT_AREA] < config.min_area_px:
-        return mask
+        return mask, False
     ys, xs = np.nonzero(labels == best)
     fit = _fit_axis(np.column_stack([xs, ys]).astype(float), config)
     if fit is None:
-        return mask
+        return mask, False
     radius = int(config.close_kernel_px) - 1
     kernel = np.zeros((2 * radius + 1, 2 * radius + 1), np.uint8)
     start = tuple(np.round(radius - radius * fit[1]).astype(int))
     end = tuple(np.round(radius + radius * fit[1]).astype(int))
     cv2.line(kernel, start, end, 1)
-    return cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    _, joined = cv2.connectedComponents(closed, connectivity=8)
+    main = np.bincount(joined[ys, xs])[1:].argmax() + 1
+    rows, cols = np.nonzero((joined == main) & (labels != best) & (labels != 0))
+    order = np.argsort(labels[rows, cols], kind="stable")
+    rows, cols = rows[order], cols[order]
+    found, starts = np.unique(labels[rows, cols], return_index=True)
+    members = [(int(label), r, k) for label, r, k in zip(found, np.split(rows, starts[1:]), np.split(cols, starts[1:]))]
+    along = lambda rows, cols: (np.column_stack([cols, rows]) - fit[0]) @ fit[1]
+    reach = along(ys, xs)
+    low, high = reach.min(), reach.max()
+    removed = np.zeros(count, np.uint8)
+    doubtful = False
+    for label, rows, cols in members:
+        if len(rows) < config.tip_piece_min_px:
+            continue
+        state = _texture_state(before, after, rows, cols, config)
+        removed[label] = state == "kept"
+        doubtful |= state == "unknown"
+        if state != "kept":
+            reach = along(rows, cols)
+            low, high = min(low, reach.min()), max(high, reach.max())
+    for label, rows, cols in members:  # Restpixel füllen Lücken, verlängern die Struktur aber nie
+        if len(rows) < config.tip_piece_min_px:
+            removed[label] = not low <= along(rows, cols).mean() <= high
+    if removed.any():  # Vollbild-Labels nur hier: Der Normalfall bleibt schnell
+        gone = removed[labels]
+        closed = cv2.morphologyEx(mask & (1 - gone), cv2.MORPH_CLOSE, kernel) | gone
+    return closed, doubtful
 
 
 def _fit_axis(pts: np.ndarray, config: DetectionConfig):
@@ -241,6 +276,27 @@ def _forked(pts, c, u, tmin, config, sign=1) -> bool:
     return any(len(run) >= config.fork_tip_slices for run in runs)
 
 
+def _core_width_px(pts, c, u, t_tip, t_far, config) -> float:
+    """Breite des Dartkörpers: unteres Quartil der Abschnittsbreiten vor dem Flight, ohne Spitze. Zwei überlagerte
+    Darts ohne Lücke sind hier breiter als jeder einzelne, eine hochkant gesehene Flightkante schmaler als jeder Körper;
+    die Quartilswahl lässt den Flight außen vor."""
+    v = np.array([-u[1], u[0]])
+    q = pts - c
+    length = abs(t_far - t_tip)
+    bins = max(3, int(length / config.slice_px))
+    idx = (((q @ u) - t_tip) * np.sign(t_far - t_tip) / config.slice_px).astype(int)
+    zone = (idx >= int(config.core_start * bins)) & (idx < max(1, int(config.core_end * bins)))
+    if not zone.any():
+        return 0.0
+    used, slices = np.unique(idx[zone], return_inverse=True)
+    n = q[zone] @ v
+    low = np.full(len(used), np.inf)
+    high = np.full(len(used), -np.inf)
+    np.minimum.at(low, slices, n)
+    np.maximum.at(high, slices, n)
+    return float(np.percentile(high - low + 1.0, config.core_quantile))
+
+
 def _detached_tip(labels, stats, count, best, tip, outward, config) -> list[np.ndarray]:
     """Abgetrennte Stücke im schmalen Band um die verlängerte Achse hinter dem Spitzenende. Zu kleine Stücke sind Rest-
     oder Schattenpixel."""
@@ -303,12 +359,36 @@ def _texture_state(before, after, sel_rows, sel_cols, config) -> str:
     return "lost" if corr < config.light_lost_corr else "unknown"  # Zwischenbereich: teilweise Textur, unklar
 
 
+def _tip_zone_keeps_board(before, after, pts, c, u, t_tip, sign, config) -> bool:
+    """Das boardseitige Ende braucht eigene Evidenz: Ein dort angeschlossenes Stück, das die Boardtextur erhält
+    (Schatten, Boardkante), verlängert die Struktur ohne Dart. Sucht in der Endzone eine Pixelgruppe, die der Kennlinie
+    Nachher = Faktor * Vorher + Versatz folgt, obwohl ihr Vorher-Bild Textur hat. Ein Dart ersetzt das Board: Er folgt
+    keiner solchen Kennlinie; die weiche Kante eines Darts folgt ihr nur als Linie, nicht als Fläche."""
+    zone = ((pts - c) @ u - t_tip) * sign <= config.tip_zone_px
+    rows, cols = pts[zone, 1].astype(int), pts[zone, 0].astype(int)
+    b, a = before[rows, cols].astype(float), after[rows, cols].astype(float)
+    if a.ndim == 2:
+        b, a = b.mean(axis=1), a.mean(axis=1)
+    for gain in config.shadow_gains:
+        rest = a - gain * b
+        for centre in np.unique(np.round(rest / config.shadow_band)) * config.shadow_band:
+            group = np.abs(rest - centre) <= config.shadow_band
+            if (group.sum() < config.tip_piece_min_px or b[group].std() < config.light_min_texture
+                    or a[group].mean() >= b[group].mean()):  # Schatten dunkeln ab
+                continue
+            patch = np.zeros((rows.max() - rows.min() + 1, cols.max() - cols.min() + 1), np.uint8)
+            patch[rows[group] - rows.min(), cols[group] - cols.min()] = 1
+            if cv2.erode(patch, np.ones((3, 3), np.uint8), borderValue=0).any():  # Fläche, keine weiche Dartkante
+                return True
+    return False
+
+
 def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCalibration,
                    config: DetectionConfig = DetectionConfig()) -> CameraObservation:
     cid = calibration.camera_id
     if before.shape != after.shape:
         return _fail(cid, "keine_aenderung")
-    mask = _foreground(before, after, config)
+    unclosed, mask, doubtful_piece = _foreground(before, after, config)
     total = cv2.countNonZero(mask)
     n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if n <= 1:
@@ -325,7 +405,9 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     x0, y0, w, h = (int(stats[best, k]) for k in (cv2.CC_STAT_LEFT, cv2.CC_STAT_TOP,
                                                   cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT))
     ys, xs = np.nonzero(labels[y0:y0 + h, x0:x0 + w] == best)
-    texture = _texture_state(before, after, ys + y0, xs + x0, config)
+    # Pixel, die erst der Achsschluss einfügt, sind keine Änderungsevidenz.
+    changed = unclosed[ys + y0, xs + x0] != 0
+    texture = _texture_state(before, after, ys[changed] + y0, xs[changed] + x0, config)
     if texture == "kept":
         return _fail(cid, "lichtaenderung", area)
     pts = np.column_stack([xs + x0, ys + y0]).astype(float)
@@ -358,6 +440,8 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     sign, tip_ambiguous, ends_mm, w_lo, w_hi = ends
     lo_mm, hi_mm = ends_mm
     t_tip, t_far = (tmin, tmax) if sign == 1 else (tmax, tmin)
+    if doubtful_piece or _tip_zone_keeps_board(before, after, pts, c, u, t_tip, sign, config):
+        texture = "unknown"
     tip = c + t_tip * u
     far = c + t_far * u
     tip_px = (float(tip[0]), float(tip[1]))
@@ -366,22 +450,28 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     direction = mm[1] - mm[0]
     normal = np.array([-direction[1], direction[0]]) / max(np.linalg.norm(direction), 1e-9)
     errors = []
+    elongation = length * length / max(len(pts), 1)
+    lateral_mm_per_px = 0.0
     for pixel in (tip, far):
         # Voller lokaler Jacobian statt geometrischem Mittel mm/px: der
         # Querfehler ist ||n^T J|| mal Pixelbudget, auch bei schräger Projektion.
         offsets = np.array([[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]])
         projected = calibration.to_board(pixel + offsets)
         jacobian = np.column_stack([projected[0] - projected[1], projected[2] - projected[3]])
-        pixel_budget = config.axis_pixel_error_px
+        if not errors:  # kleinster Singulärwert: Bildrichtung ohne Verkürzung, also Maßstab quer zur Blickrichtung
+            lateral_mm_per_px = float(np.linalg.svd(jacobian, compute_uv=False)[-1])
+        pixel_budget = max(config.axis_pixel_error_px, config.axis_shape_error_px / max(elongation, 1e-9))
         if config.axis_method == "hough":
             pixel_budget += abs(float((pixel - c) @ u)) * np.sin(np.deg2rad(config.hough_theta_deg / 2))
         errors.append(float(np.linalg.norm(normal @ jacobian)) * pixel_budget)
+    core_width_mm = _core_width_px(pts, c, u, t_tip, t_far, config) * lateral_mm_per_px
     ambiguous = (_structure_residual(pts, c, u, tmin, tmax, sign, config) > config.structure_residual
                  or _forked(pts, c, u, tmin, config, sign)
+                 or not config.min_core_width_mm <= core_width_mm <= config.max_core_width_mm
                  or any(int(a) >= max(config.min_second_area_px, config.second_area_fraction * area) for i, a in enumerate(areas, 1) if i != best))
     return CameraObservation(cid, True, "mehrdeutig" if ambiguous else "ok", len(pts), tip_px, (tip_px, far_px),
                              (float(mm[0][0]), float(mm[0][1])),
                              ((float(mm[0][0]), float(mm[0][1])), (float(mm[1][0]), float(mm[1][1]))),
                              ambiguous, tip_ambiguous, texture == "unknown",
                              (float(lo_mm[0]), float(lo_mm[1])), (float(hi_mm[0]), float(hi_mm[1])), w_lo, w_hi,
-                             tuple(errors))
+                             tuple(errors), elongation, core_width_mm)
