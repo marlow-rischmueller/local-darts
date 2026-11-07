@@ -104,7 +104,8 @@ class _Worker:
         self._out_lock = threading.Lock()
         self._lock = threading.RLock()          # schützt Automat, Marke und Zähler
         self._rebind_lock = threading.Lock()
-        self._rebinds = 0                       # zählt eingegangene reset_visit und bind, auch vor Erhalt der Sperre
+        self._rebinds = 0                       # zusammen mit der Marke unter _lock übernommen
+        self._pending_rebinds = 0               # Eingaben, die noch auf den laufenden Schritt warten
         self._stop = threading.Event()
         # Standard-Taktpause: Event.wait, damit stop und stdin-EOF sie sofort beenden; Tests injizieren `sleep`
         self._sleep: Callable[[float], Any] = self._stop.wait if sleep is None else sleep
@@ -114,6 +115,7 @@ class _Worker:
 
         self._binding = 0
         self._seq = 0
+        self._leer_binding: int | None = None   # letzte Marke mit gesendetem, bestätigtem LEER
         self._machine: DetectionMachine | None = None
         self._calibrations: dict = {}
         self._references: dict = {}
@@ -188,6 +190,8 @@ class _Worker:
                 self._seq += 1
                 self._emit({"type": "board", "seq": self._seq, "binding": self._binding,
                             "board": event.board.name, "evidence": str(event.evidence)})
+                if event.board is BoardObservation.LEER:
+                    self._leer_binding = self._binding
 
     def _send_dart(self, event: DartDetected) -> None:
         dart = event.dart
@@ -237,30 +241,35 @@ class _Worker:
             if not _is_int(binding) or not isinstance(visit, str):
                 self._note("reset_visit ungültig ignoriert")
                 return
-            with self._rebind_lock:
-                self._rebinds += 1
-            with self._lock:
-                if binding <= self._binding:
-                    self._note(f"reset_visit mit nicht steigender Marke {binding} ignoriert")
-                    return
-                self._binding = binding
-                self._untrusted = False
-                if self._machine is not None:
-                    self._machine.reset_visit()
+            self._rebind(binding, reset=True)
         elif kind == "bind":
             binding = message.get("binding")
             if not _is_int(binding):
                 self._note("bind ungültig ignoriert")
                 return
-            with self._rebind_lock:
-                self._rebinds += 1
-            with self._lock:
-                if binding <= self._binding:
-                    self._note(f"bind mit nicht steigender Marke {binding} ignoriert")
-                    return
-                self._binding = binding
+            self._rebind(binding, reset=False)
         else:
             self._note(f"unbekannter Typ {kind!r} ignoriert")
+
+    def _rebind(self, binding: int, *, reset: bool) -> None:
+        # Die Ankündigung unterbricht Darts auch dann, wenn feed noch _lock hält.
+        # Sie ersetzt nicht den atomaren Zustand aus Marke und übernommenem Zähler.
+        with self._rebind_lock:
+            self._pending_rebinds += 1
+        try:
+            with self._lock:
+                if binding <= self._binding:
+                    self._note(f"nicht steigende Marke {binding} ignoriert")
+                    return
+                self._binding = binding
+                self._rebinds += 1
+                if reset:
+                    self._untrusted = False
+                    if self._machine is not None:
+                        self._machine.reset_visit()
+        finally:
+            with self._rebind_lock:
+                self._pending_rebinds -= 1
 
     def _request_stop(self) -> None:
         self._stop.set()
@@ -340,7 +349,8 @@ class _Worker:
 
     def _loop(self, source: Any) -> None:
         while not self._stop.is_set():
-            gen = self._rebinds  # Marke und Zähler gehören zum Bildsatz: vor `frames()` lesen
+            with self._lock:
+                gen = self._rebinds  # atomarer Stand der Marke vor `frames()`
             try:
                 frames = source.frames()
             except Exception as exc:  # noqa: BLE001
@@ -382,7 +392,9 @@ class _Worker:
             self._last_error = None
             events = self._machine.feed({cid: frames[cid] for cid in self._calibrations}, at)
             self._status(True, "")
-            self._send_events(events, drop_darts=self._rebinds != gen)
+            with self._rebind_lock:
+                drop_darts = self._rebinds != gen or self._pending_rebinds > 0
+            self._send_events(events, drop_darts=drop_darts)
             self._resend_leer()
         else:
             events = self._machine.feed(None, at)
@@ -391,15 +403,20 @@ class _Worker:
             self._status(False, self._missing_reason())
 
     def _resend_leer(self) -> None:
-        """Nach Wiederkehr der Bilder: hält die Maschine schon `LEER`, geht es ohne neues Ereignis nie hinaus."""
+        """Bestätigtes, seitdem ungestörtes LEER einmal je Bindung wiederholen."""
         machine = self._machine
-        if not self._untrusted or machine is None or machine.board is not BoardObservation.LEER:
+        if machine is None or not machine.confirmed_empty:
+            return
+        # Vor der ersten Marke unterdrücktes LEER wird beim ersten Binden nicht
+        # nachgeliefert. Nach Ausfall gilt auch hier die Wiederanlaufregel.
+        if not self._untrusted and self._leer_binding is None and self._rebinds <= 1:
             return
         self._untrusted = False
-        if self._binding != 0:
+        if self._binding != 0 and self._leer_binding != self._binding:
             self._seq += 1
             self._emit({"type": "board", "seq": self._seq, "binding": self._binding,
                         "board": BoardObservation.LEER.name, "evidence": "referenz_bestaetigt"})
+            self._leer_binding = self._binding
 
     def _missing_reason(self) -> str:
         bad = {name: info["status"] for name, info in self._camera_status().items() if info["status"] != "OK"
