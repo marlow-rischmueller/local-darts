@@ -84,6 +84,14 @@ export async function liveHarness(matchState, live, { initialLive = false } = {}
   return {
     requests, nodes, failures,
     async message(message) { sockets.at(-1).onmessage({ data: JSON.stringify(message) }); await settle(); },
+    // Verbindungsabbruch, Ablauf des Wiederverbindungs-Timers, neuer Socket (ohne live-Nachricht).
+    async reconnect() {
+      sockets.at(-1).close();
+      for (const [id, fn] of [...timers]) { timers.delete(id); await fn(); }
+      await settle();
+      sockets.at(-1).onopen?.();
+      await settle();
+    },
     async clickNumber() { nodes.get("numbers").children[0].listeners.click(); await settle(); },
     text() { return [...nodes.values()].filter((n) => !n.hidden).map((n) => n.textContent).join("\n"); },
   };
