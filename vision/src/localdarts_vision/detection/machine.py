@@ -114,6 +114,7 @@ class DetectionMachine:
         self._config = config
         self._state = "GESPERRT"
         self._board: BoardObservation | None = None
+        self._confirmed_empty = False
         self._empty: Frames | None = None
         self._base: Frames = {}
         self._current: Frames | None = None    # letzter gültiger Bildsatz
@@ -133,6 +134,11 @@ class DetectionMachine:
     def board(self) -> BoardObservation | None:
         return self._board
 
+    @property
+    def confirmed_empty(self) -> bool:
+        """LEER wurde bestätigt und seither durch keine Bewegung oder Bildlücke entwertet."""
+        return self._board is BoardObservation.LEER and self._confirmed_empty
+
     def set_empty_reference(self, frames: Frames) -> None:
         self._empty = None
         if not self._complete(frames):
@@ -143,6 +149,7 @@ class DetectionMachine:
         self._known = []
         self._state = "RUHE"
         self._board = None
+        self._confirmed_empty = False
         self._last_motion = float("-inf")
         self._last_at = None
         self._confirm_since = None
@@ -176,6 +183,7 @@ class DetectionMachine:
         self._last_at = at
         if moved:
             self._last_motion = at
+            self._confirmed_empty = False
         if gap or self._board is BoardObservation.LEER or not self._near_empty():
             self._confirm_since = None
         elif self._confirm_since is None:
@@ -243,6 +251,7 @@ class DetectionMachine:
 
     def _lock(self, at: float, evidence: str) -> list[BoardChanged]:
         self._state = "GESPERRT"
+        self._confirmed_empty = False
         self._current = None
         self._last_at = at
         self._last_motion = float("-inf")
@@ -283,6 +292,7 @@ class DetectionMachine:
             return
         self._settle_on_current()
         self._known = []
+        self._confirmed_empty = True
         self._report(at, BoardObservation.LEER, "referenz_bestaetigt", events)
 
     # --- Auswertung -------------------------------------------------------------------------------
