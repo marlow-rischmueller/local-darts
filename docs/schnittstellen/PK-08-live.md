@@ -1,0 +1,80 @@
+# PK-08 Schnittstelle Live-Strecke (Version 1)
+
+Verbindet Kameras, Erkennung und Spiel, ohne die Pakete zu vermischen. Erkennung und Regeln bleiben getrennt: Die Vision läuft als eigener Prozess in `vision/.venv` und kennt weder Spieler noch Visits. Der Server bindet automatische Quellen nur im Prozess an; HTTP bleibt `MANUELL` (PK-06). Entscheidung und verworfene Alternativen: E-16.
+
+## Protokoll Worker ↔ Server
+JSON Lines, UTF-8, je Zeile ein Objekt, Pflichtfeld `type`. Stdout ist reines Protokoll, Protokollmeldungen gehen auf stderr. Unbekannter `type`: ignorieren und zählen. Unlesbare Zeile: nie ein Spielkommando, Status `protokollfehler`.
+
+Worker an Server:
+| `type` | Felder |
+|---|---|
+| `hello` | `protocol` (1), `worker` (Version) |
+| `status` | `ready` (bool), `reason` (Text), `cameras` (Name → `{status, fps}`), `calibration` (Text) |
+| `dart` | `seq` (ab 1, je Worker-Lauf streng steigend), `quality` (`SICHER`, `UNSICHER`, `KEIN_TREFFER`), `segment` (`"T20"` oder null), `x_mm`, `y_mm`, `spread_mm`, `wire_distance_mm`, `cameras` (Liste) |
+| `board` | `seq`, `board` (`LEER`, `BELEGT`, `TEILENTNAHME`, `UNBEKANNT`), `evidence` (Text) |
+| `error` | `code`, `message` |
+
+Server an Worker:
+| `type` | Felder | Wirkung |
+|---|---|---|
+| `reset_visit` | `visit_id` | `DetectionMachine.reset_visit()` |
+| `stop` | – | sauber beenden, Kameras freigeben |
+
+## Worker (Teil b): `python -m localdarts_vision.live`
+Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erkennungstakt, Standard 10, Kamera-FPS ≠ Erkennungs-FPS). Ablauf: Rig starten, Identität per Bild prüfen (E-03), Kalibrierung laden und mit `compensate` gegen die Referenz prüfen, Leer-Referenz setzen, Takt: `feed` → Ausgaben als JSON. Nicht bereit: `status.ready=false` und Grund, keine Darts. Die Bildquelle ist injizierbar, damit Replay die Kameras ersetzt.
+
+## Bridge (Teil a): `localdarts.live`
+- `LiveBridge(session_lookup, clock, spawn, on_change)`: startet den Worker über eine injizierte Funktion (Fake in Tests), liest in eigenem Thread, sendet Kommandos über `GameSession.handle`.
+- Standard aus. `Settings.live_worker` (Liste von Argumenten oder `None`) aktiviert sie; `None` lässt den Server wie bisher manuell laufen. CLI: `--live-worker-arg` wiederholbar oder Standardbefehl über `--live`.
+- `attach(match_id)` beim Anlegen und Resume eines Matches; nur ein Match zur Zeit. Ohne Match verworfen und gezählt.
+- `dart` mit Segment → `RecordDart(command_id="live:<lauf>:<seq>", visit_id=aktuell, source=AUTOMATISCH, position=(x_mm, y_mm), uncertain=quality!="SICHER", detector="pk05")`. `KEIN_TREFFER` erzeugt keinen Wurf, nur einen sichtbaren Hinweis.
+- `board` → `ObserveBoard(command_id="live:<lauf>:<seq>", ...)`. `LEER` wird nur weitergegeben, wenn der Worker zuletzt `ready=true` meldete; ein Worker-Ausfall erzeugt `UNBEKANNT`, nie `LEER`.
+- Nach jedem angenommenen Kommando Hub benachrichtigen. Wechselt der Visit (auch durch manuelle Kommandos), sendet die Bridge `reset_visit`.
+- Abgelehnte Kommandos (`REJECTED`, `CONFLICT`) ändern nichts, werden gezählt und im Status sichtbar. `NOT_SAVED` stoppt die Automatik sichtbar.
+- Worker-Ausfall: Spiel bleibt manuell bedienbar. Neustart mit Backoff (1, 2, 5, 10 s, dann 30 s). Laufnummer wechselt, damit `command_id` eindeutig bleibt.
+- Beenden des Servers: `stop`, Frist, dann Prozess beenden. Kein verwaister Kameraprozess.
+- `GET /api/live`: `{enabled, running, ready, reason, cameras, calibration, attached_match, counters}`. WebSocket: `{"type":"live","live":...}` bei Statuswechsel. HTTP-`command_id` mit Präfix `live:` wird gesperrt wie `resume:` und `sys:`.
+
+## Präzisierung nach Testentwurf (06.11.2026)
+Öffentliche Form und Zähler stehen in `app/tests/test_live_bridge.py`. Festlegungen:
+- `LiveBridge(command, session_lookup, clock, spawn=None, on_change=None, wait=None)` mit `start`, `stop(grace=2.0)`, `attach`, `detach`, `notify_changed`, `status`. `create_app(settings, clock=..., live_spawn=None)`, `Settings.live_worker: list[str] | None = None`.
+- `dart` trägt optional `visit_id`, das Echo des letzten `reset_visit`. Weicht sie vom aktuellen Visit ab, wird der Dart verworfen (`stale`). Der Worker von Teil b sendet sie immer.
+- Gleiche `seq` im selben Lauf: `duplicates`. Kleinere `seq`: `stale`. Nichts davon wird weitergegeben.
+- `dart` wird nur bei `ready=true` weitergegeben, sonst `not_ready`. Wechsel von `ready=true` auf `false` und Worker-Ende erzeugen `ObserveBoard(UNBEKANNT)`.
+- `hello` mit falschem `protocol`: Dieser Lauf wird nie bereit. `segment=null` ist nur bei `KEIN_TREFFER` gültig.
+- Match-Wechsel: Worker stoppen und neuen Lauf starten, damit keine alte Zeile das falsche Match trifft.
+- `NOT_SAVED`: Automatik bleibt aus, bis ein erneutes `attach` sie aktiviert.
+- Backoff 1, 2, 5, 10, dann 30 s; Reset, sobald ein Worker 60 s lang `ready=true` war.
+
+## Nachtrag nach Codex-Runde 1 (06.11.2026)
+Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt ein gemeinsamer Mechanismus, die **Bindung**:
+- `binding` ist eine ganze Zahl, je Lauf streng steigend, vergeben vom Server. `reset_visit` trägt `visit_id` und `binding`. Neu: `bind` mit `binding` ändert nur die Marke, der Automat des Workers bleibt unverändert (z. B. nach einer Korrektur, damit die bekannten Darts erhalten bleiben).
+- Jede `dart`- und `board`-Zeile trägt Pflichtfeld `binding`, die zuletzt empfangene Marke. Fehlt sie oder passt sie nicht: nie ein Kommando, `stale`. Das frühere `visit_id`-Echo entfällt.
+- Prüfung und `handle` geschehen atomar unter der Sperre. Hat sich die Revision seit dem letzten eigenen Kommando der Bridge geändert (HTTP-Kommando, Korrektur, manueller Dart), ist die Zeile `stale`, und die Bridge vergibt eine neue Bindung. Ein so verworfener Dart wird als Hinweis `dart_verworfen` sichtbar und ist manuell nachzutragen. Falsch verworfen ist besser als falsch gezählt.
+- `ObserveBoard` erhält immer die `visit_id` der Bindung.
+- `board`-Zeilen gehen wie `dart` nur bei `ready=true` weiter; das gilt für alle Werte. Der einzige Weg zu `UNBEKANNT` bei Nicht-Bereitschaft ist der Übergang selbst.
+- `error` gilt als Verlust der Bereitschaft (wie `ready=false`, mit `UNBEKANNT`), bis der Worker wieder `ready=true` meldet.
+- `command_id`: `live:<boot>:<lauf>:<seq>`. `boot` ist je Bridge-Instanz eindeutig (Standard zufällig, in Tests injizierbar über `boot_id`). Eigene IDs wie `lost` und `end` enthalten `boot` ebenfalls.
+- Hub: `live` belegt einen eigenen Platz je Abonnement (nur der neueste Stand). Ein `state` wird nie durch `live` verdrängt.
+
+## Festlegungen PK-08b (07.11.2026)
+- `live.main(argv, *, stdin, stdout, stderr, source_factory, clock, sleep) -> int`. `source_factory(devices)` liefert `start()`, `stop()`, `frames()` (blockiert, Dict je Kamera oder `None` bei unvollständigem Satz), `status()`. Identitätsprüfung liegt in der Quelle. Zeit für `feed` aus `clock()` direkt nach `frames()`.
+- `live.compensate` und `live.DetectionMachine` sind Modulattribute. Kalibrierverzeichnis `<dir>/<Kamera>/board.json` und `board_reference.png`.
+- `--devices 0,1,2`, Standard `0,1,2`.
+- Vor der ersten Marke: Worker darf `ready=true` melden; Darts tragen `binding=0`, die Bridge verwirft sie als veraltet. `board`-Zeilen erst ab der ersten Marke. Ein `BELEGT` im selben Schritt wie ein Dart wird nicht gesondert gesendet.
+- Ungültige Eingabezeilen wirken nicht und bekommen keine Antwort auf stdout; Hinweis nur auf stderr.
+- Beim Rebinding wird ein noch berechneter Dart verworfen, nie unter neuer Bindung gesendet.
+- Nach Kameraausfall und wieder vollständigen Bildern: erst `status` mit `ready=true` senden, wenn Bildsätze wieder vollständig sind, der Automat bleibt bis zur nächsten Marke ohne Wertung. Der Exit-Code bei Kalibrierfehlern ist 0, wenn stdin-EOF den Worker sauber beendet.
+- Nach Kameraausfall oder Quellenfehler wertet der Worker erst nach dem nächsten `reset_visit` wieder, bis dahin nur `UNBEKANNT`. Marken müssen streng steigen. Offene Prüffrage: Geht ein LEER in dieser Sperre verloren, muss die Bridge das über `UNBEKANNT` absichern.
+
+## Nachtrag nach Codex-Runde 1 PK-08b (07.11.2026)
+1. **Bindung am Bild:** Die Marke wird **vor** `frames()` gelesen und gehört zum Bildsatz. Ein Dart aus diesem Bildsatz geht nur hinaus, wenn die aktuelle Marke nach `_step()` noch gleich ist; sonst wird er verworfen, nie neu gebunden.
+2. **Wiederanlauf:** In der Sperre nach Kameraausfall geht `BELEGT` und jeder Dart nicht hinaus, `LEER` aber schon: Er beruht nur auf dem Vergleich mit der Leerreferenz, nicht auf bekannten Darts. Der Worker sendet nach Wiederkehr vollständiger Bilder den aktuellen Boardzustand, falls die Maschine bereits `LEER` hält. `DetectionMachine` bekommt dafür die Lese-Eigenschaft `board`. Ein `reset_visit` oder `LEER` hebt die Sperre auf.
+3. **Quelle:** `frames()` gibt nach jedem Generationswechsel oder Lesefehler mindestens einmal `None` zurück, bevor wieder Bilder kommen, auch wenn Identifikation in derselben Warteschleife gelingt.
+4. **Stop:** Taktpause über `threading.Event.wait`, `stop` und stdin-EOF unterbrechen sie sofort; `sleep`-Injektion bleibt für Tests.
+5. **Tests der echten Quelle** mit Fake-Rig unter `vision/tests/`: permutierte Indizes mit korrekten Kamera-IDs, unbekannte und mehrdeutige Identität, Prüfausnahme, Generationswechsel während Identifikation und Teilbestätigung, erneute Zuordnung nach Ausfall, kurzer Ausfall mit `None`, unveränderte Zeitstempel, Stop während Warten, Identifikation und blockiertem Lesen.
+
+## Nachtrag nach Codex-Runde 2 PK-08b (07.11.2026)
+1. **Atomar:** Bindung und Rebinding-Zähler sind ein gemeinsamer Wert, unter einer Sperre gesetzt und gelesen. Kein Fenster, in dem ein Zähler ohne zugehörige Bindung sichtbar ist.
+2. **`LEER` wiederholen:** Nach jeder neuen Marke (`bind`, `reset_visit`) sendet der Worker `LEER` mit der neuen Bindung erneut, wenn der Automat aktuell ein bestätigtes `LEER` hält und seither keine Bewegung lag. So kann ein von der Bridge als veraltet verworfenes `LEER` den Wiederanlauf nicht blockieren. Die Bridge muss wiederholtes `LEER` idempotent behandeln.
+3. Integrationstest Worker–Bridge: Ausfall, neues `LEER`, manuelle Revision mit neuer Bindung, wiederholtes `LEER`, Bridge verlässt `UNBEKANNT`.
