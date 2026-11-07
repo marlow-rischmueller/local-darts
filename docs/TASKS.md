@@ -11,8 +11,8 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → Codex-Review d
 | PK-05 | Erkennung und Board-Zustand, Replay gegen 45 Aufnahmen | `vision/.../detection` | DET-BASE-001/002; EVT-05, 06, 07 | PK-03, PK-04 | FERTIG (a Runde 5, b Runde 5, Grenzen dokumentiert) |
 | PK-06 | Server, API, WebSocket, Sicherheit | `app/.../server` | SEC-001/002, SEC-BASE-001; SYS-07, 08 | PK-01, PK-02 | FERTIG (Codex Runde 2 FREIGABE) |
 | PK-07 | TV-UI Hoch-/Querformat, Korrektur, manuelle Eingabe | `app/.../ui` | MVP §6 | PK-06 | FERTIG (Runde 6) |
-| PK-08 | Vertikale Live-Strecke Dell | `app`, `vision` | MVP-Abnahmeidee | PK-05, PK-07 | IMPL (Teil a, Opus low) |
-| PK-09 | Backup, Restore | `app/.../storage` | BKP-*; SYS-04…06 | PK-02 | REVIEW (Runde 1 NACHBESSERN) |
+| PK-08 | Vertikale Live-Strecke Dell | `app`, `vision` | MVP-Abnahmeidee | PK-05, PK-07 | a, b FERTIG (Runde 2 und 4 FREIGABE, gemergt); c App-Anbindung TESTS |
+| PK-09 | Backup, Restore | `app/.../storage` | BKP-*; SYS-04…06 | PK-02 | FERTIG (Runde 3 FREIGABE, gemergt) |
 | PK-10 | Linsenmodell, Neukalibrierung aus Leerbildern | `vision/.../calibration` | CAL-BASE-001, Genauigkeit Doppel/Triple | PK-04 | FERTIG (Teil b Runde 3 FREIGABE, gemergt) |
 | PK-05c | Fusion über Achsenschnitt, bessere Maske, Ursache der 24 `uneinig` | `vision/.../detection` | DET-BASE-001/002 | PK-05 | IMPL (Astra, E-22) |
 | PK-11 | Aufnahmewerkzeug Ground Truth: Kern, Browser-Board, Pläne | `vision/.../dataset` | Auftrag 06.11. | PK-03, PK-04, PK-10 | FERTIG (a Runde 4, d Runde 1 FREIGABE; Probe und Teil 1 aufgenommen) |
@@ -20,4 +20,7 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → Codex-Review d
 | PK-11f | `dataset correct` um `dart_set` erweitern, `anmerkungen.jsonl` aus Teil 1 übernehmen (H17A, HB2: tatsächlich Set 1), Set-Abdeckung von Teil 1 neu rechnen; Sektoren 6, 8, 9, 11, 13, 14 nur im Holdout prüfen; Holdout-Korrekturen im `report` filtern; `occlusion` ohne Vorgabewert erfragen | `vision/.../dataset` | Auftrag 06.11. | PK-11 | FERTIG (Runde 4 FREIGABE, gemergt) |
 | PK-13 | Nutzerwunsch 06.11.2026: Maßstabsgetreue SVG-Boardgrafik aus `dataset/web/board.mjs` in die Spiel-UI übernehmen; erkannte Treffer des aktuellen Durchgangs werden an ihrer Position angezeigt, sofern das Browserfenster groß genug ist, sonst ausgeblendet | `app/.../ui`, Live-Strecke | MVP §6 | PK-07, PK-08 | OFFEN |
 | PK-11g | Nutzerwunsch 06.11.2026, für künftige Aufnahmen: Pläne mit Umstecken planen, also einzelne Darts entfernen und an anderer Stelle neu setzen, wo das neue relevante Zustände ergibt, statt immer alle zu entfernen. Spart Entnahmen und Platzierungen; nur wo sinnvoll, Datensatz-Abdeckung darf nicht leiden. Vor Teil 2 und Holdout in `pk11_make_plans.py` einarbeiten | `vision/tools`, `vision/datasets/plans` | Auftrag 06.11. §4 | PK-11 | OFFEN |
-| PK-14 | Erkennung gegen Probe und Teil 1 messen: je Szene Lagekorrektur aus `empty`, Trefferfeld, falsch `SICHER`, Anteil sicher, Positionsabweichung nur als Soll-Abstand, Laufzeit; Grundlage für PK-05c | `vision/.../evaluation` | Auftrag 06.11. §10 | PK-11, PK-11f | REVIEW (Runde 2 NACHBESSERN) |
+| PK-14 | Erkennung gegen Probe und Teil 1 messen: je Szene Lagekorrektur aus `empty`, Trefferfeld, falsch `SICHER`, Anteil sicher, Positionsabweichung nur als Soll-Abstand, Laufzeit; Grundlage für PK-05c | `vision/.../evaluation` | Auftrag 06.11. §10 | PK-11, PK-11f | FERTIG (Runde 4 FREIGABE, gemergt) |
+| PK-05d | Verfahren B, unabhängige Spitzenschätzung je Kamera | `vision/.../detection` | Auftrag 06.11. §10 | PK-14 | Negatives Experiment, nicht gemergt (E-24) |
+| PK-05e | Leererkennung auf echten Bildern | `vision/.../detection` | MVP Entnahme | PK-05c | REVIEW |
+| PK-05f | Bewegung und Ruhe auf echten Bildern | `vision/.../detection` | MVP Live | PK-05e | REVIEW |
