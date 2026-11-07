@@ -420,7 +420,7 @@ def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes) 
     assert seen_states > 0, "keine Zustände eingespielt"
     assert scenes_done == expected_scenes
     assert full_removals > 0, "keine vollständigen Entnahmen eingespielt"
-    assert not (stuck or false_empty or removal_hits or len(missing_empty) > 1), (
+    assert not (stuck or false_empty or removal_hits or missing_empty), (
         f"{scenes_done} Szenen, {seen_states} Zustände; keine Ruhe: {stuck}; "
         f"falsches LEER: {false_empty}; Treffer bei Entnahmen: {removal_hits}; "
         f"LEER fehlt bei {len(missing_empty)}/{full_removals} Entnahmen: {missing_empty}"

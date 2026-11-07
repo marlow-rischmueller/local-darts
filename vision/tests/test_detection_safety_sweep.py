@@ -527,17 +527,13 @@ def test_attached_texture_preserving_shadow_stays_below_3_px_or_is_flagged(scene
 
 
 @pytest.mark.parametrize("distance", [0, 3, 6])
-def test_attached_shadow_below_3_px_is_covered_by_the_fused_uncertainty(scene, distance):
-    """Deckung: Ersetzt man die Beobachtung von S16 durch die mit Schatten, ist ein SICHER-Ergebnis im
-    richtigen Feld und sein Ortsfehler liegt innerhalb der Unsicherheit."""
-    from test_detection_axis import GAP_DART
-
+def test_attached_shadow_cases_are_flagged_texture_unknown_never_sicher(scene, distance):
+    """Belegt ist: Schattenfaelle ergeben texture_unknown und fusioniert nie SICHER; ein unmarkierter Fall
+    existiert im Raster nicht."""
     rig, cals = scene
     clean, result, (allbefore, allafter) = _shadow_case(scene, "S16", distance, 0.4)
+    assert result.texture_unknown
     obs = {c: observe_camera(allbefore[c], allafter[c], cals[c], MEASURED) for c in cals}
     obs["S16"] = result
     fused = fuse(tuple(obs[c] for c in cals), MEASURED)
-    if fused.quality is DartQuality.SICHER:
-        assert fused.segment == expected_label(GAP_DART.x, GAP_DART.y)
-        error = math.dist((fused.x_mm, fused.y_mm), (GAP_DART.x, GAP_DART.y))
-        assert error <= fused.position_uncertainty_mm, (error, fused.position_uncertainty_mm)
+    assert fused.quality is not DartQuality.SICHER
