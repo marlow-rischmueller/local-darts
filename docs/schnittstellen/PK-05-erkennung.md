@@ -279,3 +279,26 @@ Status **SIMULIERT / HAND PLATZIERT**, Review ausstehend. Abstimmung nur auf See
 | 80 | 822 | 0,60 | 1,67 |
 
 **Schatten (Grenze aus Festlegung 5):** Die Ursache war die feste Faktorliste 1,0/0,8; ein multiplikativer Schatten mit Faktor 0,4 bis 0,6 lag auf keiner Kennlinie. `_tip_zone_keeps_board` prüft jetzt das Raster 1,0 bis 0,2 in Schritten von 0,1. Zusätzlich muss die Gruppe im Nachher-Bild streuen (`const_after_std`) und mit dem Vorher-Bild korrelieren (`light_corr`): Bei kleinem Faktor deckt das Band sonst einen einfarbigen Dart ab. Treffer setzen `texture_unknown`, die Position bleibt unverändert. Abdunklung unter Faktor 0,2 ist nicht abgedeckt.
+
+### Messung Runde 4
+Stand `e5fca3a`, `dirty: False`. **Sweep, voller Abnahmelauf (`LOCALDARTS_SWEEP_MACHINE_STRIDE=1`), je 2.000 Einzeldarts, 650 Doppelankünfte, 150 Paare unter 8 mm:**
+
+| Seed | SICHER Fusion / Automat | falsche Felder | größter Ortsfehler (Unsicherheit dort) | Fehler > Unsicherheit | Paar SICHER |
+|---|---|---:|---|---:|---:|
+| 20261107 Abstimmung | 168 / 171 | 0 | 7,45 mm (15,77 mm) | 0 | 0 |
+| 20261108 zweite Stichprobe | 169 / 173 | 0 | 3,08 mm (7,30 mm) | 0 | 0 |
+
+Der frische Kontrollseed aus Festlegung 2 steht aus, der Manager wählt ihn. **Seed 20261108 ist keine unberührte Kontrolle:** Der RED-Lauf hat ihn ausgewertet, der einzige ungedeckte Fall (3,709 mm gegen 3,689 mm) kann nur von dort stammen, denn Seed 20261107 war bei `axis_shape_error_px=40` auch mit vollem Automaten grün. Dass dieser Stand nachgezogen werden musste, ging aus dem Fall hervor; der Wert 70 kommt allein aus den Abstimmseeds.
+
+**Dev/Probe, 85 hand platzierte Darts je Lauf, Lage `szene`, ein OpenCV-Thread, Dell i3-10100, kein Holdout** (`.local/pk14/pk05c-r4/`, Vergleich Runde 3: Feld 75/75/77/70, SICHER 2/0/1/2):
+
+| Lauf | Feld korrekt [Wilson] | SICHER korrekt | falsch SICHER |
+|---|---|---:|---:|
+| Bild 0 | 75/85 = 88,2 % [79,7; 93,5] | 1 | 0 |
+| Bild 1 | 75/85 = 88,2 % [79,7; 93,5] | 0 | 0 |
+| Bild 2 | 77/85 = 90,6 % [82,5; 95,2] | 0 | 0 |
+| Automat, Bild 0 | 70/85 = 82,4 % | 1 | 0 |
+
+Bei je einer Freigabe sagt 0 falsch fast nichts über die Fehlerrate. Die Grenzen sind an der Simulation gemessen, die reale `SICHER`-Quote liegt bei 0 bis 1 von 85.
+
+**Laufzeit:** Die Messläufe entstanden unter Fremdlast: Median 160 bis 209 ms, Maximum 312 ms, nicht vergleichbar mit Runde 3 (88 bis 89 ms). Wiederholung Bild 0 bei geringerer Last: 127 / 161 / 170 ms (Median / P95 / Maximum), `results.jsonl` bytegleich. Wechselnder A/B-Lauf im selben Prozess: Das Faktorraster kostet rund 7 ms je Platzierung (Zonenprüfung 2,7 auf 9,8 ms, drei Kameras 89,1 auf 96,2 ms). Diese Werte stammen von synthetischen Bildern. Eine Messung ohne Last steht aus.
