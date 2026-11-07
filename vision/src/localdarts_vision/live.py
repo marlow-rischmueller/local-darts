@@ -23,6 +23,8 @@ import argparse
 import dataclasses
 import json
 import math
+import os
+import queue
 import sys
 import threading
 import time
@@ -34,6 +36,7 @@ from . import __version__
 from .calibration import CalibrationError, compensate, load_calibrations
 from .detection import BoardChanged, BoardObservation, DartDetected, DartQuality, DetectionMachine
 from .recording.format import decode_png
+from .live_capture import CaptureError, CaptureStore, json_value
 
 PROTOCOL = 1
 DEFAULT_DEVICES = (0, 1, 2)
@@ -43,6 +46,7 @@ RETRY_ARM_S = 2.0        # frühester Abstand zweier Kompensationsversuche (Zeit
 ERROR_BACKOFF_S = 1.0    # Pause nach einem Quellenfehler
 WAIT_STATUS_S = 3.0      # so lange schweigt der Worker vor der ersten Bereitschaft, bevor er den Grund meldet
 HEARTBEAT_S = 5.0        # Statuswiederholung, damit die Bildraten aktuell bleiben
+STOP_GRACE_S = 0.75      # gemeinsame Frist für Vision und Quellenfreigabe
 
 SourceFactory = Callable[[Sequence[int]], Any]
 
@@ -77,6 +81,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Kameraindizes, kommagetrennt (Standard 0,1,2); sie werden per Bild zugeordnet")
     parser.add_argument("--fps", type=_positive, default=DEFAULT_FPS,
                         help="Erkennungstakt in Bildsätzen je Sekunde (Standard 10)")
+    parser.add_argument("--test-data-dir", type=Path,
+                        help="Optional: Originalbilder und Diagnose je Dart außerhalb Git speichern")
     return parser
 
 
@@ -107,11 +113,24 @@ class _Worker:
         self._rebinds = 0                       # zusammen mit der Marke unter _lock übernommen
         self._pending_rebinds = 0               # Eingaben, die noch auf den laufenden Schritt warten
         self._stop = threading.Event()
+        self._shutting_down = threading.Event()
         # Standard-Taktpause: Event.wait, damit stop und stdin-EOF sie sofort beenden; Tests injizieren `sleep`
         self._sleep: Callable[[float], Any] = self._stop.wait if sleep is None else sleep
         self._source_lock = threading.Lock()
         self._source: Any = None
         self._source_halted = False
+        self._commands: queue.Queue = queue.Queue()
+        self._async_input = False
+        self._run_done = threading.Event()
+        self._exit_code = 0
+        self.abandoned = False
+        self._capture: CaptureStore | None = None
+        self._capture_broken = False
+        self._context: dict = {}
+        self._compensation: dict = {}
+        self._capture_pair: dict = {}
+        self._base_at: float | None = None
+        self._base_metadata: dict = {}
 
         self._binding = 0
         self._seq = 0
@@ -137,8 +156,14 @@ class _Worker:
             pass
 
     def _emit(self, message: dict) -> None:
+        if self._shutting_down.is_set():
+            return  # abandoned native calls must never publish after shutdown
         line = json.dumps(message, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
         with self._out_lock:
+            if self._shutting_down.is_set():
+                return
+            if self._capture is not None:
+                self._capture.journal("output", message)
             self._stdout.write(line + "\n")
             self._stdout.flush()
 
@@ -174,6 +199,9 @@ class _Worker:
         for event in events:
             if isinstance(event, DartDetected):
                 if drop_darts or self._untrusted:
+                    if self._capture is not None:
+                        self._seq += 1
+                        self._capture_dart(event, self._seq, disposition="discarded")
                     self._note("Dart verworfen (Rebinding oder Ausfall)")
                     continue
                 self._send_dart(event)
@@ -199,10 +227,27 @@ class _Worker:
         if quality is not DartQuality.KEIN_TREFFER and dart.segment is None:
             quality = DartQuality.KEIN_TREFFER  # nie einen Treffer ohne Segment behaupten
         self._seq += 1
-        self._emit({"type": "dart", "seq": self._seq, "binding": self._binding, "quality": quality.name,
+        message = {"type": "dart", "seq": self._seq, "binding": self._binding, "quality": quality.name,
                     "segment": dart.segment, "x_mm": _finite(dart.x_mm), "y_mm": _finite(dart.y_mm),
                     "spread_mm": _finite(dart.spread_mm), "wire_distance_mm": _finite(dart.wire_distance_mm),
-                    "cameras": sorted(dart.used_cameras)})
+                    "cameras": sorted(dart.used_cameras), "debug": json_value(dart)}
+        if self._capture is not None:
+            message["capture_ref"] = self._capture_dart(event, self._seq)
+        self._emit(message)
+
+    def _capture_dart(self, event: DartDetected, seq: int, *, disposition="emitted") -> dict:
+        pair = self._capture_pair
+        ref = self._capture.publish(binding=pair.get("binding", self._binding), seq=seq,
+                                    before=pair.get("before", {}), after=pair.get("after", {}),
+                                    detection=json_value(event.dart), context=pair.get("context", self._context),
+                                    before_at=pair.get("before_at"), after_at=event.at,
+                                    before_metadata=pair.get("before_metadata"),
+                                    after_metadata=pair.get("after_metadata"),
+                                    cameras=pair.get("cameras", {}), compensation=self._compensation,
+                                    cancelled=self._shutting_down.is_set)
+        self._capture.journal("capture", {"type": "capture", "capture_ref": ref,
+                                           "disposition": disposition, "detection": json_value(event.dart)})
+        return ref
 
     # --- Eingabe ----------------------------------------------------------------------------------
 
@@ -216,6 +261,8 @@ class _Worker:
                     self._note("unvollständige letzte Zeile ignoriert")
                     break
                 self._handle_line(line)
+                if self._stop.is_set():
+                    break
         except Exception as exc:  # noqa: BLE001
             self._note(f"Eingabe beendet: {exc!r}")
         finally:
@@ -241,39 +288,71 @@ class _Worker:
             if not _is_int(binding) or not isinstance(visit, str):
                 self._note("reset_visit ungültig ignoriert")
                 return
-            self._rebind(binding, reset=True)
+            self._input_rebind(binding, reset=True, context=message.get("context"))
         elif kind == "bind":
             binding = message.get("binding")
             if not _is_int(binding):
                 self._note("bind ungültig ignoriert")
                 return
-            self._rebind(binding, reset=False)
+            self._input_rebind(binding, reset=False, context=message.get("context"))
         else:
             self._note(f"unbekannter Typ {kind!r} ignoriert")
 
-    def _rebind(self, binding: int, *, reset: bool) -> None:
-        # Die Ankündigung unterbricht Darts auch dann, wenn feed noch _lock hält.
-        # Sie ersetzt nicht den atomaren Zustand aus Marke und übernommenem Zähler.
+    def _input_rebind(self, binding: int, *, reset: bool, context: Any = None) -> None:
+        context = {k: context[k] for k in ("match_id", "visit_id", "command_prefix")
+                   if isinstance(context, dict) and isinstance(context.get(k), str)}
+        if not self._async_input:
+            self._rebind(binding, reset=reset, context=context)
+            return
+        # Reader only announces and enqueues. It must still read stop/EOF if feed,
+        # compensate or reset_visit holds _lock indefinitely.
         with self._rebind_lock:
             self._pending_rebinds += 1
+        self._commands.put((binding, reset, context))
+
+    def _control_input(self) -> None:
+        while not self._stop.is_set():
+            try:
+                binding, reset, context = self._commands.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            try:
+                self._rebind(binding, reset=reset, context=context, announced=True)
+            except CaptureError as exc:
+                self._capture_failed(exc)
+
+    def _rebind(self, binding: int, *, reset: bool, context: dict | None = None, announced=False) -> None:
+        # Die Ankündigung unterbricht Darts auch dann, wenn feed noch _lock hält.
+        # Sie ersetzt nicht den atomaren Zustand aus Marke und übernommenem Zähler.
+        if not announced:
+            with self._rebind_lock:
+                self._pending_rebinds += 1
         try:
             with self._lock:
+                if self._stop.is_set():
+                    return
                 if binding <= self._binding:
                     self._note(f"nicht steigende Marke {binding} ignoriert")
                     return
                 self._binding = binding
                 self._rebinds += 1
+                self._context = dict(context or {})
+                if self._capture is not None:
+                    self._capture.journal("input", {"type": "reset_visit" if reset else "bind",
+                                                     "binding": binding, "context": self._context})
                 if reset:
                     self._untrusted = False
                     if self._machine is not None:
+                        previous = dict(getattr(self._machine, "_base", {}))
                         self._machine.reset_visit()
+                        self._track_base(self._clock(), self._source_metadata(), previous=previous)
         finally:
             with self._rebind_lock:
                 self._pending_rebinds -= 1
 
     def _request_stop(self) -> None:
+        self._shutting_down.set()
         self._stop.set()
-        self._halt_source()
 
     def _halt_source(self) -> None:
         with self._source_lock:
@@ -290,14 +369,59 @@ class _Worker:
 
     def run(self) -> int:
         self._emit({"type": "hello", "protocol": PROTOCOL, "worker": __version__})
+        self._async_input = True
+        control = threading.Thread(target=self._control_input, name="live-control", daemon=True)
+        control.start()
         threading.Thread(target=self._read_input, name="live-stdin", daemon=True).start()
+        work = threading.Thread(target=self._run_guarded, name="live-vision", daemon=True)
+        work.start()
+        while not self._stop.is_set() and not self._run_done.wait(0.01):
+            pass
+        self._request_stop()
+        cleanup = threading.Thread(target=self._cleanup, name="live-cleanup", daemon=True)
+        cleanup.start()
+        deadline = time.monotonic() + STOP_GRACE_S
+        for thread in (work, control, cleanup):
+            thread.join(max(0, deadline - time.monotonic()))
+        self.abandoned = any(t.is_alive() for t in (work, control, cleanup))
+        if self.abandoned:
+            self._note("stopp_deadline: blockierter Aufruf; Prozessende gibt Kameras frei")
+            return 3
+        return self._exit_code
+
+    def _run_guarded(self) -> None:
         try:
             self._run()
+        except CaptureError as exc:
+            self._capture_failed(exc)
+            self._stop.wait()
+        except Exception as exc:  # noqa: BLE001
+            if not self._stop.is_set():
+                self._note(f"Worker abgebrochen: {exc!r}")
+                self._exit_code = 1
+        finally:
+            self._run_done.set()
+
+    def _cleanup(self) -> None:
+        try:
+            if self._capture is not None:
+                self._capture.journal("input", {"type": "stop"})
+        except CaptureError as exc:
+            self._note(f"testdaten: {exc}")
+            self._exit_code = 1
         finally:
             self._halt_source()
-        return 0
+
+    def _capture_failed(self, exc: Exception) -> None:
+        self._exit_code = 1
+        self._capture_broken = True
+        self._capture = None  # report I/O failure without recursively writing the broken journal
+        self._error("testdaten", str(exc))
+        self._status(False, f"Testdatenerfassung fehlgeschlagen: {exc}", force=True)
 
     def _run(self) -> None:
+        if self._stop.is_set():
+            return
         self._started = time.monotonic()
         try:
             self._load_calibration()
@@ -314,6 +438,17 @@ class _Worker:
             return
         self._calibration_text = f"{len(self._calibrations)} Kameras geladen, Drift noch nicht geprüft"
 
+        if getattr(self._args, "test_data_dir", None) is not None:
+            try:
+                self._capture = CaptureStore(self._args.test_data_dir, self._args.calibration_dir,
+                                             self._calibrations,
+                                             config={"devices": self._args.devices, "fps": self._args.fps})
+                self._capture.journal("output", {"type": "hello", "protocol": PROTOCOL, "worker": __version__})
+            except (CaptureError, OSError, ValueError) as exc:
+                self._capture_failed(exc)
+                self._stop.wait()
+                return
+
         try:
             factory = self._source_factory
             if factory is None:
@@ -321,6 +456,9 @@ class _Worker:
             source = factory(self._args.devices)
             with self._source_lock:
                 self._source = source
+            if self._stop.is_set():
+                self._halt_source()
+                return
             source.start()
         except Exception as exc:  # noqa: BLE001
             self._error("quelle_start", repr(exc))
@@ -351,6 +489,8 @@ class _Worker:
         while not self._stop.is_set():
             with self._lock:
                 gen = self._rebinds  # atomarer Stand der Marke vor `frames()`
+                self._frame_binding = self._binding
+                self._frame_context = dict(self._context)
             try:
                 frames = source.frames()
             except Exception as exc:  # noqa: BLE001
@@ -367,6 +507,8 @@ class _Worker:
                 with self._lock:
                     self._step(frames, at, gen)
             except Exception as exc:  # noqa: BLE001 - ein Fehler darf den Prozess nicht beenden
+                if isinstance(exc, CaptureError):
+                    raise
                 self._internal_failed(exc, at)
                 self._sleep(ERROR_BACKOFF_S)
                 continue
@@ -378,6 +520,8 @@ class _Worker:
         return bool(frames) and all(frames.get(cid) is not None for cid in self._calibrations)
 
     def _step(self, frames: Any, at: float, gen: int) -> None:
+        if self._shutting_down.is_set() or self._capture_broken:
+            return
         complete = self._complete(frames)
         if self._machine is None:
             if not complete:
@@ -390,7 +534,20 @@ class _Worker:
             return
         if complete:
             self._last_error = None
+            metadata = self._source_metadata()
+            old_base = getattr(self._machine, "_base", {})
+            if self._capture is not None:
+                self._capture_pair = {"before": dict(old_base),
+                                      "after": {cid: frames[cid] for cid in self._calibrations},
+                                      "before_at": self._base_at, "before_metadata": self._base_metadata,
+                                      "after_metadata": metadata,
+                                      "binding": getattr(self, "_frame_binding", self._binding),
+                                      "context": getattr(self, "_frame_context", dict(self._context)),
+                                      "cameras": self._camera_status()}
             events = self._machine.feed({cid: frames[cid] for cid in self._calibrations}, at)
+            if self._shutting_down.is_set():
+                return
+            self._track_base(at, metadata, previous=old_base)
             self._status(True, "")
             with self._rebind_lock:
                 drop_darts = self._rebinds != gen or self._pending_rebinds > 0
@@ -401,6 +558,17 @@ class _Worker:
             self._send_events(events, drop_darts=True)
             self._untrusted = True
             self._status(False, self._missing_reason())
+
+    def _source_metadata(self) -> dict:
+        provider = getattr(self._source, "frame_metadata", None)
+        return json_value(provider()) if callable(provider) else {}
+
+    def _track_base(self, at: float, metadata: dict, previous: dict | None = None) -> None:
+        # DetectionMachine keeps full-resolution originals in _base; copying the
+        # mapping before feed preserves the actual comparison input when it rebases.
+        base = getattr(self._machine, "_base", {})
+        if previous is None or any(base.get(cid) is not previous.get(cid) for cid in base):
+            self._base_at, self._base_metadata = at, metadata
 
     def _resend_leer(self) -> None:
         """Bestätigtes, seitdem ungestörtes LEER einmal je Bindung wiederholen."""
@@ -432,6 +600,8 @@ class _Worker:
             for cid, base in self._calibrations.items():
                 session = compensate(base, self._references[cid], frames[cid])
                 used[cid] = dataclasses.replace(base, homography=session.homography)
+                self._compensation[cid] = {"drift_px": float(session.drift_px),
+                                           "homography": session.homography.tolist()}
                 drift = max(drift, float(session.drift_px))
             machine = DetectionMachine(used)
             machine.set_empty_reference({cid: frames[cid] for cid in used})
@@ -442,6 +612,9 @@ class _Worker:
             self._note(f"Kompensation fehlgeschlagen: {exc!r}")
             return
         self._machine = machine
+        if self._shutting_down.is_set():
+            return
+        self._track_base(at, self._source_metadata())
         self._calibration_text = f"{len(used)} Kameras, Drift höchstens {drift:.1f} px"
         self._status(True, "", force=True)
 
@@ -473,7 +646,32 @@ def default_source_factory(calibration_dir: str | Path) -> SourceFactory:
         from .cameras.identity import load_references
         from .cameras.source import IdentifiedRigSource
 
-        return IdentifiedRigSource(devices, load_references(calibration_dir))
+        class LiveSource(IdentifiedRigSource):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self._identity_evidence = None
+                identify = self._identify
+
+                def with_evidence(images, references):
+                    result = identify(images, references)
+                    self._identity_evidence = result
+                    return result
+
+                self._identify = with_evidence
+
+            def frame_metadata(self):
+                # _last_stamp and _assignment describe the exact frames returned
+                # by frames(), rather than a newer independently sampled rig frame.
+                stamps = dict(zip(sorted(self._devices), self._last_stamp or ()))
+                generations = self._seen_generations or {}
+                evidence = {m.device: json_value(m) for m in self._identity_evidence.matches} \
+                    if self._identity_evidence is not None else {}
+                return {cid: {"device": device, "source_t": stamps.get(device),
+                               "generation": generations.get(device), "identity_method": "bildinhalt",
+                               "identity_valid": True, "identity_evidence": evidence.get(device)}
+                        for cid, device in self._assignment.items()}
+
+        return LiveSource(devices, load_references(calibration_dir))
 
     return factory
 
@@ -493,7 +691,13 @@ def main(argv: Sequence[str] | None = None, *, stdin: TextIO | None = None, stdo
         args = build_parser().parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
-    return _Worker(args, stdin, stdout, stderr, source_factory, clock, sleep).run()
+    worker = _Worker(args, stdin, stdout, stderr, source_factory, clock, sleep)
+    code = worker.run()
+    if own_streams and worker.abandoned:
+        # Native OpenCV/driver calls cannot be cancelled in Python. This is the
+        # camera-owning CLI process, never the embedding app/test process.
+        os._exit(code)
+    return code
 
 
 if __name__ == "__main__":
