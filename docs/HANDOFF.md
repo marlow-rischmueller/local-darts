@@ -121,3 +121,12 @@ Nur der Manager ändert diese Datei; fortlaufend aktuell halten (E-08, E-15).
 - Nachbesserungen PK-05 und PK-07 nicht zusammen unter Last gemessen.
 
 **Offen beim Nutzer:** dartscore-Ausführung bleibt gesperrt; Entscheidung, ob die Abend-Kalibrierung produktiv werden soll; Kontingentreset.
+
+## 07.11.2026 ~18:xx: Claude übernimmt von Codex (Limit erreicht)
+Codex-Stand bei Übernahme: Commits bis `d815c59` vollständig; ungesichert nur die
+Statuszeile "Aufnahme n / Dart n / bitte Darts entfernen" (logic.js/app.js/index.html/css)
+plus Tests. Unverändert übernommen und committet (kein eigener Code ergänzt).
+Prüfung: App-Suite 1109 grün/4 skipped (Windows-Symlink), UI-Node-Tests 39 grün; alles simuliert,
+nichts am Board geprüft. Codex-Review der Statuszeile: AUSSTEHEND. Roter Replaytest (20,130) unverändert.
+Start: `powershell -File tools\Start-Live501.ps1 -Live` (Port 8765), Browser http://127.0.0.1:8765/
+(ohne -Live: Simulation). Hardware erst nach Meldung des Nutzers. Z:-Sicherung: nicht ausgeführt.
