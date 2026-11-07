@@ -122,7 +122,7 @@ function connect() {
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(url);
   app.socket = ws;
-  ws.onopen = () => { app.attempt = 0; app.live = null; setConn(true, "Verbunden"); };
+  ws.onopen = () => { app.attempt = 0; app.live = null; renderLive(); setConn(true, "Verbunden"); };
   ws.onmessage = (ev) => {
     try {
       const msg = JSON.parse(ev.data);
