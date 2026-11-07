@@ -1,5 +1,16 @@
 # Status
 
+## Aktuelle Vorbereitung 07.11.2026: erster Live-501-Test
+
+Codex koordiniert gemäß neuem Nutzerauftrag; Plan `docs/m3/PK-15-live501-spieltest.md`.
+UI/Spielkommandos und Worker/Bildarchiv in zwei isolierten Worktrees in Arbeit,
+unabhängiges Review läuft. Noch keine aktuelle Hardwareprüfung oder MVP-Abnahme.
+Gezielte Nachprüfung der unveränderten Erkennung auf Basis `5a3c8d4` mit vorhandenen
+Replaydaten: **152 bestanden, 1 fehlgeschlagen** (351,44 s; DetectionMachine,
+Leererkennung, bekannter Mehrdeutigkeits-Replaytest). Fehler bestätigt: 20/130 statt
+höchstens 10 % mehrdeutig. Schwellen und Test unverändert; diagnostischer Spieltest
+bleibt mit vorläufiger UNSICHER-Wertung und manueller Korrektur vorgesehen.
+
 **Stand:** 07.11.2026, Branch `feature/mvp-auto-x01`. Die reale Repository- und Testlage hat Vorrang vor diesem Text.
 
 ## Umgebung (AKTUELLE_HARDWARE)
