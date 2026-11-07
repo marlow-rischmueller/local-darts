@@ -157,10 +157,16 @@ def test_tip_hidden_in_one_camera_is_recovered_from_its_axis(rig, hidden):
     bad = next(o for o in obs if o.camera_id == hidden)
     assert mm_dist(bad.tip_mm[0], bad.tip_mm[1], spec) > CFG.agreement_mm  # Szenarienprüfung
     result = fuse(obs)
-    assert result.quality is DartQuality.UNSICHER  # nur zwei Kameras stimmen überein (Nachtrag Review 2)
     assert_position(result, spec, EXACT_TOL_MM)
-    assert hidden not in result.used_cameras
-    assert len(result.used_cameras) == 2
+    if mm_dist(bad.tip_mm[0], bad.tip_mm[1], spec) <= CFG.max_tip_gap_mm:
+        # Teil c (E-18) überholt die frühere Erwartung UNSICHER: Die Achse enthält den Eintrittspunkt, das Maß ist der
+        # Achsen-Restfehler, der Endpunkt nur noch Plausibilität bis max_tip_gap_mm (hier S20: 32,8 mm).
+        assert result.quality is DartQuality.SICHER
+        assert len(result.used_cameras) == 3
+    else:
+        assert result.quality is DartQuality.UNSICHER  # Lücke über der Grenze: nur zwei Kameras bleiben (hier 49,4 mm)
+        assert hidden not in result.used_cameras
+        assert len(result.used_cameras) == 2
 
 
 @pytest.mark.parametrize("outlier", CAMERA_IDS)
@@ -209,7 +215,8 @@ def test_nearly_parallel_pair_does_not_spoil_a_third_good_camera(rig):
     a = line_observation(rig["S16"], p + 0.5 * perp, direction)
     b = line_observation(rig["S20"], p - 0.5 * perp, direction + 0.2)
     result = fuse((a, b, good))
-    assert result.quality is DartQuality.SICHER
+    # Verschärft (Teil c, E-10): Bei einem fast parallelen Paar bestimmt nur eine Kamera die Lage entlang dieser Linie.
+    assert result.quality is DartQuality.UNSICHER
     assert math.hypot(result.x_mm - p[0], result.y_mm - p[1]) <= 1.0
 
 
