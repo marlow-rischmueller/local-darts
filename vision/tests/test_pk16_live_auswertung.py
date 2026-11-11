@@ -173,3 +173,83 @@ def test_empty_evidence_does_not_mean_rebinding():
     assert [r["kind"] for r in observations if r["board"] == "LEER"] == [
         "initial_confirmation", "automatic_return", "binding_repeat"]
     assert observations[1]["until_next_empty_s"] == 1
+
+
+def audit_fixture(tmp_path):
+    source, out = tmp_path / 'source', tmp_path / 'out'
+    run = source / 'captures/r'
+    folder = run / 'binding-1-seq-1'
+    folder.mkdir(parents=True)
+    (source / 'app/reports').mkdir(parents=True)
+    cap = dict(run_id='r', capture_id=folder.name, binding=1, seq=1,
+               context=dict(match_id='m', visit_id='v1', command_prefix='c'),
+               frames=dict(before={}, after={}), compensation={}, captured_at=1001)
+    pk16.write_json(folder / 'capture.json', cap)
+    pk16.write_json(run / 'run.json', dict(run_id='r', calibration_files={}, camera_ids=[]))
+    ref = dict(run_id='r', capture_id=folder.name, binding=1, seq=1, path=str(folder))
+    messages = [dict(type='reset_visit', binding=1, match_id='m', visit_id='v1', command_prefix='c'),
+                dict(type='dart', binding=1, seq=1, capture_ref=ref)]
+    previous, raw = None, b''
+    for i, message in enumerate(messages, 1):
+        line = (json.dumps(dict(event_seq=i, at=1000+i, direction='input' if i == 1 else 'output',
+                                message=message, prev_sha256=previous)) + '\n').encode()
+        raw += line
+        previous = hashlib.sha256(line).hexdigest()
+    (run / 'events.jsonl').write_bytes(raw)
+    e = recorded()
+    with sqlite3.connect(source / 'app/localdarts.db') as conn:
+        conn.execute('CREATE TABLE events (match_id, seq, type, at, command_id, data_json)')
+        conn.execute('INSERT INTO events VALUES (?,?,?,?,?,?)',
+                     (e['match_id'], e['seq'], e['type'], e['at'], e['command_id'], json.dumps(e['data'])))
+    pk16.write_json(source / 'app/reports/m.json', dict(match_id='m', events=[
+        {k: e[k] for k in ('seq', 'type', 'at', 'command_id', 'data')}], result=dict(status='LAEUFT')))
+    return source, out, folder, cap
+
+
+def test_audit_complete_synthetic_inventory(tmp_path):
+    source, out, _, _ = audit_fixture(tmp_path)
+    summary = pk16.audit(source, out)
+    assert summary['completeness']['status'] == 'ok'
+    assert summary['completeness']['findings'] == []
+    assert summary['captures'] == summary['recorded_darts'] == 1
+
+
+@pytest.mark.parametrize('damage,code', [
+    ('manifest', 'missing_manifest'), ('report', 'missing_report'),
+    ('visit', 'identity_conflict'), ('seq', 'identity_conflict'),
+    ('duplicate', 'multiple_capture_assignment'), ('journal', 'capture_without_journal'),
+    ('db_only', 'automatic_dart_without_capture'), ('run', 'identity_conflict'),
+    ('binding', 'identity_conflict'), ('reference', 'identity_conflict')])
+def test_audit_rejects_incomplete_or_conflicting_evidence(tmp_path, damage, code):
+    source, out, folder, cap = audit_fixture(tmp_path)
+    if damage == 'manifest':
+        (folder / 'capture.json').unlink()
+    elif damage == 'report':
+        (source / 'app/reports/m.json').unlink()
+    elif damage == 'journal':
+        (source / 'captures/r/events.jsonl').write_bytes(b'')
+    elif damage == 'db_only':
+        with sqlite3.connect(source / 'app/localdarts.db') as conn:
+            e = recorded(2)
+            e['data']['dart_id'] = 'd2'
+            conn.execute('INSERT INTO events VALUES (?,?,?,?,?,?)',
+                         ('m', 2, e['type'], e['at'], 'c2', json.dumps(e['data'])))
+    elif damage == 'duplicate':
+        pk16.write_json(folder.parent / 'extra/capture.json', cap)
+    else:
+        if damage == 'visit':
+            cap['context']['visit_id'] = 'v9999'
+        elif damage == 'seq':
+            cap['seq'] = 2
+        elif damage == 'run':
+            cap['run_id'] = 'other'
+        elif damage == 'binding':
+            cap['binding'] = 99
+        else:
+            cap['capture_id'] = 'other'
+        pk16.write_json(folder / 'capture.json', cap)
+    with pytest.raises(ValueError, match='audit evidence check failed'):
+        pk16.audit(source, out)
+    summary = pk16.read_json(out / 'summary.json')
+    assert summary['completeness']['status'] == 'error'
+    assert code in {f['code'] for f in summary['completeness']['findings']}
