@@ -312,3 +312,20 @@ def test_manifest_paths_must_stay_inside_their_own_capture_or_run(tmp_path):
         pk16.inside_folder(source, own.parent, "../run-b/binding-12-seq-21/after-S20.png")
     with pytest.raises(ValueError, match="outside source"):
         pk16.inside_folder(source, own, "../../../../elsewhere.png")
+
+
+def test_calibration_is_loaded_only_with_matching_manifest_hash(tmp_path):
+    """Review Runde 4: Eine Boarddatei ohne Hash-Eintrag in run.json darf nicht in die Auswertung gelangen."""
+    source = tmp_path / "live"
+    run = source / "captures" / "run-a"
+    board = run / "calibration" / "S15" / "board.json"
+    board.parent.mkdir(parents=True)
+    board.write_bytes(b"{}")
+    digest = hashlib.sha256(b"{}").hexdigest()
+    listed = {"calibration_files": {"calibration/S15/board.json": digest}}
+    assert pk16.hashed_board(source, run, listed, "S15") == board.resolve()
+    with pytest.raises(ValueError, match="without manifest hash"):
+        pk16.hashed_board(source, run, {"calibration_files": {}}, "S15")
+    board.write_bytes(b"{ }")
+    with pytest.raises(ValueError, match="hash mismatch"):
+        pk16.hashed_board(source, run, listed, "S15")

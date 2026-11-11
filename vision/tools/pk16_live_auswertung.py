@@ -36,6 +36,18 @@ def inside(root: Path, relative: str) -> Path:
     return path
 
 
+def hashed_board(source: Path, run: Path, run_data: dict, cid: str) -> Path:
+    """Kalibrierdatei einer Kamera; geladen wird nur, was `run.json` mit Hash deckt und was dazu passt."""
+    relative = f"calibration/{cid}/board.json"
+    expected = run_data.get("calibration_files", {}).get(relative)
+    if not expected:
+        raise ValueError(f"calibration without manifest hash: {run.name}/{relative}")
+    path = inside_folder(source, run, relative)
+    if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        raise ValueError(f"calibration hash mismatch: {path}")
+    return path
+
+
 def inside_folder(source: Path, folder: Path, relative: str) -> Path:
     """Pfad aus einem Manifest: muss im Datenstamm UND im eigenen Ordner (Capture bzw. Lauf) bleiben."""
     path = inside(source, f"{folder.relative_to(source).as_posix()}/{relative}")
@@ -432,7 +444,7 @@ def audit(source: Path, output: Path) -> dict:
                     if images[kind] is None or list(images[kind].shape) != frame["shape"]:
                         raise ValueError(f"frame decode/shape mismatch: {image_path}")
                 metrics[cid] = image_metrics(images["before"], images["after"])
-                calibration = load_calibration(run / "calibration" / cid / "board.json")
+                calibration = load_calibration(hashed_board(source, run, run_data, cid))
                 if cid in cap["compensation"]:
                     calibration = replace(calibration, homography=np.asarray(cap["compensation"][cid]["homography"]))
                 geometry[cid] = [roi_geometry(calibration, images["before"].shape[:2], radius)
