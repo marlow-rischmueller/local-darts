@@ -94,7 +94,8 @@ def test_four_players_long_live_messages_and_rotation_fit_without_scrolling(page
     st.update(board="TEILENTNAHME", armed=False, revision=st["revision"] + 1)
     for message in [{"type": "state", "state": st}, {"type": "live", "live": live}]:
         page.js(f"window.testSocket.dispatchEvent(new MessageEvent('message', {{data: {json.dumps(json.dumps(message))}}}))")
-    page.wait("document.getElementById('turn-status').textContent.includes('Leerbild neu aufnehmen')")
+    page.wait("document.getElementById('turn-status').textContent.includes('Aufnahme mit')")
+    assert not page.js("document.getElementById('turn-status').textContent.includes('Leerbild neu aufnehmen')")
     for width, height in [(1280, 720), (1080, 1920), (1920, 1080), (1280, 720)]:
         page.cdp("Emulation.setDeviceMetricsOverride", width=width, height=height,
                  deviceScaleFactor=1, mobile=False)

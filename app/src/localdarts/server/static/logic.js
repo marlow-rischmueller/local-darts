@@ -47,7 +47,7 @@ function visitNumber(id, phases = {}) {
   return index >= 0 ? index + 1 : "?";
 }
 
-function turnStatusFor(s, previous, live) {
+function turnStatusFor(s, previous, live, capabilities) {
   const number = visitNumber(s.current_visit_id, s.visit_phases);
   const phase = s.phase || (s.visit_phases || {})[s.current_visit_id];
   const heading = `Aufnahme ${number} · ${phase === "FINAL" ? "bestätigt" : "vorläufig"}`;
@@ -57,11 +57,14 @@ function turnStatusFor(s, previous, live) {
   if (s.mode === "PAUSE") return `${heading}. Pause – zum Weiterspielen fortsetzen.`;
   if (s.mode === "RECOVERY_PRUEFUNG") return `${heading}. Board prüfen – Wiederherstellung bestätigen.`;
   const manual = live?.enabled === false || s.mode === "MANUELL";
-  const removalHint = "Board prüfen – bitte alle Darts entfernen. Board leer und Anzeige bleibt? Leerbild neu aufnehmen bzw. Weiter.";
+  const recovery = capabilities.canRecaptureEmpty
+    ? 'Leerbild neu aufnehmen oder Aufnahme mit „Weiter“ bestätigen.'
+    : 'Aufnahme mit „Weiter“ bestätigen.';
+  const removalHint = `Board prüfen – bitte alle Darts entfernen. Board leer und Anzeige bleibt? ${recovery}`;
   // A discarded-dart notice may outlive the lock. Never request takeout just
   // because of that stale notice when the current state permits another dart.
-  if (s.board === "TEILENTNAHME" || (!manual && (s.board === "UNBEKANNT"
-    || (!s.armed && live?.notice === "dart_verworfen")))) {
+  if (!manual && (s.board === "TEILENTNAHME" || s.board === "UNBEKANNT"
+    || (!s.armed && live?.notice === "dart_verworfen"))) {
     const reason = s.board === "TEILENTNAHME" ? "Teilentnahme. "
       : live?.notice === "dart_verworfen" ? "Dart verworfen; Wurf manuell nachtragen. " : "";
     return `${heading}. ${reason}${removalHint}`;
@@ -104,7 +107,7 @@ function turnStatusFor(s, previous, live) {
   return `${accepted}${heading}. ${manual ? "Manueller Betrieb: Bereit für Dart 1 – Wurf manuell eingeben." : "Bereit für Dart 1."}`;
 }
 
-export function viewModel(state, previousState = null, live = null) {
+export function viewModel(state, previousState = null, live = null, capabilities = {}) {
   const s = state || {};
   const scores = s.scores || {};
   const legs = s.legs || {};
@@ -151,6 +154,6 @@ export function viewModel(state, previousState = null, live = null) {
     revision: s.revision ?? null,
     status: s.status ?? null,
     mode: s.mode ?? null,
-    turnStatus: turnStatusFor(s, previousState, live),
+    turnStatus: turnStatusFor(s, previousState, live, capabilities),
   };
 }

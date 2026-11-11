@@ -68,6 +68,9 @@ export async function liveHarness(matchState, live, { initialLive = false } = {}
     createElement: (tag) => new Element(tag),
     addEventListener() {},
     querySelectorAll(selector) {
+      if (selector === '[data-action="recapture-empty"]') {
+        return [...nodes.values()].filter((n) => n.getAttribute("data-action") === "recapture-empty");
+      }
       if (selector === "#mult button") return mult;
       if (selector === "#numbers button, #miss") return [...nodes.get("numbers").children, nodes.get("miss")];
       return [];
@@ -117,6 +120,7 @@ export async function liveHarness(matchState, live, { initialLive = false } = {}
     async clickBoard(x, y) { nodes.get("board-host").querySelector("svg").listeners.click({ clientX: x, clientY: y }); await settle(); },
     async message(message) { sockets.at(-1).onmessage({ data: JSON.stringify(message) }); await settle(); },
     // Verbindungsabbruch, Ablauf des Wiederverbindungs-Timers, neuer Socket (ohne live-Nachricht).
+    async disconnect() { sockets.at(-1).close(); await settle(); },
     async reconnect() {
       sockets.at(-1).close();
       for (const [id, fn] of [...timers]) { timers.delete(id); await fn(); }
