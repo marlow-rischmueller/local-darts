@@ -256,6 +256,103 @@ def empty_diagnostics(value, path="") -> dict:
     return found
 
 
+def check_completeness(source: Path, events: list[dict]) -> dict:
+    """Cross-check all evidence before permitting any capture-to-dart assignment."""
+    findings, assignments, manifests = [], Counter(), {}
+    automatic_count = sum(e["type"] == "DART_RECORDED" and e["data"].get("source") == "AUTOMATISCH"
+                          for e in events)
+
+    def fail(code, evidence, **details):
+        findings.append(dict(code=code, evidence=evidence, **details))
+
+    def compare(expected, actual, evidence, fields):
+        for field in fields:
+            if field in actual and actual[field] != expected.get(field):
+                fail("identity_conflict", evidence, field=field,
+                     expected=expected.get(field), actual=actual[field])
+
+    report_matches = {read_json(p)["match_id"] for p in inside(source, "app/reports").glob("*.json")}
+    for match in sorted({e["match_id"] for e in events} - report_matches):
+        fail("missing_report", "app/reports", match_id=match)
+    for run in sorted(inside(source, "captures").iterdir()):
+        if not run.is_dir():
+            continue
+        run_data = read_json(run / "run.json")
+        compare(dict(run_id=run.name), run_data, str(run / "run.json"), ("run_id",))
+        rows = read_journal(run / "events.jsonl", source)
+        contexts = {}
+        for row in rows:
+            message = row["message"]
+            if row["direction"] == "input" and "binding" in message:
+                contexts[message["binding"]] = message.get("context", message)
+        paths = sorted(run.glob("*/capture.json"))
+        by_id = {}
+        for path in paths:
+            cap = read_json(path)
+            manifests[path.parent.resolve()] = cap
+            by_id.setdefault(cap["capture_id"], []).append((path, cap))
+        for folder in sorted(run.iterdir()):
+            if folder.is_dir() and folder.name != "calibration" and not (folder / "capture.json").is_file():
+                fail("missing_manifest", str(folder / "capture.json"))
+        for row in rows:
+            ref = row["message"].get("capture_ref")
+            if ref is None:
+                continue
+            ref_path = Path(ref["path"]).resolve()
+            if not ref_path.is_relative_to(source):
+                fail("identity_conflict", row["evidence"], field="capture_ref.path", actual=ref["path"])
+                continue
+            inside(source, ref_path.relative_to(source).as_posix())
+            if not (ref_path / "capture.json").is_file():
+                fail("missing_manifest", row["evidence"], capture_ref=ref)
+            compare(dict(run_id=run.name, capture_id=ref_path.name), ref,
+                    row["evidence"], ("run_id", "capture_id"))
+            candidates = by_id.get(ref.get("capture_id"), [])
+            for path, cap in candidates:
+                compare(cap, ref, row["evidence"], ("run_id", "capture_id", "binding", "seq"))
+                if ref_path != path.parent.resolve():
+                    fail("identity_conflict", row["evidence"], field="capture_ref.path",
+                         expected=str(path.parent), actual=ref["path"])
+                compare(cap, row["message"], row["evidence"], ("binding", "seq"))
+                compare(cap["context"], row["message"].get("context", {}), row["evidence"],
+                        ("match_id", "visit_id", "command_prefix"))
+        for path in paths:
+            cap = read_json(path)
+            evidence = path.relative_to(source).as_posix()
+            compare(dict(run_id=run.name, capture_id=path.parent.name), cap, evidence,
+                    ("run_id", "capture_id"))
+            expected_id = f"binding-{cap['binding']}-seq-{cap['seq']}"
+            if cap["capture_id"] != expected_id:
+                fail("identity_conflict", evidence, field="capture_id", expected=expected_id,
+                     actual=cap["capture_id"])
+            refs = [r for r in rows if r["message"].get("capture_ref", {}).get("capture_id") == cap["capture_id"]]
+            if not refs:
+                fail("capture_without_journal", evidence)
+            compare(cap["context"], contexts.get(cap["binding"], {}), evidence,
+                    ("match_id", "visit_id", "command_prefix"))
+            matches = capture_events(cap, events)
+            for event in matches:
+                compare(cap["context"], event["data"], event["evidence"], ("visit_id",))
+                compare(cap, event["data"], event["evidence"], ("run_id", "binding", "capture_id"))
+                db_ref = event["data"].get("capture_ref")
+                if db_ref is not None:
+                    compare(cap, db_ref, event["evidence"], ("run_id", "capture_id", "binding", "seq"))
+                    if "path" in db_ref and Path(db_ref["path"]).resolve() != path.parent.resolve():
+                        fail("identity_conflict", event["evidence"], field="capture_ref.path",
+                             expected=str(path.parent), actual=db_ref["path"])
+                if event["type"] == "DART_RECORDED" and event["data"]["source"] == "AUTOMATISCH":
+                    assignments[(event["match_id"], event["seq"])] += 1
+    for event in events:
+        if event["type"] != "DART_RECORDED" or event["data"]["source"] != "AUTOMATISCH":
+            continue
+        count = assignments[(event["match_id"], event["seq"])]
+        if count != 1:
+            fail("automatic_dart_without_capture" if count == 0 else "multiple_capture_assignment",
+                 event["evidence"], count=count)
+    return dict(status="error" if findings else "ok", findings=findings,
+                manifests=len(manifests), automatic_darts=automatic_count, assignments=sum(assignments.values()))
+
+
 def audit(source: Path, output: Path) -> dict:
     from localdarts_vision.calibration import load_calibration
 
@@ -264,6 +361,11 @@ def audit(source: Path, output: Path) -> dict:
     before_inventory = inventory(source)
     output.mkdir(parents=True, exist_ok=True)
     events = read_database_snapshot(inside(source, "app/localdarts.db"), output)
+    completeness = check_completeness(source, events)
+    if completeness["status"] != "ok":
+        write_json(output / "summary.json", dict(status="error", completeness=completeness,
+                   source_bytes_unchanged=before_inventory == inventory(source)))
+        raise ValueError("audit evidence check failed; see summary.json completeness")
     darts = reduce_darts(events)
     dart_by_event = {(d["match_id"], d["record_seq"]): d for d in darts}
     reports = []
@@ -368,6 +470,7 @@ def audit(source: Path, output: Path) -> dict:
     if before_inventory != after_inventory:
         raise ValueError("source changed during audit; results must not be used")
     summary = {"schema": "localdarts.pk16-audit/1", "source": str(source), "classes": CLASSES,
+               "status": "ok", "completeness": completeness,
                "source_files": len(before_inventory), "source_bytes_unchanged": True,
                "captures": len(captures),
                "capture_classifications": {k: sum(c["classification"] == k for c in captures) for k in CLASSES},

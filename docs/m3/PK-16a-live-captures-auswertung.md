@@ -11,7 +11,10 @@ nicht 38 (9 + 29). `captures/` enthält 286 Dateien: 216 Wurfbilder,
 12 Kalibrierungsbilder, 56 JSON-Dateien und zwei Journale. Die 36 `capture.json`
 haben jeweils sechs hashgeprüfte Bilder; keine `.partial`-Aufnahme vorhanden.
 Zusammen mit zwei Berichten und DB/WAL/SHM sind es 291 Dateien.
-Warum das Handoff 38 nennt bzw. ob zwei Aufnahmen fehlen, ist **nicht belegt**.
+Die Differenz 38 gegen 36 ist geklärt: Die 9 + 29 direkten Unterordner
+enthalten je einen `calibration`-Ordner, also 8 + 28 Captures. Reviewrunde 1
+hat dies unabhängig nachgezählt; Journalverweise und DB-Darts sind vollständig
+abgedeckt. Die historische Zählmethode selbst ist nicht überliefert.
 Ein Capture bildet nachweislich eine Entnahme ab und ist kein neuer Wurf.
 
 | Kennzahl | Lauf R1 | Lauf R2 | Gesamt |
@@ -217,17 +220,10 @@ Die sieben nicht bereiten Statusmeldungen liegen ausschließlich im Anlauf
 Keine protokollierten späteren Kameraausfälle, Worker-`error`- oder
 `UNBEKANNT`-Boardmeldungen erklären die hängenden Folgen.
 
-**Nicht belegte interne Ursache:** Keine der 36 Capturediagnosen und keine der
-566 Journalzeilen enthält Leerprüf-Pixelzahlen je Kamera, erhaltene Dartmasken,
-Bewegungs-/Bestätigungszähler oder Bilder der späteren Entnahmeschritte.
-Der aktuelle Code kann LEER über Vollbildabweichung, erhaltene Dartprojektionen
-oder ausbleibende ununterbrochene Ruhe verhindern (Defaults 60 Pixel,
-2-Pixel-Umgebung, Differenzschwelle 25, Bestätigung 1 s). Welcher Zweig damals
-blockierte, ist **nicht belegt**. Der Entnahme-MISS ist ein belegtes Fehlereignis
-im gleichen Ablauf; dass genau dessen gespeicherte Maske LEER verhinderte,
-ist ebenfalls **nicht belegt**. Eine Surroundbewegung, Lichtänderung oder
-Boardverschiebung als Ursache lässt sich aus den gespeicherten Diagnosen nicht
-zuweisen. Kein fehlender Messwert wird als Null interpretiert.
+**Interne Ursachen der Leerblockade:** inzwischen in
+[PK-16c-entnahme-entwurf.md](PK-16c-entnahme-entwurf.md) auf dem Hauptbranch
+geklärt. Für Ursachenanalyse und Folgemaßnahmen ist dieser Entwurf maßgeblich;
+dieser Bericht hält die Live-Belege und deren Auswertungsgrenzen fest.
 
 ## Bildmessungen und 190-mm-Wirkung
 
@@ -277,20 +273,37 @@ exakte damals ausgeführte Konfiguration sind daher **nicht belegt**.
 
 ## Teststand und Übergabe
 
-**11 synthetische Unit-Tests bestanden** mit vorhandener Hauptprojekt-Vision-venv,
+**22 synthetische Tests bestanden** mit vorhandener Hauptprojekt-Vision-venv,
 `PYTHONPATH` auf diesen Worktree: Herkunftsklassen und Akzeptanzgrenzen,
 Korrektur/Reset/Entfernen/Restore, Matchtrennung, doppelte Sequenzen/Dart-IDs,
 Hashketten und kaputte JSON-Zeilen, ID-basierte Capturezuordnung, SQLite-WAL-Kopie
 mit byteidentischen Originalen, Pfad-/Holdout-/Ausgabegrenzen, bekannte
 Helligkeits-/Verschiebungsänderungen und LEER-Rückkehr gegenüber Bindungswiederholung.
-RED: zunächst fehlendes Werkzeug; danach GREEN. Der Fixture-Zeilenumbruch wurde
+Ursprüngliche RED-Phase: fehlendes Werkzeug; danach GREEN. Der Fixture-Zeilenumbruch wurde
 für den Hashketten-Test explizit als Bytes festgelegt (Windows-CRLF war kein
 Fehler der Originaljournale). Keine bestehende Testsuite oder Schwelle geändert.
 Werkzeug auf dem gesamten freigegebenen Bestand wiederholt erfolgreich ausgeführt;
 Umgebung und Werkzeug-SHA in `summary.json`. Keine Produktivtests beansprucht.
 
-Für PK-16c bleiben offen: genaue Leerblockade mit geeigneten Diagnosewerten
-nachweisen; Entnahme als Fehlertreffer behandeln; Wiederbereitschaft nach
-Teilentnahme/Weiterwechsel prüfen. 190 mm benötigt einen gesonderten Nachweis.
-Die Differenz zur historischen Capturezahl und fehlende unabhängige Trefferwahrheit
-bleiben offen. Review und Handoff-Pflege liegen beim koordinierenden Manager.
+Reviewrunde 1: **NACHBESSERN** (ein hoher und zwei mittlere Befunde).
+Nachbesserung: zunächst **11 neue Audit-Fälle rot, 11 Bestandstests grün**,
+danach **22 grün**. Die neuen Fälle rufen `audit()` mit synthetischer SQLite-DB,
+Spielbericht, hashverkettetem Journal und Capture-Manifest auf: vollständiger Bestand,
+fehlendes Manifest, fehlender Bericht, Visit-/Run-/Binding-/Sequenz-/ID-Widerspruch,
+Capture ohne Journal, automatischer DB-Dart ohne Capture und Mehrfachzuordnung.
+
+Die Vorprüfung gleicht sämtliche Journal-`capture_ref`, Capture-Verzeichnisse und
+Manifeste, automatische DB-Darts und erwartete Spielberichte ab. Run, Binding,
+Sequenz, Capture-ID/Pfad und Visit-Kontext werden gegen vorhandene Belege geprüft.
+Mehrfachzuordnung wird ausdrücklich gemeldet. Bei Fehlbeständen/Widersprüchen
+schreibt das Werkzeug `summary.json` mit `status=error` und
+`completeness.findings` samt Beleg und bricht vor der Zuordnung ab.
+Keine Zeitnähe-Heuristik; fehlende Identitätsfelder werden nicht erfunden.
+Der Echtlauf nach Nachbesserung bestätigt unverändert **36 Captures, 34 gewertete
+Darts, Klassen 0 / 6 / 26 / 4**, `completeness.status=ok`, keine Befunde und
+byteidentische Originalquellen. Unabhängiges Nachreview steht aus.
+
+PK-16c-Folgemaßnahmen und interne Ursachen: siehe den oben verlinkten Entwurf
+auf dem Hauptbranch. 190 mm benötigt weiterhin einen gesonderten Nachweis;
+unabhängige Trefferwahrheit fehlt weiterhin. Review und Handoff-Pflege liegen
+beim koordinierenden Manager.
