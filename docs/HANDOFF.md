@@ -38,7 +38,12 @@ Bereitschaft und Licht meldet.
 **Codex-Limit:** Um 19:30 MEZ meldete Codex „usage limit“, neuer Versuch laut Meldung ab **22:52 Uhr**. Den
 Kontingentreset löst nur der Nutzer ein. Bis dahin keine neuen Codex-Sessions; ausstehende Reviews danach starten.
 Die Codex-Sandbox kann in Worktrees nicht committen (`index.lock`); der Manager committet nach eigener Testprüfung.
-**Laufende Hintergrundarbeit:** höchstens noch `pk16c-impl-1` (Protokoll `.local/reviews/pk16c-impl-1.log`).
+**PK-16c nach Abbruch:** Der Implementierer brach am Limit ab; Stand uncommittet und halbfertig (36 neue Tests:
+28 grün, 8 rot, darunter beide R1-Echtdatenfälle; Entwurf D fehlt noch). Nicht committen, nicht mergen.
+**Eingeplant in der Manager-Session (Hintergrundbefehle, warten bis 22:54 bis 22:56 Uhr):** Fortsetzung der
+Codex-Session `01a1cbd6-fa49-7210-86f9-3966922853ef` mit `.local/prompts/pk16c-impl-1-resume.md` (Protokoll
+`pk16c-impl-1b.log`), Statuszeile Review 3, PK-16a Review 5. Endet die Manager-Session vorher, diese drei Befehle
+von Hand neu starten. Basis-Suiten des Hauptbranches laufen nach `.local/pk16c/results/baseline-*.txt`.
 Aufträge `.local/prompts/`, Reviewprompts und Berichte `.local/reviews/`. Keine Kameras, kein Server.
 
 ### Reihenfolge bis zum nächsten Spieltest
