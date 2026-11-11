@@ -295,3 +295,20 @@ def test_audit_rejects_incomplete_or_conflicting_evidence(tmp_path, damage, code
     summary = pk16.read_json(out / 'summary.json')
     assert summary['completeness']['status'] == 'error'
     assert code in {f['code'] for f in summary['completeness']['findings']}
+
+
+def test_manifest_paths_must_stay_inside_their_own_capture_or_run(tmp_path):
+    """Review Runde 3: Bild- und Kalibrierpfade eines Manifests dürfen nicht in einen anderen Lauf zeigen."""
+    source = tmp_path / "live"
+    own = source / "captures" / "run-a" / "binding-1-seq-2"
+    other = source / "captures" / "run-b" / "binding-12-seq-21"
+    for folder in (own, other):
+        folder.mkdir(parents=True)
+        (folder / "after-S20.png").write_bytes(b"x")
+    assert pk16.inside_folder(source, own, "after-S20.png") == (own / "after-S20.png").resolve()
+    with pytest.raises(ValueError, match="leaves its folder"):
+        pk16.inside_folder(source, own, "../../run-b/binding-12-seq-21/after-S20.png")
+    with pytest.raises(ValueError, match="leaves its folder"):
+        pk16.inside_folder(source, own.parent, "../run-b/binding-12-seq-21/after-S20.png")
+    with pytest.raises(ValueError, match="outside source"):
+        pk16.inside_folder(source, own, "../../../../elsewhere.png")
