@@ -189,3 +189,17 @@ h2 { font-size: 1.1em; }
 
 .game-marker.voided { opacity: .45; stroke-dasharray: 2 1; }
 .game-marker.raw-only text { fill: #dedede; }
+
+/* Leave room for instructions and live recovery messages with four players. */
+#game .players[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#game .players[data-count="4"] .name { font-size: 1em; }
+#game .players[data-count="4"] .rest { font-size: 6vmin; }
+@media (orientation: portrait) {
+  .dartboard { width: min(82vw, 38vh); }
+  #game .players[data-count="4"] .card { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@media (orientation: landscape) and (min-width: 900px) {
+  #game { --gap: clamp(6px, .8vmin, 14px); }
+  .numbers { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+  .dartboard { width: min(40vw, 55vh); }
+}
