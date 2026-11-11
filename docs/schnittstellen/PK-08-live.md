@@ -84,3 +84,48 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 1. **Atomar:** Bindung und Rebinding-Zähler sind ein gemeinsamer Wert, unter einer Sperre gesetzt und gelesen. Kein Fenster, in dem ein Zähler ohne zugehörige Bindung sichtbar ist.
 2. **`LEER` wiederholen:** Nach jeder neuen Marke (`bind`, `reset_visit`) sendet der Worker `LEER` mit der neuen Bindung erneut, wenn der Automat aktuell ein bestätigtes `LEER` hält und seither keine Bewegung lag. So kann ein von der Bridge als veraltet verworfenes `LEER` den Wiederanlauf nicht blockieren. Die Bridge muss wiederholtes `LEER` idempotent behandeln.
 3. Integrationstest Worker–Bridge: Ausfall, neues `LEER`, manuelle Revision mit neuer Bindung, wiederholtes `LEER`, Bridge verlässt `UNBEKANNT`.
+
+## PK-16b: Leerbild im laufenden Spiel neu aufnehmen (11.11.2026)
+
+- `POST /api/matches/{match_id}/reference-recapture`: striktes JSON
+  `{confirmed:true, base_revision:<aktuelle Revision>}`. Expliziter Bestätigungsdialog
+  in der Live-UI. Antwort `202` mit Anfragezustand; `409` bei fehlender Bestätigung,
+  veraltetem Stand, anderer Spielbindung, Nichtbereitschaft oder laufender Anfrage;
+  ungültiges Schema `422`. Bestehender lokaler Origin-/Header-Schutz gilt.
+- Bridge → Worker: `{type:"reference_recapture", request_id, binding, confirmed:true}`.
+  Worker → Bridge: `{type:"reference_recapture", request_id, binding,
+  state:"checking"|"succeeded"|"failed", message, at, measurements?, capture_ref?}`.
+  `request_id` ist je Anfrage eindeutig; Antworten alter Läufe/Bindungen oder fremder
+  Anfragen wirken nicht. Die Antwort ist **kein Spielkommando** und verbraucht keine
+  Spielrevision. `GET /api/live` und bestehender WebSocket-Livekanal liefern den letzten
+  Zustand unter `reference_recapture`. Bridge-Frist: 15 s; Worker-Frist: 10 s,
+  auch bei einer schweigenden Quelle. Kein automatischer Neuversuch.
+  Die Bridge entwertet nach Timeout die Bindung per `bind`, damit auch eine noch
+  wartende Worker-Anfrage vor einer späteren Übernahme abbricht.
+- Während der Prüfung keine normalen Dart-/Boardausgaben; die Bridge verwirft auch
+  noch unterwegs befindliche Spielzeilen. Mindestens drei **nach Anfragebeginn neu
+  gelesene** Bildsätze, fortlaufende Zeitstempel **jeder** Kamera, unveränderte
+  Generation und bestätigte Identität sind Pflicht. Alter und Bildlücken maximal
+  gemäß unverändertem `MachineConfig.max_frame_gap_s`. Fehlende Metadaten, Frames,
+  Kamerawechsel, Rücksprung oder Stillstand einer Kamera brechen ab.
+- Unveränderte DetectionMachine-Ruhe-/Leerlogik prüft gegen die bisher aktive
+  Referenz einschließlich bekannter Dartprojektionen; zusätzlich gegen das
+  unveränderte Original-Leerbild der Kalibrierung (Schutz gegen bereits beim Start
+  steckende Darts). Neue zeitliche Leerbestätigung über `empty_confirm_s`, keine
+  Übernahme aufgrund des Dialogs oder eines Zeitablaufs allein. Parameter bleiben
+  unverändert. Abweichende Beleuchtung/Lage kann deshalb auch bei tatsächlich leerem
+  Board zur Ablehnung führen; es gibt keinen erzwungenen Übernahmeweg.
+- Voraussetzung ist `--test-data-dir`: altes und neues Referenzbild aller drei Kameras
+  werden als geprüftes Vorher-/Nachher-PNG-Paar in einem neuen Capture archiviert,
+  inklusive Messwerten, Quellzeitstempeln, Bindung, Kontext und Vorgängerreferenz.
+  Erst nach vollständiger Veröffentlichung wird die Referenz im Speicher atomar
+  getauscht; kein Überschreiben der Kalibrierung, Originalbilder oder früherer Captures.
+  Ereignisse mit UTC-Journalzeit und Workerzeit sowie stderr-Diagnose halten auch
+  Ablehnungen fest. Bei Archivfehler bleibt die bisherige Referenz aktiv.
+- Spielstand, Visit, Treffer und Vergleichsbasis bleiben bei der Übernahme erhalten.
+  Ein durch die Prüfung ausgelöstes `LEER` wird auch danach nicht zur Bestätigung
+  des aktuellen Visits weitergereicht; diese Sperre gilt bis zum nächsten
+  `reset_visit` (bewusste manuelle Besuchsbestätigung). Auch eine begonnene, später
+  abgebrochene Prüfung verlangt diese bewusste Aktion. Die UI erklärt dies.
+  Neue Referenzen gelten für den aktuellen Worker-Lauf; Neustart lädt weiterhin
+  die Originalkalibrierung. Kein Hardware-/Qualitätsnachweis durch Simulation.
