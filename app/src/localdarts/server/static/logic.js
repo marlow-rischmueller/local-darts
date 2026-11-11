@@ -47,7 +47,7 @@ function visitNumber(id, phases = {}) {
   return index >= 0 ? index + 1 : "?";
 }
 
-function turnStatusFor(s, previous) {
+function turnStatusFor(s, previous, live, capabilities) {
   const number = visitNumber(s.current_visit_id, s.visit_phases);
   const phase = s.phase || (s.visit_phases || {})[s.current_visit_id];
   const heading = `Aufnahme ${number} · ${phase === "FINAL" ? "bestätigt" : "vorläufig"}`;
@@ -56,7 +56,19 @@ function turnStatusFor(s, previous) {
   if (s.status === "HISTORISCH_KONFLIKT") return `${heading}. Historischer Konflikt – Spielverlauf prüfen.`;
   if (s.mode === "PAUSE") return `${heading}. Pause – zum Weiterspielen fortsetzen.`;
   if (s.mode === "RECOVERY_PRUEFUNG") return `${heading}. Board prüfen – Wiederherstellung bestätigen.`;
-  if (s.board === "TEILENTNAHME") return `${heading}. Teilentnahme – bitte alle Darts entfernen.`;
+  const manual = live?.enabled === false || s.mode === "MANUELL";
+  const recovery = capabilities.canRecaptureEmpty
+    ? 'Leerbild neu aufnehmen oder Aufnahme mit „Weiter“ bestätigen.'
+    : 'Aufnahme mit „Weiter“ bestätigen.';
+  const removalHint = `Board prüfen – bitte alle Darts entfernen. Board leer und Anzeige bleibt? ${recovery}`;
+  // A discarded-dart notice may outlive the lock. Never request takeout just
+  // because of that stale notice when the current state permits another dart.
+  if (!manual && (s.board === "TEILENTNAHME" || s.board === "UNBEKANNT"
+    || (!s.armed && live?.notice === "dart_verworfen"))) {
+    const reason = s.board === "TEILENTNAHME" ? "Teilentnahme. "
+      : live?.notice === "dart_verworfen" ? "Dart verworfen; Wurf manuell nachtragen. " : "";
+    return `${heading}. ${reason}${removalHint}`;
+  }
 
   const darts = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id && !d.removed);
   if (s.provisional_bust || s.provisional_checkout || darts.length >= 3 || phase === "VORLAEUFIG_GESPERRT") {
@@ -65,16 +77,23 @@ function turnStatusFor(s, previous) {
     return `${heading}. ${result}Bitte Darts entfernen.`;
   }
 
-  const waiting = s.board === "UNBEKANNT" || !s.armed;
+  const waiting = !manual && (!s.armed || !live?.ready || live.automation !== "aktiv"
+    || live.notice === "worker_fehler" || live.notice === "worker_ausfall");
+  const waitHint = !live ? "Live-Status wird geprüft; Wurf manuell eingeben."
+    : live.automation !== "aktiv" ? "Automatik angehalten; Wurf manuell eingeben."
+    : !live.ready || ["worker_fehler", "worker_ausfall"].includes(live.notice)
+      ? "Live-Erkennung ausgefallen oder nicht bereit; Wurf manuell eingeben."
+      : "Board prüfen – Automatik wartet; manuelle Ergänzung möglich.";
   if (darts.length) {
     const last = darts[darts.length - 1];
     const quality = last.source === "MANUELL" ? "manuell ergänzt"
       : `erkannt (${last.uncertain ? "UNSICHER" : "SICHER"})`;
-    const next = waiting ? "Position prüfen. Board prüfen – Automatik wartet; manuelle Ergänzung möglich."
+    const next = waiting ? `Position prüfen. ${waitHint}`
+      : manual ? `Position prüfen. Manueller Betrieb: Dart ${darts.length + 1} manuell eingeben.`
       : `Position prüfen oder weiterwerfen: bereit für Dart ${darts.length + 1}.`;
     return `${heading}. Dart ${darts.length} ${quality}. ${next}`;
   }
-  if (waiting) return `${heading}. Board prüfen – Automatik wartet; manuelle Ergänzung möglich.`;
+  if (waiting) return `${heading}. ${waitHint}`;
 
   // A manual next may retain a previously empty board. Only an observed new
   // empty-board transition can announce acceptance of the preceding visit.
@@ -85,10 +104,10 @@ function turnStatusFor(s, previous) {
     && (s.visit_phases || {})[previous.current_visit_id] === "FINAL";
   const accepted = tookOut
     ? `Board leer – Aufnahme ${visitNumber(previous.current_visit_id, s.visit_phases)} bestätigt. ` : "";
-  return `${accepted}${heading}. Bereit für Dart 1.`;
+  return `${accepted}${heading}. ${manual ? "Manueller Betrieb: Bereit für Dart 1 – Wurf manuell eingeben." : "Bereit für Dart 1."}`;
 }
 
-export function viewModel(state, previousState = null) {
+export function viewModel(state, previousState = null, live = null, capabilities = {}) {
   const s = state || {};
   const scores = s.scores || {};
   const legs = s.legs || {};
@@ -135,6 +154,6 @@ export function viewModel(state, previousState = null) {
     revision: s.revision ?? null,
     status: s.status ?? null,
     mode: s.mode ?? null,
-    turnStatus: turnStatusFor(s, previousState),
+    turnStatus: turnStatusFor(s, previousState, live, capabilities),
   };
 }
