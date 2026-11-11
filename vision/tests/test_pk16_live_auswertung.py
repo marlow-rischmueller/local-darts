@@ -214,6 +214,48 @@ def test_audit_complete_synthetic_inventory(tmp_path):
     assert summary['captures'] == summary['recorded_darts'] == 1
 
 
+@pytest.mark.parametrize('damage', ['cross_run', 'unknown_id', 'wrong_path',
+                                   'missing_run_id', 'missing_binding', 'missing_seq',
+                                   'missing_path'])
+def test_audit_requires_unique_run_local_capture_reference(tmp_path, damage):
+    source, out, folder, cap = audit_fixture(tmp_path)
+    journal = folder.parent / 'events.jsonl'
+    rows = [json.loads(line) for line in journal.read_text().splitlines()]
+    ref = dict(rows[1]['message']['capture_ref'])
+    if damage == 'cross_run':
+        other = source / 'captures/r2/binding-12-seq-21'
+        other_cap = {**cap, 'run_id': 'r2', 'capture_id': other.name, 'binding': 12, 'seq': 21}
+        pk16.write_json(other / 'capture.json', other_cap)
+        pk16.write_json(other.parent / 'run.json', dict(run_id='r2', calibration_files={}, camera_ids=[]))
+        other_ref = dict(run_id='r2', capture_id=other.name, binding=12, seq=21, path=str(other))
+        # R2 has its own valid reference; R1 retains its original output reference.
+        other_row = {**rows[0], 'direction': 'capture',
+                     'message': dict(type='capture', capture_ref=other_ref)}
+        (other.parent / 'events.jsonl').write_text(json.dumps(other_row) + '\n')
+        ref.update(other_ref, run_id='r')
+    elif damage == 'unknown_id':
+        ref['capture_id'] = 'absent'
+    elif damage == 'wrong_path':
+        ref['path'] = str(folder.parent)
+    else:
+        del ref[damage.removeprefix('missing_')]
+    rows.insert(1, {**rows[1], 'direction': 'capture',
+                    'message': dict(type='capture', capture_ref=ref)})
+    previous, raw = None, b''
+    for i, row in enumerate(rows, 1):
+        row.update(event_seq=i, prev_sha256=previous)
+        line = (json.dumps(row) + '\n').encode()
+        raw += line
+        previous = hashlib.sha256(line).hexdigest()
+    journal.write_bytes(raw)
+    with pytest.raises(ValueError, match='audit evidence check failed'):
+        pk16.audit(source, out)
+    summary = pk16.read_json(out / 'summary.json')
+    assert summary['status'] == summary['completeness']['status'] == 'error'
+    assert summary['completeness']['findings']
+    assert summary['source_bytes_unchanged'] is True
+
+
 @pytest.mark.parametrize('damage,code', [
     ('manifest', 'missing_manifest'), ('report', 'missing_report'),
     ('visit', 'identity_conflict'), ('seq', 'identity_conflict'),

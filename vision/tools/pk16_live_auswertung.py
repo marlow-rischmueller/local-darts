@@ -265,11 +265,11 @@ def check_completeness(source: Path, events: list[dict]) -> dict:
     def fail(code, evidence, **details):
         findings.append(dict(code=code, evidence=evidence, **details))
 
-    def compare(expected, actual, evidence, fields):
+    def compare(expected, actual, evidence, fields, *, required=False):
         for field in fields:
-            if field in actual and actual[field] != expected.get(field):
+            if (required or field in actual) and (field not in actual or actual[field] != expected.get(field)):
                 fail("identity_conflict", evidence, field=field,
-                     expected=expected.get(field), actual=actual[field])
+                     expected=expected.get(field), actual=actual.get(field))
 
     report_matches = {read_json(p)["match_id"] for p in inside(source, "app/reports").glob("*.json")}
     for match in sorted({e["match_id"] for e in events} - report_matches):
@@ -298,18 +298,22 @@ def check_completeness(source: Path, events: list[dict]) -> dict:
             ref = row["message"].get("capture_ref")
             if ref is None:
                 continue
-            ref_path = Path(ref["path"]).resolve()
-            if not ref_path.is_relative_to(source):
-                fail("identity_conflict", row["evidence"], field="capture_ref.path", actual=ref["path"])
+            ref_path = Path(ref["path"]).resolve() if ref.get("path") else None
+            if ref_path is None or not ref_path.is_relative_to(run.resolve()):
+                fail("identity_conflict", row["evidence"], field="capture_ref.path",
+                     expected=str(run), actual=ref.get("path"))
                 continue
             inside(source, ref_path.relative_to(source).as_posix())
             if not (ref_path / "capture.json").is_file():
                 fail("missing_manifest", row["evidence"], capture_ref=ref)
             compare(dict(run_id=run.name, capture_id=ref_path.name), ref,
-                    row["evidence"], ("run_id", "capture_id"))
+                    row["evidence"], ("run_id", "capture_id"), required=True)
             candidates = by_id.get(ref.get("capture_id"), [])
+            if len(candidates) != 1:
+                fail("capture_reference_not_unique", row["evidence"],
+                     capture_ref=ref, count=len(candidates))
             for path, cap in candidates:
-                compare(cap, ref, row["evidence"], ("run_id", "capture_id", "binding", "seq"))
+                compare(cap, ref, row["evidence"], ("run_id", "capture_id", "binding", "seq"), required=True)
                 if ref_path != path.parent.resolve():
                     fail("identity_conflict", row["evidence"], field="capture_ref.path",
                          expected=str(path.parent), actual=ref["path"])
