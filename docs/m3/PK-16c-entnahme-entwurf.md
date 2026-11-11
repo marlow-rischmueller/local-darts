@@ -1,0 +1,93 @@
+# PK-16c – Ursache der Entnahmeprobleme und Entwurf
+
+Stand 11.11.2026, Manager (Fable 5.2). Grundlage: Originalcaptures des Live-Tests vom 07.11.
+(`%USERPROFILE%\LocalDartsData\live501`, nur gelesen), Replay mit unverändertem Automaten
+(`.local/pk16c/scripts/replay_removal.py`, Ergebnis `.local/pk16c/results/replay_removal.json`),
+Reviews `.local/reviews/pk16*-review-1.md`. Kein Hardwaretest, keine Holdout-Daten.
+
+## 1. Zählungen (geklärt)
+
+- **38 = 36 Captures + 2 `calibration`-Ordner** (9 + 29 direkte Unterordner je Lauf, 8 + 28 mit `capture.json`). Es fehlt nichts.
+- **36 Dart-Ausgaben des Workers = 34 gewertete Darts + 2 vom Spiel abgelehnte** (R1 `visit_locked`, R1 `not_armed`).
+- Klassen über 36 Captures: 0 bestätigt / 6 korrigiert / 26 akzeptiert / 4 unprüfbar; über die 34 gewerteten: 0 / 6 / 26 / 2.
+- Keine Klasse ist Ground Truth; **keine Trefferquote ableitbar**. Unabhängig nachgezählt im Review PK-16a.
+
+## 2. Bestätigte Ursachen (an echten Bildern reproduziert)
+
+Die echte Leerreferenz der Läufe wurde nicht gespeichert. Ersatz: `before`-Bild eines ersten Darts (leeres Board).
+Mit der rund 2,9 min alten Ersatzreferenz (R1 `binding-1-seq-2`) reproduziert der unveränderte Automat den Fehler
+von R1 (`binding-7-seq-11`, Board nach Entnahme sichtbar leer) vollständig:
+
+1. **Leerprüfung scheitert an verstreuten Einzelpixeln.** Leeres Board nach der Entnahme: S16 195 abweichende Pixel
+   (350 mm) bzw. 170 (190 mm), Grenze 60; mit 88 s alter Referenz 70 bzw. 57. Größte zusammenhängende Fläche dabei
+   **6 Pixel**; ein Dart liefert je Kamera eine Fläche von mindestens rund 200 Pixeln. Ursache der Streuung: Referenz wird nur
+   beim Start gesetzt und altert (Bildlage wandert 0,2 bis 0,4 px in 2 bis 5 min, Helligkeit schwankt um rund 1 Graustufe).
+   Leere Boards kurz nach einer Referenz liegen bei höchstens 26 Pixeln, größte Fläche höchstens 12.
+2. **Entnahme wird als neuer Dart gewertet.** `added = geändert ∧ belegt` nutzt die einfache Differenz zur gealterten
+   Referenz. Innerhalb der Silhouette eines verschwundenen Darts bleiben dadurch „belegte“ Kantenreste, die als neue
+   Struktur ausgewertet werden: Phantom-`MISS`, `eine_kamera` (S20), an der Flight-Projektion eines entnommenen Darts.
+   Replay: `MISS` bei (−43,6 / −192,9) mm, real (28,4 / −182,4) mm, beides Enden derselben gespeicherten Achse.
+3. **LEER bleibt danach dauerhaft gesperrt.** `_shrink_masks` schneidet die Dartmasken auf die noch „belegten“ Pixel;
+   `_present` teilt durch die geschrumpfte Fläche. Restmasken von 1 bis 243 Pixeln sind damit immer zu 100 % „vorhanden“.
+   Im Replay bleibt das Board auch mit späterem sauberem Leerbild (19 / 29 / 32 Pixel) `BELEGT`, **bei 350 mm und bei 190 mm**.
+4. **Folge im Spiel:** kein `LEER` → nach „Weiter“ bleibt `armed = False` (EVT-09, gewollt) → nächster echter Dart `not_armed`.
+
+**Hypothesen, nicht belegt:** Bewegter Surround als Auslöser (in den gespeicherten Bildern keine größere Fläche im
+Außenbereich; 190 bis 350 mm trägt nur rund 13 Pixel bei). Genauer Zweig im echten Lauf (Referenz fehlt). R2-Ende
+(22 min ohne `LEER`) passt zum selben Mechanismus, Bilder der Entnahme fehlen.
+
+**190 mm (`4840fc6`):** behebt die Ursache nicht (Fehler bei 190 mm reproduziert; 57 gegen Grenze 60 ist kein Abstand)
+und ist unsicher: Review reproduziert falsches `LEER` bei Dart außerhalb 190 mm; ein Außentreffer ohne Anteil innerhalb
+190 mm wird wegen des frühen Rücksprungs gar nicht mehr ausgewertet. **Entscheidung E-31: zurück auf 350 mm.**
+
+## 3. Entwurf
+
+Ziel: Vollständige Entnahme sicher erkennen, Teilentnahme nie als Bestätigung, leeres Board nie als Dart, kein
+dauerhaftes `not_armed`. Die eingefrorene Einzeldart-Auswertung (`observe_camera`, `fuse`, PK-05c Runde 4) bleibt unverändert.
+
+| Nr. | Änderung in `DetectionMachine` | Begründung |
+|---|---|---|
+| A | **Leerkriterium nach Flächen statt Pixelsumme:** je Kamera tolerante Abweichungsmaske (wie bisher) in 350 mm; leer, wenn die größte zusammenhängende Fläche unter `empty_max_blob_px` liegt und die Summe unter `empty_max_total_px`. Startwerte 40 und 600; vor dem Einfrieren an Dev, Probe und Live-Captures messen (Rauschen, schwächste Dartansicht), mindestens Faktor 3 Abstand nach beiden Seiten, sonst melden | Ursache 1; Rauschen streut, ein Dart hängt zusammen |
+| B | **Mitlaufende Referenz:** bei jedem bestätigten `LEER` wird die Leerreferenz samt Grenzen aus dem aktuellen Bildsatz erneuert; sonst nie | Referenzalter höchstens eine Aufnahme; kein Einbrennen, weil nur nach strenger Leerprüfung |
+| C | **Präsenz mit festem Nenner:** Fläche je Kamera beim Merken des Darts speichern; `_present` und `_missing_cameras` rechnen gegen diese Fläche, nicht gegen die geschrumpfte Maske | Ursache 3 |
+| D | **Entnahme vor Treffer:** Verschwindet netto Dartfläche in mindestens `removal_min_cameras` Kameras und liegt keine neue Struktur von mindestens `min_area_px` außerhalb der bisherigen Dartsilhouetten (geweitet), ist es eine Entnahme: kein `DartDetected`, bekannte Darts aktualisieren, `TEILENTNAHME` oder Weg zu `LEER` | Ursache 2; Reste in alten Silhouetten sind nie ein neuer Dart |
+| E | **Veraltete Referenz erkennbar:** ruhig, kein bekannter Dart mehr vorhanden, aber A schlägt länger als `stale_after_s` (Start 5 s) fehl → einmalig `UNBEKANNT` mit `evidence="referenz_veraltet"`; nie `LEER`, nie Dart | Board verschoben, Belichtung geändert, Referenz ungültig: klarer Zustand statt Hänger; Ausweg ist die Leerbild-Neuaufnahme (PK-16b) |
+| F | `empty_radius_mm` wieder 350 | E-31 |
+| G | **Diagnose:** Bei jedem Boardwechsel Leerprüfwerte je Kamera (Summe, größte Fläche, vorhandene bekannte Darts) als `debug` an der Boardmeldung; Worker speichert bei `TEILENTNAHME`, `LEER` nach Darts und `referenz_veraltet` den Bildsatz wie bei Darts (nur wenn Capture aktiv, gleiche Schutzregeln) | Nächster Live-Test liefert Belege statt Vermutungen |
+
+Unverändert bleiben: `LEER` nur nach `empty_confirm_s` ununterbrochener Ruhe; jede Kamera mit vorhandener
+Dartprojektion sperrt `LEER`; Bildausfall heißt `UNBEKANNT`; das Spiel schließt eine Aufnahme nur bei `LEER_VERIFIZIERT`
+und schärft nach „Weiter“ erst wieder nach `LEER` (EVT-09). Protokoll PK-08 bleibt kompatibel (`evidence` ist Freitext,
+`debug` optional).
+
+**Leerbild-Neuaufnahme (PK-16b, Nachbesserung nach PK-16c):** Annahmekriterium ist nicht mehr die Pixelnähe zur alten
+Referenz, sondern dasselbe wie beim Workerstart: alle drei Kameras frisch und identifiziert, Ruhe über mindestens 1 s,
+Lagekompensation gegen die Kalibrierreferenz gelingt innerhalb der Driftgrenze; die Homographien werden dabei neu
+bestimmt. Das ist gleich sicher wie der bisher nötige Neustart, erhält aber Spielstand und Treffer. Kameraausfall
+während der Aufnahme läuft durch den normalen Ausfallpfad (`feed(None)`, `_untrusted`). Nach Erfolg ohne aktive Darts
+in der Aufnahme wird die Automatik geschärft; mit aktiven Darts bleibt die Aufnahme offen (Nutzer bestätigt mit „Weiter“).
+
+**Grenzen:** Schwellen aus wenigen echten Entnahmen (2 Live-Läufe, 32 Entnahmen Hand-Datensatz); Bestätigung am Board
+steht aus. Ein nie erkannter Dart sperrt `LEER`, bis er entfernt ist (gewollt). Kriechende Lage summiert sich über die
+Sitzung gegen die Kalibrierung; B hält nur die Leerprüfung aktuell, nicht die Homographie.
+
+## 4. Regressionstests (vor der Implementierung, getrennter Testautor)
+
+Synthetisch (bestehende Helfer) und, wo angegeben, mit echten Captures (`LOCALDARTS_LIVE501_DATA`, sonst übersprungen):
+
+1. Ein Dart steckt; zwei und drei Darts stecken: `BELEGT`, kein `LEER`, auch nach 10 s Ruhe und Rauschen.
+2. Ein Dart von drei entfernt: `TEILENTNAHME`, kein `LEER`, kein Dart; die übrigen bleiben bekannt.
+3. Alle entfernt: `LEER` spätestens 2 s nach Ruhe; **echt:** R1 `binding-2-seq-8/9/10` → `binding-7-seq-11/after` mit
+   Referenz `binding-1-seq-2/before`: kein `DartDetected`, `LEER`; danach `binding-8-seq-13/after`: ein Dart, `BELEGT`.
+4. Hand verdeckt vorübergehend (mit und ohne steckende Darts): kein Dart, kein `LEER` während der Verdeckung, Stand danach richtig.
+5. Board leicht verschoben (bis 1,5 px) und Helligkeit ±3 Graustufen: leeres Board bleibt `LEER`-fähig, Darts bleiben `BELEGT`.
+6. Verschiebung 4 px oder Helligkeit ±20: nie `LEER`, nie Dart, nach `stale_after_s` `UNBEKANNT/referenz_veraltet`.
+7. Referenz ungültig oder fehlt; Kameradaten fehlen: `UNBEKANNT`, kein Dart; nach Rückkehr kein Dart aus dem Ausfall.
+8. Leeres Board mit gealterter Referenz (verstreute 200 Pixel, größte Fläche 6) erzeugt kein Dart-Ereignis und kein `TEILENTNAHME`-Hänger.
+9. Nach Entnahme und `LEER` wird der nächste Dart gemeldet (Automat) und im Spiel gewertet (App: nach „Weiter“ + `LEER` ist `armed`).
+10. Dart außerhalb 190 mm (Zahlenring, Surround bis 350 mm): wird ausgewertet und sperrt `LEER`, solange er steckt.
+11. Referenz läuft mit: 30 Aufnahmen mit je 0,05 px Wanderung und Entnahme bleiben `LEER`-fähig; ein steckender Dart wird nie in die Referenz übernommen.
+12. Restmasken: nach vollständiger Entnahme ist kein bekannter Dart mehr „vorhanden“, auch wenn 5 % seiner Maske von der einfachen Differenz belegt bleiben.
+
+Bestehende Suiten (Sicherheits-Sweep, `test_detection_machine.py`, `test_detection_empty.py`, PK-14-Replay Entnahme 32/32,
+0 falsche `LEER`) müssen grün bleiben; keine Schwelle der Einzeldart-Auswertung wird geändert.
