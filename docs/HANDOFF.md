@@ -23,19 +23,23 @@ Bereitschaft und Licht meldet.
 - **Reviews Runde 1, alle NACHBESSERN** (`docs/reviews/PK-16.md`, Rohberichte `.local/reviews/pk16*-review-1.md`).
   Nichts davon ist bisher integriert.
 
-### Pakete
+### Pakete (Stand 11.11., 19:30 MEZ)
 | Paket | Branch, Worktree | Stand | Nächster Schritt |
 |---|---|---|---|
-| PK-16c Entnahme | `feature/pk16c-entnahme`, `.local/worktrees/pk16c` | Entwurf `4cd63fc`; Codex-Testautor läuft | Tests prüfen (ROT aus richtigem Grund), frischer Codex-Implementierer, Manager fährt Suiten inkl. Echtdaten und PK-14-Replay, unabhängiges Review, Merge |
-| Statuszeile | `feature/pk16-statuszeile`, `.local/worktrees/pk16-ui` | Codex-Nachbesserung läuft | Suiten, unabhängiges Review, Merge |
-| PK-16a Werkzeug | `feature/pk16a-auswertung`, `.local/worktrees/pk16a`, `d518f76` | Review: 1 HOCH, 2 MITTEL (Vollständigkeitsabgleich, Identitätsprüfung, `audit()`-Tests); Zahlen bestätigt | Codex-Nachbesserung, Review, Merge |
-| PK-16b Leerbild | `feature/pk16b-leerbild`, `.local/worktrees/pk16b`, `d87908f` | Review: 2 HOCH, 2 MITTEL | Nach Merge von PK-16c auf neuen Stand heben und nach Entwurf §3 nachbessern (Annahme wie Workerstart, Ausfallpfad, Schärfen, `request_id`) |
+| PK-16c Entnahme | `feature/pk16c-entnahme`, `.local/worktrees/pk16c` | Tests `03b8332` (16 rot, 17 grün, rot aus richtigem Grund; Manager hat Fall 6 präzisiert). Codex-Implementierer (`pk16c-impl-1`) arbeitet uncommittet an `machine.py`, `live.py`, Doku | Ergebnis prüfen; Manager fährt neue Tests, `test_detection_machine/empty/motion`, `test_live`, gesamte Vision-Suite mit `LOCALDARTS_TEST_DATA` und `LOCALDARTS_LIVE501_DATA`, PK-14-Replay (Entnahme 32/32, 0 falsche `LEER`); committen; unabhängiges Codex-Review; Merge |
+| PK-16d Statuszeile | `feature/pk16-statuszeile`, `.local/worktrees/pk16-ui`, `8291693` | Runde 1 und 2 nachgebessert (46 Node-Tests, 5 Browserfälle grün). **Review Runde 3 nicht gelaufen (Codex-Limit)** | Review Runde 3 mit `.local/reviews/pk16-statuszeile-review-prompt-3.md` neu starten, dann Merge |
+| PK-16a Werkzeug | `feature/pk16a-auswertung`, `.local/worktrees/pk16a`, `e7c4b8d` | Vier Reviewrunden, jeweils ein neuer MITTEL-Befund behoben (Runden 3 und 4 vom Manager; 31 Tests grün, Echtlauf 36 / 34 / 0-6-26-4 ohne Befund) | Review Runde 5 (Prompt wie Runde 4, Umfang `fba79f4..e7c4b8d`), dann Merge |
+| PK-16b Leerbild | `feature/pk16b-leerbild`, `.local/worktrees/pk16b`, `d87908f` | Review: 2 HOCH, 2 MITTEL | Nach Merge von PK-16c auf neuen Stand heben und nach Entwurf §3 nachbessern (Annahme wie Workerstart, Ausfallpfad, Schärfen, `request_id`); dabei `evidence` bis zur UI durchreichen, damit `referenz_veraltet` einen Hinweis auslöst |
 | 190 mm `4840fc6` | im Hauptbranch | Review: 2 HOCH, unsicher | Wird in PK-16c auf 350 mm zurückgenommen (E-31) |
-| Roter Replaytest 20/130 | Hauptbranch | offen | Nach PK-16c untersuchen (Phase D) |
+| PK-16e Replaytest | Hauptbranch `7bd5b79` | Ursache geklärt, `xfail(strict)` (E-33), `docs/m3/PK-16e-mehrdeutige-sichten.md` | Maskenverbesserung erst mit bestätigten Würfen |
+| PK-16f Wurffehler | Hauptbranch `aac4a81` | Analyse `docs/m3/PK-16f-live-wurffehler.md`: 3 grobe Fehlortungen aus unverträglichen Achsenschnitten, keine Doppelerkennung | Vorschlag bei `UNSICHER` plausibilisieren (Codex, nach PK-16b), `SICHER` unverändert |
 | PK-17b bis d | – | zurückgestellt (E-32) | Kein automatisierter Autodarts-Zugriff ohne geklärte Zulässigkeit |
 
-**Laufende Hintergrundarbeit:** zwei Codex-Sessions (`pk16c-tests-1`, `pk16-statuszeile-impl-1`), Protokolle
-`.local/reviews/*.log`, Aufträge `.local/prompts/`. Keine Kameras, kein Server.
+**Codex-Limit:** Um 19:30 MEZ meldete Codex „usage limit“, neuer Versuch laut Meldung ab **22:52 Uhr**. Den
+Kontingentreset löst nur der Nutzer ein. Bis dahin keine neuen Codex-Sessions; ausstehende Reviews danach starten.
+Die Codex-Sandbox kann in Worktrees nicht committen (`index.lock`); der Manager committet nach eigener Testprüfung.
+**Laufende Hintergrundarbeit:** höchstens noch `pk16c-impl-1` (Protokoll `.local/reviews/pk16c-impl-1.log`).
+Aufträge `.local/prompts/`, Reviewprompts und Berichte `.local/reviews/`. Keine Kameras, kein Server.
 
 ### Reihenfolge bis zum nächsten Spieltest
 1. PK-16c implementieren, prüfen, mergen. 2. Statuszeile und PK-16a mergen. 3. PK-16b nachbessern, prüfen, mergen.
