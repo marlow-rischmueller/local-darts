@@ -35,7 +35,8 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → unabhängiges 
 | PK-16b | Leerbild-Neuaufnahme im Livebetrieb (Worker-Kommando, UI-Knopf, Stabilitätsprüfung, Bestätigung) | `vision`, `app` | Auftrag 11.11. §5B | PK-16c | REVIEW Runde 1 NACHBESSERN, nicht gemergt; Nachbesserung nach PK-16c |
 | PK-16c | Entnahmeerkennung nach `docs/m3/PK-16c-entnahme-entwurf.md` (E-31), Leerradius zurück auf 350 mm | `vision/.../detection`, `vision/.../live.py` | Auftrag 11.11. Phase B, C | PK-16a | Ursache geklärt, Entwurf fertig; TESTS (Codex) |
 | PK-16d | Statuszeile nachbessern (Worker-Bereitschaft, manueller Betrieb, Entnahmehinweise) | `app/.../static` | Review `2ef42c6` | – | IMPL (Codex) |
-| PK-16e | Roter Replaytest 20/130 mehrdeutige Kamerasichten klären; weitere nachgewiesene Live-Fehler | `vision/.../detection` | Auftrag 11.11. Phase D | PK-16c | OFFEN |
+| PK-16e | Roter Replaytest 20/130 mehrdeutige Kamerasichten: Ursache geklärt (`docs/m3/PK-16e-mehrdeutige-sichten.md`), Test `xfail(strict)` (E-33). Offen: Gabel- und Schattenmasken verbessern (S20), braucht Würfe mit bestätigter Wahrheit; Live 07.11.: 21 von 98 Sichten mehrdeutig, 25 von 36 Darts nur zwei Kameras | `vision/.../detection` | Auftrag 11.11. Phase D | Spieltest | Analyse FERTIG, Verbesserung OFFEN |
+| PK-16f | Nachgewiesene Fehler der Wurferkennung im Live-Test prüfen: 6 korrigierte Darts (3 Feldänderungen), mögliche Doppelerkennung R2 Visit 10 (`binding-22-seq-48/49`) | `vision/.../detection` | Auftrag 11.11. Phase D | PK-16c | OFFEN |
 | PK-17a | Autodarts-Machbarkeit: Version, lesende Schnittstellen, Koordinaten, Parallelbetrieb Kameras (ohne Hardware) | `docs` | Auftrag 11.11. §7–9 | – | FERTIG (Bericht `docs/m3/PK-17a-autodarts-machbarkeit.md`) |
 | PK-17b–d | Lesender Adapter, gemeinsame Trefferanzeige, Referenzdatenerfassung | – | Auftrag 11.11. §13 | PK-17a | zurückgestellt (E-32) |
 
