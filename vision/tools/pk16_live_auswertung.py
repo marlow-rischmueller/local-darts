@@ -36,6 +36,14 @@ def inside(root: Path, relative: str) -> Path:
     return path
 
 
+def inside_folder(source: Path, folder: Path, relative: str) -> Path:
+    """Pfad aus einem Manifest: muss im Datenstamm UND im eigenen Ordner (Capture bzw. Lauf) bleiben."""
+    path = inside(source, f"{folder.relative_to(source).as_posix()}/{relative}")
+    if not path.is_relative_to(folder.resolve()):
+        raise ValueError(f"path leaves its folder {folder.name}: {relative}")
+    return path
+
+
 def validate_roots(source: Path, output: Path) -> None:
     source, output = source.resolve(), output.resolve()
     if source.is_relative_to(output) or output.is_relative_to(source):
@@ -396,7 +404,7 @@ def audit(source: Path, output: Path) -> dict:
         boards = board_intervals(rows)
         run_captures = []
         for rel, expected in run_data["calibration_files"].items():
-            path = inside(source, f"captures/{run.name}/{rel}")
+            path = inside_folder(source, run, rel)
             if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
                 raise ValueError(f"calibration hash mismatch: {path}")
         paths = sorted(run.glob("*/capture.json"), key=lambda p: read_json(p)["seq"])
@@ -416,7 +424,7 @@ def audit(source: Path, output: Path) -> dict:
                 images = {}
                 for kind in ("before", "after"):
                     frame = cap["frames"][kind][cid]
-                    image_path = inside(source, f"{path.parent.relative_to(source).as_posix()}/{frame['file']}")
+                    image_path = inside_folder(source, path.parent, frame["file"])
                     raw = image_path.read_bytes()
                     if hashlib.sha256(raw).hexdigest() != frame["sha256"]:
                         raise ValueError(f"frame hash mismatch: {image_path}")
