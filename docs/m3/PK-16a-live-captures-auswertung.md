@@ -307,3 +307,24 @@ PK-16c-Folgemaßnahmen und interne Ursachen: siehe den oben verlinkten Entwurf
 auf dem Hauptbranch. 190 mm benötigt weiterhin einen gesonderten Nachweis;
 unabhängige Trefferwahrheit fehlt weiterhin. Review und Handoff-Pflege liegen
 beim koordinierenden Manager.
+
+Reviewrunde 2: **NACHBESSERN** (mittlerer Befund: laufübergreifender
+Journal-`capture_ref` bei leerer Kandidatenliste still akzeptiert).
+Zweite Nachbesserung: synthetischer Gegenfall über `audit()` reproduziert;
+Rotphase **5 fehlgeschlagen, 24 bestanden** (einschließlich eines zunächst
+zu streng angesetzten Tests für fehlenden Eingabekontext). Der Eingabekontext
+der ersten Bindung fehlt auch in den Originaljournalen und bleibt optional;
+dieser zusätzliche Test wurde durch den Fall eines fehlenden Referenzpfads ersetzt.
+Abschluss **29 Tests bestanden**. Sieben zusätzliche Fälle prüfen R1-Verweis
+auf R2 bei erhaltenem gültigem R1-Ausgabeverweis, unbekannte ID, widersprüchlichen
+Pfad und fehlende Pflichtfelder (`run_id`, `binding`, `seq`, `path`).
+Jede Journalreferenz muss innerhalb ihres Laufverzeichnisses liegen und genau
+ein Manifest dieses Laufs treffen; alle fünf Identitätsangaben werden verpflichtend
+verglichen. Leere und mehrdeutige Manifestkandidaten erzeugen jetzt einen Befund.
+Die weiteren leeren Zuordnungen wurden geprüft: Captures ohne Journal sowie
+automatische DB-Darts ohne bzw. mit mehreren Capturezuordnungen haben bereits
+explizite Befunde. Ein Capture ohne DB-Dart ist zulässig (ungewertete Aufnahme).
+Der abschließende Echtlauf bestätigt **36 Captures, 34 gewertete Darts,
+Klassen 0 / 6 / 26 / 4**, `status=ok`, `completeness.status=ok`, keine Befunde
+und byteidentische Originalquellen. Unabhängiges Review der zweiten Nachbesserung
+steht aus. Nur Werkzeug, synthetische Testdatei und dieser Bericht geändert.
