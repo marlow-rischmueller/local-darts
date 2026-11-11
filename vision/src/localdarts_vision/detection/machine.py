@@ -177,6 +177,24 @@ class DetectionMachine:
         else:
             self._rebase_pending = True
 
+    def replace_empty_reference(self, prepared: tuple[Frames, dict]) -> None:
+        """Replace a validated reference atomically; keep base, known darts and visit state.
+
+        The caller must validate multiple fresh frames against the previous reference,
+        prepare_empty_reference and archive both sets first. Unlike set_empty_reference
+        this never resets a visit; installation only assigns preallocated objects.
+        """
+        images, bounds = prepared
+        self._empty, self._empty_bounds, self._empty_masks = images, bounds, {}
+
+    def prepare_empty_reference(self, frames: Frames) -> tuple[Frames, dict]:
+        """Allocate replacement before the caller's short commit section."""
+        if not self._complete(frames):
+            raise ValueError("Leer-Referenz braucht ein passendes Bild je Kamera")
+        images = {cid: frames[cid].copy() for cid in self._calibrations}
+        bounds = {cid: self._bounds(cid, image) for cid, image in images.items()}
+        return images, bounds
+
     def feed(self, frames: Frames | None, at: float) -> list[DartDetected | BoardChanged]:
         if self._empty is None:
             return self._lock(at, "keine_referenz")

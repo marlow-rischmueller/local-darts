@@ -37,6 +37,7 @@ from .calibration import CalibrationError, compensate, load_calibrations
 from .detection import BoardChanged, BoardObservation, DartDetected, DartQuality, DetectionMachine
 from .recording.format import decode_png
 from .live_capture import CaptureError, CaptureStore, json_value
+from .reference_recapture import ReferenceRecapture, RecaptureRejected
 
 PROTOCOL = 1
 DEFAULT_DEVICES = (0, 1, 2)
@@ -131,6 +132,13 @@ class _Worker:
         self._capture_pair: dict = {}
         self._base_at: float | None = None
         self._base_metadata: dict = {}
+        self._recapture: dict | None = None
+        self._recapture_seen: set[str] = set()
+        self._reference_pending_input = False
+        self._reference_board_guard = False
+        self._reference_at = None
+        self._reference_metadata = {}
+        self._active_reference = None
 
         self._binding = 0
         self._seq = 0
@@ -206,6 +214,8 @@ class _Worker:
                     continue
                 self._send_dart(event)
             elif isinstance(event, BoardChanged):
+                if self._reference_board_guard and event.board is BoardObservation.LEER:
+                    continue  # recapture must never confirm/finalize the current visit
                 if self._untrusted:
                     if event.board is BoardObservation.LEER:
                         self._untrusted = False  # LEER beruht nur auf der Leerreferenz, nicht auf bekannten Darts
@@ -283,6 +293,12 @@ class _Worker:
         kind = message["type"]
         if kind == "stop":
             self._request_stop()
+        elif kind == "reference_recapture":
+            self._reference_pending_input = True
+            if self._async_input:
+                self._commands.put(("reference_recapture", message, None))
+            else:
+                self._start_recapture(message)
         elif kind == "reset_visit":
             binding, visit = message.get("binding"), message.get("visit_id")
             if not _is_int(binding) or not isinstance(visit, str):
@@ -315,9 +331,15 @@ class _Worker:
             try:
                 binding, reset, context = self._commands.get(timeout=0.05)
             except queue.Empty:
+                with self._lock:
+                    self._recapture_timeout()
                 continue
             try:
-                self._rebind(binding, reset=reset, context=context, announced=True)
+                if binding == "reference_recapture":
+                    with self._lock:
+                        self._start_recapture(reset)
+                else:
+                    self._rebind(binding, reset=reset, context=context, announced=True)
             except CaptureError as exc:
                 self._capture_failed(exc)
 
@@ -334,6 +356,7 @@ class _Worker:
                 if binding <= self._binding:
                     self._note(f"nicht steigende Marke {binding} ignoriert")
                     return
+                self._end_recapture("failed", "Spielbindung geändert; Leerbild abgebrochen.")
                 self._binding = binding
                 self._rebinds += 1
                 self._context = dict(context or {})
@@ -341,6 +364,7 @@ class _Worker:
                     self._capture.journal("input", {"type": "reset_visit" if reset else "bind",
                                                      "binding": binding, "context": self._context})
                 if reset:
+                    self._reference_board_guard = False
                     self._untrusted = False
                     if self._machine is not None:
                         previous = dict(getattr(self._machine, "_base", {}))
@@ -491,6 +515,7 @@ class _Worker:
                 gen = self._rebinds  # atomarer Stand der Marke vor `frames()`
                 self._frame_binding = self._binding
                 self._frame_context = dict(self._context)
+                self._frame_recapture = self._recapture
             try:
                 frames = source.frames()
             except Exception as exc:  # noqa: BLE001
@@ -521,6 +546,13 @@ class _Worker:
 
     def _step(self, frames: Any, at: float, gen: int) -> None:
         if self._shutting_down.is_set() or self._capture_broken:
+            return
+        if self._recapture is not None:
+            # Never accept a frame already in flight when the user requested recapture.
+            if getattr(self, "_frame_recapture", None) is self._recapture:
+                self._recapture_step(frames, at)
+            return
+        if self._reference_pending_input:
             return
         complete = self._complete(frames)
         if self._machine is None:
@@ -563,6 +595,107 @@ class _Worker:
         provider = getattr(self._source, "frame_metadata", None)
         return json_value(provider()) if callable(provider) else {}
 
+    def _reference_event(self, request_id, binding, state, message, **extra):
+        event = {"type": "reference_recapture", "request_id": request_id, "binding": binding,
+                 "state": state, "message": message, "at": self._clock(), **extra}
+        self._note(f"Leerbild {state}: {message}; {json.dumps(event, ensure_ascii=True)}")
+        self._emit(event)
+
+    def _start_recapture(self, message):
+        self._reference_pending_input = False
+        request_id, binding = message.get("request_id"), message.get("binding")
+        if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
+            self._note("reference_recapture ohne gültige request_id ignoriert")
+            return
+        if self._recapture is not None and request_id == self._recapture["request_id"]:
+            self._reference_event(request_id, self._recapture["binding"], "checking", "Leerbildaufnahme läuft bereits.")
+            return
+        reason = None
+        if self._recapture is not None:
+            reason = "Leerbildaufnahme läuft bereits."
+        elif request_id in self._recapture_seen:
+            reason = "Anfrage wurde bereits verarbeitet; keine erneute Übernahme."
+        elif message.get("confirmed") is not True:
+            reason = "Ausdrückliche Bestätigung des leeren Boards erforderlich."
+        elif type(binding) is not int or binding != self._binding or binding == 0:
+            reason = "Spielbindung veraltet; Leerbild abgebrochen."
+        elif self._machine is None or self._untrusted or self._capture_broken:
+            reason = "Live-Erkennung nicht bereit; Leerbild abgebrochen."
+        elif self._capture is None:
+            reason = "Capture-Archiv nicht aktiviert; Leerbild kann nicht sicher gesichert werden."
+        self._recapture_seen.add(request_id)
+        if reason is not None:
+            self._reference_event(request_id, binding, "failed", reason)
+            return
+        try:
+            check = ReferenceRecapture(self._machine, self._source_metadata(), self._clock(), self._references)
+        except Exception as exc:  # invalid metadata/codecs must remain a control-operation failure
+            self._reference_event(request_id, binding, "failed", str(exc))
+            return
+        self._recapture = {"request_id": request_id, "binding": binding, "check": check}
+        self._reference_board_guard = True
+        self._capture.journal("input", {**message, "context": self._context})
+        self._reference_event(request_id, binding, "checking", "Prüfe Ruhe und leeres Board mit drei Kameras.")
+
+    def _end_recapture(self, state, message, **extra):
+        pending = self._recapture
+        if pending is None:
+            return
+        if state == "failed":
+            message += " Aktuelle Aufnahme bei Bedarf manuell bestätigen."
+        self._reference_event(pending["request_id"], pending["binding"], state, message,
+                              measurements=pending["check"].measurements, **extra)
+        self._recapture = None
+
+    def _recapture_timeout(self):
+        if self._recapture and time.monotonic() - self._recapture["check"].started >= ReferenceRecapture.TIMEOUT_S:
+            self._end_recapture("failed", "Zeitüberschreitung: keine stabilen, frischen Leerbilder aller Kameras.")
+
+    def _recapture_step(self, frames, at):
+        self._recapture_timeout()
+        pending = self._recapture
+        if pending is None:
+            return
+        machine = self._machine
+        previous = machine._empty, machine._empty_bounds, machine._empty_masks
+        try:
+            metadata = self._source_metadata()
+            if not pending["check"].feed(frames, metadata, at):
+                return
+            images, bounds = machine.prepare_empty_reference(frames)
+            with self._rebind_lock:
+                if self._pending_rebinds:
+                    raise RecaptureRejected("Spielbindung geändert; Leerbild abgebrochen.")
+            self._seq += 1
+            ref = self._capture.publish(
+                binding=self._binding, seq=self._seq, before=machine._empty, after=frames,
+                detection={"kind": "reference_recapture", "request_id": pending["request_id"],
+                           "previous_reference": self._active_reference,
+                           "measurements": pending["check"].measurements},
+                context=dict(self._context), before_at=self._reference_at, after_at=at,
+                before_metadata=self._reference_metadata, after_metadata=metadata,
+                cameras=self._camera_status(), compensation=self._compensation,
+                cancelled=self._shutting_down.is_set)
+            if self._shutting_down.is_set():
+                return
+            if time.monotonic() - pending["check"].started >= ReferenceRecapture.TIMEOUT_S:
+                raise RecaptureRejected("Zeitüberschreitung während Archivierung; Leerbild abgebrochen.")
+            pending["check"]._stamps(metadata, self._clock())
+            cameras = self._camera_status()
+            if any(cameras.get(cid, {}).get("status") not in ("OK", "FRISCH") for cid in self._calibrations):
+                raise RecaptureRejected("Kamera während Archivierung nicht mehr frisch; Leerbild abgebrochen.")
+            with self._rebind_lock:
+                if self._pending_rebinds:
+                    raise RecaptureRejected("Spielbindung während Archivierung geändert; Leerbild abgebrochen.")
+                machine.replace_empty_reference((images, bounds))
+                self._reference_board_guard = True
+            self._end_recapture("succeeded", "Leerbild übernommen und gesichert. Aktuelle Aufnahme bleibt unverändert; bei Bedarf manuell bestätigen.",
+                                capture_ref=ref)
+            self._reference_at, self._reference_metadata, self._active_reference = at, metadata, ref
+        except Exception as exc:  # rollback also on OpenCV/metadata errors; never reset the game
+            machine._empty, machine._empty_bounds, machine._empty_masks = previous
+            self._end_recapture("failed", f"Leerbild nicht übernommen: {exc}")
+
     def _track_base(self, at: float, metadata: dict, previous: dict | None = None) -> None:
         # DetectionMachine keeps full-resolution originals in _base; copying the
         # mapping before feed preserves the actual comparison input when it rebases.
@@ -573,7 +706,7 @@ class _Worker:
     def _resend_leer(self) -> None:
         """Bestätigtes, seitdem ungestörtes LEER einmal je Bindung wiederholen."""
         machine = self._machine
-        if machine is None or not machine.confirmed_empty:
+        if self._reference_board_guard or machine is None or not machine.confirmed_empty:
             return
         # Vor der ersten Marke unterdrücktes LEER wird beim ersten Binden nicht
         # nachgeliefert. Nach Ausfall gilt auch hier die Wiederanlaufregel.
@@ -615,6 +748,7 @@ class _Worker:
         if self._shutting_down.is_set():
             return
         self._track_base(at, self._source_metadata())
+        self._reference_at, self._reference_metadata = at, self._source_metadata()
         self._calibration_text = f"{len(used)} Kameras, Drift höchstens {drift:.1f} px"
         self._status(True, "", force=True)
 
@@ -635,6 +769,7 @@ class _Worker:
 
     def _lose(self, at: float) -> None:
         """Bereitschaft verloren: Automat sperren (UNBEKANNT) und bis zur nächsten Marke nichts werten."""
+        self._end_recapture("failed", "Bildquelle ausgefallen; Leerbild abgebrochen.")
         if self._machine is not None:
             self._send_events(self._machine.feed(None, at), drop_darts=True)
             self._untrusted = True

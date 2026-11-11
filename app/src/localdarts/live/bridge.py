@@ -241,6 +241,7 @@ class LiveBridge:
         self._notice: str | None = None
         self._stderr = ""
         self._last_detection: dict | None = None
+        self._reference_recapture: dict | None = None
 
     # ------------------------------------------------------------ öffentlich
 
@@ -261,7 +262,69 @@ class LiveBridge:
                 "notice": self._notice,
                 "stderr": self._stderr,
                 "last_detection": copy.deepcopy(self._last_detection),
+                "reference_recapture": copy.deepcopy(self._reference_recapture),
             }
+
+    def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int) -> dict:
+        session = self._session(match_id)
+        if session is None or confirmed is not True or type(base_revision) is not int:
+            raise ValueError("Leeres Board ausdrücklich bestätigen und aktuellen Spielstand laden.")
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            view = session.state()
+            with self._lock:
+                run = self._run
+                if (self._attached != match_id or run is None or run.match_id != match_id
+                        or not run.ready or run.retiring or self._automation != "aktiv"
+                        or view.revision != base_revision or getattr(view.status, "name", "") != "LAEUFT"):
+                    raise ValueError("Live-Erkennung nicht bereit oder Spielstand geändert. Bitte neu laden.")
+                if self._reference_recapture and self._reference_recapture["state"] == "checking":
+                    raise ValueError("Leerbildaufnahme läuft bereits.")
+                self._sync_binding(run, view)
+                request_id = uuid4().hex
+                self._reference_recapture = {"request_id": request_id, "binding": run.binding,
+                    "state": "checking", "message": "Leerbildaufnahme angefordert; prüfe drei Kameras.",
+                    "run": run.number, "at": self._clock()}
+                run.post({"type": "reference_recapture", "request_id": request_id,
+                          "binding": run.binding, "confirmed": True})
+                result = copy.deepcopy(self._reference_recapture)
+        # Also bounds a lost command or a worker blocked inside frames()/native code.
+        timer = threading.Timer(15.0, self._reference_timeout, args=(request_id,))
+        timer.daemon = True
+        timer.start()
+        self._emit("live", match_id)
+        return result
+
+    def _reference_timeout(self, request_id):
+        with self._lock:
+            current = self._reference_recapture
+            if not current or current["request_id"] != request_id or current["state"] != "checking":
+                return
+            match_id = self._attached
+        session = self._session(match_id) if match_id else None
+        if session is None:
+            self._cancel_reference("Keine Antwort auf Leerbildaufnahme; Live-Worker prüfen.")
+            return
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock, self._lock:
+            current = self._reference_recapture
+            if not current or current["request_id"] != request_id or current["state"] != "checking":
+                return
+            self._cancel_reference("Keine Antwort auf Leerbildaufnahme; Zustand unbekannt. Live-Worker prüfen.")
+            run = self._run
+            if run is not None and run.number == current["run"] and not run.retiring:
+                # Cancel even a control request that is still waiting behind native work.
+                # A bind changes no game state and never resets the known darts.
+                run.binding += 1
+                run.post({"type": "bind", "binding": run.binding,
+                          "context": {"match_id": run.match_id, "visit_id": run.sent_visit,
+                                      "command_prefix": self._command_id(run, "")}})
+
+    def _cancel_reference(self, message):
+        with self._lock:
+            current = self._reference_recapture
+            if not current or current["state"] != "checking":
+                return
+            self._reference_recapture = {**current, "state": "failed", "message": message}
+        self._emit("live", self._attached)
 
     def start(self) -> None:
         with self._lock:
@@ -303,6 +366,7 @@ class LiveBridge:
         return True
 
     def detach(self) -> None:
+        self._cancel_reference("Spiel getrennt; Leerbildaufnahme abgebrochen.")
         with self._lock:
             self._attached = None
         self._emit("live", None)
@@ -369,6 +433,7 @@ class LiveBridge:
         changed_visit = run.sent_visit != view.current_visit_id
         changed = changed_visit or run.revision != view.revision
         if changed:
+            self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
             run.binding += 1
             run.revision = view.revision
             run.sent_visit = view.current_visit_id
@@ -474,6 +539,7 @@ class LiveBridge:
 
     def _finish(self, run: _Run) -> bool:
         """Räumt den Lauf ab. True bei geplantem Match-Wechsel."""
+        self._cancel_reference("Worker beendet; Leerbildaufnahme abgebrochen.")
         with self._lock:
             run.note_ready(False)
             retiring = run.retiring
@@ -542,6 +608,7 @@ class LiveBridge:
             "dart": self._on_dart,
             "board": self._on_board,
             "error": self._on_error,
+            "reference_recapture": self._on_reference_recapture,
         }.get(kind)
         if handler is None:
             self._count("ignored_unknown")
@@ -600,6 +667,8 @@ class LiveBridge:
         self._set_ready(run, ready and not run.blocked)
 
     def _set_ready(self, run: _Run, ready: bool) -> None:
+        if not ready:
+            self._cancel_reference("Live-Erkennung ausgefallen; Leerbildaufnahme abgebrochen.")
         with self._lock:
             before = run.ready
             run.note_ready(ready)
@@ -619,7 +688,38 @@ class LiveBridge:
         self._publish_status(reason=text[:_MAX_TEXT], notice="worker_fehler")
         self._set_ready(run, False)
 
+    def _reference_in_progress(self):
+        with self._lock:
+            return self._reference_recapture is not None and self._reference_recapture["state"] == "checking"
+
+    def _on_reference_recapture(self, run: _Run, message: dict) -> None:
+        with self._lock:
+            current = self._reference_recapture
+            if (not current or current["state"] != "checking" or self._run is not run or run.retiring
+                    or current["run"] != run.number or message.get("request_id") != current["request_id"]
+                    or message.get("binding") != current["binding"]):
+                self._count("stale")
+                return
+        target = self._target(run)
+        if target is None:
+            return
+        match_id, session = target
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            if not self._valid_binding(run, session, message):
+                return
+            state = message.get("state")
+            if state not in ("checking", "succeeded", "failed"):
+                raise _ProtocolError("reference_recapture.state")
+            result = {**current, "state": state, "message": _text(message, "message")}
+            for key in ("at", "measurements", "capture_ref"):
+                if key in message:
+                    result[key] = copy.deepcopy(message[key])
+            self._publish_status(reference_recapture=result)
+
     def _on_board(self, run: _Run, message: dict) -> None:
+        if self._reference_in_progress():
+            self._count("discarded")
+            return
         seq = _sequence(message)
         name = message.get("board")
         if not isinstance(name, str) or name not in _BOARDS:
@@ -635,6 +735,9 @@ class LiveBridge:
         if self._automation_active():
             match_id, session = target
             with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+                if self._reference_in_progress():
+                    self._count("discarded")
+                    return
                 if not self._valid_binding(run, session, message):
                     return
                 command = ObserveBoard(self._command_id(run, seq), self._clock(), state,
@@ -642,6 +745,9 @@ class LiveBridge:
                 self._forward(match_id, session, command)
 
     def _on_dart(self, run: _Run, message: dict) -> None:
+        if self._reference_in_progress():
+            self._count("discarded")
+            return
         seq = _sequence(message)
         quality = message.get("quality")
         if not isinstance(quality, str) or quality not in _QUALITIES:
@@ -679,6 +785,9 @@ class LiveBridge:
         if not self._automation_active():
             return
         with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            if self._reference_in_progress():
+                self._count("discarded")
+                return
             if not self._valid_binding(run, session, message):
                 return
             if not hit:
