@@ -7,6 +7,13 @@ keine Trefferquote. Entnahmefehler reproduziert und erklärt, Entwurf festgelegt
 E-31). Reviews Runde 1 zu PK-16a, PK-16b, Statuszeile und 190 mm: alle NACHBESSERN (`docs/reviews/PK-16.md`), nichts
 davon integriert. 190 mm (`4840fc6`) ist im Branch noch aktiv und wird mit PK-16c zurückgenommen.
 
+**Suiten Hauptbranch `f6864d4`, 11.11.2026, Dell, aktuell gemessen:** `app` 1109 grün, 4 übersprungen (Windows-Symlink).
+`vision` mit `LOCALDARTS_TEST_DATA` (30 min): 2262 grün, **2 rot**, 1 übersprungen, 1 `xfail` (E-33). Rot:
+`test_detection_motion.py::test_real_replay_without_repeating_the_last_frame_reaches_rest` (`LEER` fehlt bei 1 von 32
+Entnahmen, `probe-2026-11-06/0011_P02-04`; am 07.11. vor der 190-mm-Änderung 32 von 32, Zusammenhang naheliegend, nicht
+einzeln nachgewiesen) und `test_live.py::test_user_interrupt_during_api_recording_closes_cleanly` (bereits früher
+sporadisch, Ursache offen).
+
 ## Historisch – 07.11.2026 Abend: erster Live-501-Test durchgeführt
 Drei OV9732 live betrieben; Board-UI, Mauskorrektur, Scoreboard, Bestätigung grundsätzlich funktionsfähig.
 38 Wurf-Captures (2 Läufe), ~193 MB, gesichert nach `Z:` (Manifest mit SHA-256). Trefferkorrektheit noch nicht
