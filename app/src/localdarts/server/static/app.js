@@ -120,13 +120,18 @@ async function loadState() {
   return r.code;
 }
 
+function invalidateLiveStatus() {
+  // Configuration survives transport loss; readiness and notices need a fresh message.
+  app.live = typeof app.live?.enabled === "boolean" ? { enabled: app.live.enabled } : null;
+}
+
 function connect() {
   clearTimeout(app.timer);
   const url = new URL(`/ws/matches/${encodeURIComponent(app.matchId)}`, location.href);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(url);
   app.socket = ws;
-  ws.onopen = () => { app.attempt = 0; app.live = null; render(); setConn(true, "Verbunden"); };
+  ws.onopen = () => { app.attempt = 0; invalidateLiveStatus(); render(); setConn(true, "Verbunden"); };
   ws.onmessage = (ev) => {
     try {
       const msg = JSON.parse(ev.data);
@@ -139,7 +144,7 @@ function connect() {
   };
   ws.onclose = () => {
     if (app.socket !== ws) return;
-    app.live = null;
+    invalidateLiveStatus();
     render();
     setConn(false, "Getrennt, verbinde neu ...");
     const delay = nextPollDelay(app.attempt++);
@@ -238,7 +243,10 @@ function renderLive() {
 
 function render() {
   if (!app.state) return;
-  const vm = viewModel(app.state, app.previousState, app.live);
+  // Future empty-reference controls opt in via data-action="recapture-empty".
+  const canRecaptureEmpty = [...document.querySelectorAll('[data-action="recapture-empty"]')]
+    .some((node) => node.tagName.toLowerCase() === "button" && !node.hidden && !node.disabled);
+  const vm = viewModel(app.state, app.previousState, app.live, { canRecaptureEmpty });
   app.vm = vm;
   $("start").hidden = true;
   $("game").hidden = false;
