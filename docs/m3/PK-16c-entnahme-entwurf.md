@@ -81,7 +81,9 @@ Synthetisch (bestehende Helfer) und, wo angegeben, mit echten Captures (`LOCALDA
    Referenz `binding-1-seq-2/before`: kein `DartDetected`, `LEER`; danach `binding-8-seq-13/after`: ein Dart, `BELEGT`.
 4. Hand verdeckt vorübergehend (mit und ohne steckende Darts): kein Dart, kein `LEER` während der Verdeckung, Stand danach richtig.
 5. Board leicht verschoben (bis 1,5 px) und Helligkeit ±3 Graustufen: leeres Board bleibt `LEER`-fähig, Darts bleiben `BELEGT`.
-6. Verschiebung 4 px oder Helligkeit ±20: nie `LEER`, nie Dart, nach `stale_after_s` `UNBEKANNT/referenz_veraltet`.
+6. Verschiebung 4 px oder Helligkeit ±60: nie `LEER`, nie Dart, nach `stale_after_s` `UNBEKANNT/referenz_veraltet`.
+   Helligkeit ±20 (unter der Differenzschwelle 25): nie Dart, kein stiller Hänger; entweder flächenfrei `LEER`
+   (Referenz läuft mit) oder einmalig `referenz_veraltet`.
 7. Referenz ungültig oder fehlt; Kameradaten fehlen: `UNBEKANNT`, kein Dart; nach Rückkehr kein Dart aus dem Ausfall.
 8. Leeres Board mit gealterter Referenz (verstreute 200 Pixel, größte Fläche 6) erzeugt kein Dart-Ereignis und kein `TEILENTNAHME`-Hänger.
 9. Nach Entnahme und `LEER` wird der nächste Dart gemeldet (Automat) und im Spiel gewertet (App: nach „Weiter“ + `LEER` ist `armed`).
