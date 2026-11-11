@@ -1,15 +1,12 @@
 # Aufgaben
 
-## PK-15 – Live-501 am 07.11.2026 bis 19:00 MEZ (aktuelle Priorität)
+## Aktuelle Priorität: PK-16 (stabiler Spielbetrieb nach dem ersten Live-Test)
 
-Plan und Abnahme: `docs/m3/PK-15-live501-spieltest.md`. Alles außerhalb dieses
-Spieltests ist bis zur Vorbereitung zurückgestellt. A: UI/Engine-Edition/Bericht
-auf `feature/live501-ui` (IMPL, Tests separat RED nachgewiesen). B: Worker-Stopp,
-Bildarchiv/Diagnose auf `feature/live501-worker` (IMPL). Maximal zwei Implementierer.
-Manager führt Integration, relevante Suiten und unabhängige Reviews aus; Hardware
-erst nach Nutzermeldung. Keine aktuelle Hardwarefreigabe und kein neues Verfahren B.
+Ziel: vollständiges 501-Double-Out-Spiel mit automatischer Erkennung, Korrektur und zuverlässiger Bestätigung
+durch Entnahme. Reihenfolge und Stand: `docs/HANDOFF.md`. PK-15 (erster Live-Test 07.11.) ist durchgeführt,
+Plan `docs/m3/PK-15-live501-spieltest.md`. Hardware erst nach Nutzermeldung.
 
-Ablauf je Paket: Testagent → frischer Implementierungsagent → Codex-Review durch Manager (Initialauftrag §4). Status: `OFFEN`, `TESTS`, `IMPL`, `REVIEW`, `FERTIG`, `REVIEW_AUSSTEHEND`.
+Ablauf je Paket: Testagent → frischer Implementierungsagent → unabhängiges Codex-Review, gestartet vom Manager (E-30). Status: `OFFEN`, `TESTS`, `IMPL`, `REVIEW`, `FERTIG`, `REVIEW_AUSSTEHEND`.
 
 | Paket | Ziel | Komponenten | Anforderungen / Fälle | Abhängig von | Status |
 |---|---|---|---|---|---|
@@ -34,9 +31,11 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → Codex-Review d
 | PK-05e | Leererkennung auf echten Bildern | `vision/.../detection` | MVP Entnahme | PK-05c | FERTIG mit Grenzen (gemergt) |
 | PK-05f | Bewegung und Ruhe auf echten Bildern | `vision/.../detection` | MVP Live | PK-05c | FERTIG mit Grenzen (gemergt) |
 | PK-16 | Nach erstem Live-501-Test 07.11.2026: Reviews von `2ef42c6`/`4840fc6`; 38 Live-Captures systematisch auswerten (falsch lokalisiert / nicht erkannt / Entnahmezustand); Leer-/Teilentnahme verbessern; 190 mm am Board prüfen; Leerbild-Neuaufnahme im Livebetrieb; vollständiges 501-Double-Out-Spiel | `app`, `vision/.../detection` | Live-Test 07.11. | PK-15 | OFFEN |
-| PK-16a | 38 Live-Captures auswerten (Werkzeug + Bericht, Herkunftsklassen bestätigt/korrigiert/akzeptiert/unprüfbar), keine Parameteränderung | `vision/tools`, `docs` | Auftrag 11.11. §5A | PK-15 | IMPL (Codex) |
-| PK-16b | Leerbild-Neuaufnahme im Livebetrieb (Worker-Kommando, UI-Knopf, Stabilitätsprüfung, Bestätigung) | `vision`, `app` | Auftrag 11.11. §5B | PK-15 | IMPL (Codex) |
-| PK-16c | Entnahmeerkennung verbessern (Ursache Teilentnahme, 190-mm-Review, Entwurf, Tests), roter Replaytest klären, Reviews `2ef42c6`/`4840fc6` | `vision/.../detection` | Auftrag 11.11. §6, §15 | PK-16a | OFFEN |
-| PK-17a | Autodarts-Machbarkeit: Version, lesende Schnittstellen, Koordinaten, Parallelbetrieb Kameras (ohne Hardware) | `docs` | Auftrag 11.11. §7–9 | – | OFFEN |
-| PK-17b–d | Lesender Adapter, gemeinsame Trefferanzeige, Referenzdatenerfassung | – | Auftrag 11.11. §13 | PK-17a | zurückgestellt bis Ergebnis |
+| PK-16a | 36 Live-Captures auswerten (Werkzeug + Bericht, Herkunftsklassen bestätigt/korrigiert/akzeptiert/unprüfbar), keine Parameteränderung | `vision/tools`, `docs` | Auftrag 11.11. §5A | PK-15 | REVIEW Runde 1 NACHBESSERN (`docs/reviews/PK-16.md`), nicht gemergt; Zahlen bestätigt |
+| PK-16b | Leerbild-Neuaufnahme im Livebetrieb (Worker-Kommando, UI-Knopf, Stabilitätsprüfung, Bestätigung) | `vision`, `app` | Auftrag 11.11. §5B | PK-16c | REVIEW Runde 1 NACHBESSERN, nicht gemergt; Nachbesserung nach PK-16c |
+| PK-16c | Entnahmeerkennung nach `docs/m3/PK-16c-entnahme-entwurf.md` (E-31), Leerradius zurück auf 350 mm | `vision/.../detection`, `vision/.../live.py` | Auftrag 11.11. Phase B, C | PK-16a | Ursache geklärt, Entwurf fertig; TESTS (Codex) |
+| PK-16d | Statuszeile nachbessern (Worker-Bereitschaft, manueller Betrieb, Entnahmehinweise) | `app/.../static` | Review `2ef42c6` | – | IMPL (Codex) |
+| PK-16e | Roter Replaytest 20/130 mehrdeutige Kamerasichten klären; weitere nachgewiesene Live-Fehler | `vision/.../detection` | Auftrag 11.11. Phase D | PK-16c | OFFEN |
+| PK-17a | Autodarts-Machbarkeit: Version, lesende Schnittstellen, Koordinaten, Parallelbetrieb Kameras (ohne Hardware) | `docs` | Auftrag 11.11. §7–9 | – | FERTIG (Bericht `docs/m3/PK-17a-autodarts-machbarkeit.md`) |
+| PK-17b–d | Lesender Adapter, gemeinsame Trefferanzeige, Referenzdatenerfassung | – | Auftrag 11.11. §13 | PK-17a | zurückgestellt (E-32) |
 

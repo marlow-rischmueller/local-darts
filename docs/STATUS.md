@@ -1,12 +1,19 @@
 # Status
 
-## 07.11.2026 Abend: erster Live-501-Test durchgeführt
+## 11.11.2026: Auswertung des Live-Tests, Ursache der Entnahmeprobleme
+Aktuell, REPLAY an Originalcaptures, kein Hardwaretest. 36 Captures (nicht 38: zwei `calibration`-Ordner mitgezählt),
+34 gewertete Darts, 2 vom Spiel abgelehnt; 6 vom Nutzer korrigiert, 26 unkorrigiert akzeptiert, keine Ground Truth,
+keine Trefferquote. Entnahmefehler reproduziert und erklärt, Entwurf festgelegt (`docs/m3/PK-16c-entnahme-entwurf.md`,
+E-31). Reviews Runde 1 zu PK-16a, PK-16b, Statuszeile und 190 mm: alle NACHBESSERN (`docs/reviews/PK-16.md`), nichts
+davon integriert. 190 mm (`4840fc6`) ist im Branch noch aktiv und wird mit PK-16c zurückgenommen.
+
+## Historisch – 07.11.2026 Abend: erster Live-501-Test durchgeführt
 Drei OV9732 live betrieben; Board-UI, Mauskorrektur, Scoreboard, Bestätigung grundsätzlich funktionsfähig.
 38 Wurf-Captures (2 Läufe), ~193 MB, gesichert nach `Z:` (Manifest mit SHA-256). Trefferkorrektheit noch nicht
 ausgewertet. Entnahmeerkennung hing teils bei Teilentnahme; Nachbesserung Leerradius 190 mm (`4840fc6`), nur simuliert
 geprüft. Reviews ausstehend, Replaytest 20/130 rot, kein Checkout-Spiel abgeschlossen. Details: `docs/HANDOFF.md`.
 
-## Aktuelle Vorbereitung 07.11.2026: erster Live-501-Test
+## Historisch – Vorbereitung 07.11.2026: erster Live-501-Test
 
 Codex koordiniert gemäß neuem Nutzerauftrag; Plan `docs/m3/PK-15-live501-spieltest.md`.
 UI/Spielkommandos und Worker/Bildarchiv in zwei isolierten Worktrees in Arbeit,
