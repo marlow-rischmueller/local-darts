@@ -27,7 +27,7 @@ function dart(slot, extra = {}) {
 }
 
 function instruction(s, previous = null) {
-  const result = viewModel(s, previous).turnStatus;
+  const result = viewModel(s, previous, liveReady).turnStatus;
   assert.equal(typeof result, "string", "viewModel exposes a complete German turnStatus");
   assert.ok(result.trim().length > 0);
   return result;
@@ -120,7 +120,7 @@ test("actual UI displays accessible turn status and duplicate state keeps comple
   assert.match(html, /<[^>]*id="turn-status"[^>]*role="status"|<[^>]*role="status"[^>]*id="turn-status"/i);
   const before = state({ revision: 4, phase: "VORLAEUFIG_GESPERRT", board: "BELEGT_VERIFIZIERT",
     darts: [dart(1), dart(2), dart(3)] });
-  const ui = await liveHarness(before, { enabled: false });
+  const ui = await liveHarness(before, { enabled: false }, { initialLive: true });
   assert.deepEqual(ui.failures, []);
   const status = ui.nodes.get("turn-status");
   assert.ok(status && !status.hidden);
@@ -135,4 +135,60 @@ test("actual UI displays accessible turn status and duplicate state keeps comple
   assert.equal(status.textContent, confirmed, "duplicate LEER state creates no additional completion");
   assert.equal(ui.requests.filter((request) => request.init.method === "POST").length, 0,
     "instructions never submit scoring or next-player commands");
+});
+
+const liveReady = { enabled: true, running: true, ready: true, automation: "aktiv", notice: null };
+
+test("live failures mid-visit immediately replace throwing instructions, recovery restores them", async () => {
+  const ui = await liveHarness(state({ darts: [dart(1)], board: "BELEGT_VERIFIZIERT" }), liveReady, { initialLive: true });
+  const text = () => ui.nodes.get("turn-status").textContent;
+  readyFor(text(), 2);
+  for (const failure of [
+    { automation: "gestoppt" }, { automation: "pausiert" },
+    { ready: false }, { ready: false, notice: "worker_fehler" },
+    { ready: false, running: false, notice: "worker_ausfall" },
+  ]) {
+    await ui.message({ type: "live", live: { ...liveReady, ...failure } });
+    assert.doesNotMatch(text(), /weiterwerfen|bereit.*dart/i);
+    assert.match(text(), /Automatik|Worker|Live-Erkennung/i);
+    assert.match(text(), /manuell/i);
+    await ui.message({ type: "live", live: liveReady });
+    readyFor(text(), 2);
+    assert.doesNotMatch(text(), /entfernen/i);
+  }
+  await ui.reconnect();
+  assert.doesNotMatch(text(), /weiterwerfen|bereit.*dart/i, "reconnect must await fresh readiness");
+});
+
+test("manual mode does not wait for a nonexistent automation or demand an empty reference", async () => {
+  const ui = await liveHarness(state({ armed: false, board: "UNBEKANNT" }), { enabled: false }, { initialLive: true });
+  const text = () => ui.nodes.get("turn-status").textContent;
+  assert.match(text(), /manuell/i);
+  assert.doesNotMatch(text(), /Automatik wartet|Board prüfen|Leerbild|entfernen/i);
+  await ui.message({ type: "state", state: state({ revision: 2, armed: false, board: "UNBEKANNT", darts: [dart(1, { source: "MANUELL" })] }) });
+  assert.match(text(), /manuell/i);
+  assert.doesNotMatch(text(), /Automatik wartet|Leerbild|entfernen/i);
+  await ui.message({ type: "live", live: liveReady });
+  await ui.message({ type: "state", state: state({ revision: 3, mode: "MANUELL", armed: false, board: "UNBEKANNT" }) });
+  assert.match(text(), /Manueller Betrieb/i, "explicit manual game mode also bypasses live automation");
+  assert.doesNotMatch(text(), /Automatik wartet|Leerbild|entfernen/i);
+});
+
+test("unknown board, partial removal and discarded dart explain complete removal and recovery", async () => {
+  const ui = await liveHarness(state(), liveReady, { initialLive: true });
+  const text = () => ui.nodes.get("turn-status").textContent;
+  for (const board of ["TEILENTNAHME", "UNBEKANNT"]) {
+    await ui.message({ type: "state", state: state({ revision: board === "TEILENTNAHME" ? 2 : 3, board, armed: false }) });
+    removeDarts(text());
+    assert.match(text(), /Board.*prüfen/i);
+    assert.match(text(), /Board leer.*Leerbild neu aufnehmen.*Weiter/i);
+    assert.doesNotMatch(text(), /weiterwerfen|bereit.*dart/i);
+  }
+  await ui.message({ type: "state", state: state({ revision: 4, armed: false }) });
+  await ui.message({ type: "live", live: { ...liveReady, notice: "dart_verworfen" } });
+  removeDarts(text());
+  assert.match(text(), /verworfen/i);
+  await ui.message({ type: "state", state: state({ revision: 5 }) });
+  assert.doesNotMatch(text(), /entfernen/i, "stale notice cannot demand takeout once throwing is allowed");
+  readyFor(text(), 1);
 });
