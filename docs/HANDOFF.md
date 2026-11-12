@@ -2,65 +2,99 @@
 
 Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026: `docs/archiv/HANDOFF-bis-2026-11-07.md`.
 
-## Stand 11.11.2026: Fable 5.2 leitet, PK-16 in Arbeit
+## Stand 12.11.2026, 13:10 MEZ: Fable 5.2 leitet, PK-16c vor Review Runde 3
 
 **Auftrag:** Nutzerauftrag 11.11.2026 (E-30): Fable 5.2 ist Manager und arbeitet eigenständig bis zur nächsten
 Nutzeraktion; Codex implementiert, testet und prüft (Review immer in anderer, frischer Session). Ziel: vollständiges
 501-Double-Out-Spiel mit automatischer Erkennung, Korrektur und zuverlässiger Bestätigung durch Entnahme.
 **Hardware:** Lichtring und Beleuchtung sind seit 11.11. aus (Nutzer abwesend). Keine Kameratests, bis der Nutzer
-Bereitschaft und Licht meldet.
+Bereitschaft und Licht meldet. Bisher war keine Kamera nötig.
 
 **Branch:** `feature/mvp-auto-x01`, kein Push, kein Merge nach `main`. Uncommittet nur die zwei Auftragsdateien im Stamm.
+**Laufende Hintergrundarbeit beim Schreiben:** keine Codex-Session, keine Tests, keine Kameras, kein Server.
+Falls nach 13:10 Uhr gestartet, stehen Ergebnisse in `.local/reviews/pk16c-review-3.md` und
+`.local/pk16c/results/pk16c-vision-full-v3.txt`; fehlen die Dateien, Schritt 1 und 2 unten selbst ausführen.
 
-### Ergebnisse dieser Session
-- **Zählungen PK-16a geklärt:** 38 = 36 Captures + 2 `calibration`-Ordner; 36 Dart-Ausgaben = 34 gewertet + 2 vom
-  Spiel abgelehnt. Keine Trefferquote ableitbar.
-- **Ursache der Entnahmeprobleme an echten Bildern reproduziert** (`docs/m3/PK-16c-entnahme-entwurf.md`):
-  Leerprüfung zählt verstreute Einzelpixel einer alternden Referenz (Grenze 60), Entnahme wird als Phantom-`MISS`
-  gewertet, geschrumpfte Restmasken sperren `LEER` dauerhaft; danach `not_armed`. 190 mm behebt das nicht.
-- **Entwurf PK-16c festgelegt** (A Flächenkriterium, B mitlaufende Referenz, C fester Nenner, D Entnahme vor Treffer,
-  E `referenz_veraltet`, F zurück auf 350 mm, G Diagnose), E-31.
-- **Reviews Runde 1, alle NACHBESSERN** (`docs/reviews/PK-16.md`, Rohberichte `.local/reviews/pk16*-review-1.md`).
-  Nichts davon ist bisher integriert.
+### Sofort weiter (neue Session)
+1. **PK-16c, Worktree `.local/worktrees/pk16c`, Branch `feature/pk16c-entnahme`, `be4ffc5` (sauber, alles committet).**
+   Vom Manager auf `be4ffc5` geprüft: 47 PK-16c-Tests grün, 3 `xfail` (bekannte Grenze); Datensatz alle 85 Ergebnisse
+   identisch zum Hauptbranch (70 korrekt, 1 `SICHER`, 0 falsch `SICHER`, Entnahme 32 von 32, 1 Zusatzereignis wie
+   Hauptbranch). **Noch nicht auf `be4ffc5` gefahren:** `test_detection_machine.py`, `test_detection_empty.py`,
+   `test_detection_motion.py`, `test_live.py` und die volle Vision-Suite (auf dem Vorgänger `a06e83f`: 2313 grün, rot
+   nur der bekannte Replaytest, der nach dem Merge `xfail` ist).
+   Befehl: `$w="<Repo>\.local\worktrees\pk16c"; $env:PYTHONPATH="$w\vision\src"; $env:LOCALDARTS_TEST_DATA="<Repo>\.local";
+   $env:LOCALDARTS_LIVE501_DATA="$env:USERPROFILE\LocalDartsData\live501"; cd $w\vision;
+   <Repo>\vision\.venv\Scripts\python.exe -m pytest -q --tb=line -p no:cacheprovider --basetemp (Join-Path $env:TEMP ...)`
+   (rund 45 min, als Hintergrundbefehl).
+2. **Review Runde 3** starten (Bash, Hintergrund):
+   `cd <Repo>/.local/worktrees/pk16c && codex exec -s read-only -c model_reasoning_effort="high" -o <Repo>/.local/reviews/pk16c-review-3.md - < <Repo>/.local/reviews/pk16c-review-prompt-3.md > <Repo>/.local/reviews/pk16c-review-3.log 2>&1`
+3. Bei FREIGABE: `git merge --no-ff feature/pk16c-entnahme` in `feature/mvp-auto-x01` (keine Konflikte erwartet; die
+   `xfail`-Markierung E-33 des Hauptbranches bleibt), danach Vision-Suite gezielt und App-Suite, Doku nachziehen.
+   Bei NACHBESSERN: Befund sachlich prüfen, Entwurf fortschreiben (§9), Codex-Implementierer, erneutes Review.
+4. **PK-16b nachbessern:** Worktree `.local/worktrees/pk16b2` mit Branch `feature/pk16b-leerbild-v2` vom integrierten
+   Stand anlegen, `feature/pk16b-leerbild` (`d87908f`) hineinmergen (Konflikte in `live.py` und `machine.py` zu
+   erwarten, Manager löst sie oder lässt die Marker für Codex stehen und committet selbst), dann Codex mit
+   `.local/prompts/pk16b-impl-2.md`, Suiten, unabhängiges Review, Merge.
+5. Gesamtsuiten auf dem integrierten Stand (Vision mit Echtdaten, App, Node), dann **Testanleitung für den Nutzer**
+   (Entnahme, Teilentnahme, Leerbild-Neuaufnahme, Außentreffer, vollständiges 501 bis Checkout) und anhalten.
+6. Danach nach Bedarf: PK-16g (Lageausgleich), PK-16f (Vorschlag bei `UNSICHER`), PK-16e (Masken).
 
-### Pakete (Stand 11.11., 19:30 MEZ)
-| Paket | Branch, Worktree | Stand | Nächster Schritt |
-|---|---|---|---|
-| PK-16c Entnahme | `feature/pk16c-entnahme`, `.local/worktrees/pk16c`, `394f571` | Implementierung `e834c67` (A bis G; 188 gezielte Tests grün, beide R1-Echtdatenfälle grün; Datensatz Feld korrekt 70 von 85 wie vorher, Entnahme 32/32, eine Platzierung `0043_P08-05` von `SICHER` auf `UNSICHER`). **Review Runde 1 NACHBESSERN: 1 BLOCKER, 1 HOCH, 1 MITTEL**, alle berechtigt. Regressionstests dazu `76892b9`. Der Implementierer hielt an, weil Entwurf §5 (H, I) widersprüchlich war (tolerante Maske sieht dünne Folgedarts nicht); **maßgeblich sind Entwurf §6 (J, L, M) und §7 (K′, dokumentierte Grenze deckungsgleicher Folgedart)**. Nachbesserung committet (Branch-HEAD nach `517c525`): 49 PK-16c-Tests grün (Manager), laut Codex 299 in den gezielten Suiten; Datensatz alle 85 Ergebnisse identisch zum Hauptbranch, Zusatzereignis `0008_P02-02-before` verschwunden, Live 22 von 22 Folgedarts, R1 phantomfrei. Stand 12.11. 09:55: **Review Runde 2 läuft** (`.local/reviews/pk16c-review-prompt-2.md` → `pk16c-review-2.md`), volle Vision-Suite läuft nach `.local/pk16c/results/pk16c-vision-full-v2.txt` | Reviewergebnis bewerten; bei FREIGABE Merge nach `feature/mvp-auto-x01` (dabei gilt die `xfail`-Markierung E-33), App-Suiten (`python -m localdarts_vision.evaluation run ... --modus automat`, Vergleich mit `.local/pk16c/results/pk14-automat-szene-f0-main-080421`), Review Runde 2, Merge |
-| PK-16d Statuszeile | gemergt `08b219f` | **FERTIG**, Review Runde 3 FREIGABE; App 1112 grün, 4 übersprungen, 46 Node-Tests | Worktree `pk16-ui` kann entfernt werden |
-| PK-16a Werkzeug | gemergt `681c7d4` | **FERTIG**, Review Runde 5 FREIGABE; 31 Tests grün | Worktree `pk16a` kann entfernt werden |
-| PK-16b Leerbild | `feature/pk16b-leerbild`, `.local/worktrees/pk16b`, `d87908f` | Review: 2 HOCH, 2 MITTEL | Nach Merge von PK-16c auf neuen Stand heben und nach Entwurf §3 nachbessern (Annahme wie Workerstart, Ausfallpfad, Schärfen, `request_id`); dabei `evidence` bis zur UI durchreichen, damit `referenz_veraltet` einen Hinweis auslöst |
-| 190 mm `4840fc6` | im Hauptbranch | Review: 2 HOCH, unsicher | Wird in PK-16c auf 350 mm zurückgenommen (E-31) |
-| PK-16e Replaytest | Hauptbranch `7bd5b79` | Ursache geklärt, `xfail(strict)` (E-33), `docs/m3/PK-16e-mehrdeutige-sichten.md` | Maskenverbesserung erst mit bestätigten Würfen |
-| PK-16f Wurffehler | Hauptbranch `aac4a81` | Analyse `docs/m3/PK-16f-live-wurffehler.md`: 3 grobe Fehlortungen aus unverträglichen Achsenschnitten, keine Doppelerkennung | Vorschlag bei `UNSICHER` plausibilisieren (Codex, nach PK-16b), `SICHER` unverändert |
-| PK-17b bis d | – | zurückgestellt (E-32) | Kein automatisierter Autodarts-Zugriff ohne geklärte Zulässigkeit |
+### Pakete
+| Paket | Stand | Offen |
+|---|---|---|
+| PK-16a Auswertungswerkzeug | **FERTIG**, Review Runde 5 FREIGABE, gemergt `681c7d4` | Worktree `pk16a` entfernbar |
+| PK-16d Statuszeile | **FERTIG**, Review Runde 3 FREIGABE, gemergt `08b219f`; App 1112 grün, 4 übersprungen, 46 Node-Tests | Worktree `pk16-ui` entfernbar |
+| PK-16c Entnahme | `be4ffc5`, zwei Reviewrunden NACHBESSERN, alle Befunde bearbeitet, **Review Runde 3 ausstehend**, nicht gemergt | siehe oben, Schritte 1 bis 3 |
+| PK-16b Leerbild-Neuaufnahme | `d87908f`, Review Runde 1: 2 HOCH, 2 MITTEL, nicht gemergt | Schritt 4 |
+| 190 mm `4840fc6` | im Hauptbranch noch aktiv, unsicher (Review 2 HOCH) | entfällt mit Merge von PK-16c (dort 350 mm) |
+| PK-16e Replaytest 20/130 | Ursache geklärt, `xfail(strict)` (E-33), `docs/m3/PK-16e-mehrdeutige-sichten.md` | Maskenverbesserung erst mit bestätigten Würfen |
+| PK-16f Live-Wurffehler | Analyse `docs/m3/PK-16f-live-wurffehler.md` | Vorschlag bei `UNSICHER` plausibilisieren |
+| PK-16g Lageausgleich | neu, nur beschrieben (Entwurf §8) | Lage und Helligkeit vor der Differenz ausgleichen |
+| PK-17b bis d | zurückgestellt (E-32) | – |
 
-**Codex-Limit:** Am 11.11. um 19:30 MEZ meldete Codex „usage limit“ (frei wieder ab 22:52 Uhr; rund 1,5 h dichte
-Nutzung mit bis zu vier Sessions hatten gereicht). Seitdem höchstens zwei Codex-Sessions zugleich. Den
-Kontingentreset löst nur der Nutzer ein. Bei „usage limit“ im Protokoll: warten, nicht ersatzweise neu starten.
-Die Codex-Sandbox kann in Worktrees nicht committen (`index.lock`); der Manager committet nach eigener Testprüfung.
-**Vorbereitet:** Auftrag für die PK-16b-Nachbesserung `.local/prompts/pk16b-impl-2.md` (nach Merge von PK-16c:
-Manager legt Worktree `.local/worktrees/pk16b2`, Branch `feature/pk16b-leerbild-v2` vom integrierten Stand an und
-mergt `feature/pk16b-leerbild` hinein, Konflikte in `live.py` und `machine.py` zu erwarten).
-Basis-Suiten des Hauptbranches: `docs/STATUS.md` und `.local/pk16c/results/baseline-*.txt`.
-Aufträge `.local/prompts/`, Reviewprompts und Berichte `.local/reviews/`. Keine Kameras, kein Server.
-
-### Reihenfolge bis zum nächsten Spieltest
-1. PK-16c implementieren, prüfen, mergen. 2. Statuszeile und PK-16a mergen. 3. PK-16b nachbessern, prüfen, mergen.
-4. Roten Replaytest klären. 5. Gesamtsuiten auf dem integrierten Stand. 6. Testanleitung für den Nutzer
-(Entnahme, Teilentnahme, Leerbild-Neuaufnahme, Außentreffer, vollständiges 501 bis Checkout), dann anhalten.
+### PK-16c in Kürze (Einzelheiten: `docs/m3/PK-16c-entnahme-entwurf.md`, Reviews: `docs/reviews/PK-16.md`)
+- **Ursache des Live-Fehlers** (an echten Bildern reproduziert): Leerprüfung zählte verstreute Einzelpixel einer
+  alternden Referenz; Entnahme wurde als Phantom-`MISS` gewertet; geschrumpfte Restmasken sperrten `LEER` dauerhaft;
+  danach `not_armed`. 190 mm behob das nicht.
+- **Gültiger Entwurf:** §3 mit den Änderungen aus §6 (J, L, M) und §8. §5 und §7 sind überholt. Umgesetzt in
+  `vision/src/localdarts_vision/detection/machine.py` und `live.py`:
+  Leerkriterium streng (Summe ≤ 60) oder gelockert (größte Fläche < 48, Summe ≤ 600), gelockert nur ohne offenes
+  unerklärtes Erscheinen; Präsenz mit festem Nenner; Entnahme erzeugt nie einen Treffer aus Resten in alten
+  Silhouetten; Leerreferenz wird nur als Abschluss einer Entnahme erneuert; eigene feste Referenz für die
+  Trefferauswertung; `UNBEKANNT/referenz_veraltet` nach 5 s statt Hänger; Radius wieder 350 mm; Diagnosewerte und
+  Board-Captures im Worker. Trefferauswertung für Erscheinendes unverändert wie vor PK-16c.
+- **Verworfen:** Schalter „nichts Neues“ vor der Trefferauswertung (K, K′): verschluckt dünne Folgedarts.
+- **Bekannte Grenzen:** (a) plötzlicher Lagesprung ab 0,7 px bei steckenden Darts ohne neuen Dart kann einen
+  Zusatztreffer erzeugen, wie vor PK-16c (3 Tests `xfail(strict)`, Folgearbeit PK-16g); (b) Struktur mit Bruchstücken
+  unter 20 Pixeln und Summe 61 bis 600 sperrt `LEER` nicht mehr; (c) Schwellen aus wenigen echten Entnahmen,
+  Bestätigung am Board steht aus; (d) langsames Erscheinen ohne Bewegungsimpuls bleibt unbemerkt, wie vor PK-16c.
+- **Messwerte:** leer höchstens 14 Pixel größte Fläche und 195 Summe, belegt mindestens 198 und 442; Leerprüfung
+  Median rund 28 bis 34 ms je Bildsatz (vorher 17 ms).
 
 ## Arbeitsumgebung
-- **Tests:** `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten `LOCALDARTS_TEST_DATA=<Projekt>\.local`, rund
-  11 bis 30 min; Live-Captures `LOCALDARTS_LIVE501_DATA=%USERPROFILE%\LocalDartsData\live501`), `cd app;
-  .venv\Scripts\python.exe -m pytest`, `cd app; node --test tests/ui/`, `node --test vision/tests/web/`.
+- **Tests:** `cd vision; .venv\Scripts\python.exe -m pytest` (Echtdaten `LOCALDARTS_TEST_DATA=<Repo>\.local`, 30 bis
+  45 min; Live-Captures `LOCALDARTS_LIVE501_DATA=%USERPROFILE%\LocalDartsData\live501`), `cd app;
+  .venv\Scripts\python.exe -m pytest` (rund 3 min), `cd app; node --test (Get-ChildItem tests\ui\*.test.mjs | % FullName)`.
+  Bei pytest immer `--tb=line` oder `--tb=no` und Ausgabe kürzen (lange Assertions sprengen den Kontext).
+- **Datensatzvergleich:** `python -m localdarts_vision.evaluation run --dataset <datasets>\probe-2026-11-06 --dataset
+  <datasets>\haupt-teil1-2026-11-06 --calibration .local\kalibrierung\2026-11-06_abend --lage szene --modus automat
+  --frame 0 --out <neuer Ordner>`; Vergleichsbasis Hauptbranch `.local/pk16c/results/pk14-automat-szene-f0-main-080421`.
 - **Worktrees:** keine eigene venv; `PYTHONPATH=<worktree>\vision\src` bzw. `\app\src` mit der venv des Hauptprojekts.
-  Kein `--basetemp` im Repository. Alte gemergte Worktrees (`pk-03` bis `pk-14`, `live501-*`) können entfernt werden.
-- **Codex:** CLI 0.167.0, Modell `gpt-6.1-sol`. Immer als Hintergrundbefehl mit Prozessende-Meldung starten
-  (`codex exec -s read-only|workspace-write --add-dir <Repo>\.git -c model_reasoning_effort=... -o <Bericht> - < Auftrag`),
-  aus der Bash-Shell wegen UTF-8. Read-only-Sessions können pytest nicht ausführen; Suiten fährt der Manager.
+  Kein `--basetemp` im Repository. Alte gemergte Worktrees (`pk-03` bis `pk-14`, `live501-*`, `pk16a`, `pk16-ui`)
+  können entfernt werden (nicht ohne Nutzerwunsch löschen).
+- **Codex:** CLI 0.167.0, Modell `gpt-6.1-sol`. Immer als Hintergrundbefehl aus der Bash-Shell (UTF-8), Ende meldet
+  sich selbst. Read-only-Sessions können pytest nicht ausführen. **Die Sandbox kann in Worktrees nicht committen
+  (`index.lock`); der Manager committet nach eigenem Testlauf.** Fortsetzen einer Session:
+  `codex exec resume <session id> -c sandbox_mode="workspace-write" - < Auftrag` (ID steht im Protokollkopf).
+  Aufträge `.local/prompts/`, Reviewprompts und Berichte `.local/reviews/`.
+- **Codex-Limit:** Am 11.11. um 19:30 MEZ „usage limit“ nach rund 1,5 h mit bis zu vier Sessions, frei ab 22:52 Uhr.
+  Seitdem höchstens zwei Sessions zugleich. Bei Limit warten, nicht ersatzweise neu starten. Den Kontingentreset
+  löst nur der Nutzer ein.
+- **Freigaben am Rechner:** Ist der Nutzer abwesend, werden Befehle mit Rückfrage abgelehnt. Bewährt ohne Rückfrage:
+  PowerShell für Tests und Git, Bash für `codex exec` und kurze Git-Befehle, Edit/Write für Dateien. Vermeiden:
+  Bash mit `export`, Heredoc plus pytest in einem Befehl.
 - **Daten:** Live-Captures `%USERPROFILE%\LocalDartsData\live501` (36 Captures, Kopie auf `Z:`), Datensätze
-  `%USERPROFILE%\LocalDartsData\datasets\` (Probe 25, Teil 1 60; Besonderheiten siehe Archiv-Handoff und
+  `%USERPROFILE%\LocalDartsData\datasets\` (Probe 25, Teil 1 60; Besonderheiten im Archiv-Handoff und in
   `docs/m3/PK-11-abschlussbericht-2026-11-06.md`). Holdout nie zur Abstimmung. Originale nie ändern.
 - **Kalibrierung:** `.local/kalibrierung/2026-11-06_abend/`, vorläufig abgenommen (E-19).
 - **Start Live-501:** `powershell -ExecutionPolicy Bypass -File tools\Start-Live501.ps1 -Live`, http://127.0.0.1:8765/
@@ -68,9 +102,11 @@ Aufträge `.local/prompts/`, Reviewprompts und Berichte `.local/reviews/`. Keine
 - **Geräte:** DSHOW-Index nicht stabil, Identität per Bildinhalt (E-03). Lichtring vor jeder Aufnahme bestätigen lassen.
 
 ## Offene Risiken
-- Schwellen der Leerprüfung stützen sich auf wenige echte Entnahmen; Bestätigung am Board steht aus.
-- Trefferkorrektheit der Live-Würfe ist nicht gemessen (keine Ground Truth); fast alles `UNSICHER`.
+- PK-16c ist nicht freigegeben; der Hauptbranch enthält weiter die fehlerhafte Entnahmeerkennung mit 190 mm.
+- Trefferkorrektheit der Live-Würfe ist nicht gemessen (keine Ground Truth); 3 grobe Fehlortungen unter 34 Darts,
+  25 von 36 Darts nur zwei Kameras, fast alles `UNSICHER`.
 - Bildlage wandert langsam gegen die Kalibrierung; Wirkung auf lange Sitzungen ungeprüft.
 - Vollständiges 501-Double-Out-Spiel mit Checkout wurde noch nie abgeschlossen.
+- Suiten Hauptbranch (11.11.): `vision` 2 rot (Entnahme 31 von 32 mit 190 mm; sporadischer `test_user_interrupt…`).
 
 **Offen beim Nutzer:** Bereitschaft und Licht für den nächsten Spieltest; Kalibrierung produktiv ja/nein (E-19).
