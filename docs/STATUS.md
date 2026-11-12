@@ -1,14 +1,15 @@
 # Status
 
-## 12.11.2026, 13:10: Zwischenstand
-Aktuell, SIMULIERT und REPLAY, kein Hardwaretest. Integriert in `feature/mvp-auto-x01`: PK-16a (Auswertungswerkzeug)
-und PK-16d (Statuszeile), jeweils mit Codex-FREIGABE; App 1112 grün, 4 übersprungen, 46 Node-Tests grün.
-**Nicht integriert:** PK-16c (Entnahmeerkennung, `feature/pk16c-entnahme` `be4ffc5`, Review Runde 3 ausstehend) und
-PK-16b (Leerbild-Neuaufnahme, Nachbesserung offen). Der Hauptbranch enthält deshalb weiter die fehlerhafte
-Entnahmeerkennung mit 190 mm. PK-16c auf `be4ffc5`, vom Manager gemessen: 47 eigene Tests grün, 3 `xfail`
-(bekannte Grenze Lagesprung); Datensatz 85 Platzierungen identisch zum Hauptbranch (70 korrekt, 0 falsch `SICHER`,
-Entnahme 32 von 32); beide Echtdatenfälle der R1-Entnahme grün. Volle Vision-Suite auf dem Vorgänger `a06e83f`:
-2313 grün, rot nur der bekannte Replaytest (im Hauptbranch `xfail`, E-33). Nicht nachgewiesen: alles am echten Board.
+## 12.11.2026, 14:20: Zwischenstand
+Aktuell, SIMULIERT und REPLAY, kein Hardwaretest. Integriert in `feature/mvp-auto-x01` (`3ea26a5`), jeweils mit
+Codex-FREIGABE: PK-16a (Auswertungswerkzeug), PK-16d (Statuszeile), **PK-16c (Entnahmeerkennung, Leerradius wieder
+350 mm)**. **Nicht integriert:** PK-16b (Leerbild-Neuaufnahme, Nachbesserung läuft).
+Gemessen vom Manager am 12.11. auf dem Dell: PK-16c-Branch `be4ffc5`, volle Vision-Suite mit Echtdaten (39 min):
+2311 grün, 1 rot (bekannter Replaytest, im Hauptbranch `xfail`, E-33), 1 übersprungen, 3 `xfail` (bekannte Grenze
+Lagesprung bei steckenden Darts). Integrierter Stand: 79 gezielte Vision-Tests grün, 4 `xfail`; App 1112 grün,
+4 übersprungen. Datensatz Dev und Probe (85 handplatzierte Darts, Automat): alle Ergebnisse identisch zum Stand vor
+PK-16c (70 Feld korrekt, 1 `SICHER`, 0 falsch `SICHER`, Entnahme 32 von 32). Echte R1-Entnahme aus dem Live-Test im
+Replay: kein Phantomtreffer, `LEER` nach 1,1 s. Nicht nachgewiesen: alles am echten Board.
 
 ## 11.11.2026: Auswertung des Live-Tests, Ursache der Entnahmeprobleme
 Aktuell, REPLAY an Originalcaptures, kein Hardwaretest. 36 Captures (nicht 38: zwei `calibration`-Ordner mitgezählt),
