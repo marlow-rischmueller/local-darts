@@ -52,14 +52,18 @@ class Element {
     }
   }
   focus() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; this.listeners.close?.(); }
 }
 
-export async function liveHarness(matchState, live, { initialLive = false } = {}) {
+export async function liveHarness(matchState, live, { initialLive = false, postResponse = null, requestTimeoutMs = null,
+  randomUUID = () => "test-command" } = {}) {
   const html = readFileSync(new URL("../../src/localdarts/server/static/index.html", import.meta.url), "utf8");
   const nodes = new Map();
   for (const match of html.matchAll(/<([a-z]+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
     const node = new Element(match[1]);
     node.hidden = /\bhidden\b/.test(match[2]);
+    for (const attr of match[2].matchAll(/(data-[\w-]+)="([^"]*)"/g)) node.setAttribute(attr[1], attr[2]);
     nodes.set(match[3], node);
   }
   const mult = [1, 2, 3].map((m) => Object.assign(new Element("button"), { dataset: { m: String(m) } }));
@@ -81,6 +85,9 @@ export async function liveHarness(matchState, live, { initialLive = false } = {}
   const failures = [];
   const timers = new Map();
   let timerId = 0;
+  let now = 0;
+  const startedAt = Date.now();
+  class ClockDate extends Date { static now() { return startedAt + now; } }
   class Socket {
     constructor() { sockets.push(this); }
     close() { this.onclose?.(); }
@@ -92,38 +99,64 @@ export async function liveHarness(matchState, live, { initialLive = false } = {}
     "const { viewModel, segmentFromInput, newCommand, nextPollDelay } = logic;");
   source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/board\.js["'];?/m,
     "const { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } = board;");
-  runInNewContext(source, {
-    logic, board, document, location: { search: "?match=m1", href: "http://127.0.0.1:8765/?match=m1", protocol: "http:" },
+  const search = `?match=m1${requestTimeoutMs === null ? "" : `&request_timeout_ms=${requestTimeoutMs}`}`;
+  const context = {
+    logic, board, document, location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
     URL, URLSearchParams, AbortController, WebSocket: Socket,
     history: { replaceState() {} },
-    crypto: { randomUUID: () => "test-command" },
+    crypto: { randomUUID },
     console,
-    setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; },
+    Date: ClockDate,
+    setTimeout: (fn, delay = 0) => { timers.set(++timerId, { fn, at: now + delay }); return timerId; },
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url, init) => {
       requests.push({ url, init });
+      if (init.method === "POST" && postResponse) return postResponse(url, init);
       const data = url === "/api/live" ? live
         : init.method === "POST" ? { status: "ACCEPTED", state: matchState } : matchState;
       return { status: 200, json: async () => data };
     },
-  }, { filename: "app.js" });
+  };
+  runInNewContext(source, context, { filename: "app.js" });
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
+  const advanceTime = async (ms) => {
+    const end = now + ms;
+    while (true) {
+      const next = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      const [id, timer] = next;
+      now = timer.at;
+      timers.delete(id);
+      await timer.fn();
+      await settle();
+    }
+    now = end;
+    await settle();
+  };
   await settle();
   if (!sockets.length) failures.push("Kein WebSocket geöffnet");
   sockets[0]?.onopen?.();
   if (initialLive) sockets[0]?.onmessage?.({ data: JSON.stringify({ type: "live", live }) });
   await settle();
   return {
-    requests, nodes, failures,
+    requests, nodes, failures, advanceTime,
     async click(id) { nodes.get(id).listeners.click(); await settle(); },
     async clickSlot(index) { nodes.get("slots").children[index].children[0].listeners.click(); await settle(); },
     async clickBoard(x, y) { nodes.get("board-host").querySelector("svg").listeners.click({ clientX: x, clientY: y }); await settle(); },
     async message(message) { sockets.at(-1).onmessage({ data: JSON.stringify(message) }); await settle(); },
+    async previousSocketMessage(message) { sockets.at(-2).onmessage({ data: JSON.stringify(message) }); await settle(); },
+    async rawMessage(data) { sockets.at(-1).onmessage({ data }); await settle(); },
+    async enterMatch(id) {
+      context.enterMatch(id);
+      await settle();
+      sockets.at(-1).onopen?.();
+      await settle();
+    },
     // Verbindungsabbruch, Ablauf des Wiederverbindungs-Timers, neuer Socket (ohne live-Nachricht).
     async disconnect() { sockets.at(-1).close(); await settle(); },
     async reconnect() {
       sockets.at(-1).close();
-      for (const [id, fn] of [...timers]) { timers.delete(id); await fn(); }
+      await advanceTime(500);  // only reconnect backoff; do not fire unrelated watchdogs
       await settle();
       sockets.at(-1).onopen?.();
       await settle();

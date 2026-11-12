@@ -13,6 +13,7 @@ import json
 import logging
 import math
 import os
+import re
 import subprocess
 import threading
 import time
@@ -28,6 +29,7 @@ log = logging.getLogger(__name__)
 PROTOCOL = 1
 _BACKOFF = (1, 2, 5, 10, 30)
 _STABLE_SECONDS = 60.0
+_REFERENCE_ID_LIMIT = 256
 _DETECTOR = "pk05"
 _QUALITIES = ("SICHER", "UNSICHER", "KEIN_TREFFER")
 _BOARDS = {
@@ -241,6 +243,12 @@ class LiveBridge:
         self._notice: str | None = None
         self._stderr = ""
         self._last_detection: dict | None = None
+        self._reference_recapture: dict | None = None
+        self._reference_ids: dict[str, None] = {}  # FIFO, survives worker restarts
+        self._reference_number = 0
+        self._reference_timer: threading.Timer | None = None
+        self._board_evidence: str | None = None
+        self._reference_visit_guards: dict[str, str] = {}  # match -> visit, independent of worker runs
 
     # ------------------------------------------------------------ öffentlich
 
@@ -261,7 +269,141 @@ class LiveBridge:
                 "notice": self._notice,
                 "stderr": self._stderr,
                 "last_detection": copy.deepcopy(self._last_detection),
+                "reference_recapture": copy.deepcopy(self._reference_recapture),
+                "board_evidence": self._board_evidence,
             }
+
+    def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int,
+                           request_id: str | None = None) -> dict:
+        if request_id is None:
+            request_id = uuid4().hex
+        if not isinstance(request_id, str) or re.fullmatch(r"[0-9a-f]{32}", request_id) is None:
+            raise ValueError("Anfragekennung muss aus 32 kleinen Hex-Zeichen bestehen.")
+        session = self._session(match_id)
+        delivery_error = None
+        if session is None or confirmed is not True or type(base_revision) is not int:
+            raise ValueError("Leeres Board ausdrücklich bestätigen und aktuellen Spielstand laden.")
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            view = session.state()
+            with self._lock:
+                run = self._run
+                if (self._attached != match_id or run is None or run.match_id != match_id
+                        or not run.ready or run.retiring or self._stopped.is_set() or self._automation != "aktiv"
+                        or view.revision != base_revision or getattr(view.status, "name", "") != "LAEUFT"):
+                    raise ValueError("Live-Erkennung nicht bereit oder Spielstand geändert. Bitte neu laden.")
+                if request_id in self._reference_ids:
+                    raise ValueError("Anfragekennung bereits verwendet.")
+                if self._reference_recapture and self._reference_recapture["state"] == "checking":
+                    raise ValueError("Leerbildaufnahme läuft bereits.")
+                self._sync_binding(run, view)
+                self._cancel_reference_timer()
+                self._reference_number += 1
+                self._reference_ids[request_id] = None
+                if len(self._reference_ids) > _REFERENCE_ID_LIMIT:
+                    self._reference_ids.pop(next(iter(self._reference_ids)))
+                # A fresh binding also isolates replies after an ID leaves the bounded history.
+                run.binding += 1
+                self._reference_recapture = {"request_id": request_id, "request_number": self._reference_number,
+                    "binding": run.binding,
+                    "state": "checking", "message": "Leerbildaufnahme angefordert; prüfe drei Kameras.",
+                    "run": run.number, "at": self._clock(), "match_id": match_id,
+                    "visit_id": view.current_visit_id,
+                    "protect_visit": any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts)}
+                try:
+                    run.post({"type": "bind", "binding": run.binding,
+                              "context": {"match_id": run.match_id, "visit_id": run.sent_visit,
+                                          "command_prefix": self._command_id(run, "")}})
+                    run.post({"type": "reference_recapture", "request_id": request_id,
+                              "binding": run.binding, "confirmed": True})
+                except Exception as exc:
+                    delivery_error = exc
+                result = copy.deepcopy(self._reference_recapture)
+        if delivery_error is not None:
+            return self._reference_dispatch_failed(result, delivery_error)
+        # Also bounds a lost command or a worker blocked inside frames()/native code.
+        try:
+            timer = threading.Timer(15.0, self._reference_timeout, args=(result["request_number"],))
+            timer.daemon = True
+            with self._lock:
+                current = self._reference_recapture
+                if (current and current["request_number"] == result["request_number"]
+                        and current["state"] == "checking" and not self._stopped.is_set()):
+                    self._reference_timer = timer
+                    timer.start()
+                else:
+                    timer.cancel()
+        except Exception as exc:
+            return self._reference_dispatch_failed(result, exc)
+        self._emit("live", match_id)
+        return result
+
+    def _reference_dispatch_failed(self, request: dict, exc: Exception) -> dict:
+        """Delivery/deadline setup may fail after posting: cancel under the same binding rules."""
+        request_number = request["request_number"]
+        message = f"Leerbild-Steuerauftrag fehlgeschlagen: {exc}. Übernahme unklar; Board prüfen."
+        log.warning("%s", message)
+        try:
+            self._reference_timeout(request_number)
+        except Exception as cancel_error:
+            log.warning("Leerbild-Abbruch nicht vollständig übermittelt: %s", cancel_error)
+        with self._lock:
+            current = self._reference_recapture
+            if current and current["request_number"] == request_number:
+                if current["state"] == "checking":
+                    self._cancel_reference(message)
+                return copy.deepcopy(self._reference_recapture)
+        # A different request may already be current. Never cancel or return its identity.
+        return {**request, "state": "failed", "outcome": "unknown", "message": message}
+
+    def _reference_timeout(self, request_number):
+        with self._lock:
+            current = self._reference_recapture
+            if not current or current["request_number"] != request_number or current["state"] != "checking":
+                return
+            match_id = self._attached
+        session = self._session(match_id) if match_id else None
+        if session is None:
+            self._cancel_reference("Keine Antwort auf Leerbildaufnahme; Live-Worker prüfen.",
+                                   request_number=request_number)
+            return
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock, self._lock:
+            current = self._reference_recapture
+            if not current or current["request_number"] != request_number or current["state"] != "checking":
+                return
+            self._cancel_reference("Keine Antwort auf Leerbildaufnahme; Zustand unbekannt. Live-Worker prüfen.")
+            latest = self._reference_recapture
+            if not latest or latest["request_number"] != request_number:
+                return  # A notification may already have started another request.
+            run = self._run
+            if run is not None and run.number == current["run"] and not run.retiring:
+                # Cancel even a control request that is still waiting behind native work.
+                # A bind changes no game state and never resets the known darts.
+                run.binding += 1
+                run.post({"type": "bind", "binding": run.binding,
+                          "context": {"match_id": run.match_id, "visit_id": run.sent_visit,
+                                      "command_prefix": self._command_id(run, "")}})
+
+    def _cancel_reference_timer(self):
+        """Called under the bridge lock; cancel() also handles a not-yet-started timer."""
+        timer, self._reference_timer = self._reference_timer, None
+        if timer is not None:
+            timer.cancel()
+
+    def _cancel_reference(self, message, *, request_number=None):
+        with self._lock:
+            current = self._reference_recapture
+            if request_number is not None and (not current or current["request_number"] != request_number):
+                return
+            self._cancel_reference_timer()
+            if not current or current["state"] != "checking":
+                return
+            # Losing the reply cannot prove whether the worker exchanged the
+            # reference. Protect the bound visit until the user resolves it.
+            if current.get("protect_visit"):
+                self._reference_visit_guards[current["match_id"]] = current["visit_id"]
+                message += " Übernahme unklar; vorhandene Treffer bleiben bis Weiter geschützt."
+            self._reference_recapture = {**current, "state": "failed", "message": message, "outcome": "unknown"}
+        self._emit("live", self._attached)
 
     def start(self) -> None:
         with self._lock:
@@ -277,6 +419,7 @@ class LiveBridge:
             self._stopped.set()
             run, thread = self._run, self._thread
             self._thread = None
+        self._cancel_reference("Live-Bridge beendet; Leerbildaufnahme abgebrochen.")
         if run is not None:
             _shut_down(run, grace)
         if thread is not None:
@@ -303,6 +446,7 @@ class LiveBridge:
         return True
 
     def detach(self) -> None:
+        self._cancel_reference("Spiel getrennt; Leerbildaufnahme abgebrochen.")
         with self._lock:
             self._attached = None
         self._emit("live", None)
@@ -328,6 +472,12 @@ class LiveBridge:
     def _publish_status(self, **fields) -> None:
         """Übernimmt Statusfelder; `live` geht nur bei einer tatsächlichen Änderung hinaus."""
         with self._lock:
+            if "reference_recapture" in fields:
+                reference = fields["reference_recapture"]
+                current = self._reference_recapture
+                if (not reference or reference["state"] != "checking" or not current
+                        or reference["request_number"] != current["request_number"]):
+                    self._cancel_reference_timer()
             changed = any(getattr(self, f"_{key}") != value for key, value in fields.items())
             for key, value in fields.items():
                 setattr(self, f"_{key}", value)
@@ -348,6 +498,7 @@ class LiveBridge:
             return
         run.retiring = True
         run.note_ready(False)
+        self._cancel_reference("Worker wird ersetzt; Leerbildaufnahme abgebrochen.")
         threading.Thread(target=_shut_down, args=(run, self._grace), name="live-retire", daemon=True).start()
 
     def _sync_visit(self) -> None:
@@ -366,9 +517,14 @@ class LiveBridge:
 
     def _sync_binding(self, run: _Run, view) -> bool:
         """Unter Sitzungs- und Sync-Lock; eigene Revisionen werden in _forward übernommen."""
+        self._reference_guarded(run.match_id, view)
         changed_visit = run.sent_visit != view.current_visit_id
         changed = changed_visit or run.revision != view.revision
         if changed:
+            if changed_visit:
+                self._publish_status(board_evidence=None)
+            self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
+            self._reference_guarded(run.match_id, view)
             run.binding += 1
             run.revision = view.revision
             run.sent_visit = view.current_visit_id
@@ -379,6 +535,19 @@ class LiveBridge:
                                   "command_prefix": self._command_id(run, "")}
             run.post(message)
         return changed
+
+    def _reference_guarded(self, match_id: str, view) -> bool:
+        """Only a visit change, game end or no active darts releases protection."""
+        with self._lock:
+            visit_id = self._reference_visit_guards.get(match_id)
+            if visit_id is None:
+                return False
+            active = any(d.visit_id == visit_id and not d.removed for d in view.darts)
+            if (view.current_visit_id != visit_id or getattr(view.status, "name", "") in ("BEENDET", "ABGEBROCHEN")
+                    or not active):
+                self._reference_visit_guards.pop(match_id, None)
+                return False
+            return True
 
     def _valid_binding(self, run: _Run, session, message: dict) -> bool:
         with self._lock:
@@ -474,6 +643,7 @@ class LiveBridge:
 
     def _finish(self, run: _Run) -> bool:
         """Räumt den Lauf ab. True bei geplantem Match-Wechsel."""
+        self._cancel_reference("Worker beendet; Leerbildaufnahme abgebrochen.")
         with self._lock:
             run.note_ready(False)
             retiring = run.retiring
@@ -542,6 +712,7 @@ class LiveBridge:
             "dart": self._on_dart,
             "board": self._on_board,
             "error": self._on_error,
+            "reference_recapture": self._on_reference_recapture,
         }.get(kind)
         if handler is None:
             self._count("ignored_unknown")
@@ -600,6 +771,9 @@ class LiveBridge:
         self._set_ready(run, ready and not run.blocked)
 
     def _set_ready(self, run: _Run, ready: bool) -> None:
+        if not ready:
+            self._publish_status(board_evidence=None)
+            self._cancel_reference("Live-Erkennung ausgefallen; Leerbildaufnahme abgebrochen.")
         with self._lock:
             before = run.ready
             run.note_ready(ready)
@@ -619,7 +793,53 @@ class LiveBridge:
         self._publish_status(reason=text[:_MAX_TEXT], notice="worker_fehler")
         self._set_ready(run, False)
 
+    def _reference_in_progress(self):
+        with self._lock:
+            return self._reference_recapture is not None and self._reference_recapture["state"] == "checking"
+
+    def _on_reference_recapture(self, run: _Run, message: dict) -> None:
+        with self._lock:
+            current = self._reference_recapture
+            if (not current or current["state"] != "checking" or self._run is not run or run.retiring
+                    or current["run"] != run.number or message.get("request_id") != current["request_id"]
+                    or message.get("binding") != current["binding"]):
+                self._count("stale")
+                return
+        target = self._target(run)
+        if target is None:
+            return
+        match_id, session = target
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock, self._lock:
+            latest = self._reference_recapture
+            if (not latest or latest["request_number"] != current["request_number"]
+                    or latest["state"] != "checking"):
+                self._count("stale")
+                return
+            if not self._valid_binding(run, session, message):
+                return
+            state = message.get("state")
+            if state not in ("checking", "succeeded", "failed"):
+                raise _ProtocolError("reference_recapture.state")
+            result = {**current, "state": state, "message": _text(message, "message")}
+            for key in ("at", "measurements", "capture_ref"):
+                if key in message:
+                    result[key] = copy.deepcopy(message[key])
+            if state == "succeeded":
+                view = session.state()
+                active_darts = any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts)
+                with self._lock:
+                    if active_darts:
+                        self._reference_visit_guards[match_id] = view.current_visit_id
+                    else:
+                        self._reference_visit_guards.pop(match_id, None)
+                self._publish_status(reference_recapture=result, board_evidence=None)
+            else:
+                self._publish_status(reference_recapture=result)
+
     def _on_board(self, run: _Run, message: dict) -> None:
+        if self._reference_in_progress():
+            self._count("discarded")
+            return
         seq = _sequence(message)
         name = message.get("board")
         if not isinstance(name, str) or name not in _BOARDS:
@@ -635,13 +855,25 @@ class LiveBridge:
         if self._automation_active():
             match_id, session = target
             with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+                if self._reference_in_progress():
+                    self._count("discarded")
+                    return
                 if not self._valid_binding(run, session, message):
+                    return
+                self._publish_status(board_evidence=evidence)
+                if state is BoardState.LEER_VERIFIZIERT and self._reference_guarded(match_id, session.state()):
+                    # Recapture is a recovery control, never confirmation of
+                    # scored darts. Keep all LEER repeats blocked until Weiter.
+                    self._count("discarded")
                     return
                 command = ObserveBoard(self._command_id(run, seq), self._clock(), state,
                                        evidence=evidence, visit_id=run.sent_visit)
                 self._forward(match_id, session, command)
 
     def _on_dart(self, run: _Run, message: dict) -> None:
+        if self._reference_in_progress():
+            self._count("discarded")
+            return
         seq = _sequence(message)
         quality = message.get("quality")
         if not isinstance(quality, str) or quality not in _QUALITIES:
@@ -679,6 +911,9 @@ class LiveBridge:
         if not self._automation_active():
             return
         with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            if self._reference_in_progress():
+                self._count("discarded")
+                return
             if not self._valid_binding(run, session, message):
                 return
             if not hit:
@@ -699,7 +934,7 @@ class LiveBridge:
             detector=_DETECTOR,
         )
         if self._forward(match_id, session, command).status == "ACCEPTED":
-            self._publish_status(notice=None)
+            self._publish_status(notice=None, board_evidence=None)
 
     def _command_id(self, run: _Run, seq: int | str) -> str:
         return f"live:{self._boot_id}:{run.number}:{seq}"

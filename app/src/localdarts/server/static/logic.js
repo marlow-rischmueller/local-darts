@@ -57,6 +57,10 @@ function turnStatusFor(s, previous, live, capabilities) {
   if (s.mode === "PAUSE") return `${heading}. Pause – zum Weiterspielen fortsetzen.`;
   if (s.mode === "RECOVERY_PRUEFUNG") return `${heading}. Board prüfen – Wiederherstellung bestätigen.`;
   const manual = live?.enabled === false || s.mode === "MANUELL";
+  if (!manual && s.board === "UNBEKANNT" && live?.board_evidence === "referenz_veraltet"
+      && capabilities.canRecaptureEmpty) {
+    return `${heading}. Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen`;
+  }
   const recovery = capabilities.canRecaptureEmpty
     ? 'Leerbild neu aufnehmen oder Aufnahme mit „Weiter“ bestätigen.'
     : 'Aufnahme mit „Weiter“ bestätigen.';
