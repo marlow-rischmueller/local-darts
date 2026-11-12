@@ -1,6 +1,15 @@
 # Status
 
-## 12.11.2026, 14:20: Zwischenstand
+## 12.11.2026, abends: PK-16b integriert, Software bereit für den zweiten Spieltest
+Aktuell, SIMULIERT und REPLAY, kein Hardwaretest. `feature/mvp-auto-x01` enthält mit `df41192` alle vier Pakete
+PK-16a, b, c, d, jeweils mit unabhängiger Codex-FREIGABE (PK-16b: sieben Reviewrunden, E-37).
+Gemessen vom Manager am 12.11. auf dem Dell auf `df41192`: volle Vision-Suite mit Echtdaten und Live-Captures
+(38 min): 2404 grün, 1 übersprungen, 4 `xfail` (E-33 Replaytest; 3 bekannte Grenze Lagesprung);
+Ausgabe `.local/pk16b/vision-voll-df41192.txt`. App 1183 grün, 4 übersprungen (Symlink-Recht). Node 296 grün.
+Nicht nachgewiesen: alles am echten Board (Entnahme PK-16c, Leerbild-Neuaufnahme PK-16b, vollständiges 501 mit
+Checkout). Testanleitung: `docs/m3/PK-16-spieltest-anleitung.md`.
+
+## 12.11.2026, 14:20: Zwischenstand (überholt)
 Aktuell, SIMULIERT und REPLAY, kein Hardwaretest. Integriert in `feature/mvp-auto-x01` (`3ea26a5`), jeweils mit
 Codex-FREIGABE: PK-16a (Auswertungswerkzeug), PK-16d (Statuszeile), **PK-16c (Entnahmeerkennung, Leerradius wieder
 350 mm)**. **Nicht integriert:** PK-16b (Leerbild-Neuaufnahme, Nachbesserung läuft).
