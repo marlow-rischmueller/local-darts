@@ -24,7 +24,7 @@ from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, St
 
 from .hub import Hub, Subscription
 from .report import build_report, report_filename, save_report
-from .schemas import COMMAND, NewMatch
+from .schemas import COMMAND, NewMatch, ReferenceRecaptureRequest
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
 from .settings import Settings
@@ -325,6 +325,20 @@ def create_app(
     @app.get("/api/live")
     def live_status() -> dict:
         return bridge.status()
+
+    @app.post("/api/matches/{match_id}/reference-recapture")
+    def reference_recapture(match_id: str, body: Body) -> JSONResponse:
+        try:
+            parsed = ReferenceRecaptureRequest.model_validate_json(body)
+        except ValidationError:
+            raise _invalid() from None
+        matches.view(match_id)
+        try:
+            result = bridge.reference_recapture(match_id, confirmed=parsed.confirmed,
+                                                base_revision=parsed.base_revision)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return JSONResponse(result, 202)
 
     @app.websocket("/ws/matches/{match_id}")
     async def watch_match(websocket: WebSocket, match_id: str) -> None:

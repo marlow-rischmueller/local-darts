@@ -52,9 +52,11 @@ class Element {
     }
   }
   focus() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; this.listeners.close?.(); }
 }
 
-export async function liveHarness(matchState, live, { initialLive = false } = {}) {
+export async function liveHarness(matchState, live, { initialLive = false, postResponse = null } = {}) {
   const html = readFileSync(new URL("../../src/localdarts/server/static/index.html", import.meta.url), "utf8");
   const nodes = new Map();
   for (const match of html.matchAll(/<([a-z]+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
@@ -102,6 +104,7 @@ export async function liveHarness(matchState, live, { initialLive = false } = {}
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url, init) => {
       requests.push({ url, init });
+      if (init.method === "POST" && postResponse) return postResponse();
       const data = url === "/api/live" ? live
         : init.method === "POST" ? { status: "ACCEPTED", state: matchState } : matchState;
       return { status: 200, json: async () => data };
