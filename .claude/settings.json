@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "autoCompactWindow": 300000,
+  "modelSettings": {
+    "claude-opus-5-5": { "autoCompactWindow": 300000 },
+    "claude-fable-5-2": { "autoCompactWindow": 300000 },
+    "claude-sonnet-5-5": { "autoCompactWindow": 300000 }
+  },
+  "hooks": {
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": ["-I", "${CLAUDE_PROJECT_DIR}/.claude/hooks/context_guard.py", "precompact"],
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": ["-I", "${CLAUDE_PROJECT_DIR}/.claude/hooks/context_guard.py", "postcompact"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": ["-I", "${CLAUDE_PROJECT_DIR}/.claude/hooks/context_guard.py", "sessionstart"],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

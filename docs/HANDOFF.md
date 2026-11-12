@@ -60,6 +60,12 @@ danach 9 von 16 GB. **Erst auf Wunsch des Nutzers neu starten** (Bash, Hintergru
 (dem Auftrag einen Satz voranstellen: Sitzung wurde unterbrochen, uncommitteten Stand prüfen und fortsetzen).
 Speicher schonen: nur eine Codex-Session zugleich, keine volle Vision-Suite parallel.
 
+**Nachtrag 17:20 Uhr, Infrastruktur (E-35):** Kontextsicherung eingerichtet und committet: Auto-Compact bei 300k
+nur in diesem Projekt; PreCompact-, PostCompact- und SessionStart-Hooks (`.claude/hooks/context_guard.py`, Anleitung
+`.claude/hooks/README.md`, Ablage `.local/claude-handoffs/`). Getestet mit 18 simulierten Fällen und einem echten
+`/compact` an einer Test-Session. Kein Eingriff in PK-16b oder in den Worktree `pk16b2`. Nach einer Kompaktierung
+zuerst die eingefügten Hinweise lesen.
+
 ### Sofort weiter (neue Session)
 1. **PK-16b:** (Stand siehe Nachträge oben.) Änderungen im Worktree `pk16b2` selbst prüfen
    (Vision: `test_reference_recapture.py`, `test_live.py`, `test_pk16c_*`, `test_detection_machine.py`; App: ganze
