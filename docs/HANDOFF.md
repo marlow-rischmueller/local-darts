@@ -26,7 +26,7 @@ Bereitschaft und Licht meldet.
 ### Pakete (Stand 11.11., 19:30 MEZ)
 | Paket | Branch, Worktree | Stand | Nächster Schritt |
 |---|---|---|---|
-| PK-16c Entnahme | `feature/pk16c-entnahme`, `.local/worktrees/pk16c` | Tests `03b8332` (16 rot, 17 grün, rot aus richtigem Grund; Manager hat Fall 6 präzisiert). Codex-Implementierer (`pk16c-impl-1`) arbeitet uncommittet an `machine.py`, `live.py`, Doku | Ergebnis prüfen; Manager fährt neue Tests, `test_detection_machine/empty/motion`, `test_live`, gesamte Vision-Suite mit `LOCALDARTS_TEST_DATA` und `LOCALDARTS_LIVE501_DATA`, PK-14-Replay (Entnahme 32/32, 0 falsche `LEER`); committen; unabhängiges Codex-Review; Merge |
+| PK-16c Entnahme | `feature/pk16c-entnahme`, `.local/worktrees/pk16c`, `394f571` | Implementierung `e834c67` (A bis G; 188 gezielte Tests grün, beide R1-Echtdatenfälle grün; Datensatz Feld korrekt 70 von 85 wie vorher, Entnahme 32/32, eine Platzierung `0043_P08-05` von `SICHER` auf `UNSICHER`). **Review Runde 1 NACHBESSERN: 1 BLOCKER, 1 HOCH, 1 MITTEL**, alle berechtigt. Korrektur festgelegt in Entwurf §5 (H, I). Stand 12.11. 08:30: Codex-Testautor `pk16c-tests-2` läuft; volle Vision-Suite auf `e834c67` läuft nach `.local/pk16c/results/pk16c-vision-full.txt` | Tests committen, frischer Implementierer mit `.local/prompts/pk16c-impl-2.md`, Suiten und Datensatzvergleich (`python -m localdarts_vision.evaluation run ... --modus automat`, Vergleich mit `.local/pk16c/results/pk14-automat-szene-f0-main-080421`), Review Runde 2, Merge |
 | PK-16d Statuszeile | gemergt `08b219f` | **FERTIG**, Review Runde 3 FREIGABE; App 1112 grün, 4 übersprungen, 46 Node-Tests | Worktree `pk16-ui` kann entfernt werden |
 | PK-16a Werkzeug | gemergt `681c7d4` | **FERTIG**, Review Runde 5 FREIGABE; 31 Tests grün | Worktree `pk16a` kann entfernt werden |
 | PK-16b Leerbild | `feature/pk16b-leerbild`, `.local/worktrees/pk16b`, `d87908f` | Review: 2 HOCH, 2 MITTEL | Nach Merge von PK-16c auf neuen Stand heben und nach Entwurf §3 nachbessern (Annahme wie Workerstart, Ausfallpfad, Schärfen, `request_id`); dabei `evidence` bis zur UI durchreichen, damit `referenz_veraltet` einen Hinweis auslöst |
@@ -35,15 +35,14 @@ Bereitschaft und Licht meldet.
 | PK-16f Wurffehler | Hauptbranch `aac4a81` | Analyse `docs/m3/PK-16f-live-wurffehler.md`: 3 grobe Fehlortungen aus unverträglichen Achsenschnitten, keine Doppelerkennung | Vorschlag bei `UNSICHER` plausibilisieren (Codex, nach PK-16b), `SICHER` unverändert |
 | PK-17b bis d | – | zurückgestellt (E-32) | Kein automatisierter Autodarts-Zugriff ohne geklärte Zulässigkeit |
 
-**Codex-Limit:** Um 19:30 MEZ meldete Codex „usage limit“, neuer Versuch laut Meldung ab **22:52 Uhr**. Den
-Kontingentreset löst nur der Nutzer ein. Bis dahin keine neuen Codex-Sessions; ausstehende Reviews danach starten.
+**Codex-Limit:** Am 11.11. um 19:30 MEZ meldete Codex „usage limit“ (frei wieder ab 22:52 Uhr; rund 1,5 h dichte
+Nutzung mit bis zu vier Sessions hatten gereicht). Seitdem höchstens zwei Codex-Sessions zugleich. Den
+Kontingentreset löst nur der Nutzer ein. Bei „usage limit“ im Protokoll: warten, nicht ersatzweise neu starten.
 Die Codex-Sandbox kann in Worktrees nicht committen (`index.lock`); der Manager committet nach eigener Testprüfung.
-**PK-16c nach Abbruch:** Der Implementierer brach am Limit ab; Stand uncommittet und halbfertig (36 neue Tests:
-28 grün, 8 rot, darunter beide R1-Echtdatenfälle; Entwurf D fehlt noch). Nicht committen, nicht mergen.
-**Eingeplant in der Manager-Session (Hintergrundbefehle, warten bis 22:54 bis 22:56 Uhr):** Fortsetzung der
-Codex-Session `01a1cbd6-fa49-7210-86f9-3966922853ef` mit `.local/prompts/pk16c-impl-1-resume.md` (Protokoll
-`pk16c-impl-1b.log`), Statuszeile Review 3, PK-16a Review 5. Endet die Manager-Session vorher, diese drei Befehle
-von Hand neu starten. Basis-Suiten des Hauptbranches laufen nach `.local/pk16c/results/baseline-*.txt`.
+**Vorbereitet:** Auftrag für die PK-16b-Nachbesserung `.local/prompts/pk16b-impl-2.md` (nach Merge von PK-16c:
+Manager legt Worktree `.local/worktrees/pk16b2`, Branch `feature/pk16b-leerbild-v2` vom integrierten Stand an und
+mergt `feature/pk16b-leerbild` hinein, Konflikte in `live.py` und `machine.py` zu erwarten).
+Basis-Suiten des Hauptbranches: `docs/STATUS.md` und `.local/pk16c/results/baseline-*.txt`.
 Aufträge `.local/prompts/`, Reviewprompts und Berichte `.local/reviews/`. Keine Kameras, kein Server.
 
 ### Reihenfolge bis zum nächsten Spieltest
