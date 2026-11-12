@@ -67,3 +67,62 @@ test("accepted capture stays busy until worker success arrives over the live cha
   assert.match(h.text(), /Leerbild übernommen und gesichert/);
   assert.equal(posts(h).length, 1);
 });
+
+test("old terminal A cannot release accepted request B or permit a double click", async () => {
+  const a = { request_id: "A", state: "succeeded", message: "Altes Leerbild A" };
+  const b = { request_id: "B", state: "checking", message: "Prüfe B" };
+  const h = await liveHarness(state, { ...live, reference_recapture: a }, { initialLive: true,
+    postResponse: () => ({ status: 202, json: async () => b }) });
+  await h.click("reference-recapture");
+  await h.click("reference-yes");
+  assert.equal(h.nodes.get("reference-recapture").disabled, true);
+  assert.match(h.nodes.get("reference-status").textContent, /Prüfe B/);
+  await h.message({ type: "live", live: { ...live, reference_recapture: a } });
+  assert.equal(h.nodes.get("reference-recapture").disabled, true);
+  assert.match(h.nodes.get("reference-status").textContent, /Prüfe B/);
+  await h.click("reference-recapture");
+  await h.click("reference-yes");
+  assert.equal(posts(h).length, 1);
+  await h.message({ type: "live", live: { ...live,
+    reference_recapture: { ...b, state: "succeeded", message: "B übernommen" } } });
+  assert.equal(h.nodes.get("reference-recapture").disabled, false);
+  assert.match(h.text(), /B übernommen/);
+});
+
+test("matching terminal WS before HTTP is retained; foreign terminal during HTTP is ignored", async () => {
+  for (const earlyId of ["B", "A"]) {
+    let resolve;
+    const response = new Promise(ok => { resolve = ok; });
+    const b = { request_id: "B", state: "checking", message: "Prüfe B" };
+    const h = await liveHarness(state, live, { initialLive: true, postResponse: () => response });
+    await h.click("reference-recapture");
+    await h.click("reference-yes");
+    await h.click("reference-yes");
+    await h.message({ type: "live", live: { ...live,
+      reference_recapture: { request_id: earlyId, state: "succeeded", message: `${earlyId} fertig` } } });
+    assert.equal(h.nodes.get("reference-recapture").disabled, true);
+    assert.equal(posts(h).length, 1);
+    resolve({ status: 202, json: async () => b });
+    await h.message({ type: "live", live });
+    assert.equal(h.nodes.get("reference-recapture").disabled, earlyId !== "B");
+    assert.match(h.nodes.get("reference-status").textContent, earlyId === "B" ? /B fertig/ : /Prüfe B/);
+  }
+});
+
+test("stale reference evidence offers the real recapture button on the first live update", async () => {
+  const h = await liveHarness({ ...state, board: "UNBEKANNT", armed: false }, live);
+  await h.message({ type: "live", live: { ...live, board_evidence: "referenz_veraltet" } });
+  assert.match(h.nodes.get("turn-status").textContent,
+    /Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen/);
+  assert.equal(h.nodes.get("reference-recapture").hidden, false);
+  assert.equal(h.nodes.get("reference-recapture").disabled, false);
+  await h.click("reference-recapture");
+  assert.equal(h.nodes.get("reference-confirm").open, true);
+});
+
+test("stale reference instruction requires a recapture control in the DOM", async () => {
+  const h = await liveHarness({ ...state, board: "UNBEKANNT", armed: false }, live);
+  h.nodes.get("reference-recapture").setAttribute("data-action", "unavailable");
+  await h.message({ type: "live", live: { ...live, board_evidence: "referenz_veraltet" } });
+  assert.doesNotMatch(h.nodes.get("turn-status").textContent, /Leerbild neu aufnehmen/);
+});

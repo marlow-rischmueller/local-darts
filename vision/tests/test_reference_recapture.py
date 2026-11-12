@@ -12,6 +12,150 @@ from test_live_worker import (
 from localdarts_vision.reference_recapture import ReferenceRecapture
 
 
+def changed_frames(worker, seconds=1.6):
+    """Stable lighting change far beyond the old 60-pixel acceptance limit."""
+    from machine_helpers import render_all
+    for _ in range(round(seconds / DT)):
+        frames = {cid: np.clip(image.astype(np.int16) + 60, 0, 255).astype(np.uint8)
+                  for cid, image in render_all(EMPTY, 3, worker.index).items()}
+        worker.source.push(worker.index * DT, frames)
+        worker.index += 1
+
+
+def test_changed_empty_scene_rebuilds_all_homographies_atomically(make_worker, tmp_path, monkeypatch):
+    from localdarts_vision.calibration import SessionCalibration
+    worker = prepared(make_worker, tmp_path)
+    old = SpyMachine.instances[0]
+    calls = []
+    def compensate(base, reference, current):
+        calls.append(base.camera_id)
+        h = base.homography.copy()
+        h[0, 2] += 2
+        return SessionCalibration(base, h, np.eye(3), 2.0)
+    monkeypatch.setattr(worker.live, "compensate", compensate)
+    request(worker)
+    changed_frames(worker)
+    worker.settle()
+    assert result(worker)["state"] == "succeeded"
+    assert set(calls) == set(CAMERAS) and len(calls) == 3
+    new = SpyMachine.instances[-1]
+    assert new is not old
+    for cid in CAMERAS:
+        assert new._calibrations[cid].homography[0, 2] == old._calibrations[cid].homography[0, 2] + 2
+        assert not np.array_equal(new._empty[cid], old._empty[cid])
+
+
+def test_compensation_failure_keeps_entire_old_machine(make_worker, tmp_path, monkeypatch):
+    from localdarts_vision.calibration import CalibrationError
+    worker = prepared(make_worker, tmp_path)
+    old = SpyMachine.instances[0]
+    reference, base, known = old._empty, old._base, old._known
+    calls = []
+    def compensate(*args):
+        calls.append(args[0].camera_id)
+        if len(calls) == 3:
+            raise CalibrationError("Drift 15 px überschreitet Grenze 12 px")
+        from test_live_worker import stub_compensate
+        return stub_compensate(*args)
+    monkeypatch.setattr(worker.live, "compensate", compensate)
+    request(worker)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    assert result(worker)["state"] == "failed"
+    assert "Drift" in result(worker)["message"]
+    assert old._empty is reference and old._base is base and old._known is known
+    assert SpyMachine.instances[-1] is old
+
+
+def test_motion_restarts_one_second_quiet_interval(make_worker, tmp_path):
+    worker = prepared(make_worker, tmp_path)
+    request(worker)
+    worker.show(EMPTY, 0.7)
+    changed_frames(worker, 0.2)
+    worker.settle()
+    assert worker.messages("reference_recapture")[-1]["state"] == "checking"
+    changed_frames(worker, 0.7)
+    worker.settle()
+    assert worker.messages("reference_recapture")[-1]["state"] == "checking"
+    changed_frames(worker, 0.5)
+    worker.settle()
+    done = result(worker)
+    assert done["state"] == "succeeded" and done["measurements"]["quiet_s"] >= 1
+
+
+def test_minimum_three_sets_must_belong_to_the_final_quiet_interval():
+    from machine_helpers import make_calibrations, render_all
+    from localdarts_vision.detection import DetectionMachine
+    frames = render_all(EMPTY, 3, 0)
+    machine = DetectionMachine(make_calibrations())
+    machine.set_empty_reference(frames)
+    metadata = lambda at: {cid: {"source_t": at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
+    check = ReferenceRecapture(machine, metadata(0), 0)
+    assert not check.feed(frames, metadata(0.1), 0.1)
+    changed = {cid: np.clip(image.astype(np.int16) + 60, 0, 255).astype(np.uint8)
+               for cid, image in frames.items()}
+    assert not check.feed(changed, metadata(0.2), 0.2)
+    assert not check.feed(changed, metadata(1.2), 1.2)
+    assert check.feed(changed, metadata(1.3), 1.3)
+
+
+def test_single_missing_set_uses_outage_lock_until_new_leer(make_worker, tmp_path):
+    worker = prepared(make_worker, tmp_path)
+    machine = SpyMachine.instances[0]
+    old = machine._empty
+    before = len(worker.messages())
+    request(worker)
+    worker.show(EMPTY, DT, none=True)
+    worker.settle()
+    assert result(worker)["state"] == "failed"
+    assert machine._empty is old
+    assert machine.state == "GESPERRT"
+    assert worker.messages("status")[-1]["ready"] is False
+    worker.show(Scene((S20,)), 0.8)
+    worker.settle()
+    assert worker.messages("status")[-1]["ready"] is True
+    assert not [m for m in worker.messages()[before:] if m["type"] == "dart"]
+    worker.show(EMPTY, 1.8)
+    worker.settle()
+    assert any(m["type"] == "board" and m["board"] == "LEER" for m in worker.messages()[before:])
+    worker.show(Scene((S20,)), 0.8)
+    worker.settle()
+    assert len([m for m in worker.messages()[before:] if m["type"] == "dart"]) == 1
+
+
+def test_missing_set_while_request_is_queued_also_locks_normal_machine(tmp_path):
+    import io
+    from machine_helpers import make_calibrations, render_all
+    from localdarts_vision.live import _Worker, build_parser
+    args = build_parser().parse_args(["--calibration-dir", str(tmp_path)])
+    output = io.StringIO()
+    worker = _Worker(args, io.StringIO(), output, io.StringIO(), None, lambda: 2.0, None)
+    worker._calibrations = make_calibrations()
+    machine = SpyMachine(worker._calibrations)
+    machine.set_empty_reference(render_all(EMPTY, 3, 0))
+    worker._machine = machine
+    worker._reference_pending_input = True  # announced; control thread has not acquired lock yet
+    worker._step(None, 2.0, 0)
+    assert worker._untrusted and machine.state == "GESPERRT"
+    assert json.loads(output.getvalue().splitlines()[-1])["ready"] is False
+
+
+def test_success_emits_confirmed_leer_and_repeats_it_after_weiter(make_worker, tmp_path):
+    worker = prepared(make_worker, tmp_path)
+    before = len(worker.messages())
+    request(worker)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    assert result(worker)["state"] == "succeeded"
+    boards = [m for m in worker.messages()[before:] if m["type"] == "board"]
+    assert len(boards) == 1 and boards[0]["board"] == "LEER" and boards[0]["evidence"] == "leerbild_neu"
+    assert SpyMachine.instances[-1].confirmed_empty
+    worker.bind(2, visit="v2")
+    worker.show(EMPTY, 2 * DT)
+    worker.settle()
+    assert any(m["binding"] == 2 and m["board"] == "LEER" for m in worker.messages("board"))
+
+
 def prepared(make_worker, tmp_path):
     worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "captures")])
     worker.source.frame_metadata = lambda: {
@@ -50,7 +194,10 @@ def test_recapture_requires_new_multiframe_empty_evidence_and_archives_backup(ma
     assert done["state"] == "succeeded"
     assert done["measurements"]["frames"] >= 3
     assert set(done["measurements"]["cameras"]) == set(CAMERAS)
-    assert not [m for m in worker.messages()[before:] if m["type"] in ("board", "dart")]
+    # v1 suppressed every LEER until reset_visit. Recovery must now arm an
+    # empty game visit; the bridge protects visits that still have scored darts.
+    assert not [m for m in worker.messages()[before:] if m["type"] == "dart"]
+    assert [m["evidence"] for m in worker.messages("board") if m in worker.messages()[before:]] == ["leerbild_neu"]
     archive = done["capture_ref"]["path"]
     from pathlib import Path
     data = json.loads((Path(archive) / "capture.json").read_text())
@@ -62,10 +209,11 @@ def test_recapture_requires_new_multiframe_empty_evidence_and_archives_backup(ma
     assert all(p.read_bytes() == raw for p, raw in original.items())
     worker.show(EMPTY, 1.6)
     worker.settle()
-    assert not [m for m in worker.messages()[before:] if m["type"] in ("board", "dart")]
+    assert not [m for m in worker.messages()[before:] if m["type"] == "dart"]
+    assert len([m for m in worker.messages()[before:] if m["type"] == "board"]) == 1
 
 
-def test_stuck_dart_never_becomes_reference_and_known_hits_survive(make_worker, tmp_path):
+def test_false_user_confirmation_has_same_empty_board_limit_as_startup(make_worker, tmp_path):
     worker = prepared(make_worker, tmp_path)
     worker.show(Scene((S20,)), 0.8)
     worker.settle()
@@ -75,8 +223,12 @@ def test_stuck_dart_never_becomes_reference_and_known_hits_survive(make_worker, 
     request(worker)
     worker.show(Scene((S20,)), 1.6)
     worker.settle()
-    assert result(worker)["state"] == "failed"
+    # Explicitly supersedes v1's old-reference pixel test: stable contents are
+    # not proof of emptiness. The dialog owns that confirmation, as at startup.
+    assert result(worker)["state"] == "succeeded"
     assert machine._empty is old and machine._known == known
+    assert SpyMachine.instances[-1] is not machine
+    assert len(worker.messages("dart")) == 1  # no synthesized hit during recovery
 
 
 @pytest.mark.parametrize("problem", ["missing", "frozen", "stale", "generation", "no_metadata"])
@@ -121,7 +273,7 @@ def test_rebinding_aborts_recapture_without_resetting_machine(make_worker, tmp_p
     assert SpyMachine.instances[0]._empty is old
 
 
-def test_removed_board_recapture_keeps_hits_and_does_not_emit_leer(make_worker, tmp_path):
+def test_removed_board_recapture_rebuilds_machine_and_emits_leer(make_worker, tmp_path):
     worker = prepared(make_worker, tmp_path)
     worker.show(Scene((S20,)), 0.8)
     worker.settle()
@@ -136,12 +288,14 @@ def test_removed_board_recapture_keeps_hits_and_does_not_emit_leer(make_worker, 
     worker.settle()
     assert result(worker)["state"] == "succeeded"
     assert machine._known == known
+    assert SpyMachine.instances[-1] is not machine and not SpyMachine.instances[-1]._known
     worker.show(EMPTY, 1.6)
     worker.settle()
-    assert not [m for m in worker.messages()[before:] if m["type"] in ("dart", "board")]
+    assert not [m for m in worker.messages()[before:] if m["type"] == "dart"]
+    assert [m["evidence"] for m in worker.messages()[before:] if m["type"] == "board"] == ["leerbild_neu"]
 
 
-def test_recapture_cannot_launder_a_dart_present_at_startup(make_worker, tmp_path):
+def test_startup_contents_do_not_add_an_old_reference_acceptance_limit(make_worker, tmp_path):
     worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "captures")])
     worker.source.frame_metadata = lambda: {
         cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
@@ -154,8 +308,11 @@ def test_recapture_cannot_launder_a_dart_present_at_startup(make_worker, tmp_pat
     request(worker)
     worker.show(Scene((S20,)), 1.6)
     worker.settle()
-    assert result(worker)["state"] == "failed"
+    # v1 rejected a stable startup dart by comparing to the calibration image.
+    # The authorized criterion is now the same as startup, including its limit.
+    assert result(worker)["state"] == "succeeded"
     assert SpyMachine.instances[0]._empty is old
+    assert SpyMachine.instances[-1] is not SpyMachine.instances[0]
 
 
 def test_silent_source_times_out_without_touching_reference(make_worker, tmp_path, monkeypatch):
@@ -218,6 +375,7 @@ def test_worker_requires_archive(make_worker):
 
 def test_camera_loss_during_archive_prevents_commit(make_worker, tmp_path, monkeypatch):
     worker = prepared(make_worker, tmp_path)
+    before = len(worker.messages())
     old = SpyMachine.instances[0]._empty
     publish = live_capture.CaptureStore.publish
     def lose_camera(store, **kwargs):
@@ -230,3 +388,5 @@ def test_camera_loss_during_archive_prevents_commit(make_worker, tmp_path, monke
     worker.settle()
     assert result(worker)["state"] == "failed"
     assert SpyMachine.instances[0]._empty is old
+    assert SpyMachine.instances[0].state == "GESPERRT"
+    assert any(m["type"] == "status" and m["ready"] is False for m in worker.messages()[before:])

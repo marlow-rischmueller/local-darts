@@ -136,7 +136,6 @@ class _Worker:
         self._recapture: dict | None = None
         self._recapture_seen: set[str] = set()
         self._reference_pending_input = False
-        self._reference_board_guard = False
         self._reference_at = None
         self._reference_metadata = {}
         self._active_reference = None
@@ -216,8 +215,6 @@ class _Worker:
                     continue
                 self._send_dart(event)
             elif isinstance(event, BoardChanged):
-                if self._reference_board_guard and event.board is BoardObservation.LEER:
-                    continue  # recapture must never confirm/finalize the current visit
                 debug = getattr(self._machine, "board_debug", None)
                 diagnosis = json_value(event)
                 if debug is not None:
@@ -392,7 +389,6 @@ class _Worker:
                     self._capture.journal("input", {"type": "reset_visit" if reset else "bind",
                                                      "binding": binding, "context": self._context})
                 if reset:
-                    self._reference_board_guard = False
                     self._untrusted = False
                     if self._machine is not None:
                         previous = dict(getattr(self._machine, "_base", {}))
@@ -575,6 +571,12 @@ class _Worker:
     def _step(self, frames: Any, at: float, gen: int) -> None:
         if self._shutting_down.is_set() or self._capture_broken:
             return
+        if (self._recapture is not None or self._reference_pending_input) and not self._complete(frames):
+            # Loss is safety relevant even before the control thread starts
+            # checking, and for sets already in flight at request time.
+            self._lose(at)
+            self._status(False, self._missing_reason())
+            return
         if self._recapture is not None:
             # Never accept a frame already in flight when the user requested recapture.
             if getattr(self, "_frame_recapture", None) is self._recapture:
@@ -656,14 +658,13 @@ class _Worker:
             self._reference_event(request_id, binding, "failed", reason)
             return
         try:
-            check = ReferenceRecapture(self._machine, self._source_metadata(), self._clock(), self._references)
+            check = ReferenceRecapture(self._machine, self._source_metadata(), self._clock())
         except Exception as exc:  # invalid metadata/codecs must remain a control-operation failure
             self._reference_event(request_id, binding, "failed", str(exc))
             return
         self._recapture = {"request_id": request_id, "binding": binding, "check": check}
-        self._reference_board_guard = True
         self._capture.journal("input", {**message, "context": self._context})
-        self._reference_event(request_id, binding, "checking", "Prüfe Ruhe und leeres Board mit drei Kameras.")
+        self._reference_event(request_id, binding, "checking", "Prüfe drei frische Kameras, Ruhe und Lagekompensation.")
 
     def _end_recapture(self, state, message, **extra):
         pending = self._recapture
@@ -677,7 +678,7 @@ class _Worker:
 
     def _recapture_timeout(self):
         if self._recapture and time.monotonic() - self._recapture["check"].started >= ReferenceRecapture.TIMEOUT_S:
-            self._end_recapture("failed", "Zeitüberschreitung: keine stabilen, frischen Leerbilder aller Kameras.")
+            self._end_recapture("failed", "Zeitüberschreitung: Bewegung oder keine frischen Bilder aller Kameras; mindestens 1 s Ruhe erforderlich.")
 
     def _recapture_step(self, frames, at):
         self._recapture_timeout()
@@ -685,12 +686,18 @@ class _Worker:
         if pending is None:
             return
         machine = self._machine
-        previous = machine._empty, machine._empty_bounds, machine._empty_masks
         try:
             metadata = self._source_metadata()
             if not pending["check"].feed(frames, metadata, at):
                 return
-            images, bounds = machine.prepare_empty_reference(frames)
+            candidate, compensation, drift = self._prepare_machine(frames)
+            # The complete quiet interval has already been measured with the
+            # machine's motion rule. Prime the rebuilt machine against its new
+            # reference so LEER can also be repeated immediately after Weiter.
+            for quiet_at in pending["check"].quiet_times:
+                candidate.feed(frames, quiet_at)
+            if not candidate.confirmed_empty:
+                raise RecaptureRejected("Keine bestätigte Ruhe über mindestens 1 s.")
             with self._rebind_lock:
                 if self._pending_rebinds:
                     raise RecaptureRejected("Spielbindung geändert; Leerbild abgebrochen.")
@@ -702,7 +709,7 @@ class _Worker:
                            "measurements": pending["check"].measurements},
                 context=dict(self._context), before_at=self._reference_at, after_at=at,
                 before_metadata=self._reference_metadata, after_metadata=metadata,
-                cameras=self._camera_status(), compensation=self._compensation,
+                cameras=self._camera_status(), compensation=compensation,
                 cancelled=self._shutting_down.is_set)
             if self._shutting_down.is_set():
                 return
@@ -711,17 +718,23 @@ class _Worker:
             pending["check"]._stamps(metadata, self._clock())
             cameras = self._camera_status()
             if any(cameras.get(cid, {}).get("status") not in ("OK", "FRISCH") for cid in self._calibrations):
-                raise RecaptureRejected("Kamera während Archivierung nicht mehr frisch; Leerbild abgebrochen.")
+                self._end_recapture("failed", "Kamera während Archivierung nicht mehr frisch; Leerbild abgebrochen.")
+                self._lose(self._clock())
+                self._status(False, self._missing_reason())
+                return
             with self._rebind_lock:
                 if self._pending_rebinds:
                     raise RecaptureRejected("Spielbindung während Archivierung geändert; Leerbild abgebrochen.")
-                machine.replace_empty_reference((images, bounds))
-                self._reference_board_guard = True
-            self._end_recapture("succeeded", "Leerbild übernommen und gesichert. Aktuelle Aufnahme bleibt unverändert; bei Bedarf manuell bestätigen.",
+                self._machine = candidate
+                self._compensation = compensation
+                self._calibration_text = f"3 Kameras, Drift höchstens {drift:.1f} px"
+                self._track_base(at, metadata)
+            self._end_recapture("succeeded", "Leerbild übernommen und gesichert. Vorhandene Treffer bleiben offen; mit Weiter bestätigen.",
                                 capture_ref=ref)
             self._reference_at, self._reference_metadata, self._active_reference = at, metadata, ref
-        except Exception as exc:  # rollback also on OpenCV/metadata errors; never reset the game
-            machine._empty, machine._empty_bounds, machine._empty_masks = previous
+            self._board_had_darts = False
+            self._send_events([BoardChanged(at, BoardObservation.LEER, "leerbild_neu")], drop_darts=True)
+        except Exception as exc:  # preparation never mutates the installed machine
             self._end_recapture("failed", f"Leerbild nicht übernommen: {exc}")
 
     def _track_base(self, at: float, metadata: dict, previous: dict | None = None) -> None:
@@ -734,7 +747,7 @@ class _Worker:
     def _resend_leer(self) -> None:
         """Bestätigtes, seitdem ungestörtes LEER einmal je Bindung wiederholen."""
         machine = self._machine
-        if self._reference_board_guard or machine is None or not machine.confirmed_empty:
+        if machine is None or not machine.confirmed_empty:
             return
         # Vor der ersten Marke unterdrücktes LEER wird beim ersten Binden nicht
         # nachgeliefert. Nach Ausfall gilt auch hier die Wiederanlaufregel.
@@ -757,19 +770,25 @@ class _Worker:
         detail = ", ".join(f"{name}: {state}" for name, state in sorted(bad.items()))
         return "Bildsatz unvollständig" + (f" ({detail})" if detail else "")
 
+    def _prepare_machine(self, frames: dict):
+        """Build all three compensated calibrations and the machine before installation."""
+        used = {}
+        compensation = {}
+        drift = 0.0
+        for cid, base in self._calibrations.items():
+            session = compensate(base, self._references[cid], frames[cid])
+            used[cid] = dataclasses.replace(base, homography=session.homography)
+            compensation[cid] = {"drift_px": float(session.drift_px),
+                                 "homography": session.homography.tolist()}
+            drift = max(drift, float(session.drift_px))
+        machine = DetectionMachine(used)
+        machine.set_empty_reference({cid: frames[cid] for cid in used})
+        return machine, compensation, drift
+
     def _arm(self, frames: dict, at: float) -> None:
         """Drift gegen die Referenz prüfen (nur im Speicher), Automaten bauen, Leer-Referenz setzen."""
-        used = {}
-        drift = 0.0
         try:
-            for cid, base in self._calibrations.items():
-                session = compensate(base, self._references[cid], frames[cid])
-                used[cid] = dataclasses.replace(base, homography=session.homography)
-                self._compensation[cid] = {"drift_px": float(session.drift_px),
-                                           "homography": session.homography.tolist()}
-                drift = max(drift, float(session.drift_px))
-            machine = DetectionMachine(used)
-            machine.set_empty_reference({cid: frames[cid] for cid in used})
+            machine, compensation, drift = self._prepare_machine(frames)
         except Exception as exc:  # noqa: BLE001 - CalibrationError, cv2.error, ValueError
             self._next_arm = at + RETRY_ARM_S
             self._calibration_text = "Kompensation fehlgeschlagen"
@@ -777,11 +796,12 @@ class _Worker:
             self._note(f"Kompensation fehlgeschlagen: {exc!r}")
             return
         self._machine = machine
+        self._compensation = compensation
         if self._shutting_down.is_set():
             return
         self._track_base(at, self._source_metadata())
         self._reference_at, self._reference_metadata = at, self._source_metadata()
-        self._calibration_text = f"{len(used)} Kameras, Drift höchstens {drift:.1f} px"
+        self._calibration_text = f"{len(self._calibrations)} Kameras, Drift höchstens {drift:.1f} px"
         self._status(True, "", force=True)
 
     def _source_failed(self, exc: Exception) -> None:
