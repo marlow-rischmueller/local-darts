@@ -110,8 +110,13 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
   sie bleibt für diese Anfrage unverändert. Das optionale Body-Feld muss exakt
   `[0-9a-f]{32}` entsprechen; explizites `null` ist ungültig (422).
   Ohne Feld erzeugt die Bridge weiterhin `uuid4().hex` für bestehende Clients.
-  Dieselbe Kennung wie die laufende oder zuletzt abgeschlossene Anfrage wird
-  mit 409 ohne Zustandsänderung oder weiteren Workerauftrag abgelehnt.
+  Die Bridge speichert die letzten 256 angenommenen Kennungen in FIFO-Reihenfolge
+  über Worker-Neustarts hinweg. Jede Wiederverwendung aus diesem Speicher wird
+  mit 409 ohne Zustandsänderung oder weiteren Workerauftrag abgelehnt. Abgelehnte
+  Aufrufe verändern auch die FIFO-Reihenfolge nicht. Dieser Speicher ist nicht
+  über Serverneustarts persistiert. Nach Verdrängung ist eine Kennung wieder
+  annehmbar; jede neue Anfrage erhält eine frische Worker-Bindung (`bind`, kein
+  Automatenreset), damit alte Antworten auch dann nicht wirken können.
   Expliziter Bestätigungsdialog
   in der Live-UI. Antwort `202` mit Anfragezustand; `409` bei fehlender Bestätigung,
   veraltetem Stand, anderer Spielbindung, Nichtbereitschaft oder laufender Anfrage;
@@ -124,6 +129,13 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
   Spielrevision. `GET /api/live` und bestehender WebSocket-Livekanal liefern den letzten
   Zustand unter `reference_recapture`. Bridge-Frist: 15 s; Worker-Frist: 10 s,
   auch bei einer schweigenden Quelle. Kein automatischer Neuversuch.
+  Der Live-Anfragezustand enthält zusätzlich `request_number`: eine fortlaufende
+  Nummer pro Bridge-Instanz. Der Bridge-Timer bindet sich ausschließlich an diese
+  konkrete Anfrage, nicht an ihre Kennung. Erfolg, Ablehnung, Abbruch, Ersetzen,
+  Workerende/-wechsel sowie Stop/Shutdown canceln den Timer; nach einem Abschluss
+  vor der Installation wird er nicht mehr gestartet. Bereits laufende verspätete
+  Callbacks prüfen die Nummer erneut, auch nach dem Sitzungslookup. Übergabefehler
+  und die Prüfung vor Trefferschutz/Ergebnis behandeln die Nummer ebenso strikt.
   Die Bridge entwertet nach Timeout die Bindung per `bind`, damit auch eine noch
   wartende Worker-Anfrage vor einer späteren Übernahme abbricht.
   Die UI ordnet HTTP-Bestätigung und WebSocket-Ergebnisse ausschließlich über
