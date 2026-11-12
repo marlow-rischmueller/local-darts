@@ -739,6 +739,11 @@ class _Worker:
             return
         try:
             check = ReferenceRecapture(self._machine, self._source_metadata(), self._clock())
+        except CaptureError as exc:
+            self._capture_failed(exc, reference_result={
+                "type": "reference_recapture", "request_id": request_id, "binding": binding,
+                "state": "failed", "at": self._clock(), "message": f"Leerbild nicht übernommen: {exc}"})
+            return
         except Exception as exc:  # invalid metadata/codecs must remain a control-operation failure
             self._reference_event(request_id, binding, "failed", str(exc))
             return
@@ -802,6 +807,8 @@ class _Worker:
                 before_metadata=self._reference_metadata, after_metadata=metadata,
                 cameras=self._camera_status(), compensation=compensation,
                 cancelled=self._shutting_down.is_set)
+            if self._stop.is_set() or self._shutting_down.is_set():
+                return
             success = {"type": "reference_recapture", "request_id": pending["request_id"],
                        "binding": pending["binding"], "state": "succeeded", "at": at,
                        "message": "Leerbild übernommen und gesichert. Vorhandene Treffer bleiben offen; mit Weiter bestätigen.",
@@ -831,7 +838,9 @@ class _Worker:
                 return
             if time.monotonic() - pending["check"].started >= ReferenceRecapture.TIMEOUT_S:
                 raise RecaptureRejected("Zeitüberschreitung während Archivierung; Leerbild abgebrochen.")
-            pending["check"]._stamps(metadata, self._clock())
+            final_stamps = pending["check"]._stamps(self._source_metadata(), self._clock())
+            if final_stamps != pending["check"].previous:
+                raise RecaptureRejected("Kameradaten während Archivierung geändert; Leerbild abgebrochen.")
             with self._rebind_lock:
                 if self._pending_rebinds:
                     raise RecaptureRejected("Spielbindung während Archivierung geändert; Leerbild abgebrochen.")
@@ -846,6 +855,9 @@ class _Worker:
                  self._reference_metadata, self._active_reference,
                  self._reference_version,
                  self._recapture, self._board_had_darts, self._seq, self._leer_binding) = replacement
+        except CaptureError as exc:
+            self._capture_failed(exc)  # includes rejection; old complete state remains installed
+            return
         except Exception as exc:  # preparation never mutates the installed machine
             self._end_recapture("failed", f"Leerbild nicht übernommen: {exc}")
             return

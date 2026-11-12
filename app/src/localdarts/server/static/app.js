@@ -37,15 +37,10 @@ const app = {
   socket: null,
   attempt: 0,
   timer: null,
-  referencePending: false,
   referenceContext: null,
   referenceNotice: null,
-  referenceRequestId: null,
-  referenceResult: null,
-  referenceUpdates: new Map(),
-  referenceTimer: null,
-  referenceOperation: 0,
-  referenceSyncPending: false,
+  referenceActive: null,
+  referenceExpired: null,
   referenceAbandoned: new Set(),
 };
 
@@ -79,25 +74,57 @@ const TOTAL_LIMIT_MS = 20000;
 const REFERENCE_LIMIT_MS = 20000; // longer than the bridge's 15 s deadline
 const REFERENCE_UNKNOWN = "Ergebnis unbekannt, bitte Board prüfen und bei Bedarf erneut aufnehmen";
 
-function clearReferenceTimer() {
-  clearTimeout(app.referenceTimer);
-  app.referenceTimer = null;
+function referenceTerminal(result) {
+  return result?.state === "succeeded" || result?.state === "failed";
 }
 
-function unknownReferenceResult() {
-  clearReferenceTimer();
-  // WS may announce the new request while its HTTP acknowledgement is still
-  // missing. Release that cached checking state together with the local one.
-  if (!app.referenceRequestId && app.referencePending && app.live?.reference_recapture?.state === "checking") {
-    app.referenceRequestId = app.live.reference_recapture.request_id;
+function clearReferenceTimer(request) {
+  if (!request) return;
+  clearTimeout(request.timer);
+  request.timer = null;
+}
+
+function retainedReference(request) {
+  return request && (request === app.referenceActive || request === app.referenceExpired);
+}
+
+function unknownReferenceResult(request) {
+  if (!retainedReference(request) || referenceTerminal(request.result)) return;
+  clearReferenceTimer(request);
+  if (!request.requestId && request.httpPending && app.live?.reference_recapture?.state === "checking"
+      && !app.referenceAbandoned.has(app.live.reference_recapture.request_id)) {
+    request.requestId = app.live.reference_recapture.request_id;
   }
-  if (app.referenceRequestId) app.referenceAbandoned.add(app.referenceRequestId);
-  app.referenceOperation++; // late HTTP callbacks must not re-arm this or a newer request
-  app.referencePending = false;
-  app.referenceSyncPending = false;
-  app.referenceUpdates.clear();
-  app.referenceResult = { state: "unknown", message: REFERENCE_UNKNOWN };
-  app.referenceNotice = REFERENCE_UNKNOWN;
+  if (request.requestId) app.referenceAbandoned.add(request.requestId);
+  request.expired = true;
+  request.syncPending = false;
+  request.result = { state: "unknown", message: REFERENCE_UNKNOWN };
+  app.referenceExpired = request;
+  if (request === app.referenceActive) app.referenceNotice = null;
+}
+
+function receiveReferenceResult(request, result) {
+  if (!retainedReference(request) || !result) return;
+  // Expiry releases the lock, never the identity or a known terminal result.
+  if (result.state === "checking" && (request.expired || referenceTerminal(request.result))) return;
+  if (result.state !== "checking" && !referenceTerminal(result)) return;
+  request.result = result;
+  request.syncPending = false;
+  if (referenceTerminal(result)) {
+    clearReferenceTimer(request);
+    if (request === app.referenceActive && app.referenceExpired !== request) app.referenceExpired = null;
+  }
+  if (request === app.referenceActive) app.referenceNotice = null;
+}
+
+function referenceMessage(live) {
+  const active = app.referenceActive;
+  let message = app.referenceNotice || active?.result?.message || live?.reference_recapture?.message || "";
+  const previous = app.referenceExpired;
+  if (previous && previous !== active && referenceTerminal(previous.result) && !referenceTerminal(active?.result)) {
+    message += ` Vorherige Leerbildaufnahme: ${previous.result.message}`;
+  }
+  return message;
 }
 
 /* Zeitgrenze für den gesamten Request einschließlich Antwortkörper */
@@ -165,30 +192,29 @@ function connect() {
   const ws = new WebSocket(url);
   app.socket = ws;
   ws.onopen = () => {
+    if (app.socket !== ws) return;
     app.attempt = 0;
-    app.referenceSyncPending = app.referenceResult?.state === "checking";
+    if (app.referenceActive) app.referenceActive.syncPending = app.referenceActive.result?.state === "checking";
     invalidateLiveStatus(); render(); setConn(true, "Verbunden");
   };
   ws.onmessage = (ev) => {
+    if (app.socket !== ws) return;
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === "state") { if (msg.report) app.report = msg.report; applyState(msg.state); }
       if (msg.type === "live") {
         app.live = msg.live;
         const update = msg.live?.reference_recapture;
-        if (app.referencePending && update?.request_id) {
-          app.referenceUpdates.set(update.request_id, update);
+        for (const request of new Set([app.referenceActive, app.referenceExpired])) {
+          if (!request) continue;
+          if (request.httpPending && update?.request_id) request.updates.set(update.request_id, update);
+          if (update?.request_id && update.request_id === request.requestId) receiveReferenceResult(request, update);
         }
-        if (update?.request_id && update.request_id === app.referenceRequestId
-            && !(update.state === "checking" && app.referenceAbandoned.has(update.request_id))) {
-          app.referenceResult = update;
-          app.referenceNotice = null;
-          app.referenceSyncPending = false;
-          if (update.state !== "checking") clearReferenceTimer();
-        } else if (!app.referencePending && app.referenceResult?.state === "checking"
-            && (app.referenceSyncPending || msg.live?.reference_recapture === null)) {
-          unknownReferenceResult();
-        } else if (!app.referenceResult && !app.referencePending) {
+        const active = app.referenceActive;
+        if (active?.result?.state === "checking" && update?.request_id !== active.requestId
+            && (active.syncPending || msg.live?.reference_recapture === null)) {
+          unknownReferenceResult(active);
+        } else if (!active) {
           app.referenceNotice = null;
         }
         render();
@@ -279,15 +305,15 @@ async function send(build, lockKey, cooldownMs = 0) {
 function renderLive() {
   renderDiagnostics();
   const live = app.live;
-  const recapture = app.referenceResult || live?.reference_recapture;
+  const recapture = app.referenceActive?.result || live?.reference_recapture;
   const button = $("reference-recapture");
   button.hidden = !live?.enabled;
   button.disabled = !live?.ready || live.automation === "gestoppt" || !app.state
     || app.state.status !== "LAEUFT" || live.attached_match !== app.matchId
-    || app.referencePending || recapture?.state === "checking"
+    || recapture?.state === "checking"
     || (live.reference_recapture?.state === "checking"
       && !app.referenceAbandoned.has(live.reference_recapture.request_id));
-  show($("reference-status"), app.referenceNotice || recapture?.message || "");
+  show($("reference-status"), referenceMessage(live));
   if (!live || !live.enabled) { show($("live-status"), ""); return; }
   const active = live.ready && live.automation === "aktiv";
   const parts = [active ? "Live-Erkennung bereit" : "Live-Erkennung ausgefallen oder nicht bereit. Manuell weiterspielen."];
@@ -592,7 +618,7 @@ function buildPad() {
   $("reference-no").addEventListener("click", () => referenceDialog.close());
   referenceDialog.addEventListener("close", () => $("reference-recapture").focus());
   $("reference-yes").addEventListener("click", async () => {
-    if (!referenceDialog.open || app.referencePending) return;
+    if (!referenceDialog.open || app.referenceActive?.result?.state === "checking") return;
     const context = app.referenceContext;
     referenceDialog.close();
     if (!context || context.matchId !== app.matchId || context.revision !== app.state?.revision
@@ -601,44 +627,39 @@ function buildPad() {
       renderLive();
       return;
     }
-    app.referencePending = true;
-    const operation = ++app.referenceOperation;
-    clearReferenceTimer();
-    app.referenceTimer = setTimeout(() => {
-      if (operation === app.referenceOperation && app.referenceResult?.state === "checking") {
-        unknownReferenceResult();
+    clearReferenceTimer(app.referenceActive);
+    const request = { requestId: null, httpPending: true, expired: false, syncPending: false,
+      updates: new Map(), result: { state: "checking", message: "Leerbildaufnahme angefordert. Keine Darts werfen." } };
+    app.referenceActive = request;
+    request.timer = setTimeout(() => {
+      if (request === app.referenceActive && request.result.state === "checking") {
+        unknownReferenceResult(request);
         render();
       }
     }, REFERENCE_LIMIT_MS);
-    app.referenceRequestId = null;
-    app.referenceUpdates.clear();
-    app.referenceResult = { state: "checking", message: "Leerbildaufnahme angefordert. Keine Darts werfen." };
-    app.referenceNotice = "Leerbildaufnahme angefordert. Keine Darts werfen.";
+    app.referenceNotice = null;
     renderLive();
     try {
       const response = await api("POST", `/api/matches/${encodeURIComponent(context.matchId)}/reference-recapture`,
         { confirmed: true, base_revision: context.revision });
-      if (operation !== app.referenceOperation) return;
+      if (!retainedReference(request)) return;
       if (response.code === 202) {
-        app.referenceNotice = null;
-        app.referenceRequestId = response.data.request_id;
+        request.requestId = response.data.request_id;
+        if (request.expired) app.referenceAbandoned.add(request.requestId);
         // Only a result of this request can supersede its HTTP acknowledgement.
-        app.referenceResult = app.referenceUpdates.get(app.referenceRequestId) || response.data;
-        if (app.referenceResult.state !== "checking") clearReferenceTimer();
+        receiveReferenceResult(request, request.updates.get(request.requestId) || response.data);
       } else {
-        clearReferenceTimer();
-        app.referenceResult = null;
-        app.referenceNotice = typeof response.data?.detail === "string" ? response.data.detail : "Leerbildaufnahme abgelehnt. Live-Status prüfen.";
+        receiveReferenceResult(request, { state: "failed", message: typeof response.data?.detail === "string"
+          ? response.data.detail : "Leerbildaufnahme abgelehnt. Live-Status prüfen." });
       }
     } catch {
-      if (operation !== app.referenceOperation) return;
-      unknownReferenceResult();
-      app.referenceNotice = `Keine Bestätigung vom Server. ${REFERENCE_UNKNOWN}`;
-      renderLive();
+      if (!retainedReference(request)) return;
+      unknownReferenceResult(request);
+      if (!referenceTerminal(request.result)) request.result.message = `Keine Bestätigung vom Server. ${REFERENCE_UNKNOWN}`;
     } finally {
-      if (operation === app.referenceOperation) {
-        app.referencePending = false;
-        app.referenceUpdates.clear();
+      request.httpPending = false;
+      request.updates.clear();
+      if (retainedReference(request)) {
         renderLive();
       }
     }
@@ -654,12 +675,23 @@ function buildPad() {
 /* Startbildschirm */
 
 function enterMatch(id) {
+  clearReferenceTimer(app.referenceActive);
+  clearReferenceTimer(app.referenceExpired);
+  app.referenceActive = null;
+  app.referenceExpired = null;
+  app.referenceNotice = null;
+  app.referenceAbandoned.clear();
+  const previousSocket = app.socket;
+  app.socket = null;
+  previousSocket?.close();
+  clearTimeout(app.timer);
+  invalidateLiveStatus();
   app.matchId = id;
   app.state = null;
   app.previousState = null;
   app.report = null;
   history.replaceState(null, "", `?match=${encodeURIComponent(id)}`);
-  loadState().catch(() => {}).then(() => connect());
+  loadState().catch(() => {}).then(() => { if (app.matchId === id) connect(); });
 }
 
 async function startMatch(ev) {

@@ -56,7 +56,7 @@ class Element {
   close() { this.open = false; this.listeners.close?.(); }
 }
 
-export async function liveHarness(matchState, live, { initialLive = false, postResponse = null } = {}) {
+export async function liveHarness(matchState, live, { initialLive = false, postResponse = null, requestTimeoutMs = null } = {}) {
   const html = readFileSync(new URL("../../src/localdarts/server/static/index.html", import.meta.url), "utf8");
   const nodes = new Map();
   for (const match of html.matchAll(/<([a-z]+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
@@ -98,8 +98,9 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     "const { viewModel, segmentFromInput, newCommand, nextPollDelay } = logic;");
   source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/board\.js["'];?/m,
     "const { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } = board;");
-  runInNewContext(source, {
-    logic, board, document, location: { search: "?match=m1", href: "http://127.0.0.1:8765/?match=m1", protocol: "http:" },
+  const search = `?match=m1${requestTimeoutMs === null ? "" : `&request_timeout_ms=${requestTimeoutMs}`}`;
+  const context = {
+    logic, board, document, location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
     URL, URLSearchParams, AbortController, WebSocket: Socket,
     history: { replaceState() {} },
     crypto: { randomUUID: () => "test-command" },
@@ -114,7 +115,8 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
         : init.method === "POST" ? { status: "ACCEPTED", state: matchState } : matchState;
       return { status: 200, json: async () => data };
     },
-  }, { filename: "app.js" });
+  };
+  runInNewContext(source, context, { filename: "app.js" });
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
   const advanceTime = async (ms) => {
     const end = now + ms;
@@ -141,6 +143,14 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     async clickSlot(index) { nodes.get("slots").children[index].children[0].listeners.click(); await settle(); },
     async clickBoard(x, y) { nodes.get("board-host").querySelector("svg").listeners.click({ clientX: x, clientY: y }); await settle(); },
     async message(message) { sockets.at(-1).onmessage({ data: JSON.stringify(message) }); await settle(); },
+    async previousSocketMessage(message) { sockets.at(-2).onmessage({ data: JSON.stringify(message) }); await settle(); },
+    async rawMessage(data) { sockets.at(-1).onmessage({ data }); await settle(); },
+    async enterMatch(id) {
+      context.enterMatch(id);
+      await settle();
+      sockets.at(-1).onopen?.();
+      await settle();
+    },
     // Verbindungsabbruch, Ablauf des Wiederverbindungs-Timers, neuer Socket (ohne live-Nachricht).
     async disconnect() { sockets.at(-1).close(); await settle(); },
     async reconnect() {
