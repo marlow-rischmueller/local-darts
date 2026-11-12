@@ -169,3 +169,172 @@ Umgebungsvariable übersprungen. Shell-Exit 1 durch native stderr-Ausgabe der
 PNG-Fehlerfälle separat reproduziert, JUnit bestätigt `failures=0/errors=0`.
 Keine unabhängige Freigabe und kein Kameratest; Schwellen bleiben auf diese
 wenigen aufgezeichneten Entnahmen begrenzt.
+
+## PK-16c Nachbesserung: Entwurf §6/§7 (12.11.2026, SIMULIERT/REPLAY)
+
+Dieser Abschnitt ersetzt die widersprechenden Aussagen zur Referenzerneuerung
+und zur historischen Summengrenze oben. Maßgeblich sind J bis M aus
+`docs/m3/PK-16c-entnahme-entwurf.md` §6 und §7 (K′); H/I aus §5 sind ersetzt.
+Nach K′ verwendet die Auswertung die strenge Leerabkürzung (alle Kameras Summe
+höchstens 60) und anschließend die bisherige Trefferanalyse. Der Frühausstieg
+aus `e834c67` entfällt. Die gelockerte Leerentscheidung (je Kamera größte Fläche
+unter 48 und Summe höchstens 600) gilt nur ohne offenes unerklärtes Erscheinen.
+Eine Auswertung ohne Treffer merkt dafür den vorherigen Stand, wenn außerhalb
+der geweiteten Silhouetten verschwundener Darts eine tolerante Fläche ab 20
+erscheint; auch `unklare_aenderung` setzt diese Sperre. Der gespeicherte Stand
+wird bei jedem Bildsatz geprüft, unabhängig von weiteren Auswertungen. Rückkehr,
+strenge Leerbestätigung oder neue Referenz lösen die Sperre auf.
+
+Die Leerreferenz wird ausschließlich nach einer bestätigten Entnahme erneuert,
+sofern dabei keine unerklärte Struktur offen ist. Bloße Neubestätigung und
+Leerlauf verändern sie nicht. `_confirmed_empty` verfällt durch Bewegung oder
+Bildlücke; Referenzalter allein entwertet die Bestätigung nicht. Präsenz behält
+den festen ursprünglichen Flächennenner. Entnahmereste werden vor der Fusion
+aus den geweiteten Silhouetten der verschwundenen Darts ausgeschlossen.
+Die Boarddiagnose ergänzt `unexplained` und `fresh_max_blob_px` je Kamera;
+die bisherigen Felder unter `empty` bleiben unverändert.
+
+Für `occupied` und die Bereinigung im Trefferpfad bleibt eine separate feste
+Startreferenz erhalten. Ursache von `0043_P08-05`: Die mitlaufende Referenz ließ
+273/273/268 zuvor bereinigte Pixel (S15/S16/S20) in der Eingabe stehen, S20 wurde
+`mehrdeutig`. Mit fester Referenz liefert der P08-Replay wieder `SICHER` mit drei
+Kameras und dieselbe Trefferfolge wie der Hauptbranch; keine Änderung an
+`observe.py`, `fuse.py` oder `DetectionConfig`.
+
+
+**K, räumliche Messung nach Manager-Präzisierung:** Anteil aktiver Zellen in
+der Bounding-Box der beschnittenen 350-mm-Prüffläche; nur Änderungspixel innerhalb
+der Prüffläche zählen. Eine Zelle ist bei mindestens 10 Pixeln einfacher Änderung
+(`diff_threshold = 25`) aktiv. Festes Raster 8×8, Nenner 64 Zellen. Kennzahl eines
+Bildsatzes ist der zweitgrößte Kameraanteil: Mindestens zwei Kameras müssen eine
+eventuelle Grenze erreichen. Die Kontrolle umfasst auch Dart-Bildsätze, die die
+erste K-Bedingung nicht erfüllen.
+
+| Quelle / Änderung | Bildsätze | Anteil min.–max. in mindestens zwei Kameras |
+|---|---:|---:|
+| Simulation, Sprung 0,3 px | 54 | 51,56–54,69 % |
+| Simulation, Sprung 0,7 px | 54 | 57,81–78,13 % |
+| Simulation, Sprung 1,0 px | 54 | 84,38–90,63 % |
+| Simulation, Sprung 1,5 px | 54 | 90,63–96,88 % |
+| Simulation, Einzeldarts einschließlich vier Reviewfälle | 516 | 1,56–6,25 % |
+| Dev/Probe, Einzeldarts, alle drei Burstindizes | 255 | 12,50–93,75 % |
+| Live, Dart-Captures before→after | 35 | 18,75–57,81 % |
+| Simulation, Entnahmen | 518 | 1,56–15,63 % |
+| Dev/Probe, Entnahmen (32 vollständig, 3 teilweise), alle Burstindizes | 105 | 14,06–35,94 % |
+| Live, dokumentierte R1-Entnahme before→after | 1 | 78,13 % |
+
+Simulation: Seeds 3/11, leeres Board sowie ein/drei bekannte Darts, horizontale
+und zwei diagonale Sprungrichtungen, Helligkeit −3/0/+3. Dartkatalog aus festen
+PK-05/PK-16c-Testpositionen und -posen, deren Parameterwerten und 20 Sektoren
+bei fünf Radien; explizit `(1,130)`, `(0,132)`, 2-px-Außentreffer und dünner
+kontrastarmer Außentreffer. Die 36 Live-Captures sind vollständig enthalten;
+die dokumentierte Entnahme wird separat gezählt, Trefferfelder sind keine Ground Truth.
+
+Die Simulation allein hätte geometrische Mitte 17,95 % und Faktor 2,87 zu beiden
+Seiten. Das Raster wurde vor der Echtdatenkontrolle gewählt. Dev/Probe widerlegt
+die Trennung: Maximum 93,75 % bei `haupt-teil1/0004_H01A-01`, Bild 0, gegen
+Sprungminimum 51,56 %. Die frühere einfache Mengengrenze 45.000 wird verworfen.
+Auch alle zwölf vorab festgelegten Varianten (Raster 4/8/12/16, Mindestpixel
+5/10/20) überlappen in der Echtdatenkontrolle. Ihr geometrischer Abstand beträgt
+0,589–0,968 statt mindestens 1,5; keine Parameter nach einzelnen Echtdatenfällen
+nachgestellt. **Mengen-/Raster-K entfällt ohne vorläufigen Wert; K′ siehe unten.**
+Rohwerte und Varianteübersicht: `.local/pk16c/spatial-simulation.json`,
+`spatial-controls-all.json`; Skript `measure_spatial.py`. Ausschließlich Dev,
+Probe und die beiden zugelassenen Live-Läufe; keine Holdout-Daten.
+
+**Leerprüfung des Zwischenstands ohne K:** R1-Entnahmebild und belegter Bildsatz wie
+im obigen Vergleich, je 10 Aufwärmungen + 200 Messungen, drei Kameras 1280×720,
+Prüfmasken je Messung verworfen, keine bekannten Darts. `03b8332` mit 350 mm →
+Endstand: leer Median 16,21 → **32,45 ms**, P95 20,81 → **42,05 ms**, Maximum
+nachher 54,28 ms; belegt Median 9,61 → **7,49 ms**, P95 19,47 → **10,89 ms**,
+Maximum nachher 14,26 ms. Nur der Endstand erkennt das Entnahmebild als nahe leer.
+Unter paralleler Testlast, kein Kameralauf; gemessen ist `_near_empty`, nicht
+der gesamte `feed`-Pfad mit offener L-Sperre. Rohwerte
+`.local/pk16c/timing-spatial.json`, Skript `benchmark_spatial.py`.
+
+**Datensatzvergleich des Zwischenstands ohne K:** `--lage szene --modus automat
+--frame 0`, Dev/Probe: 70/85 Felder korrekt (1 `SICHER`, 69 `UNSICHER`),
+14 falsch `UNSICHER`, 1 nicht erkannt, 0 falsch `SICHER`; 32/32 Entnahmen.
+Alle 85 Platzierungsergebnisse einschließlich Kameradiagnosen sind exakt gleich
+dem Hauptbranch-Lauf `pk14-automat-szene-f0-main-080421`; keine Unterschiede und
+keine Verschlechterung, `0043_P08-05` bleibt `SICHER` mit drei Kameras.
+Ein Ereignis ohne Platzierung bleibt wie im Hauptbranch bestehen; das Ziel null
+Zusatzereignisse ist damit nicht erreicht. Ausgabe `.local/pk16c/pk14-spatial/`,
+Einzelvergleich `.local/pk16c/comparison-spatial.json`.
+
+**Zwischenlauf ohne K (vor §7):** 296 bestanden, 3 fehlgeschlagen,
+0 übersprungen, 806,56 s. Je Suite: Review1 13/13, Entnahme 28/31,
+Live-Replay 2/2 (R1 phantomfrei), Diagnostik 3/3, bestehender Automat 89/89,
+Leerprüfung 63/63, Bewegung 29/29, Live 69/69. Rot ausschließlich
+`test_pk16c_entnahme::test_05[True-0.7-3]`, `[True-1.0--3]` (Zusatztreffer)
+und `[True-1.5-3]` (`UNBEKANNT` statt `BELEGT` durch die große Abdeckung).
+Der dritte Fehler folgt zusätzlich aus dem vollständigen Entfernen von K;
+der vorläufige Mengenwert hatte diesen 1,5-px-Fall zuvor abgefangen.
+Tests und eingefrorene Erkennungsschwellen unverändert. Protokolle
+`.local/pk16c/spatial-final.log` und `spatial-final.xml`.
+In diesem Zwischenstand offen: die Drift-Behandlung und das Zusatzereignis bei
+`probe/0008_P02-02-before` (S20, `eine_kamera`, wie im Hauptbranch).
+Gemäß damaligem Auftrag keine weitere Schwellenanpassung; Ablösung durch §7 unten.
+
+### K′: Entscheidung nach §7
+
+Vor der großen Abdeckung wird die tolerante Änderung gegenüber `_base` geprüft,
+ohne Silhouetten auszublenden. Liegt die größte zusammenhängende Fläche in
+**jeder** Kamera unter `detection.noise_area_px = 20`, hält der Automat den Stand,
+meldet keinen Treffer und erzeugt kein unerklärtes Erscheinen. Nach einer
+Abdeckung gilt wie üblich `stand_nach_abdeckung`. Keine zweite Bedingung und
+keine Raster-/Mengenschwelle. Bestehende L-Sperren enden weiterhin nur nach L.
+
+**Grenze:** Vollständig innerhalb der 2-px-Toleranz verdeckte synthetische
+Folgedarts werden nicht ausgewertet. Beim Reviewfall `(1,130)` bleibt das Board
+`BELEGT`, ohne `LEER`; der fehlende Dart wäre manuell nachzutragen.
+
+| Reviewfall, feste Bilder Seed 3 / Index 0 | größte tolerante Fläche S15/S16/S20 | Ergebnis |
+|---|---|---|
+| `(0,132)` neben S20 | 59 / 60 / 2 | Trefferanalyse aller drei Kameras, genau ein Treffer |
+| 2-px-Außentreffer neben unverändertem S20 | 113 / 110 / 45 | Trefferanalyse aller drei Kameras, genau ein Treffer |
+| Dünner kontrastarmer Außentreffer | 31 / 36 / 36 | Trefferanalyse aller drei Kameras, genau ein Treffer |
+| Deckungsgleich `(1,130)`, dokumentierte Grenze | 0 / 0 / 0 | K′, kein Treffer, `BELEGT`, kein `LEER` |
+
+**Live-Kontrolle:** Alle 36 Captures beider zugelassenen Läufe berücksichtigt:
+35 Platzierungen und die dokumentierte R1-Entnahme. Standbild-Replay mit 10 Hz,
+Ersatzreferenz je Aufnahme ist das `before` des ersten Darts; keine echte
+Startreferenz und keine Wurfdynamik aufgezeichnet. Jede der 35 Platzierungen
+wird genau einmal gemeldet, darunter **22/22 Folgedarts**. Der kleinste Wert
+„größte tolerante Fläche der stärksten Kamera“ über diese Folgedarts beträgt
+1.255 Pixel. R1 mit Ersatzreferenz `binding-1-seq-2` und `binding-2-seq-8`:
+null Phantomtreffer, jeweils `LEER` nach 1,1 s. Rohwerte
+`.local/pk16c/kprime-validation.json`, Skript `validate_kprime.py`.
+
+**Datensatzvergleich mit K′:** Dev/Probe, `--lage szene --modus automat --frame 0`:
+70/85 Felder korrekt (1 `SICHER`, 69 `UNSICHER`), 14 falsch `UNSICHER`, 1 nicht
+erkannt, 0 falsch `SICHER`; 32/32 Entnahmen. Alle 85 Platzierungsergebnisse samt
+Kameradiagnosen exakt gleich dem Hauptbranch-Lauf, keine Verschlechterung;
+`0043_P08-05` bleibt `SICHER` mit drei Kameras. Verbesserung: **0 statt 1 Ereignis
+ohne Platzierung**, `0008_P02-02-before` verschwindet. Ausgabe
+`.local/pk16c/pk14-kprime/`, Einzelvergleich `comparison-kprime.json`.
+
+**Laufzeit mit K′:** Drei Kameras 1280×720, R1-Bilder und Referenz wie oben,
+je 10 Aufwärmungen + 200 Messungen, unter paralleler Testlast. Leerprüfung
+`_near_empty`: leer Median/P95/Maximum **34,42/51,66/74,53 ms**, belegt
+**7,57/9,92/11,05 ms**. Prüfmasken je Messung verworfen, keine bekannten Darts.
+K′ nutzt die ohnehin für `fresh_max_blob_px` berechneten Flächen: Der gesamte
+Prüfblock (tolerante Masken + Komponenten, Basisgrenzen bereits im Cache) kostet
+beim leeren Bild Median/P95 **34,47/45,25 ms**, beim belegten Bild
+**35,48/49,09 ms** je Auswertung. Beim Standhalten einschließlich Übernahme des
+aktuellen Standes und Erneuerung der Basisgrenzen: **46,36/62,35 ms**.
+Die zusätzliche skalare `max`/Schwellenentscheidung allein kostet etwa
+**0,0002 ms** (200 Batches zu je 1.000 Entscheidungen). K′ erfolgt einmal je
+Auswertung nach Ruhe, nicht pro Bildsatz; die Prüfteile nicht doppelt addieren.
+Rohwerte `.local/pk16c/timing-kprime.json`, Skripte `benchmark_kprime.py` und
+`benchmark_kprime_decision.py`. Kein Kameralauf und keine unabhängige Freigabe.
+
+**Abschließender Fokuslauf mit K′:** **299 bestanden, 0 Fehler, 0 übersprungen**,
+817,59 s. Review1 13/13, Entnahme 31/31, Live-Replay 2/2, Diagnostik 3/3,
+bestehender Automat 89/89, Leerprüfung 63/63, Bewegung 29/29, Live 69/69;
+einschließlich Sicherheits-Sweeps und Dev-/Probe-Replays. Die drei bisherigen
+Drift-Fehler sind behoben. Tests und eingefrorene Trefferparameter unverändert.
+Protokolle `.local/pk16c/kprime-final.log` und `kprime-final.xml`.
+Offen bleiben die dokumentierte deckungsgleiche Folgedart-Grenze, die allgemeinen
+Baseline-Trefferfehler (14 falsch `UNSICHER`, 1 nicht erkannt) sowie die unabhängige
+Prüfung und Bestätigung am Board. Kein Commit und keine eigene Freigabe.

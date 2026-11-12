@@ -46,7 +46,7 @@ class MachineConfig:
     scale_divisor: int = 4               # Kantenlänge, um die das Graubild der Bewegungsprüfung verkleinert wird
     motion_threshold: int = 12           # Differenz im geglätteten, verkleinerten Bild, ab der ein Pixel als geändert gilt
     motion_min_px: int = MOTION_MIN_PX   # so viele geänderte Pixel im verkleinerten Bild je Kamera gelten als Bewegung
-    empty_max_full_px: int = 60          # historischer Diagnosewert (Kompatibilität); LEER nutzt Blob- und Summengrenze
+    empty_max_full_px: int = 60          # strenge Summengrenze bei unerklärter Struktur
     empty_max_blob_px: int = 48          # Messung PK-16c: leer max. 14, belegt min. 198; beidseitig Faktor 3
     empty_max_total_px: int = 600        # zusätzliche Summensicherung; Messlücke zum belegten Minimum siehe PK-05e
     empty_tolerance_px: int = 2          # so weit dürfen Kanten gegenüber der Referenz wandern (gemessen bis 1,1 px, Vertrag 1,5 px)
@@ -130,8 +130,10 @@ class DetectionMachine:
         self._board_debug: dict | None = None
         self._confirmed_empty = False
         self._empty: Frames | None = None
+        self._detection_empty: Frames | None = None  # feste Referenz für die eingefrorene Treffer-Vorverarbeitung
         self._empty_bounds: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         self._base: Frames = {}
+        self._base_bounds: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         self._current: Frames | None = None    # letzter gültiger Bildsatz
         self._reduced: tuple[Frames, dict[str, np.ndarray]] | None = None   # verkleinerte Bilder von `_current`
         self._known: list[_KnownDart] = []
@@ -143,6 +145,11 @@ class DetectionMachine:
         self._disturbed = False                # seit dem letzten Stand war eine Hand oder Entnahme im Spiel
         self._rebase_pending = False
         self._stale_since: float | None = None
+        self._unexplained = False
+        self._unexplained_bounds: dict = {}
+        self._unexplained_excluded: dict[str, np.ndarray] = {}
+        self._removal_pending = False
+        self._fresh_debug: dict[str, int] = {}
 
     @property
     def state(self) -> str:
@@ -167,8 +174,10 @@ class DetectionMachine:
         if not self._complete(frames):
             raise ValueError("Leer-Referenz braucht ein Bild je kalibrierter Kamera")
         self._empty = {cid: frames[cid].copy() for cid in self._calibrations}
+        self._detection_empty = dict(self._empty)
         self._empty_bounds = {cid: self._bounds(cid, image) for cid, image in self._empty.items()}
         self._base = dict(self._empty)
+        self._base_bounds = dict(self._empty_bounds)
         self._current = dict(self._empty)
         self._known = []
         self._state = "RUHE"
@@ -183,6 +192,11 @@ class DetectionMachine:
         self._rebase_pending = False
         self._stale_since = None
         self._empty_checks = {}
+        self._unexplained = False
+        self._unexplained_bounds = {}
+        self._unexplained_excluded = {}
+        self._removal_pending = False
+        self._fresh_debug = {}
 
     def reset_visit(self) -> None:
         """Macht das aktuelle ruhige Bild zur Basis. Ohne gültige Bilder bleibt alles, wie es ist."""
@@ -213,9 +227,12 @@ class DetectionMachine:
         if moved:
             self._last_motion = at
             self._confirmed_empty = False
+        if self._unexplained:
+            remaining = self._tolerant_blobs(self._unexplained_bounds, self._unexplained_excluded)
+            self._fresh_debug = remaining
+            if max(remaining.values(), default=0) < self._config.detection.noise_area_px:
+                self._clear_unexplained()
         near_empty = self._near_empty()
-        if not near_empty:
-            self._confirmed_empty = False
         if gap or moved or self.confirmed_empty or not near_empty:
             self._confirm_since = None
         elif self._confirm_since is None:
@@ -231,7 +248,7 @@ class DetectionMachine:
             self._evaluate(at, events)
         if quiet and self._state != "BEWEGUNG":
             self._confirm_empty(at, events)
-        self._check_stale(at, quiet and not moved, near_empty, events)
+        self._check_stale(at, quiet and not moved, self._near_empty(), events)
         return events
 
     # --- Bildvergleiche ---------------------------------------------------------------------------
@@ -327,11 +344,19 @@ class DetectionMachine:
     def _deviating_px(self, cid: str) -> int:
         return cv2.countNonZero(self._deviating_mask(cid))
 
-    def _near_empty(self) -> bool:
-        for cid in self._calibrations:
-            total, largest = self._empty_check(cid)
-            if total > self._config.empty_max_total_px or (largest is not None and largest > self._config.empty_max_blob_px):
+    def _near_empty(self, *, strict: bool = False) -> bool:
+        strict_pixels = all(self._deviating_px(cid) <= self._config.empty_max_full_px
+                            for cid in self._calibrations)
+        if not strict_pixels:
+            if strict or self._unexplained:
                 return False
+            for cid in self._calibrations:
+                total, largest = self._empty_check(cid)
+                if total == self._config.empty_max_blob_px and largest is None:
+                    total, largest = self._empty_check(cid, full=True)
+                if (total > self._config.empty_max_total_px
+                        or (largest is not None and largest >= self._config.empty_max_blob_px)):
+                    return False
         # Die Kantentoleranz darf eine gespeicherte Dart-Projektion nicht verschlucken.
         # Jede Kamera mit erhaltener Projektion sperrt LEER, unabhängig von der
         # Kameramehrheit, die für eine Teilentnahme ausreicht.
@@ -368,15 +393,15 @@ class DetectionMachine:
                 present += bool(total and kept / total >= self._config.presence_min)
             cameras[cid] = {"total_px": total_px, "max_blob_px": max_blob_px,
                             "known_present": present}
-        return {"empty": cameras}
+        return {"empty": cameras, "unexplained": self._unexplained,
+                "fresh_max_blob_px": dict(self._fresh_debug)}
 
     def _check_stale(self, at: float, quiet: bool, near_empty: bool, events: list) -> None:
-        if not quiet or near_empty or any(self._present(d) for d in self._known):
+        if not quiet or self.confirmed_empty or near_empty or any(self._present(d) for d in self._known):
             self._stale_since = None
         elif self._stale_since is None:
             self._stale_since = at
         elif at - self._stale_since >= self._config.stale_after_s:
-            self._confirmed_empty = False
             self._report(at, BoardObservation.UNBEKANNT, "referenz_veraltet", events)
 
     def _lock(self, at: float, evidence: str) -> list[BoardChanged]:
@@ -395,6 +420,7 @@ class DetectionMachine:
 
     def _settle_on_current(self) -> None:
         self._base = dict(self._current)
+        self._base_bounds = {cid: self._bounds(cid, image) for cid, image in self._base.items()}
         self._state = "RUHE"
         self._disturbed = False
 
@@ -403,6 +429,7 @@ class DetectionMachine:
         self._settle_on_current()
         self._rebase_pending = False
         if self._near_empty():
+            self._removal_pending |= bool(self._known)
             self._known = []
             self._board = self._board if was_empty else None  # LEER meldet nur die Bestätigung
         else:
@@ -420,15 +447,22 @@ class DetectionMachine:
 
     def _confirm_empty(self, at: float, events: list) -> None:
         since = self._confirm_since
+        if not self._near_empty():
+            self._confirm_since = None
+            return
         if self.confirmed_empty or since is None or at - since < self._config.empty_confirm_s:
             return
 
+        renew = (self._removal_pending or bool(self._known)) and not self._unexplained
         self._settle_on_current()
         self._known = []
         self._confirmed_empty = True
         self._report(at, BoardObservation.LEER, "referenz_bestaetigt", events)
-        self._empty = {cid: image.copy() for cid, image in self._current.items()}
-        self._empty_bounds = {cid: self._bounds(cid, image) for cid, image in self._empty.items()}
+        if renew:
+            self._empty = {cid: image.copy() for cid, image in self._current.items()}
+            self._empty_bounds = {cid: self._bounds(cid, image) for cid, image in self._empty.items()}
+        self._clear_unexplained()
+        self._removal_pending = False
         self._empty_masks = {}
         self._empty_checks = {}
         self._stale_since = None
@@ -438,20 +472,21 @@ class DetectionMachine:
     def _evaluate(self, at: float, events: list) -> None:
         config = self._config
         detection = config.detection
-        changes_px = {cid: self._change_mask(self._base[cid], self._current[cid]) for cid in self._calibrations}
-        # Ein tolerierter Lage-/Lichtwechsel darf weder Boardkanten noch einen
-        # weiterhin vorhandenen Altdart erneut als Treffer melden. Die Prüfung
-        # lässt echte Abdeckungen und neue Strukturen im normalen Schutzpfad.
-        if self._known and all(self._present(dart) for dart in self._known) and not self._new_tolerant_change():
+        self._fresh_debug = self._tolerant_blobs(self._base_bounds)
+        # K′ (§7): keine neue oder verschwundene tolerante Fläche. Die Grenze
+        # deckungsgleicher Folgedarts ist dokumentiert; keine zweite Bedingung.
+        if max(self._fresh_debug.values(), default=0) < detection.noise_area_px:
             disturbed = self._disturbed
             self._settle_on_current()
             if disturbed:
                 self._report(at, BoardObservation.BELEGT, "stand_nach_abdeckung", events)
             return
+        changes_px = {cid: self._change_mask(self._base[cid], self._current[cid]) for cid in self._calibrations}
         if any(cv2.countNonZero(mask) > detection.max_area_px for mask in changes_px.values()):
             self._covered(at, "grosse_abdeckung", events)
             return
-        if self._near_empty():
+        if self._near_empty(strict=True):
+            self._removal_pending |= bool(self._known)
             if self._board is BoardObservation.LEER:
                 self._state = "RUHE"
             else:
@@ -467,8 +502,11 @@ class DetectionMachine:
         k = max(1, detection.close_kernel_px)
         for cid in self._calibrations:
             changed = changes_px[cid]
-            vanished[cid] = cv2.bitwise_and(changed, cv2.bitwise_not(occupied[cid] * 255))
-            added[cid] = cv2.morphologyEx(cv2.bitwise_and(changed, occupied[cid]), cv2.MORPH_CLOSE,
+            # Die mitlaufende Leerreferenz darf die Eingabe der bisherigen
+            # Trefferanalyse nicht ändern (P08-05: sonst bleiben Restkanten stehen).
+            detection_occupied = self._change_mask(self._detection_empty[cid], self._current[cid])
+            vanished[cid] = cv2.bitwise_and(changed, cv2.bitwise_not(detection_occupied * 255))
+            added[cid] = cv2.morphologyEx(cv2.bitwise_and(changed, detection_occupied), cv2.MORPH_CLOSE,
                                           np.ones((k, k), np.uint8))
             cleaned[cid] = self._current[cid].copy()
             drop = (vanished[cid] > 0) & (added[cid] == 0)
@@ -476,14 +514,22 @@ class DetectionMachine:
             before_px = cv2.countNonZero(self._empty_mask(self._base, cid))
             removed_cameras += before_px - cv2.countNonZero(occupied[cid]) >= config.removal_min_px
 
-        if removed_cameras >= config.removal_min_cameras and not self._new_structure(added):
-            self._known = [dart for dart in self._known
-                           if self._missing_cameras(dart, occupied) < config.removal_min_cameras
-                           or self._present(dart)]
+        disappearing = [dart for dart in self._known
+                        if self._missing_cameras(dart, occupied) >= config.removal_min_cameras]
+        excluded = self._silhouettes(disappearing)
+        if removed_cameras >= config.removal_min_cameras and not self._new_structure(added, excluded):
+            self._known = [dart for dart in self._known if dart not in disappearing or self._present(dart)]
             self._shrink_masks(occupied)
+            self._removal_pending = True
             self._settle_on_current()
-            self._report(at, BoardObservation.TEILENTNAHME, "teilweise_rueckkehr", events)
+            if not self._near_empty():
+                self._report(at, BoardObservation.TEILENTNAHME, "teilweise_rueckkehr", events)
             return
+        # Werden gleichzeitig alte Darts entfernt und neue Strukturen sichtbar,
+        # dürfen Reste der entfernten Silhouetten nicht in die Fusion gelangen.
+        for cid, silhouette in excluded.items():
+            added[cid][silhouette > 0] = 0
+            cleaned[cid][silhouette > 0] = self._base[cid][silhouette > 0]
 
         wobbling = [dart for dart in self._known if self._vanished_cameras(dart, vanished) >= config.wobble_min_cameras]
         changes = [c for cid in self._calibrations for c in self._changes(cid, added[cid], wobbling)]
@@ -505,11 +551,14 @@ class DetectionMachine:
         if removal and not unclear_removal:
             self._known = [dart for dart in self._known if dart not in gone or self._present(dart)]
             self._shrink_masks(occupied)
+            self._removal_pending = True
             self._settle_on_current()
-            self._report(at, BoardObservation.TEILENTNAHME, "teilweise_rueckkehr", events)
+            if not self._near_empty():
+                self._report(at, BoardObservation.TEILENTNAHME, "teilweise_rueckkehr", events)
             return
         self._shrink_masks(occupied)
         if self._disturbed:
+            self._note_unexplained(excluded)
             self._settle_on_current()
             self._report(at, BoardObservation.BELEGT, "stand_nach_abdeckung", events)
             return
@@ -539,8 +588,10 @@ class DetectionMachine:
             self._settle_on_current()
             self._report(at, BoardObservation.BELEGT, "neuer_dart", events)
         elif any(o.reason in ("nicht_laenglich", "zu_gross") for o in observations):
+            self._note_unexplained(excluded)
             self._covered(at, "unklare_aenderung", events)
         else:
+            self._note_unexplained(excluded)
             self._settle_on_current()
 
     @staticmethod
@@ -550,35 +601,51 @@ class DetectionMachine:
         return dataclasses.replace(empty_result, quality=DartQuality.UNSICHER, x_mm=x, y_mm=y,
                                    segment=segment_at(x, y), wire_distance_mm=wire_distance_mm(x, y))
 
-    def _new_structure(self, added: dict[str, np.ndarray]) -> bool:
-        """Restkanten in geweiteten bisherigen Dartmasken sind keine neue Struktur."""
+    def _silhouettes(self, darts: list[_KnownDart]) -> dict[str, np.ndarray]:
         size = self._config.wobble_corridor_px
         kernel = np.ones((size, size), np.uint8)
+        result = {}
+        for cid in self._calibrations:
+            mask = np.zeros(self._base[cid].shape[:2], np.uint8)
+            for dart in darts:
+                mask |= dart.masks[cid]
+            result[cid] = cv2.dilate(mask, kernel)
+        return result
+
+    def _tolerant_blobs(self, bounds: dict, excluded: dict | None = None) -> dict[str, int]:
+        """Exakte größte Abweichungsfläche gegenüber einem gespeicherten Stand."""
+        result = {}
+        for cid in self._calibrations:
+            high, low, region = bounds[cid]
+            image = self._current[cid]
+            delta = self._strongest_channel(cv2.max(cv2.subtract(image, high), cv2.subtract(low, image)))
+            mask = cv2.inRange(delta, self._config.detection.diff_threshold, 255) & region
+            if excluded:
+                mask[excluded[cid] > 0] = 0
+            n, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+            result[cid] = int(stats[1:, cv2.CC_STAT_AREA].max()) if n > 1 else 0
+        return result
+
+    def _new_structure(self, added: dict, excluded: dict) -> bool:
         for cid, mask in added.items():
-            silhouettes = np.zeros_like(mask)
-            for dart in self._known:
-                silhouettes |= dart.masks[cid]
-            outside = mask & self._deviating_mask(cid) & (cv2.dilate(silhouettes, kernel) == 0).astype(np.uint8)
-            if cv2.countNonZero(outside) < self._config.detection.min_area_px:
-                continue
+            outside = mask & (excluded[cid] == 0).astype(np.uint8)
             n, _, stats, _ = cv2.connectedComponentsWithStats(outside, connectivity=8)
-            if n > 1 and stats[1:, cv2.CC_STAT_AREA].max() >= self._config.detection.min_area_px:
+            if n > 1 and stats[1:, cv2.CC_STAT_AREA].max() >= self._config.detection.noise_area_px:
                 return True
         return False
 
-    def _new_tolerant_change(self) -> bool:
-        detection = self._config.detection
-        for cid in self._calibrations:
-            high, low, region = self._bounds(cid, self._base[cid])
-            image = self._current[cid]
-            delta = self._strongest_channel(cv2.max(cv2.subtract(image, high), cv2.subtract(low, image)))
-            mask = cv2.inRange(delta, detection.diff_threshold, 255) & region
-            if cv2.countNonZero(mask) < detection.min_area_px:
-                continue
-            n, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
-            if n > 1 and stats[1:, cv2.CC_STAT_AREA].max() >= detection.min_area_px:
-                return True
-        return False
+    def _note_unexplained(self, excluded: dict) -> None:
+        blobs = self._tolerant_blobs(self._base_bounds, excluded)
+        self._fresh_debug = blobs
+        if not self._unexplained and max(blobs.values(), default=0) >= self._config.detection.noise_area_px:
+            self._unexplained = True
+            self._unexplained_bounds = dict(self._base_bounds)
+            self._unexplained_excluded = excluded
+
+    def _clear_unexplained(self) -> None:
+        self._unexplained = False
+        self._unexplained_bounds = {}
+        self._unexplained_excluded = {}
 
     def _remember(self, dart: FusedDart, cleaned: Frames) -> _KnownDart:
         found = [o for o in dart.observations if o.found and o.axis_px is not None and o.axis_mm is not None]
