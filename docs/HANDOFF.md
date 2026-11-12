@@ -36,6 +36,13 @@ Knopf- und Meldungstexte).
 (Protokoll `.local/reviews/pk16b-impl-3.log`; Session-ID steht im Kopf von `pk16b-impl-2.log`). Danach: Manager
 prüft und committet, Review Runde 3 (Prompt aus Runde 2 anpassen: Umfang ab dem letzten Commit, Befunde der Runde 2).
 
+**Nachtrag 15:40 Uhr:** PK-16b Runde-2-Befunde behoben und committet (Vision 150 grün, 3 `xfail`; Node 55; App 1135
+grün). Review Runde 3: NACHBESSERN mit zwei neuen MITTEL-Befunden (Steuerthread stirbt bei Journalfehler im
+Timeout-Pfad; Knopf bleibt nach Serverneustart gesperrt). Codex-Session `01a1cfd4-d49f-73b0-85db-508b262d46c9`
+fortgesetzt mit `.local/prompts/pk16b-impl-4.md` (Protokoll `pk16b-impl-4.log`). Danach: Manager prüft und committet,
+Review Runde 4 (Prompt `.local/reviews/pk16b-review-prompt-3.md` als Vorlage, Umfang ab letztem Commit, Befunde aus
+`pk16b-review-3.md`).
+
 ### Sofort weiter (neue Session)
 1. **PK-16b:** (Stand siehe Nachträge oben.) Änderungen im Worktree `pk16b2` selbst prüfen
    (Vision: `test_reference_recapture.py`, `test_live.py`, `test_pk16c_*`, `test_detection_machine.py`; App: ganze
