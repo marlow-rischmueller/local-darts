@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 PROTOCOL = 1
 _BACKOFF = (1, 2, 5, 10, 30)
 _STABLE_SECONDS = 60.0
+_REFERENCE_ID_LIMIT = 256
 _DETECTOR = "pk05"
 _QUALITIES = ("SICHER", "UNSICHER", "KEIN_TREFFER")
 _BOARDS = {
@@ -243,6 +244,9 @@ class LiveBridge:
         self._stderr = ""
         self._last_detection: dict | None = None
         self._reference_recapture: dict | None = None
+        self._reference_ids: dict[str, None] = {}  # FIFO, survives worker restarts
+        self._reference_number = 0
+        self._reference_timer: threading.Timer | None = None
         self._board_evidence: str | None = None
         self._reference_visit_guards: dict[str, str] = {}  # match -> visit, independent of worker runs
 
@@ -284,21 +288,31 @@ class LiveBridge:
             with self._lock:
                 run = self._run
                 if (self._attached != match_id or run is None or run.match_id != match_id
-                        or not run.ready or run.retiring or self._automation != "aktiv"
+                        or not run.ready or run.retiring or self._stopped.is_set() or self._automation != "aktiv"
                         or view.revision != base_revision or getattr(view.status, "name", "") != "LAEUFT"):
                     raise ValueError("Live-Erkennung nicht bereit oder Spielstand geändert. Bitte neu laden.")
-                if self._reference_recapture:
-                    if self._reference_recapture["request_id"] == request_id:
-                        raise ValueError("Anfragekennung bereits verwendet.")
-                    if self._reference_recapture["state"] == "checking":
-                        raise ValueError("Leerbildaufnahme läuft bereits.")
+                if request_id in self._reference_ids:
+                    raise ValueError("Anfragekennung bereits verwendet.")
+                if self._reference_recapture and self._reference_recapture["state"] == "checking":
+                    raise ValueError("Leerbildaufnahme läuft bereits.")
                 self._sync_binding(run, view)
-                self._reference_recapture = {"request_id": request_id, "binding": run.binding,
+                self._cancel_reference_timer()
+                self._reference_number += 1
+                self._reference_ids[request_id] = None
+                if len(self._reference_ids) > _REFERENCE_ID_LIMIT:
+                    self._reference_ids.pop(next(iter(self._reference_ids)))
+                # A fresh binding also isolates replies after an ID leaves the bounded history.
+                run.binding += 1
+                self._reference_recapture = {"request_id": request_id, "request_number": self._reference_number,
+                    "binding": run.binding,
                     "state": "checking", "message": "Leerbildaufnahme angefordert; prüfe drei Kameras.",
                     "run": run.number, "at": self._clock(), "match_id": match_id,
                     "visit_id": view.current_visit_id,
                     "protect_visit": any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts)}
                 try:
+                    run.post({"type": "bind", "binding": run.binding,
+                              "context": {"match_id": run.match_id, "visit_id": run.sent_visit,
+                                          "command_prefix": self._command_id(run, "")}})
                     run.post({"type": "reference_recapture", "request_id": request_id,
                               "binding": run.binding, "confirmed": True})
                 except Exception as exc:
@@ -308,9 +322,16 @@ class LiveBridge:
             return self._reference_dispatch_failed(result, delivery_error)
         # Also bounds a lost command or a worker blocked inside frames()/native code.
         try:
-            timer = threading.Timer(15.0, self._reference_timeout, args=(request_id,))
+            timer = threading.Timer(15.0, self._reference_timeout, args=(result["request_number"],))
             timer.daemon = True
-            timer.start()
+            with self._lock:
+                current = self._reference_recapture
+                if (current and current["request_number"] == result["request_number"]
+                        and current["state"] == "checking" and not self._stopped.is_set()):
+                    self._reference_timer = timer
+                    timer.start()
+                else:
+                    timer.cancel()
         except Exception as exc:
             return self._reference_dispatch_failed(result, exc)
         self._emit("live", match_id)
@@ -318,37 +339,41 @@ class LiveBridge:
 
     def _reference_dispatch_failed(self, request: dict, exc: Exception) -> dict:
         """Delivery/deadline setup may fail after posting: cancel under the same binding rules."""
-        request_id = request["request_id"]
+        request_number = request["request_number"]
         message = f"Leerbild-Steuerauftrag fehlgeschlagen: {exc}. Übernahme unklar; Board prüfen."
         log.warning("%s", message)
         try:
-            self._reference_timeout(request_id)
+            self._reference_timeout(request_number)
         except Exception as cancel_error:
             log.warning("Leerbild-Abbruch nicht vollständig übermittelt: %s", cancel_error)
         with self._lock:
             current = self._reference_recapture
-            if current and current["request_id"] == request_id:
+            if current and current["request_number"] == request_number:
                 if current["state"] == "checking":
                     self._cancel_reference(message)
                 return copy.deepcopy(self._reference_recapture)
         # A different request may already be current. Never cancel or return its identity.
         return {**request, "state": "failed", "outcome": "unknown", "message": message}
 
-    def _reference_timeout(self, request_id):
+    def _reference_timeout(self, request_number):
         with self._lock:
             current = self._reference_recapture
-            if not current or current["request_id"] != request_id or current["state"] != "checking":
+            if not current or current["request_number"] != request_number or current["state"] != "checking":
                 return
             match_id = self._attached
         session = self._session(match_id) if match_id else None
         if session is None:
-            self._cancel_reference("Keine Antwort auf Leerbildaufnahme; Live-Worker prüfen.")
+            self._cancel_reference("Keine Antwort auf Leerbildaufnahme; Live-Worker prüfen.",
+                                   request_number=request_number)
             return
         with getattr(session, "_lock", self._sync_lock), self._sync_lock, self._lock:
             current = self._reference_recapture
-            if not current or current["request_id"] != request_id or current["state"] != "checking":
+            if not current or current["request_number"] != request_number or current["state"] != "checking":
                 return
             self._cancel_reference("Keine Antwort auf Leerbildaufnahme; Zustand unbekannt. Live-Worker prüfen.")
+            latest = self._reference_recapture
+            if not latest or latest["request_number"] != request_number:
+                return  # A notification may already have started another request.
             run = self._run
             if run is not None and run.number == current["run"] and not run.retiring:
                 # Cancel even a control request that is still waiting behind native work.
@@ -358,9 +383,18 @@ class LiveBridge:
                           "context": {"match_id": run.match_id, "visit_id": run.sent_visit,
                                       "command_prefix": self._command_id(run, "")}})
 
-    def _cancel_reference(self, message):
+    def _cancel_reference_timer(self):
+        """Called under the bridge lock; cancel() also handles a not-yet-started timer."""
+        timer, self._reference_timer = self._reference_timer, None
+        if timer is not None:
+            timer.cancel()
+
+    def _cancel_reference(self, message, *, request_number=None):
         with self._lock:
             current = self._reference_recapture
+            if request_number is not None and (not current or current["request_number"] != request_number):
+                return
+            self._cancel_reference_timer()
             if not current or current["state"] != "checking":
                 return
             # Losing the reply cannot prove whether the worker exchanged the
@@ -385,6 +419,7 @@ class LiveBridge:
             self._stopped.set()
             run, thread = self._run, self._thread
             self._thread = None
+        self._cancel_reference("Live-Bridge beendet; Leerbildaufnahme abgebrochen.")
         if run is not None:
             _shut_down(run, grace)
         if thread is not None:
@@ -437,6 +472,12 @@ class LiveBridge:
     def _publish_status(self, **fields) -> None:
         """Übernimmt Statusfelder; `live` geht nur bei einer tatsächlichen Änderung hinaus."""
         with self._lock:
+            if "reference_recapture" in fields:
+                reference = fields["reference_recapture"]
+                current = self._reference_recapture
+                if (not reference or reference["state"] != "checking" or not current
+                        or reference["request_number"] != current["request_number"]):
+                    self._cancel_reference_timer()
             changed = any(getattr(self, f"_{key}") != value for key, value in fields.items())
             for key, value in fields.items():
                 setattr(self, f"_{key}", value)
@@ -457,6 +498,7 @@ class LiveBridge:
             return
         run.retiring = True
         run.note_ready(False)
+        self._cancel_reference("Worker wird ersetzt; Leerbildaufnahme abgebrochen.")
         threading.Thread(target=_shut_down, args=(run, self._grace), name="live-retire", daemon=True).start()
 
     def _sync_visit(self) -> None:
@@ -767,7 +809,12 @@ class LiveBridge:
         if target is None:
             return
         match_id, session = target
-        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock, self._lock:
+            latest = self._reference_recapture
+            if (not latest or latest["request_number"] != current["request_number"]
+                    or latest["state"] != "checking"):
+                self._count("stale")
+                return
             if not self._valid_binding(run, session, message):
                 return
             state = message.get("state")

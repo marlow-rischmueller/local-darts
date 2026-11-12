@@ -64,7 +64,59 @@ gelten für den laufenden Worker; ein Neustart lädt die unveränderte Kalibrier
 Einzeldart-Auswertung, `DetectionConfig` und sämtliche PK-16c-Leerschwellen bleiben
 unverändert. Reale Prüfung und unabhängiges Review bleiben offen.
 
-## Nachbesserung nach Review Runde 5 / E-37 (12.11.2026)
+## Nachbesserung nach Review Runde 6 (12.11.2026)
+
+Review-Reproduktion zuerst rot: A bei t=0 abgeschlossen, B bei t=2 abgeschlossen,
+Workerneustart, Wiederverwendung von A bei t=14, ursprüngliche A-Frist bei t=15.
+Jetzt lehnt die Bridge A unverändert mit ValueError/HTTP 409 ab. Zusammen mit
+FIFO-Grenze und Timer-Endpfaden zunächst **10 rote Regressionstests**.
+
+- **Kennungshistorie:** FIFO der letzten **256 angenommenen** Kennungen in der
+  Bridge, unabhängig vom Worker-Lauf. Ein Duplikat verändert weder FIFO-Reihenfolge
+  noch Anfrage, Anfragenummer, Timer, Bindung oder Workerauftrag. Nicht angenommene
+  Anfragen verbrauchen keinen Eintrag. Nach Verdrängung ist eine Kennung nicht mehr
+  im Duplikatspeicher; jede Annahme erhält deshalb zusätzlich eine frische
+  Worker-Bindung (`bind`, ohne Automatenreset). Selbst dann können alte Antworten
+  mit derselben Kennung nicht auf die neue Aufnahme wirken. Serverneustart verliert
+  den Speicher; die UI erzeugt für jede neue Anfrage weiterhin eine neue UUID.
+- **Timer:** `request_number` zählt innerhalb der Bridge fortlaufend und steht im
+  Live-Anfragezustand. Timer und verspätete Übergabefehler prüfen diese Nummer,
+  niemals nur die wiederverwendbare Kennung. Es gibt höchstens einen aktiven
+  Timer-Slot; bei Erfolg, Ablehnung, Abbruch, Timeout, Rebinding, Detach,
+  Workerwechsel/-ende und Stop wird er mit `cancel()` gelöst. Beim Timerstart wird
+  unter der Sperre nochmals geprüft, ob genau diese Anfrage noch läuft. Ein vorher
+  abgeschlossenes/ersetztes Gesuch startet keinen Timer mehr. Stop sperrt neue
+  Anfragen. Reale Timerthreads werden nach Abschluss/Stop nachweislich beendet.
+- **Weitere Kennungsstellen:** `_reference_dispatch_failed` und beide Prüfungen
+  in `_reference_timeout` einschließlich fehlender Sitzung verwenden die Nummer.
+  Workerantworten prüfen Kennung **und** Worker-Lauf/Bindung; nach Erwerb der
+  Sitzungssperre erfolgt eine erneute Nummer-/Zustandsprüfung. Erst danach darf
+  Erfolg Trefferschutz ändern. `_cancel_reference` schützt ausschließlich den
+  aktuellen Match/Visit; ein veralteter Timeout/Übergabefehler setzt keinen Guard
+  für eine neue Anfrage. `_valid_binding` kontrolliert weiterhin aktuelle Revision
+  und Worker-Bindung. Die frische Bindung trennt auch verdrängte Kennungen sicher.
+
+Tests zusätzlich zu Runde 5: **22 Python-Fälle** (einschließlich Fehler-Injektionen
+zwischen Timerkonstruktion und Installation, realem Threadende, Sitzungslookup
+und wartender Workerantwort). Der vorhandene HTTP-Test prüft 409 für A auch nach
+abgeschlossenem B. Alte Tests adressieren den privaten Timeout-Helfer jetzt über
+`request_number`; ihre Aussagen zu Timeout, Trefferschutz und Neustart bleiben
+unverändert. Das Timer-Double für Startfehler unterstützt jetzt auch `cancel()`.
+Ein weiterer zunächst roter Wiedereintrittstest belegt: Startet ein Status-Rückruf
+bereits B, darf As Timeout danach Bs Bindung nicht mehr entwerten. Die Nummer wird
+deshalb auch nach der Abschlussbenachrichtigung erneut geprüft.
+UI und Vision sind unverändert. Keine Eigenfreigabe.
+
+Abschluss Runde 6: **App 1183 bestanden, 4 übersprungen** (fehlende Windows-Rechte
+für DB-Symlinks), 2 bestehende Warnungen (Starlette/Pytest-Cache). Darin enthalten:
+**71 Neuaufnahmefälle**. **Node 296 bestanden**. Die vollständige App-Suite lief
+einmal am Ende, nach Node; kein Vision-Lauf. Hauptprojekt-venv, Worktree-Code,
+`--tb=short`, eindeutiges `--basetemp` unter `$env:TEMP`; temporäre `app/.venv`-Junction
+nach dem Lauf entfernt. Bei zwei gezielten Grün-Zwischenläufen wurde der zweite
+zu früh gestartet; die Abschlusssuiten liefen nacheinander. Keine Kameras,
+kein Commit/Push/Merge und keine Änderungen an Manager-Dokumenten.
+
+## Nachbesserung nach Review Runde 5 / E-37 (12.11.2026, historisch)
 
 Beide MITTEL-Reproduktionen wurden zuerst am bisherigen echten UI-Code rot
 nachgestellt: falsche Zuordnung von A nach Ablauf von B sowie Verlust der Kennung
@@ -82,7 +134,7 @@ der bestehende Worker reicht sie unverändert in sein Journal durch. Fehlendes
 `request_id` bleibt abwärtskompatibel und erhält `uuid4().hex`. Explizites `null`,
 andere Typen oder ein falsches Format im Body führen zu 422; falsche Kennungen
 bei direktem Bridge-Aufruf zu ValueError (dessen Standard `None` bedeutet „fehlt“).
-Eine laufende oder zuletzt abgeschlossene Kennung wird mit 409 abgelehnt, bevor
+Eine bereits gespeicherte Kennung (seit Runde 6: FIFO der letzten 256) wird mit 409 abgelehnt, bevor
 Bindung, Anfragezustand oder Workerauftrag verändert werden. Eine andere Kennung
 wird während einer laufenden Aufnahme ebenfalls abgelehnt. Dieser Duplikatschutz
 bezieht sich auf den im aktuellen Serverprozess gespeicherten Anfragezustand;
@@ -174,12 +226,12 @@ Die Python-Auswahlkürzel sind mit `pytest -k` auffindbar; U nennt Testtitelprä
 | W12 Gemeinsamer Austausch; danach Erfolgsausgabe wirft/geht vollständig verloren | Gemeinsam neu; Capture defekt, Erfolgsmeldung/Fehlerstatus versucht; niemals nachträglich „nicht übernommen“ | V: `changed_empty_scene`, `delivery_failure_after_exchange`, `permanent_output_loss_after_exchange` |
 | W13 Timeout-/Terminaljournal scheitert im Steuer- oder Bildpfad | Alt, aktive Anfrage gelöst; Capturefehler sichtbar, Folgeanfrage sauber abgelehnt | V: `timeout_journal_failure_keeps_control`, `timeout_journal_failure_in_frame_path`, `terminal_emit_failure` |
 | W14 Fehler-/Boardausgabe selbst wirft | Weitere Fehlerstatusausgabe versucht; Capture-/Ausfallsperre bleibt wirksam | V: `error_reporting_failure`, `outage_output_failure` |
-| B01 HTTP-Validierung, falsche/erneut verwendete Kennung oder zweite Anfrage während A | 409/422; kein zusätzlicher Workerauftrag, keine Zustands-/Bindungsänderung; fehlende Kennung erhält Legacy-UUID | A: `server_recapture_route_strict`, `server_rejects_retry_while_worker`, `server_client_request_id`, `bridge_rejects_invalid_client_request_id`, `client_request_id_is_preserved` |
-| B02 Übergabe, Kommandorohr oder Aufbau/Start der Bridge-Frist scheitert | Terminal unbekannt statt dauerhaft checking; Bindung entwertet, aktive Treffer geschützt | A: `bridge_dispatch_or_deadline_failure`, `lost_worker_command`; V: `cancel_binding_before_retry` |
-| B03 Fremde ID/Bindung/Lauf oder ungültige Antwort | Keine Spiel-/Anfrageänderung; ungültiges Protokoll wird sichtbar, Frist bleibt wirksam | A: `invalid_reference_replies`, `unrelated_recapture_response` |
+| B01 HTTP-Validierung, falsche/erneut verwendete Kennung oder zweite Anfrage während A | 409/422 ohne Zustands-/Bindungsänderung; FIFO 256 über Worker-Neustarts; Verdrängung und Reihenfolge geprüft | A: `review6_reused_a_after_b`, `reference_id_history_is_bounded`, `server_client_request_id`, `server_rejects_retry_while_worker` |
+| B02 Übergabe, Kommandorohr oder Aufbau/Start der Bridge-Frist scheitert | Aktuelle Anfrage terminal unbekannt/geschützt; Timer gelöst; verspäteter Fehler prüft Anfragenummer und ändert kein neues Gesuch | A: `bridge_dispatch_or_deadline_failure`, `lost_worker_command`, `old_timer_after_id_eviction`; V: `cancel_binding_before_retry` |
+| B03 Fremde ID/Bindung/Lauf, wartende oder ungültige Workerantwort | Kennung plus frische Bindung/Lauf und erneute Anfragenummerprüfung unter Sperre; kein Überschreiben/neuer Trefferschutz für falsche Anfrage | A: `invalid_reference_replies`, `worker_reply_waiting_for_session`, `old_timer_after_id_eviction` |
 | B04 Eindeutige Ablehnung vor Austausch | Kein neuer Trefferschutz; normal verifiziertes LEER darf weiterhin wirken | A: `known_failure_before_exchange` |
 | B05 Erfolg und LEER mit/ohne aktive Darts, danach Weiter | Mit Darts kein Abschluss; ohne Darts scharf; neue Aufnahme nach Weiter durch wiederholtes LEER scharf | A: `recapture_keeps_active_hits`, `recapture_leer_arms_empty`; V: `success_emits_confirmed_leer` |
-| B06 Bridge-Timeout, verspätetes A oder alter Timer nach Start von B | Ausgang A unbekannt/geschützt, neue Bindung; B wird weder abgebrochen noch überschrieben | A: `timeout_or_worker_failure`, `old_timeout_and_late_reply` |
+| B06 Bridge-Timeout, verspätetes A oder alter Timer nach Start von B | Timer an fortlaufende Nummer gebunden; jedes Ende/Ersetzen cancelt ihn; verspäteter Callback wirkungslos, auch nach Kennungsverdrängung, Sitzungslookup oder Wiedereintritt aus Benachrichtigung | A: `reference_timer_is_cancelled`, `completion_before_timer_install`, `real_reference_timer_thread`, `checking_reply_preserves_timer`, `timeout_session_lookup`, `timeout_notification_cannot_rebind`, `old_timer_after_id_eviction` |
 | B07 Worker-Ausfall/-Neustart oder Reconnect nach bestätigter/unklarer Übernahme | Schutz bleibt je Match/Visit bis Weiter, Spielende oder keinen aktiven Darts erhalten | A: `visit_protection_survives`, `lost_success_reply`, `guard_ends_at_game_end` |
 | B08 Revision/Visit/Match wechselt oder Hub-Benachrichtigung wirft | Alte Bindung wirkt nicht; Schutz folgt dem Visit; Benachrichtigungsfehler verliert keine Daten | A: `game_change_during_request`, `failed_hub_notification`; `test_live_bridge.py`: `match_switch_restarts_worker` |
 | U01 Dialog abgebrochen oder Revision veraltet | Kein POST; neuer bewusster Dialog erforderlich | U: `reference dialog requires`, `a changed revision` |

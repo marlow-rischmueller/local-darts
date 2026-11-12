@@ -4,6 +4,284 @@ import pytest
 from test_live_bridge import env, wait_for
 
 
+@pytest.fixture
+def reference_timers(monkeypatch):
+    import localdarts.live.bridge as bridge_module
+
+    class Timers:
+        now = 0.0
+
+        def __init__(self):
+            self.created = []
+
+        def advance(self, now):
+            self.now = now
+            for timer in list(self.created):
+                if timer.started and not timer.cancelled and not timer.fired and timer.due <= now:
+                    timer.fire()
+
+        def __call__(self, interval, callback, args=(), kwargs=None):
+            owner = self
+
+            class Timer:
+                started = cancelled = fired = False
+                cancel_count = 0
+                due = owner.now + interval
+
+                def start(self):
+                    self.started = True
+
+                def cancel(self):
+                    self.cancelled = True
+                    self.cancel_count += 1
+
+                def fire(self):
+                    # Also models a callback that already entered before cancel().
+                    self.fired = True
+                    callback(*args, **(kwargs or {}))
+
+            timer = Timer()
+            self.created.append(timer)
+            return timer
+
+    timers = Timers()
+    monkeypatch.setattr(bridge_module.threading, "Timer", timers)
+    return timers
+
+
+def request_reference(env, request_id):
+    result = env.bridge.reference_recapture(env.mid, confirmed=True,
+        base_revision=env.view().revision, request_id=request_id)
+    wait_for(lambda: any(m.get("request_id") == request_id and m.get("binding") == result["binding"]
+                         for m in env.proc.sent))
+    return result
+
+
+def finish_reference(env, request, state="succeeded"):
+    env.line({"type": "reference_recapture", "request_id": request["request_id"],
+              "binding": request["binding"], "state": state, "message": "Ergebnis"})
+
+
+def test_review6_reused_a_after_b_and_worker_restart_is_rejected(env, reference_timers):
+    env.start()
+    env.ready()
+    a = request_reference(env, "a" * 32)  # t=0; old deadline t=15
+    finish_reference(env, a)
+    reference_timers.advance(2)
+    b = request_reference(env, "b" * 32)
+    finish_reference(env, b)
+    restart_worker(env)
+    reference_timers.advance(14)
+    before, sent, view = env.bridge.status(), list(env.proc.sent), env.view()
+    with pytest.raises(ValueError, match="bereits verwendet"):
+        request_reference(env, a["request_id"])
+    reference_timers.advance(15)
+    assert env.bridge.status() == before and env.proc.sent == sent and env.view() == view
+    assert all(t.cancelled for t in reference_timers.created)
+
+
+def test_reference_id_history_is_bounded_and_duplicate_does_not_refresh_order(env, reference_timers):
+    env.start()
+    env.ready()
+    ids = [f"{i:032x}" for i in range(257)]
+    for request_id in ids[:256]:
+        finish_reference(env, request_reference(env, request_id))
+    before, sent = env.bridge.status(), list(env.proc.sent)
+    with pytest.raises(ValueError):
+        request_reference(env, ids[0])
+    assert env.bridge.status() == before and env.proc.sent == sent
+    finish_reference(env, request_reference(env, ids[256]))
+    assert list(env.bridge._reference_ids) == ids[1:]
+    assert all(t.cancelled for t in reference_timers.created)
+
+
+@pytest.mark.parametrize("ending", ["succeeded", "failed", "cancel", "timeout", "detach", "restart", "stop"])
+def test_reference_timer_is_cancelled_at_every_terminal_path(env, reference_timers, ending):
+    env.start()
+    env.ready()
+    request = request_reference(env, "a" * 32)
+    timer = reference_timers.created[-1]
+    assert timer.started and not timer.cancelled
+    if ending in ("succeeded", "failed"):
+        finish_reference(env, request, ending)
+    elif ending == "cancel":
+        env.bridge._cancel_reference("Testabbruch")
+    elif ending == "timeout":
+        reference_timers.advance(15)
+    elif ending == "detach":
+        env.bridge.detach()
+    elif ending == "restart":
+        restart_worker(env)
+    else:
+        env.bridge.stop()
+    assert timer.cancelled and timer.cancel_count == 1
+    before, sent = env.bridge.status(), list(env.proc.sent)
+    timer.fire()
+    assert env.bridge.status() == before and env.proc.sent == sent
+
+
+def test_old_timer_after_id_eviction_cannot_cancel_new_request_or_protect_wrong_visit(env, reference_timers):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    a = request_reference(env, "a" * 32)
+    old_timer = reference_timers.created[-1]
+    finish_reference(env, a, "failed")
+    for i in range(256):
+        finish_reference(env, request_reference(env, f"{i:032x}"), "failed")
+    c = request_reference(env, a["request_id"])
+    before, sent = env.bridge.status(), list(env.proc.sent)
+    old_timer.fire()
+    assert env.bridge.status() == before and env.proc.sent == sent
+    assert env.bridge._reference_visit_guards == {}
+    failed = env.bridge._reference_dispatch_failed(a, OSError("late dispatch error A"))
+    assert failed["request_number"] == a["request_number"] and failed["state"] == "failed"
+    assert env.bridge.status() == before and env.proc.sent == sent
+    assert not reference_timers.created[-1].cancelled
+    assert c["binding"] != a["binding"]
+    finish_reference(env, a)  # delayed worker reply with an evicted ID and old binding
+    assert env.bridge.status()["reference_recapture"] == before["reference_recapture"]
+    assert env.bridge._reference_visit_guards == {}
+    finish_reference(env, c)
+    assert env.bridge._reference_visit_guards == {env.mid: env.view().current_visit_id}
+
+
+def test_checking_reply_preserves_timer_until_its_own_deadline(env, reference_timers):
+    env.start()
+    env.ready()
+    a = request_reference(env, "a" * 32)
+    timer = reference_timers.created[-1]
+    finish_reference(env, a, "checking")
+    reference_timers.advance(14)
+    assert not timer.cancelled and env.bridge.status()["reference_recapture"]["state"] == "checking"
+    reference_timers.advance(15)
+    assert timer.cancelled and env.bridge.status()["reference_recapture"]["state"] == "failed"
+
+
+@pytest.mark.parametrize("action", ["succeeded", "failed", "stop", "detach", "replace", "clear"])
+def test_completion_before_timer_install_never_starts_obsolete_timer(env, reference_timers, monkeypatch, action):
+    import localdarts.live.bridge as bridge_module
+    env.start()
+    env.ready()
+    replaced = []
+
+    def construct(interval, callback, args=(), kwargs=None):
+        timer = reference_timers(interval, callback, args, kwargs)
+        # One-shot hook: model a completion/stop while the timer constructor runs.
+        monkeypatch.setattr(bridge_module.threading, "Timer", reference_timers)
+        request = env.bridge.status()["reference_recapture"]
+        if action in ("succeeded", "failed"):
+            env.bridge._on_reference_recapture(env.bridge._run, {"type": "reference_recapture",
+                "request_id": request["request_id"], "binding": request["binding"],
+                "state": action, "message": "immediate reply"})
+        elif action == "stop":
+            env.bridge.stop()
+        elif action == "detach":
+            env.bridge.detach()
+        elif action == "clear":
+            env.bridge._publish_status(reference_recapture=None)
+        else:
+            env.bridge._cancel_reference("A endet vor Timerinstallation")
+            replaced.append(request_reference(env, "b" * 32))
+        return timer
+
+    monkeypatch.setattr(bridge_module.threading, "Timer", construct)
+    env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision, request_id="a" * 32)
+    obsolete = reference_timers.created[0]
+    assert obsolete.cancelled and not obsolete.started
+    before, sent = env.bridge.status(), list(env.proc.sent)
+    obsolete.fire()
+    assert env.bridge.status() == before and env.proc.sent == sent
+    if replaced:
+        assert env.bridge.status()["reference_recapture"] == replaced[0]
+        assert reference_timers.created[-1].started and not reference_timers.created[-1].cancelled
+    else:
+        assert env.bridge._reference_timer is None
+
+
+def test_timeout_session_lookup_cannot_cancel_a_replacement(env, reference_timers, monkeypatch):
+    env.start()
+    env.ready()
+    a = request_reference(env, "a" * 32)
+    lookup = env.bridge._session
+    replacement = []
+
+    def replace_while_looking_up(match_id):
+        monkeypatch.setattr(env.bridge, "_session", lookup)
+        env.bridge._cancel_reference("A beendet")
+        replacement.append(request_reference(env, "b" * 32))
+        return None
+
+    monkeypatch.setattr(env.bridge, "_session", replace_while_looking_up)
+    reference_timers.created[0].fire()
+    assert env.bridge.status()["reference_recapture"] == replacement[0]
+    assert not reference_timers.created[-1].cancelled
+
+
+def test_timeout_notification_cannot_rebind_a_reentrant_replacement(env, reference_timers, monkeypatch):
+    env.start()
+    env.ready()
+    request_reference(env, "a" * 32)
+    replacement = []
+    notify = env.bridge._on_change
+
+    def start_b_when_a_ends(kind, match_id):
+        if env.bridge.status()["reference_recapture"]["state"] == "failed":
+            monkeypatch.setattr(env.bridge, "_on_change", notify)
+            replacement.append(request_reference(env, "b" * 32))
+
+    monkeypatch.setattr(env.bridge, "_on_change", start_b_when_a_ends)
+    reference_timers.created[0].fire()
+    assert env.bridge.status()["reference_recapture"] == replacement[0]
+    assert env.bridge._run.binding == replacement[0]["binding"]
+    assert not reference_timers.created[-1].cancelled
+
+
+@pytest.mark.parametrize("ending", ["succeeded", "stop"])
+def test_real_reference_timer_thread_ends_after_completion(env, ending):
+    env.start()
+    env.ready()
+    a = request_reference(env, "a" * 32)
+    timer = env.bridge._reference_timer
+    assert timer.is_alive()
+    if ending == "succeeded":
+        finish_reference(env, a)
+    else:
+        env.bridge.stop()
+    timer.join(timeout=1.0)
+    assert not timer.is_alive() and env.bridge._reference_timer is None
+
+
+def test_worker_reply_waiting_for_session_cannot_overwrite_replacement(env, reference_timers, monkeypatch):
+    import threading
+    env.start()
+    env.ready()
+    a = request_reference(env, "a" * 32)
+    entered, release = threading.Event(), threading.Event()
+    target = env.bridge._target
+
+    def wait_before_session_lock(run):
+        entered.set()
+        assert release.wait(3), "reply was not released"
+        return target(run)
+
+    monkeypatch.setattr(env.bridge, "_target", wait_before_session_lock)
+    before_lines = env.counters["lines"]
+    env.proc.feed({"type": "reference_recapture", "request_id": a["request_id"],
+                   "binding": a["binding"], "state": "succeeded", "message": "late A"})
+    try:
+        assert entered.wait(2)
+        env.bridge._cancel_reference("A endet")
+        b = request_reference(env, "b" * 32)
+    finally:
+        release.set()
+    wait_for(lambda: env.counters["lines"] == before_lines + 1)
+    assert env.bridge.status()["reference_recapture"] == b
+    assert env.bridge._reference_visit_guards == {}
+    assert not reference_timers.created[-1].cancelled
+
+
 @pytest.mark.parametrize("request_id", ["", "a" * 31, "a" * 33, "A" * 32, "a" * 31 + "\n", 123, True])
 def test_bridge_rejects_invalid_client_request_id_without_changes(env, request_id):
     env.start()
@@ -106,7 +384,7 @@ def test_lost_success_reply_cannot_allow_takeout_confirmation_after_restart(env,
     if failure == "error":
         env.line({"type": "error", "code": "testdaten", "message": "Abschlussausgabe fehlgeschlagen"})
     elif failure == "timeout":
-        env.bridge._reference_timeout(pending["request_id"])
+        env.bridge._reference_timeout(pending["request_number"])
     restart_worker(env)
     env.board(1, "LEER")
     assert env.view().current_visit_id == visit and len(env.view().darts) == 1
@@ -271,7 +549,7 @@ def test_timeout_or_worker_failure_is_visible(env):
     env.ready()
     response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
     old_binding = env.binding()
-    env.bridge._reference_timeout(response["request_id"])
+    env.bridge._reference_timeout(response["request_number"])
     assert env.bridge.status()["reference_recapture"]["state"] == "failed"
     wait_for(lambda: env.binding() > old_binding)
     assert env.proc.bindings()[-1]["type"] == "bind"
@@ -347,6 +625,15 @@ def test_server_client_request_id_validation_duplicates_and_legacy_fallback(tmp_
         legacy = client.post(path, json=body, headers=SAME)
         assert legacy.status_code == 202 and re.fullmatch(r"[0-9a-f]{32}", legacy.json()["request_id"])
         assert legacy.json()["request_id"] != request_id
+        b = legacy.json()
+        wait_for(lambda: any(m.get("request_id") == b["request_id"] for m in proc.sent))
+        proc.feed({"type": "reference_recapture", "request_id": b["request_id"],
+                   "binding": b["binding"], "state": "failed", "message": "B abgelehnt"})
+        wait_for(lambda: app.state.live.status()["reference_recapture"]["state"] == "failed")
+        before, sent = app.state.live.status(), list(proc.sent)
+        assert client.post(path, json={**body, "request_id": request_id}, headers=SAME).status_code == 409
+        assert app.state.live.status() == before and proc.sent == sent
+        assert get_state(client, mid) == view
 
 
 def test_server_rejects_retry_while_worker_has_not_finished_first_request(tmp_path):
@@ -396,6 +683,8 @@ def test_bridge_dispatch_or_deadline_failure_does_not_leave_checking(env, monkey
             def __init__(self, *args, **kwargs):
                 if phase == "timer_create":
                     raise RuntimeError("injected timer constructor failure")
+            def cancel(self):
+                pass
             def start(self):
                 raise RuntimeError("injected timer start failure")
         monkeypatch.setattr(bridge_module.threading, "Timer", BrokenTimer)
@@ -420,7 +709,7 @@ def test_lost_worker_command_is_bounded_by_timeout_and_protects_darts(env, monke
     monkeypatch.setattr(env.proc.stdin, "write", fail_write)
     response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
     wait_for(lambda: env.bridge._run.stop_written.is_set())
-    env.bridge._reference_timeout(response["request_id"])
+    env.bridge._reference_timeout(response["request_number"])
     assert env.bridge.status()["reference_recapture"]["outcome"] == "unknown"
     assert not [m for m in env.proc.sent if m["type"] == "reference_recapture"]
     env.line({"type": "board", "seq": 3, "binding": env.bridge._run.binding, "board": "LEER", "evidence": "test"})
@@ -431,10 +720,10 @@ def test_old_timeout_and_late_reply_cannot_cancel_a_new_request(env):
     env.start()
     env.ready()
     a = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
-    env.bridge._reference_timeout(a["request_id"])
+    env.bridge._reference_timeout(a["request_number"])
     wait_for(lambda: env.binding() > a["binding"])
     b = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
-    env.bridge._reference_timeout(a["request_id"])
+    env.bridge._reference_timeout(a["request_number"])
     env.line({"type": "reference_recapture", "request_id": a["request_id"], "binding": a["binding"],
               "state": "succeeded", "message": "late A"})
     assert env.bridge.status()["reference_recapture"]["request_id"] == b["request_id"]
