@@ -84,6 +84,9 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   const failures = [];
   const timers = new Map();
   let timerId = 0;
+  let now = 0;
+  const startedAt = Date.now();
+  class ClockDate extends Date { static now() { return startedAt + now; } }
   class Socket {
     constructor() { sockets.push(this); }
     close() { this.onclose?.(); }
@@ -101,7 +104,8 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     history: { replaceState() {} },
     crypto: { randomUUID: () => "test-command" },
     console,
-    setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; },
+    Date: ClockDate,
+    setTimeout: (fn, delay = 0) => { timers.set(++timerId, { fn, at: now + delay }); return timerId; },
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url, init) => {
       requests.push({ url, init });
@@ -112,13 +116,27 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     },
   }, { filename: "app.js" });
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
+  const advanceTime = async (ms) => {
+    const end = now + ms;
+    while (true) {
+      const next = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      const [id, timer] = next;
+      now = timer.at;
+      timers.delete(id);
+      await timer.fn();
+      await settle();
+    }
+    now = end;
+    await settle();
+  };
   await settle();
   if (!sockets.length) failures.push("Kein WebSocket geöffnet");
   sockets[0]?.onopen?.();
   if (initialLive) sockets[0]?.onmessage?.({ data: JSON.stringify({ type: "live", live }) });
   await settle();
   return {
-    requests, nodes, failures,
+    requests, nodes, failures, advanceTime,
     async click(id) { nodes.get(id).listeners.click(); await settle(); },
     async clickSlot(index) { nodes.get("slots").children[index].children[0].listeners.click(); await settle(); },
     async clickBoard(x, y) { nodes.get("board-host").querySelector("svg").listeners.click({ clientX: x, clientY: y }); await settle(); },
@@ -127,7 +145,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     async disconnect() { sockets.at(-1).close(); await settle(); },
     async reconnect() {
       sockets.at(-1).close();
-      for (const [id, fn] of [...timers]) { timers.delete(id); await fn(); }
+      await advanceTime(500);  // only reconnect backoff; do not fire unrelated watchdogs
       await settle();
       sockets.at(-1).onopen?.();
       await settle();
