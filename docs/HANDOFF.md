@@ -2,6 +2,10 @@
 
 Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026: `docs/archiv/HANDOFF-bis-2026-11-07.md`.
 
+## Nachtrag 12.11.2026, 18:10 MEZ: Skill /handoff (E-36)
+
+Separate Hintergrund-Session (nicht die PK-16b-Manager-Session) hat den Skill `/handoff` gebaut und lokal auf `feature/mvp-auto-x01` committet: `.claude/skills/handoff/SKILL.md`, `.claude/hooks/session_handoff.py`, `.claude/hooks/claude-manager.ps1`, Hook-Erweiterung in `context_guard.py` (SessionStart `startup`, SessionEnd) und `.claude/settings.json`. Tests: 33 Einheitstests grün (`python -I -m unittest discover -s .claude/hooks/tests`), echte Wechsel nur im Testprojekt `.local/handoff-test/e2e` mit Haiku; die PK-16b-Arbeit wurde nicht berührt. Bedienung und Grenzen: `.claude/hooks/README.md`, Abschnitt „/handoff“. Der PK-16b-Stand unten gilt unverändert.
+
 ## Stand 12.11.2026, 14:20 MEZ: Fable 5.2 leitet, PK-16c integriert, PK-16b in Nachbesserung
 
 **Auftrag:** Nutzerauftrag 11.11.2026 (E-30): Fable 5.2 ist Manager und arbeitet eigenständig bis zur nächsten
