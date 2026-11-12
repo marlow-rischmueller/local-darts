@@ -43,6 +43,14 @@ Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erke
 - Worker-Ausfall: Spiel bleibt manuell bedienbar. Neustart mit Backoff (1, 2, 5, 10 s, dann 30 s). Laufnummer wechselt, damit `command_id` eindeutig bleibt.
 - Beenden des Servers: `stop`, Frist, dann Prozess beenden. Kein verwaister Kameraprozess.
 - `GET /api/live`: `{enabled, running, ready, reason, cameras, calibration, attached_match, counters}`. WebSocket: `{"type":"live","live":...}` bei Statuswechsel. HTTP-`command_id` mit Präfix `live:` wird gesperrt wie `resume:` und `sys:`.
+- Ergänzung PK-16b (12.11.2026): optionales `board_evidence` (Text oder `null`)
+  im Live-Status, identisch über HTTP und WebSocket. Es enthält die Evidence der
+  letzten nach Bereitschaft, Sequenz und Bindung gültigen Boardmeldung. Veraltete
+  Zeilen ändern es nicht. Ausfall, Besuchswechsel, angenommener Dart und erfolgreiche
+  Neuaufnahme löschen es; die nächste gültige Boardmeldung ersetzt es.
+  Bei Spielzustand `UNBEKANNT` und `board_evidence="referenz_veraltet"` zeigt die UI
+  „Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen“,
+  sofern der bedienbare Neuaufnahme-Knopf (`data-action="recapture-empty"`) vorhanden ist.
 
 ## Präzisierung nach Testentwurf (06.11.2026)
 Öffentliche Form und Zähler stehen in `app/tests/test_live_bridge.py`. Festlegungen:
@@ -93,3 +101,115 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 1. **Atomar:** Bindung und Rebinding-Zähler sind ein gemeinsamer Wert, unter einer Sperre gesetzt und gelesen. Kein Fenster, in dem ein Zähler ohne zugehörige Bindung sichtbar ist.
 2. **`LEER` wiederholen:** Nach jeder neuen Marke (`bind`, `reset_visit`) sendet der Worker `LEER` mit der neuen Bindung erneut, wenn der Automat aktuell ein bestätigtes `LEER` hält und seither keine Bewegung lag. So kann ein von der Bridge als veraltet verworfenes `LEER` den Wiederanlauf nicht blockieren. Die Bridge muss wiederholtes `LEER` idempotent behandeln.
 3. Integrationstest Worker–Bridge: Ausfall, neues `LEER`, manuelle Revision mit neuer Bindung, wiederholtes `LEER`, Bridge verlässt `UNBEKANNT`.
+
+## PK-16b: Leerbild im laufenden Spiel neu aufnehmen (Nachbesserung 12.11.2026)
+
+- `POST /api/matches/{match_id}/reference-recapture`: striktes JSON
+  `{confirmed:true, base_revision:<aktuelle Revision>, request_id?:<32 kleine Hex-Zeichen>}`.
+  Die UI erzeugt die Kennung vor dem POST aus `crypto.randomUUID()` ohne Bindestriche;
+  sie bleibt für diese Anfrage unverändert. Das optionale Body-Feld muss exakt
+  `[0-9a-f]{32}` entsprechen; explizites `null` ist ungültig (422).
+  Ohne Feld erzeugt die Bridge weiterhin `uuid4().hex` für bestehende Clients.
+  Die Bridge speichert die letzten 256 angenommenen Kennungen in FIFO-Reihenfolge
+  über Worker-Neustarts hinweg. Jede Wiederverwendung aus diesem Speicher wird
+  mit 409 ohne Zustandsänderung oder weiteren Workerauftrag abgelehnt. Abgelehnte
+  Aufrufe verändern auch die FIFO-Reihenfolge nicht. Dieser Speicher ist nicht
+  über Serverneustarts persistiert. Nach Verdrängung ist eine Kennung wieder
+  annehmbar; jede neue Anfrage erhält eine frische Worker-Bindung (`bind`, kein
+  Automatenreset), damit alte Antworten auch dann nicht wirken können.
+  Expliziter Bestätigungsdialog
+  in der Live-UI. Antwort `202` mit Anfragezustand; `409` bei fehlender Bestätigung,
+  veraltetem Stand, anderer Spielbindung, Nichtbereitschaft oder laufender Anfrage;
+  ungültiges Schema `422`. Bestehender lokaler Origin-/Header-Schutz gilt.
+- Bridge → Worker: `{type:"reference_recapture", request_id, binding, confirmed:true}`.
+  Worker → Bridge: `{type:"reference_recapture", request_id, binding,
+  state:"checking"|"succeeded"|"failed", message, at, measurements?, capture_ref?}`.
+  `request_id` ist je Anfrage eindeutig; Antworten alter Läufe/Bindungen oder fremder
+  Anfragen wirken nicht. Die Antwort ist **kein Spielkommando** und verbraucht keine
+  Spielrevision. `GET /api/live` und bestehender WebSocket-Livekanal liefern den letzten
+  Zustand unter `reference_recapture`. Bridge-Frist: 15 s; Worker-Frist: 10 s,
+  auch bei einer schweigenden Quelle. Kein automatischer Neuversuch.
+  Der Live-Anfragezustand enthält zusätzlich `request_number`: eine fortlaufende
+  Nummer pro Bridge-Instanz. Der Bridge-Timer bindet sich ausschließlich an diese
+  konkrete Anfrage, nicht an ihre Kennung. Erfolg, Ablehnung, Abbruch, Ersetzen,
+  Workerende/-wechsel sowie Stop/Shutdown canceln den Timer; nach einem Abschluss
+  vor der Installation wird er nicht mehr gestartet. Bereits laufende verspätete
+  Callbacks prüfen die Nummer erneut, auch nach dem Sitzungslookup. Übergabefehler
+  und die Prüfung vor Trefferschutz/Ergebnis behandeln die Nummer ebenso strikt.
+  Die Bridge entwertet nach Timeout die Bindung per `bind`, damit auch eine noch
+  wartende Worker-Anfrage vor einer späteren Übernahme abbricht.
+  Die UI ordnet HTTP-Bestätigung und WebSocket-Ergebnisse ausschließlich über
+  Gleichheit mit der beim Klick festgelegten `request_id` zu. Kein Übernehmen einer
+  Kennung aus HTTP oder WebSocket. Ein fremder Zustand beendet keine laufende
+  eigene Anfrage; ein passendes WS-Endergebnis wirkt bereits vor HTTP.
+  HTTP 202 ohne gültigen Zustand/passende Kennung wird ignoriert und verändert
+  weder Zuordnung noch bekanntes Ergebnis. Bis zum eigenen Endergebnis oder der
+  lokalen 20-s-Frist ist der Knopf gesperrt, auch bei Doppelklick. Die Frist löst
+  nur die Sperre: Spätes eigenes Ende ersetzt den vorläufig unbekannten Ausgang;
+  ein älteres A kann höchstens als Zusatzinformation neben B erscheinen, niemals
+  dessen Ergebnis überschreiben. Kennung, Workerauftrag, Journal und Liveantwort
+  verwenden denselben Wert; die Bridge verhindert weiterhin parallele Aufnahmen.
+  Der Bridge-Zustand enthält zusätzlich den Anfragekontext `match_id`, `visit_id`
+  und `protect_visit` (aktive Darts bei Anfragebeginn). Kann die Antwort wegen
+  Ausfall, Rebinding oder Timeout nicht eindeutig zugeordnet werden, meldet die
+  Bridge `state:"failed", outcome:"unknown"`: Dies sagt nichts darüber aus,
+  ob der Worker bereits übernommen hat. Der gebundene Visit bleibt bei aktiven
+  Darts vorsorglich geschützt. Eine eindeutige Worker-Ablehnung erzeugt keinen
+  neuen Schutz.
+- Während der Prüfung keine normalen Dart-/Boardausgaben; die Bridge verwirft auch
+  noch unterwegs befindliche Spielzeilen. Mindestens drei **nach Anfragebeginn neu
+  gelesene** Bildsätze, fortlaufende Zeitstempel **jeder** Kamera, unveränderte
+  Generation und bestätigte Identität sind Pflicht. Alter und Bildlücken maximal
+  gemäß unverändertem `MachineConfig.max_frame_gap_s`. Fehlende Metadaten, Frames,
+  Kamerawechsel, Rücksprung oder Stillstand einer Kamera brechen ab.
+- Annahmekriterium wie beim Start: drei frische, per Bildinhalt identifizierte
+  Kameras, mindestens 1 s ununterbrochene Ruhe über mehrere neue Bildsätze nach
+  dem unveränderten Bewegungsmaß der DetectionMachine, dann `compensate` gegen
+  die Kalibrierreferenz mit unveränderter Driftgrenze (derzeit 12 px). Bewegung
+  beginnt die Ruhezeit erneut; bei Timeout nennt die Antwort Bewegung/fehlende
+  Frische. Fehlende Kamera bzw. gescheiterte Lagekompensation nennen ihren Grund.
+  Pixelnähe zur bisherigen oder ursprünglichen Leerreferenz ist kein
+  Annahmekriterium. Ob das Board tatsächlich leer ist, bestätigt der Nutzer
+  im Dialog; die Software kann das ebenso wenig unabhängig prüfen wie beim Start.
+- Alle drei Homographien werden neu bestimmt und ein neuer Automat mit neuer
+  Leerreferenz aufgebaut. Archivierung und Prüfungen erfolgen vor dem atomaren
+  Austausch. Scheitert eine Kamera, Kompensation oder Archivierung, bleibt der
+  bisherige Automat samt Referenz aktiv. Ein unvollständiger Bildsatz läuft
+  auch während der Neuaufnahme durch `feed(None)`, `_untrusted` und
+  `ready=false`; danach gelten die normalen Wiederanlaufregeln (`LEER`/Reset).
+- Voraussetzung ist `--test-data-dir`: altes und neues Referenzbild aller drei Kameras
+  werden als geprüftes Vorher-/Nachher-PNG-Paar in einem neuen Capture archiviert,
+  inklusive Messwerten, Quellzeitstempeln, Bindung, Kontext und Vorgängerreferenz.
+  Erst nach vollständiger Veröffentlichung wird die Referenz im Speicher atomar
+  getauscht; kein Überschreiben der Kalibrierung, Originalbilder oder früherer Captures.
+  Ereignisse mit UTC-Journalzeit und Workerzeit sowie stderr-Diagnose halten auch
+  Ablehnungen fest. Bei Archivfehler bleibt die bisherige Referenz aktiv.
+  Die Serialisierung und Journalisierung der Abschlussmeldungen erfolgen vor
+  dem Austausch unter `direction="prepared_output"`. Solche Journaleinträge sind
+  Vorbereitungen, kein Beleg einer erfolgten Übernahme/Ausgabe. Der abschließende
+  Austausch umfasst Automat, Homographien, Referenzkennung und sämtliche
+  Referenz-/Basismetadaten gemeinsam; unmittelbar davor Stop/Shutdown prüfen.
+  Bei Ausgabefehler danach bleibt der neue Zustand installiert. Capture-Fehlerpfad:
+  Journal deaktivieren, erfolgte Übernahme melden, `testdaten` und nicht bereit;
+  niemals nachträglich „Leerbild nicht übernommen“ melden.
+  PK-16c-Erneuerungen erhöhen die öffentliche `reference_version` des Automaten;
+  der Worker führt `_reference_at` und `_reference_metadata` nach jedem `feed`
+  mit, sodass das nächste Backup die tatsächliche Herkunft beschreibt.
+- Spielstand, Visit und gewertete Treffer bleiben erhalten; die interne
+  Vergleichsbasis und bekannten Projektionen des Workers werden mit dem neuen
+  Automaten neu aufgebaut. Nach `succeeded` sendet der Worker `LEER` mit Evidence
+  `leerbild_neu`. Ohne aktive (nicht entfernte) Darts im aktuellen Visit gibt die
+  Bridge es als `ObserveBoard` weiter und schärft die Automatik. Mit aktiven Darts
+  unterdrückt sie dieses und alle weiteren `LEER` dieses Visits unter Sitzungssperre:
+  kein automatischer Abschluss, keine verlorenen Treffer. Der Nutzer bestätigt
+  mit „Weiter“. Nach dem Besuchswechsel wiederholt `_resend_leer` das bestätigte,
+  seither ungestörte `LEER` mit neuer Bindung und schärft die neue Aufnahme.
+  Der Schutz ist in der Bridge je Match-ID/Visit-ID gespeichert und überlebt
+  Worker-Neustart und Reconnect. Er endet bei Besuchswechsel, Spielende oder
+  wenn keine aktiven Darts mehr vorhanden sind. Er ist nicht persistiert:
+  Serverneustart verliert ihn; die bestehende `RECOVERY_PRUEFUNG` gilt weiterhin.
+  Keine Erweiterung des Spielereignismodells in PK-16b.
+  Eine fehlgeschlagene Anfrage erzeugt kein künstliches `LEER`; die normale
+  Erkennung und Wiederanlaufregel bleiben aktiv.
+  Neue Referenzen gelten für den aktuellen Worker-Lauf; Neustart lädt weiterhin
+  die Originalkalibrierung. Kein Hardware-/Qualitätsnachweis durch Simulation.
