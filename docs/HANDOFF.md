@@ -31,8 +31,13 @@ Bericht, mit diesem Prompt neu starten (read-only, Effort high). Entwurf der Tes
 `docs/m3/PK-16-spieltest-anleitung.md` (nach dem Merge von PK-16b gegen die echte Oberfläche abgleichen:
 Knopf- und Meldungstexte).
 
+**Nachtrag 15:00 Uhr:** PK-16b Review Runde 2: NACHBESSERN (2 HOCH, 1 MITTEL, 1 NIEDRIG, alle berechtigt; siehe
+`docs/reviews/PK-16.md`). Codex-Session des Implementierers fortgesetzt mit `.local/prompts/pk16b-impl-3.md`
+(Protokoll `.local/reviews/pk16b-impl-3.log`; Session-ID steht im Kopf von `pk16b-impl-2.log`). Danach: Manager
+prüft und committet, Review Runde 3 (Prompt aus Runde 2 anpassen: Umfang ab dem letzten Commit, Befunde der Runde 2).
+
 ### Sofort weiter (neue Session)
-1. **PK-16b:** (Bericht des Implementierers und Commit sind erledigt, siehe Nachtrag; weiter ab Review.) Änderungen im Worktree `pk16b2` selbst prüfen
+1. **PK-16b:** (Stand siehe Nachträge oben.) Änderungen im Worktree `pk16b2` selbst prüfen
    (Vision: `test_reference_recapture.py`, `test_live.py`, `test_pk16c_*`, `test_detection_machine.py`; App: ganze
    Suite und Node-Tests), committen (die Codex-Sandbox kann nicht committen), dann unabhängiges Codex-Review
    (frische Session, read-only; Prüfpunkte aus `.local/reviews/pk16b-review-prompt-1.md` plus die sechs Punkte aus
