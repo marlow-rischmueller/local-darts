@@ -42,6 +42,11 @@ class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False, frozen=True)
 
 
+class ReferenceRecaptureRequest(_Body):
+    confirmed: bool
+    base_revision: Revision
+
+
 class NewMatch(_Body):
     players: Annotated[list[Player], Field(min_length=1, max_length=4)]
     start_score: int = 501

@@ -37,6 +37,9 @@ const app = {
   socket: null,
   attempt: 0,
   timer: null,
+  referencePending: false,
+  referenceContext: null,
+  referenceNotice: null,
 };
 
 function uuid() {
@@ -138,6 +141,7 @@ function connect() {
       if (msg.type === "state") { if (msg.report) app.report = msg.report; applyState(msg.state); }
       if (msg.type === "live") {
         app.live = msg.live;
+        app.referenceNotice = null;
         render();
       }
     } catch { /* ungültige Nachricht ignorieren */ }
@@ -226,6 +230,13 @@ async function send(build, lockKey, cooldownMs = 0) {
 function renderLive() {
   renderDiagnostics();
   const live = app.live;
+  const recapture = live?.reference_recapture;
+  const button = $("reference-recapture");
+  button.hidden = !live?.enabled;
+  button.disabled = !live?.ready || live.automation === "gestoppt" || !app.state
+    || app.state.status !== "LAEUFT" || live.attached_match !== app.matchId
+    || app.referencePending || recapture?.state === "checking";
+  show($("reference-status"), app.referenceNotice || recapture?.message || "");
   if (!live || !live.enabled) { show($("live-status"), ""); return; }
   const active = live.ready && live.automation === "aktiv";
   const parts = [active ? "Live-Erkennung bereit" : "Live-Erkennung ausgefallen oder nicht bereit. Manuell weiterspielen."];
@@ -520,6 +531,47 @@ function buildPad() {
   $("confirm-yes").addEventListener("click", () => {
     dlg.close();
     send((cid) => newCommand("abort", {}, () => cid), "abort");
+  });
+  const referenceDialog = $("reference-confirm");
+  $("reference-recapture").addEventListener("click", () => {
+    if ($("reference-recapture").disabled) return;
+    app.referenceContext = { matchId: app.matchId, revision: app.state.revision };
+    referenceDialog.showModal();
+    $("reference-no").focus();
+  });
+  $("reference-no").addEventListener("click", () => referenceDialog.close());
+  referenceDialog.addEventListener("close", () => $("reference-recapture").focus());
+  $("reference-yes").addEventListener("click", async () => {
+    if (!referenceDialog.open || app.referencePending) return;
+    const context = app.referenceContext;
+    referenceDialog.close();
+    if (!context || context.matchId !== app.matchId || context.revision !== app.state?.revision
+        || $("reference-recapture").disabled) {
+      app.referenceNotice = "Spielstand oder Live-Status geändert. Leerbildaufnahme erneut öffnen.";
+      renderLive();
+      return;
+    }
+    app.referencePending = true;
+    app.referenceNotice = "Leerbildaufnahme angefordert. Keine Darts werfen.";
+    renderLive();
+    try {
+      const response = await api("POST", `/api/matches/${encodeURIComponent(context.matchId)}/reference-recapture`,
+        { confirmed: true, base_revision: context.revision });
+      if (response.code === 202) {
+        app.referenceNotice = null;
+        // A terminal WebSocket answer can arrive before the HTTP acknowledgement.
+        if (app.live && (!app.live.reference_recapture || app.live.reference_recapture.state === "checking")) {
+          app.live.reference_recapture = response.data;
+        }
+      } else {
+        app.referenceNotice = typeof response.data?.detail === "string" ? response.data.detail : "Leerbildaufnahme abgelehnt. Live-Status prüfen.";
+      }
+    } catch {
+      app.referenceNotice = "Keine Bestätigung vom Server. Leerbildstatus prüfen, bevor erneut aufgenommen wird.";
+    } finally {
+      app.referencePending = false;
+      renderLive();
+    }
   });
   $("cancel-correct").addEventListener("click", () => { app.correcting = null; app.inputGen++; render(); });
   document.addEventListener("keydown", (ev) => {
