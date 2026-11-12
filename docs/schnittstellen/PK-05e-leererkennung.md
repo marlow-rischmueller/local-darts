@@ -65,3 +65,107 @@ Die Befunde zeigen synthetische Randfälle; weitere Regelrunden ohne echte Würf
 - **Teilentnahme mit gleichzeitigem Lagesprung 1 px** kann einen `UNSICHER`-Kandidaten erzeugen: provisorisch, sichtbar, korrigierbar. Gemessener Sprung bisher unter 0,7 px.
 - **`LEER` bleibt aus** bei künstlich geschrumpfter Maske und Lagesprung: Sichere Richtung; Weiterschalten bleibt manuell möglich.
 - **`0008_P02-02-before`:** Trefferereignis ohne Dartänderung, Ursache offen; beim ersten Spieltest gezielt beobachten.
+
+## PK-16c: Messung und Umsetzung vom 11.11.2026 (REPLAY)
+
+Nur lesend, 350 mm, Toleranz 2 px, Differenzschwelle 25 unverändert. Dev/Probe:
+alle drei Burstbilder je Zustand gegen Bild 0 des Szenen-Leerzustands; effektive
+Belegung aus `load_truth`, ausschließlich Splits `dev`/`probe`. Live: beide Läufe
+vom 07.11., jeweils frühestes `before` als Ersatzreferenz (echte Startreferenz
+fehlt); bekannte erste Darts pro Aufnahme als leere `before`-Bilder, R1
+`binding-7-seq-11/after` als dokumentiertes leeres Entnahmebild. Übrige `after`
+als belegte Beispiele, keine Ground Truth der Trefferfelder.
+
+Je Zelle: **leer Maximum / belegt Minimum**, Pixel; alle Kamerabilder, keine
+Auswahl nach Erkennungsergebnis. Anzahl je Kamera: Haupt 138 leer/189 belegt,
+Probe 51/78, Live R1 3/7, Live R2 10/28. Referenzbilder selbst sind enthalten.
+
+| Quelle | S15 Summe; größte Fläche | S16 Summe; größte Fläche | S20 Summe; größte Fläche |
+|---|---|---|---|
+| `datasets/haupt-teil1-2026-11-06` | 25/589; 4/314 | 28/513; 5/293 | 32/442; 4/377 |
+| `datasets/probe-2026-11-06` | 11/572; 4/199 | 22/684; 10/537 | 15/713; 5/252 |
+| `live501/captures/2026-11-07T172104…` | 17/449; 4/255 | 195/753; 14/432 | 69/6157; 12/5156 |
+| `live501/captures/2026-11-07T173038…` | 9/536; 3/198 | 16/746; 5/291 | 13/1117; 8/795 |
+
+Datenstamm `%USERPROFILE%/LocalDartsData`; Rohwerte mit Min/Median/Max je Kamera
+im Worktree `.local/pk16c/measurements.json` und `measurement-summary.json`,
+Skript `.local/pk16c/measure.py`. Kein Holdout geöffnet.
+
+**Messlücke:** Für eine gemeinsame Blobgrenze liegt der beidseitige Faktor-3-Bereich
+bei 42 bis 66 px (14 × 3, 198 / 3); der Entwurfsstartwert 40 reicht nicht ganz.
+Für die Summe ist der Bereich leer: mindestens 585 px gegen höchstens 147,3 px
+(195 × 3, 442 / 3), Lücke 437,7 px. Selbst kamerabezogen scheitert S16
+(mindestens 585 gegen höchstens 171). Die Summengrenze 600 hätte 3,08 Abstand
+zum Leermaximum, aber keinen Faktor 3 zum schwächsten belegten Bild.
+Für das kombinierte UND-Kriterium ist der Nachweis dagegen erreichbar:
+`max(größte_Fläche / 48, Summe / 600)` liegt bei leeren Bildern höchstens bei
+0,325, bei belegten mindestens bei 4,125. Die Entscheidungsgrenze 1 hat damit
+Abstand **3,08 zur leeren und 4,13 zur belegten Seite**. Das ist ein Nachweis für
+die gemeinsame Leerentscheidung, ausdrücklich kein unabhängiger Nachweis für
+die Summe. Keine Anpassung eingefrorener Einzeldart-Parameter.
+
+**Implementierte Werte:** `empty_max_blob_px = 48` (Abstände 3,43 zum
+Leermaximum und 4,13 zum belegten Minimum); `empty_max_total_px = 600` bleibt
+der Entwurfsstartwert als zusätzliche Sicherung, ohne behaupteten beidseitigen
+Faktor-3-Nachweis. Die Messlücke wird nicht durch Nachstimmen verdeckt.
+`empty_radius_mm = 350`, `stale_after_s = 5`. Die alte Zahl
+`empty_max_full_px = 60` bleibt für bestehende Diagnoseaufrufer verfügbar,
+entscheidet aber nicht mehr über `LEER`.
+
+Die Prüfung läuft je Bildsatz. Komponenten werden erst bestimmt, wenn die Summe
+größer als die Blobgrenze und höchstens die Summengrenze ist; nur bei einem
+Boardwechsel fordert die Diagnose die exakte größte Fläche zusätzlich an.
+Masken und Prüfwerte werden innerhalb eines Bildsatzes wiederverwendet.
+Jedes bestätigte `LEER` erneuert Referenz und Min/Max-Grenzen aus dem aktuellen
+Bildsatz; `reset_visit`, Teilentnahme und Referenzalter tun dies nicht.
+Präsenz und Fehlkamerazahl verwenden die beim Merken gespeicherte Fläche je
+Kamera, auch nach Maskenschrumpfung.
+
+Nettoentnahme ohne neue tolerante Struktur außerhalb geweiteter Dartmasken hat
+Vorrang vor der Trefferanalyse. Gegenüber dem letzten Stand tolerierte kleine
+Lage-/Lichtänderungen mit weiterhin vorhandenen bekannten Darts erzeugen keinen
+Treffer und gelten nach einer vorübergehenden Abdeckung wieder als `BELEGT`.
+Anhaltende ruhige Abweichung ohne vorhandenen bekannten Dart führt nach 5 s
+einmalig zu `UNBEKANNT/referenz_veraltet`; sie erneuert die Referenz nie.
+Boardwechsel führen Diagnosewerte mit und speichern bei aktiver Erfassung
+Teilentnahme, Leer nach Darts und Referenzalter über denselben Capture-/Journalpfad
+wie Darts. Der dreifeldrige `BoardChanged`-Vertrag bleibt erhalten; der Worker
+liest den Diagnose-Snapshot vor einer möglichen Referenzerneuerung separat.
+
+**Laufzeit vorher:** unveränderter Automat aus `03b8332`, Radius ausdrücklich
+350 mm; R1 Entnahmebild `binding-7-seq-11/after` bzw. belegtes
+`binding-2-seq-10/after`, Referenz `binding-1-seq-2/before`. `_near_empty`,
+je 10 Aufwärmungen + 100 Messungen, drei Kameras 1280 × 720, keine bekannten
+Darts: Median 9,64 / 4,59 ms, P95 16,52 / 6,38 ms (leer / belegt).
+Rohwerte `.local/pk16c/baseline-timing.json`; Rechnerlast nicht kontrolliert.
+
+**Direkter Vorher/Nachher-Vergleich:** Derselbe Bildsatz, jeweils 10 Aufwärmungen
+und 200 Messungen, Maskencache je Messung geleert, keine bekannten Darts;
+vorher erneut der Code aus `03b8332` mit 350 mm, nachher PK-16c. Unter parallelen
+Testläufen: leeres Entnahmebild Median **17,00 → 28,14 ms**, P95
+21,59 → 34,75 ms; belegt Median **7,98 → 6,40 ms**, P95 10,67 → 8,23 ms.
+Der alte Code lehnt das Entnahmebild ab, PK-16c erkennt es als nahe leer.
+Dies ist ein CPU-Replay an Originalbildern, kein Kameralauf; wechselnde
+Rechnerlast begrenzt den Laufzeitvergleich. Skript `.local/pk16c/benchmark.py`,
+Rohwerte `.local/pk16c/timing-final.json`.
+
+**Prüfungen des aktuellen Stands (SIMULIERT/REPLAY):**
+`replay-final.log/xml`: 44 bestanden (31 synthetische PK-16c-Fälle, beide R1-Replays,
+3 Worker-Diagnosefälle, 7 bestehende Hand-Datensatzfälle und eine synthetische
+Rauschprämisse). Kein Phantomdart
+bei den beiden R1-Entnahmen; nächster Dart wird wieder gemeldet. Zyklischer
+Hand-Replay: 0 falsche `LEER`, 0 Treffer bei Entnahmen, keine fehlende vollständige
+Entnahme. PK-14-CLI mit `--modus automat --lage keine`: **32/32 Entnahmen**, 85
+Platzierungen, 0 Ereignisse ohne Platzierung; 70 korrekt `UNSICHER`, 14 falsch
+`UNSICHER`, 1 nicht erkannt, 0 `SICHER`. Ausgabe `.local/pk16c/pk14-final/`.
+App-Kompatibilität (Bridge/Diagnoseübernahme): 72 bestanden. Bestehende Tests und
+`observe.py`, `fuse.py`, `DetectionConfig`, PK-05 Runde 4 unverändert.
+Gesamte Vision-Suite ohne Echtdaten: **2200 bestanden, 102 übersprungen, 0 Fehler**
+(2302 gesammelt, 1850,23 s; `.local/pk16c/vision-all-final.log/xml`). Fokusdateien
+im Endstand über Gesamtlauf und Replay: Automat 89/89, Leerprüfung 63/63,
+Bewegung 29/29, `test_live.py` 69/69. Enthalten sind die bestehenden
+Sicherheits-Sweeps mit den beiden Standardseeds; frischer Kontrollseed mangels
+Umgebungsvariable übersprungen. Shell-Exit 1 durch native stderr-Ausgabe der
+PNG-Fehlerfälle separat reproduziert, JUnit bestätigt `failures=0/errors=0`.
+Keine unabhängige Freigabe und kein Kameratest; Schwellen bleiben auf diese
+wenigen aufgezeichneten Entnahmen begrenzt.
