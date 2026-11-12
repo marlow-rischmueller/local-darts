@@ -189,3 +189,28 @@ Ergebnis als im Hauptbranch.
 die tolerante Maske unsichtbar, wie vor PK-16c), sondern: der vollständige Dart ist nie leer, die Referenz wird nie
 zum Dartbild, das ursprüngliche Leerbild wird wieder `LEER`, und es gibt entweder einen Treffer oder
 `referenz_veraltet`, keinen stillen Hänger.
+
+## 7. Entscheidung zu K (12.11.2026, ersetzt K aus §6)
+
+Messung des Implementierers: Weder die Menge noch die räumliche Verteilung der einfachen Änderung trennt einen
+Lage- oder Lichtsprung von einem Dart (aktive Rasterzellen: Sprünge 52 bis 97 %, echte Einzeldarts aus Dev und Probe
+12,5 bis 94 %, weil das Board beim Stecken selbst wandert; bester Abstand 0,97 statt 1,5). Die zweite Bedingung aus
+§6-K entfällt deshalb.
+
+**K′ – Nichts Neues ohne tolerante Fläche.** Zeigt die tolerante Abweichung gegenüber `_base` in keiner Kamera eine
+zusammenhängende Fläche ab `fresh_min_blob_px` (20), ist nichts hinzugekommen und nichts verschwunden: Stand halten,
+kein Treffer, keine große Abdeckung, kein unerklärtes Erscheinen. Die Prüfung steht vor der Abdeckungsprüfung.
+
+Begründung und Abwägung:
+- Ohne K′ erzeugt ein Sprung von 0,7 bis 1,0 px bei steckenden Darts einen Zusatztreffer (falsche Wertung), bei 1,5 px
+  `UNBEKANNT`. Der echte Datensatz enthält genau so ein Zusatzereignis (`0008_P02-02-before`).
+- Echte Darts liefern in der schwächsten Kamera mindestens 198 Pixel tolerante Fläche, also Faktor 10 über der
+  Schwelle; alle 85 Platzierungen und 22 Live-Folgedarts liegen darüber. Die Reviewfälle (0 / 132) mit 59 / 60 / 2 und
+  der 2-Pixel-Außentreffer mit 113 / 110 / 45 Pixeln liegen ebenfalls darüber und laufen in die Trefferauswertung.
+- **Dokumentierte Grenze:** Ein Folgedart, der in allen drei Kameras vollständig innerhalb von 2 Pixeln um die
+  Silhouette eines Altdarts liegt, wird nicht ausgewertet (Reviewfall (1 / 130): 0 Pixel in allen Kameras). Das
+  setzt zwei Darts mit derselben Lage im Raum voraus, deren Spitzen 18 mm auseinander liegen; bei festen Körpern und
+  drei um 120° versetzten Kameras ist das nicht erreichbar, es entsteht nur in der Simulation mit identischer Neigung.
+  Das Board bleibt dabei `BELEGT`, nie `LEER`; der fehlende Dart wäre von Hand nachzutragen.
+
+`test_02[nah_1_130]` prüft deshalb nur noch: höchstens ein Treffer, kein `LEER`, Board `BELEGT`.
