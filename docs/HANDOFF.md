@@ -2,7 +2,7 @@
 
 Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026: `docs/archiv/HANDOFF-bis-2026-11-07.md`.
 
-## Stand 12.11.2026, 13:10 MEZ: Fable 5.2 leitet, PK-16c vor Review Runde 3
+## Stand 12.11.2026, 14:20 MEZ: Fable 5.2 leitet, PK-16c integriert, PK-16b in Nachbesserung
 
 **Auftrag:** Nutzerauftrag 11.11.2026 (E-30): Fable 5.2 ist Manager und arbeitet eigenständig bis zur nächsten
 Nutzeraktion; Codex implementiert, testet und prüft (Review immer in anderer, frischer Session). Ziel: vollständiges
@@ -10,51 +10,44 @@ Nutzeraktion; Codex implementiert, testet und prüft (Review immer in anderer, f
 **Hardware:** Lichtring und Beleuchtung sind seit 11.11. aus (Nutzer abwesend). Keine Kameratests, bis der Nutzer
 Bereitschaft und Licht meldet. Bisher war keine Kamera nötig.
 
-**Branch:** `feature/mvp-auto-x01`, kein Push, kein Merge nach `main`. Uncommittet nur die zwei Auftragsdateien im Stamm.
-**Nachtrag 13:40 Uhr:** Review Runde 3 (`pk16c-review-3.md`, Stand `be4ffc5`): NACHBESSERN mit nur einem MITTEL-Befund
-(`test_02b` stellte den Fehler aus Runde 2 nicht nach; „die Produktkorrektur funktioniert“). Test korrigiert und
-committet (Branch-HEAD nach `be4ffc5`; vom Manager gemessen: gegen den Quellstand `a06e83f` rot, auf HEAD grün).
-**Gestartet:** Review Runde 4 (`.local/reviews/pk16c-review-prompt-4.md` → `pk16c-review-4.md`) und die volle
-Vision-Suite auf `be4ffc5` (→ `.local/pk16c/results/pk16c-vision-full-v3.txt`, Produktivcode identisch zum HEAD).
-Fehlen diese Ergebnisdateien, Schritt 1 und 2 unten selbst ausführen (Schritt 2 mit Prompt 4 statt 3).
+**Branch:** `feature/mvp-auto-x01` (`3ea26a5` plus Doku), kein Push, kein Merge nach `main`. Uncommittet nur die zwei
+Auftragsdateien im Stamm.
+**Integriert und freigegeben:** PK-16a, PK-16d, **PK-16c** (Review Runde 4 FREIGABE, gemergt `3ea26a5`; Leerradius
+wieder 350 mm). Suiten: PK-16c-Branch voll mit Echtdaten 2311 grün, 1 rot (bekannter Replaytest, im Hauptbranch
+`xfail`), 3 `xfail`; integrierter Stand gezielt 79 grün, 4 `xfail`; App 1112 grün, 4 übersprungen.
+**Laufend (gestartet 14:20):** Codex-Implementierer für PK-16b im Worktree `.local/worktrees/pk16b2`
+(Branch `feature/pk16b-leerbild-v2`, Merge-Commit der ersten Fassung liegt vor), Auftrag
+`.local/prompts/pk16b-impl-2.md`, Bericht `.local/reviews/pk16b-impl-2.md`, Protokoll `pk16b-impl-2.log`.
+Der Hintergrundbefehl hängt an der Manager-Session. Fehlt der Bericht und ist der Worktree unverändert, neu starten
+(Bash): `cd <Repo>/.local/worktrees/pk16b2 && codex exec -s workspace-write -c model_reasoning_effort="high" -o
+<Repo>/.local/reviews/pk16b-impl-2.md - < <Repo>/.local/prompts/pk16b-impl-2.md > <Repo>/.local/reviews/pk16b-impl-2.log 2>&1`.
 Achtung bei Vergleichsläufen gegen alten Quellcode: `vision/pyproject.toml` setzt `pythonpath = ["src"]`; mit
 `-o "pythonpath=<anderer src-Ordner>"` übersteuern.
 
 ### Sofort weiter (neue Session)
-1. **PK-16c, Worktree `.local/worktrees/pk16c`, Branch `feature/pk16c-entnahme`, `be4ffc5` (sauber, alles committet).**
-   Vom Manager auf `be4ffc5` geprüft: 47 PK-16c-Tests grün, 3 `xfail` (bekannte Grenze); Datensatz alle 85 Ergebnisse
-   identisch zum Hauptbranch (70 korrekt, 1 `SICHER`, 0 falsch `SICHER`, Entnahme 32 von 32, 1 Zusatzereignis wie
-   Hauptbranch). **Noch nicht auf `be4ffc5` gefahren:** `test_detection_machine.py`, `test_detection_empty.py`,
-   `test_detection_motion.py`, `test_live.py` und die volle Vision-Suite (auf dem Vorgänger `a06e83f`: 2313 grün, rot
-   nur der bekannte Replaytest, der nach dem Merge `xfail` ist).
-   Befehl: `$w="<Repo>\.local\worktrees\pk16c"; $env:PYTHONPATH="$w\vision\src"; $env:LOCALDARTS_TEST_DATA="<Repo>\.local";
-   $env:LOCALDARTS_LIVE501_DATA="$env:USERPROFILE\LocalDartsData\live501"; cd $w\vision;
-   <Repo>\vision\.venv\Scripts\python.exe -m pytest -q --tb=line -p no:cacheprovider --basetemp (Join-Path $env:TEMP ...)`
-   (rund 45 min, als Hintergrundbefehl).
-2. **Review Runde 3** starten (Bash, Hintergrund):
-   `cd <Repo>/.local/worktrees/pk16c && codex exec -s read-only -c model_reasoning_effort="high" -o <Repo>/.local/reviews/pk16c-review-3.md - < <Repo>/.local/reviews/pk16c-review-prompt-3.md > <Repo>/.local/reviews/pk16c-review-3.log 2>&1`
-3. Bei FREIGABE: `git merge --no-ff feature/pk16c-entnahme` in `feature/mvp-auto-x01` (keine Konflikte erwartet; die
-   `xfail`-Markierung E-33 des Hauptbranches bleibt), danach Vision-Suite gezielt und App-Suite, Doku nachziehen.
-   Bei NACHBESSERN: Befund sachlich prüfen, Entwurf fortschreiben (§9), Codex-Implementierer, erneutes Review.
-4. **PK-16b nachbessern:** Worktree `.local/worktrees/pk16b2` mit Branch `feature/pk16b-leerbild-v2` vom integrierten
-   Stand anlegen, `feature/pk16b-leerbild` (`d87908f`) hineinmergen (Konflikte in `live.py` und `machine.py` zu
-   erwarten, Manager löst sie oder lässt die Marker für Codex stehen und committet selbst), dann Codex mit
-   `.local/prompts/pk16b-impl-2.md`, Suiten, unabhängiges Review, Merge.
-5. Gesamtsuiten auf dem integrierten Stand (Vision mit Echtdaten, App, Node), dann **Testanleitung für den Nutzer**
-   (Entnahme, Teilentnahme, Leerbild-Neuaufnahme, Außentreffer, vollständiges 501 bis Checkout) und anhalten.
-6. Danach nach Bedarf: PK-16g (Lageausgleich), PK-16f (Vorschlag bei `UNSICHER`), PK-16e (Masken).
+1. **PK-16b:** Bericht des Implementierers lesen, Änderungen im Worktree `pk16b2` selbst prüfen
+   (Vision: `test_reference_recapture.py`, `test_live.py`, `test_pk16c_*`, `test_detection_machine.py`; App: ganze
+   Suite und Node-Tests), committen (die Codex-Sandbox kann nicht committen), dann unabhängiges Codex-Review
+   (frische Session, read-only; Prüfpunkte aus `.local/reviews/pk16b-review-prompt-1.md` plus die sechs Punkte aus
+   `.local/prompts/pk16b-impl-2.md`), Befunde bearbeiten, bei FREIGABE `git merge --no-ff feature/pk16b-leerbild-v2`.
+2. Gesamtsuiten auf dem integrierten Stand: Vision mit `LOCALDARTS_TEST_DATA` und `LOCALDARTS_LIVE501_DATA`
+   (rund 45 min), App, Node; Datensatzvergleich gegen `.local/pk16c/results/pk14-automat-szene-f0-main-080421`.
+3. **Testanleitung für den Nutzer** schreiben (`docs/m3/PK-16-spieltest-anleitung.md`): Start, Entnahme aller Darts,
+   Teilentnahme, Leerbild-Neuaufnahme, Außentreffer, `referenz_veraltet`, vollständiges 501 bis Checkout, was zu
+   notieren ist (bestätigtes Feld je Wurf für PK-16f). Dann anhalten und den Nutzer um Bereitschaft und Licht bitten.
+4. Danach nach Bedarf: PK-16g (Lageausgleich), PK-16f (Vorschlag bei `UNSICHER`), PK-16e (Masken).
 
 ### Pakete
 | Paket | Stand | Offen |
 |---|---|---|
 | PK-16a Auswertungswerkzeug | **FERTIG**, Review Runde 5 FREIGABE, gemergt `681c7d4` | Worktree `pk16a` entfernbar |
-| PK-16d Statuszeile | **FERTIG**, Review Runde 3 FREIGABE, gemergt `08b219f`; App 1112 grün, 4 übersprungen, 46 Node-Tests | Worktree `pk16-ui` entfernbar |
-| PK-16c Entnahme | `be4ffc5`, zwei Reviewrunden NACHBESSERN, alle Befunde bearbeitet, **Review Runde 3 ausstehend**, nicht gemergt | siehe oben, Schritte 1 bis 3 |
-| PK-16b Leerbild-Neuaufnahme | `d87908f`, Review Runde 1: 2 HOCH, 2 MITTEL, nicht gemergt | Schritt 4 |
-| 190 mm `4840fc6` | im Hauptbranch noch aktiv, unsicher (Review 2 HOCH) | entfällt mit Merge von PK-16c (dort 350 mm) |
+| PK-16d Statuszeile | **FERTIG**, Review Runde 3 FREIGABE, gemergt `08b219f` | Worktree `pk16-ui` entfernbar |
+| PK-16c Entnahme | **FERTIG**, vier Reviewrunden, Runde 4 FREIGABE, gemergt `3ea26a5` | Bestätigung am Board; Worktree `pk16c` entfernbar |
+| PK-16b Leerbild-Neuaufnahme | Erste Fassung `d87908f` (Review: 2 HOCH, 2 MITTEL) auf integrierten Stand gehoben (Konflikte in `app.js` und `live.py` vom Manager gelöst; 92 Vision-, 13 App-, 51 Node-Tests grün); **Nachbesserung läuft** | Schritt 1 |
+| 190 mm `4840fc6` | erledigt: mit PK-16c auf 350 mm zurückgenommen | – |
 | PK-16e Replaytest 20/130 | Ursache geklärt, `xfail(strict)` (E-33), `docs/m3/PK-16e-mehrdeutige-sichten.md` | Maskenverbesserung erst mit bestätigten Würfen |
 | PK-16f Live-Wurffehler | Analyse `docs/m3/PK-16f-live-wurffehler.md` | Vorschlag bei `UNSICHER` plausibilisieren |
-| PK-16g Lageausgleich | neu, nur beschrieben (Entwurf §8) | Lage und Helligkeit vor der Differenz ausgleichen |
+| PK-16g Lageausgleich | neu, nur beschrieben (Entwurf PK-16c §8) | Lage und Helligkeit vor der Differenz ausgleichen |
 | PK-17b bis d | zurückgestellt (E-32) | – |
 
 ### PK-16c in Kürze (Einzelheiten: `docs/m3/PK-16c-entnahme-entwurf.md`, Reviews: `docs/reviews/PK-16.md`)
@@ -107,11 +100,12 @@ Achtung bei Vergleichsläufen gegen alten Quellcode: `vision/pyproject.toml` set
 - **Geräte:** DSHOW-Index nicht stabil, Identität per Bildinhalt (E-03). Lichtring vor jeder Aufnahme bestätigen lassen.
 
 ## Offene Risiken
-- PK-16c ist nicht freigegeben; der Hauptbranch enthält weiter die fehlerhafte Entnahmeerkennung mit 190 mm.
+- PK-16c ist freigegeben und integriert, aber nur simuliert und im Replay geprüft; die Bestätigung am Board fehlt.
+- Ohne PK-16b gibt es bei `referenz_veraltet` keinen Ausweg in der Oberfläche außer Neustart.
 - Trefferkorrektheit der Live-Würfe ist nicht gemessen (keine Ground Truth); 3 grobe Fehlortungen unter 34 Darts,
   25 von 36 Darts nur zwei Kameras, fast alles `UNSICHER`.
 - Bildlage wandert langsam gegen die Kalibrierung; Wirkung auf lange Sitzungen ungeprüft.
 - Vollständiges 501-Double-Out-Spiel mit Checkout wurde noch nie abgeschlossen.
-- Suiten Hauptbranch (11.11.): `vision` 2 rot (Entnahme 31 von 32 mit 190 mm; sporadischer `test_user_interrupt…`).
+- `test_live.py::test_user_interrupt_during_api_recording_closes_cleanly` ist sporadisch rot (11.11. einmal), Ursache offen.
 
 **Offen beim Nutzer:** Bereitschaft und Licht für den nächsten Spieltest; Kalibrierung produktiv ja/nein (E-19).
