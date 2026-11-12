@@ -51,3 +51,12 @@ python -m localdarts.server --data-dir <Pfad> [--port N]
 
 ## Nachtrag nach Review 1 (06.11.2026)
 `base_revision` ist bei HTTP-`correct_dart` Pflicht und nicht nullable. Die Präfixe `resume:` und `sys:` sind für HTTP-`command_id` gesperrt. Resume prüft den tatsächlichen Modus frisch geladener Sitzungen.
+
+## PK-16b (12.11.2026)
+
+`GET /api/live` und WebSocket-`live` enthalten zusätzlich `board_evidence`
+(Text oder `null`) für die letzte gültige Boardmeldung, insbesondere
+`referenz_veraltet`. Dies erweitert nur den Live-Status, nicht `MatchView` oder
+gespeicherte Spielereignisse. Lebensdauer und Neuaufnahme-Protokoll einschließlich
+`POST /api/matches/{id}/reference-recapture`, `request_id` und Trefferschutz:
+[`PK-08-live.md`](PK-08-live.md#pk-16b-leerbild-im-laufenden-spiel-neu-aufnehmen-nachbesserung-12112026).

@@ -43,6 +43,14 @@ Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erke
 - Worker-Ausfall: Spiel bleibt manuell bedienbar. Neustart mit Backoff (1, 2, 5, 10 s, dann 30 s). Laufnummer wechselt, damit `command_id` eindeutig bleibt.
 - Beenden des Servers: `stop`, Frist, dann Prozess beenden. Kein verwaister Kameraprozess.
 - `GET /api/live`: `{enabled, running, ready, reason, cameras, calibration, attached_match, counters}`. WebSocket: `{"type":"live","live":...}` bei Statuswechsel. HTTP-`command_id` mit Präfix `live:` wird gesperrt wie `resume:` und `sys:`.
+- Ergänzung PK-16b (12.11.2026): optionales `board_evidence` (Text oder `null`)
+  im Live-Status, identisch über HTTP und WebSocket. Es enthält die Evidence der
+  letzten nach Bereitschaft, Sequenz und Bindung gültigen Boardmeldung. Veraltete
+  Zeilen ändern es nicht. Ausfall, Besuchswechsel, angenommener Dart und erfolgreiche
+  Neuaufnahme löschen es; die nächste gültige Boardmeldung ersetzt es.
+  Bei Spielzustand `UNBEKANNT` und `board_evidence="referenz_veraltet"` zeigt die UI
+  „Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen“,
+  sofern der bedienbare Neuaufnahme-Knopf (`data-action="recapture-empty"`) vorhanden ist.
 
 ## Präzisierung nach Testentwurf (06.11.2026)
 Öffentliche Form und Zähler stehen in `app/tests/test_live_bridge.py`. Festlegungen:
@@ -94,7 +102,7 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 2. **`LEER` wiederholen:** Nach jeder neuen Marke (`bind`, `reset_visit`) sendet der Worker `LEER` mit der neuen Bindung erneut, wenn der Automat aktuell ein bestätigtes `LEER` hält und seither keine Bewegung lag. So kann ein von der Bridge als veraltet verworfenes `LEER` den Wiederanlauf nicht blockieren. Die Bridge muss wiederholtes `LEER` idempotent behandeln.
 3. Integrationstest Worker–Bridge: Ausfall, neues `LEER`, manuelle Revision mit neuer Bindung, wiederholtes `LEER`, Bridge verlässt `UNBEKANNT`.
 
-## PK-16b: Leerbild im laufenden Spiel neu aufnehmen (11.11.2026)
+## PK-16b: Leerbild im laufenden Spiel neu aufnehmen (Nachbesserung 12.11.2026)
 
 - `POST /api/matches/{match_id}/reference-recapture`: striktes JSON
   `{confirmed:true, base_revision:<aktuelle Revision>}`. Expliziter Bestätigungsdialog
@@ -111,19 +119,31 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
   auch bei einer schweigenden Quelle. Kein automatischer Neuversuch.
   Die Bridge entwertet nach Timeout die Bindung per `bind`, damit auch eine noch
   wartende Worker-Anfrage vor einer späteren Übernahme abbricht.
+  Die UI ordnet HTTP-Bestätigung und WebSocket-Ergebnisse ausschließlich über
+  `request_id` zu. Ein Endzustand einer anderen Anfrage beendet keine laufende
+  eigene Anfrage; ein passendes, bereits vor HTTP empfangenes Endergebnis bleibt
+  erhalten. Bis zum eigenen Endergebnis ist der Knopf gesperrt, auch bei Doppelklick.
 - Während der Prüfung keine normalen Dart-/Boardausgaben; die Bridge verwirft auch
   noch unterwegs befindliche Spielzeilen. Mindestens drei **nach Anfragebeginn neu
   gelesene** Bildsätze, fortlaufende Zeitstempel **jeder** Kamera, unveränderte
   Generation und bestätigte Identität sind Pflicht. Alter und Bildlücken maximal
   gemäß unverändertem `MachineConfig.max_frame_gap_s`. Fehlende Metadaten, Frames,
   Kamerawechsel, Rücksprung oder Stillstand einer Kamera brechen ab.
-- Unveränderte DetectionMachine-Ruhe-/Leerlogik prüft gegen die bisher aktive
-  Referenz einschließlich bekannter Dartprojektionen; zusätzlich gegen das
-  unveränderte Original-Leerbild der Kalibrierung (Schutz gegen bereits beim Start
-  steckende Darts). Neue zeitliche Leerbestätigung über `empty_confirm_s`, keine
-  Übernahme aufgrund des Dialogs oder eines Zeitablaufs allein. Parameter bleiben
-  unverändert. Abweichende Beleuchtung/Lage kann deshalb auch bei tatsächlich leerem
-  Board zur Ablehnung führen; es gibt keinen erzwungenen Übernahmeweg.
+- Annahmekriterium wie beim Start: drei frische, per Bildinhalt identifizierte
+  Kameras, mindestens 1 s ununterbrochene Ruhe über mehrere neue Bildsätze nach
+  dem unveränderten Bewegungsmaß der DetectionMachine, dann `compensate` gegen
+  die Kalibrierreferenz mit unveränderter Driftgrenze (derzeit 12 px). Bewegung
+  beginnt die Ruhezeit erneut; bei Timeout nennt die Antwort Bewegung/fehlende
+  Frische. Fehlende Kamera bzw. gescheiterte Lagekompensation nennen ihren Grund.
+  Pixelnähe zur bisherigen oder ursprünglichen Leerreferenz ist kein
+  Annahmekriterium. Ob das Board tatsächlich leer ist, bestätigt der Nutzer
+  im Dialog; die Software kann das ebenso wenig unabhängig prüfen wie beim Start.
+- Alle drei Homographien werden neu bestimmt und ein neuer Automat mit neuer
+  Leerreferenz aufgebaut. Archivierung und Prüfungen erfolgen vor dem atomaren
+  Austausch. Scheitert eine Kamera, Kompensation oder Archivierung, bleibt der
+  bisherige Automat samt Referenz aktiv. Ein unvollständiger Bildsatz läuft
+  auch während der Neuaufnahme durch `feed(None)`, `_untrusted` und
+  `ready=false`; danach gelten die normalen Wiederanlaufregeln (`LEER`/Reset).
 - Voraussetzung ist `--test-data-dir`: altes und neues Referenzbild aller drei Kameras
   werden als geprüftes Vorher-/Nachher-PNG-Paar in einem neuen Capture archiviert,
   inklusive Messwerten, Quellzeitstempeln, Bindung, Kontext und Vorgängerreferenz.
@@ -131,10 +151,16 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
   getauscht; kein Überschreiben der Kalibrierung, Originalbilder oder früherer Captures.
   Ereignisse mit UTC-Journalzeit und Workerzeit sowie stderr-Diagnose halten auch
   Ablehnungen fest. Bei Archivfehler bleibt die bisherige Referenz aktiv.
-- Spielstand, Visit, Treffer und Vergleichsbasis bleiben bei der Übernahme erhalten.
-  Ein durch die Prüfung ausgelöstes `LEER` wird auch danach nicht zur Bestätigung
-  des aktuellen Visits weitergereicht; diese Sperre gilt bis zum nächsten
-  `reset_visit` (bewusste manuelle Besuchsbestätigung). Auch eine begonnene, später
-  abgebrochene Prüfung verlangt diese bewusste Aktion. Die UI erklärt dies.
+- Spielstand, Visit und gewertete Treffer bleiben erhalten; die interne
+  Vergleichsbasis und bekannten Projektionen des Workers werden mit dem neuen
+  Automaten neu aufgebaut. Nach `succeeded` sendet der Worker `LEER` mit Evidence
+  `leerbild_neu`. Ohne aktive (nicht entfernte) Darts im aktuellen Visit gibt die
+  Bridge es als `ObserveBoard` weiter und schärft die Automatik. Mit aktiven Darts
+  unterdrückt sie dieses und alle weiteren `LEER` dieses Visits unter Sitzungssperre:
+  kein automatischer Abschluss, keine verlorenen Treffer. Der Nutzer bestätigt
+  mit „Weiter“. Nach dem Besuchswechsel wiederholt `_resend_leer` das bestätigte,
+  seither ungestörte `LEER` mit neuer Bindung und schärft die neue Aufnahme.
+  Eine fehlgeschlagene Anfrage erzeugt kein künstliches `LEER`; die normale
+  Erkennung und Wiederanlaufregel bleiben aktiv.
   Neue Referenzen gelten für den aktuellen Worker-Lauf; Neustart lädt weiterhin
   die Originalkalibrierung. Kein Hardware-/Qualitätsnachweis durch Simulation.

@@ -110,6 +110,7 @@ class _Run:
         self.blocked = False
         self.retiring = False
         self.sent_visit: str | None = None
+        self.reference_visit_guard: str | None = None
         self.binding = 0
         self.revision: int | None = None
         self.lost = 0
@@ -242,6 +243,7 @@ class LiveBridge:
         self._stderr = ""
         self._last_detection: dict | None = None
         self._reference_recapture: dict | None = None
+        self._board_evidence: str | None = None
 
     # ------------------------------------------------------------ öffentlich
 
@@ -263,6 +265,7 @@ class LiveBridge:
                 "stderr": self._stderr,
                 "last_detection": copy.deepcopy(self._last_detection),
                 "reference_recapture": copy.deepcopy(self._reference_recapture),
+                "board_evidence": self._board_evidence,
             }
 
     def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int) -> dict:
@@ -433,6 +436,9 @@ class LiveBridge:
         changed_visit = run.sent_visit != view.current_visit_id
         changed = changed_visit or run.revision != view.revision
         if changed:
+            if changed_visit:
+                run.reference_visit_guard = None
+                self._publish_status(board_evidence=None)
             self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
             run.binding += 1
             run.revision = view.revision
@@ -668,6 +674,7 @@ class LiveBridge:
 
     def _set_ready(self, run: _Run, ready: bool) -> None:
         if not ready:
+            self._publish_status(board_evidence=None)
             self._cancel_reference("Live-Erkennung ausgefallen; Leerbildaufnahme abgebrochen.")
         with self._lock:
             before = run.ready
@@ -714,7 +721,13 @@ class LiveBridge:
             for key in ("at", "measurements", "capture_ref"):
                 if key in message:
                     result[key] = copy.deepcopy(message[key])
-            self._publish_status(reference_recapture=result)
+            if state == "succeeded":
+                view = session.state()
+                active_darts = any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts)
+                run.reference_visit_guard = view.current_visit_id if active_darts else None
+                self._publish_status(reference_recapture=result, board_evidence=None)
+            else:
+                self._publish_status(reference_recapture=result)
 
     def _on_board(self, run: _Run, message: dict) -> None:
         if self._reference_in_progress():
@@ -739,6 +752,12 @@ class LiveBridge:
                     self._count("discarded")
                     return
                 if not self._valid_binding(run, session, message):
+                    return
+                self._publish_status(board_evidence=evidence)
+                if state is BoardState.LEER_VERIFIZIERT and run.reference_visit_guard == run.sent_visit:
+                    # Recapture is a recovery control, never confirmation of
+                    # scored darts. Keep all LEER repeats blocked until Weiter.
+                    self._count("discarded")
                     return
                 command = ObserveBoard(self._command_id(run, seq), self._clock(), state,
                                        evidence=evidence, visit_id=run.sent_visit)
@@ -808,7 +827,7 @@ class LiveBridge:
             detector=_DETECTOR,
         )
         if self._forward(match_id, session, command).status == "ACCEPTED":
-            self._publish_status(notice=None)
+            self._publish_status(notice=None, board_evidence=None)
 
     def _command_id(self, run: _Run, seq: int | str) -> str:
         return f"live:{self._boot_id}:{run.number}:{seq}"

@@ -1,4 +1,8 @@
-"""Conservative recapture: validate against the OLD empty reference, never the candidate."""
+"""Fresh, identified camera sets and uninterrupted quiet before startup compensation.
+
+The user confirms that the board is empty, just as at worker startup. Pixel
+similarity to an aged reference cannot establish that fact or permit recovery.
+"""
 from __future__ import annotations
 
 import copy
@@ -14,19 +18,14 @@ class ReferenceRecapture:
     TIMEOUT_S = 10.0
     MIN_FRAMES = 3
 
-    def __init__(self, machine, metadata, at, originals):
+    def __init__(self, machine, metadata, at):
         self.started = time.monotonic()
         if len(machine._calibrations) != 3:
             raise RecaptureRejected("Leerbild benötigt genau drei Kameras.")
         self.probe = copy.deepcopy(machine)
-        self.probe._confirmed_empty = False
-        self.probe._confirm_since = None
-        self.probe._last_at = None
-        self.probe._last_motion = at
-        # Startup historically takes its first live frame as empty. It must not
-        # allow a dart already present at startup to be laundered by recapture.
-        self.original_probe = copy.deepcopy(machine)
-        self.original_probe.set_empty_reference(originals)
+        self.current = None
+        self.quiet_since = None
+        self.quiet_times = []
         self.started_at = at
         self.last_at = at
         self.count = 0
@@ -56,21 +55,21 @@ class ReferenceRecapture:
             previous_generation, previous_stamp = self.previous[cid]
             if generation != previous_generation or stamp <= previous_stamp:
                 raise RecaptureRejected(f"Kamera {cid}: eingefrorene Daten oder Kamerawechsel.")
-        self.probe.feed(frames, at)  # same motion, empty region, tolerance and known-dart protection
-        self.original_probe.feed(frames, at)
+        # Use exactly the machine's motion measure, without running dart/empty
+        # recognition against either obsolete reference.
+        if self.current is None or self.probe._moved(self.current, frames):
+            self.quiet_since = at
+            self.quiet_times = []
+        self.quiet_times.append(at)
+        self.current = {cid: frames[cid].copy() for cid in stamps}
         self.count += 1
         self.last_at, self.previous = at, stamps
         self.measurements = {
             "frames": self.count, "started_at": self.started_at, "last_at": at,
-            "quiet_s": at - self.probe._last_motion,
-            "empty_confirm_s": self.probe._config.empty_confirm_s,
-            "empty_max_full_px": self.probe._config.empty_max_full_px,
-            "known_dart_present": any(self.probe._present(d) for d in self.probe._known),
-            "cameras": {cid: {"deviating_px": self.probe._deviating_px(cid),
-                               "original_deviating_px": self.original_probe._deviating_px(cid),
-                               "source_t": stamps[cid][1], "generation": stamps[cid][0]}
+            "quiet_s": at - self.quiet_since,
+            "required_quiet_s": max(1.0, self.probe._config.empty_confirm_s),
+            "cameras": {cid: {"source_t": stamps[cid][1], "generation": stamps[cid][0]}
                         for cid in stamps},
         }
-        if not self.probe._near_empty() or not self.original_probe._near_empty():
-            raise RecaptureRejected("Board nicht sicher leer: Dart, Abdeckung oder Referenzabweichung erkannt.")
-        return self.count >= self.MIN_FRAMES and self.probe.confirmed_empty
+        return (len(self.quiet_times) >= self.MIN_FRAMES
+                and at - self.quiet_since >= self.measurements["required_quiet_s"])

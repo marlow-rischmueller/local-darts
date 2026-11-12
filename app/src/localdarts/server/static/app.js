@@ -40,6 +40,9 @@ const app = {
   referencePending: false,
   referenceContext: null,
   referenceNotice: null,
+  referenceRequestId: null,
+  referenceResult: null,
+  referenceUpdates: new Map(),
 };
 
 function uuid() {
@@ -141,7 +144,16 @@ function connect() {
       if (msg.type === "state") { if (msg.report) app.report = msg.report; applyState(msg.state); }
       if (msg.type === "live") {
         app.live = msg.live;
-        app.referenceNotice = null;
+        const update = msg.live?.reference_recapture;
+        if (app.referencePending && update?.request_id) {
+          app.referenceUpdates.set(update.request_id, update);
+        }
+        if (update?.request_id && update.request_id === app.referenceRequestId) {
+          app.referenceResult = update;
+          app.referenceNotice = null;
+        } else if (!app.referenceResult && !app.referencePending) {
+          app.referenceNotice = null;
+        }
         render();
       }
     } catch { /* ungültige Nachricht ignorieren */ }
@@ -230,12 +242,12 @@ async function send(build, lockKey, cooldownMs = 0) {
 function renderLive() {
   renderDiagnostics();
   const live = app.live;
-  const recapture = live?.reference_recapture;
+  const recapture = app.referenceResult || live?.reference_recapture;
   const button = $("reference-recapture");
   button.hidden = !live?.enabled;
   button.disabled = !live?.ready || live.automation === "gestoppt" || !app.state
     || app.state.status !== "LAEUFT" || live.attached_match !== app.matchId
-    || app.referencePending || recapture?.state === "checking";
+    || app.referencePending || recapture?.state === "checking" || live.reference_recapture?.state === "checking";
   show($("reference-status"), app.referenceNotice || recapture?.message || "");
   if (!live || !live.enabled) { show($("live-status"), ""); return; }
   const active = live.ready && live.automation === "aktiv";
@@ -254,7 +266,7 @@ function renderLive() {
 
 function render() {
   if (!app.state) return;
-  // Future empty-reference controls opt in via data-action="recapture-empty".
+  renderLive(); // Update control availability before computing the status instruction.
   const canRecaptureEmpty = [...document.querySelectorAll('[data-action="recapture-empty"]')]
     .some((node) => node.tagName.toLowerCase() === "button" && !node.hidden && !node.disabled);
   const vm = viewModel(app.state, app.previousState, app.live, { canRecaptureEmpty });
@@ -263,7 +275,6 @@ function render() {
   $("game").hidden = false;
   // Avoid re-announcing unchanged instructions when a duplicate state arrives.
   if ($("turn-status").textContent !== vm.turnStatus) $("turn-status").textContent = vm.turnStatus;
-  renderLive();
 
   const banner = $("banner");
   const text = vm.banner === "SIEGER" ? `Sieger: ${vm.winner}` : BANNERS[vm.banner];
@@ -552,6 +563,9 @@ function buildPad() {
       return;
     }
     app.referencePending = true;
+    app.referenceRequestId = null;
+    app.referenceUpdates.clear();
+    app.referenceResult = { state: "checking", message: "Leerbildaufnahme angefordert. Keine Darts werfen." };
     app.referenceNotice = "Leerbildaufnahme angefordert. Keine Darts werfen.";
     renderLive();
     try {
@@ -559,17 +573,19 @@ function buildPad() {
         { confirmed: true, base_revision: context.revision });
       if (response.code === 202) {
         app.referenceNotice = null;
-        // A terminal WebSocket answer can arrive before the HTTP acknowledgement.
-        if (app.live && (!app.live.reference_recapture || app.live.reference_recapture.state === "checking")) {
-          app.live.reference_recapture = response.data;
-        }
+        app.referenceRequestId = response.data.request_id;
+        // Only a result of this request can supersede its HTTP acknowledgement.
+        app.referenceResult = app.referenceUpdates.get(app.referenceRequestId) || response.data;
       } else {
+        app.referenceResult = null;
         app.referenceNotice = typeof response.data?.detail === "string" ? response.data.detail : "Leerbildaufnahme abgelehnt. Live-Status prüfen.";
       }
     } catch {
+      app.referenceResult = null;
       app.referenceNotice = "Keine Bestätigung vom Server. Leerbildstatus prüfen, bevor erneut aufgenommen wird.";
     } finally {
       app.referencePending = false;
+      app.referenceUpdates.clear();
       renderLive();
     }
   });
