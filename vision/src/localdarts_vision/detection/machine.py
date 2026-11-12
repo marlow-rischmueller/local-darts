@@ -472,15 +472,9 @@ class DetectionMachine:
     def _evaluate(self, at: float, events: list) -> None:
         config = self._config
         detection = config.detection
+        # Nur Diagnose und Zustand "unerklärt" (§6 L). Kein Schalter vor der Trefferauswertung: Die tolerante Maske
+        # sieht dünne Folgedarts neben einem Altdart nicht (§8, K′ nach Review Runde 2 verworfen).
         self._fresh_debug = self._tolerant_blobs(self._base_bounds)
-        # K′ (§7): keine neue oder verschwundene tolerante Fläche. Die Grenze
-        # deckungsgleicher Folgedarts ist dokumentiert; keine zweite Bedingung.
-        if max(self._fresh_debug.values(), default=0) < detection.noise_area_px:
-            disturbed = self._disturbed
-            self._settle_on_current()
-            if disturbed:
-                self._report(at, BoardObservation.BELEGT, "stand_nach_abdeckung", events)
-            return
         changes_px = {cid: self._change_mask(self._base[cid], self._current[cid]) for cid in self._calibrations}
         if any(cv2.countNonZero(mask) > detection.max_area_px for mask in changes_px.values()):
             self._covered(at, "grosse_abdeckung", events)
