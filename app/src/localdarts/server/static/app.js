@@ -41,7 +41,6 @@ const app = {
   referenceNotice: null,
   referenceActive: null,
   referenceExpired: null,
-  referenceAbandoned: new Set(),
 };
 
 function uuid() {
@@ -91,11 +90,6 @@ function retainedReference(request) {
 function unknownReferenceResult(request) {
   if (!retainedReference(request) || referenceTerminal(request.result)) return;
   clearReferenceTimer(request);
-  if (!request.requestId && request.httpPending && app.live?.reference_recapture?.state === "checking"
-      && !app.referenceAbandoned.has(app.live.reference_recapture.request_id)) {
-    request.requestId = app.live.reference_recapture.request_id;
-  }
-  if (request.requestId) app.referenceAbandoned.add(request.requestId);
   request.expired = true;
   request.syncPending = false;
   request.result = { state: "unknown", message: REFERENCE_UNKNOWN };
@@ -104,7 +98,7 @@ function unknownReferenceResult(request) {
 }
 
 function receiveReferenceResult(request, result) {
-  if (!retainedReference(request) || !result) return;
+  if (!retainedReference(request) || !result || result.request_id !== request.requestId) return;
   // Expiry releases the lock, never the identity or a known terminal result.
   if (result.state === "checking" && (request.expired || referenceTerminal(request.result))) return;
   if (result.state !== "checking" && !referenceTerminal(result)) return;
@@ -207,7 +201,6 @@ function connect() {
         const update = msg.live?.reference_recapture;
         for (const request of new Set([app.referenceActive, app.referenceExpired])) {
           if (!request) continue;
-          if (request.httpPending && update?.request_id) request.updates.set(update.request_id, update);
           if (update?.request_id && update.request_id === request.requestId) receiveReferenceResult(request, update);
         }
         const active = app.referenceActive;
@@ -310,9 +303,7 @@ function renderLive() {
   button.hidden = !live?.enabled;
   button.disabled = !live?.ready || live.automation === "gestoppt" || !app.state
     || app.state.status !== "LAEUFT" || live.attached_match !== app.matchId
-    || recapture?.state === "checking"
-    || (live.reference_recapture?.state === "checking"
-      && !app.referenceAbandoned.has(live.reference_recapture.request_id));
+    || recapture?.state === "checking";
   show($("reference-status"), referenceMessage(live));
   if (!live || !live.enabled) { show($("live-status"), ""); return; }
   const active = live.ready && live.automation === "aktiv";
@@ -628,8 +619,8 @@ function buildPad() {
       return;
     }
     clearReferenceTimer(app.referenceActive);
-    const request = { requestId: null, httpPending: true, expired: false, syncPending: false,
-      updates: new Map(), result: { state: "checking", message: "Leerbildaufnahme angefordert. Keine Darts werfen." } };
+    const request = { requestId: uuid().replace(/-/g, ""), expired: false, syncPending: false,
+      result: { state: "checking", message: "Leerbildaufnahme angefordert. Keine Darts werfen." } };
     app.referenceActive = request;
     request.timer = setTimeout(() => {
       if (request === app.referenceActive && request.result.state === "checking") {
@@ -641,15 +632,12 @@ function buildPad() {
     renderLive();
     try {
       const response = await api("POST", `/api/matches/${encodeURIComponent(context.matchId)}/reference-recapture`,
-        { confirmed: true, base_revision: context.revision });
+        { confirmed: true, base_revision: context.revision, request_id: request.requestId });
       if (!retainedReference(request)) return;
       if (response.code === 202) {
-        request.requestId = response.data.request_id;
-        if (request.expired) app.referenceAbandoned.add(request.requestId);
-        // Only a result of this request can supersede its HTTP acknowledgement.
-        receiveReferenceResult(request, request.updates.get(request.requestId) || response.data);
+        receiveReferenceResult(request, response.data);
       } else {
-        receiveReferenceResult(request, { state: "failed", message: typeof response.data?.detail === "string"
+        receiveReferenceResult(request, { request_id: request.requestId, state: "failed", message: typeof response.data?.detail === "string"
           ? response.data.detail : "Leerbildaufnahme abgelehnt. Live-Status prüfen." });
       }
     } catch {
@@ -657,8 +645,6 @@ function buildPad() {
       unknownReferenceResult(request);
       if (!referenceTerminal(request.result)) request.result.message = `Keine Bestätigung vom Server. ${REFERENCE_UNKNOWN}`;
     } finally {
-      request.httpPending = false;
-      request.updates.clear();
       if (retainedReference(request)) {
         renderLive();
       }
@@ -680,7 +666,6 @@ function enterMatch(id) {
   app.referenceActive = null;
   app.referenceExpired = null;
   app.referenceNotice = null;
-  app.referenceAbandoned.clear();
   const previousSocket = app.socket;
   app.socket = null;
   previousSocket?.close();

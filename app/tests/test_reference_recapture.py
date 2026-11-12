@@ -4,6 +4,37 @@ import pytest
 from test_live_bridge import env, wait_for
 
 
+@pytest.mark.parametrize("request_id", ["", "a" * 31, "a" * 33, "A" * 32, "a" * 31 + "\n", 123, True])
+def test_bridge_rejects_invalid_client_request_id_without_changes(env, request_id):
+    env.start()
+    env.ready()
+    before, sent, view = env.bridge.status(), list(env.proc.sent), env.view()
+    with pytest.raises(ValueError):
+        env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=view.revision, request_id=request_id)
+    assert env.bridge.status() == before
+    assert env.proc.sent == sent and env.view() == view
+
+
+@pytest.mark.parametrize("terminal", [None, "succeeded", "failed"])
+def test_client_request_id_is_preserved_and_duplicates_have_no_effect(env, terminal):
+    env.start()
+    env.ready()
+    request_id = "a" * 32
+    response = env.bridge.reference_recapture(env.mid, confirmed=True,
+        base_revision=env.view().revision, request_id=request_id)
+    assert response["request_id"] == request_id
+    wait_for(lambda: any(m["type"] == "reference_recapture" for m in env.proc.sent))
+    assert [m for m in env.proc.sent if m["type"] == "reference_recapture"][-1]["request_id"] == request_id
+    if terminal:
+        env.line({"type": "reference_recapture", "request_id": request_id, "binding": response["binding"],
+                  "state": terminal, "message": "Ergebnis A"})
+    before, sent, view, events = env.bridge.status(), list(env.proc.sent), env.view(), env.session.events
+    with pytest.raises(ValueError):
+        env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=view.revision, request_id=request_id)
+    assert env.bridge.status() == before
+    assert env.proc.sent == sent and env.view() == view and env.session.events == events
+
+
 def succeed(env):
     response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
     env.line({"type": "reference_recapture", "request_id": response["request_id"],
@@ -275,6 +306,47 @@ def test_server_recapture_route_strict_body_and_no_game_changes(tmp_path):
         assert client.post(path, json=payload, headers=SAME).status_code == 409
         assert get_state(client, mid) == view
         assert client.get("/api/live").json()["reference_recapture"]["request_id"] == response.json()["request_id"]
+
+
+def test_server_client_request_id_validation_duplicates_and_legacy_fallback(tmp_path):
+    import re
+    from localdarts.server import Settings, create_app
+    from test_live_bridge import Spawner
+    from test_server_support import FakeClock, make_client, new_match, get_state, SAME
+    spawn = Spawner()
+    app = create_app(Settings(data_dir=tmp_path, live_worker=["fake"]), clock=FakeClock(), live_spawn=spawn)
+    with make_client(app) as client:
+        view = new_match(client)
+        mid = view["match_id"]
+        wait_for(lambda: spawn.procs)
+        proc = spawn.procs[-1]
+        proc.feed({"type": "status", "ready": True})
+        wait_for(lambda: app.state.live.status()["ready"])
+        path = f"/api/matches/{mid}/reference-recapture"
+        body = {"confirmed": True, "base_revision": view["revision"]}
+        for bad in ("", "a" * 31, "a" * 33, "A" * 32, "a" * 31 + "\n", "a" * 32 + "\n",
+                    "12345678-1234-1234-1234-123456789012", None, 123, True, []):
+            before = app.state.live.status()
+            assert client.post(path, json={**body, "request_id": bad}, headers=SAME).status_code == 422
+            assert app.state.live.status() == before
+            assert not [m for m in proc.sent if m["type"] == "reference_recapture"]
+        request_id = "0123456789abcdef" * 2
+        response = client.post(path, json={**body, "request_id": request_id}, headers=SAME)
+        assert response.status_code == 202 and response.json()["request_id"] == request_id
+        wait_for(lambda: any(m["type"] == "reference_recapture" for m in proc.sent))
+        assert [m for m in proc.sent if m["type"] == "reference_recapture"][0]["request_id"] == request_id
+        for phase in ("checking", "succeeded"):
+            if phase == "succeeded":
+                proc.feed({"type": "reference_recapture", "request_id": request_id,
+                           "binding": response.json()["binding"], "state": phase, "message": "A fertig"})
+                wait_for(lambda: app.state.live.status()["reference_recapture"]["state"] == phase)
+            before, sent = app.state.live.status(), list(proc.sent)
+            assert client.post(path, json={**body, "request_id": request_id}, headers=SAME).status_code == 409
+            assert app.state.live.status() == before and proc.sent == sent
+            assert get_state(client, mid) == view
+        legacy = client.post(path, json=body, headers=SAME)
+        assert legacy.status_code == 202 and re.fullmatch(r"[0-9a-f]{32}", legacy.json()["request_id"])
+        assert legacy.json()["request_id"] != request_id
 
 
 def test_server_rejects_retry_while_worker_has_not_finished_first_request(tmp_path):

@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal, Union
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from localdarts.game import (
     AbortMatch,
@@ -45,6 +45,14 @@ class _Body(BaseModel):
 class ReferenceRecaptureRequest(_Body):
     confirmed: bool
     base_revision: Revision
+    request_id: Annotated[str, Field(min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")] | None = None
+
+    @field_validator("request_id")
+    @classmethod
+    def explicit_request_id(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("request_id muss aus 32 kleinen Hex-Zeichen bestehen")
+        return value
 
 
 class NewMatch(_Body):

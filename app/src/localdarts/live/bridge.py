@@ -13,6 +13,7 @@ import json
 import logging
 import math
 import os
+import re
 import subprocess
 import threading
 import time
@@ -268,7 +269,12 @@ class LiveBridge:
                 "board_evidence": self._board_evidence,
             }
 
-    def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int) -> dict:
+    def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int,
+                           request_id: str | None = None) -> dict:
+        if request_id is None:
+            request_id = uuid4().hex
+        if not isinstance(request_id, str) or re.fullmatch(r"[0-9a-f]{32}", request_id) is None:
+            raise ValueError("Anfragekennung muss aus 32 kleinen Hex-Zeichen bestehen.")
         session = self._session(match_id)
         delivery_error = None
         if session is None or confirmed is not True or type(base_revision) is not int:
@@ -281,10 +287,12 @@ class LiveBridge:
                         or not run.ready or run.retiring or self._automation != "aktiv"
                         or view.revision != base_revision or getattr(view.status, "name", "") != "LAEUFT"):
                     raise ValueError("Live-Erkennung nicht bereit oder Spielstand geändert. Bitte neu laden.")
-                if self._reference_recapture and self._reference_recapture["state"] == "checking":
-                    raise ValueError("Leerbildaufnahme läuft bereits.")
+                if self._reference_recapture:
+                    if self._reference_recapture["request_id"] == request_id:
+                        raise ValueError("Anfragekennung bereits verwendet.")
+                    if self._reference_recapture["state"] == "checking":
+                        raise ValueError("Leerbildaufnahme läuft bereits.")
                 self._sync_binding(run, view)
-                request_id = uuid4().hex
                 self._reference_recapture = {"request_id": request_id, "binding": run.binding,
                     "state": "checking", "message": "Leerbildaufnahme angefordert; prüfe drei Kameras.",
                     "run": run.number, "at": self._clock(), "match_id": match_id,

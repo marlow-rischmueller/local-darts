@@ -335,7 +335,8 @@ def create_app(
         matches.view(match_id)
         try:
             result = bridge.reference_recapture(match_id, confirmed=parsed.confirmed,
-                                                base_revision=parsed.base_revision)
+                                                base_revision=parsed.base_revision,
+                                                request_id=parsed.request_id)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
         return JSONResponse(result, 202)
