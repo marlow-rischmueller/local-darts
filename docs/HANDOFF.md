@@ -50,6 +50,16 @@ Runde 4: NACHBESSERN mit zwei neuen MITTEL-Befunden (UI ignoriert späten Erfolg
 Fehlerpfade. Danach: prüfen, committen, Review Runde 5 (Vorlage `.local/reviews/pk16b-review-prompt-4.md`).
 Die Befunde sind seit Runde 3 nur noch MITTEL in seltenen Fehlerpfaden; der Normalpfad ist seit Runde 2 bestätigt.
 
+**Nachtrag 16:10 Uhr, ANGEHALTEN:** Claude Code hat den Hintergrundbefehl mit der fortgesetzten Codex-Session
+(`pk16b-impl-5`) wegen knappen Arbeitsspeichers beendet, mitten in der Arbeit (Protokoll endet mit „runner pipe closed“).
+Das ist kein Fehler des Auftrags. **Stand im Worktree `pk16b2`: letzter Commit `b2a3346` (Runde-3-Nachbesserung,
+geprüft); darüber liegen uncommittete, unfertige und ungeprüfte Änderungen** in `bridge.py`, `app.js`, `live.py` und
+vier Testdateien. Nicht committen, nicht mergen. Es laufen keine Codex-, Python- oder Node-Prozesse mehr; frei waren
+danach 9 von 16 GB. **Erst auf Wunsch des Nutzers neu starten** (Bash, Hintergrund):
+`cd <Repo>/.local/worktrees/pk16b2 && codex exec resume 01a1cfd4-d49f-73b0-85db-508b262d46c9 -c model_reasoning_effort="high" -c sandbox_mode="workspace-write" - < <Repo>/.local/prompts/pk16b-impl-5.md > <Repo>/.local/reviews/pk16b-impl-5b.log 2>&1`
+(dem Auftrag einen Satz voranstellen: Sitzung wurde unterbrochen, uncommitteten Stand prüfen und fortsetzen).
+Speicher schonen: nur eine Codex-Session zugleich, keine volle Vision-Suite parallel.
+
 ### Sofort weiter (neue Session)
 1. **PK-16b:** (Stand siehe Nachträge oben.) Änderungen im Worktree `pk16b2` selbst prüfen
    (Vision: `test_reference_recapture.py`, `test_live.py`, `test_pk16c_*`, `test_detection_machine.py`; App: ganze
