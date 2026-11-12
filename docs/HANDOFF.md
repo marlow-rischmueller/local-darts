@@ -6,6 +6,45 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
 
 Separate Hintergrund-Session (nicht die PK-16b-Manager-Session) hat den Skill `/handoff` gebaut und lokal auf `feature/mvp-auto-x01` committet: `.claude/skills/handoff/SKILL.md`, `.claude/hooks/session_handoff.py`, `.claude/hooks/claude-manager.ps1`, Hook-Erweiterung in `context_guard.py` (SessionStart `startup`, SessionEnd) und `.claude/settings.json`. Tests: 33 Einheitstests grün (`python -I -m unittest discover -s .claude/hooks/tests`), echte Wechsel nur im Testprojekt `.local/handoff-test/e2e` mit Haiku; die PK-16b-Arbeit wurde nicht berührt. Bedienung und Grenzen: `.claude/hooks/README.md`, Abschnitt „/handoff“. Der PK-16b-Stand unten gilt unverändert.
 
+## Stand 12.11.2026, spätabends: PK-16b integriert, WARTET AUF NUTZER (Spieltest)
+
+Manager-Session Fable 5.2 (Effort medium), Nutzerauftrag „Autonome Entwicklung fortsetzen“ vom 12.11. Dieser Abschnitt
+ist der gültige Stand; die Abschnitte darunter sind Verlauf.
+
+**Nutzerregeln bis auf Weiteres:** höchstens eine Codex-Session zugleich; keine volle Vision-Suite parallel zu Codex;
+Tests nacheinander; keine Kameratests ohne Bereitschaftsmeldung; `/handoff` löst nur der Nutzer aus; kein Push, kein
+Merge nach `main`.
+
+**Branch:** `feature/mvp-auto-x01`, Merge **`df41192`** (PK-16b) plus Doku-Commit. Enthält PK-16a, b, c, d, alle mit
+unabhängiger Codex-FREIGABE. Es laufen keine Agenten und keine Hintergrundprozesse.
+
+**PK-16b, Verlauf dieser Session** (Einzelheiten `docs/reviews/PK-16.md`, Fehlerpfad-Tabelle `docs/m3/PK-16b-leerbild.md`):
+- Unterbrochener Stand im Worktree `pk16b2` gesichert (`.local/pk16b/pk16b2-uncommitted-2026-11-12-vor-fortsetzung.patch`),
+  Codex-Session `01a1cfd4-d49f-73b0-85db-508b262d46c9` fortgesetzt, Commit `2f726cc`.
+- Review 5 NACHBESSERN (2 MITTEL, UI-Zuordnung) → **E-37**: UI erzeugt die `request_id` selbst → `30e7986`.
+- Review 6 NACHBESSERN (1 MITTEL, alter Timer trifft wiederverwendete Kennung) → Kennungen je Bridge einmalig, Timer
+  an Anfragenummer gebunden, zusätzlich neue Bindung je Anfrage → `5a9e258`.
+- **Review 7 FREIGABE** ohne Befunde → `git merge --no-ff`, `df41192`.
+- Aufträge `.local/prompts/pk16b-impl-5b.md`, `-6.md`, `-7.md`; Reviewprompts und Berichte
+  `.local/reviews/pk16b-review-prompt-5..7.md`, `pk16b-review-5..7.md`.
+
+**Gemessen auf `df41192` (Dell, 12.11.):** Vision voll mit Echtdaten und Live-Captures 2404 grün, 1 übersprungen,
+4 `xfail` (38 min, `.local/pk16b/vision-voll-df41192.txt`); App 1183 grün, 4 übersprungen; Node 296 grün.
+Datensatzvergleich (85 Platzierungen, Automat, Szene, Frame 0): alle 85 Ergebnisse identisch zur Vergleichsbasis
+`.local/pk16c/results/pk14-automat-szene-f0-main-080421` (neu: `.local/pk16b/results/automat-szene-f0-df41192`;
+Aufruf braucht `PYTHONPATH=<Repo>\vision\src`).
+
+**Testanleitung:** `docs/m3/PK-16-spieltest-anleitung.md`, mit Knopf- und Meldungstexten von `df41192` abgeglichen.
+
+### Sofort weiter
+1. **Warten auf den Nutzer:** Bereitschaft und Licht für den zweiten Spieltest (vollständiges 501 Double Out).
+   Start erst danach: `powershell -ExecutionPolicy Bypass -File tools\Start-Live501.ps1 -Live`.
+2. Nach dem Test: Notizen des Nutzers und Captures auswerten (PK-16a-Werkzeug), Befunde einordnen.
+3. Ohne Hardware möglich, aber nicht vor dem Test nötig: Wortlaut „Weiter“ in den Meldungen an den Knopf
+   „Nächster Spieler · manuell bestätigen“ angleichen (klein, `logic.js`, Worker-Meldung); PK-16f (Vorschlag bei
+   `UNSICHER`), PK-16g (Lageausgleich), PK-16e (Masken, braucht bestätigte Würfe). Der Nutzer will den Hardwaretest
+   nicht durch weitere Erkennungsoptimierung verzögern.
+4. Worktrees `pk16b`, `pk16b2` und ältere gemergte sind entfernbar, aber nur auf Nutzerwunsch.
 ## Stand 12.11.2026, 14:20 MEZ: Fable 5.2 leitet, PK-16c integriert, PK-16b in Nachbesserung
 
 **Auftrag:** Nutzerauftrag 11.11.2026 (E-30): Fable 5.2 ist Manager und arbeitet eigenständig bis zur nächsten
@@ -70,7 +109,7 @@ nur in diesem Projekt; PreCompact-, PostCompact- und SessionStart-Hooks (`.claud
 `/compact` an einer Test-Session. Kein Eingriff in PK-16b oder in den Worktree `pk16b2`. Nach einer Kompaktierung
 zuerst die eingefügten Hinweise lesen.
 
-### Sofort weiter (neue Session)
+### Sofort weiter (Stand 14:20, überholt, siehe oben)
 1. **PK-16b:** (Stand siehe Nachträge oben.) Änderungen im Worktree `pk16b2` selbst prüfen
    (Vision: `test_reference_recapture.py`, `test_live.py`, `test_pk16c_*`, `test_detection_machine.py`; App: ganze
    Suite und Node-Tests), committen (die Codex-Sandbox kann nicht committen), dann unabhängiges Codex-Review
@@ -89,7 +128,7 @@ zuerst die eingefügten Hinweise lesen.
 | PK-16a Auswertungswerkzeug | **FERTIG**, Review Runde 5 FREIGABE, gemergt `681c7d4` | Worktree `pk16a` entfernbar |
 | PK-16d Statuszeile | **FERTIG**, Review Runde 3 FREIGABE, gemergt `08b219f` | Worktree `pk16-ui` entfernbar |
 | PK-16c Entnahme | **FERTIG**, vier Reviewrunden, Runde 4 FREIGABE, gemergt `3ea26a5` | Bestätigung am Board; Worktree `pk16c` entfernbar |
-| PK-16b Leerbild-Neuaufnahme | Erste Fassung `d87908f` (Review: 2 HOCH, 2 MITTEL) auf integrierten Stand gehoben (Konflikte in `app.js` und `live.py` vom Manager gelöst; 92 Vision-, 13 App-, 51 Node-Tests grün); **Nachbesserung läuft** | Schritt 1 |
+| PK-16b Leerbild-Neuaufnahme | **FERTIG**, sieben Reviewrunden, Runde 7 FREIGABE, gemergt `df41192` | Bestätigung am Board; Worktrees `pk16b`, `pk16b2` entfernbar |
 | 190 mm `4840fc6` | erledigt: mit PK-16c auf 350 mm zurückgenommen | – |
 | PK-16e Replaytest 20/130 | Ursache geklärt, `xfail(strict)` (E-33), `docs/m3/PK-16e-mehrdeutige-sichten.md` | Maskenverbesserung erst mit bestätigten Würfen |
 | PK-16f Live-Wurffehler | Analyse `docs/m3/PK-16f-live-wurffehler.md` | Vorschlag bei `UNSICHER` plausibilisieren |
@@ -147,7 +186,7 @@ zuerst die eingefügten Hinweise lesen.
 
 ## Offene Risiken
 - PK-16c ist freigegeben und integriert, aber nur simuliert und im Replay geprüft; die Bestätigung am Board fehlt.
-- Ohne PK-16b gibt es bei `referenz_veraltet` keinen Ausweg in der Oberfläche außer Neustart.
+- PK-16b ist freigegeben und integriert, aber nur simuliert geprüft; die Bestätigung am Board fehlt.
 - Trefferkorrektheit der Live-Würfe ist nicht gemessen (keine Ground Truth); 3 grobe Fehlortungen unter 34 Darts,
   25 von 36 Darts nur zwei Kameras, fast alles `UNSICHER`.
 - Bildlage wandert langsam gegen die Kalibrierung; Wirkung auf lange Sitzungen ungeprüft.
