@@ -123,6 +123,13 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
   `request_id` zu. Ein Endzustand einer anderen Anfrage beendet keine laufende
   eigene Anfrage; ein passendes, bereits vor HTTP empfangenes Endergebnis bleibt
   erhalten. Bis zum eigenen Endergebnis ist der Knopf gesperrt, auch bei Doppelklick.
+  Der Bridge-Zustand enthält zusätzlich den Anfragekontext `match_id`, `visit_id`
+  und `protect_visit` (aktive Darts bei Anfragebeginn). Kann die Antwort wegen
+  Ausfall, Rebinding oder Timeout nicht eindeutig zugeordnet werden, meldet die
+  Bridge `state:"failed", outcome:"unknown"`: Dies sagt nichts darüber aus,
+  ob der Worker bereits übernommen hat. Der gebundene Visit bleibt bei aktiven
+  Darts vorsorglich geschützt. Eine eindeutige Worker-Ablehnung erzeugt keinen
+  neuen Schutz.
 - Während der Prüfung keine normalen Dart-/Boardausgaben; die Bridge verwirft auch
   noch unterwegs befindliche Spielzeilen. Mindestens drei **nach Anfragebeginn neu
   gelesene** Bildsätze, fortlaufende Zeitstempel **jeder** Kamera, unveränderte
@@ -151,6 +158,17 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
   getauscht; kein Überschreiben der Kalibrierung, Originalbilder oder früherer Captures.
   Ereignisse mit UTC-Journalzeit und Workerzeit sowie stderr-Diagnose halten auch
   Ablehnungen fest. Bei Archivfehler bleibt die bisherige Referenz aktiv.
+  Die Serialisierung und Journalisierung der Abschlussmeldungen erfolgen vor
+  dem Austausch unter `direction="prepared_output"`. Solche Journaleinträge sind
+  Vorbereitungen, kein Beleg einer erfolgten Übernahme/Ausgabe. Der abschließende
+  Austausch umfasst Automat, Homographien, Referenzkennung und sämtliche
+  Referenz-/Basismetadaten gemeinsam; unmittelbar davor Stop/Shutdown prüfen.
+  Bei Ausgabefehler danach bleibt der neue Zustand installiert. Capture-Fehlerpfad:
+  Journal deaktivieren, erfolgte Übernahme melden, `testdaten` und nicht bereit;
+  niemals nachträglich „Leerbild nicht übernommen“ melden.
+  PK-16c-Erneuerungen erhöhen die öffentliche `reference_version` des Automaten;
+  der Worker führt `_reference_at` und `_reference_metadata` nach jedem `feed`
+  mit, sodass das nächste Backup die tatsächliche Herkunft beschreibt.
 - Spielstand, Visit und gewertete Treffer bleiben erhalten; die interne
   Vergleichsbasis und bekannten Projektionen des Workers werden mit dem neuen
   Automaten neu aufgebaut. Nach `succeeded` sendet der Worker `LEER` mit Evidence
@@ -160,6 +178,11 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
   kein automatischer Abschluss, keine verlorenen Treffer. Der Nutzer bestätigt
   mit „Weiter“. Nach dem Besuchswechsel wiederholt `_resend_leer` das bestätigte,
   seither ungestörte `LEER` mit neuer Bindung und schärft die neue Aufnahme.
+  Der Schutz ist in der Bridge je Match-ID/Visit-ID gespeichert und überlebt
+  Worker-Neustart und Reconnect. Er endet bei Besuchswechsel, Spielende oder
+  wenn keine aktiven Darts mehr vorhanden sind. Er ist nicht persistiert:
+  Serverneustart verliert ihn; die bestehende `RECOVERY_PRUEFUNG` gilt weiterhin.
+  Keine Erweiterung des Spielereignismodells in PK-16b.
   Eine fehlgeschlagene Anfrage erzeugt kein künstliches `LEER`; die normale
   Erkennung und Wiederanlaufregel bleiben aktiv.
   Neue Referenzen gelten für den aktuellen Worker-Lauf; Neustart lädt weiterhin
