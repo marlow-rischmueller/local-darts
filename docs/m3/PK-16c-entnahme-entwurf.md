@@ -214,3 +214,49 @@ Begründung und Abwägung:
   Das Board bleibt dabei `BELEGT`, nie `LEER`; der fehlende Dart wäre von Hand nachzutragen.
 
 `test_02[nah_1_130]` prüft deshalb nur noch: höchstens ein Treffer, kein `LEER`, Board `BELEGT`.
+
+## 8. Entscheidung nach Review Runde 2 (12.11.2026, ersetzt §7)
+
+Review Runde 2 (`.local/reviews/pk16c-review-2.md`, Stand `a06e83f`): Runde-1-Befunde behoben, kein Einbrennen bei
+Schritten von 10 bis 100 Pixeln und Haltezeiten bis 30 s, L/M und Referenzen in Ordnung, R1 phantomfrei.
+**Ein neuer Befund HOCH, berechtigt:** K′ verschluckt getrennte, parallele Folgedarts dicht neben einem Altdart
+(3-Pixel-Dart 5 mm neben einem 5-Pixel-Dart: tolerante Flächen 12 / 0 / 0; vor PK-16c ein Treffer). Die in §7
+dokumentierte Grenze trägt nicht; die Begründung dort nannte zudem die falsche Bezugsgröße (gegen den vorherigen
+Stand liegt die kleinste Kamerafläche echter Folgedarts bei 58 bzw. 2 Pixeln, nur die stärkste Kamera liegt über 1.255).
+
+**K′ ist verworfen und entfernt.** Vor der Trefferauswertung steht kein Schalter mehr; für alles, was erscheint, gilt
+unverändert das Verhalten von `03b8332`. `test_02` verlangt wieder für alle Folgedarts einen Treffer, der Reviewfall
+aus Runde 2 ist als `test_02b` ergänzt.
+
+**Bekannte Grenze, wie vor PK-16c:** Ein plötzlicher Lagesprung ab 0,7 px bei steckenden Darts ohne neuen Dart kann
+einen Zusatztreffer (0,7 bis 1,0 px) oder `UNBEKANNT` (1,5 px) erzeugen. Im Hand-Datensatz kommt das einmal vor
+(`0008_P02-02-before`). Der Treffer ist in der Oberfläche sichtbar und entfernbar. Die drei betroffenen Fälle von
+`test_05` sind `xfail(strict)`. Leeres Board mit Sprung, Entnahme mit Sprung und Dart mit Sprung sind nicht betroffen.
+
+**Folgearbeit PK-16g:** Lage und Helligkeit zwischen letztem Stand und aktuellem Bild schätzen (Phasenkorrelation) und
+vor der Differenz ausgleichen; danach die unveränderte Trefferauswertung. Das behebt den Sprung, ohne dünne Folgedarts
+zu gefährden, ändert aber die Eingabe der eingefrorenen Auswertung und braucht deshalb Datensatzvergleich und
+Sicherheits-Sweep. Nicht Teil von PK-16c.
+
+## 8. Entscheidung nach Review Runde 2 (12.11.2026, ersetzt §7)
+
+Review Runde 2 (`.local/reviews/pk16c-review-2.md`): Runde-1-Befunde behoben, kein Einbrennen bei Schritten von 10
+bis 100 Pixeln und Haltezeiten bis 30 s, L/M und Referenzen in Ordnung, R1 phantomfrei. **Ein neuer Befund HOCH,
+berechtigt:** K′ verschluckt getrennte, parallele Folgedarts dicht neben einem Altdart (3-Pixel-Dart 5 mm neben einem
+5-Pixel-Dart: tolerante Flächen 12 / 0 / 0; vor PK-16c ein Treffer). Die in §7 dokumentierte Grenze trägt nicht; die
+Begründung dort nannte zudem die falsche Bezugsgröße (gegen den vorherigen Stand liegt die kleinste Kamerafläche
+echter Folgedarts bei 58 bzw. 2 Pixeln, nur die stärkste Kamera liegt über 1.255).
+
+**K′ ist verworfen und entfernt.** Vor der Trefferauswertung steht kein Schalter mehr; für alles, was erscheint, gilt
+unverändert das Verhalten von `03b8332`. `test_02` verlangt wieder für alle Folgedarts einen Treffer, der Reviewfall
+aus Runde 2 ist als `test_02b` ergänzt.
+
+**Bekannte Grenze, wie vor PK-16c:** Ein plötzlicher Lagesprung ab 0,7 px bei steckenden Darts ohne neuen Dart kann
+einen Zusatztreffer (0,7 bis 1,0 px) oder `UNBEKANNT` (1,5 px) erzeugen. Im Hand-Datensatz kommt das einmal vor
+(`0008_P02-02-before`). Der Treffer ist in der Oberfläche sichtbar und entfernbar. Die drei betroffenen Fälle von
+`test_05` sind `xfail(strict)`. Leeres Board mit Sprung, Entnahme mit Sprung und Dart mit Sprung sind nicht betroffen.
+
+**Folgearbeit PK-16g:** Lage und Helligkeit zwischen letztem Stand und aktuellem Bild schätzen (Phasenkorrelation) und
+vor der Differenz ausgleichen; danach die unveränderte Trefferauswertung. Das behebt den Sprung, ohne dünne Folgedarts
+zu gefährden, ändert aber die Eingabe der eingefrorenen Auswertung und braucht deshalb Datensatzvergleich und
+Sicherheits-Sweep. Nicht Teil von PK-16c.

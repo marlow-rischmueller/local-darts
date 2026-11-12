@@ -79,12 +79,28 @@ def test_02_review_followup_dart_is_never_swallowed(monkeypatch, dart, width):
     rig.hold_frames(combined, 2.0)
     assert not empties(rig.events) and not rig.machine.confirmed_empty
     assert rig.machine.board is B.BELEGT
-    if (dart.x, dart.y) == (1, 130):
-        # Manager-Entscheidung 12.11. (Entwurf §7, dokumentierte Grenze): deckungsgleiche Lage in allen drei Kameras
-        # ist nur in der Simulation erreichbar; verlangt wird kein Treffer, aber auch kein falscher Zustand.
-        assert len(hits(rig.events)) <= 1
-        return
     assert len(hits(rig.events)) == 1, "Folgedart durch Frühausstieg verschluckt"
+
+
+def test_02b_review2_parallel_thin_followup_five_mm_beside_old_dart(monkeypatch):
+    """Review Runde 2: getrennter, paralleler 3-px-Folgedart 5 mm neben einem 5-px-Altdart (tolerante Flächen 12/0/0)."""
+    rig = ready()
+    old_dart = Dart(0, -130, tilt_deg=20, azimuth_deg=180)
+    rig.hold_frames(fixed(Scene((old_dart,))), 2.0)
+    assert len(hits(rig.events)) == 1
+    old = fixed(Scene((old_dart,)))
+    with monkeypatch.context() as patch:
+        patch.setattr(mh, "DART_WIDTH_PX", 3)
+        new_only = fixed(Scene((Dart(0, -135, tilt_deg=20, azimuth_deg=175),)))
+    reference = fixed()
+    combined = {cid: image.copy() for cid, image in old.items()}
+    for cid in CAMERAS:
+        changed = np.any(new_only[cid] != reference[cid], axis=2)
+        combined[cid][changed] = new_only[cid][changed]
+    rig.events.clear()
+    rig.hold_frames(combined, 2.0)
+    assert len(hits(rig.events)) == 1, "Paralleler dünner Folgedart verschluckt"
+    assert not empties(rig.events) and rig.machine.board is B.BELEGT
 
 
 def test_03_review_forty_pixel_steps_never_burn_in():
