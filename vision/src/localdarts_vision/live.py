@@ -52,6 +52,13 @@ STOP_GRACE_S = 0.75      # gemeinsame Frist für Vision und Quellenfreigabe
 SourceFactory = Callable[[Sequence[int]], Any]
 
 
+class _ReferenceOutputError(CaptureError):
+    """Carry a terminal reply across a failed journal write without a stale request."""
+    def __init__(self, cause, result):
+        super().__init__(str(cause))
+        self.reference_result = result
+
+
 def _parse_devices(text: str) -> list[int]:
     try:
         devices = [int(part) for part in text.split(",")]
@@ -136,6 +143,7 @@ class _Worker:
         self._recapture: dict | None = None
         self._recapture_seen: set[str] = set()
         self._reference_pending_input = False
+        self._reference_pending_inputs = 0
         self._reference_at = None
         self._reference_metadata = {}
         self._reference_version = 0
@@ -320,11 +328,23 @@ class _Worker:
         if kind == "stop":
             self._request_stop()
         elif kind == "reference_recapture":
-            self._reference_pending_input = True
-            if self._async_input:
-                self._commands.put(("reference_recapture", message, None))
-            else:
-                self._start_recapture(message)
+            if self._stop.is_set():
+                return
+            with self._rebind_lock:
+                self._reference_pending_inputs += 1
+                self._reference_pending_input = True
+            queued = False
+            try:
+                if self._async_input:
+                    self._commands.put(("reference_recapture", message, None))
+                    queued = True
+                else:
+                    self._start_recapture(message)
+            except Exception as exc:
+                self._control_failed(exc)
+            finally:
+                if not queued:
+                    self._finish_reference_input()
         elif kind == "reset_visit":
             binding, visit = message.get("binding"), message.get("visit_id")
             if not _is_int(binding) or not isinstance(visit, str):
@@ -344,30 +364,69 @@ class _Worker:
         context = {k: context[k] for k in ("match_id", "visit_id", "command_prefix")
                    if isinstance(context, dict) and isinstance(context.get(k), str)}
         if not self._async_input:
-            self._rebind(binding, reset=reset, context=context)
+            try:
+                self._rebind(binding, reset=reset, context=context)
+            except Exception as exc:
+                self._control_failed(exc)
             return
         # Reader only announces and enqueues. It must still read stop/EOF if feed,
         # compensate or reset_visit holds _lock indefinitely.
         with self._rebind_lock:
             self._pending_rebinds += 1
-        self._commands.put((binding, reset, context))
+        try:
+            self._commands.put((binding, reset, context))
+        except Exception as exc:
+            with self._rebind_lock:
+                self._pending_rebinds -= 1
+            self._control_failed(exc)
 
     def _control_input(self) -> None:
         while not self._stop.is_set():
+            command = None
+            reference_input = False
             try:
-                binding, reset, context = self._commands.get(timeout=0.05)
-            except queue.Empty:
-                with self._lock:
-                    self._recapture_timeout()
-                continue
-            try:
+                try:
+                    command = self._commands.get(timeout=0.05)
+                except queue.Empty:
+                    with self._lock:
+                        self._recapture_timeout()
+                    continue
+                binding, reset, context = command
+                reference_input = binding == "reference_recapture"
                 if binding == "reference_recapture":
                     with self._lock:
                         self._start_recapture(reset)
                 else:
                     self._rebind(binding, reset=reset, context=context, announced=True)
-            except CaptureError as exc:
-                self._capture_failed(exc)
+            except Exception as exc:
+                self._control_failed(exc)
+            finally:
+                if reference_input:
+                    self._finish_reference_input()
+
+    def _finish_reference_input(self) -> None:
+        with self._rebind_lock:
+            self._reference_pending_inputs = max(0, self._reference_pending_inputs - 1)
+            self._reference_pending_input = self._reference_pending_inputs > 0
+
+    def _control_failed(self, exc: Exception) -> None:
+        """No request or even failure-reporting error may terminate the control loop."""
+        with self._lock:
+            try:
+                if isinstance(exc, (CaptureError, OSError)):
+                    self._capture_failed(exc)
+                else:
+                    self._internal_failed(exc, self._clock())
+            except Exception as reporting_error:
+                self._note(f"Steuerfehler konnte nicht vollständig gemeldet werden: {reporting_error!r}")
+                self._capture_broken, self._capture = True, None
+                self._untrusted = True
+                try:
+                    self._status(False, f"Steuerfehler: {exc}", force=True)
+                except Exception as status_error:
+                    self._note(f"Statusausgabe fehlgeschlagen: {status_error!r}")
+            finally:
+                self._recapture = None
 
     def _rebind(self, binding: int, *, reset: bool, context: dict | None = None, announced=False) -> None:
         # Die Ankündigung unterbricht Darts auch dann, wenn feed noch _lock hält.
@@ -402,6 +461,9 @@ class _Worker:
     def _request_stop(self) -> None:
         self._shutting_down.set()
         self._stop.set()
+        self._recapture = None
+        self._reference_pending_inputs = 0
+        self._reference_pending_input = False
 
     def _halt_source(self) -> None:
         with self._source_lock:
@@ -465,14 +527,22 @@ class _Worker:
         self._exit_code = 1
         self._capture_broken = True
         self._capture = None  # report I/O failure without recursively writing the broken journal
+        reference_result = reference_result or getattr(exc, "reference_result", None)
+        notifications = []
         if reference_result is not None:
-            # The exchange is irreversible here. Report it before loss of
-            # readiness, without trying the failed capture/journal again.
-            self._emit(reference_result)
+            notifications.append(lambda: self._emit(reference_result))
         elif self._recapture is not None:
-            self._end_recapture("failed", "Capture vor dem Austausch fehlgeschlagen; Leerbild nicht übernommen.")
-        self._error("testdaten", str(exc))
-        self._status(False, f"Testdatenerfassung fehlgeschlagen: {exc}", force=True)
+            notifications.append(lambda: self._end_recapture("failed", "Capture vor dem Austausch fehlgeschlagen; Leerbild nicht übernommen."))
+        notifications.extend((lambda: self._error("testdaten", str(exc)),
+                              lambda: self._status(False, f"Testdatenerfassung fehlgeschlagen: {exc}", force=True)))
+        try:
+            for notify in notifications:
+                try:
+                    notify()
+                except Exception as reporting_error:
+                    self._note(f"Capture-Fehlerausgabe fehlgeschlagen: {reporting_error!r}")
+        finally:
+            self._recapture = None
 
     def _run(self) -> None:
         if self._stop.is_set():
@@ -641,7 +711,8 @@ class _Worker:
         self._emit(event)
 
     def _start_recapture(self, message):
-        self._reference_pending_input = False
+        if self._stop.is_set() or self._shutting_down.is_set():
+            return
         request_id, binding = message.get("request_id"), message.get("binding")
         if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
             self._note("reference_recapture ohne gültige request_id ignoriert")
@@ -671,6 +742,8 @@ class _Worker:
         except Exception as exc:  # invalid metadata/codecs must remain a control-operation failure
             self._reference_event(request_id, binding, "failed", str(exc))
             return
+        if self._stop.is_set() or self._shutting_down.is_set():
+            return
         self._recapture = {"request_id": request_id, "binding": binding, "check": check}
         self._capture.journal("input", {**message, "context": self._context})
         self._reference_event(request_id, binding, "checking", "Prüfe drei frische Kameras, Ruhe und Lagekompensation.")
@@ -679,11 +752,20 @@ class _Worker:
         pending = self._recapture
         if pending is None:
             return
-        if state == "failed":
-            message += " Aktuelle Aufnahme bei Bedarf manuell bestätigen."
-        self._reference_event(pending["request_id"], pending["binding"], state, message,
-                              measurements=pending["check"].measurements, **extra)
-        self._recapture = None
+        try:
+            if state == "failed":
+                message += " Aktuelle Aufnahme bei Bedarf manuell bestätigen."
+            event = {"type": "reference_recapture", "request_id": pending["request_id"],
+                     "binding": pending["binding"], "state": state, "message": message,
+                     "at": self._clock(), "measurements": pending["check"].measurements, **extra}
+            self._note(f"Leerbild {state}: {message}")
+            try:
+                self._emit(event)
+            except CaptureError as exc:
+                raise _ReferenceOutputError(exc, event) from exc
+        finally:
+            if self._recapture is pending:
+                self._recapture = None
 
     def _recapture_timeout(self):
         if self._recapture and time.monotonic() - self._recapture["check"].started >= ReferenceRecapture.TIMEOUT_S:
@@ -873,12 +955,15 @@ class _Worker:
 
     def _lose(self, at: float) -> None:
         """Bereitschaft verloren: Automat sperren (UNBEKANNT) und bis zur nächsten Marke nichts werten."""
-        self._end_recapture("failed", "Bildquelle ausgefallen; Leerbild abgebrochen.")
-        if self._machine is not None:
-            events = self._machine.feed(None, at)
-            self._track_reference(at, {})
-            self._send_events(events, drop_darts=True)
-            self._untrusted = True
+        try:
+            self._end_recapture("failed", "Bildquelle ausgefallen; Leerbild abgebrochen.")
+            if self._machine is not None:
+                events = self._machine.feed(None, at)
+                self._track_reference(at, {})
+                self._send_events(events, drop_darts=True)
+        finally:
+            if self._machine is not None:
+                self._untrusted = True
 
 
 def default_source_factory(calibration_dir: str | Path) -> SourceFactory:

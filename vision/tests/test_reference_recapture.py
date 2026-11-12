@@ -187,6 +187,7 @@ def requested_subject(worker, monkeypatch):
         return original(subject, message)
     monkeypatch.setattr(worker.live._Worker, "_start_recapture", start)
     request(worker)
+    wait_until(lambda: not seen[0]._reference_pending_input, "request input consumed", timeout=2)
     return seen[0]
 
 
@@ -324,6 +325,146 @@ def test_permanent_journal_failure_before_exchange_reports_known_failure(make_wo
     assert result(worker)["state"] == "failed"
     assert reference_state(subject) == old and subject._recapture is None
     assert subject._capture_broken
+
+
+def test_timeout_journal_failure_keeps_control_thread_processing_followup(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    monkeypatch.setattr(ReferenceRecapture, "TIMEOUT_S", 0.2)
+    subject = requested_subject(worker, monkeypatch)
+    original = live_capture.CaptureStore.journal
+    failed = []
+    def journal(store, kind, event):
+        if (not failed and event.get("type") == "reference_recapture"
+                and event.get("state") == "failed" and "Zeitüberschreitung" in event.get("message", "")):
+            failed.append(True)
+            raise live_capture.CaptureError("injected timeout rejection journal failure")
+        return original(store, kind, event)
+    monkeypatch.setattr(live_capture.CaptureStore, "journal", journal)
+    wait_until(lambda: failed, "timeout journal injection", timeout=2)
+    worker.send(type="reference_recapture", request_id="r2", binding=1, confirmed=True)
+    answer = wait_until(lambda: [m for m in worker.messages("reference_recapture")
+                                 if m["request_id"] == "r2"], "followup rejected cleanly", timeout=2)[-1]
+    assert answer["state"] == "failed"
+    assert subject._capture_broken and worker.messages("status")[-1]["ready"] is False
+    assert subject._recapture is None and subject._reference_pending_input is False
+
+
+def test_terminal_emit_failure_always_clears_active_request(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    original = subject._emit
+    def fail(message):
+        if message.get("type") == "reference_recapture" and message.get("state") == "failed":
+            raise live_capture.CaptureError("injected terminal emit failure")
+        return original(message)
+    monkeypatch.setattr(subject, "_emit", fail)
+    with subject._lock:
+        try:
+            subject._end_recapture("failed", "abort")
+        except live_capture.CaptureError:
+            pass
+        assert subject._recapture is None and subject._reference_pending_input is False
+
+
+@pytest.mark.parametrize("phase", ["checking", "rejection", "rebind"])
+def test_control_journal_errors_in_other_branches_do_not_strand_followup(make_worker, tmp_path, monkeypatch, phase):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    original = live_capture.CaptureStore.journal
+    failed = []
+    def journal(store, kind, event):
+        if not failed and event.get("type") == "reference_recapture":
+            failed.append(True)
+            raise live_capture.CaptureError(f"injected {phase} journal failure")
+        return original(store, kind, event)
+    monkeypatch.setattr(live_capture.CaptureStore, "journal", journal)
+    if phase == "checking":
+        worker.send(type="reference_recapture", request_id="r1", binding=1, confirmed=True)
+    elif phase == "rejection":
+        worker.send(type="reference_recapture", request_id="bad", binding=1, confirmed=False)
+    else:
+        worker.send(type="bind", binding=2)
+    wait_until(lambda: worker.messages("status")[-1]["ready"] is False, "reported capture failure", timeout=2)
+    worker.send(type="reference_recapture", request_id="next", binding=subject._binding, confirmed=True)
+    replies = wait_until(lambda: [m for m in worker.messages("reference_recapture") if m["request_id"] == "next"],
+                         "following request handled", timeout=2)
+    assert replies[-1]["state"] == "failed"
+    wait_until(lambda: not subject._reference_pending_input, "input marker released", timeout=2)
+    assert failed and subject._recapture is None and subject._pending_rebinds == 0
+
+
+@pytest.mark.parametrize("error", [ValueError, OSError])
+def test_unexpected_control_exception_does_not_kill_thread_or_leave_pending(make_worker, tmp_path, monkeypatch, error):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    original = subject._start_recapture
+    def start(message):
+        if message["request_id"] == "bad":
+            raise error("injected control handler exception")
+        return original(message)
+    monkeypatch.setattr(subject, "_start_recapture", start)
+    worker.send(type="reference_recapture", request_id="bad", binding=1, confirmed=True)
+    wait_until(lambda: worker.messages("status")[-1]["ready"] is False, "control failure reported", timeout=2)
+    worker.send(type="reference_recapture", request_id="next", binding=1, confirmed=True)
+    replies = wait_until(lambda: [m for m in worker.messages("reference_recapture") if m["request_id"] == "next"],
+                         "control survived unexpected exception", timeout=2)
+    assert replies[-1]["state"] == "failed"
+    wait_until(lambda: not subject._reference_pending_input, "pending flag cleared", timeout=2)
+    assert subject._recapture is None
+
+
+def test_rebind_queue_failure_rolls_back_announcement_and_keeps_reader_alive(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    original = subject._commands.put
+    failed = []
+    def put(command, *args, **kwargs):
+        if command[0] == 2 and not failed:
+            failed.append(True)
+            raise ValueError("injected queue insertion failure")
+        return original(command, *args, **kwargs)
+    monkeypatch.setattr(subject._commands, "put", put)
+    worker.send(type="bind", binding=2)
+    wait_until(lambda: failed, "queue failure injected", timeout=2)
+    wait_until(lambda: subject._pending_rebinds == 0, "rebind announcement rolled back", timeout=2)
+    worker.send(type="bind", binding=3)
+    wait_until(lambda: subject._binding == 3, "reader and control thread survived", timeout=2)
+    assert subject._recapture is None and subject._reference_pending_input is False
+
+
+@pytest.mark.parametrize("message_type", ["reference_recapture", "error", "status"])
+def test_error_reporting_failure_does_not_kill_control_or_keep_request(make_worker, tmp_path, monkeypatch, message_type):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    original_emit = subject._emit
+    failed = []
+    def emit(message):
+        if not failed and message.get("type") == message_type:
+            failed.append(True)
+            raise OSError("injected error-report delivery failure")
+        return original_emit(message)
+    monkeypatch.setattr(subject, "_emit", emit)
+    subject._control_failed(live_capture.CaptureError("trigger capture failure"))
+    assert failed and subject._capture_broken and subject._recapture is None
+    worker.send(type="reference_recapture", request_id="next", binding=1, confirmed=True)
+    replies = wait_until(lambda: [m for m in worker.messages("reference_recapture") if m["request_id"] == "next"],
+                         "control survived error-report failure", timeout=2)
+    assert replies[-1]["state"] == "failed"
+    wait_until(lambda: not subject._reference_pending_input, "pending marker released", timeout=2)
+
+
+def test_outage_output_failure_still_sets_untrusted(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    original_emit = subject._emit
+    def emit(message):
+        if message.get("type") == "board":
+            raise OSError("injected board output failure")
+        return original_emit(message)
+    monkeypatch.setattr(subject, "_emit", emit)
+    with subject._lock, pytest.raises(OSError):
+        subject._lose(worker.source.at)
+    assert subject._untrusted and subject._recapture is None
 
 
 def test_recapture_requires_new_multiframe_empty_evidence_and_archives_backup(make_worker, tmp_path, calibration_dir):

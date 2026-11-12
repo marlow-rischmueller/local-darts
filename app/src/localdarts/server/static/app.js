@@ -43,6 +43,10 @@ const app = {
   referenceRequestId: null,
   referenceResult: null,
   referenceUpdates: new Map(),
+  referenceTimer: null,
+  referenceOperation: 0,
+  referenceSyncPending: false,
+  referenceAbandoned: new Set(),
 };
 
 function uuid() {
@@ -72,6 +76,29 @@ const REQUEST_TIMEOUT_MS = (() => {
 
 const MAX_ATTEMPTS = 3;
 const TOTAL_LIMIT_MS = 20000;
+const REFERENCE_LIMIT_MS = 20000; // longer than the bridge's 15 s deadline
+const REFERENCE_UNKNOWN = "Ergebnis unbekannt, bitte Board prüfen und bei Bedarf erneut aufnehmen";
+
+function clearReferenceTimer() {
+  clearTimeout(app.referenceTimer);
+  app.referenceTimer = null;
+}
+
+function unknownReferenceResult() {
+  clearReferenceTimer();
+  // WS may announce the new request while its HTTP acknowledgement is still
+  // missing. Release that cached checking state together with the local one.
+  if (!app.referenceRequestId && app.referencePending && app.live?.reference_recapture?.state === "checking") {
+    app.referenceRequestId = app.live.reference_recapture.request_id;
+  }
+  if (app.referenceRequestId) app.referenceAbandoned.add(app.referenceRequestId);
+  app.referenceOperation++; // late HTTP callbacks must not re-arm this or a newer request
+  app.referencePending = false;
+  app.referenceSyncPending = false;
+  app.referenceUpdates.clear();
+  app.referenceResult = { state: "unknown", message: REFERENCE_UNKNOWN };
+  app.referenceNotice = REFERENCE_UNKNOWN;
+}
 
 /* Zeitgrenze für den gesamten Request einschließlich Antwortkörper */
 async function api(method, path, body, timeoutMs = REQUEST_TIMEOUT_MS) {
@@ -137,7 +164,11 @@ function connect() {
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(url);
   app.socket = ws;
-  ws.onopen = () => { app.attempt = 0; invalidateLiveStatus(); render(); setConn(true, "Verbunden"); };
+  ws.onopen = () => {
+    app.attempt = 0;
+    app.referenceSyncPending = app.referenceResult?.state === "checking";
+    invalidateLiveStatus(); render(); setConn(true, "Verbunden");
+  };
   ws.onmessage = (ev) => {
     try {
       const msg = JSON.parse(ev.data);
@@ -148,9 +179,15 @@ function connect() {
         if (app.referencePending && update?.request_id) {
           app.referenceUpdates.set(update.request_id, update);
         }
-        if (update?.request_id && update.request_id === app.referenceRequestId) {
+        if (update?.request_id && update.request_id === app.referenceRequestId
+            && !(update.state === "checking" && app.referenceAbandoned.has(update.request_id))) {
           app.referenceResult = update;
           app.referenceNotice = null;
+          app.referenceSyncPending = false;
+          if (update.state !== "checking") clearReferenceTimer();
+        } else if (!app.referencePending && app.referenceResult?.state === "checking"
+            && (app.referenceSyncPending || msg.live?.reference_recapture === null)) {
+          unknownReferenceResult();
         } else if (!app.referenceResult && !app.referencePending) {
           app.referenceNotice = null;
         }
@@ -247,7 +284,9 @@ function renderLive() {
   button.hidden = !live?.enabled;
   button.disabled = !live?.ready || live.automation === "gestoppt" || !app.state
     || app.state.status !== "LAEUFT" || live.attached_match !== app.matchId
-    || app.referencePending || recapture?.state === "checking" || live.reference_recapture?.state === "checking";
+    || app.referencePending || recapture?.state === "checking"
+    || (live.reference_recapture?.state === "checking"
+      && !app.referenceAbandoned.has(live.reference_recapture.request_id));
   show($("reference-status"), app.referenceNotice || recapture?.message || "");
   if (!live || !live.enabled) { show($("live-status"), ""); return; }
   const active = live.ready && live.automation === "aktiv";
@@ -563,6 +602,14 @@ function buildPad() {
       return;
     }
     app.referencePending = true;
+    const operation = ++app.referenceOperation;
+    clearReferenceTimer();
+    app.referenceTimer = setTimeout(() => {
+      if (operation === app.referenceOperation && app.referenceResult?.state === "checking") {
+        unknownReferenceResult();
+        render();
+      }
+    }, REFERENCE_LIMIT_MS);
     app.referenceRequestId = null;
     app.referenceUpdates.clear();
     app.referenceResult = { state: "checking", message: "Leerbildaufnahme angefordert. Keine Darts werfen." };
@@ -571,22 +618,29 @@ function buildPad() {
     try {
       const response = await api("POST", `/api/matches/${encodeURIComponent(context.matchId)}/reference-recapture`,
         { confirmed: true, base_revision: context.revision });
+      if (operation !== app.referenceOperation) return;
       if (response.code === 202) {
         app.referenceNotice = null;
         app.referenceRequestId = response.data.request_id;
         // Only a result of this request can supersede its HTTP acknowledgement.
         app.referenceResult = app.referenceUpdates.get(app.referenceRequestId) || response.data;
+        if (app.referenceResult.state !== "checking") clearReferenceTimer();
       } else {
+        clearReferenceTimer();
         app.referenceResult = null;
         app.referenceNotice = typeof response.data?.detail === "string" ? response.data.detail : "Leerbildaufnahme abgelehnt. Live-Status prüfen.";
       }
     } catch {
-      app.referenceResult = null;
-      app.referenceNotice = "Keine Bestätigung vom Server. Leerbildstatus prüfen, bevor erneut aufgenommen wird.";
-    } finally {
-      app.referencePending = false;
-      app.referenceUpdates.clear();
+      if (operation !== app.referenceOperation) return;
+      unknownReferenceResult();
+      app.referenceNotice = `Keine Bestätigung vom Server. ${REFERENCE_UNKNOWN}`;
       renderLive();
+    } finally {
+      if (operation === app.referenceOperation) {
+        app.referencePending = false;
+        app.referenceUpdates.clear();
+        renderLive();
+      }
     }
   });
   $("cancel-correct").addEventListener("click", () => { app.correcting = null; app.inputGen++; render(); });

@@ -59,10 +59,64 @@ gelten für den laufenden Worker; ein Neustart lädt die unveränderte Kalibrier
 Einzeldart-Auswertung, `DetectionConfig` und sämtliche PK-16c-Leerschwellen bleiben
 unverändert. Reale Prüfung und unabhängiges Review bleiben offen.
 
+## Nachbesserung nach Review Runde 3 (12.11.2026)
+
+Review Runde 3: **NACHBESSERN**, zwei MITTEL-Befunde; laut Manager sind die
+Befunde aus Runde 2 behoben. Die folgenden Änderungen sind noch nicht unabhängig
+geprüft oder freigegeben.
+
+- Der Steuerthread behandelt auch den Timeout im gemeinsamen Fehlerblock.
+  Capture-/Journalfehler führen zu `testdaten` und nicht bereit; unerwartete
+  Handlerfehler werden ebenfalls abgefangen. Terminalmeldungen lösen die aktive
+  Anfrage in `finally`, auch wenn ihre Ausgabe scheitert. Ein lokaler Fehlerträger
+  erhält die terminale Antwort für den journalfreien Capture-Fehlerpfad.
+- Wartende Neuaufnahme-Eingänge werden gezählt und in `finally` freigegeben;
+  fehlgeschlagenes Einreihen setzt die Ankündigung zurück. Auch Rebinding-Queue,
+  Zwischen-/Ablehnungsmeldungen und Fehlerausgabe wurden abgesichert. Die normale
+  Ausfallsperre bleibt selbst bei einem Fehler der Boardausgabe gesetzt. Folgende
+  Anfragen werden weiter bearbeitet oder wegen Nichtbereitschaft klar abgelehnt.
+- Die UI gleicht eine laufende eigene Anfrage nach Reconnect mit dem neuen
+  Serverzustand ab. Kennt dieser sie nicht mehr, erscheint „Ergebnis unbekannt,
+  bitte Board prüfen und bei Bedarf erneut aufnehmen“. Eine lokale Frist von
+  **20 s ab Bestätigung** beendet eigenes `checking` auch ohne weitere Nachricht.
+  Das gilt ebenso bei einer WebSocket-Bestätigung vor verlorener HTTP-Antwort.
+  Verspätete HTTP-Antworten können weder die abgelaufene noch eine neue Anfrage
+  wieder sperren/freigeben; eine weiterhin bekannte eigene Serveranfrage bleibt
+  bis zum Endergebnis bzw. zur lokalen Frist gesperrt.
+- „Ergebnis unbekannt“ bestätigt weder Übernahme noch Board-Leere. Ein erneuter
+  Klick erfordert weiterhin den Dialog; eine tatsächlich noch laufende Anfrage
+  kann der Server weiterhin mit `409` ablehnen. Der Trefferschutz aus Runde 2
+  bleibt unverändert, einschließlich seiner Grenze beim Serverneustart.
+
+TDD: Timeout-Journalfehler und hängenbleibende Terminalmeldung zunächst **2 rot**;
+Rebinding-Queuefehler zusätzlich **1 rot**; UI-Reconnect, Server-`null` und lokale
+Frist zunächst **3 rot**, verlorene HTTP-Antworten zusätzlich **2 rot**. Weitere
+Fehler-Injektionen und Race-Fälle waren mit der jeweiligen Korrektur bereits grün.
+Der UI-Harness führt Timer nun mit virtueller Zeit aus; Reconnect löst nur seinen
+Backoff aus und kann dadurch nicht versehentlich die lokale Frist mit auslösen.
+Keine bestehende Erwartung abgeschwächt, keine Schwelle geändert.
+
+Sicherung vor Runde 3: `%TEMP%/pk16b2-r3-before-1dd2bf5b4cec48608a8f7745ae85f8ef.zip`,
+SHA-256 `B378B1E16F66C17A190105F356E982769AE01A998FEEC02C7EAE1F9AEA46AE24`.
+
+Prüfungen Runde 3 (SIMULIERT, Quellen/PYTHONPATH dieses Worktrees,
+venvs des Hauptprojekts, pytest-Tempdaten außerhalb des Repos):
+
+- Angeforderte Vision-Auswahl einschließlich PK-16c-Review-1-Regressionen:
+  **249 bestanden, 3 bekannte `xfail`**, 418,92 s; **46** Neuaufnahmefälle enthalten.
+- Vollständige App-Suite: **1137 bestanden, 4 übersprungen**, 205,53 s;
+  Überspringen wegen Windows-Symlinkrechten, Warnungen wie zuvor Starlette/Cache.
+- Worker/Capture/Stop: **78 bestanden**, 101,33 s.
+- App-Node-Suite: **63 bestanden**, darunter **17** Neuaufnahmefälle.
+
+App-Lauf wie zuvor außerhalb der Sandbox mit temporärer venv-Junction; danach
+entfernt. Ausgaben: `.local/pk16b-r3-*-final.txt`. Keine Hardware/Live-Quelle,
+keine Originaldaten-/Holdout-Änderung, kein Commit/Push/Merge, keine Eigenfreigabe.
+
 ## Nachbesserung nach Review Runde 2 (12.11.2026)
 
 Review Runde 2: **NACHBESSERN**, 2 HOCH, 1 MITTEL, 1 NIEDRIG. Nachfolgende
-Änderungen sind implementiert, aber noch nicht unabhängig geprüft oder freigegeben.
+Änderungen wurden laut Manager im unabhängigen Review Runde 3 als behoben bewertet.
 
 - **Austauschgrenze:** Backup, Vorbereitung des Automaten, Serialisierung,
   Abschlussjournal und letzte Frische-/Bindungsprüfungen geschehen vollständig
