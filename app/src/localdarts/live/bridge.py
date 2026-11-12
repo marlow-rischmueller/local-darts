@@ -270,6 +270,7 @@ class LiveBridge:
 
     def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int) -> dict:
         session = self._session(match_id)
+        delivery_error = None
         if session is None or confirmed is not True or type(base_revision) is not int:
             raise ValueError("Leeres Board ausdrücklich bestätigen und aktuellen Spielstand laden.")
         with getattr(session, "_lock", self._sync_lock), self._sync_lock:
@@ -289,15 +290,41 @@ class LiveBridge:
                     "run": run.number, "at": self._clock(), "match_id": match_id,
                     "visit_id": view.current_visit_id,
                     "protect_visit": any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts)}
-                run.post({"type": "reference_recapture", "request_id": request_id,
-                          "binding": run.binding, "confirmed": True})
+                try:
+                    run.post({"type": "reference_recapture", "request_id": request_id,
+                              "binding": run.binding, "confirmed": True})
+                except Exception as exc:
+                    delivery_error = exc
                 result = copy.deepcopy(self._reference_recapture)
+        if delivery_error is not None:
+            return self._reference_dispatch_failed(result, delivery_error)
         # Also bounds a lost command or a worker blocked inside frames()/native code.
-        timer = threading.Timer(15.0, self._reference_timeout, args=(request_id,))
-        timer.daemon = True
-        timer.start()
+        try:
+            timer = threading.Timer(15.0, self._reference_timeout, args=(request_id,))
+            timer.daemon = True
+            timer.start()
+        except Exception as exc:
+            return self._reference_dispatch_failed(result, exc)
         self._emit("live", match_id)
         return result
+
+    def _reference_dispatch_failed(self, request: dict, exc: Exception) -> dict:
+        """Delivery/deadline setup may fail after posting: cancel under the same binding rules."""
+        request_id = request["request_id"]
+        message = f"Leerbild-Steuerauftrag fehlgeschlagen: {exc}. Übernahme unklar; Board prüfen."
+        log.warning("%s", message)
+        try:
+            self._reference_timeout(request_id)
+        except Exception as cancel_error:
+            log.warning("Leerbild-Abbruch nicht vollständig übermittelt: %s", cancel_error)
+        with self._lock:
+            current = self._reference_recapture
+            if current and current["request_id"] == request_id:
+                if current["state"] == "checking":
+                    self._cancel_reference(message)
+                return copy.deepcopy(self._reference_recapture)
+        # A different request may already be current. Never cancel or return its identity.
+        return {**request, "state": "failed", "outcome": "unknown", "message": message}
 
     def _reference_timeout(self, request_id):
         with self._lock:

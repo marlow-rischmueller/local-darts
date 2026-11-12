@@ -242,3 +242,143 @@ test("HTTP transport failure does not leave its cached WS checking state locked"
   assert.equal(h.nodes.get("reference-recapture").disabled, false);
   assert.match(h.nodes.get("reference-status").textContent, /Ergebnis unbekannt/);
 });
+
+for (const terminal of ["succeeded", "failed"]) {
+  for (const order of ["http-first", "ws-first"]) {
+    test(`late ${terminal} replaces provisional unknown (${order})`, async () => {
+      let resolve;
+      const response = new Promise(ok => { resolve = ok; });
+      const h = await liveHarness(state, live, { initialLive: true, requestTimeoutMs: 60000,
+        postResponse: () => response });
+      await h.click("reference-recapture");
+      await h.click("reference-yes");
+      await h.advanceTime(21000);
+      assert.equal(h.nodes.get("reference-recapture").disabled, false);
+      const result = { request_id: "A", state: terminal, message: `Tatsächliches Ergebnis A: ${terminal}` };
+      if (order === "ws-first") await h.message({ type: "live", live: { ...live, reference_recapture: result } });
+      resolve({ status: 202, json: async () => ({ request_id: "A", state: "checking", message: "Prüfe A" }) });
+      await h.message({ type: "state", state });
+      if (order === "http-first") await h.message({ type: "live", live: { ...live, reference_recapture: result } });
+      assert.match(h.nodes.get("reference-status").textContent, /Tatsächliches Ergebnis A/);
+      assert.doesNotMatch(h.nodes.get("reference-status").textContent, /Ergebnis unbekannt/);
+      assert.equal(h.nodes.get("reference-recapture").disabled, false);
+    });
+  }
+}
+
+test("late A is information during B, and cannot overwrite B's terminal result", async () => {
+  let resolveA;
+  const a = new Promise(ok => { resolveA = ok; });
+  const b = { request_id: "B", state: "checking", message: "B wird geprüft" };
+  let posts = 0;
+  const h = await liveHarness(state, live, { initialLive: true, requestTimeoutMs: 60000,
+    postResponse: () => ++posts === 1 ? a : { status: 202, json: async () => posts === 2
+      ? b : { request_id: "C", state: "checking", message: "C wird geprüft" } } });
+  await h.click("reference-recapture");
+  await h.click("reference-yes");
+  await h.advanceTime(21000);
+  await h.click("reference-recapture");
+  await h.click("reference-yes");
+  resolveA({ status: 202, json: async () => ({ request_id: "A", state: "checking" }) });
+  const aResult = { request_id: "A", state: "succeeded", message: "A tatsächlich übernommen" };
+  await h.message({ type: "live", live: { ...live, reference_recapture: aResult } });
+  assert.equal(h.nodes.get("reference-recapture").disabled, true);
+  assert.match(h.nodes.get("reference-status").textContent, /B wird geprüft/);
+  assert.match(h.nodes.get("reference-status").textContent, /A tatsächlich übernommen/);
+  await h.message({ type: "live", live: { ...live,
+    reference_recapture: { ...b, state: "failed", message: "Eigenes Ergebnis B" } } });
+  await h.message({ type: "live", live: { ...live, reference_recapture: aResult } });
+  assert.equal(h.nodes.get("reference-recapture").disabled, false);
+  assert.match(h.nodes.get("reference-status").textContent, /Eigenes Ergebnis B/);
+  assert.doesNotMatch(h.nodes.get("reference-status").textContent, /A tatsächlich übernommen/);
+  await h.click("reference-recapture");
+  await h.click("reference-yes");
+  await h.message({ type: "live", live: { ...live, reference_recapture: aResult } });
+  assert.match(h.nodes.get("reference-status").textContent, /C wird geprüft/);
+  assert.doesNotMatch(h.nodes.get("reference-status").textContent, /A tatsächlich übernommen/);
+});
+
+test("expiry of B cannot mistake cached checking A for B's identity", async () => {
+  let count = 0, resolveB;
+  const b = new Promise(ok => { resolveB = ok; });
+  const a = { request_id: "A", state: "checking", message: "Prüfe A" };
+  const h = await liveHarness(state, live, { initialLive: true, requestTimeoutMs: 60000,
+    postResponse: () => ++count === 1 ? { status: 202, json: async () => a } : b });
+  await h.click("reference-recapture");
+  await h.click("reference-yes");
+  await h.message({ type: "live", live: { ...live, reference_recapture: a } });
+  await h.advanceTime(21000);
+  await h.click("reference-recapture");
+  await h.click("reference-yes");
+  await h.advanceTime(21000);
+  await h.message({ type: "live", live: { ...live,
+    reference_recapture: { ...a, state: "succeeded", message: "A ist fertig" } } });
+  assert.match(h.nodes.get("reference-status").textContent, /Ergebnis unbekannt/);
+  assert.doesNotMatch(h.nodes.get("reference-status").textContent, /A ist fertig/);
+  resolveB({ status: 202, json: async () => ({ request_id: "B", state: "checking" }) });
+  await h.message({ type: "live", live: { ...live,
+    reference_recapture: { request_id: "B", state: "failed", message: "B ist abgelehnt" } } });
+  assert.match(h.nodes.get("reference-status").textContent, /B ist abgelehnt/);
+});
+
+test("changing matches releases old control state and ignores its late HTTP and socket", async () => {
+  let resolve;
+  const pending = new Promise(ok => { resolve = ok; });
+  const h = await liveHarness(state, live, { initialLive: true, requestTimeoutMs: 60000, postResponse: () => pending });
+  await h.click("reference-recapture");
+  await h.click("reference-yes");
+  await h.enterMatch("m2");
+  await h.message({ type: "state", state: { ...state, match_id: "m2" } });
+  await h.message({ type: "live", live: { ...live, attached_match: "m2", reference_recapture: null } });
+  assert.equal(h.nodes.get("reference-recapture").disabled, false);
+  resolve({ status: 202, json: async () => ({ request_id: "A", state: "succeeded", message: "Alter Erfolg A" }) });
+  await h.previousSocketMessage({ type: "live", live: { ...live,
+    reference_recapture: { request_id: "A", state: "succeeded", message: "Alter Erfolg A" } } });
+  assert.equal(h.nodes.get("reference-recapture").disabled, false);
+  assert.doesNotMatch(h.nodes.get("reference-status").textContent, /Alter Erfolg A/);
+});
+
+test("malformed WS remains bounded and old socket cannot complete a current request", async () => {
+  const checking = { request_id: "A", state: "checking", message: "Prüfe A" };
+  const h = await liveHarness(state, live, { initialLive: true,
+    postResponse: () => ({ status: 202, json: async () => checking }) });
+  await h.click("reference-recapture");
+  await h.click("reference-yes");
+  await h.reconnect();
+  await h.message({ type: "live", live: { ...live, reference_recapture: checking } });
+  await h.previousSocketMessage({ type: "live", live: { ...live,
+    reference_recapture: { ...checking, state: "succeeded", message: "alter Socket" } } });
+  assert.equal(h.nodes.get("reference-recapture").disabled, true);
+  await h.rawMessage("{ invalid json");
+  await h.message({ type: "live", live: { ...live, reference_recapture: { ...checking, state: "invalid" } } });
+  await h.advanceTime(21000);
+  assert.equal(h.nodes.get("reference-recapture").disabled, false);
+  assert.match(h.nodes.get("reference-status").textContent, /Ergebnis unbekannt/);
+});
+
+for (const terminal of ["succeeded", "failed"]) {
+  test(`late terminal HTTP ${terminal} alone replaces provisional unknown`, async () => {
+    let resolve;
+    const pending = new Promise(ok => { resolve = ok; });
+    const h = await liveHarness(state, live, { initialLive: true, requestTimeoutMs: 60000, postResponse: () => pending });
+    await h.click("reference-recapture");
+    await h.click("reference-yes");
+    await h.advanceTime(21000);
+    resolve({ status: 202, json: async () => ({ request_id: "A", state: terminal, message: `HTTP ${terminal}` }) });
+    await h.message({ type: "state", state });
+    assert.match(h.nodes.get("reference-status").textContent, new RegExp(`HTTP ${terminal}`));
+    assert.equal(h.nodes.get("reference-recapture").disabled, false);
+  });
+}
+
+for (const payload of [null, {}, { request_id: "A", state: "invalid" }]) {
+  test(`malformed HTTP acceptance remains bounded: ${JSON.stringify(payload)}`, async () => {
+    const h = await liveHarness(state, live, { initialLive: true,
+      postResponse: () => ({ status: 202, json: async () => payload }) });
+    await h.click("reference-recapture");
+    await h.click("reference-yes");
+    await h.advanceTime(21000);
+    assert.equal(h.nodes.get("reference-recapture").disabled, false);
+    assert.match(h.nodes.get("reference-status").textContent, /Ergebnis unbekannt/);
+  });
+}

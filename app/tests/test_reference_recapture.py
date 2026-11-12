@@ -277,6 +277,162 @@ def test_server_recapture_route_strict_body_and_no_game_changes(tmp_path):
         assert client.get("/api/live").json()["reference_recapture"]["request_id"] == response.json()["request_id"]
 
 
+def test_server_rejects_retry_while_worker_has_not_finished_first_request(tmp_path):
+    from localdarts.server import Settings, create_app
+    from test_live_bridge import Spawner
+    from test_server_support import FakeClock, make_client, new_match, SAME
+    spawn = Spawner()
+    app = create_app(Settings(data_dir=tmp_path, live_worker=["fake"]), clock=FakeClock(), live_spawn=spawn)
+    with make_client(app) as client:
+        view = new_match(client)
+        wait_for(lambda: spawn.procs)
+        proc = spawn.procs[-1]
+        proc.feed({"type": "status", "ready": True})
+        wait_for(lambda: app.state.live.status()["ready"])
+        path = f"/api/matches/{view['match_id']}/reference-recapture"
+        body = {"confirmed": True, "base_revision": view["revision"]}
+        a = client.post(path, json=body, headers=SAME)
+        assert a.status_code == 202
+        wait_for(lambda: any(m["type"] == "reference_recapture" for m in proc.sent))
+        for _ in range(3):  # a browser timeout does not cancel the server operation
+            assert client.post(path, json=body, headers=SAME).status_code == 409
+        sent = [m for m in proc.sent if m["type"] == "reference_recapture"]
+        assert len(sent) == 1 and sent[0]["request_id"] == a.json()["request_id"]
+        proc.feed({"type": "reference_recapture", "request_id": sent[0]["request_id"],
+                   "binding": sent[0]["binding"], "state": "succeeded", "message": "A fertig"})
+        wait_for(lambda: app.state.live.status()["reference_recapture"]["state"] == "succeeded")
+        assert client.post(path, json=body, headers=SAME).status_code == 202
+
+
+@pytest.mark.parametrize("phase", ["post", "timer_create", "timer_start"])
+def test_bridge_dispatch_or_deadline_failure_does_not_leave_checking(env, monkeypatch, phase):
+    import localdarts.live.bridge as bridge_module
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    visit, old_binding = env.view().current_visit_id, env.binding()
+    if phase == "post":
+        post = env.bridge._run.post
+        def fail_post(message):
+            if message["type"] == "reference_recapture":
+                raise OSError("injected dispatch failure")
+            return post(message)
+        monkeypatch.setattr(env.bridge._run, "post", fail_post)
+    else:
+        class BrokenTimer:
+            def __init__(self, *args, **kwargs):
+                if phase == "timer_create":
+                    raise RuntimeError("injected timer constructor failure")
+            def start(self):
+                raise RuntimeError("injected timer start failure")
+        monkeypatch.setattr(bridge_module.threading, "Timer", BrokenTimer)
+    result = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    assert result["state"] == "failed" and result["outcome"] == "unknown"
+    wait_for(lambda: env.binding() > old_binding)
+    env.board(3, "LEER")
+    assert env.view().current_visit_id == visit and len(env.view().darts) == 1
+
+
+def test_lost_worker_command_is_bounded_by_timeout_and_protects_darts(env, monkeypatch):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    visit = env.view().current_visit_id
+    write = env.proc.stdin.write
+    def fail_write(text):
+        if '"reference_recapture"' in text:
+            raise BrokenPipeError("injected command pipe failure")
+        return write(text)
+    monkeypatch.setattr(env.proc.stdin, "write", fail_write)
+    response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    wait_for(lambda: env.bridge._run.stop_written.is_set())
+    env.bridge._reference_timeout(response["request_id"])
+    assert env.bridge.status()["reference_recapture"]["outcome"] == "unknown"
+    assert not [m for m in env.proc.sent if m["type"] == "reference_recapture"]
+    env.line({"type": "board", "seq": 3, "binding": env.bridge._run.binding, "board": "LEER", "evidence": "test"})
+    assert env.view().current_visit_id == visit and len(env.view().darts) == 1
+
+
+def test_old_timeout_and_late_reply_cannot_cancel_a_new_request(env):
+    env.start()
+    env.ready()
+    a = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    env.bridge._reference_timeout(a["request_id"])
+    wait_for(lambda: env.binding() > a["binding"])
+    b = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    env.bridge._reference_timeout(a["request_id"])
+    env.line({"type": "reference_recapture", "request_id": a["request_id"], "binding": a["binding"],
+              "state": "succeeded", "message": "late A"})
+    assert env.bridge.status()["reference_recapture"]["request_id"] == b["request_id"]
+    assert env.bridge.status()["reference_recapture"]["state"] == "checking"
+
+
+@pytest.mark.parametrize("invalid", ["request", "binding", "run", "state"])
+def test_invalid_reference_replies_cannot_change_game_or_request(env, invalid):
+    import copy
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    before = env.view()
+    request = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=before.revision)
+    message = {"type": "reference_recapture", "request_id": request["request_id"], "binding": request["binding"],
+               "state": "succeeded", "message": "invalid"}
+    if invalid == "run":
+        env.bridge._on_reference_recapture(copy.copy(env.bridge._run), message)
+    else:
+        if invalid == "request":
+            message["request_id"] = "foreign"
+        elif invalid == "binding":
+            message["binding"] -= 1
+        else:
+            message["state"] = "invalid"
+        env.line(message)
+    assert env.view() == before
+    assert env.bridge.status()["reference_recapture"]["state"] == "checking"
+
+
+@pytest.mark.parametrize("change", ["correct", "next"])
+def test_game_change_during_request_invalidates_old_success(env, change):
+    from localdarts.game import CorrectDart, ManualNext, parse_segment
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    before = env.view()
+    a = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=before.revision)
+    command = (CorrectDart("correct", 99.0, before.darts[0].dart_id, parse_segment("S1"), before.revision)
+               if change == "correct" else ManualNext("next", 99.0, before.current_visit_id))
+    assert env.session.handle(command).status == "ACCEPTED"
+    env.bridge.notify_changed(env.mid)
+    wait_for(lambda: env.binding() > a["binding"])
+    current = env.view()
+    env.line({"type": "reference_recapture", "request_id": a["request_id"], "binding": a["binding"],
+              "state": "succeeded", "message": "stale success"})
+    assert env.view() == current
+    env.board(3, "LEER")
+    if change == "correct":
+        assert env.view() == current
+    else:
+        assert env.view().armed and env.view().current_visit_id == current.current_visit_id
+
+
+def test_failed_hub_notification_does_not_lose_reference_protection(env, monkeypatch):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    before = env.view()
+    def fail_notify(*args):
+        raise RuntimeError("injected hub notification failure")
+    monkeypatch.setattr(env.bridge, "_on_change", fail_notify)
+    succeed(env)
+    env.board(3, "LEER")
+    assert env.view() == before
+
+
 def test_board_evidence_http_and_initial_websocket_are_identical(tmp_path):
     from localdarts.server import Settings, create_app
     from test_live_bridge import Spawner

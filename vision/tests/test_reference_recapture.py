@@ -222,6 +222,205 @@ def test_success_journal_failure_after_backup_never_leaves_partial_exchange(make
         assert subject._reference_metadata != old[6]
 
 
+@pytest.mark.parametrize("phase", ["publish", "prepared_output", "prepared_board", "metadata", "check"])
+def test_any_capture_error_before_exchange_disables_capture_and_preserves_state(make_worker, tmp_path, monkeypatch, phase):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    def fail(*args, **kwargs):
+        raise live_capture.CaptureError(f"injected {phase} failure")
+    if phase == "publish":
+        monkeypatch.setattr(live_capture.CaptureStore, "publish", fail)
+    elif phase in ("prepared_output", "prepared_board"):
+        original = live_capture.CaptureStore.journal
+        def journal(store, kind, event):
+            if kind == "prepared_output" and (phase == "prepared_output" or event.get("type") == "board"):
+                fail()
+            return original(store, kind, event)
+        monkeypatch.setattr(live_capture.CaptureStore, "journal", journal)
+    elif phase == "metadata":
+        monkeypatch.setattr(subject, "_source_metadata", fail)
+    else:
+        monkeypatch.setattr(subject._recapture["check"], "feed", fail)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    assert result(worker)["state"] == "failed"
+    assert reference_state(subject) == old
+    assert subject._capture_broken and subject._capture is None
+    assert worker.messages("error")[-1]["code"] == "testdaten"
+    assert worker.messages("status")[-1]["ready"] is False
+    before = subject._machine.feeds
+    worker.show(Scene((S20,)), 0.8)
+    worker.settle()
+    assert subject._machine.feeds == before and worker.messages("status")[-1]["ready"] is False
+
+
+def test_capture_error_during_admission_is_rejected_and_marks_worker_not_ready(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    with subject._lock:
+        subject._end_recapture("failed", "finish setup request")
+    old = reference_state(subject)
+    def fail():
+        raise live_capture.CaptureError("injected admission metadata failure")
+    monkeypatch.setattr(subject, "_source_metadata", fail)
+    worker.send(type="reference_recapture", request_id="admission", binding=1, confirmed=True)
+    reply = wait_until(lambda: [m for m in worker.messages("reference_recapture") if m["request_id"] == "admission"],
+                       "admission explicitly rejected", timeout=2)[-1]
+    wait_until(lambda: worker.messages("status")[-1]["ready"] is False, "admission not ready", timeout=2)
+    assert reply["state"] == "failed" and subject._capture_broken
+    assert worker.messages("status")[-1]["ready"] is False
+    assert reference_state(subject) == old and subject._recapture is None
+
+
+def test_precommit_serialization_failure_preserves_old_state_without_breaking_capture(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    dumps = worker.live.json.dumps
+    def fail_board(value, *args, **kwargs):
+        if isinstance(value, dict) and value.get("type") == "board" and value.get("evidence") == "leerbild_neu":
+            raise ValueError("injected board serialization failure")
+        return dumps(value, *args, **kwargs)
+    monkeypatch.setattr(worker.live.json, "dumps", fail_board)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    assert result(worker)["state"] == "failed"
+    assert reference_state(subject) == old and not subject._capture_broken
+
+
+@pytest.mark.parametrize("phase", ["stale", "timeout", "generation", "metadata_capture"])
+def test_final_checks_after_archive_preserve_the_old_reference(make_worker, tmp_path, monkeypatch, phase):
+    import time
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    publish, metadata, status = live_capture.CaptureStore.publish, worker.source.frame_metadata, worker.source.status
+    published = []
+    def archived(store, **kwargs):
+        ref = publish(store, **kwargs)
+        published.append(ref)
+        if phase == "timeout":
+            subject._recapture["check"].started = time.monotonic() - ReferenceRecapture.TIMEOUT_S - 1
+        return ref
+    def changed_metadata():
+        if published and phase == "metadata_capture":
+            raise live_capture.CaptureError("injected final metadata capture failure")
+        data = metadata()
+        if published and phase == "generation":
+            for camera in data.values():
+                camera["generation"] = 2
+        return data
+    def final_status():
+        if published and phase == "stale":
+            worker.source.at += 2.0
+        return status()
+    monkeypatch.setattr(live_capture.CaptureStore, "publish", archived)
+    monkeypatch.setattr(worker.source, "frame_metadata", changed_metadata)
+    monkeypatch.setattr(worker.source, "status", final_status)
+    worker.show(EMPTY, 1.6)
+    done = result(worker)
+    assert done["state"] == "failed" and published
+    assert reference_state(subject) == old
+    if phase == "metadata_capture":
+        wait_until(lambda: worker.messages("status")[-1]["ready"] is False, "final metadata not ready", timeout=2)
+        assert subject._capture_broken and worker.messages("status")[-1]["ready"] is False
+
+
+def test_stop_after_publish_and_before_prepared_journal_never_exchanges(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    publish = live_capture.CaptureStore.publish
+    journal = live_capture.CaptureStore.journal
+    prepared_messages = []
+    def record_journal(store, kind, event):
+        if kind == "prepared_output":
+            prepared_messages.append(event)
+        return journal(store, kind, event)
+    def stop_after_archive(store, **kwargs):
+        ref = publish(store, **kwargs)
+        subject._request_stop()
+        return ref
+    monkeypatch.setattr(live_capture.CaptureStore, "publish", stop_after_archive)
+    monkeypatch.setattr(live_capture.CaptureStore, "journal", record_journal)
+    worker.show(EMPTY, 1.6)
+    worker.thread.join(5)
+    assert not worker.thread.is_alive()
+    assert reference_state(subject) == old and subject._recapture is None and not subject._reference_pending_input
+    assert not [m for m in worker.messages("reference_recapture") if m["state"] == "succeeded"]
+    assert not prepared_messages, "stop must not start any further prepared journal writes"
+
+
+def test_permanent_output_loss_after_exchange_keeps_complete_new_state(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    write_result = subject._write_reference_result
+    def fail_write(*args):
+        raise OSError("permanent stdout loss")
+    def lose_output(lines):
+        monkeypatch.setattr(subject._stdout, "write", fail_write)
+        write_result(lines)
+    monkeypatch.setattr(subject, "_write_reference_result", lose_output)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    assert subject._capture_broken and subject._recapture is None
+    assert subject._machine is not old[0]
+    assert subject._reference_at == subject._base_at
+    assert subject._reference_metadata is subject._base_metadata
+    assert subject._active_reference and not subject._reference_pending_input
+    assert not [m for m in worker.messages("reference_recapture") if m["state"] == "failed"]
+
+
+def test_reference_queue_insertion_error_releases_marker_and_allows_followup(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    put = subject._commands.put
+    failed = []
+    def fail(command, *args, **kwargs):
+        if command[0] == "reference_recapture" and command[1]["request_id"] == "bad":
+            failed.append(True)
+            raise ValueError("injected reference queue failure")
+        return put(command, *args, **kwargs)
+    monkeypatch.setattr(subject._commands, "put", fail)
+    worker.send(type="reference_recapture", request_id="bad", binding=1, confirmed=True)
+    wait_until(lambda: failed and not subject._reference_pending_input, "queue marker rolled back", timeout=2)
+    worker.send(type="reference_recapture", request_id="next", binding=1, confirmed=True)
+    reply = wait_until(lambda: [m for m in worker.messages("reference_recapture") if m["request_id"] == "next"],
+                       "followup after queue failure", timeout=2)[-1]
+    wait_until(lambda: subject._reference_pending_inputs == 0, "queued followup consumed", timeout=2)
+    assert reply["state"] == "failed" and subject._reference_pending_inputs == 0
+
+
+def test_cancel_binding_before_retry_prevents_two_reference_exchanges(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    publish = live_capture.CaptureStore.publish
+    announced = []
+    def retry_while_archiving(store, **kwargs):
+        ref = publish(store, **kwargs)
+        if kwargs["detection"].get("request_id") == "r1":
+            worker.send(type="bind", binding=2)
+            worker.send(type="reference_recapture", request_id="r2", binding=2, confirmed=True)
+            wait_until(lambda: subject._pending_rebinds and subject._reference_pending_input,
+                       "cancel and retry announced while archive holds worker lock", timeout=2)
+            announced.append(True)
+        return ref
+    monkeypatch.setattr(live_capture.CaptureStore, "publish", retry_while_archiving)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    wait_until(lambda: [m for m in worker.messages("reference_recapture") if m["request_id"] == "r2" and m["state"] == "checking"],
+               "retry checking", timeout=2)
+    assert announced and reference_state(subject) == old
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    terminal = [m for m in worker.messages("reference_recapture") if m["state"] != "checking"]
+    assert [(m["request_id"], m["state"]) for m in terminal] == [("r1", "failed"), ("r2", "succeeded")]
+    assert subject._machine is not old[0] and subject._reference_at == terminal[-1]["at"]
+
+
 def test_backup_uses_origin_of_reference_renewed_after_removal(make_worker, tmp_path, monkeypatch):
     worker = prepared(make_worker, tmp_path)
     machine = SpyMachine.instances[0]
@@ -347,6 +546,39 @@ def test_timeout_journal_failure_keeps_control_thread_processing_followup(make_w
     assert answer["state"] == "failed"
     assert subject._capture_broken and worker.messages("status")[-1]["ready"] is False
     assert subject._recapture is None and subject._reference_pending_input is False
+
+
+def test_timeout_journal_failure_in_frame_path_uses_capture_failure_handler(make_worker, tmp_path, monkeypatch):
+    import threading
+    import time
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    timeout = subject._recapture_timeout
+    journal = live_capture.CaptureStore.journal
+    failed = []
+    def vision_timeout_only():
+        if threading.current_thread().name == "live-vision":
+            timeout()
+    def fail_timeout(store, kind, event):
+        if (not failed and event.get("type") == "reference_recapture" and event.get("state") == "failed"
+                and "Zeitüberschreitung" in event.get("message", "")):
+            failed.append(True)
+            raise live_capture.CaptureError("injected frame-path timeout journal failure")
+        return journal(store, kind, event)
+    monkeypatch.setattr(subject, "_recapture_timeout", vision_timeout_only)
+    monkeypatch.setattr(live_capture.CaptureStore, "journal", fail_timeout)
+    with subject._lock:
+        subject._recapture["check"].started = time.monotonic() - ReferenceRecapture.TIMEOUT_S - 1
+    worker.show(EMPTY, 2 * DT)  # first set may already have been in flight at request time
+    wait_until(lambda: worker.messages("status")[-1]["ready"] is False, "frame timeout capture failure", timeout=3)
+    assert failed and result(worker)["state"] == "failed" and subject._capture_broken
+    assert reference_state(subject) == old and subject._recapture is None
+    worker.send(type="reference_recapture", request_id="after-frame-timeout", binding=1, confirmed=True)
+    reply = wait_until(lambda: [m for m in worker.messages("reference_recapture")
+                               if m["request_id"] == "after-frame-timeout"], "control still processes followup", timeout=2)[-1]
+    assert reply["state"] == "failed"
+    wait_until(lambda: not subject._reference_pending_input, "followup marker released", timeout=2)
 
 
 def test_terminal_emit_failure_always_clears_active_request(make_worker, tmp_path, monkeypatch):

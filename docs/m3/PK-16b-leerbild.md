@@ -43,8 +43,11 @@ und keine Erkennungsparameter geändert.
   Der Schutz gehört zu Match und Visit in der Bridge, nicht zum Worker-Lauf;
   Worker-Neustart und Reconnect heben ihn nicht auf. Besuchswechsel, Spielende
   oder keine aktiven Darts mehr beenden ihn.
-- HTTP- und WebSocket-Ergebnisse werden über `request_id` zugeordnet. Eigene laufende
-  Anfrage sperrt den Knopf; fremde alte Endzustände heben die Sperre nicht auf.
+- HTTP- und WebSocket-Ergebnisse werden über `request_id` zugeordnet. Die eigene
+  Anfrage sperrt bis zum Endergebnis oder zur lokalen 20-s-Frist; fremde alte
+  Endzustände heben die Sperre nicht auf. Ablauf ist nur ein vorläufig unbekanntes
+  Ergebnis: gültige späte Belege bleiben der aktuellen/zuletzt abgelaufenen Anfrage
+  zuordenbar und dürfen eine neue Anfrage nicht überschreiben.
 - Evidence gültiger Boardmeldungen erreicht über `live.board_evidence` die UI.
   `UNBEKANNT/referenz_veraltet` nennt das Entfernen aller Darts und die Neuaufnahme,
   wenn der echte Knopf mit `data-action="recapture-empty"` bedienbar vorhanden ist.
@@ -59,11 +62,135 @@ gelten für den laufenden Worker; ein Neustart lädt die unveränderte Kalibrier
 Einzeldart-Auswertung, `DetectionConfig` und sämtliche PK-16c-Leerschwellen bleiben
 unverändert. Reale Prüfung und unabhängiges Review bleiben offen.
 
+## Nachbesserung nach Review Runde 4 (12.11.2026)
+
+Review Runde 4: **NACHBESSERN**, zwei MITTEL-Befunde. Laut Manager sind die
+Befunde aus Runde 3 behoben. Dieser Stand bleibt uncommittet und ohne Eigenfreigabe.
+
+1. **Späte Ergebnisse:** Die UI hält aktuelle und zuletzt abgelaufene Anfrage als
+   getrennte Datensätze einschließlich ihrer IDs und vor HTTP empfangener Meldungen.
+   Die 20-s-Frist löst nur die Bediensperre. Späterer Erfolg oder Ablehnung ersetzt
+   den vorläufigen Hinweis. Während B läuft, erscheint das Ergebnis von A nur als
+   Zusatzinformation; sobald B ein eigenes Endergebnis hat, wird A verworfen.
+   Fremde alte IDs, alte Sockets und Antworten eines verlassenen Matches können
+   keine neue Anfrage überschreiben. HTTP-409-Tests belegen: Solange A serverseitig
+   läuft, wird kein zweites Worker-Kommando erzeugt. Nach Server-Timeout entwertet
+   `bind` A; der Worker prüft diese Ankündigung vor jedem Austausch, bevor ein
+   nachfolgendes B übernehmen kann. Die lokale Frist allein beendet A nicht.
+2. **Capture-Fehler:** Jeder `CaptureError` bei Annahme, Prüfung, Archivierung und
+   Abschlussjournal läuft durch `_capture_failed`: Capture defekt, `testdaten`,
+   nicht bereit und ausdrückliche Ablehnung, soweit die Ausgabe funktioniert.
+   Vor dem Austausch bleiben Automat, Homographien, Referenz und Herkunftsdaten
+   gemeinsam alt; nach dem Austausch bleiben sie gemeinsam neu und es wird keine
+   falsche Ablehnung gemeldet. Vollständig verlorene Ausgaben bleiben in der
+   Bridge ein unbekannter Ausgang mit Trefferschutz.
+3. **Durchsicht:** 30 Übergänge in der folgenden Tabelle; 42 zusätzliche Testfälle
+   gegenüber Runde 3 (16 Vision, 13 App, 13 Node), außerdem ein verstärkter UI-Fall
+   A/B/C. Neben den zwei Reviewbefunden wurden sieben weitere Fehlergrenzen
+   korrigiert: Annahme-Capturefehler ohne Endantwort; Zuordnung einer alten ID zu B;
+   Wiederanzeigen von A nach abgeschlossenem B; Antworten nach Matchwechsel;
+   Bridge-Übergabe/Timerstart ohne gesicherten Endzustand; fehlende erneute Prüfung
+   der Metadaten nach dem Archiv; unnötige Journalaufrufe nach angefordertem Stop.
+
+Die Review-Reproduktionen waren vor der Änderung rot: fünf UI-Fälle für späte
+Antworten/A neben B sowie vier Capture-Injektionen vor dem Austausch. Zusätzliche
+gefundene Fehler wurden ebenfalls erst mit rotem Test nachgestellt. Bereits durch
+die jeweilige Korrektur abgedeckte neue Testfälle durften direkt grün sein.
+Keine bestehende Erwartung wurde abgeschwächt. Der zuerst fehlerhaft benannte neue
+Stop-Test wurde korrigiert und seine Rotphase am bisherigen Produktpfad wiederholt.
+
+### Fehlerpfad-Tabelle Runde 4
+
+V = [Vision-Neuaufnahmetests](../../vision/tests/test_reference_recapture.py),
+A = [App-Neuaufnahmetests](../../app/tests/test_reference_recapture.py),
+U = [UI-Neuaufnahmetests](../../app/tests/ui/reference-recapture.test.mjs).
+Die Python-Auswahlkürzel sind mit `pytest -k` auffindbar; U nennt Testtitelpräfixe.
+„Alt“ bzw. „neu“ bezeichnet immer den gesamten Referenzzustand, nicht nur die Bilder.
+
+| Stelle / Ereignis | Zustand danach | Test |
+|---|---|---|
+| W01 Annahme ohne Bestätigung, gültige Bindung, Bereitschaft oder Archiv | Ablehnung, alt, kein Spielkommando | V: `worker_checks_confirmation`, `worker_requires_archive` |
+| W02 `CaptureError` bereits beim Lesen der Annahmemetadaten | Explizite Ablehnung, alt, Capture defekt/nicht bereit | V: `capture_error_during_admission` |
+| W03 Queue-Eingang, Input-/Zwischen-/Ablehnungsjournal oder Steuerhandler wirft | Merker freigegeben, Steuerthread lebt; Capturefehler sperrt, Folgeanfrage wird beantwortet | V: `reference_queue_insertion`, `rebind_queue_failure`, `control_journal_errors`, `unexpected_control_exception` |
+| W04 Kamera fehlt, steht still, ist alt, wechselt Generation oder liefert keine Metadaten | Kein Austausch; bei Bildausfall `feed(None)`/Ausfallsperre; kein Treffer ohne LEER/Reset | V: `camera_freshness`, `single_missing_set`, `missing_set_while_request` |
+| W05 Bewegung, zu wenige ruhige Sätze oder schweigende Quelle | Ruhe beginnt erneut; nach Frist Ablehnung, alt | V: `motion_restarts`, `minimum_three_sets`, `silent_source_times_out` |
+| W06 Kompensation oder Aufbau der Kandidatenreferenz scheitert | Ablehnung, alle drei Kameras gemeinsam alt | V: `compensation_failure`, `candidate_preparation_failure` |
+| W07 `publish`/PNG-/Archivfehler | Ablehnung, alt, Capture defekt/nicht bereit | V: `any_capture_error_before_exchange` (`publish`), `archive_error_preserves` |
+| W08 Erstes/zweites `prepared_output` oder dauerhaftes Journal scheitert | Keine Übernahme, alt, Capture defekt; Endantwort ohne defektes Journal versucht | V: `any_capture_error_before_exchange` (`prepared_output`, `prepared_board`), `permanent_journal_failure` |
+| W09 Serialisierung vor dem Austausch scheitert ohne Capturefehler | Ablehnung, alt; Capture bleibt nutzbar | V: `precommit_serialization_failure` |
+| W10 Nach Archiv: Frische/Generation/Metadaten/Frist ungültig oder Rebinding angekündigt | Alt; kein Austausch; bei Capturefehler nicht bereit, bei Kameraausfall normale Sperre | V: `final_checks_after_archive`, `camera_loss_during_archive`, `recapture_rejects_rebinding_while_archiving` |
+| W11 Stop während Blockierung, nach `publish` oder in letzter Statusabfrage | Kein Austausch, keine weiteren vorbereiteten Journalaufrufe nach bekanntem Stop, Merker frei | V: `stop_after_publish`, `stop_in_final_camera_status`; `test_live_shutdown_capture.py`: `stop_is_bounded` |
+| W12 Gemeinsamer Austausch; danach Erfolgsausgabe wirft/geht vollständig verloren | Gemeinsam neu; Capture defekt, Erfolgsmeldung/Fehlerstatus versucht; niemals nachträglich „nicht übernommen“ | V: `changed_empty_scene`, `delivery_failure_after_exchange`, `permanent_output_loss_after_exchange` |
+| W13 Timeout-/Terminaljournal scheitert im Steuer- oder Bildpfad | Alt, aktive Anfrage gelöst; Capturefehler sichtbar, Folgeanfrage sauber abgelehnt | V: `timeout_journal_failure_keeps_control`, `timeout_journal_failure_in_frame_path`, `terminal_emit_failure` |
+| W14 Fehler-/Boardausgabe selbst wirft | Weitere Fehlerstatusausgabe versucht; Capture-/Ausfallsperre bleibt wirksam | V: `error_reporting_failure`, `outage_output_failure` |
+| B01 HTTP-Validierung oder zweite Anfrage während A | 409/422; kein zusätzlicher Workerauftrag, keine Spieländerung | A: `server_recapture_route_strict`, `server_rejects_retry_while_worker` |
+| B02 Übergabe, Kommandorohr oder Aufbau/Start der Bridge-Frist scheitert | Terminal unbekannt statt dauerhaft checking; Bindung entwertet, aktive Treffer geschützt | A: `bridge_dispatch_or_deadline_failure`, `lost_worker_command`; V: `cancel_binding_before_retry` |
+| B03 Fremde ID/Bindung/Lauf oder ungültige Antwort | Keine Spiel-/Anfrageänderung; ungültiges Protokoll wird sichtbar, Frist bleibt wirksam | A: `invalid_reference_replies`, `unrelated_recapture_response` |
+| B04 Eindeutige Ablehnung vor Austausch | Kein neuer Trefferschutz; normal verifiziertes LEER darf weiterhin wirken | A: `known_failure_before_exchange` |
+| B05 Erfolg und LEER mit/ohne aktive Darts, danach Weiter | Mit Darts kein Abschluss; ohne Darts scharf; neue Aufnahme nach Weiter durch wiederholtes LEER scharf | A: `recapture_keeps_active_hits`, `recapture_leer_arms_empty`; V: `success_emits_confirmed_leer` |
+| B06 Bridge-Timeout, verspätetes A oder alter Timer nach Start von B | Ausgang A unbekannt/geschützt, neue Bindung; B wird weder abgebrochen noch überschrieben | A: `timeout_or_worker_failure`, `old_timeout_and_late_reply` |
+| B07 Worker-Ausfall/-Neustart oder Reconnect nach bestätigter/unklarer Übernahme | Schutz bleibt je Match/Visit bis Weiter, Spielende oder keinen aktiven Darts erhalten | A: `visit_protection_survives`, `lost_success_reply`, `guard_ends_at_game_end` |
+| B08 Revision/Visit/Match wechselt oder Hub-Benachrichtigung wirft | Alte Bindung wirkt nicht; Schutz folgt dem Visit; Benachrichtigungsfehler verliert keine Daten | A: `game_change_during_request`, `failed_hub_notification`; `test_live_bridge.py`: `match_switch_restarts_worker` |
+| U01 Dialog abgebrochen oder Revision veraltet | Kein POST; neuer bewusster Dialog erforderlich | U: `reference dialog requires`, `a changed revision` |
+| U02 HTTP/WS kreuzen sich vor Abschluss/Bestätigung | Ergebnis über eigene ID zugeordnet; kein Doppelklick/Überschreiben durch fremden Endzustand | U: `matching terminal WS before HTTP`, `old terminal A cannot release` |
+| U03 HTTP-Ablehnung, Transportfehler oder unvollständige 202-Antwort | Ablehnung oder vorläufig unbekannt; zeitlich begrenzt; tatsächliche Serverbelegung wird weiter serverseitig geprüft | U: `HTTP refusal`, `HTTP transport failure`, `malformed HTTP acceptance` |
+| U04 Lokale Frist vor HTTP/WS-Endergebnis | Nur Bediensperre gelöst; ID/Puffer erhalten; spätere gültige Meldung ersetzt unbekannt | U: `local deadline releases`, `late succeeded replaces`, `late failed replaces`, `late terminal HTTP` |
+| U05 Spätes A neben B, weiterer Ablauf von B oder späteres C | A nur Information während B; nach B-Endergebnis verworfen; alte ID wird B nie zugeordnet | U: `late A is information during B`, `expiry of B cannot mistake`, `late HTTP after the local deadline` |
+| U06 Reconnect mit fehlender/anderer/weiter bekannter eigener Anfrage | Fehlend: vorläufig unbekannt; gleiche aktive ID: Sperre bis Ergebnis/Frist; späte Belege bleiben zuordenbar | U: `server restart and reconnect`, `a different terminal after reconnect`, `reconnect retains the lock` |
+| U07 Alter Socket oder Antwort eines verlassenen Matches | Ignoriert; neue Match-/Anfragezustände und Timer werden nicht überschrieben | U: `changing matches releases`, `malformed WS remains bounded and old socket` |
+| U08 Ungültige WS-Meldung oder später Callback nach lokalem Ablauf | Keine falsche Erfolgsmeldung/erneute Sperre; Frist und Datensatzzuordnung bleiben wirksam | U: `malformed WS remains bounded`, `checking WS before a lost HTTP response`, `late HTTP after the local deadline` |
+
+Grenzen bleiben ausdrücklich: Ohne gültig zuordenbare ID/Antwort ist das Ergebnis
+unbekannt, nicht automatisch Erfolg oder Ablehnung. Serverneustart verliert den
+nur im Bridge-Speicher gehaltenen Schutz; bestehende `RECOVERY_PRUEFUNG` gilt.
+Blockierte native Aufrufe können nicht in Python abgebrochen werden; Fristen,
+Bindungsentwertung und begrenzter Stop verhindern danach eine unbemerkte Wertung.
+Ob das Board wirklich leer ist, bestätigt weiterhin der Nutzer. Keine Aussage
+über Hardwarequalität aus diesen simulierten Tests.
+
+Vor der externen Beendigung am 12.11.2026 um 16:08 Uhr war Node **76/76** grün;
+die unterbrochenen pytest-Ausgaben sind kein Abschlussnachweis. Danach nur noch
+sequenzielle Testprozesse und keine vollständige Vision-Suite. Sicherungen des
+Ausgangsstands: `%TEMP%/pk16b2-r4-before-b1290b65c9de4ca48e4c8754e1cecd1f.zip`,
+SHA-256 `A022342369B707A4DC3CA1F9AAA92B116683F9EB60870EB439886ED5F51C6389`,
+und Manager-Patch `.local/pk16b/pk16b2-uncommitted-2026-11-12-vor-fortsetzung.patch`
+im Hauptprojekt. Bestehende Änderungen wurden nicht verworfen oder zurückgesetzt.
+
+### Abschlussprüfungen Runde 4 nach Fortsetzung
+
+SIMULIERT, strikt sequenziell und ohne vollständige Vision-Suite. Quellen und
+`PYTHONPATH` aus diesem Worktree, venvs aus dem Hauptprojekt; pytest-Tempdaten
+außerhalb des Repos. Vollständige Ausgaben: `.local/pk16b-r4-resume-*.txt`.
+
+| Suite / Modul | Ergebnis |
+|---|---|
+| `test_reference_recapture.py` | 62 bestanden |
+| `test_live.py` | 69 bestanden |
+| `test_pk16c_entnahme.py` | 28 bestanden, 3 bekannte `xfail` (PK-16g) |
+| `test_pk16c_diagnostics.py` | 3 bestanden |
+| `test_pk16c_review1.py` | 14 bestanden |
+| `test_detection_machine.py` | 89 bestanden |
+| **Vision-Auswahl zusammen** | **265 bestanden, 3 bekannte `xfail`** |
+| `test_live_worker.py` und `test_live_shutdown_capture.py` | 78 bestanden |
+| App-Node, alle `tests/ui/*.test.mjs` | 76 bestanden, darunter 30 Neuaufnahmefälle |
+| App, vollständige `tests`-Suite einmal am Ende | 1150 bestanden, 4 übersprungen; 170,14 s |
+
+Die vier App-Skips benötigen Windows-Symlinkrechte. Zwei bekannte Warnungen:
+Starlette-Abkündigung und nicht beschreibbarer pytest-Cache. App wie zuvor mit
+Fake-Daten außerhalb der Sandbox wegen der dortigen Edge/CDP-Abbrüche; die vor
+der Unterbrechung angelegte Test-Junction auf die Hauptprojekt-venv wurde nach dem
+Lauf entfernt. Alle oben genannten Ergebnisse stammen aus neuen, abgeschlossenen
+Läufen nach der Fortsetzung; kein pytest- oder Node-Lauf lief dabei parallel.
+
+Keine Kamera-/Live-Quelle gestartet, keine Originaldaten geändert, keine
+Holdout-Abstimmung, kein Commit/Push/Merge. Schwellen, Einzeldart-Auswertung und
+Manager-Dokumente unverändert. Unabhängiges Review bleibt ausstehend.
+
 ## Nachbesserung nach Review Runde 3 (12.11.2026)
 
 Review Runde 3: **NACHBESSERN**, zwei MITTEL-Befunde; laut Manager sind die
-Befunde aus Runde 2 behoben. Die folgenden Änderungen sind noch nicht unabhängig
-geprüft oder freigegeben.
+Befunde aus Runde 2 behoben. Die Befunde dieser Runde wurden laut Manager im
+unabhängigen Review Runde 4 als behoben bewertet.
 
 - Der Steuerthread behandelt auch den Timeout im gemeinsamen Fehlerblock.
   Capture-/Journalfehler führen zu `testdaten` und nicht bereit; unerwartete
