@@ -10,6 +10,7 @@
 - **Rechner:** Dieser Dell (`Dart-PC`) ist Entwicklungs- und Zielsystem.
 - **Tests:** `cd vision; .venv\Scripts\python.exe -m pytest` und `cd app; .venv\Scripts\python.exe -m pytest`.
 - **Review:** `codex review` startet der Manager, nie der Implementierer.
+- **Sessionwechsel (E-36):** Der Nutzer gibt `/handoff` ein; Ablauf, Wirkung und Grenzen in `.claude/hooks/README.md`. Eine per `/handoff` gestartete Session führt zuerst ihren Startauftrag aus.
 - **Modelle (seit 11.11.2026, E-30):** Manager Fable 5.2 für Analyse, Architektur, Ursachenklärung, Bewertung von Reviewbefunden, Integration. Codex bevorzugt für Implementierung, Tests, Fehlerbehebung, Analysewerkzeuge, Refactoring und unabhängige Reviews. Sonnet oder günstigere Modelle nur bei Bedarf für klar begrenzte Aufgaben. Keine Modellbenchmarks.
 - **Agenten:** getrennte Test- und Implementierungsagenten mit frischem Kontext, TDD, unabhängiges Codex-Review in einer anderen Session als die Implementierung, Feature-Branches und Worktrees. Insgesamt maximal zwei parallele Implementierungen. Den Kontingentreset löst nur der Nutzer ein.
 - **Autonomie (E-30):** Der Manager arbeitet eigenständig entlang der dokumentierten Ziele weiter und fragt nur bei Hardwareaktion, neuer Produktentscheidung, fehlender Genehmigung, irreversibler Aktion oder nicht ableitbarem Anforderungskonflikt. Hardwaretests erst nach Bereitschaftsmeldung des Nutzers.

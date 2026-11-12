@@ -41,3 +41,57 @@ Git läuft nur lesend mit `GIT_OPTIONAL_LOCKS=0`, jeder Befehl hat 10 s Zeitgren
 ## Prüfen
 - Tests: `python -I -m unittest discover -s .claude/hooks/tests -v` (18 Fälle, rund 20 s)
 - Wirksames Fenster: `claude -p --model fable "/autocompact"` im Projekt. Unter Git Bash vorher `MSYS_NO_PATHCONV=1` setzen, sonst wird `/autocompact` als Pfad umgeschrieben.
+
+# /handoff: Sessionwechsel mit frischem Kontext (E-36)
+
+Der Nutzer gibt `/handoff` ein. Der Projekt-Skill `.claude/skills/handoff/SKILL.md` (nur vom Nutzer auslösbar, `disable-model-invocation`) führt die Manager-Session durch drei Phasen. Werkzeug: `session_handoff.py`, nur Standardbibliothek.
+
+| Phase | Wer | Was |
+|---|---|---|
+| A | alte Session (Modell) | Git, Worktrees, laufende Aufgaben prüfen; `docs/HANDOFF.md` (Pflicht), bei Bedarf `STATUS.md`, `TASKS.md`, `DECISIONS.md` aktualisieren; optional nur diese Doku committen. Dann `session_handoff.py prepare`: Snapshot über `context_guard` (Trigger `handoff`), Erkennung von Sessionart, Modell, Effort und Rechtemodus, Liste anderer Claude-Sessions im Projektordner |
+| B | alte Session (Modell) | schreibt den Kurzauftrag `brief.md` in den Handoff-Ordner |
+| C | `session_handoff.py launch` | prüft Vorbedingungen und startet `claude --bg` mit Kurzauftrag, wartet bis die Session in `claude agents --json` erscheint |
+| Start | neue Session | Hook `SessionStart` (`startup`) erkennt sie als Nachfolgerin und fügt einen Hinweis ein; erster Schritt laut Startauftrag ist `session_handoff.py resume`, das den Vorgänger sicher beendet |
+
+## Ablage
+`.local/claude-handoffs/handoffs/<UTC-Zeit>_<Session>/`: `handoff.json` (Zustand `prepared` → `launching` → `launched` oder `launch_failed`), `brief.md`, `prompt.md`, `successor-settings.json`, `launch_*.log` (Ausgabe von `claude --bg`), `events/` (`sessionstart`, `resume`, `retire`, `predecessor_end`). Zeiger: `handoffs/PENDING.json`. Snapshot wie bei der Kompaktierung unter `sessions/<id>/snapshots/*_handoff/`. Status abfragen: `python -I .claude/hooks/session_handoff.py status [<ordner>]`.
+
+## Neue Session
+- `claude --bg -n "Manager <Datum>" --settings <successor-settings.json> --model <zuletzt> --effort <zuletzt> --permission-mode <zuletzt> "<Startauftrag>"`. Frischer Kontext: kein `--resume`, kein `--continue`, das Transkript beginnt mit dem Startauftrag; der Hook sieht `source: startup`.
+- Modell, Effort und Rechtemodus stammen aus dem eigenen Transkript (`requestedModel`, `effort`, `permissionMode` der Hauptkette), ergänzt um `respawnFlags` aus `~/.claude/jobs/<id>/state.json`.
+- `successor-settings.json` setzt nur für die neue Session `worktree.bgIsolation: none`. Ohne das blockiert Claude Code Edit und Write einer `--bg`-Session im gemeinsamen Checkout (gemessen). Der Manager arbeitet wie bisher im Hauptverzeichnis, Implementierungen weiter in Worktrees.
+- Der Startauftrag verweist auf `CLAUDE.md`, die vier Doku-Dateien und `brief.md` und verlangt: laufende Aufgaben nicht neu starten, uncommittete Änderungen nicht anfassen, mit dem nächsten Schritt weiterarbeiten.
+- Ansehen: in der Agentenansicht (`claude agents`) oder `claude attach <id>`.
+
+## Ende der alten Session
+- **Hintergrund-Session (Agentenansicht, `claude --bg`):** endet automatisch. Die neue Session ruft `resume` auf. Ist der Vorgänger untätig (`state` nicht `working`) und hat keine laufenden Hintergrundaufgaben (`inFlight.tasks` = 0), beendet `claude stop` ihn. Das Transkript bleibt, `claude attach <id>` öffnet es wieder. Laufen noch Aufgaben (z. B. Codex), wird der Stopp zurückgestellt; die neue Session ruft `resume` nach deren Ende erneut auf. `resume` wartet höchstens 90 s.
+- **Interaktive Session im Terminal:** kann sich nicht selbst beenden. Der Nutzer gibt `/exit` ein und dann `claude attach <id>`. Mit dem Starter `powershell -ExecutionPolicy Bypass -File .claude\hooks\claude-manager.ps1 [Optionen]` genügt `/exit`: Er erkennt den Handoff und öffnet die neue Session im selben Terminal.
+- Es wird nie ein Prozess abgeschossen, nichts gelöscht. Die alte Session wird erst nach bestätigtem Start der neuen beendet.
+
+## Schutz und Fehler
+- `launch` lehnt ab, wenn `brief.md` fehlt (unter 200 Zeichen), `docs/HANDOFF.md` älter als 2 h ist, eine andere Claude-Session im Projektordner gerade arbeitet (kein zweiter Manager) oder dieser Handoff schon gestartet wurde. Übersteuern nur auf Nutzerwunsch (`--skip-doc-check`, `--allow-other-active`).
+- Scheitert der Start (Exitcode, keine Session in `claude agents`), wird `launch_failed` gespeichert und ein manueller PowerShell-Befehl mit `prompt.md` ausgegeben. Die alte Session läuft weiter; `launch` darf erneut aufgerufen werden.
+- `resume` in der alten Session oder in einer fremden Session beendet nichts.
+- `SessionEnd`-Hook protokolliert nur (Ereignis `predecessor_end`).
+
+## Grenzen (gemessen am 12.11.2026, Claude Code 2.1.322, Dell)
+- Ein nahtloser Wechsel im selben interaktiven Terminal ist mit offiziellen Mitteln nicht möglich; daher der optionale Starter.
+- `--bg` ignoriert `--session-id`; die ID kommt aus der Ausgabe `backgrounded · <id>` und aus `claude agents --json`.
+- Umgebungsvariablen werden nicht an `--bg`-Sessions vererbt (Daemon).
+- Nur vertrauenswürdige Ordner: in einem nicht bestätigten Ordner scheitert `--bg` mit „Workspace not trusted“ (real geprüft, ergibt `launch_failed`).
+- Hintergrundbefehle des Vorgängers laufen nach `claude stop` weiter (Heartbeat-Test), ihre Abschlussmeldung erreicht aber niemanden. Deshalb verfolgt die neue Session sie über Dateien, und der Stopp wartet standardmäßig auf ihr Ende.
+- `claude agents --json` meldet bei laufender Hintergrundaufgabe `status: busy` trotz `state: done`; `session_handoff.py` wertet deshalb `state` und `inFlight` aus.
+- Eine nach dem Start blockierte Session (`state: blocked`, wartet auf Eingabe) gilt als untätig und wird gestoppt; ihre Konversation bleibt erhalten.
+- Ein untätiger Vorgänger belegt bis zum Stopp rund 300 MB RAM.
+- Der Starter `claude-manager.ps1` ist nur per PowerShell-Parser und über den Einheitstest von `next-attach` geprüft, nicht in einem echten interaktiven Terminal.
+- Ein Skill lässt sich nicht per Nachricht aus einer anderen Session auslösen; `/handoff` muss der Nutzer eingeben.
+- Die Vollständigkeit der Übergabe hängt an Phase A, also am Modell. Der Snapshot sichert nur den technischen Stand.
+
+## Tests
+- Einheitstests mit `claude`-Attrappe: `test_session_handoff.py` (15 Fälle, zusammen mit `test_context_guard.py` 33).
+- Echte Läufe im Testprojekt `.local/handoff-test/e2e` (ohne eigenes Git, Haiku, Effort low) am 12.11.2026:
+  1. `/handoff` ohne laufende Agenten: Vorgänger `8abd53eb` → Nachfolgerin `28bbddb9` in 43 s, Hook-Ereignis `startup`, Vorgänger 9 s später gestoppt, nächste Aufgabe aus HANDOFF erledigt (`result/next_done.txt`), Gesamtdauer 75 s.
+  2. Laufende Hintergrundaufgabe (Heartbeat als Codex-Ersatz): Stopp zurückgestellt, Aufgabe lief vollständig durch (150 von 150 Zeilen), danach `resume` → Vorgänger gestoppt.
+  3. Fehlstart in nicht vertrautem Ordner: `launch_failed`, manueller Befehl, nichts beendet.
+  4. Kontrolle: `--bg` ohne `bgIsolation: none` wird bei Write blockiert, mit der Einstellung nicht.
+  5. Hauptrepository: HEAD und `git status` vor und nach allen Läufen identisch.

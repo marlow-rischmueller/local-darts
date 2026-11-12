@@ -2,7 +2,10 @@
 """Kontextsicherung rund um die Kompaktierung von Claude Code.
 
 Aufruf (aus .claude/settings.json):
-    python -I context_guard.py precompact | postcompact | sessionstart
+    python -I context_guard.py precompact | postcompact | sessionstart | sessionend
+
+sessionstart behandelt "compact" (Wiederaufnahme) und "startup" (Nachfolger eines
+/handoff, siehe session_handoff.py); sessionend protokolliert nur.
 
 Die Hook-Eingabe kommt als JSON auf stdin (offizielle Felder: session_id,
 transcript_path, cwd, hook_event_name, trigger, custom_instructions,
@@ -704,7 +707,88 @@ def on_postcompact(data: dict, proj: Path, base: Path) -> dict:
     return {"ok": True, "summary": str(path), "errors": []}
 
 
+HANDOFF_MATCH_WINDOW_S = 15 * 60
+
+
+def on_handoff_startup(data: dict, proj: Path, base: Path) -> dict:
+    """SessionStart (startup): Nachfolger eines /handoff erkennen und Hinweis einfügen.
+
+    Liest nur handoffs/PENDING.json und schreibt ein Ereignis in den Handoff-Ordner.
+    Erkennung über die von launch eingetragene Session-ID oder, falls launch sie noch
+    nicht eintragen konnte, über Status "launching" im selben Projektordner innerhalb
+    von 15 Minuten.
+    """
+    ptr = read_json(base / "handoffs" / "PENDING.json")
+    if not ptr or ptr.get("status") not in ("launching", "launched"):
+        return {"ok": True, "stdout": "", "errors": [], "skipped": "kein offener Handoff"}
+    hdir = Path(str(ptr.get("handoff_dir") or ""))
+    rec = read_json(hdir / "handoff.json") or {}
+    sid = str(data.get("session_id") or "")
+    succ = (ptr.get("successor") or rec.get("successor") or {})
+    pred = ptr.get("predecessor") or {}
+    if sid and sid == pred.get("session_id"):
+        return {"ok": True, "stdout": "", "errors": [], "skipped": "Vorgänger"}
+    match = bool(sid and sid == succ.get("session_id"))
+    if not match and ptr.get("status") == "launching":
+        try:
+            started = _dt.datetime.fromisoformat(str(rec.get("launch_started_utc")))
+            fresh = (now_utc() - started).total_seconds() < HANDOFF_MATCH_WINDOW_S
+        except (TypeError, ValueError):
+            fresh = False
+        same = os.path.normcase(str(data.get("cwd") or proj)) == os.path.normcase(str(proj))
+        match = fresh and same
+    if not match:
+        return {"ok": True, "stdout": "", "errors": [], "skipped": "keine Nachfolge-Session"}
+    edir = hdir / "events"
+    edir.mkdir(parents=True, exist_ok=True)
+    t = now_utc()
+    try:
+        write_new(edir / f"{stamp(t)}_sessionstart.json", json.dumps(
+            {"time_utc": t.isoformat(), "session_id": sid, "source": data.get("source"),
+             "model": data.get("model"), "transcript_path": data.get("transcript_path")},
+            ensure_ascii=False, indent=2))
+    except OSError:
+        pass
+    try:
+        hrel = str(hdir.relative_to(proj)).replace("\\", "/")
+    except ValueError:
+        hrel = str(hdir)
+    text = cap("\n".join([
+        "Diese Session wurde durch /handoff als neue Manager-Session mit frischem Kontext "
+        "gestartet (Hinweis des Projekt-Hooks).",
+        f"- Übergabeordner: {hrel} (brief.md, handoff.json, prompt.md)",
+        f"- Vorgänger: {pred.get('kind')} {pred.get('short_id') or pred.get('session_id')}",
+        f"- Technischer Snapshot: {rec.get('snapshot_dir')}",
+        "- Zuerst den Startauftrag ausführen (session_handoff.py resume), keine laufenden "
+        "Agenten doppelt starten, uncommittete Änderungen nicht anfassen.",
+    ]), MAX_HOOK_TEXT)
+    out = json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
+                                             "additionalContext": text}}, ensure_ascii=False)
+    return {"ok": True, "stdout": out, "errors": [], "handoff": str(hdir)}
+
+
+def on_sessionend(data: dict, proj: Path, base: Path) -> dict:
+    """SessionEnd: nur protokollieren; beim Vorgänger eines Handoffs Ereignis schreiben."""
+    ptr = read_json(base / "handoffs" / "PENDING.json") or {}
+    sid = str(data.get("session_id") or "")
+    pred = ptr.get("predecessor") or {}
+    if sid and sid == pred.get("session_id") and ptr.get("handoff_dir"):
+        edir = Path(str(ptr["handoff_dir"])) / "events"
+        try:
+            edir.mkdir(parents=True, exist_ok=True)
+            t = now_utc()
+            write_new(edir / f"{stamp(t)}_predecessor_end.json", json.dumps(
+                {"time_utc": t.isoformat(), "session_id": sid, "reason": data.get("reason")},
+                ensure_ascii=False, indent=2))
+        except OSError as exc:
+            return {"ok": False, "errors": [f"Ereignis: {exc}"]}
+        return {"ok": True, "errors": [], "handoff": ptr["handoff_dir"]}
+    return {"ok": True, "errors": [], "skipped": "kein Handoff-Vorgänger"}
+
+
 def on_sessionstart(data: dict, proj: Path, base: Path) -> dict:
+    if str(data.get("source") or "") == "startup":
+        return on_handoff_startup(data, proj, base)
     if str(data.get("source") or "") != "compact":
         return {"ok": True, "stdout": "", "errors": [], "skipped": "source != compact"}
     sid = safe_id(data.get("session_id"))
@@ -762,7 +846,7 @@ def on_sessionstart(data: dict, proj: Path, base: Path) -> dict:
 
 
 HANDLERS = {"precompact": on_precompact, "postcompact": on_postcompact,
-            "sessionstart": on_sessionstart}
+            "sessionstart": on_sessionstart, "sessionend": on_sessionend}
 
 
 def main(argv: list[str]) -> int:
@@ -805,7 +889,7 @@ def main(argv: list[str]) -> int:
                 f"{exc}). Halte das in der Zusammenfassung fest.")
     entry.update(ok=bool(result.get("ok")), errors=result.get("errors", []),
                  seconds=round(time.monotonic() - started, 2))
-    for k in ("snapshot", "summary", "traceback", "skipped"):
+    for k in ("snapshot", "summary", "traceback", "skipped", "handoff"):
         if result.get(k):
             entry[k] = result[k]
     log_event(base, entry)
