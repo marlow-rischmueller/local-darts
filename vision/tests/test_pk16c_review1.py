@@ -88,15 +88,18 @@ def test_02b_review2_parallel_thin_followup_five_mm_beside_old_dart(monkeypatch)
     old_dart = Dart(0, -130, tilt_deg=20, azimuth_deg=180)
     rig.hold_frames(fixed(Scene((old_dart,))), 2.0)
     assert len(hits(rig.events)) == 1
-    old = fixed(Scene((old_dart,)))
-    with monkeypatch.context() as patch:
-        patch.setattr(mh, "DART_WIDTH_PX", 3)
-        new_only = fixed(Scene((Dart(0, -135, tilt_deg=20, azimuth_deg=175),)))
-    reference = fixed()
-    combined = {cid: image.copy() for cid, image in old.items()}
+    # Review Runde 3: Beide Darts auf dasselbe rauschfreie Bild zeichnen und das Rauschen genau einmal addieren
+    # (Seed 3, Index 0). Eine nachträgliche Pixelüberlagerung ergäbe 12/31/0 statt 12/0/0 toleranter Fläche und
+    # würde den Fehler aus Runde 2 nicht nachstellen.
+    new_dart = Dart(0, -135, tilt_deg=20, azimuth_deg=175)
+    combined = {}
     for cid in CAMERAS:
-        changed = np.any(new_only[cid] != reference[cid], axis=2)
-        combined[cid][changed] = new_only[cid][changed]
+        image = mh._empty_image(cid).copy()
+        for dart, width in ((old_dart, mh.DART_WIDTH_PX), (new_dart, 3)):
+            cv2.line(image, mh.project(cid, (dart.x, dart.y, 0.0)), mh.project(cid, dart.end_mm()),
+                     mh.DART_COLOR, width, cv2.LINE_AA)
+        plus, minus = mh._noise(cid, 3, 0)
+        combined[cid] = cv2.subtract(cv2.add(image, plus), minus)
     rig.events.clear()
     rig.hold_frames(combined, 2.0)
     assert len(hits(rig.events)) == 1, "Paralleler dünner Folgedart verschluckt"
