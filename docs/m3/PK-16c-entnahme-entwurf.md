@@ -93,3 +93,48 @@ Synthetisch (bestehende Helfer) und, wo angegeben, mit echten Captures (`LOCALDA
 
 Bestehende Suiten (Sicherheits-Sweep, `test_detection_machine.py`, `test_detection_empty.py`, PK-14-Replay Entnahme 32/32,
 0 falsche `LEER`) müssen grün bleiben; keine Schwelle der Einzeldart-Auswertung wird geändert.
+
+## 5. Nachtrag nach Review Runde 1 (12.11.2026)
+
+Unabhängiges Review von `e834c67`: NACHBESSERN (`.local/reviews/pk16c-review-1.md`). Alle drei Befunde sind
+reproduziert und berechtigt; keiner wird herabgestuft.
+
+| Befund | Ursache | Festlegung |
+|---|---|---|
+| BLOCKER: dünner, kontrastarmer Außentreffer auf leerem Board wird als leer bestätigt und in die Referenz übernommen (vorher: Treffer) | Die Leerabkürzung in `_evaluate` läuft vor der Trefferauswertung, und das gelockerte Kriterium (Fläche unter 48) lässt Bruchstücke von 31 bis 36 Pixeln durch | H und I |
+| HOCH: neuer Frühausstieg verschluckt Folgedarts (Komponenten 45 bis 113 Pixel, verlangt waren 120) | Schwelle `min_area_px` ist die Schwelle eines fertigen Darts, nicht die von „hier ist etwas Neues“ | H |
+| MITTEL: schrittweises Einbrennen (je 40 Pixel) über wiederholte Leerbestätigung | Referenz läuft bei jeder Bestätigung mit, auch wenn zuvor Unerklärtes erschienen ist | I |
+
+**H – Neues hat Vorrang vor „leer“ und vor „Entnahme“.** „Frische Struktur“ heißt: Gegenüber dem letzten erklärten
+Stand (`_base`) gibt es in mindestens einer Kamera eine zusammenhängende Fläche von mindestens `fresh_min_blob_px`
+(Start: `detection.noise_area_px` = 20) in der toleranten Abweichungsmaske, außerhalb der geweiteten Silhouetten
+bekannter Darts. Reihenfolge in `_evaluate`:
+1. Große Abdeckung wie bisher.
+2. **Keine frische Struktur:** Entnahme (netto verschwundene Dartfläche) → bekannte Darts aktualisieren; ist das Board
+   danach leer, still zum Leerpfad, sonst `TEILENTNAHME`. Keine Entnahme und leer → Leerpfad. Sonst (Lage- oder
+   Lichtwechsel bei steckenden Darts) → Stand halten, kein Treffer. Das ersetzt den Frühausstieg aus `e834c67`.
+3. **Frische Struktur:** immer die bisherige Trefferauswertung, nie die Leerabkürzung. Reste innerhalb der Silhouetten
+   gleichzeitig verschwundener Darts zählen dabei nicht als neue Struktur (kein Phantom wie in R1).
+
+**I – Unerklärtes sperrt die Lockerung.** Liefert Schritt 3 keinen Treffer, gilt die Szene als unerklärt
+(`unexplained`). Solange das gilt: `LEER` nur nach dem alten strengen Kriterium (Summe höchstens `empty_max_full_px`
+= 60, Stand vor PK-16c), und die Referenz wird nicht erneuert, auch nicht durch eine solche strenge Bestätigung.
+Aufgehoben wird der Zustand, wenn die Struktur gegenüber dem letzten erklärten Stand wieder verschwunden ist, durch
+eine strenge Leerbestätigung oder durch eine neue Referenz. Damit ist die Leerprüfung nie schwächer als vor PK-16c,
+sobald etwas erschienen ist, das kein erkannter Dart war; die Lockerung (Fläche, Summe 600) gilt nur für erklärte
+Abläufe: erkannte Darts, die wieder verschwinden, und Alterung ohne neue Struktur. Scheitert die strenge Prüfung
+dauerhaft, greift E (`referenz_veraltet`).
+
+**Erwartete Wirkung auf die Reproduktionen:** dünner Außentreffer → Treffer wie vor PK-16c, kein `LEER`;
+Folgedarts mit 45 bis 113 Pixeln → Trefferauswertung wie vor PK-16c; 40-Pixel-Schritte → höchstens ein strenges
+`LEER` ohne Referenzerneuerung, ab dem zweiten Schritt kein `LEER`, danach `referenz_veraltet`.
+**Grenze:** Zwischen gemessenem Rauschen (größte Fläche höchstens 14) und der Schwelle 20 liegt wenig Abstand.
+Rauschen über 20 führt nicht zu einem falschen Zustand, sondern in die Trefferauswertung und schlimmstenfalls zu
+`referenz_veraltet`. Am Board zu bestätigen.
+
+Zusätzliche Regressionstests: die drei Reproduktionen des Reviews; Hand am Rand ohne Verdeckung erscheint und
+verschwindet bei gealterter Referenz → danach wieder `LEER`; Entnahme mit Rauschflächen bis 14 Pixel → `LEER`;
+unerklärte 30-Pixel-Struktur bleibt → nie `LEER` über die Lockerung, `referenz_veraltet`.
+
+Zusatzbefund aus dem Datensatzvergleich des Managers (kein Reviewbefund): `probe-2026-11-06/0043_P08-05` fällt von
+`SICHER` auf `UNSICHER` (`mehrdeutig`, zwei statt drei Kameras), alle anderen 84 Ergebnisse identisch. Ursache klären.
