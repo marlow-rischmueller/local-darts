@@ -105,7 +105,14 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 ## PK-16b: Leerbild im laufenden Spiel neu aufnehmen (Nachbesserung 12.11.2026)
 
 - `POST /api/matches/{match_id}/reference-recapture`: striktes JSON
-  `{confirmed:true, base_revision:<aktuelle Revision>}`. Expliziter Bestätigungsdialog
+  `{confirmed:true, base_revision:<aktuelle Revision>, request_id?:<32 kleine Hex-Zeichen>}`.
+  Die UI erzeugt die Kennung vor dem POST aus `crypto.randomUUID()` ohne Bindestriche;
+  sie bleibt für diese Anfrage unverändert. Das optionale Body-Feld muss exakt
+  `[0-9a-f]{32}` entsprechen; explizites `null` ist ungültig (422).
+  Ohne Feld erzeugt die Bridge weiterhin `uuid4().hex` für bestehende Clients.
+  Dieselbe Kennung wie die laufende oder zuletzt abgeschlossene Anfrage wird
+  mit 409 ohne Zustandsänderung oder weiteren Workerauftrag abgelehnt.
+  Expliziter Bestätigungsdialog
   in der Live-UI. Antwort `202` mit Anfragezustand; `409` bei fehlender Bestätigung,
   veraltetem Stand, anderer Spielbindung, Nichtbereitschaft oder laufender Anfrage;
   ungültiges Schema `422`. Bestehender lokaler Origin-/Header-Schutz gilt.
@@ -120,9 +127,16 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
   Die Bridge entwertet nach Timeout die Bindung per `bind`, damit auch eine noch
   wartende Worker-Anfrage vor einer späteren Übernahme abbricht.
   Die UI ordnet HTTP-Bestätigung und WebSocket-Ergebnisse ausschließlich über
-  `request_id` zu. Ein Endzustand einer anderen Anfrage beendet keine laufende
-  eigene Anfrage; ein passendes, bereits vor HTTP empfangenes Endergebnis bleibt
-  erhalten. Bis zum eigenen Endergebnis ist der Knopf gesperrt, auch bei Doppelklick.
+  Gleichheit mit der beim Klick festgelegten `request_id` zu. Kein Übernehmen einer
+  Kennung aus HTTP oder WebSocket. Ein fremder Zustand beendet keine laufende
+  eigene Anfrage; ein passendes WS-Endergebnis wirkt bereits vor HTTP.
+  HTTP 202 ohne gültigen Zustand/passende Kennung wird ignoriert und verändert
+  weder Zuordnung noch bekanntes Ergebnis. Bis zum eigenen Endergebnis oder der
+  lokalen 20-s-Frist ist der Knopf gesperrt, auch bei Doppelklick. Die Frist löst
+  nur die Sperre: Spätes eigenes Ende ersetzt den vorläufig unbekannten Ausgang;
+  ein älteres A kann höchstens als Zusatzinformation neben B erscheinen, niemals
+  dessen Ergebnis überschreiben. Kennung, Workerauftrag, Journal und Liveantwort
+  verwenden denselben Wert; die Bridge verhindert weiterhin parallele Aufnahmen.
   Der Bridge-Zustand enthält zusätzlich den Anfragekontext `match_id`, `visit_id`
   und `protect_visit` (aktive Darts bei Anfragebeginn). Kann die Antwort wegen
   Ausfall, Rebinding oder Timeout nicht eindeutig zugeordnet werden, meldet die

@@ -43,7 +43,9 @@ und keine Erkennungsparameter geändert.
   Der Schutz gehört zu Match und Visit in der Bridge, nicht zum Worker-Lauf;
   Worker-Neustart und Reconnect heben ihn nicht auf. Besuchswechsel, Spielende
   oder keine aktiven Darts mehr beenden ihn.
-- HTTP- und WebSocket-Ergebnisse werden über `request_id` zugeordnet. Die eigene
+- Die UI erzeugt `request_id` beim bestätigten Klick mit `crypto.randomUUID()`
+  ohne Bindestriche (32 kleine Hex-Zeichen). Diese Kennung bleibt unverändert;
+  HTTP- und WebSocket-Ergebnisse werden ausschließlich über Gleichheit zugeordnet. Die eigene
   Anfrage sperrt bis zum Endergebnis oder zur lokalen 20-s-Frist; fremde alte
   Endzustände heben die Sperre nicht auf. Ablauf ist nur ein vorläufig unbekanntes
   Ergebnis: gültige späte Belege bleiben der aktuellen/zuletzt abgelaufenen Anfrage
@@ -62,13 +64,62 @@ gelten für den laufenden Worker; ein Neustart lädt die unveränderte Kalibrier
 Einzeldart-Auswertung, `DetectionConfig` und sämtliche PK-16c-Leerschwellen bleiben
 unverändert. Reale Prüfung und unabhängiges Review bleiben offen.
 
-## Nachbesserung nach Review Runde 4 (12.11.2026)
+## Nachbesserung nach Review Runde 5 / E-37 (12.11.2026)
+
+Beide MITTEL-Reproduktionen wurden zuerst am bisherigen echten UI-Code rot
+nachgestellt: falsche Zuordnung von A nach Ablauf von B sowie Verlust der Kennung
+durch HTTP 202 mit `{}` bzw. `{state:"checking"}` (**3 rot**, danach grün).
+Die UI kennt ihre Kennung jetzt vor dem POST; weder HTTP noch WebSocket können
+sie ändern. `referenceAbandoned`, `httpPending` und der `updates`-Puffer entfallen.
+Aktuelle/zuletzt abgelaufene Anfrage, Frist und Reconnect-Abgleich bleiben erhalten.
+Die lokale Frist löst die Sperre, verwirft aber nicht die eigene Kennung. Ein fremdes
+`checking` ersetzt keinen eigenen Zustand und verlängert keine lokale Frist;
+eine tatsächlich noch laufende Aufnahme wird weiterhin serverseitig mit 409 gesperrt.
+
+Body: `{confirmed:true, base_revision:<Revision>, request_id:<32 kleine Hex-Zeichen>}`.
+Die Bridge übernimmt die Kennung unverändert in Workerauftrag, Antwort und Livekanal;
+der bestehende Worker reicht sie unverändert in sein Journal durch. Fehlendes
+`request_id` bleibt abwärtskompatibel und erhält `uuid4().hex`. Explizites `null`,
+andere Typen oder ein falsches Format im Body führen zu 422; falsche Kennungen
+bei direktem Bridge-Aufruf zu ValueError (dessen Standard `None` bedeutet „fehlt“).
+Eine laufende oder zuletzt abgeschlossene Kennung wird mit 409 abgelehnt, bevor
+Bindung, Anfragezustand oder Workerauftrag verändert werden. Eine andere Kennung
+wird während einer laufenden Aufnahme ebenfalls abgelehnt. Dieser Duplikatschutz
+bezieht sich auf den im aktuellen Serverprozess gespeicherten Anfragezustand;
+es gibt keinen persistenten Kennungscache über Serverneustarts hinweg.
+
+Zusätzliche Abdeckung: 216 A/B-Kombinationen aus allen sechs Reihenfolgen von
+WS-`checking(A)`, WS-Endergebnis A und HTTP-Antwort A; beide WS-Endzustände und
+alle drei HTTP-Zustände; jeweils vor B, während B, nach B-Frist, nach B-Endergebnis
+und zwei über diese Grenzen verteilte Folgen. Fremde Kennungen und fehlerhafte
+HTTP-Antworten ändern weder Zuordnung noch bereits bekanntes Ergebnis. Elf neue
+Python-Fälle prüfen Format, unveränderte Kennungsweitergabe, Duplikate ohne
+Zustandsänderung und den Legacy-Aufruf. Die neuen API-Tests waren zunächst rot.
+
+Angepasste Alt-Erwartungen: UI-Fixtures verwenden jetzt deterministisch erzeugte
+Clientkennungen statt serververgebener `A`/`B`/`r1`; der POST enthält die Kennung.
+Ein passendes WS-Endergebnis vor HTTP löst die Sperre jetzt sofort: Seine
+Zuordnung steht bereits fest. Der Fremdkennungsfall bleibt gesperrt, und ein
+späteres HTTP-`checking` darf ein bekanntes Endergebnis weiterhin nicht ersetzen.
+Reconnect, Serverneustart und späte Ergebnisse nach Ablauf behalten ihre Aussage.
+Keine Vision-Änderung und daher kein Vision-Testlauf in Runde 5; keine Eigenfreigabe.
+
+Abschließende Tests strikt nacheinander: Node **296 bestanden** (davon 250
+Neuaufnahmefälle, 220 zusätzliche Fälle); App-Suite einmal vollständig **1161
+bestanden, 4 übersprungen**, 2 bestehende Warnungen (Starlette und Pytest-Cache).
+Die vier Skips betreffen fehlende Windows-Rechte für DB-Symlinks. App-Lauf mit
+Hauptprojekt-venv, Worktree-Code, `--tb=short` und eindeutigem `--basetemp` unter
+`$env:TEMP`; die temporäre `app/.venv`-Junction diente nur bestehenden Backup-Tests
+und wurde danach entfernt. Kein Kamerazugriff, keine Manager-Dokumente geändert.
+
+## Nachbesserung nach Review Runde 4 (12.11.2026, historisch)
 
 Review Runde 4: **NACHBESSERN**, zwei MITTEL-Befunde. Laut Manager sind die
 Befunde aus Runde 3 behoben. Dieser Stand bleibt uncommittet und ohne Eigenfreigabe.
 
 1. **Späte Ergebnisse:** Die UI hält aktuelle und zuletzt abgelaufene Anfrage als
-   getrennte Datensätze einschließlich ihrer IDs und vor HTTP empfangener Meldungen.
+   getrennte Datensätze einschließlich ihrer IDs. Die damalige Übernahme/Pufferung
+   vor HTTP empfangener Kennungen ist seit Runde 5 durch feste Clientkennungen ersetzt.
    Die 20-s-Frist löst nur die Bediensperre. Späterer Erfolg oder Ablehnung ersetzt
    den vorläufigen Hinweis. Während B läuft, erscheint das Ergebnis von A nur als
    Zusatzinformation; sobald B ein eigenes Endergebnis hat, wird A verworfen.
@@ -99,7 +150,7 @@ die jeweilige Korrektur abgedeckte neue Testfälle durften direkt grün sein.
 Keine bestehende Erwartung wurde abgeschwächt. Der zuerst fehlerhaft benannte neue
 Stop-Test wurde korrigiert und seine Rotphase am bisherigen Produktpfad wiederholt.
 
-### Fehlerpfad-Tabelle Runde 4
+### Fehlerpfad-Tabelle (Runde 4, UI/API nach Runde 5 berichtigt)
 
 V = [Vision-Neuaufnahmetests](../../vision/tests/test_reference_recapture.py),
 A = [App-Neuaufnahmetests](../../app/tests/test_reference_recapture.py),
@@ -123,7 +174,7 @@ Die Python-Auswahlkürzel sind mit `pytest -k` auffindbar; U nennt Testtitelprä
 | W12 Gemeinsamer Austausch; danach Erfolgsausgabe wirft/geht vollständig verloren | Gemeinsam neu; Capture defekt, Erfolgsmeldung/Fehlerstatus versucht; niemals nachträglich „nicht übernommen“ | V: `changed_empty_scene`, `delivery_failure_after_exchange`, `permanent_output_loss_after_exchange` |
 | W13 Timeout-/Terminaljournal scheitert im Steuer- oder Bildpfad | Alt, aktive Anfrage gelöst; Capturefehler sichtbar, Folgeanfrage sauber abgelehnt | V: `timeout_journal_failure_keeps_control`, `timeout_journal_failure_in_frame_path`, `terminal_emit_failure` |
 | W14 Fehler-/Boardausgabe selbst wirft | Weitere Fehlerstatusausgabe versucht; Capture-/Ausfallsperre bleibt wirksam | V: `error_reporting_failure`, `outage_output_failure` |
-| B01 HTTP-Validierung oder zweite Anfrage während A | 409/422; kein zusätzlicher Workerauftrag, keine Spieländerung | A: `server_recapture_route_strict`, `server_rejects_retry_while_worker` |
+| B01 HTTP-Validierung, falsche/erneut verwendete Kennung oder zweite Anfrage während A | 409/422; kein zusätzlicher Workerauftrag, keine Zustands-/Bindungsänderung; fehlende Kennung erhält Legacy-UUID | A: `server_recapture_route_strict`, `server_rejects_retry_while_worker`, `server_client_request_id`, `bridge_rejects_invalid_client_request_id`, `client_request_id_is_preserved` |
 | B02 Übergabe, Kommandorohr oder Aufbau/Start der Bridge-Frist scheitert | Terminal unbekannt statt dauerhaft checking; Bindung entwertet, aktive Treffer geschützt | A: `bridge_dispatch_or_deadline_failure`, `lost_worker_command`; V: `cancel_binding_before_retry` |
 | B03 Fremde ID/Bindung/Lauf oder ungültige Antwort | Keine Spiel-/Anfrageänderung; ungültiges Protokoll wird sichtbar, Frist bleibt wirksam | A: `invalid_reference_replies`, `unrelated_recapture_response` |
 | B04 Eindeutige Ablehnung vor Austausch | Kein neuer Trefferschutz; normal verifiziertes LEER darf weiterhin wirken | A: `known_failure_before_exchange` |
@@ -132,10 +183,10 @@ Die Python-Auswahlkürzel sind mit `pytest -k` auffindbar; U nennt Testtitelprä
 | B07 Worker-Ausfall/-Neustart oder Reconnect nach bestätigter/unklarer Übernahme | Schutz bleibt je Match/Visit bis Weiter, Spielende oder keinen aktiven Darts erhalten | A: `visit_protection_survives`, `lost_success_reply`, `guard_ends_at_game_end` |
 | B08 Revision/Visit/Match wechselt oder Hub-Benachrichtigung wirft | Alte Bindung wirkt nicht; Schutz folgt dem Visit; Benachrichtigungsfehler verliert keine Daten | A: `game_change_during_request`, `failed_hub_notification`; `test_live_bridge.py`: `match_switch_restarts_worker` |
 | U01 Dialog abgebrochen oder Revision veraltet | Kein POST; neuer bewusster Dialog erforderlich | U: `reference dialog requires`, `a changed revision` |
-| U02 HTTP/WS kreuzen sich vor Abschluss/Bestätigung | Ergebnis über eigene ID zugeordnet; kein Doppelklick/Überschreiben durch fremden Endzustand | U: `matching terminal WS before HTTP`, `old terminal A cannot release` |
-| U03 HTTP-Ablehnung, Transportfehler oder unvollständige 202-Antwort | Ablehnung oder vorläufig unbekannt; zeitlich begrenzt; tatsächliche Serverbelegung wird weiter serverseitig geprüft | U: `HTTP refusal`, `HTTP transport failure`, `malformed HTTP acceptance` |
-| U04 Lokale Frist vor HTTP/WS-Endergebnis | Nur Bediensperre gelöst; ID/Puffer erhalten; spätere gültige Meldung ersetzt unbekannt | U: `local deadline releases`, `late succeeded replaces`, `late failed replaces`, `late terminal HTTP` |
-| U05 Spätes A neben B, weiterer Ablauf von B oder späteres C | A nur Information während B; nach B-Endergebnis verworfen; alte ID wird B nie zugeordnet | U: `late A is information during B`, `expiry of B cannot mistake`, `late HTTP after the local deadline` |
+| U02 HTTP/WS kreuzen sich vor Abschluss/Bestätigung | Eigene Client-ID steht ab Klick fest; passendes WS-Endergebnis sofort wirksam, fremder Zustand ignoriert; kein Doppelklick | U: `reference dialog requires`, `matching terminal WS before HTTP`, `old terminal A cannot release` |
+| U03 HTTP-Ablehnung, Transportfehler, unvollständige/abweichende 202-Antwort | 409 als Ablehnung, Transportfehler vorläufig unbekannt; ungültige 202 ignoriert; Kennung und bekanntes Ergebnis bleiben erhalten, gültiges spätes WS-Ergebnis wirkt | U: `HTTP refusal`, `HTTP transport failure`, `review 5: malformed late HTTP`, `foreign WS and malformed`, `malformed HTTP acceptance` |
+| U04 Lokale Frist vor HTTP/WS-Endergebnis | Nur Bediensperre gelöst; feste eigene ID bleibt erhalten, kein Meldungspuffer nötig; spätere gültige Meldung ersetzt unbekannt | U: `local deadline releases`, `late succeeded replaces`, `late failed replaces`, `late terminal HTTP` |
+| U05 Beliebig verspätetes checking/Erfolg/Ablehnung A vor/nach Start und Ablauf B; späteres C | Jede Anfrage behält ihre Client-ID, keine Übernahme aus Nachrichten; A höchstens Zusatzinformation zu B, nach B-Endergebnis verworfen; spätes HTTP checking sperrt B nicht erneut | U: `review 5: expired B`, `immutable A/B identity` (216 Folgen), `late A is information during B`, `expiry of B cannot mistake`, `late HTTP after the local deadline` |
 | U06 Reconnect mit fehlender/anderer/weiter bekannter eigener Anfrage | Fehlend: vorläufig unbekannt; gleiche aktive ID: Sperre bis Ergebnis/Frist; späte Belege bleiben zuordenbar | U: `server restart and reconnect`, `a different terminal after reconnect`, `reconnect retains the lock` |
 | U07 Alter Socket oder Antwort eines verlassenen Matches | Ignoriert; neue Match-/Anfragezustände und Timer werden nicht überschrieben | U: `changing matches releases`, `malformed WS remains bounded and old socket` |
 | U08 Ungültige WS-Meldung oder später Callback nach lokalem Ablauf | Keine falsche Erfolgsmeldung/erneute Sperre; Frist und Datensatzzuordnung bleiben wirksam | U: `malformed WS remains bounded`, `checking WS before a lost HTTP response`, `late HTTP after the local deadline` |
