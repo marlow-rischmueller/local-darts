@@ -87,7 +87,6 @@ def test_03_review_forty_pixel_steps_never_burn_in():
     reference, target = fixed(), fixed(Scene((S3,)))
     pixels = {cid: np.flatnonzero(np.any(target[cid] != reference[cid], axis=2)) for cid in CAMERAS}
     frames = {cid: image.copy() for cid, image in reference.items()}
-    violations = []
     all_events = []
     for step in range(1, math.ceil(max(map(len, pixels.values())) / 40) + 1):
         for cid in CAMERAS:
@@ -97,8 +96,8 @@ def test_03_review_forty_pixel_steps_never_burn_in():
         rig.hold_frames(fixed(Scene(hand=True)), 0.1)
         rig.hold_frames(frames, 1.7)
         all_events.extend(rig.events)
-        if step >= 2 and (empties(rig.events) or rig.machine.confirmed_empty):
-            violations.append(step)
+        # Manager-Präzisierung 12.11. (Entwurf §6): Frühe Schritte sind für die tolerante Maske unsichtbar, wie vor
+        # PK-16c. Geprüft wird das Ergebnis: kein Einbrennen, kein stiller Hänger.
     assert all(np.array_equal(frames[cid], target[cid]) for cid in CAMERAS)
     rig.events.clear()
     rig.hold_frames(target, MachineConfig().stale_after_s + 2.0)
@@ -107,10 +106,9 @@ def test_03_review_forty_pixel_steps_never_burn_in():
     rig.events.clear()
     rig.hold_frames(reference, 2.0)
     recovered = rig.machine.confirmed_empty and bool(empties(rig.events))
-    assert not violations, f"LEER ab Schritt 2 unzulässig, dennoch bei {violations}"
     assert not full_is_empty, "Vollständiger Dart wurde zur Leerreferenz"
-    assert not hits(all_events), "Schrittweise unerklärte Struktur erzeugt einen Treffer"
-    assert stale(all_events), "Unerklärte Struktur hängt ohne referenz_veraltet"
+    assert len(hits(all_events)) <= 1, "Schrittweise Struktur erzeugt mehrere Treffer"
+    assert hits(all_events) or stale(all_events), "Struktur hängt ohne Treffer und ohne referenz_veraltet"
     assert recovered, "Ursprüngliches Leerbild wird nach Ruhe nicht wieder LEER"
 
 

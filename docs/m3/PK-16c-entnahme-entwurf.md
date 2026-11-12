@@ -138,3 +138,54 @@ unerklärte 30-Pixel-Struktur bleibt → nie `LEER` über die Lockerung, `refere
 
 Zusatzbefund aus dem Datensatzvergleich des Managers (kein Reviewbefund): `probe-2026-11-06/0043_P08-05` fällt von
 `SICHER` auf `UNSICHER` (`mehrdeutig`, zwei statt drei Kameras), alle anderen 84 Ergebnisse identisch. Ursache klären.
+
+## 6. Präzisierung zu §5 (12.11.2026, ersetzt H und I)
+
+Der Implementierer hat nach Vorgabe angehalten: H lässt sich nicht widerspruchsfrei umsetzen, weil die tolerante
+Maske dünne oder mit einem Altdart überlappende Folgedarts nicht sieht (gemessen 0 Pixel beim Folgedart (1 / 130)).
+Sie taugt deshalb nicht als Schalter vor der Trefferauswertung. Neue Festlegung:
+
+**J – Die Trefferauswertung bleibt, wie sie vor PK-16c war.** Reihenfolge und Schwellen von `_evaluate` für alles,
+was erscheint, sind die von `03b8332`: strenge Leerabkürzung (Summe höchstens `empty_max_full_px` = 60), sonst
+Entnahme- und Trefferanalyse. Der Frühausstieg aus `e834c67` entfällt ersatzlos. Damit gelten für Außentreffer und
+Folgedarts genau die bisherigen Eigenschaften. Hinzu kommen nur:
+- **C** fester Präsenznenner (unverändert aus §3).
+- **D** Entnahme ohne Phantom: Verschwindet netto Dartfläche und gibt es außerhalb der geweiteten Silhouetten der
+  verschwundenen Darts keine hinzugekommene Struktur ab `noise_area_px`, ist es eine Entnahme, nie ein Treffer. Läuft
+  die Trefferauswertung trotzdem (weil außerhalb etwas hinzukam), zählen Reste innerhalb dieser Silhouetten nicht mit.
+- **K – Schutz bei Lage- oder Lichtsprung:** Ist die tolerante Abweichung gegenüber `_base` in allen Kameras ohne
+  Fläche ab `fresh_min_blob_px` (20) UND die einfache Änderung groß (Schwelle messen: über jeder Einzeldart-Änderung
+  in Simulation, Dev, Probe und Live, unter der Änderung eines Sprungs von 0,7 px; ohne trennenden Wert melden),
+  dann ist nichts Neues im Bild: Stand halten, kein Treffer, keine große Abdeckung. Diese Prüfung steht vor der
+  Abdeckungsprüfung. Ein dünner Folgedart hat eine kleine einfache Änderung und läuft deshalb in die Trefferauswertung.
+
+**L – Wann die Lockerung gilt.** Leer heißt: streng (Summe höchstens 60) ODER gelockert (größte Fläche unter 48,
+Summe höchstens 600) und kein unerklärtes Erscheinen offen.
+- *Unerklärtes Erscheinen* entsteht, wenn eine Auswertung ohne Treffer endet, keine reine Entnahme ist und die
+  tolerante Abweichung gegenüber dem Stand davor (außerhalb der Silhouetten verschwundener Darts) eine Fläche ab
+  `fresh_min_blob_px` zeigt. Der Stand davor wird gemerkt. Das gilt auch im Pfad „unklare Änderung“.
+- Es endet, wenn gegenüber dem gemerkten Stand keine solche Fläche mehr besteht, durch eine strenge Leerbestätigung
+  oder eine neue Referenz. Solange es offen ist, gilt nur das strenge Kriterium.
+- Begründung der Flächenregel statt der Summe: Die verstreute Summe ist nachweislich kein Hinweis auf einen Dart
+  (R1: 70 bis 195 Pixel am leeren Board, größte Fläche 6; schon die Nähe des Spielers senkt die Helligkeit um eine
+  Graustufe). Ein steckender Dart hängt zusammen (echt mindestens 198 Pixel; die dünnste Simulation 31 bis 36).
+  **Dokumentierte Grenze:** Eine in einem Schritt erscheinende Struktur, die in allen Kameras nur Bruchstücke unter
+  20 Pixeln und zusammen 61 bis 600 Pixel hinterlässt, sperrt `LEER` nicht mehr. Vor PK-16c tat sie das, um den Preis
+  des belegten Live-Fehlers.
+
+**M – Referenz erneuern nur als Abschluss einer Entnahme:** bei einer Leerbestätigung, die auf verschwundene bekannte
+Darts oder netto verschwundene Dartfläche folgt, und nur ohne offenes unerklärtes Erscheinen. Nicht bei bloßer
+Neubestätigung eines schon leeren Boards, nicht im Leerlauf. Damit kann nichts schrittweise einwandern; Alterung im
+Leerlauf deckt die Lockerung ab.
+- `_confirmed_empty` fällt wie vor PK-16c nur durch Bewegung oder Bildlücke, nicht durch Alterung allein.
+- **E** bleibt: ruhig, nicht bestätigt leer, nicht leer nach L, kein bekannter Dart vorhanden, länger als
+  `stale_after_s` → einmalig `UNBEKANNT/referenz_veraltet`.
+
+**Für die Trefferauswertung** (`occupied`, Bereinigung) darf eine eigene, nicht mitlaufende Referenz dienen, wenn das
+`0043_P08-05` wieder auf `SICHER` bringt und R1 ohne Phantom bleibt; Ziel ist: je Platzierung kein schlechteres
+Ergebnis als im Hauptbranch.
+
+**Angepasste Tests (Manager):** `test_03` verlangt nicht mehr „kein `LEER` ab Schritt 2“ (die ersten Schritte sind für
+die tolerante Maske unsichtbar, wie vor PK-16c), sondern: der vollständige Dart ist nie leer, die Referenz wird nie
+zum Dartbild, das ursprüngliche Leerbild wird wieder `LEER`, und es gibt entweder einen Treffer oder
+`referenz_veraltet`, keinen stillen Hänger.
