@@ -11,9 +11,14 @@ Nutzeraktion; Codex implementiert, testet und prüft (Review immer in anderer, f
 Bereitschaft und Licht meldet. Bisher war keine Kamera nötig.
 
 **Branch:** `feature/mvp-auto-x01`, kein Push, kein Merge nach `main`. Uncommittet nur die zwei Auftragsdateien im Stamm.
-**Laufende Hintergrundarbeit beim Schreiben:** keine Codex-Session, keine Tests, keine Kameras, kein Server.
-Falls nach 13:10 Uhr gestartet, stehen Ergebnisse in `.local/reviews/pk16c-review-3.md` und
-`.local/pk16c/results/pk16c-vision-full-v3.txt`; fehlen die Dateien, Schritt 1 und 2 unten selbst ausführen.
+**Nachtrag 13:40 Uhr:** Review Runde 3 (`pk16c-review-3.md`, Stand `be4ffc5`): NACHBESSERN mit nur einem MITTEL-Befund
+(`test_02b` stellte den Fehler aus Runde 2 nicht nach; „die Produktkorrektur funktioniert“). Test korrigiert und
+committet (Branch-HEAD nach `be4ffc5`; vom Manager gemessen: gegen den Quellstand `a06e83f` rot, auf HEAD grün).
+**Gestartet:** Review Runde 4 (`.local/reviews/pk16c-review-prompt-4.md` → `pk16c-review-4.md`) und die volle
+Vision-Suite auf `be4ffc5` (→ `.local/pk16c/results/pk16c-vision-full-v3.txt`, Produktivcode identisch zum HEAD).
+Fehlen diese Ergebnisdateien, Schritt 1 und 2 unten selbst ausführen (Schritt 2 mit Prompt 4 statt 3).
+Achtung bei Vergleichsläufen gegen alten Quellcode: `vision/pyproject.toml` setzt `pythonpath = ["src"]`; mit
+`-o "pythonpath=<anderer src-Ordner>"` übersteuern.
 
 ### Sofort weiter (neue Session)
 1. **PK-16c, Worktree `.local/worktrees/pk16c`, Branch `feature/pk16c-entnahme`, `be4ffc5` (sauber, alles committet).**
