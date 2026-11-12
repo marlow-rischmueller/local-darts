@@ -110,7 +110,6 @@ class _Run:
         self.blocked = False
         self.retiring = False
         self.sent_visit: str | None = None
-        self.reference_visit_guard: str | None = None
         self.binding = 0
         self.revision: int | None = None
         self.lost = 0
@@ -244,6 +243,7 @@ class LiveBridge:
         self._last_detection: dict | None = None
         self._reference_recapture: dict | None = None
         self._board_evidence: str | None = None
+        self._reference_visit_guards: dict[str, str] = {}  # match -> visit, independent of worker runs
 
     # ------------------------------------------------------------ öffentlich
 
@@ -286,7 +286,9 @@ class LiveBridge:
                 request_id = uuid4().hex
                 self._reference_recapture = {"request_id": request_id, "binding": run.binding,
                     "state": "checking", "message": "Leerbildaufnahme angefordert; prüfe drei Kameras.",
-                    "run": run.number, "at": self._clock()}
+                    "run": run.number, "at": self._clock(), "match_id": match_id,
+                    "visit_id": view.current_visit_id,
+                    "protect_visit": any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts)}
                 run.post({"type": "reference_recapture", "request_id": request_id,
                           "binding": run.binding, "confirmed": True})
                 result = copy.deepcopy(self._reference_recapture)
@@ -326,7 +328,12 @@ class LiveBridge:
             current = self._reference_recapture
             if not current or current["state"] != "checking":
                 return
-            self._reference_recapture = {**current, "state": "failed", "message": message}
+            # Losing the reply cannot prove whether the worker exchanged the
+            # reference. Protect the bound visit until the user resolves it.
+            if current.get("protect_visit"):
+                self._reference_visit_guards[current["match_id"]] = current["visit_id"]
+                message += " Übernahme unklar; vorhandene Treffer bleiben bis Weiter geschützt."
+            self._reference_recapture = {**current, "state": "failed", "message": message, "outcome": "unknown"}
         self._emit("live", self._attached)
 
     def start(self) -> None:
@@ -433,13 +440,14 @@ class LiveBridge:
 
     def _sync_binding(self, run: _Run, view) -> bool:
         """Unter Sitzungs- und Sync-Lock; eigene Revisionen werden in _forward übernommen."""
+        self._reference_guarded(run.match_id, view)
         changed_visit = run.sent_visit != view.current_visit_id
         changed = changed_visit or run.revision != view.revision
         if changed:
             if changed_visit:
-                run.reference_visit_guard = None
                 self._publish_status(board_evidence=None)
             self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
+            self._reference_guarded(run.match_id, view)
             run.binding += 1
             run.revision = view.revision
             run.sent_visit = view.current_visit_id
@@ -450,6 +458,19 @@ class LiveBridge:
                                   "command_prefix": self._command_id(run, "")}
             run.post(message)
         return changed
+
+    def _reference_guarded(self, match_id: str, view) -> bool:
+        """Only a visit change, game end or no active darts releases protection."""
+        with self._lock:
+            visit_id = self._reference_visit_guards.get(match_id)
+            if visit_id is None:
+                return False
+            active = any(d.visit_id == visit_id and not d.removed for d in view.darts)
+            if (view.current_visit_id != visit_id or getattr(view.status, "name", "") in ("BEENDET", "ABGEBROCHEN")
+                    or not active):
+                self._reference_visit_guards.pop(match_id, None)
+                return False
+            return True
 
     def _valid_binding(self, run: _Run, session, message: dict) -> bool:
         with self._lock:
@@ -724,7 +745,11 @@ class LiveBridge:
             if state == "succeeded":
                 view = session.state()
                 active_darts = any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts)
-                run.reference_visit_guard = view.current_visit_id if active_darts else None
+                with self._lock:
+                    if active_darts:
+                        self._reference_visit_guards[match_id] = view.current_visit_id
+                    else:
+                        self._reference_visit_guards.pop(match_id, None)
                 self._publish_status(reference_recapture=result, board_evidence=None)
             else:
                 self._publish_status(reference_recapture=result)
@@ -754,7 +779,7 @@ class LiveBridge:
                 if not self._valid_binding(run, session, message):
                     return
                 self._publish_status(board_evidence=evidence)
-                if state is BoardState.LEER_VERIFIZIERT and run.reference_visit_guard == run.sent_visit:
+                if state is BoardState.LEER_VERIFIZIERT and self._reference_guarded(match_id, session.state()):
                     # Recapture is a recovery control, never confirmation of
                     # scored darts. Keep all LEER repeats blocked until Weiter.
                     self._count("discarded")

@@ -178,6 +178,154 @@ def result(worker):
                               if m["state"] in ("succeeded", "failed")], "recapture result", timeout=5)[-1]
 
 
+def requested_subject(worker, monkeypatch):
+    """Expose the running worker only for fault injection/state assertions."""
+    seen = []
+    original = worker.live._Worker._start_recapture
+    def start(subject, message):
+        seen.append(subject)
+        return original(subject, message)
+    monkeypatch.setattr(worker.live._Worker, "_start_recapture", start)
+    request(worker)
+    return seen[0]
+
+
+def reference_state(subject):
+    return (subject._machine, subject._compensation, subject._calibration_text,
+            subject._base_at, subject._base_metadata, subject._reference_at,
+            subject._reference_metadata, subject._active_reference)
+
+
+def test_success_journal_failure_after_backup_never_leaves_partial_exchange(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    original = live_capture.CaptureStore.journal
+    failed = []
+    def journal(store, kind, event):
+        if (not failed and event.get("type") == "reference_recapture"
+                and event.get("state") == "succeeded"):
+            failed.append(True)
+            raise live_capture.CaptureError("injected success journal failure")
+        return original(store, kind, event)
+    monkeypatch.setattr(live_capture.CaptureStore, "journal", journal)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    assert failed and list((tmp_path / "captures").rglob("capture.json")), "backup must have succeeded"
+    done = result(worker)
+    if done["state"] == "failed":
+        assert reference_state(subject) == old
+    else:
+        assert subject._machine is not old[0]
+        assert subject._reference_at == done["at"]
+        assert subject._reference_metadata != old[6]
+
+
+def test_backup_uses_origin_of_reference_renewed_after_removal(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    machine = SpyMachine.instances[0]
+    renewed = {}
+    original = SpyMachine.feed
+    def feed(subject, frames, at):
+        before = subject._empty
+        events = original(subject, frames, at)
+        if subject is machine and subject._empty is not before:
+            renewed.update(at=at, metadata=worker.source.frame_metadata(), frames=dict(subject._empty))
+        return events
+    monkeypatch.setattr(SpyMachine, "feed", feed)
+    worker.show(Scene((S20,)), 0.8)
+    worker.settle()
+    worker.show(EMPTY, 1.8)
+    worker.settle()
+    assert renewed and renewed["at"] > 0
+    request(worker)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    done = result(worker)
+    assert done["state"] == "succeeded"
+    from pathlib import Path
+    from localdarts_vision.recording.format import decode_png
+    archive = Path(done["capture_ref"]["path"])
+    data = json.loads((archive / "capture.json").read_text())
+    assert data["before_at"] == renewed["at"]
+    assert data["before_metadata"] == renewed["metadata"]
+    for cid in CAMERAS:
+        assert np.array_equal(decode_png((archive / f"before-{cid}.png").read_bytes()), renewed["frames"][cid])
+
+
+def test_stop_in_final_camera_status_prevents_every_part_of_exchange(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    published = []
+    original_publish, original_status = live_capture.CaptureStore.publish, worker.source.status
+    def publish(store, **kwargs):
+        ref = original_publish(store, **kwargs)
+        published.append(ref)
+        return ref
+    def status():
+        if published:
+            subject._request_stop()
+        return original_status()
+    monkeypatch.setattr(live_capture.CaptureStore, "publish", publish)
+    monkeypatch.setattr(worker.source, "status", status)
+    worker.show(EMPTY, 1.6)
+    worker.thread.join(5)
+    assert not worker.thread.is_alive() and published
+    assert reference_state(subject) == old
+    assert not any(m["state"] == "succeeded" for m in worker.messages("reference_recapture"))
+
+
+@pytest.mark.parametrize("exception", [live_capture.CaptureError, OSError])
+def test_delivery_failure_after_exchange_reports_success_and_capture_outage(make_worker, tmp_path, monkeypatch, exception):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    def fail_delivery(*args):
+        raise exception("injected delivery failure after installation")
+    monkeypatch.setattr(subject, "_write_reference_result", fail_delivery)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    terminal = [m for m in worker.messages("reference_recapture") if m["state"] != "checking"]
+    assert len(terminal) == 1 and terminal[0]["state"] == "succeeded"
+    assert subject._machine is not old[0]
+    assert subject._reference_at == terminal[0]["at"] == subject._base_at
+    assert subject._reference_metadata is subject._base_metadata
+    assert subject._active_reference == terminal[0]["capture_ref"]
+    assert subject._capture_broken and worker.messages("status")[-1]["ready"] is False
+    assert worker.messages("error")[-1]["code"] == "testdaten"
+
+
+def test_candidate_preparation_failure_keeps_reference_and_compensation_together(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    original = SpyMachine.set_empty_reference
+    def fail_bounds(machine, frames):
+        if machine is not old[0]:
+            raise ValueError("injected candidate reference allocation failure")
+        return original(machine, frames)
+    monkeypatch.setattr(SpyMachine, "set_empty_reference", fail_bounds)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    assert result(worker)["state"] == "failed"
+    assert reference_state(subject) == old
+
+
+def test_permanent_journal_failure_before_exchange_reports_known_failure(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    def fail_journal(*args):
+        raise live_capture.CaptureError("permanent journal failure")
+    monkeypatch.setattr(live_capture.CaptureStore, "journal", fail_journal)
+    worker.show(EMPTY, 1.6)
+    wait_until(lambda: worker.messages("status")[-1]["ready"] is False, "capture outage")
+    assert result(worker)["state"] == "failed"
+    assert reference_state(subject) == old and subject._recapture is None
+    assert subject._capture_broken
+
+
 def test_recapture_requires_new_multiframe_empty_evidence_and_archives_backup(make_worker, tmp_path, calibration_dir):
     worker = prepared(make_worker, tmp_path)
     machine = SpyMachine.instances[0]

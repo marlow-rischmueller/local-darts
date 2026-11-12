@@ -16,8 +16,9 @@ und keine Erkennungsparameter geändert.
   bestehenden Driftgrenze (12 px), alle drei Homographien neu bestimmen, neuen
   Automaten mit neuer Leerreferenz vorbereiten. Kein Pixelvergleich zur alten
   Leerreferenz als Aufnahmegrenze. Erst nach erfolgreicher Vorbereitung und
-  Archivierung alle drei Kameras atomar übernehmen; bei Fehler bleibt der alte
-  Automat samt Referenz aktiv.
+  Archivierung alle drei Kameras atomar übernehmen; bei Fehler vor dem Austausch
+  bleibt der alte Automat samt Referenz aktiv. Ein Ausgabefehler nach dem Austausch
+  macht die erfolgte Übernahme nicht rückgängig und meldet keine Ablehnung.
 - Mindestens 1 s ununterbrochene Ruhe nach dem unveränderten Bewegungsmaß des
   Automaten, mindestens drei frische Bildsätze aller drei Kameras;
   Kameraidentität, Generation, Einzelzeitstempel, Bildlücken und Ruhe werden geprüft.
@@ -39,6 +40,9 @@ und keine Erkennungsparameter geändert.
   die Automatik. Mit aktiven Darts unterdrückt die Bridge unter Sitzungssperre alle
   `LEER` bis zum Besuchswechsel: Nutzer bestätigt mit „Weiter“, keine Treffer gehen
   verloren. Danach liefert `_resend_leer` unter neuer Bindung wieder `LEER`.
+  Der Schutz gehört zu Match und Visit in der Bridge, nicht zum Worker-Lauf;
+  Worker-Neustart und Reconnect heben ihn nicht auf. Besuchswechsel, Spielende
+  oder keine aktiven Darts mehr beenden ihn.
 - HTTP- und WebSocket-Ergebnisse werden über `request_id` zugeordnet. Eigene laufende
   Anfrage sperrt den Knopf; fremde alte Endzustände heben die Sperre nicht auf.
 - Evidence gültiger Boardmeldungen erreicht über `live.board_evidence` die UI.
@@ -54,6 +58,80 @@ Ohne `--test-data-dir` wird abgelehnt, damit kein Backup verloren geht. Neue Ref
 gelten für den laufenden Worker; ein Neustart lädt die unveränderte Kalibrierung.
 Einzeldart-Auswertung, `DetectionConfig` und sämtliche PK-16c-Leerschwellen bleiben
 unverändert. Reale Prüfung und unabhängiges Review bleiben offen.
+
+## Nachbesserung nach Review Runde 2 (12.11.2026)
+
+Review Runde 2: **NACHBESSERN**, 2 HOCH, 1 MITTEL, 1 NIEDRIG. Nachfolgende
+Änderungen sind implementiert, aber noch nicht unabhängig geprüft oder freigegeben.
+
+- **Austauschgrenze:** Backup, Vorbereitung des Automaten, Serialisierung,
+  Abschlussjournal und letzte Frische-/Bindungsprüfungen geschehen vollständig
+  vor dem Austausch. Der gesamte neue Zustand (Automat mit Homographien/Referenz,
+  Referenzkennung, Herkunfts- und Basisdaten, Capture-Verweis, LEER-Bindung) ist
+  vorab angelegt und wird unter den Workersperren nur noch gemeinsam zugewiesen.
+  Vorbereitete Abschlussmeldungen tragen im Journal `direction="prepared_output"`;
+  das ist keine Behauptung, dass eine Meldung schon gesendet oder die Referenz
+  bereits installiert wurde. Ein späterer Abbruch kann diese Vorbereitung entwerten.
+- **Fehler nach dem Austausch:** Die Ausgabe liegt außerhalb des Ablehnungsblocks.
+  Bei Ausgabefehler bleibt der neue Zustand vollständig installiert; der bestehende
+  Capture-Fehlerpfad deaktiviert das defekte Journal, meldet zuerst die erfolgte
+  Neuaufnahme und danach `testdaten`/nicht bereit. Eine dauerhaft unterbrochene
+  Verbindung kann keine sichere Erfolgsmeldung liefern: Verliert die Bridge die
+  Antwort einer laufenden Anfrage, schützt sie den damals gebundenen Visit mit
+  aktiven Darts vorsorglich ebenso. Live-Status: `state="failed"`, zusätzlich
+  `outcome="unknown"` und ein Hinweis auf die unklare Übernahme. Eine ausdrücklich
+  empfangene Ablehnung vor dem Austausch erzeugt keinen neuen Trefferschutz.
+- **Lebensdauer des Schutzes:** Speicherung in der Bridge je Match-ID/Visit-ID,
+  unabhängig vom Worker-Lauf. Ein historischer Konflikt hebt ihn ebenfalls nicht
+  auf. Nach „Weiter“ schärft ein wiederholtes `LEER` die neue Aufnahme wie üblich.
+  **Grenze Serverneustart:** Der Schutz liegt nur im Speicher der Bridge und wird
+  nicht persistiert. Nach einem Neustart des Servers greift die bestehende
+  `RECOVERY_PRUEFUNG`; die konkrete Neuaufnahme-Sperre lässt sich ohne zusätzliches
+  persistiertes Ereignis nicht zuverlässig rekonstruieren. Das Ereignismodell
+  wurde auftragsgemäß nicht erweitert.
+- **Herkunft der mitlaufenden Referenz:** `DetectionMachine.reference_version`
+  steigt bei Referenzaustausch und PK-16c-Erneuerung. Der Worker gleicht sie nach
+  `feed` ab und übernimmt Zeit und Kamerametadaten des erneuernden Bildsatzes.
+  Ein späteres Backup beschreibt damit die tatsächliche bisherige Referenz.
+- **Stop und weitere Fehlergrenzen:** Unmittelbar vor der gemeinsamen Zuweisung
+  werden Stop/Shutdown und Capture-Ausfall geprüft. Kandidatenaufbaufehler,
+  Journalfehler (einmalig und dauerhaft), Rebinding, Archivfehler, Frischeverlust
+  und Stop lassen keine Mischung aus alter Referenz und neuen Homographien zurück.
+
+TDD dieser Runde: Journalfehler nach erfolgreichem Backup zunächst rot (neuer
+Automat trotz `failed`); Worker-Neustart/Reconnect und Entfernen aller Darts
+zunächst 3 rot; falsche Backup-Herkunft zunächst rot (0,0 statt 3,8 s); Stop in
+abschließender Statusabfrage zunächst rot; verlorene Antwort bei Exit/Fehler/Timeout
+zunächst 3 rot; dauerhaft defektes Journal zunächst rot (fehlendes Endergebnis);
+historischer Konflikt zunächst rot (Schutz zu früh gelöscht). Zusätzliche Tests
+für Kandidatenfehler, bekannte Ablehnung und Ausgabefehler nach dem Austausch
+waren mit der vorangehenden Korrektur bereits grün. Keine bestehenden Tests
+abgeschwächt. Die Fehler-Injektion ins Abschlussjournal erfasst nun auch dessen
+vorbereitete Meldungen (`prepared_output`), denselben fachlichen Fehlerpunkt.
+
+Sicherung vor Runde 2: `%TEMP%/pk16b2-r2-before-ed932221c20344efbcc6959947592f41.zip`,
+SHA-256 `BC2A37A1C9F3B81A95F4535E51506A21F1C00ED3F1916D719EE8AF865A77EB2C`.
+
+## Prüfungen Runde 2 (SIMULIERT)
+
+- Angeforderte Vision-Auswahl einschließlich `test_pk16c_review1.py`:
+  **237 bestanden, 3 bekannte `xfail`**, 408,02 s. Enthalten sind **34**
+  Neuaufnahmefälle. Die `xfail` bleiben die unveränderte PK-16c-Grenze beim
+  Lagesprung mit steckenden Darts (PK-16g); kein neuer Fehler.
+- Vollständige App-Suite: **1137 bestanden, 4 übersprungen**, 204,49 s. Darunter
+  **25** Neuaufnahme-/Bridgefälle. Vier Windows-Symlinkfälle benötigen zusätzliche
+  Systemrechte; Warnungen betreffen Starlette und den nicht beschreibbaren
+  pytest-Cache. Lauf wie in Runde 1 außerhalb der Sandbox mit temporärer
+  `app/.venv`-Junction zur Hauptprojekt-venv; Junction danach entfernt.
+- Worker, Capture und Stop (`test_live_worker.py`, `test_live_shutdown_capture.py`):
+  **78 bestanden**, 100,59 s.
+- App-Node-Suite: **55 bestanden**. Keine UI-Änderung in dieser Runde.
+
+Quellen/PYTHONPATH aus diesem Worktree, ausführende venvs aus dem Hauptprojekt;
+pytest-Tempverzeichnisse außerhalb des Repos. Vollständige Ausgaben:
+`.local/pk16b-r2-*-final.txt`. Keine Kamera oder Live-Quelle gestartet,
+keine Originaldatenänderung, keine Holdout-Abstimmung, kein Commit/Push/Merge,
+keine Eigenfreigabe. Einzeldart-Auswertung und Leerschwellen unverändert.
 
 ## Nachbesserung: TDD und ausdrücklich ersetzte Alt-Erwartungen
 
@@ -92,7 +170,7 @@ Sicherung des unveränderten Ausgangsstands außerhalb des Worktrees:
 `%TEMP%/pk16b2-before-5a1badaac9ee4491b20a8fc000379798.zip`, SHA-256
 `292F0F7F61F7B28A94DAF755E2AE3EA3C1389961D9EB544FBD53119B3EAB6C59`.
 
-## Aktuelle Prüfungen der Nachbesserung (12.11.2026, SIMULIERT)
+## Prüfungen der ersten Nachbesserung (12.11.2026, SIMULIERT)
 
 - Angeforderte Vision-Auswahl (`test_reference_recapture.py`, `test_live.py`,
   `test_pk16c_entnahme.py`, `test_pk16c_diagnostics.py`, `test_detection_machine.py`):

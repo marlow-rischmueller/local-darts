@@ -130,6 +130,7 @@ class DetectionMachine:
         self._board_debug: dict | None = None
         self._confirmed_empty = False
         self._empty: Frames | None = None
+        self._reference_version = 0
         self._detection_empty: Frames | None = None  # feste Referenz für die eingefrorene Treffer-Vorverarbeitung
         self._empty_bounds: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         self._base: Frames = {}
@@ -165,6 +166,11 @@ class DetectionMachine:
         return self._board_debug
 
     @property
+    def reference_version(self) -> int:
+        """Monotonic identity of the installed empty reference, including renewals."""
+        return self._reference_version
+
+    @property
     def confirmed_empty(self) -> bool:
         """LEER wurde bestätigt und seither durch keine Bewegung oder Bildlücke entwertet."""
         return self._board is BoardObservation.LEER and self._confirmed_empty
@@ -197,6 +203,7 @@ class DetectionMachine:
         self._unexplained_excluded = {}
         self._removal_pending = False
         self._fresh_debug = {}
+        self._reference_version += 1
 
     def reset_visit(self) -> None:
         """Macht das aktuelle ruhige Bild zur Basis. Ohne gültige Bilder bleibt alles, wie es ist."""
@@ -217,6 +224,7 @@ class DetectionMachine:
         """
         images, bounds = prepared
         self._empty, self._empty_bounds, self._empty_masks = images, bounds, {}
+        self._reference_version += 1
 
     def prepare_empty_reference(self, frames: Frames) -> tuple[Frames, dict]:
         """Allocate replacement before the caller's short commit section."""
@@ -479,6 +487,7 @@ class DetectionMachine:
         if renew:
             self._empty = {cid: image.copy() for cid, image in self._current.items()}
             self._empty_bounds = {cid: self._bounds(cid, image) for cid, image in self._empty.items()}
+            self._reference_version += 1
         self._clear_unexplained()
         self._removal_pending = False
         self._empty_masks = {}

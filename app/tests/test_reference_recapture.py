@@ -10,6 +10,105 @@ def succeed(env):
               "binding": response["binding"], "state": "succeeded", "message": "Leerbild übernommen"})
 
 
+def restart_worker(env):
+    count = len(env.spawner.procs)
+    env.proc.end(1)
+    wait_for(lambda: env.bridge.status()["running"] is False)
+    env.gate.release()
+    wait_for(lambda: len(env.spawner.procs) == count + 1)
+    env.ready()
+    env.binding()
+
+
+@pytest.mark.parametrize("reconnect", [False, True])
+def test_visit_protection_survives_worker_restart_and_reconnect(env, reconnect):
+    from localdarts.game import ManualNext
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    before = env.view()
+    succeed(env)
+    env.board(3, "LEER", evidence="leerbild_neu")
+    if reconnect:
+        env.bridge.detach()
+        assert env.bridge.attach(env.mid)
+    restart_worker(env)
+    env.board(1, "LEER", evidence="referenz_bestaetigt")
+    view = env.view()
+    assert view.current_visit_id == before.current_visit_id
+    assert [(d.dart_id, d.segment) for d in view.darts] == [(d.dart_id, d.segment) for d in before.darts]
+    assert not any(e.type == "VISIT_FINALIZED" for e in env.session.events)
+    assert env.session.handle(ManualNext("weiter", 99.0, view.current_visit_id)).status == "ACCEPTED"
+    env.bridge.notify_changed(env.mid)
+    wait_for(lambda: env.proc.resets()[-1] == env.view().current_visit_id)
+    env.board(2, "LEER")
+    assert env.view().armed
+
+
+def test_removing_all_darts_releases_protection_without_another_recapture(env):
+    from localdarts.game import RemoveDart
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    succeed(env)
+    env.board(3, "LEER", evidence="leerbild_neu")
+    view, binding = env.view(), env.binding()
+    assert env.session.handle(RemoveDart("remove", 99.0, view.darts[0].dart_id, view.revision)).status == "ACCEPTED"
+    env.bridge.notify_changed(env.mid)
+    wait_for(lambda: env.binding() > binding)
+    env.board(4, "UNBEKANNT")
+    env.board(5, "LEER")
+    assert env.view().armed and env.view().current_visit_id == view.current_visit_id
+
+
+@pytest.mark.parametrize("failure", ["exit", "error", "timeout"])
+def test_lost_success_reply_cannot_allow_takeout_confirmation_after_restart(env, failure):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    visit = env.view().current_visit_id
+    pending = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    # The worker may have installed the reference, but its reply is unavailable.
+    if failure == "error":
+        env.line({"type": "error", "code": "testdaten", "message": "Abschlussausgabe fehlgeschlagen"})
+    elif failure == "timeout":
+        env.bridge._reference_timeout(pending["request_id"])
+    restart_worker(env)
+    env.board(1, "LEER")
+    assert env.view().current_visit_id == visit and len(env.view().darts) == 1
+
+
+def test_known_failure_before_exchange_does_not_leave_a_visit_guard(env):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    env.line({"type": "reference_recapture", "request_id": response["request_id"],
+              "binding": response["binding"], "state": "failed", "message": "Journal vor Austausch fehlgeschlagen"})
+    visit = env.view().current_visit_id
+    env.board(3, "LEER")
+    assert env.view().current_visit_id != visit  # normal verified takeout is still allowed
+
+
+@pytest.mark.parametrize("status,guarded", [
+    ("LAEUFT", True), ("HISTORISCH_KONFLIKT", True), ("BEENDET", False), ("ABGEBROCHEN", False),
+])
+def test_guard_ends_at_game_end_but_survives_a_historical_conflict(env, status, guarded):
+    import dataclasses
+    from localdarts.game.state import MatchStatus
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    succeed(env)
+    view = dataclasses.replace(env.view(), status=MatchStatus[status])
+    assert env.bridge._reference_guarded(env.mid, view) is guarded
+
+
 def test_recapture_leer_arms_empty_visit_and_accepts_next_dart(env):
     env.start()
     env.ready()
