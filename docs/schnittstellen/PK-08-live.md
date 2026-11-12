@@ -14,6 +14,15 @@ Worker an Server:
 | `board` | `seq`, `board` (`LEER`, `BELEGT`, `TEILENTNAHME`, `UNBEKANNT`), `evidence` (Text) |
 | `error` | `code`, `message` |
 
+PK-16c ergänzt optional `debug.empty` an Boardmeldungen: je Kamera `total_px`,
+`max_blob_px` und `known_present` (Zahl noch vorhandener bekannter Dartprojektionen).
+`evidence` bleibt Freitext; `referenz_veraltet` bezeichnet eine ruhige, anhaltende
+Abweichung ohne vorhandenen bekannten Dart und meldet `UNBEKANNT`.
+Bei aktivierter Testdatenerfassung werden `TEILENTNAHME`, `LEER` nach Darts und
+`referenz_veraltet` mit Vorher-/Nachher-Originalbildern gespeichert; `capture_ref`
+ist optional. Speicherung, PNG-Rückprüfung, Kollisions-/Stopp-Schutz, Fehlerpfad
+und Journal entsprechen Dartcaptures; keine Änderung der Protokollversion.
+
 Server an Worker:
 | `type` | Felder | Wirkung |
 |---|---|---|

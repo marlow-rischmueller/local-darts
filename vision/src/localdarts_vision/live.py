@@ -129,6 +129,7 @@ class _Worker:
         self._context: dict = {}
         self._compensation: dict = {}
         self._capture_pair: dict = {}
+        self._board_had_darts = False
         self._base_at: float | None = None
         self._base_metadata: dict = {}
 
@@ -198,6 +199,7 @@ class _Worker:
         with_dart = any(isinstance(e, DartDetected) for e in events)
         for event in events:
             if isinstance(event, DartDetected):
+                self._board_had_darts = True
                 if drop_darts or self._untrusted:
                     if self._capture is not None:
                         self._seq += 1
@@ -206,6 +208,22 @@ class _Worker:
                     continue
                 self._send_dart(event)
             elif isinstance(event, BoardChanged):
+                debug = getattr(self._machine, "board_debug", None)
+                diagnosis = json_value(event)
+                if debug is not None:
+                    diagnosis["debug"] = json_value(debug)
+                if event.board is BoardObservation.BELEGT:
+                    self._board_had_darts = True
+                capture_board = (event.board is BoardObservation.TEILENTNAHME
+                                 or (event.board is BoardObservation.LEER and self._board_had_darts)
+                                 or event.evidence == "referenz_veraltet")
+                capture_ref = None
+                if self._capture is not None and capture_board:
+                    self._seq += 1
+                    discarded = ((self._untrusted and event.board not in
+                                  (BoardObservation.LEER, BoardObservation.UNBEKANNT)) or self._binding == 0)
+                    capture_ref = self._capture_event(event, self._seq, diagnosis,
+                                                      disposition="discarded" if discarded else "emitted")
                 if self._untrusted:
                     if event.board is BoardObservation.LEER:
                         self._untrusted = False  # LEER beruht nur auf der Leerreferenz, nicht auf bekannten Darts
@@ -215,11 +233,18 @@ class _Worker:
                     continue  # die dart-Zeile besagt es schon; keine doppelte Meldung desselben Ereignisses
                 if self._binding == 0:
                     continue  # vor der ersten Marke keine Board-Zeile (siehe Modulkopf)
-                self._seq += 1
-                self._emit({"type": "board", "seq": self._seq, "binding": self._binding,
-                            "board": event.board.name, "evidence": str(event.evidence)})
+                if capture_ref is None:
+                    self._seq += 1
+                message = {"type": "board", "seq": self._seq, "binding": self._binding,
+                           "board": event.board.name, "evidence": str(event.evidence)}
+                if debug is not None:
+                    message["debug"] = json_value(debug)
+                if capture_ref is not None:
+                    message["capture_ref"] = capture_ref
+                self._emit(message)
                 if event.board is BoardObservation.LEER:
                     self._leer_binding = self._binding
+                    self._board_had_darts = False
 
     def _send_dart(self, event: DartDetected) -> None:
         dart = event.dart
@@ -236,17 +261,20 @@ class _Worker:
         self._emit(message)
 
     def _capture_dart(self, event: DartDetected, seq: int, *, disposition="emitted") -> dict:
+        return self._capture_event(event, seq, json_value(event.dart), disposition=disposition)
+
+    def _capture_event(self, event, seq: int, detection: dict, *, disposition="emitted") -> dict:
         pair = self._capture_pair
         ref = self._capture.publish(binding=pair.get("binding", self._binding), seq=seq,
                                     before=pair.get("before", {}), after=pair.get("after", {}),
-                                    detection=json_value(event.dart), context=pair.get("context", self._context),
+                                    detection=detection, context=pair.get("context", self._context),
                                     before_at=pair.get("before_at"), after_at=event.at,
                                     before_metadata=pair.get("before_metadata"),
                                     after_metadata=pair.get("after_metadata"),
                                     cameras=pair.get("cameras", {}), compensation=self._compensation,
                                     cancelled=self._shutting_down.is_set)
         self._capture.journal("capture", {"type": "capture", "capture_ref": ref,
-                                           "disposition": disposition, "detection": json_value(event.dart)})
+                                           "disposition": disposition, "detection": detection})
         return ref
 
     # --- Eingabe ----------------------------------------------------------------------------------
@@ -582,8 +610,12 @@ class _Worker:
         self._untrusted = False
         if self._binding != 0 and self._leer_binding != self._binding:
             self._seq += 1
-            self._emit({"type": "board", "seq": self._seq, "binding": self._binding,
-                        "board": BoardObservation.LEER.name, "evidence": "referenz_bestaetigt"})
+            message = {"type": "board", "seq": self._seq, "binding": self._binding,
+                       "board": BoardObservation.LEER.name, "evidence": "referenz_bestaetigt"}
+            debug = machine.empty_debug()
+            if debug is not None:
+                message["debug"] = json_value(debug)
+            self._emit(message)
             self._leer_binding = self._binding
 
     def _missing_reason(self) -> str:

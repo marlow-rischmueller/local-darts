@@ -81,7 +81,9 @@ Synthetisch (bestehende Helfer) und, wo angegeben, mit echten Captures (`LOCALDA
    Referenz `binding-1-seq-2/before`: kein `DartDetected`, `LEER`; danach `binding-8-seq-13/after`: ein Dart, `BELEGT`.
 4. Hand verdeckt vorübergehend (mit und ohne steckende Darts): kein Dart, kein `LEER` während der Verdeckung, Stand danach richtig.
 5. Board leicht verschoben (bis 1,5 px) und Helligkeit ±3 Graustufen: leeres Board bleibt `LEER`-fähig, Darts bleiben `BELEGT`.
-6. Verschiebung 4 px oder Helligkeit ±20: nie `LEER`, nie Dart, nach `stale_after_s` `UNBEKANNT/referenz_veraltet`.
+6. Verschiebung 4 px oder Helligkeit ±60: nie `LEER`, nie Dart, nach `stale_after_s` `UNBEKANNT/referenz_veraltet`.
+   Helligkeit ±20 (unter der Differenzschwelle 25): nie Dart, kein stiller Hänger; entweder flächenfrei `LEER`
+   (Referenz läuft mit) oder einmalig `referenz_veraltet`.
 7. Referenz ungültig oder fehlt; Kameradaten fehlen: `UNBEKANNT`, kein Dart; nach Rückkehr kein Dart aus dem Ausfall.
 8. Leeres Board mit gealterter Referenz (verstreute 200 Pixel, größte Fläche 6) erzeugt kein Dart-Ereignis und kein `TEILENTNAHME`-Hänger.
 9. Nach Entnahme und `LEER` wird der nächste Dart gemeldet (Automat) und im Spiel gewertet (App: nach „Weiter“ + `LEER` ist `armed`).
@@ -91,3 +93,170 @@ Synthetisch (bestehende Helfer) und, wo angegeben, mit echten Captures (`LOCALDA
 
 Bestehende Suiten (Sicherheits-Sweep, `test_detection_machine.py`, `test_detection_empty.py`, PK-14-Replay Entnahme 32/32,
 0 falsche `LEER`) müssen grün bleiben; keine Schwelle der Einzeldart-Auswertung wird geändert.
+
+## 5. Nachtrag nach Review Runde 1 (12.11.2026)
+
+Unabhängiges Review von `e834c67`: NACHBESSERN (`.local/reviews/pk16c-review-1.md`). Alle drei Befunde sind
+reproduziert und berechtigt; keiner wird herabgestuft.
+
+| Befund | Ursache | Festlegung |
+|---|---|---|
+| BLOCKER: dünner, kontrastarmer Außentreffer auf leerem Board wird als leer bestätigt und in die Referenz übernommen (vorher: Treffer) | Die Leerabkürzung in `_evaluate` läuft vor der Trefferauswertung, und das gelockerte Kriterium (Fläche unter 48) lässt Bruchstücke von 31 bis 36 Pixeln durch | H und I |
+| HOCH: neuer Frühausstieg verschluckt Folgedarts (Komponenten 45 bis 113 Pixel, verlangt waren 120) | Schwelle `min_area_px` ist die Schwelle eines fertigen Darts, nicht die von „hier ist etwas Neues“ | H |
+| MITTEL: schrittweises Einbrennen (je 40 Pixel) über wiederholte Leerbestätigung | Referenz läuft bei jeder Bestätigung mit, auch wenn zuvor Unerklärtes erschienen ist | I |
+
+**H – Neues hat Vorrang vor „leer“ und vor „Entnahme“.** „Frische Struktur“ heißt: Gegenüber dem letzten erklärten
+Stand (`_base`) gibt es in mindestens einer Kamera eine zusammenhängende Fläche von mindestens `fresh_min_blob_px`
+(Start: `detection.noise_area_px` = 20) in der toleranten Abweichungsmaske, außerhalb der geweiteten Silhouetten
+bekannter Darts. Reihenfolge in `_evaluate`:
+1. Große Abdeckung wie bisher.
+2. **Keine frische Struktur:** Entnahme (netto verschwundene Dartfläche) → bekannte Darts aktualisieren; ist das Board
+   danach leer, still zum Leerpfad, sonst `TEILENTNAHME`. Keine Entnahme und leer → Leerpfad. Sonst (Lage- oder
+   Lichtwechsel bei steckenden Darts) → Stand halten, kein Treffer. Das ersetzt den Frühausstieg aus `e834c67`.
+3. **Frische Struktur:** immer die bisherige Trefferauswertung, nie die Leerabkürzung. Reste innerhalb der Silhouetten
+   gleichzeitig verschwundener Darts zählen dabei nicht als neue Struktur (kein Phantom wie in R1).
+
+**I – Unerklärtes sperrt die Lockerung.** Liefert Schritt 3 keinen Treffer, gilt die Szene als unerklärt
+(`unexplained`). Solange das gilt: `LEER` nur nach dem alten strengen Kriterium (Summe höchstens `empty_max_full_px`
+= 60, Stand vor PK-16c), und die Referenz wird nicht erneuert, auch nicht durch eine solche strenge Bestätigung.
+Aufgehoben wird der Zustand, wenn die Struktur gegenüber dem letzten erklärten Stand wieder verschwunden ist, durch
+eine strenge Leerbestätigung oder durch eine neue Referenz. Damit ist die Leerprüfung nie schwächer als vor PK-16c,
+sobald etwas erschienen ist, das kein erkannter Dart war; die Lockerung (Fläche, Summe 600) gilt nur für erklärte
+Abläufe: erkannte Darts, die wieder verschwinden, und Alterung ohne neue Struktur. Scheitert die strenge Prüfung
+dauerhaft, greift E (`referenz_veraltet`).
+
+**Erwartete Wirkung auf die Reproduktionen:** dünner Außentreffer → Treffer wie vor PK-16c, kein `LEER`;
+Folgedarts mit 45 bis 113 Pixeln → Trefferauswertung wie vor PK-16c; 40-Pixel-Schritte → höchstens ein strenges
+`LEER` ohne Referenzerneuerung, ab dem zweiten Schritt kein `LEER`, danach `referenz_veraltet`.
+**Grenze:** Zwischen gemessenem Rauschen (größte Fläche höchstens 14) und der Schwelle 20 liegt wenig Abstand.
+Rauschen über 20 führt nicht zu einem falschen Zustand, sondern in die Trefferauswertung und schlimmstenfalls zu
+`referenz_veraltet`. Am Board zu bestätigen.
+
+Zusätzliche Regressionstests: die drei Reproduktionen des Reviews; Hand am Rand ohne Verdeckung erscheint und
+verschwindet bei gealterter Referenz → danach wieder `LEER`; Entnahme mit Rauschflächen bis 14 Pixel → `LEER`;
+unerklärte 30-Pixel-Struktur bleibt → nie `LEER` über die Lockerung, `referenz_veraltet`.
+
+Zusatzbefund aus dem Datensatzvergleich des Managers (kein Reviewbefund): `probe-2026-11-06/0043_P08-05` fällt von
+`SICHER` auf `UNSICHER` (`mehrdeutig`, zwei statt drei Kameras), alle anderen 84 Ergebnisse identisch. Ursache klären.
+
+## 6. Präzisierung zu §5 (12.11.2026, ersetzt H und I)
+
+Der Implementierer hat nach Vorgabe angehalten: H lässt sich nicht widerspruchsfrei umsetzen, weil die tolerante
+Maske dünne oder mit einem Altdart überlappende Folgedarts nicht sieht (gemessen 0 Pixel beim Folgedart (1 / 130)).
+Sie taugt deshalb nicht als Schalter vor der Trefferauswertung. Neue Festlegung:
+
+**J – Die Trefferauswertung bleibt, wie sie vor PK-16c war.** Reihenfolge und Schwellen von `_evaluate` für alles,
+was erscheint, sind die von `03b8332`: strenge Leerabkürzung (Summe höchstens `empty_max_full_px` = 60), sonst
+Entnahme- und Trefferanalyse. Der Frühausstieg aus `e834c67` entfällt ersatzlos. Damit gelten für Außentreffer und
+Folgedarts genau die bisherigen Eigenschaften. Hinzu kommen nur:
+- **C** fester Präsenznenner (unverändert aus §3).
+- **D** Entnahme ohne Phantom: Verschwindet netto Dartfläche und gibt es außerhalb der geweiteten Silhouetten der
+  verschwundenen Darts keine hinzugekommene Struktur ab `noise_area_px`, ist es eine Entnahme, nie ein Treffer. Läuft
+  die Trefferauswertung trotzdem (weil außerhalb etwas hinzukam), zählen Reste innerhalb dieser Silhouetten nicht mit.
+- **K – Schutz bei Lage- oder Lichtsprung:** Ist die tolerante Abweichung gegenüber `_base` in allen Kameras ohne
+  Fläche ab `fresh_min_blob_px` (20) UND die einfache Änderung groß (Schwelle messen: über jeder Einzeldart-Änderung
+  in Simulation, Dev, Probe und Live, unter der Änderung eines Sprungs von 0,7 px; ohne trennenden Wert melden),
+  dann ist nichts Neues im Bild: Stand halten, kein Treffer, keine große Abdeckung. Diese Prüfung steht vor der
+  Abdeckungsprüfung. Ein dünner Folgedart hat eine kleine einfache Änderung und läuft deshalb in die Trefferauswertung.
+
+**L – Wann die Lockerung gilt.** Leer heißt: streng (Summe höchstens 60) ODER gelockert (größte Fläche unter 48,
+Summe höchstens 600) und kein unerklärtes Erscheinen offen.
+- *Unerklärtes Erscheinen* entsteht, wenn eine Auswertung ohne Treffer endet, keine reine Entnahme ist und die
+  tolerante Abweichung gegenüber dem Stand davor (außerhalb der Silhouetten verschwundener Darts) eine Fläche ab
+  `fresh_min_blob_px` zeigt. Der Stand davor wird gemerkt. Das gilt auch im Pfad „unklare Änderung“.
+- Es endet, wenn gegenüber dem gemerkten Stand keine solche Fläche mehr besteht, durch eine strenge Leerbestätigung
+  oder eine neue Referenz. Solange es offen ist, gilt nur das strenge Kriterium.
+- Begründung der Flächenregel statt der Summe: Die verstreute Summe ist nachweislich kein Hinweis auf einen Dart
+  (R1: 70 bis 195 Pixel am leeren Board, größte Fläche 6; schon die Nähe des Spielers senkt die Helligkeit um eine
+  Graustufe). Ein steckender Dart hängt zusammen (echt mindestens 198 Pixel; die dünnste Simulation 31 bis 36).
+  **Dokumentierte Grenze:** Eine in einem Schritt erscheinende Struktur, die in allen Kameras nur Bruchstücke unter
+  20 Pixeln und zusammen 61 bis 600 Pixel hinterlässt, sperrt `LEER` nicht mehr. Vor PK-16c tat sie das, um den Preis
+  des belegten Live-Fehlers.
+
+**M – Referenz erneuern nur als Abschluss einer Entnahme:** bei einer Leerbestätigung, die auf verschwundene bekannte
+Darts oder netto verschwundene Dartfläche folgt, und nur ohne offenes unerklärtes Erscheinen. Nicht bei bloßer
+Neubestätigung eines schon leeren Boards, nicht im Leerlauf. Damit kann nichts schrittweise einwandern; Alterung im
+Leerlauf deckt die Lockerung ab.
+- `_confirmed_empty` fällt wie vor PK-16c nur durch Bewegung oder Bildlücke, nicht durch Alterung allein.
+- **E** bleibt: ruhig, nicht bestätigt leer, nicht leer nach L, kein bekannter Dart vorhanden, länger als
+  `stale_after_s` → einmalig `UNBEKANNT/referenz_veraltet`.
+
+**Für die Trefferauswertung** (`occupied`, Bereinigung) darf eine eigene, nicht mitlaufende Referenz dienen, wenn das
+`0043_P08-05` wieder auf `SICHER` bringt und R1 ohne Phantom bleibt; Ziel ist: je Platzierung kein schlechteres
+Ergebnis als im Hauptbranch.
+
+**Angepasste Tests (Manager):** `test_03` verlangt nicht mehr „kein `LEER` ab Schritt 2“ (die ersten Schritte sind für
+die tolerante Maske unsichtbar, wie vor PK-16c), sondern: der vollständige Dart ist nie leer, die Referenz wird nie
+zum Dartbild, das ursprüngliche Leerbild wird wieder `LEER`, und es gibt entweder einen Treffer oder
+`referenz_veraltet`, keinen stillen Hänger.
+
+## 7. Entscheidung zu K (12.11.2026, ersetzt K aus §6)
+
+Messung des Implementierers: Weder die Menge noch die räumliche Verteilung der einfachen Änderung trennt einen
+Lage- oder Lichtsprung von einem Dart (aktive Rasterzellen: Sprünge 52 bis 97 %, echte Einzeldarts aus Dev und Probe
+12,5 bis 94 %, weil das Board beim Stecken selbst wandert; bester Abstand 0,97 statt 1,5). Die zweite Bedingung aus
+§6-K entfällt deshalb.
+
+**K′ – Nichts Neues ohne tolerante Fläche.** Zeigt die tolerante Abweichung gegenüber `_base` in keiner Kamera eine
+zusammenhängende Fläche ab `fresh_min_blob_px` (20), ist nichts hinzugekommen und nichts verschwunden: Stand halten,
+kein Treffer, keine große Abdeckung, kein unerklärtes Erscheinen. Die Prüfung steht vor der Abdeckungsprüfung.
+
+Begründung und Abwägung:
+- Ohne K′ erzeugt ein Sprung von 0,7 bis 1,0 px bei steckenden Darts einen Zusatztreffer (falsche Wertung), bei 1,5 px
+  `UNBEKANNT`. Der echte Datensatz enthält genau so ein Zusatzereignis (`0008_P02-02-before`).
+- Echte Darts liefern in der schwächsten Kamera mindestens 198 Pixel tolerante Fläche, also Faktor 10 über der
+  Schwelle; alle 85 Platzierungen und 22 Live-Folgedarts liegen darüber. Die Reviewfälle (0 / 132) mit 59 / 60 / 2 und
+  der 2-Pixel-Außentreffer mit 113 / 110 / 45 Pixeln liegen ebenfalls darüber und laufen in die Trefferauswertung.
+- **Dokumentierte Grenze:** Ein Folgedart, der in allen drei Kameras vollständig innerhalb von 2 Pixeln um die
+  Silhouette eines Altdarts liegt, wird nicht ausgewertet (Reviewfall (1 / 130): 0 Pixel in allen Kameras). Das
+  setzt zwei Darts mit derselben Lage im Raum voraus, deren Spitzen 18 mm auseinander liegen; bei festen Körpern und
+  drei um 120° versetzten Kameras ist das nicht erreichbar, es entsteht nur in der Simulation mit identischer Neigung.
+  Das Board bleibt dabei `BELEGT`, nie `LEER`; der fehlende Dart wäre von Hand nachzutragen.
+
+`test_02[nah_1_130]` prüft deshalb nur noch: höchstens ein Treffer, kein `LEER`, Board `BELEGT`.
+
+## 8. Entscheidung nach Review Runde 2 (12.11.2026, ersetzt §7)
+
+Review Runde 2 (`.local/reviews/pk16c-review-2.md`, Stand `a06e83f`): Runde-1-Befunde behoben, kein Einbrennen bei
+Schritten von 10 bis 100 Pixeln und Haltezeiten bis 30 s, L/M und Referenzen in Ordnung, R1 phantomfrei.
+**Ein neuer Befund HOCH, berechtigt:** K′ verschluckt getrennte, parallele Folgedarts dicht neben einem Altdart
+(3-Pixel-Dart 5 mm neben einem 5-Pixel-Dart: tolerante Flächen 12 / 0 / 0; vor PK-16c ein Treffer). Die in §7
+dokumentierte Grenze trägt nicht; die Begründung dort nannte zudem die falsche Bezugsgröße (gegen den vorherigen
+Stand liegt die kleinste Kamerafläche echter Folgedarts bei 58 bzw. 2 Pixeln, nur die stärkste Kamera liegt über 1.255).
+
+**K′ ist verworfen und entfernt.** Vor der Trefferauswertung steht kein Schalter mehr; für alles, was erscheint, gilt
+unverändert das Verhalten von `03b8332`. `test_02` verlangt wieder für alle Folgedarts einen Treffer, der Reviewfall
+aus Runde 2 ist als `test_02b` ergänzt.
+
+**Bekannte Grenze, wie vor PK-16c:** Ein plötzlicher Lagesprung ab 0,7 px bei steckenden Darts ohne neuen Dart kann
+einen Zusatztreffer (0,7 bis 1,0 px) oder `UNBEKANNT` (1,5 px) erzeugen. Im Hand-Datensatz kommt das einmal vor
+(`0008_P02-02-before`). Der Treffer ist in der Oberfläche sichtbar und entfernbar. Die drei betroffenen Fälle von
+`test_05` sind `xfail(strict)`. Leeres Board mit Sprung, Entnahme mit Sprung und Dart mit Sprung sind nicht betroffen.
+
+**Folgearbeit PK-16g:** Lage und Helligkeit zwischen letztem Stand und aktuellem Bild schätzen (Phasenkorrelation) und
+vor der Differenz ausgleichen; danach die unveränderte Trefferauswertung. Das behebt den Sprung, ohne dünne Folgedarts
+zu gefährden, ändert aber die Eingabe der eingefrorenen Auswertung und braucht deshalb Datensatzvergleich und
+Sicherheits-Sweep. Nicht Teil von PK-16c.
+
+## 8. Entscheidung nach Review Runde 2 (12.11.2026, ersetzt §7)
+
+Review Runde 2 (`.local/reviews/pk16c-review-2.md`): Runde-1-Befunde behoben, kein Einbrennen bei Schritten von 10
+bis 100 Pixeln und Haltezeiten bis 30 s, L/M und Referenzen in Ordnung, R1 phantomfrei. **Ein neuer Befund HOCH,
+berechtigt:** K′ verschluckt getrennte, parallele Folgedarts dicht neben einem Altdart (3-Pixel-Dart 5 mm neben einem
+5-Pixel-Dart: tolerante Flächen 12 / 0 / 0; vor PK-16c ein Treffer). Die in §7 dokumentierte Grenze trägt nicht; die
+Begründung dort nannte zudem die falsche Bezugsgröße (gegen den vorherigen Stand liegt die kleinste Kamerafläche
+echter Folgedarts bei 58 bzw. 2 Pixeln, nur die stärkste Kamera liegt über 1.255).
+
+**K′ ist verworfen und entfernt.** Vor der Trefferauswertung steht kein Schalter mehr; für alles, was erscheint, gilt
+unverändert das Verhalten von `03b8332`. `test_02` verlangt wieder für alle Folgedarts einen Treffer, der Reviewfall
+aus Runde 2 ist als `test_02b` ergänzt.
+
+**Bekannte Grenze, wie vor PK-16c:** Ein plötzlicher Lagesprung ab 0,7 px bei steckenden Darts ohne neuen Dart kann
+einen Zusatztreffer (0,7 bis 1,0 px) oder `UNBEKANNT` (1,5 px) erzeugen. Im Hand-Datensatz kommt das einmal vor
+(`0008_P02-02-before`). Der Treffer ist in der Oberfläche sichtbar und entfernbar. Die drei betroffenen Fälle von
+`test_05` sind `xfail(strict)`. Leeres Board mit Sprung, Entnahme mit Sprung und Dart mit Sprung sind nicht betroffen.
+
+**Folgearbeit PK-16g:** Lage und Helligkeit zwischen letztem Stand und aktuellem Bild schätzen (Phasenkorrelation) und
+vor der Differenz ausgleichen; danach die unveränderte Trefferauswertung. Das behebt den Sprung, ohne dünne Folgedarts
+zu gefährden, ändert aber die Eingabe der eingefrorenen Auswertung und braucht deshalb Datensatzvergleich und
+Sicherheits-Sweep. Nicht Teil von PK-16c.
