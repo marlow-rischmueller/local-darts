@@ -43,6 +43,13 @@ fortgesetzt mit `.local/prompts/pk16b-impl-4.md` (Protokoll `pk16b-impl-4.log`).
 Review Runde 4 (Prompt `.local/reviews/pk16b-review-prompt-3.md` als Vorlage, Umfang ab letztem Commit, Befunde aus
 `pk16b-review-3.md`).
 
+**Nachtrag 16:20 Uhr:** PK-16b Runde-3-Befunde behoben und committet (Vision 120, Node 63, App 1135 grün). Review
+Runde 4: NACHBESSERN mit zwei neuen MITTEL-Befunden (UI ignoriert späten Erfolg nach 20-Sekunden-Frist;
+`CaptureError` vor dem Austausch lässt den Worker bereit). Codex-Session `01a1cfd4-…` fortgesetzt mit
+`.local/prompts/pk16b-impl-5.md` (Protokoll `pk16b-impl-5.log`), diesmal mit vollständiger Durchsicht aller
+Fehlerpfade. Danach: prüfen, committen, Review Runde 5 (Vorlage `.local/reviews/pk16b-review-prompt-4.md`).
+Die Befunde sind seit Runde 3 nur noch MITTEL in seltenen Fehlerpfaden; der Normalpfad ist seit Runde 2 bestätigt.
+
 ### Sofort weiter (neue Session)
 1. **PK-16b:** (Stand siehe Nachträge oben.) Änderungen im Worktree `pk16b2` selbst prüfen
    (Vision: `test_reference_recapture.py`, `test_live.py`, `test_pk16c_*`, `test_detection_machine.py`; App: ganze
