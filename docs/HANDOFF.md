@@ -24,8 +24,15 @@ Der Hintergrundbefehl hängt an der Manager-Session. Fehlt der Bericht und ist d
 Achtung bei Vergleichsläufen gegen alten Quellcode: `vision/pyproject.toml` setzt `pythonpath = ["src"]`; mit
 `-o "pythonpath=<anderer src-Ordner>"` übersteuern.
 
+**Nachtrag 14:35 Uhr:** PK-16b-Nachbesserung von Codex geliefert, vom Manager geprüft (Vision 101, Node 55, App 1124
+grün; 2 Backup-Skript-Tests brauchen `app/.venv` und sind nur im Hauptverzeichnis grün) und im Worktree `pk16b2`
+committet. **Review Runde 2 läuft** (`.local/reviews/pk16b-review-prompt-2.md` → `pk16b-review-2.md`); fehlt der
+Bericht, mit diesem Prompt neu starten (read-only, Effort high). Entwurf der Testanleitung:
+`docs/m3/PK-16-spieltest-anleitung.md` (nach dem Merge von PK-16b gegen die echte Oberfläche abgleichen:
+Knopf- und Meldungstexte).
+
 ### Sofort weiter (neue Session)
-1. **PK-16b:** Bericht des Implementierers lesen, Änderungen im Worktree `pk16b2` selbst prüfen
+1. **PK-16b:** (Bericht des Implementierers und Commit sind erledigt, siehe Nachtrag; weiter ab Review.) Änderungen im Worktree `pk16b2` selbst prüfen
    (Vision: `test_reference_recapture.py`, `test_live.py`, `test_pk16c_*`, `test_detection_machine.py`; App: ganze
    Suite und Node-Tests), committen (die Codex-Sandbox kann nicht committen), dann unabhängiges Codex-Review
    (frische Session, read-only; Prüfpunkte aus `.local/reviews/pk16b-review-prompt-1.md` plus die sechs Punkte aus
