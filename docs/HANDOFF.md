@@ -54,6 +54,16 @@ keine Agenten; alle Worktrees sauber übernommen.
   setzt dann dieselbe Session fort (`codex exec resume 01a1d2bd-… - < .local/prompts/pk16i1-impl-2-resume.md`,
   Protokoll `.local/reviews/pk16i1-impl-2b.log`, Bericht `.local/reviews/pk16i1-impl-2.md`). Endet die
   Manager-Session vorher, diesen Befehl nach 07:31 von Hand neu starten. Bis dahin keine Managerarbeit nötig.
+  **Runde 2 fertig 08:58** (automatisch fortgesetzt, Bericht `.local/reviews/pk16i1-impl-2.md`, Worktree-Commit
+  nach `b9161d7`, ungeprüft): bestätigte Felder Schwarz **15/1**, Silber **50/3**, 07.11. 5/0, Hand 85 **79/6**;
+  Laufzeit nur noch 1 Bildsatz über +10 ms (Hand `H01A-01` +93 ms, viele Komponenten), sonst schneller als Baseline.
+  Ursache der „Altdartkaskade“ war fehlerhafte Gruppierung, behoben in `observe.py`; `machine.py`/`fuse.py`
+  unverändert. Gesamtsuite 2579 bestanden, 1 Skip, 4 xfail; Entnahmen 32/32; kein falsches `SICHER`. Verbleibend:
+  Schwarz 2 `v0005-d2` S12→S5, Silber `v0008-d2` (R1-Reparatur verloren, 2,6 mm), Hand `H07A-02` D7 statt S7,
+  Hand `HB1-05` 165 mm (vorher 64 mm), Silber `v0013-d3` MISS→S18 (S20-Spitze 94 mm falsch) → Themen für PK-16i-2.
+  Messläufe `.local/pk16j/pk16i1-r2-*`. **Review Codex High läuft seit 09:00** (Prompt
+  `.local/reviews/pk16i1-review-prompt-1.md`, Bericht `.local/reviews/pk16i1-review-1.md`). Nächstes Codex-Limit
+  beachten: bei „usage limit“ Resetzeit aus dem Protokoll lesen und warten.
 - **Reihenfolge danach:** PK-16i-1 (Maske, Codex High) → PK-16i-2 (Fusion, Codex High) → Integration, Gesamtsuiten,
   Sicherheits-Sweep mit frischem Seed, Kamera-Ablation und Ausfallfolgen (Nutzerauftrag §6) → PK-18c, PK-18b, PK-18a,
   PK-16j-b, Wortlaut „Weiter“, PK-16g. Erfolgskriterien: Nutzerauftrag §7 (in `docs/TASKS.md` bei PK-16i).
