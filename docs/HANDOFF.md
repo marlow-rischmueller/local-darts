@@ -64,6 +64,16 @@ keine Agenten; alle Worktrees sauber übernommen.
   Messläufe `.local/pk16j/pk16i1-r2-*`. **Review Codex High läuft seit 09:00** (Prompt
   `.local/reviews/pk16i1-review-prompt-1.md`, Bericht `.local/reviews/pk16i1-review-1.md`). Nächstes Codex-Limit
   beachten: bei „usage limit“ Resetzeit aus dem Protokoll lesen und warten.
+  **Review Runde 1 (09:12): NACHBESSERN, drei HOCH, alle berechtigt** (`.local/reviews/pk16i1-review-1.md`):
+  (1) zwei kollineare vollständige Darts werden zu einem `ok` zusammengeführt, mit Reststück über
+  `DetectionMachine.feed` sogar `UNSICHER → SICHER`; (2) Texturzweifel der Hauptkomponente geht nach Gruppierung
+  verloren; (3) Hand `HB1-05` 64 → 165 mm ist Segmentierungsregression ohne Gruppierung (entfernte kurze
+  Achsschließung ändert den Hauptflächenfit). Zahlen vom Reviewer unabhängig bestätigt (Schwarz 15/1, Silber 50/3,
+  07.11. 5/0, Hand 79/6; kein falsches `SICHER` in den Messdaten). Hinweis für PK-16i-2: Spitzenstützung und
+  Schnittunsicherheit gemeinsam, grob widersprechende Sicht (Silber S20) kennzeichnen, Gruppen- und Texturzweifel
+  bis zur Qualitätsentscheidung erhalten. **Runde 3 des Implementierers läuft seit 09:15** (gleiche Session,
+  Auftrag `.local/prompts/pk16i1-impl-3.md`, Bericht `.local/reviews/pk16i1-impl-3.md`, Messläufe
+  `.local/pk16j/pk16i1-r3-*`); Worktree-Stand `3605a84`. Danach Review Runde 2 (frische Session, High).
 - **Reihenfolge danach:** PK-16i-1 (Maske, Codex High) → PK-16i-2 (Fusion, Codex High) → Integration, Gesamtsuiten,
   Sicherheits-Sweep mit frischem Seed, Kamera-Ablation und Ausfallfolgen (Nutzerauftrag §6) → PK-18c, PK-18b, PK-18a,
   PK-16j-b, Wortlaut „Weiter“, PK-16g. Erfolgskriterien: Nutzerauftrag §7 (in `docs/TASKS.md` bei PK-16i).
