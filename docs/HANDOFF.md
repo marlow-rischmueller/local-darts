@@ -147,6 +147,16 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   `.local/reviews/pk16i2-impl-2.log`, Bericht `.local/reviews/pk16i2-impl-2.md`): Einzelspitze darf konsistenten
   Achsschnitt nur begrenzen, nicht ersetzen; unsichere Messung darf nicht über Feldgrenze ziehen; Silber 51/2 und
   Kennzeichen halten. Danach Managertests dateiweise, Review frisch High.
+- **14.11. 00:40 Runde 2 fertig** (Bericht `.local/reviews/pk16i2-impl-2.md`): beide Regressionen behoben
+  (Ursache: falsche saubere Spitze zuerst gewählt bzw. gröbere Spitzenmessung 6,0 mm gegen Schnitt 3,7 mm). Werte
+  Schwarz 14/2, Silber 51/2, 07.11. 5/0, Hand 78/7; keine Feldverschlechterung gegen R7; `SICHER` 0/3/0/1 unverändert;
+  Kennzeichen erhalten; Laufzeit max. +4,0 ms; Codex 888 Tests grün (dateiweise). Messdaten im Worktree
+  `.local/pk16i2-r2/`. **Worktree-Commit `e46d243`.** Managertests laufen (`.local/pk16j/pk16i2-r2-manager/`),
+  danach Review (Prompt `.local/reviews/pk16i2-review-prompt-1.md`).
+- **Managertests grün** (seriell, Echtdaten, `.local/pk16j/pk16i2-r2-manager/summary.txt`): 826 bestanden, 3 xfail,
+  1 Skip über 14 Dateien (fusion, fuse, axis, machine, safety_sweep, pk16c_entnahme, pk16i_*). Rot belegt: neue Tests
+  auf `c3f4e01` 36 rot/61 grün (alter Baum im Scratchpad). **Review 1 läuft** (frische Codex-Session, High,
+  read-only, Protokoll `.local/reviews/pk16i2-review-1.log`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
