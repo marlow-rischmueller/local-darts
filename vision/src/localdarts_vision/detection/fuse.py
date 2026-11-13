@@ -1,9 +1,9 @@
-"""PK-05 Teil a und c: Fusion der Kamerabeobachtungen zu einem Dart (Kleinste-Quadrate-Schnitt der Achsen)."""
+"""Fusion von Achsen und Spitzenmessungen; sichere Freigabe über den bisherigen Achsenschnitt."""
 from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 import numpy as np
@@ -32,6 +32,7 @@ class FusedDart:
     reason: str = ""
     axis_residual_mm: float | None = None   # größter Querabstand aller gültigen Achsen zur Position
     position_uncertainty_mm: float | None = None  # geometrisch fortgepflanztes Fehlerbudget, kein Konfidenzintervall
+    review_flags: tuple[str, ...] = ()  # explizite Plausibilitätszweifel; Position bleibt vorläufig buchbar
 
 
 def _axis(obs: CameraObservation):
@@ -211,12 +212,13 @@ def _blocker(found, valid, used, pos, config: DetectionConfig) -> str:
     return ""
 
 
-def _result(quality, pos, used, valid, observations, config, reason="") -> FusedDart:
+def _result(quality, pos, used, valid, observations, config, reason="", measurement_uncertainty=None) -> FusedDart:
     x, y = float(pos[0]), float(pos[1])
     wire = wire_distance_mm(x, y)
     three_axes = len(used) >= config.sicher_min_cameras
     spread = _residual(used, pos) if three_axes else max(_tip_dist(o, pos) for o in used)
-    uncertainty = _position_uncertainty(used, pos) if three_axes else None
+    uncertainty = (measurement_uncertainty if measurement_uncertainty is not None
+                   else _position_uncertainty(used, pos) if three_axes else None)
     if quality is DartQuality.SICHER and wire < max(spread, uncertainty, config.min_wire_margin_mm):
         quality, reason = DartQuality.UNSICHER, "drahtnah"
     return FusedDart(quality, x, y, segment_at(x, y), tuple(o.camera_id for o in used), spread, wire,
@@ -278,7 +280,7 @@ def _fuse_end_supported(observations, config: DetectionConfig) -> FusedDart:
 PROPOSAL_REASONS = ("uneinig", "mehrdeutig")
 
 
-def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart:
+def _fuse_supported_pair(observations, config: DetectionConfig) -> FusedDart:
     """Freigabe und Positionsvorschlag getrennt: supported_pair ändert nur unsichere Fälle aus `PROPOSAL_REASONS`.
 
     Kurze Masken dürfen den Achsenschnitt als Vorschlag nicht verhindern. SICHER
@@ -311,3 +313,152 @@ def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart
     if pos is None:
         return original
     return _result(DartQuality.UNSICHER, pos, used, valid, observations, config, original.reason)
+
+
+def _measurement_doubt(obs: CameraObservation) -> bool:
+    """E-40/E-40a zusätzlich aus der Herkunft prüfen, auch ohne abgeleitetes Texturflag."""
+    return (obs.ambiguous or obs.texture_unknown or obs.merged_components > 1 or obs.grouping_limited)
+
+
+def _axis_budget(obs: CameraObservation, pos, config: DetectionConfig) -> float:
+    p, d = _axis(obs)
+    length = math.dist(*obs.axis_mm)
+    t = float((pos - p) @ d) / length
+    e0, e1 = obs.axis_endpoint_error_mm
+    # Nullbudget bezeichnet exakte synthetische Achsen: sie werden nicht durch
+    # verrauschte Endpunkte verschoben. Reale Beobachtungen haben Pixelbudgets.
+    return max(1e-9, abs(1 - t) * e0 + abs(t) * e1)
+
+
+def _tip_budget(obs: CameraObservation, config: DetectionConfig) -> float:
+    """Axialer Pixel→mm-Maßstab der gemessenen Achse (inklusive Blickverkürzung).
+
+    Die Endbelegung umfasst end_min_px Pixel. Mindestens ein solches Intervall
+    und agreement_mm modellieren die unaufgelöste Endlage/Parallaxe. Der
+    Achsen-Formfehler ist kein Spitzenfehler und wird hier nicht wiederverwendet.
+    Ohne Bildachse bleibt nur das konservative vorhandene Einigungsbudget.
+    """
+    pixel_length = math.dist(*obs.axis_px) if obs.axis_px is not None else 0.
+    scale = math.dist(*obs.axis_mm) / pixel_length if pixel_length > 0 else 0.
+    return max(config.agreement_mm, scale * max(config.axis_pixel_error_px, config.end_min_px))
+
+
+def _weighted_measurement(valid, config: DetectionConfig):
+    """Robuster Start aus einer zweifelsfreien Spitze, danach Achsen + axiale Spitzenmessungen.
+
+    Eine Spitze muss auch zu einer fremden Achse passen. Kurze/verkehrte Enden
+    und Ausreißer entlang einer korrekten Achse erhalten damit kein Gewicht.
+    Die Normale liefert die Quermessung, die Spitze nur die noch fehlende
+    Längsmessung: dieselbe Querevidenz wird nicht doppelt gezählt.
+    """
+    tips = [o for o in valid if not _measurement_doubt(o) and not o.tip_ambiguous
+            and not _tip_off_its_axis(o, config)]
+    candidates = []
+    for obs in tips:
+        point = np.array(obs.tip_mm)
+        group = [o for o in valid if _axis_dist(o, point) <= max(
+            config.agreement_mm, _axis_budget(o, point, config) + _tip_budget(obs, config))]
+        if len(group) < 2:
+            continue
+        agreement = sum(math.dist(o.tip_mm, point) <= config.agreement_mm for o in tips)
+        cost = sum(min(_axis_dist(o, point) / _axis_budget(o, point, config), 1.) ** 2 for o in valid)
+        candidates.append((-agreement, -len(group), cost, obs.camera_id, group, point))
+    if not candidates:
+        return None
+    _, _, _, _, group, anchor = min(candidates, key=lambda c: c[:4])
+    accepted = [o for o in tips if o in group and all(
+        _axis_dist(other, np.array(o.tip_mm)) <= max(
+            config.agreement_mm, _axis_budget(other, o.tip_mm, config) + _tip_budget(o, config))
+        for other in group)]
+    if not accepted:
+        return None
+    if not any(a >= config.min_axis_angle_deg for a in _pair_angles(group)):
+        return None  # bisheriger Spitzenkonsens; keinen Fernschnitt fast paralleler Geraden erzwingen
+    crossing = _intersect(group, config)
+    if len(accepted) > 1:
+        # Querstützung allein erkennt bei flachem Schnitt eine kurze Spitze
+        # nicht immer. Nur längs miteinander vereinbare Messungen kombinieren.
+        # Bei isolierten Spitzen entscheidet die Nähe zum Achsenschnitt; eine
+        # kohärente Gruppe guter Spitzen darf dagegen einen Fernschnitt begrenzen.
+        subsets = [subset for size in range(1, len(accepted) + 1)
+                   for subset in itertools.combinations(accepted, size)
+                   if all(math.dist(a.tip_mm, b.tip_mm) <= _tip_budget(a, config) + _tip_budget(b, config)
+                          for a, b in itertools.combinations(subset, 2))]
+        accepted = min(subsets, key=lambda subset: (
+            -len(subset),
+            sum((math.dist(o.tip_mm, crossing) / _tip_budget(o, config)) ** 2 for o in subset),
+            tuple(o.camera_id for o in subset)))
+    if len(accepted) == 1 and math.dist(accepted[0].tip_mm, crossing) > config.max_tip_gap_mm:
+        return None  # eine isolierte Fernspitze darf den Schnitt nicht allein überstimmen
+    matrix, rhs = np.zeros((2, 2)), np.zeros(2)
+    rows, budgets, measurements = [], [], []
+    for obs in group:
+        point, direction = _axis(obs)
+        normal = np.array([-direction[1], direction[0]])
+        budget = _axis_budget(obs, anchor, config)
+        information = np.outer(normal, normal) / budget ** 2
+        matrix += information
+        rhs += information @ point
+        rows.append(normal)
+        budgets.append(budget)
+        measurements.append(float(normal @ point))
+        if obs in accepted:
+            budget = _tip_budget(obs, config)
+            information = np.outer(direction, direction) / budget ** 2
+            matrix += information
+            rhs += information @ np.array(obs.tip_mm)
+            rows.append(direction)
+            budgets.append(budget)
+            measurements.append(float(direction @ np.array(obs.tip_mm)))
+    try:
+        pos = np.linalg.solve(matrix, rhs)
+    except np.linalg.LinAlgError:
+        return None
+    if not np.all(np.isfinite(pos)):
+        return None
+    # Fehlerfortpflanzung genau dieser gewichteten Messmatrix. Die Auswahl und
+    # Gewichte sind dabei fest; Restfehler kommen konservativ zum Messbudget.
+    design, budgets = np.array(rows), np.array(budgets)
+    influence = np.linalg.solve(matrix, design.T / budgets ** 2)
+    limits = budgets + np.abs(design @ pos - measurements)
+    if np.all(np.isfinite(limits)):
+        corners = np.array(list(itertools.product((-1., 1.), repeat=len(rows)))) * limits
+        uncertainty = float(np.linalg.norm(corners @ influence.T, axis=1).max())
+    else:
+        uncertainty = float("inf")
+    conflict = any(_axis_dist(o, anchor) > max(config.outlier_tip_mm, _axis_budget(o, anchor, config))
+                   for o in valid if o not in group)
+    return group, pos, conflict, uncertainty
+
+
+def fuse(observations, config: DetectionConfig = DetectionConfig()) -> FusedDart:
+    """Gewichtete Messung nur für UNSICHER; SICHER behält die alte LS-Position und alle Vetos."""
+    observations = tuple(observations)
+    original = _fuse_supported_pair(observations, config)
+    if original.quality is DartQuality.KEIN_TREFFER:
+        return original
+    valid = sorted((o for o in observations if o.found and o.tip_mm is not None and o.axis_mm is not None
+                    and np.all(np.isfinite(o.tip_mm)) and np.all(np.isfinite(o.axis_mm))
+                    and _axis(o)[1] is not None), key=lambda o: o.camera_id)
+    flags = []
+    result = original
+    doubt = any(_measurement_doubt(o) for o in observations)
+    if doubt and original.quality is DartQuality.SICHER:
+        result = replace(original, quality=DartQuality.UNSICHER, reason="textur_unbekannt")
+    if config.position_method == "supported_pair" and result.quality is DartQuality.UNSICHER and len(valid) >= 2:
+        proposal = _weighted_measurement(valid, config)
+        if proposal is not None:
+            used, pos, conflict, uncertainty = proposal
+            result = _result(DartQuality.UNSICHER, pos, used, valid, observations, config, result.reason, uncertainty)
+            if conflict:
+                flags.append("sicht_widerspruch")
+    if len(valid) >= 2 and _residual(valid, np.array([result.x_mm, result.y_mm])) > config.outlier_tip_mm:
+        if "sicht_widerspruch" not in flags:
+            flags.append("sicht_widerspruch")
+    if len(valid) == 1 and _measurement_doubt(valid[0]):
+        flags.append("einzelsicht_zweifel")
+    if math.hypot(result.x_mm, result.y_mm) > config.plausible_radius_mm:
+        flags.append("lage_unplausibel")
+    if flags:
+        result = replace(result, quality=DartQuality.UNSICHER, reason=flags[-1], review_flags=tuple(flags))
+    return result

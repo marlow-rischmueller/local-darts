@@ -164,9 +164,10 @@ def test_tip_hidden_in_one_camera_is_recovered_from_its_axis(rig, hidden):
         assert result.quality is DartQuality.SICHER
         assert len(result.used_cameras) == 3
     else:
-        assert result.quality is DartQuality.UNSICHER  # Lücke über der Grenze: nur zwei Kameras bleiben (hier 49,4 mm)
-        assert hidden not in result.used_cameras
-        assert len(result.used_cameras) == 2
+        # PK-16i-2: die geometrisch richtige dritte Achse trägt zur unsicheren
+        # Messung bei; ihre kurze Spitze erhält kein Gewicht. Kein neues SICHER.
+        assert result.quality is DartQuality.UNSICHER
+        assert set(result.used_cameras) == set(CAMERA_IDS)
 
 
 @pytest.mark.parametrize("outlier", CAMERA_IDS)
