@@ -137,6 +137,16 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   `.local/prompts/pk16i2-impl-1-resume.md`, Protokoll `.local/reviews/pk16i2-impl-1b.log`). Endet die Manager-Session
   vorher: `cd .local/worktrees/pk16i2 && codex exec resume 01a1d647-d245-7d42-b84a-9664af380720 -c
   model_reasoning_effort="high" -c sandbox_mode="workspace-write" - < <Repo>/.local/prompts/pk16i2-impl-1-resume.md`.
+- **23:06 PK-16i-2 Runde 1 fertig** (Bericht `.local/reviews/pk16i2-impl-1.md`, „keine Eigenfreigabe“). Gegen R7:
+  Schwarz 14/2 =, Silber 50/3 → **51/2** (Ziel), 07.11. 5/0 → **4/1** (`v0004-d1` T20→S20, 1,25 mm über Ringgrenze),
+  Hand 78/7 → **77/8** (`0019_P04-02` S16→MISS: einzelne formal saubere, 26 mm falsche Spitze verdrängt gutes
+  Achsenpaar). `SICHER` 0/3/0/1, kein falsches, kein neuer Weg; grobe Fehllagen gekennzeichnet (`einzelsicht_zweifel`,
+  `sicht_widerspruch`, `lage_unplausibel`); Laufzeit max. +4,9 ms; Entnahmen 32/32; Ablation dokumentiert. Zwei
+  bestätigte Regressionen → **Managerentscheidung: nachbessern**. WIP-Commit im Worktree **`c3f4e01`**.
+- **23:15 Runde 2 gestartet** (gleiche Session, High, Auftrag `.local/prompts/pk16i2-impl-2.md`, Protokoll
+  `.local/reviews/pk16i2-impl-2.log`, Bericht `.local/reviews/pk16i2-impl-2.md`): Einzelspitze darf konsistenten
+  Achsschnitt nur begrenzen, nicht ersetzen; unsichere Messung darf nicht über Feldgrenze ziehen; Silber 51/2 und
+  Kennzeichen halten. Danach Managertests dateiweise, Review frisch High.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
