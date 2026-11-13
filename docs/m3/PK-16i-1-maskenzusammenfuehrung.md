@@ -1149,3 +1149,104 @@ Detektor-Diff-SHA256 `33bdd7153f8d23cdbdeaa4cb9a8a6ff86da3da056931bb131198f931de
 Die gespeicherten SHA256 aller Detektordateien wurden nach den Messungen erneut
 gegen den unveränderten Produktionscode geprüft. Keine weitere Messung oder
 Gesamtsuite gestartet. Abschlussbericht `.local/reviews/pk16i1-impl-4.md`.
+
+### Runde 5 – E-40: bedingungsloser Zuordnungszweifel
+
+Ausgangspunkt `198c118e7867d16ef7424e3850affc3cbfc897a4`, Review 3 vollständig
+gelesen. Die verbindliche Managerentscheidung E-40 wurde im Hauptbaum
+`docs/DECISIONS.md` gelesen (der Worktree enthält diese neue Tabellenzeile noch
+nicht); der ausdrückliche Nutzerauftrag hat ohnehin Vorrang. Manager-Dokumente
+bleiben unverändert.
+
+Die Ausnahme für Gruppen im kurzen Kompatibilitätsband entfällt vollständig.
+Jede ausgegebene Gruppe mit `merged_components > 1` erhält nun unabhängig von
+Formerkennung, Breiten und Bandlage einen Zuordnungszweifel. Wie bereits bisher
+wird dieser über `texture_unknown=True` an die Qualitätsentscheidung gegeben;
+ein zusätzliches Feld oder eine Änderung an `machine.py`/`fuse.py` ist nicht
+nötig. Die vorhandenen Ein-Dart-/Breitenfolgenvetos bleiben zusätzlich erhalten.
+Maskenauswahl, Achsfit, Spitzenwahl und Einzelkomponentenpfade bleiben gleich.
+Keine neue Formheuristik, keine neue Schwelle oder Abhängigkeit.
+
+`test_pk16i_review3.py` reproduziert beide Gegenbeispiele exakt in Schwarz und
+Silber: 107-Pixel-Flightvariante sowie 39-/55-Pixel-Bruchstücke, die nur gemeinsam
+eine vollständige zweite Dartform ergeben. Direkte Beobachtung und `feed` sind
+abgesichert; 16 generische Gruppierungsfälle aus den bestehenden Segment-/
+Reviewkonstruktionen einschließlich Spiegelung und acht Gegenproben mit nur
+einer gruppierten Kamera sichern das strukturelle Veto. Letztere prüfen
+`_agreeing_tips` einschließlich tatsächlicher Endumkehr und anschließend `fuse`.
+
+Roter Nachweis auf unveränderter Produktion `198c118`:
+`.local/pk16i1/r5-review-rot.txt`, **22 fehlgeschlagen, zehn bestanden**.
+Nach der Änderung **32 bestanden**. Abschließend zehn betroffene Dateien einzeln
+und strikt seriell: **364 bestanden, drei unveränderte strikte PK-16c-xfail,
+kein XPASS**. Kein Alttest wurde angepasst; damit auch keine Aufweichung alter
+Assertions oder xfail-Markierungen. Keine volle Vision-Suite in Runde 5.
+
+Die Produktionsänderung entfernt die bisherige Qualitätsausnahme; sie ändert
+keine geometrische Suche. Deshalb nach Nutzervorgabe keine neue Laufzeit-
+Vollmessung. R4 hatte 78/262 Überschreitungen über +10 ms, maximal +45,14 ms;
+das bleibt ein offener früherer Befund und ist kein R5-Laufzeitnachweis.
+Die einmaligen seriellen Live-/Hand-Endmessungen und der Singleton-Audit werden
+nach Abschluss unten ergänzt.
+
+#### Endmessung Runde 5
+
+| Datensatz | Baseline richtig/falsch | R4 | R5 | SICHER R4→R5 | verlorene SICHER | falsche SICHER R5 |
+|---|---:|---:|---:|---:|---:|---:|
+| Schwarz | 3/13 | 14/2 | 14/2 | 0→0 | 0 | 0 |
+| Silber | 49/4 | 50/3 | 50/3 | 3→3 | 0 | 0 |
+| 07.11. | 1/4 | 5/0 | 5/0 | 0→0 | 0 | 0 |
+| Hand85 | 70/15 | 78/7 | 78/7 | 1→1 | 0 | 0 |
+
+Schwarz: 16 bestätigte von 90; Silber: 53 inklusive impliziter Bestätigung; 07.11.: fünf bestätigte von 34; Hand: alle 85 inklusive Nichterkennung. Vollständige Wahrheitsklassen und Qualitätsänderungen: `r5-details.json`.
+
+**Verlorene SICHER: keine; neue SICHER: keine.** Die bisherigen vier sicheren Ergebnisse bleiben erhalten.
+
+**Sämtliche 177 Live-Darts und 85 Handplatzierungen sind in Feld und Position exakt gleich zu R4**, einschließlich Nichterkennungen und unbestätigter Live-Darts. Keine gewonnene/verlorene Feldreparatur oder zusätzliche Positionsverschlechterung. Die E-40-Änderung betrifft ausschließlich die Qualitätsabsicherung; in diesen Messdaten bleibt auch die Qualitätsklasse unverändert.
+
+Singleton-Äquivalenz gegen 9184bc1, erneut mit dem wiederverwendeten Auditwerkzeug auf den tatsächlich während der Endläufe gespeicherten bereinigten Inputs und lokalen Kalibrierungen:
+
+- live: `{"calls": 460, "unique_inputs": 460, "classes": {"same_geometry": 459, "explicit_ambiguity_rejection": 1}, "lost_texture": 0, "lost_structure": 0}`
+- hand85: `{"calls": 414, "unique_inputs": 414, "classes": {"same_geometry": 413, "explicit_ambiguity_rejection": 1}, "lost_texture": 0, "lost_structure": 0}`
+
+Keine sonstige Geometrieabweichung, kein verlorener Textur-/Strukturzweifel; alle angenommenen Singleton-Achsen und Spitzen baselinegleich bis 1e-6 mm. Die expliziten Ablehnungen bleiben als solche gekennzeichnet.
+
+Zusätzlich wurde jede gruppierte Beobachtung während des Replays geprüft und in `group-observations.jsonl` gespeichert:
+
+- live: 267 gruppierte Aufrufe, **null ohne Zweifel**.
+- hand85: 127 gruppierte Aufrufe, **null ohne Zweifel**.
+
+Entnahmen: `{"erwartet": 32, "leer_gemeldet": 32}`.
+
+**Laufzeit nicht neu vermessen:** kleine Änderung des Qualitätsvetos, keine neue geometrische Suche. Nach Nutzervorgabe entfällt deshalb eine weitere Laufzeit-Vollmessung. R4 bleibt mit 78/262 über +10 ms und Maximum +45,14 ms ein offener früherer Befund; keine R5-Laufzeitgarantie oder behauptete Beschleunigung.
+
+Gezielte Dateien einzeln und strikt nacheinander, beide Echtdatenvariablen gesetzt:
+
+- `r5-test-test_detection_camera.txt`: 36 passed in 7.58s
+- `r5-test-test_detection_fuse.txt`: 92 passed in 2.96s
+- `r5-test-test_detection_machine.txt`: 89 passed in 122.80s (0:02:02)
+- `r5-test-test_pk16c_entnahme.txt`: 28 passed, 3 xfailed in 117.65s (0:01:57)
+- `r5-test-test_pk16i_budget.txt`: 35 passed in 0.43s
+- `r5-test-test_pk16i_nachbarn.txt`: 3 passed in 0.14s
+- `r5-test-test_pk16i_review1.txt`: 10 passed in 5.85s
+- `r5-test-test_pk16i_review2.txt`: 23 passed in 8.24s
+- `r5-test-test_pk16i_review3.txt`: 32 passed in 1.41s
+- `r5-test-test_pk16i_segmente.txt`: 16 passed in 0.46s
+
+Summe **364 bestanden, drei bekannte strikte PK-16c-xfail, kein XPASS**. Keine volle Vision-Suite; Gesamtprüfung beim Manager.
+
+Einmalige serielle Endläufe unter `C:/Users/Darts/Projects/CustomDartSoftware/.local/pk16j/`:
+
+- `pk16i1-r5-abschluss-live/`
+- `pk16i1-r5-abschluss-hand85/`
+- `pk16i1-r5-abschluss-vergleich-baseline/`
+- `pk16i1-r5-abschluss-vergleich-r4/`
+- `pk16i1-r5-abschluss-tests/`
+
+Vergleichsbasen: `pk16i1-r4-abschluss-{live,hand85}`, `baseline-4a7a2fa`, Hand `../pk16b/results/automat-szene-f0-df41192`. Live/Hand enthalten jeweils `provenance.json` mit tatsächlichem HEAD, Detektor-Diff-Hash und SHA256 aller `detection/*.py`, nach Messung unverändert geprüft. `singleton-audit.json` enthält jeden Befund, `r5-details.json` die Einzelzeilenänderungen und verlorenen SICHER. Originaldatenmanifest wird vom Replaywerkzeug auf Unverändertheit geprüft.
+
+Geänderte Dateien: `vision/src/localdarts_vision/detection/observe.py`, neu `vision/tests/test_pk16i_review3.py`, `docs/m3/PK-16i-1-maskenzusammenfuehrung.md`. `fuse.py`, `machine.py`, `config.py`, Alttests und Manager-Dokumente unverändert.
+
+Offen bleiben unabhängige Abnahme/Gesamtprüfung, das bekannte Laufzeitdefizit und die Positions-/Fusionsfehler aus R4: insbesondere H01A-01 MISS/UNSICHER/uneinig mit 1822,868 mm, Silber v0013-d3 mit grob falscher S20-Sicht, 07.11. v0010-d1 mit 189,351 mm. Die Gruppierung liefert weiterhin unsichere Feldvorschläge; E-40 begründet keine Garantie, dass eine Gruppe physisch genau einen Dart enthält. Alle Messbilder sind bekannte Entwicklungsdaten, kein unabhängiger Holdout.
+
+Endlauf-Provenienz: HEAD `198c118e7867d16ef7424e3850affc3cbfc897a4`, Detektor-Diff-SHA256 `85134d215d22952d18cedf503a84156d6f49da085405e2d85b71309d740aa8b5`. Der offizielle Live-Vergleich umfasst alle 244 gemeinsamen Captures: keine zusätzliche/verlorene Erkennung und kein Feldwechsel. Abschlussbericht `.local/reviews/pk16i1-impl-5.md`.

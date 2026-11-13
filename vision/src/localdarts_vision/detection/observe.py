@@ -384,38 +384,18 @@ def _group_pieces(labels, stats, best, before, after, calibration, config, raw=N
             own_sign = f[6] if own_ends is None else own_ends[0]
             tip_t = f[2] if own_sign == 1 else f[3]
             doubtful |= _tip_zone_keeps_board(before, after, p, f[0], f[1], tip_t, own_sign, config)
-    # Kein Qualitätsgewinn aus der neuen langen Suche: Nur genau die kurze,
-    # einseitige Spitzenzuordnung der Baseline darf ihre bisherige Qualität
-    # behalten. Das ist ein Qualitätsveto, kein zweiter Such-/Anbindepfad.
-    assignment_doubt = len(members) > 1
-    if assignment_doubt and best in members:
-        f = axis(best)
-        ends = None if f is None else _choose_tip_end(main, *f[:4], f[6], calibration, config)
-        if ends is not None:
-            sign = ends[0]
-            tip = f[0]+(f[2] if sign == 1 else f[3])*f[1]
-            outward = -sign*f[1]
-            normal = np.array([-outward[1], outward[0]])
-            eligible = set()
-            for i, p in pieces.items():
-                if i == best:
-                    continue
-                t, n = (p-tip) @ outward, (p-tip) @ normal
-                inside = (t >= 0.) & (t <= config.tip_band_len_px) & (np.abs(n) <= config.tip_band_px)
-                if inside.mean() >= config.tip_piece_inside and texture(i) != "kept":
-                    eligible.add(i)
-            second = max(config.min_second_area_px, config.second_area_fraction*len(main))
-            assignment_doubt = (members != eligible | {best}
-                                or any(len(pieces[i]) >= second for i in members-{best}))
-    if not (doubtful or assignment_doubt) and len(members) > 1:
+    if not doubtful and len(members) > 1:
         # Eigene vollständige Dartformen bleiben zwei Objekte, auch wenn ihr
         # Breitenmaßstab verschieden ist und beide ins kurze Band passen.
         complete = 0
         for i in members:
             complete += _complete_dart_piece(pieces[i], config, axis(i))
             if complete > 1:
-                assignment_doubt = True
+                doubtful = True
                 break
+    # E-40: Jede Gruppe trägt Zuordnungszweifel, auch im kurzen Baseline-Band.
+    # Formprüfungen bleiben zusätzlich bestehen; sie können das Veto nie lösen.
+    assignment_doubt = len(members) > 1
     chosen = pts, members, doubtful or assignment_doubt, gap, limited, fitted if fitted is not None else fits.get(best)
     return chosen
 
