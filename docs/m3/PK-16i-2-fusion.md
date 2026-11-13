@@ -1,5 +1,9 @@
 # PK-16i-2 – Spitzen als gewichtete Messung
 
+Die folgenden Abschnitte dokumentieren Runde 1 (`c3f4e01`, WIP-Sicherung durch
+den Manager). Das aktuelle Verfahren und die Nachbesserung stehen im Nachtrag
+„Runde 2“ am Dateiende; historische Endzahlen bleiben als Vergleich erhalten.
+
 Implementierung im Worktree `pk16i2`, ausgehend von `60bf21b`. Uncommittet;
 unabhängige Prüfung und Entscheidung liegen beim Manager. Keine Kamera/Hardware,
 keine Änderung von Quelldaten, Kalibrierung oder Wahrheit, kein Holdout.
@@ -265,3 +269,257 @@ Messzieldefizite. Sehnenmaßstab statt lokalem Jacobian, Auswahl-/Modell-/Kalibr
 außerhalb des linearen Fehlerquaders, mehrdeutige Enden und vollständig unbrauchbare
 Spitzen bleiben Grenzen. Bei fehlender glaubwürdiger Spitzenmessung bleibt der alte
 Positionsvorschlag. Entwicklungsdaten, kein unabhängiger Holdout. Kein Commit/Push/Merge.
+
+## Runde 2 – Referenzschnitt vor Einzelspitze
+
+Ausgangspunkt Manager-WIP `c3f4e016f384d36015aa31a5fdf4509ae3f585e9`.
+Die Änderungen dieser Runde bleiben uncommittet. `machine.py`, `observe.py`,
+Konfiguration, Originaldaten und Managerdokumente bleiben unverändert.
+
+### Ursachen und allgemeine Korrektur
+
+Runde 1 setzte eine formal saubere Spitze als Anker **vor** die Auswahl der
+Achsen. Bei P04-02 stützte die schwache/mehrdeutige S16-Achse durch ihr großes,
+zusätzlich extrapoliertes Fehlerbudget den falschen S20-Anker. Das gute Paar
+S15+S20 wurde verworfen. Am 07.11. verschoben sowohl andere Achsengewichte als
+auch eine gröbere S15-Längsmessung den bereits besseren Dreikameraschnitt.
+Ein plausibles Pixelende ist weder ein Beweis für den Einstichpunkt noch ein
+Grund, ein geometrisch engeres Achsenpaar zu ersetzen.
+
+Jetzt hat ein bereits konsistenter, strukturell brauchbarer Achsschnitt Vorrang.
+Gruppierung/Texturzweifel bleiben Qualitätsvetos, schließen eine brauchbare
+Achse aber nicht pauschal aus. Strukturell mehrdeutige oder budgetbegrenzte Achsen
+dürfen ein solches Paar nicht verdrängen. Ist die alte Referenz geometrisch
+konsistent, aber strukturell unklar und mit allen brauchbaren Spitzen vereinbar,
+bleibt ihr Vorschlag erhalten. Andernfalls werden bei fehlender brauchbarer
+Referenz konsistente Achsengruppen mit Spitzenstützung verglichen. Das erhält
+insbesondere die Silber-Reparatur, deren
+altes Paar die strukturell mehrdeutige S20-Achse enthielt. Konsistente präzisere
+Drittachsen aktualisieren die Referenz vor dem Spitzenvergleich; eine exakt
+denselben Schnitt stützende gröbere Achse trägt ohne Lageänderung bei.
+
+Für Normalenmatrix N und Fehlerbudgets e (Endpunktinterpolation plus vorhandener
+Achsenrestfehler) gilt für den bestehenden ungewichteten Schnitt:
+`B = (NᵀN)⁻¹Nᵀ`, `C = B diag(e²) Bᵀ`. C ist der geometrisch fortgepflanzte
+RSS-Informationsmaßstab, kein statistisches Konfidenzintervall. Kleine Schnittwinkel
+vergrößern automatisch die schlecht bestimmte Richtung. Die Pixel→mm-Längsskalierung
+der Spitze bleibt wie in Runde 1; keine neue Feld-, Kamera- oder Fallkonstante.
+
+Eine Spitzenmessung in Achsrichtung d wirkt nur, wenn sie **präziser** ist:
+`e_spitze² < dᵀ C d`. Sonst ist ihr Gewicht null, unabhängig von Feld und
+Drahtabstand. Der Referenzpunkt wird dabei nicht durch andere Achsengewichte
+neu zentriert. Bei zugelassenen Spitzen lautet die Aktualisierung
+`(C⁻¹ + Σ ddᵀ/e_spitze²) x = C⁻¹ x_ref + Σ d(dᵀ t)/e_spitze²`.
+Damit bleiben ein gut bestimmter Schnitt und seine Feldseite bei gröberer
+Spitzeninformation unverändert. Die harten Fehlerquader werden über die lineare
+Abbildung der alten LS-Achsfehler und der neuen Längsmessungen separat fortgepflanzt.
+Auswahl-/Kalibrierfehler werden dadurch nicht statistisch begrenzt.
+
+Konsistenz einer Spitze wird **gegen diese Achsenreferenz** geprüft: je Längs-/
+Querrichtung der exakte L1-Fehlerquader `Σ |dᵀ B_i| e_i` plus das entsprechende
+Spitzenbudget. Ein grober Widerspruch bekommt Gewicht null und `sicht_widerspruch`;
+er führt nicht zur spitzengetriebenen Auswahl eines Ersatzpaares. Für die grobe
+Kennzeichnung gilt zusätzlich das unveränderte `outlier_tip_mm`-Parallaxebudget.
+Bekannte kleine Parallaxe darf die bisherigen Gründe nicht überdecken.
+SICHER-Pfad, dessen Positionen und sämtliche Herkunftsvetos bleiben unverändert.
+Numerisch nicht auflösbare Fehlerkovarianzen fallen auf die unsichere alte
+Referenz zurück; die Grenze ist die Maschinenpräzision, kein Datensatzparameter.
+
+### TDD und gezielte Diagnose
+
+Auf unverändertem WIP-Code: `tdd-red.txt` **23 fehlgeschlagen, ein bestanden,
+60 abgewählt**. Neue synthetische Muster: einzelne falsche Spitze gegen ein
+untereinander konsistentes Paar plus schwache dritte Sicht (25/30 mm, 60/90°,
+alle drei Kamerapaare); gröbere Spitzenmessung über innere/äußere Triplegrenzen
+(zwei/drei Kameras, drei Rotationen). Anschließend alle Fälle grün.
+Eine weitere numerische Extremprobe bestand bereits vor dem defensiven
+Konditionsschutz (`numerical-before.txt`); sie wird nicht als rot behauptet.
+Keine bestehende Assertion und keine xfail-Markierung dieser oder anderer
+Testdateien wurde in Runde 2 gelockert. Nach den Legacy-Schemaproben enthielt
+die Fusionsdatei zunächst 88 Fälle; die weiteren neun stehen unten.
+
+Ein Zwischenstand kennzeichnete auch bekannte 9–12-mm-Parallaxe als groben
+Widerspruch; fünf alte Grund-Assertions wurden rot. Die Messzulassung bleibt
+streng, die grobe Kennzeichnung verlangt jetzt zusätzlich das bereits bestehende
+20-mm-Ausreißerbudget. Die Alttests wurden dafür nicht geändert.
+
+Vor dem ersten R2-Vorlauf wurden die drei beauftragten gespeicherten
+Fusionsaufrufe zur Ursachenprüfung gerechnet; diese Diagnose benötigte keine
+zusätzlichen Bild-/Szenenreplays (`case-diagnostic.txt` unter dem R2-Artefaktpfad).
+Der spätere negative Vorlauf und seine Korrekturen sind unten gesondert aufgeführt:
+
+- P04-02: axiale S20-Abweichung 27,11 mm; Schnitt-L1-Budget 4,29 mm plus
+  Spitzenbudget 6,22 mm. Klarer Widerspruch, keine neue Position; S16 wie R7.
+- 07.11. v0004-d1: axiale S15-Schnittunsicherheit RSS 3,72 mm, Spitze 6,00 mm.
+  Die Spitze ist gröber und bekommt Gewicht null; exakt T20/R7. Ein Bildbeleg für
+  eine physikalisch bessere R1-Verschiebung liegt nicht vor und ist für diese
+  modellbasierte Ablehnung nicht erforderlich.
+- Silber v0013-d3: brauchbare Referenz S15+S16, S16-Spitze kompatibel; S20 bleibt
+  als grob widersprechende Sicht gekennzeichnet. Diagnose weiterhin MISS.
+
+### Historischer Beobachtungstyp
+
+Der historische Review-1-Adapter liefert Beobachtungsobjekte ohne die späteren
+Herkunftsfelder. Eine zusätzliche TDD-Probe belegte drei Abstürze (ein/zwei/drei
+Kameras). Fehlende Herkunft bedeutet nun Zweifel statt Absturz oder unterstellter
+Einzelkomponente; die drei Proben und die historischen Reviews sind grün.
+Für aktuelle `CameraObservation`-Objekte mit vorhandenen Feldern ist der
+Schemafallback semantisch identisch. Nach der letzten Modellkorrektur wurden
+sämtliche unten aufgeführten Dateien einschließlich der langsamen Prüfungen
+erneut einzeln ausgeführt. Der HB1-Zugriff
+benötigte zusätzlich Sandbox-Leserechte, keine Änderung der Kalibrierung.
+
+### Ergänzung: Referenzwechsel und präzisere Drittachse
+
+Der erste R2-Vorlauf reparierte beide beauftragten R1-Regressionen, erzeugte aber
+zwei andere: Silber `v0012-d1` S20→T20 und Hand `H07A-01` D7→S7. Erkennungsläufe
+und Vergleiche dieses Stands sind unter `vorlauf-referenzwahl/` erhalten; die
+geplante Laufzeitmessung wurde angehalten. Die Endmessung des endgültigen Codes
+steht separat unten. Neun zusätzliche feldunabhängige synthetische Proben waren
+zunächst rot (`tdd-reference-red.txt`), danach alle bisherigen und neuen Fälle grün.
+
+- Bei Silber wurde eine plausible, aber strukturell unklare Referenz allein
+  wegen der Qualitätsauswahl ersetzt. Die einzige saubere Spitze passte zum
+  bisherigen Schnitt und war mit 6 mm gröber als dessen 4,76-mm-RSS. Jetzt
+  begründet Zweifel allein keinen neuen Ort: Passen alle brauchbaren Spitzen
+  zur bisherigen unklaren Referenz, bleibt deren vorläufiger Vorschlag stehen.
+  Erst ein Widerspruch rechtfertigt die Wahl einer anderen glaubwürdigen Gruppe.
+- Bei H07A-01 blieb eine brauchbare S20-Achse ungenutzt, weil sie den alten
+  Paarschnitt nicht numerisch exakt traf. Der flache S15+S16-Schnitt war entlang
+  S15 mit etwa 14 mm schlecht bestimmt; die isolierte 6-mm-Spitze bekam deshalb
+  zu viel Einfluss. Konsistente, präzisere dritte Querinformation muss zuerst
+  eingehen; danach wird die Längspräzision der Spitze neu verglichen.
+
+Für die zusätzliche Normale n gilt `K=Cn/(nᵀCn+e_quer²)` und
+`x_ref←x_ref+K nᵀ(p−x_ref)`. Kovarianz und lineare Fehlerabbildung werden in
+Joseph-Form fortgepflanzt. Gröbere Achsen dürfen den Schnitt nicht neu zentrieren;
+bei exakt bestätigtem Schnitt können sie ohne Lageänderung beitragen.
+Der harte Fehlerquader verwendet anschließend diese tatsächliche lineare
+Abbildung, nicht die Pseudoinverse eines anderen ungewichteten Schätzers.
+Keine Feldgrenze oder Fall-ID steuert diese Entscheidung.
+
+Die neuen Proben prüfen alle Kamerapaare, einen kompatiblen Spitzenpunkt bei
+unklarer Referenz und eine präzisere dritte Querachse mit unabhängig berechnetem
+Aktualisierungsorakel. Alle bisherigen 88 Fusionsfälle bleiben unverändert;
+die Datei enthält nun 97. Danach werden die betroffenen Dateien erneut seriell geprüft.
+
+Die sechs Einzelkameraläufe bleiben verwendbar: Nur drei im Einzelkamerapfad
+nicht aufgerufene Funktionen unterscheiden sich im AST; alle übrigen AST-Knoten
+und Detektordateien sind gleich. Zusätzlich liefern alle 800 gespeicherten
+Einzelkamera-Fusionsaufrufe exakt dieselben vollständigen Ergebnisse.
+`reuse-validation.json` dokumentiert dies pro Lauf; alte Provenienz wird nicht
+durch neue Codehashes ersetzt. Hauptläufe, Zweikamerapaare und gepaarte Laufzeit
+werden auf dem nachgebesserten Code neu berechnet.
+
+### Endmessung Runde 2
+
+Die gemessenen Ziele dieser Runde sind erfüllt; unabhängiges Review ausstehend.
+
+| Datensatz | Baseline | R7 | R1 | R2 richtig/falsch | SICHER / falsch |
+|---|---:|---:|---:|---:|---:|
+| Schwarz | 3/13 | 14/2 | 14/2 | 14/2 | 0/0 |
+| Silber | 49/4 | 50/3 | 51/2 | 51/2 | 3/0 |
+| 07.11. | 1/4 | 5/0 | 4/1 | 5/0 | 0/0 |
+| Hand85 | 70/15 | 78/7 | 77/8 | 78/7 | 1/0 |
+
+Wahrheit unverändert: Schwarz 16 bestätigte/90, 07.11. fünf bestätigte/34;
+74 bzw. 29 nur akzeptierte Darts bleiben unbewertet. Silber 18 explizite und 35
+implizite Bestätigungen; Hand alle 85 mit etwa 3 mm Soll-/Sichtunsicherheit,
+einschließlich Nichterkennung. Kein Holdout.
+
+**Alle Feldänderungen gegen R7:**
+
+| Datensatz / ID / Dart | Wahrheit | Feld vorher → R2 | Status |
+|---|---|---|---|
+| Silber / 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-44-seq-63 / v0013-d3 | MISS / bestaetigt_lage_korrigiert | S18 → MISS | repaired |
+
+**Alle Feldänderungen gegen Runde 1:**
+
+| Datensatz / ID / Dart | Wahrheit | Feld vorher → R2 | Status |
+|---|---|---|---|
+| 07.11. / 2026-11-07T173038-714458Z-698c3c6d485b4e298c0d239e39642917/binding-5-seq-16 / v0004-d1 | T20 / bestaetigt_feld_korrigiert | S20 → T20 | repaired |
+| Hand85 / probe-2026-11-06/0019_P04-02 / 0019_P04-02 | S16 / grenznah | MISS → S16 | repaired |
+
+Gegen Baseline einzeln in `feldwechsel-baseline.md`; jede positive Lagefehlerdifferenz
+in `positionsverschlechterungen-{r7,r1,baseline}.md`. Alle Koordinaten und Qualitätswechsel
+in `results-details.json`. SICHER neu/verloren gegen R7: 0/0.
+Keine sichere Ausgabe ohne alten SICHER-Pfad auf identischen Beobachtungen;
+deren Positionen bleiben exakt gleich. Verlorene/zusätzliche Erkennungen gegen R7:
+0/0.
+
+| ID / Dart | Feld R7 / R1 / R2 | Fehler R7 / R1 / R2 mm | Qualität / Grund R2 |
+|---|---|---:|---|
+| 2026-11-07T173038-714458Z-698c3c6d485b4e298c0d239e39642917/binding-5-seq-16 / v0004-d1 | T20 / S20 / T20 | 2.862 / 3.966 / 2.862 | UNSICHER/textur_unbekannt |
+| 2026-11-07T173038-714458Z-698c3c6d485b4e298c0d239e39642917/binding-22-seq-48 / v0010-d1 | MISS / MISS / MISS | 189.351 / 189.351 / 189.351 | UNSICHER/einzelsicht_zweifel |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-43-seq-58 / v0012-d1 | S20 / S20 / S20 | — / — / — | UNSICHER/mehrdeutig |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-44-seq-63 / v0013-d3 | S18 / MISS / MISS | 88.579 / 4.512 / 5.361 | UNSICHER/sicht_widerspruch |
+| probe-2026-11-06/0019_P04-02 / 0019_P04-02 | S16 / MISS / S16 | 1.453 / 25.326 / 1.453 | UNSICHER/sicht_widerspruch |
+| haupt-teil1-2026-11-06/0004_H01A-01 / 0004_H01A-01 | MISS / MISS / MISS | 1822.868 / 1822.868 / 1822.868 | UNSICHER/lage_unplausibel |
+| haupt-teil1-2026-11-06/0015_HB1-05 / 0015_HB1-05 | S16 / S16 / S16 | 64.361 / 64.361 / 64.361 | UNSICHER/sicht_widerspruch |
+| haupt-teil1-2026-11-06/0078_H07A-01 / 0078_H07A-01 | D7 / D7 / D7 | 2.147 / 2.295 / 1.281 | UNSICHER/endpunkt |
+
+Alle weiteren >50-mm-Fehler und Kennzeichnungen stehen einzeln in
+`results-details.json:summary.current`; implizit bestätigte Positionen zählen
+nicht als Positionswahrheit.
+
+| Kameras | Schwarz | Silber | 07.11. | Hand85 | Entnahmen Hand | unzugeordnet Hand |
+|---|---:|---:|---:|---:|---:|---:|
+| S15-S16 | 14/2 | 51/2 | 4/1 | 71/14 | 32/32 | 0 |
+| S15-S20 | 13/3 | 48/5 | 3/2 | 71/14 | 32/32 | 1 |
+| S16-S20 | 13/3 | 50/3 | 3/2 | 76/9 | 32/32 | 1 |
+| S15 | 11/5 | 46/7 | 2/3 | 67/18 | 32/32 | 3 |
+| S16 | 10/6 | 49/4 | 2/3 | 64/21 | 32/32 | 0 |
+| S20 | 13/3 | 46/7 | 2/3 | 61/24 | 32/32 | 3 |
+
+Gruppenauswahl geändert, daher alle drei Zweikamera-Ablationen neu, jeweils Live
+und Hand seriell. Die sechs Einzelkameraläufe des Vorlaufs werden wiederverwendet:
+unveränderter ausgeführter AST-Pfad und sämtliche gespeicherten Fusionsaufrufe
+exakt gleich (`reuse-validation.json`); ursprüngliche Provenienz bleibt erhalten.
+Keine schwarzen Ersatzbilder, keine Worker-Ausfallsimulation. Alle
+Ablationen höchstens UNSICHER. Vollständiger Handlauf: Entnahmen
+`{'erwartet': 32, 'leer_gemeldet': 32}`, unzugeordnete Ereignisse 1.
+
+| Datensatz | n | Referenz / R2 Median ms | Δ Median / P90 / Max ms | >+10 ms |
+|---|---:|---:|---:|---:|
+| Schwarz | 90 | 90.26/90.41 | 0.30/1.56/4.01 | 0 |
+| Silber | 53 | 90.12/90.40 | 0.46/1.51/3.46 | 0 |
+| 07.11. | 34 | 93.57/93.86 | 0.50/1.44/2.12 | 0 |
+| Hand85 | 85 | 90.20/90.25 | 0.22/1.38/2.99 | 0 |
+
+Gepaarter Vergleich gegen `feature/mvp-auto-x01` `80e7e3e1c2fd82de237e3ebe4940f2b18364e736` (bereits PK-16i-1):
+ein warmer plus drei alternierende Läufe auf identischen geladenen Arrays,
+`observe_camera`×3 + `_agreeing_tips` + `fuse`; I/O außen. Rohwiederholungen und
+Ausnahmen in `timing.json`; kein Worker-/USB-/Gesamtlatenznachweis.
+
+**Gezielte Tests, einzeln und seriell:**
+
+- `test-test_pk16i2_fusion.txt`: 97 passed in 0.29s
+- `test-test_detection_fuse.txt`: 92 passed in 2.99s
+- `test-test_detection_axis.txt`: 237 passed in 15.12s
+- `test-test_detection_axis_safety.txt`: 62 passed in 10.14s
+- `test-test_detection_machine.txt`: 89 passed in 122.27s (0:02:02)
+- `test-test_detection_safety_sweep.txt`: 94 passed, 1 skipped in 574.17s (0:09:34)
+- `test-test_pk16c_entnahme.txt`: 28 passed, 3 xfailed in 118.44s (0:01:58)
+- `test-test_pk16i_budget.txt`: 35 passed in 0.43s
+- `test-test_pk16i_e40a.txt`: 44 passed in 2.99s
+- `test-test_pk16i_nachbarn.txt`: 3 passed in 0.14s
+- `test-test_pk16i_review1.txt`: 10 passed in 5.84s
+- `test-test_pk16i_review2.txt`: 23 passed in 8.50s
+- `test-test_pk16i_review3.txt`: 32 passed in 1.58s
+- `test-test_pk16i_review4.txt`: 26 passed in 1.23s
+- `test-test_pk16i_segmente.txt`: 16 passed in 0.47s
+
+Summe **888 bestanden**, drei bekannte strikte PK-16c-xfail, ein erwarteter
+Skip ohne frischen Kontrollseed, kein XPASS. Keine volle Suite. Frühere
+Zwischenprüfungen sind durch Modellkorrekturen begründet; sämtliche hier
+aufgeführten Dateien wurden auf dem endgültigen Code erneut einzeln geprüft.
+Keine rote Altteständerung zum Grünmachen.
+
+Endartefakte `C:/Users/Darts/Projects/CustomDartSoftware/.local/worktrees/pk16i2/.local/pk16i2-r2/`: `abschluss-{live,hand85}`, `ablation-*`,
+`compare-*`, `results-details.json`, `timing.json`, Tests und TDD-Nachweise.
+Jeder Lauf enthält Provenienz, Fusionsaufrufe und Audit. Alle Detektordateihashes
+nachher unverändert geprüft; Live-Quell-/Kalibrierungsinventare unverändert,
+keine Replay-Eingabefehler. Endeumkehr bewahrt sämtliche Herkunfts-/Texturzweifel.
+Offen: unabhängiges Review/Managerentscheidung; keine aus diesen Endzahlen abgeleitete Zielabweichung.
+Sehnenmaßstab, Modell-/Kalibrierfehler und fehlende glaubwürdige Referenz bleiben
+Grenzen. Keine eigene Freigabe, kein Commit/Push/Merge.
