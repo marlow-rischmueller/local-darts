@@ -100,7 +100,16 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   unsicher; Codex-Tests 434 grün, 3 xfail. Manager: `test_pk16i_e40a.py` rot auf `d991bf2`, PK-16i-Tests +
   axis_safety 197 grün. **Worktree-Commit `cd40f07`.**
 - **Review Runde 5 läuft seit ca. 19:00** (frisch, High, read-only, Prompt `.local/reviews/pk16i1-review-prompt-5.md`,
-  Protokoll `.local/reviews/pk16i1-review-5.log`).
+  Protokoll `.local/reviews/pk16i1-review-5.log`, Session `01a1d60a-c99a-7641-a895-c087cbd24a44`).
+- **Review Runde 5: FREIGABE** (`.local/reviews/pk16i1-review-5.md`): alle fünf HOCH (R1 ×3, R2/R3, R4) behoben;
+  Herkunftsbasis pixelgenau baselinegleich (72 Kombinationen), 120 Varianten ohne Lücke, vier `SICHER` einzeln
+  bestätigt (je eine Quelle, kein Zweifel, richtiges Feld), keine Phantomtreffer. Bleibt MITTEL: Laufzeit 78/262
+  > +10 ms, max. +45 ms, für Ruheauswertung vertretbar. Bekannte Grenze: berührende Darts in einer Komponente
+  (baselinegleich). Hinweise für PK-16i-2: Herkunfts-/Texturzweifel durch Endumkehr, Kameraauswahl und
+  Qualitätsentscheidung erhalten; Spitzenstützung und Schnittunsicherheit begrenzen widersprechende Sichten, grobe
+  Fehllagen (H01, Silber S20) kennzeichnen.
+- **PK-16i-1 gemergt `3b25a80`** in `feature/mvp-auto-x01`. Gesamttests auf integriertem Stand laufen dateiweise
+  nacheinander mit Echtdaten (`.local/pk16j/integration-3b25a80/summary.txt`, Speicherwächter < 2 GB → Stopp).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
