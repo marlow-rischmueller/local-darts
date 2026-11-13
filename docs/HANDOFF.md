@@ -38,6 +38,22 @@ keine Agenten; alle Worktrees sauber übernommen.
   Replay und Hand 85, volle Vision-Suite durch Codex am Ende). Codex **High**, gestartet ca. 03:35, Protokoll
   `.local/reviews/pk16i1-impl-1.log` (Session-ID im Kopf), Bericht `.local/reviews/pk16i1-impl-1.md`, Messläufe
   `.local/pk16j/pk16i1-*`. Danach Review Codex High, frisch, read-only.
+  **Runde 1 fertig 05:17** (Session `01a1d2bd-16ef-73d1-bd6f-6e65c8d47860`, Zwischencommit im Worktree, ungeprüft;
+  Bericht `.local/reviews/pk16i1-impl-1.md`, Doku `docs/m3/PK-16i-1-maskenzusammenfuehrung.md` im Worktree):
+  bestätigte Felder richtig/falsch Schwarz 3/13 → **14/2** (11 repariert, 0 verschlechtert), Silber 49/4 → **51/2**
+  (3 repariert, 1 verschlechtert), 07.11. 1/4 → 5/0, Hand 85 70 → **74**; drei Achsen Schwarz 74 → 87 von 90, Silber
+  31 → 53 von 53; `nicht_laenglich` Silber S16 18 → 0; Spitze > 40 mm Schwarz 10/12/3 → 2/1/1 von 16. `SICHER`
+  unverändert, keines falsch. Gesamtsuite 2541 bestanden, 4 xfail, 37 min; Hand-Entnahmen 32/32. `fuse.py`,
+  `machine.py` unverändert. **Offen (Runde 2 läuft seit 05:20, Auftrag `.local/prompts/pk16i1-impl-2.md`, gleiche
+  Session):** Laufzeitspitzen (32 von 262 Bildsätzen über +10 ms, max. +267 ms; Median schneller), Altdartkaskade
+  (Hand `0050_HB2-02`, `0051_HB2-03`, `0079_H07A-02` Feld verschlechtert). Silber `v0013-d3` MISS→S18 ist Paarwahl
+  → PK-16i-2. Messläufe Runde 1 `.local/pk16j/pk16i1-final2*`, Runde 2 `.local/pk16j/pk16i1-r2-*`.
+  **05:29 Codex-5h-Limit erreicht („try again at 7:31 AM“), Runde 2 unterbrochen.** Im Worktree liegen
+  unvollständige, uncommittete Änderungen auf `b9161d7` (`observe.py`, `config.py`, neu `test_pk16i_budget.py`) –
+  nicht anfassen, nicht selbst fertigstellen (E-39). Ein Hintergrundbefehl der Manager-Session wartet bis 07:34 und
+  setzt dann dieselbe Session fort (`codex exec resume 01a1d2bd-… - < .local/prompts/pk16i1-impl-2-resume.md`,
+  Protokoll `.local/reviews/pk16i1-impl-2b.log`, Bericht `.local/reviews/pk16i1-impl-2.md`). Endet die
+  Manager-Session vorher, diesen Befehl nach 07:31 von Hand neu starten. Bis dahin keine Managerarbeit nötig.
 - **Reihenfolge danach:** PK-16i-1 (Maske, Codex High) → PK-16i-2 (Fusion, Codex High) → Integration, Gesamtsuiten,
   Sicherheits-Sweep mit frischem Seed, Kamera-Ablation und Ausfallfolgen (Nutzerauftrag §6) → PK-18c, PK-18b, PK-18a,
   PK-16j-b, Wortlaut „Weiter“, PK-16g. Erfolgskriterien: Nutzerauftrag §7 (in `docs/TASKS.md` bei PK-16i).
