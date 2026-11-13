@@ -10,9 +10,11 @@ frisch und read-only, High bei Erkennung/Fusion/Kamera/Zustand). **Höchstens ei
 volle Vision-Suite parallel. Opus nur Ersatz. Bestandsaufnahme: Vorsession hat nur Dokumente geändert, kein Code,
 keine Agenten; alle Worktrees sauber übernommen.
 
-- **Sicherung:** `Z:` erreichbar; `tools\Backup-Live501.ps1 -Generation 2026-11-13_live501 -Transfer` gestartet
-  02:39 (Freigabe des Nutzers nur für diese Sicherung). Protokoll `.local/live501/backup-logs/2026-11-13_live501-*.log`,
-  Konsole `2026-11-13_run-console.txt`. Ergebnis siehe unten, sobald abgeschlossen.
+- **Sicherung ERLEDIGT (03:02):** Generation `Z:\LocalDartsBackups\CustomDartSoftware\2026-11-13_live501`,
+  `manifest.json` `complete=true`, 3916 Dateien, 2,46 GB, alle SHA256-geprüft (Datensätze 2041, Kalibrierung 40,
+  Captures 1827 aus allen 7 Sitzungen vom 07.11. und 13.11., Berichte 6, DB-Snapshot 2); Stichprobe des Managers
+  25 Dateien vom Ziel gegen Manifest ohne Abweichung. Protokoll `.local/live501/backup-logs/2026-11-13_live501-7125db4f….log`.
+  Nutzer informiert, zweiter PC darf aus. Freigabe galt nur für diese Sicherung; keine weiteren Netzwerktransfers.
 - **PK-16h FERTIG, gemergt `6127211`** (Worktree `pk16h`, Commit `fa84329`): `ReferenceRecapture.ensure_unchanged`
   prüft nach der Archivierung Unverändertheit (Generation, Stempel, Identität) statt Alter; Kamerastatus und
   `TIMEOUT_S` (10 s ab Beginn) begrenzen weiter. Implementierung Codex Medium (Session `01a1d291-…`, Bericht
@@ -21,11 +23,21 @@ keine Agenten; alle Worktrees sauber übernommen.
   Bewegung während Archivierung und alle Abbruchpfade geprüft). Tests: `test_reference_recapture.py` 125 (Manager
   nachgeprüft), `test_live.py` 69 (Codex). Volle Vision-Suite erst bei der Integration von PK-16i. **Offen: Prüfpunkte
   7–9 am Board** (nach Licht und Bereitschaft).
-- **PK-16j-a LÄUFT:** Worktree `.local/worktrees/pk16ja`, Branch `feature/pk16ja-replay` (ab `6127211`), Auftrag
-  `.local/prompts/pk16ja-impl-1.md` (Replay-Werkzeug `vision/tools/pk16j_replay.py` mit `run`/`compare`,
-  Wahrheitsklassen, Kamera-Ablation `--cameras`, Reparatur `pk16_live_auswertung.py`, Baseline nach
-  `.local/pk16j/baseline-4a7a2fa/`). Codex Medium, gestartet 03:00, Protokoll `.local/reviews/pk16ja-impl-1.log`
-  (Session-ID im Kopf), Bericht `.local/reviews/pk16ja-impl-1.md`. Danach Review (Medium, frisch).
+- **PK-16j-a FERTIG, gemergt `9184bc1`** (Worktree `pk16ja`, Commits `f1141eb`, `f7c0139`): Replay-Werkzeug
+  `vision/tools/pk16j_replay.py` (`run`, `compare`, `--cameras`, `--session`, Wahrheitsregeln
+  `pk16j_truth_rules.json`), `pk16_live_auswertung.py` repariert, Doku `docs/m3/PK-16j-replay-werkzeug.md`.
+  Implementierung Codex Medium (Session `01a1d2a1-5952-7642-aef9-cc4b47ba88a8`), Review Runde 1 NACHBESSERN (MITTEL:
+  Verlust/Zusatz bei fehlenden Zeilen nicht gezählt), Runde 2 **FREIGABE** (`.local/reviews/pk16ja-review-{1,2}.md`).
+  Tests 56 + 33 grün (Manager nachgeprüft). **Baseline `.local/pk16j/baseline-4a7a2fa/`** (Erkennung unverändert):
+  Schwarz 90 Darts, bestätigte Felder 3 richtig / 13 falsch (live 2/14; eine Rekonstruktionsabweichung `v0005-d1`
+  S1→T1, kein Fortschritt); Silber 49/4; 07.11. 1/4. Replay reproduziert 174 von 177 Livefeldern, 151 Positionen
+  innerhalb 1 mm (Startreferenz und Zwischenbilder nicht archiviert). `_evaluate` median rund 215 ms je Bildsatz.
+  Grenze: `--cameras` misst die Erkennung mit kleinerem Kamerasatz, nicht das Worker-Verhalten bei Kameraausfall.
+- **PK-16i-1 LÄUFT:** Worktree `.local/worktrees/pk16i1`, Branch `feature/pk16i1-maske` (ab `9184bc1`), Auftrag
+  `.local/prompts/pk16i1-impl-1.md` (Bruchstücke entlang der Dartachse zusammenführen, TDD, Vorher-Nachher mit
+  Replay und Hand 85, volle Vision-Suite durch Codex am Ende). Codex **High**, gestartet ca. 03:35, Protokoll
+  `.local/reviews/pk16i1-impl-1.log` (Session-ID im Kopf), Bericht `.local/reviews/pk16i1-impl-1.md`, Messläufe
+  `.local/pk16j/pk16i1-*`. Danach Review Codex High, frisch, read-only.
 - **Reihenfolge danach:** PK-16i-1 (Maske, Codex High) → PK-16i-2 (Fusion, Codex High) → Integration, Gesamtsuiten,
   Sicherheits-Sweep mit frischem Seed, Kamera-Ablation und Ausfallfolgen (Nutzerauftrag §6) → PK-18c, PK-18b, PK-18a,
   PK-16j-b, Wortlaut „Weiter“, PK-16g. Erfolgskriterien: Nutzerauftrag §7 (in `docs/TASKS.md` bei PK-16i).
