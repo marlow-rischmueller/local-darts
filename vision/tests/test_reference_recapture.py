@@ -1,5 +1,7 @@
 """PK-16b SIMULIERT: fake source, real empty/motion logic; no camera access."""
 import json
+import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -9,7 +11,7 @@ from test_live_worker import (
     CAMERAS, DT, EMPTY, S20, Scene, SpyMachine, calibration_dir, isolated,
     make_worker, wait_until,
 )
-from localdarts_vision.reference_recapture import ReferenceRecapture
+from localdarts_vision.reference_recapture import RecaptureRejected, ReferenceRecapture
 
 
 def changed_frames(worker, seconds=1.6):
@@ -197,6 +199,13 @@ def reference_state(subject):
             subject._reference_metadata, subject._active_reference)
 
 
+def advance_archive_clocks(worker, subject, monkeypatch, seconds=1.5):
+    """Archive I/O consumes both clock budgets without sleeping or new source data."""
+    clock, monotonic = subject._clock, time.monotonic
+    monkeypatch.setattr(subject, "_clock", lambda: clock() + seconds)
+    monkeypatch.setattr(worker.live, "time", SimpleNamespace(monotonic=lambda: monotonic() + seconds))
+
+
 def test_success_journal_failure_after_backup_never_leaves_partial_exchange(make_worker, tmp_path, monkeypatch):
     worker = prepared(make_worker, tmp_path)
     subject = requested_subject(worker, monkeypatch)
@@ -287,6 +296,127 @@ def test_precommit_serialization_failure_preserves_old_state_without_breaking_ca
     worker.settle()
     assert result(worker)["state"] == "failed"
     assert reference_state(subject) == old and not subject._capture_broken
+
+
+def test_long_archive_with_unchanged_metadata_installs_reference_and_leer(make_worker, tmp_path, monkeypatch):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    publish = live_capture.CaptureStore.publish
+    archived_metadata = []
+    def archived(store, **kwargs):
+        ref = publish(store, **kwargs)
+        archived_metadata.append(worker.source.frame_metadata())
+        # Worker and elapsed-time clocks advance, without processing a new set.
+        advance_archive_clocks(worker, subject, monkeypatch)
+        return ref
+    monkeypatch.setattr(live_capture.CaptureStore, "publish", archived)
+    # Stop supplying sets as soon as the final quiet set has been processed.
+    # A subsequent frame gap would independently revoke confirmed_empty.
+    for _ in range(16):
+        changed_frames(worker, DT)
+        worker.settle()
+        if any(m["state"] == "succeeded" for m in worker.messages("reference_recapture")):
+            break
+    done = result(worker)
+    assert done["state"] == "succeeded", done["message"]
+    assert subject._machine is not old[0] and subject._active_reference != old[7]
+    assert subject._reference_metadata == archived_metadata[0]
+    assert subject._machine.confirmed_empty
+    assert all(not np.array_equal(subject._machine._empty[cid], old[0]._empty[cid]) for cid in CAMERAS)
+    assert any(m["board"] == "LEER" and m["evidence"] == "leerbild_neu" for m in worker.messages("board"))
+
+
+@pytest.mark.parametrize("phase, reason", [
+    ("generation", "Kameradaten"), ("stamp", "Kameradaten"),
+    ("identity", "Kameradaten"), ("identity_integer", "Kameradaten"),
+    ("missing_metadata", "Kameradaten"),
+    ("status_stale", "nicht mehr frisch"), ("status_outage", "nicht mehr frisch"),
+    ("status_missing", "nicht mehr frisch"),
+    ("timeout", "Zeitüberschreitung während Archivierung"),
+    ("rebind", "Spielbindung während Archivierung"),
+    ("capture_broken", "Capture vor dem Austausch ausgefallen"),
+    ("capture_error", "Capture vor dem Austausch fehlgeschlagen"),
+    ("stop", None), ("shutdown", None),
+])
+def test_long_archive_with_fault_preserves_complete_reference(make_worker, tmp_path, monkeypatch, phase, reason):
+    worker = prepared(make_worker, tmp_path)
+    subject = requested_subject(worker, monkeypatch)
+    old = reference_state(subject)
+    publish, metadata = live_capture.CaptureStore.publish, worker.source.frame_metadata
+    published = []
+    cid = list(CAMERAS)[-1]  # a fault in one camera must reject the whole set
+    def archived(store, **kwargs):
+        ref = publish(store, **kwargs)
+        advance_archive_clocks(worker, subject, monkeypatch,
+                               ReferenceRecapture.TIMEOUT_S if phase == "timeout" else 1.5)
+        published.append(ref)
+        if phase == "rebind":
+            worker.send(type="bind", binding=2)
+            wait_until(lambda: subject._pending_rebinds, "binding change announced", timeout=2)
+        elif phase == "capture_broken":
+            subject._capture_broken = True
+        elif phase == "capture_error":
+            raise live_capture.CaptureError("injected long archive failure")
+        elif phase == "stop":
+            subject._stop.set()
+        elif phase == "shutdown":
+            subject._shutting_down.set()
+        elif phase == "status_stale":
+            worker.source.camera_status[cid]["status"] = "NICHT_FRISCH"
+        elif phase == "status_outage":
+            worker.source.camera_status[cid]["status"] = "AUSFALL"
+        elif phase == "status_missing":
+            del worker.source.camera_status[cid]
+        return ref
+    def final_metadata():
+        data = metadata()
+        if published:
+            if phase == "generation":
+                data[cid]["generation"] += 1
+            elif phase == "stamp":
+                data[cid]["source_t"] += DT  # valid new image, same camera generation
+            elif phase in ("identity", "identity_integer"):
+                data[cid]["identity_valid"] = False if phase == "identity" else 1
+            elif phase == "missing_metadata":
+                del data[cid]
+        return data
+    monkeypatch.setattr(live_capture.CaptureStore, "publish", archived)
+    monkeypatch.setattr(worker.source, "frame_metadata", final_metadata)
+    worker.show(EMPTY, 1.6)
+    if phase == "stop":
+        worker.thread.join(5)
+        assert not worker.thread.is_alive()
+    elif phase == "shutdown":
+        worker.settle()
+    else:
+        done = result(worker)
+        assert done["state"] == "failed" and reason in done["message"]
+        worker.settle()
+    assert published and reference_state(subject) == old
+    assert not any(m["state"] == "succeeded" for m in worker.messages("reference_recapture"))
+    assert not any(m.get("evidence") == "leerbild_neu" for m in worker.messages("board"))
+    if phase == "capture_error":
+        assert subject._capture_broken and subject._capture is None
+
+
+@pytest.mark.parametrize("cid", list(CAMERAS))
+@pytest.mark.parametrize("field, value", [
+    ("generation", True), ("generation", 1.0), ("generation", "1"),
+    ("generation", None), ("generation", 2),
+    ("source_t", True), ("source_t", False), ("source_t", "0.0"), ("source_t", None),
+    ("source_t", float("nan")), ("source_t", float("inf")),
+    ("source_t", -float("inf")), ("source_t", 0.1),
+    ("identity_valid", False), ("identity_valid", 1), ("identity_valid", None),
+])
+def test_final_metadata_requires_valid_unchanged_values_for_each_camera(cid, field, value):
+    from machine_helpers import make_calibrations
+    from localdarts_vision.detection import DetectionMachine
+    metadata = {camera: {"source_t": 0.0, "generation": 1, "identity_valid": True} for camera in CAMERAS}
+    check = ReferenceRecapture(DetectionMachine(make_calibrations()), metadata, 0.0)
+    metadata[cid][field] = value
+    with pytest.raises(RecaptureRejected, match="Kameradaten"):
+        check.ensure_unchanged(metadata)
 
 
 @pytest.mark.parametrize("phase", ["stale", "timeout", "generation", "metadata_capture"])
