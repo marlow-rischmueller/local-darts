@@ -407,6 +407,15 @@ def _group_pieces(labels, stats, best, before, after, calibration, config, raw=N
             second = max(config.min_second_area_px, config.second_area_fraction*len(main))
             assignment_doubt = (members != eligible | {best}
                                 or any(len(pieces[i]) >= second for i in members-{best}))
+    if not (doubtful or assignment_doubt) and len(members) > 1:
+        # Eigene vollständige Dartformen bleiben zwei Objekte, auch wenn ihr
+        # Breitenmaßstab verschieden ist und beide ins kurze Band passen.
+        complete = 0
+        for i in members:
+            complete += _complete_dart_piece(pieces[i], config, axis(i))
+            if complete > 1:
+                assignment_doubt = True
+                break
     chosen = pts, members, doubtful or assignment_doubt, gap, limited, fitted if fitted is not None else fits.get(best)
     return chosen
 
@@ -435,9 +444,9 @@ def _single_flight_sequence(pts, fit, sign, config):
     return max(map(len, runs))*length/bins < config.hough_min_length_px
 
 
-def _complete_dart_piece(pts, config):
+def _complete_dart_piece(pts, config, fit=None):
     """Eigenständige Flight-plus-Körper-Folge, nicht bloß ein breites Barrel."""
-    fit = _fit_axis(pts, config)
+    fit = _fit_axis(pts, config) if fit is None else fit
     support = _body_support(pts, fit, config)
     if support is None:
         return False
@@ -796,19 +805,25 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
             closed_fit = _fit_axis(normalized, config)
             original_labels = np.unique(labels[rows+y, cols+x])
             joined = sum(i != 0 and stats[i, cv2.CC_STAT_AREA] >= config.tip_piece_min_px for i in original_labels)
-            if joined > 1 and closed_fit is not None and not _single_flight_sequence(normalized, closed_fit, closed_fit[6], config):
+            if joined > 1 and closed_fit is not None and not grouping_limited:
                 complete = 0
                 for i in original_labels:
-                    if i == 0 or stats[i, cv2.CC_STAT_AREA] < config.min_area_px:
+                    if i == 0 or stats[i, cv2.CC_STAT_AREA] < config.tip_piece_min_px:
                         continue
                     x0, y0, ww, hh = stats[i, :4]
                     rr, cc = np.nonzero(labels[y0:y0+hh, x0:x0+ww] == i)
                     complete += _complete_dart_piece(np.column_stack([cc+x0, rr+y0]).astype(float), config)
+                    if complete > 1:
+                        break
                 closing_conflict = complete > 1
             if closing_conflict:
-                return CameraObservation(cid, False, "mehrdeutig", area, None, None, None, None,
-                                         ambiguous=True, texture_unknown=True)
-            if not closing_conflict:
+                # Belegte Baseline-Geometrie bleibt als unsichere Beobachtung
+                # erhalten. Kein Abdeckungszustand, der Folgedarts verschluckt.
+                mask, labels, stats, n, best = closed, ll, ss, nn, bb
+                areas, area = stats[1:, cv2.CC_STAT_AREA], int(stats[best, cv2.CC_STAT_AREA])
+                pts, members, group_fit = normalized, {best}, closed_fit
+                doubtful_piece = True
+            else:
                 mask, labels, stats, n, best = closed, ll, ss, nn, bb
                 areas, area = stats[1:, cv2.CC_STAT_AREA], int(stats[best, cv2.CC_STAT_AREA])
                 pts, members, group_fit = normalized, {best}, closed_fit
