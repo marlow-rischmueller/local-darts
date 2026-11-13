@@ -838,9 +838,7 @@ class _Worker:
                 return
             if time.monotonic() - pending["check"].started >= ReferenceRecapture.TIMEOUT_S:
                 raise RecaptureRejected("Zeitüberschreitung während Archivierung; Leerbild abgebrochen.")
-            final_stamps = pending["check"]._stamps(self._source_metadata(), self._clock())
-            if final_stamps != pending["check"].previous:
-                raise RecaptureRejected("Kameradaten während Archivierung geändert; Leerbild abgebrochen.")
+            pending["check"].ensure_unchanged(self._source_metadata())
             with self._rebind_lock:
                 if self._pending_rebinds:
                     raise RecaptureRejected("Spielbindung während Archivierung geändert; Leerbild abgebrochen.")
