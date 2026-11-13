@@ -29,6 +29,9 @@ keine Agenten; alle Worktrees sauber übernommen.
 - **Reihenfolge danach:** PK-16i-1 (Maske, Codex High) → PK-16i-2 (Fusion, Codex High) → Integration, Gesamtsuiten,
   Sicherheits-Sweep mit frischem Seed, Kamera-Ablation und Ausfallfolgen (Nutzerauftrag §6) → PK-18c, PK-18b, PK-18a,
   PK-16j-b, Wortlaut „Weiter“, PK-16g. Erfolgskriterien: Nutzerauftrag §7 (in `docs/TASKS.md` bei PK-16i).
+- **Codex-5h-Limit (Nutzer, 13.11. ca. 03:05, E-39):** Ist das Limit erschöpft, auf den Reset warten und dieselbe
+  Codex-Session fortsetzen (`codex exec resume <id>`). Aufgaben nicht selbst und nicht durch Opus/Claude-Agenten
+  beenden; Claude-Limits sparsam nutzen. In der Wartezeit keine tokenintensive Managerarbeit.
 - **Kamerasperre (Nutzer, 13.11. ca. 02:50):** Lichtring und Raumlicht sind bis auf Weiteres aus. Keinerlei
   Kamerazugriff (auch kein Geräte-Probing, kein `Start-Live501.ps1 -Live`, keine Tests mit echten Kameras), bis der
   Nutzer Licht und Bereitschaft meldet. Kameraabhängige Aufgaben zurückstellen; nur Replay, Simulation, Offline-Tests.
