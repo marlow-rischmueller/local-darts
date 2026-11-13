@@ -1,0 +1,370 @@
+# PK-16i-1: Dartfragmente entlang einer gestützten Achse
+
+13.11.2026, Implementierung mit TDD im Worktree `pk16i1`, Branch `feature/pk16i1-maske`.
+**Implementierungsbericht, keine unabhängige Freigabe.** Kein Commit, Push, Hardwarezugriff oder
+Ändern der Originalbilder/Kalibrierungen. Managerdokumente unverändert.
+
+## Verfahren
+
+Die Differenzschwelle und der quadratische 5-px-Schließkern bleiben unverändert. Die Komponenten
+werden vor Länglichkeit, Achsfit und Endpunktwahl gruppiert. Jede ausreichend große längliche
+Komponente kann die Suchachse liefern; damit kann ein Barrel den großen, selbst nicht länglichen
+Flight erschließen. Die Suche wächst in beide Richtungen entlang dieser Geraden, verwendet nur
+vorhandene Maskenstücke und erfindet keine Pixel in langen Lücken.
+
+Quer zur Suchachse gilt ein Band von mindestens `tip_band_px`, einer mittleren Breite des
+Startstücks oder einem Viertel der Querbreite des untersuchten Stücks. Bei schmalen länglichen
+Stücken müssen zusätzlich beide eigenen Achsenenden zur Suchachse passen; breite Flightflächen
+brauchen dagegen keine parallele Eigenachse. Längs dürfen die getrennten Stücke höchstens einen
+3-px-Abschnitt überlappen: getrennte parallele Äste werden nicht zur selben Struktur erklärt.
+Abstand und Gesamtausdehnung werden in **Bildpixeln** begrenzt. Die größte gestützte Pixelgruppe
+gewinnt; ohne gestützte Gruppe bleibt die bisherige größte Fläche und kann weiter scheitern.
+
+Die frühere eigenständige `_close_along_axis`-Suche und
+die erst nach dem Länglichkeitstest laufende einseitige `_detached_tip`-Suche entfallen.
+`_fit_axis`, `_choose_tip_end`, Gabel-, Reststruktur- und Körperbreitenprüfung bleiben gemeinsam
+benutzt. Die Breitenfolge wirkt weiterhin bei Achsfit und Spitzenende, nicht als Farbregel.
+
+Jedes angebundene Stück wird separat mit `_texture_state` geprüft. `kept` verhindert die
+Anbindung, `unknown` setzt Texturzweifel. Die lokale `_tip_zone_keeps_board`-Prüfung wirkt auch
+auf angebundene Stücke und auf die fertige Spitzenzone; lokale Schattenanteile setzen ebenfalls
+Texturzweifel. Diese Zweifel sperren unverändert `SICHER`. Für die zweite Fläche zählen alle
+nicht gruppierten Labels gegen die **bisherige größte Komponentenfläche**, nicht gegen eine
+vergrößerte Gruppensumme. Gabel und Reststruktur prüfen die ganze Gruppe weiterhin.
+
+## Parameter und Diagnosen
+
+| Parameter | Wert/Einheit | Begründung |
+|---|---|---|
+| `max_dart_length_mm` (neu) | 180 mm physische Länge | Ein Dart ist rund 150 mm lang; 30 mm Reserve für Form und perspektivisch näheren Flight. |
+| `join_gap_fraction` (neu) | 0,4, dimensionslos | Höchstens 40 % der plausiblen ganzen Dartprojektion dürfen zwischen zwei belegten Stücken fehlen. Eine weit entfernte zweite Struktur wird nicht beliebig angebunden. |
+| `join_gap_support_ratio` (neu) | 3, dimensionslos | Die freie Lücke darf zugleich höchstens dreimal so lang sein wie das kürzere belegte Stück. Mindestens ein Viertel des lokalen Anschlussintervalls muss damit sichtbare Längsevidenz sein; ein Restfleck darf keinen langen Anschluss rechtfertigen. |
+| `min_area_px` (unverändert) | 120 px | Auch eine Startachse muss selbst ausreichend belegt sein. Ein kurzer Restfleck darf einem großen runden Flight keine Achse erfinden. Kleinere Stücke ab 8 px dürfen einer bereits gestützten Achse folgen. |
+| `tip_band_px`, `slice_px`, Breitenfaktoren (unverändert) | 6 px / 3 px / bestehende Faktoren | Querbelegung, Längsüberlappung und Unterscheidung von Flight und schmalem Körper. |
+
+Die Umrechnung der physischen Länge verwendet den größten lokalen Bildmaßstab, bestimmt aus
+dem kleinsten Singulärwert des Bild→Board-Jacobians am Kandidaten und am Boardzentrum. Dies ist
+der Maßstab ohne die Verkürzung durch den flachen Blick. **Nicht** verwendet wird die Länge der
+rückprojizierten Dartachse in Board-mm: der Dart steht aus der Boardebene. Die Ebenenkalibrierung
+enthält keine volle 3D-Pose; die resultierende Obergrenze ist konservative Geometrie, kein exakt
+rekonstruiertes 3D-Längenmaß. Auf den untersuchten Livefällen beträgt sie meist 317–320 px.
+
+`CameraObservation` erhält hinten angefügt `merged_components` (einschließlich Startstück;
+normal 1) und `max_join_gap_px` (größte freie Lücke entlang der Suchachse). Bestehende Felder
+bleiben erhalten. `area_px` zählt weiterhin die ausgewerteten Strukturpixel, ohne künstliche
+lange Brücken. `axis_close=False` schaltet die Gruppierung ab.
+Die bisherigen Konfigurationsfelder `tip_band_len_px` und
+`tip_piece_inside` bleiben zur Schnittstellenkompatibilität vorhanden, sind aber Legacy der
+ersetzten Suche. Keine Anpassung von `diff_threshold` oder bestehenden numerischen Schwellen.
+
+## TDD und negative Experimente
+
+Neue Datei `vision/tests/test_pk16i_segmente.py`: Barrel-/Schaftlücke (jeweils auch gespiegelt),
+runder Flight plus Barrel, runder Flight ohne Barrel, Stücke auf beiden Seiten, Schatten,
+zwei Darts, nicht kollineare Struktur und zu große Lücke. Dazu zwei ausgewählte Live-Captures
+hinter `LOCALDARTS_LIVE501_DATA`. Die erste rote Phase ergab 11 fehlgeschlagene synthetische
+Tests, 1 bestandenen und 2 übersprungene; separat schlugen beide Livefälle rot an.
+Zwei Fehler im synthetischen Aufbau wurden korrigiert: die gespiegelte Spitze lag zunächst
+wegen eines unzentrierten synthetischen Boardkoordinatensystems außerhalb des Plausibilitätsradius;
+eine geplante Zweitfläche lag unter dem bestehenden relativen Flächenkriterium. Keine bestehenden
+Tests wurden geändert oder abgeschwächt.
+
+Zusätzlicher Gegenfall: Ein 45-px-Fleck darf einem großen runden Flight keine Achse geben.
+Er schlug zunächst rot an und besteht mit der Mindestbelegung der Startachse. Dies begrenzt
+auch die bisher nicht ausreichend abgesicherte Interpretation kleiner Reststrukturen.
+
+Der erste breite gezielte Testlauf ergab **577 bestanden, 3 erwartete xfail, 1 Fehler**:
+`test_dart_is_still_found_under_a_mild_lighting_change` fand einen neun Pixel großen Restfleck
+66 px hinter dem vollständigen Dart und verlängerte die Spitze um 71 px. Die reine physische
+Gesamtlängengrenze genügte hier nicht. Neuer synthetischer Gegenfall
+`test_short_rest_cannot_bridge_a_long_gap_behind_a_complete_dart` zuerst rot (65 px Fehler),
+anschließend zusätzliche lokale Belegungsgrenze `join_gap_support_ratio`. Der Grenzwert ist
+ein Verhältnis sichtbarer Länge zu leerer Lücke, keine Änderung der Licht-/Differenzschwellen.
+Die nachfolgenden finalen Messläufe tragen deshalb den Zusatz `final2`; die Tabellen unten
+verwenden diesen korrigierten Stand. Der Fehlerbericht bleibt in `pk16i1-tests-betroffen.txt`.
+
+Rohstände/Messläufe unter `C:\Users\Darts\Projects\CustomDartSoftware\.local\pk16j\`:
+
+- `pk16i1-gruppe-v1` / `pk16i1-vergleich-v1`: 12 `KeyError` durch gekrümmte Startstücke,
+  die nicht in ihr eigenes Suchband passten. Ungültiger Zwischenstand, keine Qualitätsfreigabe.
+- `pk16i1-gruppe-v2`: Guard und breiteres, an der vorhandenen Dartbreite begründetes Suchband;
+  lokale Texturzweifel erhalten. Keine Replayfehler. Zu kurze Startflecken noch möglich.
+- `pk16i1-gruppe-v3`, `pk16i1-vergleich-v3`, `pk16i1-hand-v3`, `pk16i1-laufzeit-v3`:
+  Mindestbelegung der Startachse; ohne die bisherige kurze gerichtete Formglättung.
+  Schwarz 14/16 bestätigte Felder richtig, Silber 51/53, Hand 74/85; ein Silber- und drei
+  Hand-Felder verschlechtert.
+- `pk16i1-gruppe-v4`, `pk16i1-vergleich-v4`, `pk16i1-hand-v4`: zusätzliche kurze Formglättung
+  der ausgewählten Gruppe, ohne weitere Labels aufzunehmen (bisheriger 9-px-Linienkern).
+  Die drei Hand-Regressionen bleiben, Silber sinkt auf 50/53. Die Vermutung, die entfernte
+  Formglättung sei der entscheidende Grund der Altdartregressionen, bestätigt sich damit nicht.
+  Experiment verworfen, kein dritter Maskenmechanismus im finalen Code.
+
+## Texturprüfung an echten Barrels
+
+Nur lesende Untersuchung der fünf im Auftrag benannten Captures, je drei Kameras.
+Diagnoseskripte und Komponententabellen im Worktree unter `.local/pk16i1/`:
+`diagnose.py`, `diagnose-v1.txt`, `core_texture.py`, `pair_debug.py`; nach dem kleinen
+internen `_foreground`-Refactoring nutzt `diagnose_changes.py` die aktuelle Signatur.
+`diag*-png`/`schwarz_*-png` sind annotierte Arbeitsbilder, keine veränderten Originale.
+
+Bei den neun sichtbaren abgetrennten Barrelkomponenten in diesen Fällen liefert die
+globale Korrelation kein `kept`: sieben `lost`, zwei `unknown`. Beispiele: Schwarz 2 v0005-d1
+S15, 186 px, Korrelation 0,754 (`unknown`), S16 452 px, 0,140 (`lost`); Schwarz 2 v0004-d2
+S20, 358 px, 0,799 (`unknown`); Schwarz 1 v0011-d3 S15/S16, 562/933 px,
+0,101/0,330 (`lost`). Silber v0002-d2 S16 1279 px ist `lost`.
+Damit ist in dieser gezielt untersuchten Auswahl **keine fälschliche vollständige
+Schattenablehnung eines echten dunklen Barrels nachgewiesen**. Kein Anlass zum Lockern der
+Texturschwellen. Die anfangs noch fehlende Anbindung des 186-px-Stücks hatte eine geometrische
+Ursache: 12,26 px Querabweichung bei einem nur 11,05 px breiten halben Startband; mit einer
+vollen vorhandenen Startbreite wird es gestützt.
+
+Die lokale Teilgruppenprüfung findet auch auf echten Barrels erhaltene Texturanteile:
+beispielsweise beim 186-px-Stück, aber auch bei mehreren global `lost` klassifizierten Barrels.
+Erosion um einen Pixel beseitigt das nicht durchgehend (94 Kernpixel beim ersten Beispiel).
+Ein lokaler Rest allein beweist daher keinen vollständig texturerhaltenden Schatten.
+Solche Fälle werden unverändert vorsichtig als `texture_unknown` behandelt; ein global
+`kept` klassifiziertes Stück wird weiterhin niemals aufgenommen. Kein Umdeuten von
+`unknown` zu sicherem Dart, keine datenabhängige Umstellung der Korrelation.
+
+## Messmethodik
+
+Baseline Live: `baseline-4a7a2fa`, gleicher Adapter, gleiche Quelle, Kalibrierung und Wahrheitsregeln.
+Schwarz: 16 explizit bestätigte Darts, 74 unbestätigte; Silber: 18 explizit und 35 implizit
+bestätigte; 07.11.: 5 explizit bestätigte und 29 unbestätigte. Die 67 weiteren Captures sind
+nicht vergleichbar. Fehlende Wahrheit wird nicht durch Endberichtpositionen ersetzt.
+Die alte historische Zahl 19 für Silber S16 `nicht_laenglich` ist im rekonstruierten
+Replay **18 plus einmal `lichtaenderung`**. Maßgeblich für Vorher/Nachher ist dieser Replay.
+
+Spitzen-/Achsfehler werden getrennt ausgewiesen: gegen explizite Klickpositionen mit unbekannter
+mm-Toleranz sowie ergänzend gegen die endgültigen Berichtpositionen als **Diagnoseproxy**.
+Der Proxy schließt unbestätigte bzw. implizite Positionen ein und ist keine Positionswahrheit.
+Die historischen Prozentzahlen 39/36/25 % usw. beziehen sich auf diesen weiteren Vergleich,
+nicht allein auf die bestätigten Klicks. Hand 85 sind untersuchte Handplatzierungen mit
+Soll-/Sichtposition und etwa 3 mm Unsicherheit, kein unabhängiger Holdout.
+
+## Finale Ergebnisse (REPLAY)
+
+Finaler Lauf `pk16i1-final2`, Vergleich `pk16i1-final2-vergleich`, Handlauf
+`pk16i1-final2-hand85`. Alle Pfade liegen unter dem oben genannten `.local\pk16j\`.
+Live: 244/244 Capture-IDs gleich, keine verlorenen/zusätzlichen Treffer, keine Replayfehler.
+Die Eingabeinventare werden vom Replay vor/nachher geprüft. Die Baseline und der neue Lauf
+verwenden denselben Quellen- und Kalibrierungspfad und dieselben Wahrheitsregeln.
+
+| Daten/Klasse | n | Feld richtig vorher → nachher | falsch/fehlend vorher → nachher |
+|---|---:|---:|---:|
+| Schwarz, Feld korrigiert | 14 | 1 → 12 | 13 → 2 |
+| Schwarz, nur Lage korrigiert | 2 | 2 → 2 | 0 → 0 |
+| Schwarz, unbestätigt | 74 | keine Wertung | keine Wertung |
+| Silber, Feld korrigiert | 4 | 0 → 3 | 4 → 1 |
+| Silber, nur Lage korrigiert | 14 | 14 → 13 | 0 → 1 |
+| Silber, implizit bestätigt | 35 | 35 → 35 | 0 → 0 |
+| 07.11., Feld korrigiert | 3 | 0 → 3 | 3 → 0 |
+| 07.11., nur Lage korrigiert | 2 | 1 → 2 | 1 → 0 |
+| 07.11., unbestätigt | 29 | keine Wertung | keine Wertung |
+| Hand, `feld_sicher` | 50 | 40 → 42 | 10 → 8 |
+| Hand, `grenznah` | 35 | 30 → 32 | 5 → 3 |
+
+| Datensatz | richtige Felder | repariert / verschlechtert | drei gefundene Achsen | SICHER (falsch) | Fusionslage >50 mm | Lagemedian / Maximum mm |
+|---|---|---|---|---|---|---|
+| Schwarz | 3/16 → 14/16 | 11 / 0 | 74/90 → 87/90 | 0 (0) → 0 (0) | 1/16 → 0/16 | 12,84 / 146,56 → 5,07 / 24,57 |
+| Silber | 49/53 → 51/53 | 3 / 1 | 31/53 → 53/53 | 3 (0) → 3 (0) | 1/18 → 1/18 | 5,11 / 93,93 → 3,76 / 88,55 |
+| 07.11. | 1/5 → 5/5 | 4 / 0 | 29/34 → 32/34 | 0 (0) → 0 (0) | 3/5 → 0/5 | 182,36 / 196,79 → 3,50 / 6,57 |
+| Hand 85 | 70/85 → 74/85 | 7 / 3 | 68/85 → 80/85 | 1 (0) → 1 (0) | 2/84 → 3/84 | 3,02 / 1822,87 → 2,56 / 202,88 |
+
+Die Lagespalten für Live umfassen ausschließlich explizite Klickpositionen; für Hand alle 84
+erkannten Platzierungen mit Soll-/Sichtposition. Ein Handdart bleibt unerkannt. Von den zehn
+weiterhin falschen erkannten Hand-Feldern wechseln zwei von einem falschen in ein anderes
+falsches Feld. Keine Behauptung, dass die Hand-Positionsfehler millimetergenaue Messungen wären.
+
+### Kameras: zu kurze Spitzen und Querfehler
+
+Je Zelle S15 / S16 / S20. Brüche sind Anzahl >40 mm / gefundene Achsen mit Positionsbezug;
+der Nenner steigt durch die zusätzliche Erkennung. Die reine Distanz trennt axial zu kurz und
+quer versetzt nicht; ergänzend stehen deshalb die Achsenquerfehler darunter.
+
+| Bezug | Spitzenabstand >40 mm vorher | nachher |
+|---|---|---|
+| Schwarz, nur bestätigte Klicks | 10/16 / 12/13 / 3/15 | 2/16 / 1/16 / 1/16 |
+| Silber, nur bestätigte Klicks | 1/16 / 0/7 / 1/18 | 0/18 / 0/18 / 1/18 |
+| 07.11., nur bestätigte Klicks | 2/4 / 2/3 / 3/4 | 0/4 / 1/4 / 0/4 |
+| Hand, Soll-/Sichtposition | 20/80 / 24/78 / 19/77 | 3/83 / 8/83 / 10/82 |
+| Schwarz, Endberichtproxy (keine Wahrheit) | 36/87 / 35/85 / 23/81 | 7/90 / 4/89 / 4/88 |
+| Silber, Endberichtproxy (keine Positionswahrheit) | 2/49 / 0/34 / 1/52 | 1/53 / 0/53 / 1/53 |
+| 07.11., Endberichtproxy (keine Wahrheit) | 12/33 / 9/32 / 6/31 | 0/33 / 2/33 / 1/33 |
+
+Bestätigte Schwarz-Spitzen: Median S15/S16/S20 **72,36/85,63/4,46 → 7,07/5,49/3,95 mm**.
+Bestätigte Silber-Spitzen: 4,39/4,35/3,25 → 4,58/5,37/3,17 mm; hier kommen elf neue
+S16-Sichten und zwei S15-Sichten hinzu, ein unveränderter Nenner wäre irreführend.
+Hand: Median 5,75/7,07/4,21 → 4,20/5,19/3,59 mm.
+
+| Bestätigte Achsen | Querfehler Median mm vorher → nachher | Anzahl >5 mm vorher → nachher |
+|---|---|---|
+| Schwarz | 7,74/4,49/2,23 → 2,29/2,57/2,25 | 11/6/4 → 5/4/3 |
+| Silber | 1,81/3,42/1,70 → 1,90/2,12/1,54 | 3/0/3 → 2/0/3 |
+| 07.11. | 2,62/1,58/29,62 → 1,57/1,57/2,05 | 1/1/3 → 0/0/0 |
+
+| Datensatz/Grund | S15 vorher → nachher | S16 vorher → nachher | S20 vorher → nachher |
+|---|---:|---:|---:|
+| Schwarz `nicht_laenglich` | 2 → 0 | 5 → 1 | 7 → 1 |
+| Schwarz `mehrdeutig` | 17 → 16 | 12 → 8 | 24 → 34 |
+| Silber `nicht_laenglich` | 4 → 0 | 18 → 0 | 1 → 0 |
+| Silber `mehrdeutig` | 2 → 2 | 2 → 3 | 4 → 5 |
+| 07.11. `nicht_laenglich` | 1 → 1 | 2 → 1 | 3 → 1 |
+| 07.11. `mehrdeutig` | 5 → 6 | 5 → 3 | 13 → 12 |
+| Hand `nicht_laenglich` | 3 → 0 | 6 → 0 | 6 → 2 |
+| Hand `mehrdeutig` | 27 → 28 | 21 → 24 | 21 → 26 |
+
+Weitere erfolglose Sichten: Schwarz S15 `zu_klein` 1→0, S20 `keine_aenderung` 2→1;
+Silber S16 `lichtaenderung` 1→0. Hand S15 `keine_aenderung` 1→1, S20 `zu_gross` 1→0,
+S16 `lichtaenderung` 0→1. Sonstige Gründe und komplette Einzelbeobachtungen stehen in
+`pk16i1-final2/metrics.json`, `darts.jsonl` und `pk16i1-final2-hand85/results.jsonl`.
+Mehr gefundene, aber weiterhin mehrdeutige Sichten werden nicht als zusätzliche sichere Achsen ausgegeben.
+
+### Unbestätigte Feldwechsel, einzeln angesehen
+
+- Schwarz 2 `v0003-d2`, `binding-5-seq-18`: T5 → T12, Position
+  (−46,25;95,75) → (−49,46;91,89), etwa 5,0 mm. Zuvor nur S16, jetzt drei gefundene
+  Sichten, Vorschlag aus S15/S16, `mehrdeutig`. S15 enthält im Bild die getrennten Barrelstücke;
+  im vollständigen Automaten wirken auch die veränderten Altdartmasken auf ihre Reinigung.
+  Kein Beleg für die richtige Drahtseite, daher keine Fehler-/Reparaturwertung.
+- 07.11., Sitzung 17:30, `v0009-d3`, `binding-21-seq-45`: S15 → S10, etwa 1,6 mm.
+  S16 bekommt seinen getrennten Körper zurück; der Vorschlag nutzt nun alle drei Kameras
+  statt S16/S20. `mehrdeutig` → `drahtnah`, weiterhin `UNSICHER`. Beide Felder liegen an
+  derselben Sektorgrenze; ohne bestätigte Wahrheit keine Fehlerwertung.
+
+Keine weiteren unbestätigten Live-Feldwechsel, kein Feldwechsel bei den 35 implizit bestätigten
+Silberdarts. Insgesamt 22 Feldwechsel im Vergleich, davon 2 ohne gemeinsame Feldwahrheit.
+
+## Bestätigte Verschlechterungen und Ursachen
+
+**Vier Feldregressionen bleiben. Das Paket erfüllt die Bedingung „keine Verschlechterung
+bestätigter Treffer“ nicht und ist deshalb nicht abnahmefähig.** Sämtliche Fälle bleiben
+`UNSICHER`; keine Schwellen wurden auf ihre Felder abgestimmt und `fuse.py` wurde nicht geändert.
+
+| Fall | Feld vorher → nachher; Wahrheit | Lageabstand vorher → nachher mm | Erklärung |
+|---|---|---|---|
+| Silber `v0013-d3`, `binding-44-seq-63` | MISS → S18; MISS | 93,93 → 88,55 | S15 wird durch den angebundenen Barrel wieder gefunden. S15/S16 melden Spitzen um (56,45;181,21) / (50,01;183,20), etwas über der bestehenden 6-mm-Einigung. S20 enthält überlagerte Flights und eine stark falsche Achse. Die unveränderte `supported_pair`-Auswahl nimmt S15/S20; vorher wurde allein die ebenfalls um 94 mm falsche S20-Spitze als MISS vorgeschlagen. Maskengewinn, aber echte Feldregression der Fusion. |
+| Hand `0050_HB2-02` | S25 → S16; S25 | 6,40 → 30,57 | Die veränderte Beobachtung des ersten Cluster-Darts beeinflusst die Altdartzuordnung. Das neue S20-Spitzenstück wird als zum wackelnden Altdart gehörig entfernt; S20 endet rund 130 mm zu kurz. Die Fusion wählt S16/S20 statt der besser passenden S15-Spitzenstützung. |
+| Hand `0051_HB2-03` | S25 → S5; S25 | 5,20 → 31,41 | Folge desselben Clusterverlaufs: Bei der Altdartreinigung entfällt der große S16-Kandidat (vorher etwa 6634 px, danach 1145 px Rest). S20 wird verlängert, die Fusion wählt nun S16/S20. Der falsche Vorgängertreffer beeinflusst damit den Folgezustand. |
+| Hand `0079_H07A-02` | S7 → S19; S7 | 9,88 → 41,55 | S20 bleibt nach Altdartbereinigung als 829-px-Rest `nicht_laenglich` statt einer gefundenen 987-px-Struktur. Dadurch entfällt das bisherige Paar S15/S20; S15/S16 schneiden sich weit innen. |
+
+Für die drei Handfälle wurde der tatsächliche `replay_scene`-/`DetectionMachine`-Pfad mit einem
+rein beobachtenden Adapter untersucht, nicht bloß die Bilder einzeln ausgewertet. Protokoll:
+`pk16i1-hand-diagnose-v4.txt`, Bilder im Worktree `.local/pk16i1/hand-diag/`. Das verworfene
+Formglättungsexperiment zeigt dieselben vier Feldregressionen. Die genaue historische
+Komponentenzuordnung lässt sich aus den gespeicherten Ergebniszeilen nur begrenzt rekonstruieren;
+die neue Entfernung der genannten Strukturen ist im aktuellen Automaten direkt beobachtet.
+
+Weitere weiterhin falsche Handfelder mit ungünstigerer Lage: Probe `0015_P03-03`, S11→S6 bei
+Soll S25, 20,49→21,12 mm; Haupt `0015_HB1-05`, S16→D16 bei Soll D25, 64,36→164,98 mm.
+Beide waren vorher bereits falsch; insbesondere letzterer ist eine verbleibende grobe Fehllage.
+Haupt `0004_H01A-01` verbessert sich von 1822,87 auf 202,88 mm, bleibt aber falsch (MISS,
+Soll D1) und ist die dritte grobe Hand-Fehllage. Die zwei verbleibenden Schwarz-Feldfehler liegen nachher höchstens 7 mm von den Klicks;
+eine endgültige Bewertung an Drähten bleibt durch Klick-/Kalibrierunsicherheit begrenzt.
+
+Positionsverschlechterung bei weiterhin richtigem Hand-Feld: Probe `0041_P08-03`, S12 bleibt
+S12, der Sollabstand steigt 21,47→53,91 mm. Das Paar S15/S16 und der Grund `uneinig` bleiben;
+die veränderten Beobachtungsachsen verschieben den schlecht gestützten Paarschnitt. Dieser
+Fall ist die zweite grobe Hand-Fehllage nachher (neben `0015_HB1-05`), keine Feldregression.
+
+Vollständige Einzelauflistung **aller** positiven Positionsdistanzänderungen einschließlich
+kleinster Änderungen: `pk16i1-final2/positionsverschlechterungen.json`, mit ID, Wahrheit,
+Distanz, Feld, Fusionsgrund und Kamerawahl beider Läufe. Live sind es vier Fälle: Schwarz 2
+`v0006-d2` repariert T5→S5, liegt aber 19,28→24,57 mm vom Klick entfernt. Die zusätzliche
+Reststücksicherung verwirft kurze Anschlussstücke; der weiterhin unzureichend gestützte
+Achsenschnitt verschiebt sich dadurch trotz richtigem Feld. Bei Silber bleiben drei Fälle
+mit unverändert richtigem Feld: `v0001-d2` 3,49→3,73 mm, `v0002-d1` 0,85→0,93 mm,
+`v0003-d1` 5,00→5,04 mm. Ihre Subpixel-/Paarfitänderung ist gegenüber der unbekannten
+Klicktoleranz nicht als gesicherter Positionsfehler unterscheidbar. Bei Hand sind es 34
+positive Differenzen; nur die fünf oben einzeln erklärten Fälle nehmen um mehr als 3 mm zu
+(`0041_P08-03`, `0015_HB1-05`, `0050_HB2-02`, `0051_HB2-03`, `0079_H07A-02`).
+Die übrigen Änderungen liegen innerhalb der angegebenen etwa 3 mm Soll-/Sichtunsicherheit.
+Alle zugehörigen Skripte, ursprüngliche und finale Beobachtungsimplementierung sowie
+Diagnosetabellen sind zusätzlich als Messbelege in `pk16i1-diagnose` gesichert.
+
+## Automat, Entnahme und Fusion
+
+`machine.py` und `fuse.py` sind unverändert. `_foreground` wird ausschließlich in `observe.py`
+verwendet. Der Automat ruft `observe_camera` über `_observe_window` in zwei unterschiedlichen
+Pfaden auf: `_changes` für die Zuordnung wackelnder Altdarts und `_observe_remaining` für den
+neuen Treffer. Das Cropping übersetzt die erweiterten Beobachtungen mit `dataclasses.replace`
+zurück; die neuen Diagnosefelder bleiben dabei erhalten. `_agreeing_tips` sieht dieselben
+Felder wie zuvor, bekommt aber vollständige/neue Achsenenden. Diese geänderten Eingaben können
+die Endwahl, Paarwahl und nachfolgende Altdartzuordnung ändern, wie die vier Fälle oben belegen.
+
+Leer- und Präsenzkriterien verwenden hingegen `_change_mask`, `_deviating_mask`, `_empty_check`,
+`_near_empty`, `_present` und die gespeicherten Silhouetten; sie rufen die neue Gruppierung nicht
+auf. Entnahmevorrang, feste Trefferreferenz, Leerschwellen und Phantomschutz sind im Quellcode
+unverändert. Die 85 Handplatzierungen liefern weiterhin 32/32 Leerentnahmen und 1 nicht einer
+Platzierung zugeordnetes Ereignis, genau wie die Basis. Das ersetzt nicht die gezielten Tests.
+Eine pauschale Behauptung unveränderter **Altdartbehandlung** wäre trotz unveränderten Quellcodes
+falsch: die oben dokumentierten Replayregressionen stehen ihr entgegen.
+
+## Laufzeit
+
+`observe_camera` wurde vor/nachher auf identischen bereits geladenen Vorher-/Nachher-Arrays und
+Kalibrierungen gemessen: ein warmer Durchlauf, dann drei Wiederholungen, Reihenfolge je
+Wiederholung/Bildsatz alterniert. Summiert werden die drei Kameras, Bildlesen ist ausgeschlossen.
+Live: alle 177 gebuchten Bildsätze in `pk16i1-final2-laufzeit-live/timing.json`.
+Hand: alle 85 Bildsätze in `pk16i1-final2-laufzeit-hand85/timing.json` (Frame 0, Szenenkompensation).
+
+| Bildsätze | Median vorher / nachher ms | Median der gepaarten Differenz ms | P90 / Maximum der Differenz ms | Bildsätze mit >10 ms Mehrlaufzeit |
+|---|---:|---:|---:|---:|
+| Schwarz, 90 | 91,19 / 82,94 | −9,88 | 16,95 / 38,27 | 15 |
+| Silber, 53 | 91,84 / 79,82 | −16,84 | 3,53 / 69,22 | 3 |
+| 07.11., 34 | 91,50 / 83,62 | −12,34 | 8,67 / 57,46 | 4 |
+| Hand, 85 | 86,38 / 76,04 | −12,92 | 10,80 / 267,25 | 10 |
+
+Der Median ist schneller, die Forderung **höchstens 10 ms zusätzlich für jeden einzelnen
+Bildsatz** wird damit nicht erfüllt. Teilstückfits und zusätzliche lokale Texturprüfungen
+kosten bei fragmentierten/mehrdeutigen Masken Zeit; kurze Masken können dagegen eine wesentlich
+kleinere finale Spitzenzone bekommen. Die Rohwiederholungen bleiben zur Trennung von
+Rechenaufwand und Rechnerstreuung erhalten. Keine Hardware-/Kameradurchsatzmessung.
+Der Replaymedian für `_evaluate` einschließlich Reinigung und Altdartauswertung beträgt
+Schwarz 210,51→204,41 ms, Silber 216,21→199,41 ms und 07.11. 217,64→212,55 ms.
+
+## Tests und Übergabe
+
+Gezielte Tests und anschließend genau eine volle Vision-Suite laufen strikt nacheinander,
+mit beiden Echtdatenvariablen, der Hauptprojekt-venv und dem Worktree-`PYTHONPATH`.
+Keine Änderung/Umbenennung bestehender `xfail(strict=True)`-Tests.
+Nach der Restfleckkorrektur: **351 bestanden**, einschließlich aller 16 neuen Tests sowie
+`test_detection_camera.py`, `test_detection_axis.py` und `test_detection_axis_safety.py`
+mit Echtdaten, 25,43 s. Protokoll `pk16i1-tests-betroffen-korrektur.txt`.
+Der vorherige breitere Lauf enthält 577 bestandene, 3 erwartete xfail und den anschließend
+behobenen Lichtwechsel-Fehler (803,82 s, `pk16i1-tests-betroffen.txt`). Darin waren alle
+Maschinen-, Leer-, Bewegungs- und PK-16c-Dateien grün bzw. erwartete xfail.
+Genau eine vollständige Vision-Suite auf dem finalen Code, mit beiden Echtdatenvariablen:
+**2541 bestanden, 1 übersprungen, 4 erwartete xfail, 0 fehlgeschlagen, 0 XPASS**,
+2229,65 s (**37:09 min**), Exitcode 0. Protokoll `pk16i1-vision-voll.txt`.
+Keine bestehenden Tests oder xfail-Markierungen geändert.
+
+Die vier unverändert erwarteten xfail sind einzeln:
+
+- `test_detection_review1.py::test_real_single_throws_are_not_flagged_wholesale_as_ambiguous`
+  (PK-16e/E-33, Mehrdeutigkeit im alten Einzelwurf-Replay).
+- `test_pk16c_entnahme.py::test_05_small_drift_and_light_preserve_board[0.7-3-True]`.
+- `test_pk16c_entnahme.py::test_05_small_drift_and_light_preserve_board[1.0--3-True]`.
+- `test_pk16c_entnahme.py::test_05_small_drift_and_light_preserve_board[1.5-3-True]`.
+
+Es gibt **keinen unerwartet bestandenen xfail**, also auch keine umetikettierte Verbesserung.
+Der eine Skip ist der optionale frische Kontrollsweep in `test_detection_safety_sweep.py:452`:
+`LOCALDARTS_SWEEP_CONTROL_SEED` war nicht gesetzt. Die vorhandenen Sweepfälle liefen;
+ein neuer unabhängiger Kontrollseed bleibt Aufgabe der Integration nach PK-16i-2.
+Die Maschinen-/Entnahme-/Phantomschutztests bleiben grün bzw. an den bekannten Driftgrenzen
+unverändert xfail. Das hebt die vier realen Feldregressionen oben nicht auf.
+
+Grenzen der Gruppierung: Eine gestützte Startachse braucht weiterhin mindestens 120 Pixel;
+lauter kleinere Stücke liefern keinen Treffer. Sehr kurze echte Spitzenreste hinter einer
+großen Lücke können durch die lokale Belegungsgrenze ausgeschlossen bleiben. Eine schon
+zusammenhängende Überlagerung mehrerer Darts wird nicht in einzelne Darts zerlegt. Die
+Mehrdeutigkeitsprüfungen müssen deshalb aktiv bleiben, und eine Ebenenkalibrierung allein
+beweist keine exakte 3D-Dartlänge. Keiner dieser untersuchten Datensätze ist unabhängiger Holdout.
+
+Offen für PK-16i-2 und Managerentscheidung: Spitzen als Messungen in die Fusion aufnehmen,
+die überlagerte falsche S20-Achse nicht allein per dritter Geraden stützen, vollständige
+Clusterfolgen statt isolierter Darts erneut prüfen. Die drei Altdartregressionen brauchen
+gegebenenfalls ein ausdrücklich abgegrenztes Automatenpaket; sie sind nicht durch eine
+Lockerung der `SICHER`-Regeln zu lösen. Den einzelnen verbliebenen groben Fehllagen fehlt
+weiterhin eine eigene Plausibilitätskennzeichnung. Laufzeitspitzen begrenzen und dann
+erneut messen. Unabhängiges Review durch eine frische andere Session steht aus.
