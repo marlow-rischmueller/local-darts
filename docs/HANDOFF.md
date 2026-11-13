@@ -130,6 +130,13 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   gewichtete Messung, dritte Kamera nutzen, grobe Widersprüche kennzeichnen, Silber ≤ 2 Feldfehler, Schwarz/Hand nicht
   schlechter (14/2, 78/7), kein neuer `SICHER`-Weg, E-40 erhalten, ≤ +10 ms; Ablation aller Kamerakombinationen.
   Danach: Managertests dateiweise, Review frisch High.
+- **20:55 Codex-5h-Limit („try again at 10:37 PM“)** während des abschließenden Sicherheitssweeps; kein Bericht,
+  uncommittet: `fuse.py` (+161), `test_detection_axis.py`, `test_detection_fuse.py` (Alttests geändert – im Review
+  prüfen), neu `test_pk16i2_fusion.py`, `docs/m3/PK-16i-2-fusion.md`. Gesichert `.local/backups/pk16i2-r1-20261113/`.
+  Kein Python-Prozess mehr aktiv. **Hintergrundbefehl wartet bis 22:39** und setzt dieselbe Session fort (Auftrag
+  `.local/prompts/pk16i2-impl-1-resume.md`, Protokoll `.local/reviews/pk16i2-impl-1b.log`). Endet die Manager-Session
+  vorher: `cd .local/worktrees/pk16i2 && codex exec resume 01a1d647-d245-7d42-b84a-9664af380720 -c
+  model_reasoning_effort="high" -c sandbox_mode="workspace-write" - < <Repo>/.local/prompts/pk16i2-impl-1-resume.md`.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
