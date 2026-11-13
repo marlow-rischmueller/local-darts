@@ -55,6 +55,17 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
 - **Runde 4 läuft** (gleiche Implementierer-Session `01a1d2bd-…`, High, Auftrag `.local/prompts/pk16i1-impl-4.md`,
   Protokoll `.local/reviews/pk16i1-impl-4.log`, Bericht `.local/reviews/pk16i1-impl-4.md`; keine volle Suite durch
   Codex, Messläufe einmal am Ende nacheinander). Danach Managertests in Gruppen, Review Runde 3 frisch.
+- **17:01 Runde 4 fertig** (Bericht `.local/reviews/pk16i1-impl-4.md`): Veto bei mehreren einzeln vollständigen
+  Dartformen; abgelehnte Einzelkomponenten behalten Baseline-Geometrie mit beiden Zweifelflags (H01A-02 wieder S1).
+  Schwarz 14/2, Silber 50/3, 07.11. 5/0, **Hand 78/7**; kein falsches `SICHER`; Entnahmen 32/32; Singleton Live
+  459/460, Hand 413/414; Laufzeit 78/262 > +10 ms, max. +45 ms, Median ~90 ms. Neu: `H01A-01` kein Ereignis → MISS
+  1823 mm (Reviewer prüft Kennzeichnung). Codex-Tests 256 grün, 3 xfail (Einzeldateien).
+- **Managerprüfung:** 23 Tests `test_pk16i_review2.py` scheitern auf `5ec35c4` (alter Baum, Echtdaten);
+  fuse 92, axis 237, axis_safety 62, replay 2, review1 67+1 xfail, evaluation_automat 13, safety_sweep 94 (+1 Skip
+  frischer Seed) grün (`.local/pk16j/pk16i1-r4-manager-*.txt`). Geänderter R3-Test nicht abgeschwächt (verlangt
+  weiter `mehrdeutig` und beide Zweifel, plus Baseline-Geometrie). **Worktree-Commit `198c118`.**
+- **Review Runde 3 läuft seit ca. 17:20** (frisch, High, read-only, Prompt `.local/reviews/pk16i1-review-prompt-3.md`,
+  Protokoll `.local/reviews/pk16i1-review-3.log`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
