@@ -15,7 +15,7 @@ Python-Prozesse mehr. Ergebnis: `docs/m3/PK-16-spieltest-2-ergebnis.md`; Rohprot
 - Neue Nutzerwünsche: PK-17a (Kamera-Vorwärmen beim Werkzeugstart), PK-17b (Korrektur per Drag-and-drop/Lupe/Pfeiltasten),
   PK-17c (Checkout-Vorschläge). Nebenbefunde PK-16j.
 - Daten: App-Daten vom 07.11. vorab kopiert nach `%USERPROFILE%\LocalDartsData\snapshots\live501-app-vor-2026-11-13`.
-  **Sicherung offen:** `\192.168.178.41\DevShare` (Z:) nicht erreichbar. Nach Erreichbarkeit und Nutzerfreigabe:
+  **Sicherung offen:** `\\192.168.178.41\DevShare` (Z:) nicht erreichbar. Nach Erreichbarkeit und Nutzerfreigabe:
   `powershell -ExecutionPolicy Bypass -File tools\Backup-Live501.ps1 -Generation 2026-11-13_live501 -Transfer`
   (neue Generation nötig; Standard ist die vom 07.11.).
 
