@@ -89,6 +89,12 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
 - **Runde 6 läuft** (Implementierer `01a1d2bd-…`, High, Auftrag `.local/prompts/pk16i1-impl-6.md`, Protokoll
   `.local/reviews/pk16i1-impl-6.log`): Komponentenherkunft durch alle Pfade, Geometrie unverändert, verlorene
   `SICHER` zählen.
+- **18:22 Runde 6 fertig** (`.local/reviews/pk16i1-impl-6.md`, Worktree-WIP-Commit `d991bf2`): Herkunft aus Rohpixeln
+  vor jeder Morphologie, Geometrie unverändert, alle Pfade erfasst; aber 588/727 Live-Aufrufe „mehrquellig“, alle 4
+  korrekten `SICHER` verloren (SICHER faktisch abgeschafft; in der App nur Anzeige `uncertain`). **E-40a:** Herkunft
+  nach baselinegleicher Rauschmorphologie, vor Achsschluss/Gruppierung/Anbindung.
+- **Runde 7 läuft** (Implementierer `01a1d2bd-…`, High, Auftrag `.local/prompts/pk16i1-impl-7.md`, Protokoll
+  `.local/reviews/pk16i1-impl-7.log`). Danach Managertests, Review Runde 5 frisch.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
