@@ -104,8 +104,9 @@ def test_capture_join_uses_command_id_not_time_or_visit():
     distractor = event(2, "COMMAND_REJECTED", reason="not_armed")
     assert pk16.capture_events(cap, [good, distractor]) == [good]
     assert pk16.capture_events({**cap, "seq": 8}, [good]) == []
-    with pytest.raises(ValueError, match="command_prefix"):
-        pk16.capture_events({"context": {"match_id": "m"}, "seq": 7}, [good])
+    unbound = {"context": {"match_id": "m"}, "seq": 7}
+    assert pk16.capture_events(unbound, [good]) == []
+    assert pk16.unbound_capture_reason(unbound) == "capture_without_game_binding"
 
 
 def test_sqlite_snapshot_includes_wal_and_preserves_source(tmp_path):
@@ -212,6 +213,32 @@ def test_audit_complete_synthetic_inventory(tmp_path):
     assert summary['completeness']['status'] == 'ok'
     assert summary['completeness']['findings'] == []
     assert summary['captures'] == summary['recorded_darts'] == 1
+
+
+@pytest.mark.parametrize('kind', ['reference_recapture', 'unbound_throw'])
+def test_audit_unbound_captures_are_counted_without_time_join(tmp_path, kind):
+    source, out, folder, cap = audit_fixture(tmp_path)
+    other = folder.parent / 'binding-2-seq-2'
+    unbound = dict(cap, capture_id=other.name, binding=2, seq=2, context={},
+                   detection=dict(kind=kind))
+    pk16.write_json(other / 'capture.json', unbound)
+    journal = folder.parent / 'events.jsonl'
+    lines = journal.read_bytes().splitlines(keepends=True)
+    row = dict(event_seq=3, at=1003, direction='capture',
+               message=dict(type='capture', capture_ref=dict(run_id='r', capture_id=other.name,
+                                                            binding=2, seq=2, path=str(other))),
+               prev_sha256=hashlib.sha256(lines[-1]).hexdigest())
+    journal.write_bytes(b''.join(lines) + (json.dumps(row) + '\n').encode())
+    before = pk16.inventory(source)
+    summary = pk16.audit(source, out)
+    assert summary['captures'] == 2
+    assert summary['recorded_darts'] == 1
+    expected = 'reference_recapture' if kind == 'reference_recapture' else 'capture_without_game_binding'
+    assert summary['unbound_capture_classes'] == {expected: 1}
+    captures = pk16.read_json(out / 'captures.json')
+    assert captures[1]['classification'] == 4
+    assert captures[1]['game_events'] == []
+    assert pk16.inventory(source) == before
 
 
 @pytest.mark.parametrize('damage', ['cross_run', 'unknown_id', 'wrong_path',

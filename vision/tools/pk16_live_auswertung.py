@@ -178,11 +178,20 @@ def reduce_darts(events: list[dict]) -> list[dict]:
 
 
 def capture_events(capture: dict, events: list[dict]) -> list[dict]:
-    context = capture["context"]
-    if not context.get("command_prefix"):
-        raise ValueError("capture missing command_prefix; refusing time-based join")
+    context = capture.get("context") or {}
+    if unbound_capture_reason(capture):
+        return []  # Deliberately no time/position fallback, including for throw captures.
     command_id = context["command_prefix"] + str(capture["seq"])
     return [e for e in events if e["match_id"] == context["match_id"] and e["command_id"] == command_id]
+
+
+def unbound_capture_reason(capture: dict) -> str | None:
+    if capture.get("detection", {}).get("kind") == "reference_recapture":
+        return "reference_recapture"
+    context = capture.get("context") or {}
+    if not context.get("match_id") or not context.get("command_prefix"):
+        return "capture_without_game_binding"
+    return None
 
 
 def timestamp(value) -> float:
@@ -352,8 +361,9 @@ def check_completeness(source: Path, events: list[dict]) -> dict:
             refs = [r for r in rows if r["message"].get("capture_ref", {}).get("capture_id") == cap["capture_id"]]
             if not refs:
                 fail("capture_without_journal", evidence)
-            compare(cap["context"], contexts.get(cap["binding"], {}), evidence,
-                    ("match_id", "visit_id", "command_prefix"))
+            if not unbound_capture_reason(cap):
+                compare(cap["context"], contexts.get(cap["binding"], {}), evidence,
+                        ("match_id", "visit_id", "command_prefix"))
             matches = capture_events(cap, events)
             for event in matches:
                 compare(cap["context"], event["data"], event["evidence"], ("visit_id",))
@@ -456,6 +466,7 @@ def audit(source: Path, output: Path) -> dict:
             record = {"run_id": cap["run_id"], "capture_id": cap["capture_id"], "evidence": evidence,
                       "captured_at": cap["captured_at"], "manifest": cap,
                       "classification": dart["classification"] if dart else 4,
+                      "not_comparable_reason": unbound_capture_reason(cap),
                       "dart_id": dart["dart_id"] if dart else None, "dart_outcome": dart,
                       "game_events": matches, "journal_evidence": [r["evidence"] for r in refs],
                       "output_count": len(output_rows),
@@ -497,6 +508,8 @@ def audit(source: Path, output: Path) -> dict:
                "status": "ok", "completeness": completeness,
                "source_files": len(before_inventory), "source_bytes_unchanged": True,
                "captures": len(captures),
+               "unbound_capture_classes": dict(Counter(c["not_comparable_reason"] for c in captures
+                                                        if c["not_comparable_reason"])),
                "capture_classifications": {k: sum(c["classification"] == k for c in captures) for k in CLASSES},
                "dart_classifications": {k: sum(d["classification"] == k for d in darts) for k in CLASSES},
                "database_event_types": dict(Counter(e["type"] for e in events)),
