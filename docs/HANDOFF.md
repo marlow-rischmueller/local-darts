@@ -2,6 +2,24 @@
 
 Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026: `docs/archiv/HANDOFF-bis-2026-11-07.md`.
 
+## Stand 13.11.2026, 11:50 MEZ: Managerwechsel Fable 5.2 → Opus 5.5 (Fable-Wochenlimit)
+
+Nutzerauftrag „Entwicklungsleitung übernehmen und autonom fortsetzen“: Codex `gpt-6.1-sol` bevorzugt, eine
+Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (Sicherheit vor Feldquote).
+
+- **Ursache „exit code 1“ der Runde 3:** Codex-5h-Limit um 10:56 („try again at 12:34 PM“), kurz nach dem
+  Singleton-Audit (`.local/pk16j/pk16i1-r3-equivalence.log`: Live 460 Aufrufe, 459 gleiche Geometrie, 1 explizite
+  Mehrdeutigkeit; Hand 403/399/4; kein verlorener Texturzweifel). Kein Bericht `pk16i1-impl-3.md`, nichts committet.
+  Kein Codex-Prozess lief bei Übernahme.
+- **Gesichert:** uncommittete Änderungen im Worktree `pk16i1` auf `3605a84` (`observe.py` +353/−60, `config.py`,
+  Doku, neu `vision/tests/test_pk16i_review1.py`) als `.local/backups/pk16i1-r3-20261113/uncommitted.patch` plus
+  Testdatei; Worktree unverändert.
+- **Fortsetzung:** Hintergrundbefehl wartet bis 12:36 und setzt dieselbe Session `01a1d2bd-16ef-73d1-bd6f-6e65c8d47860`
+  fort (High, Auftrag `.local/prompts/pk16i1-impl-3-resume.md`, Protokoll `.local/reviews/pk16i1-impl-3b.log`,
+  Bericht `.local/reviews/pk16i1-impl-3.md`). Endet die Manager-Session vorher, diesen Befehl von Hand neu starten.
+  Danach: Manager prüft, committet im Worktree, Review Runde 2 in frischer Codex-Session High (alle drei HOCH-Befunde
+  ausdrücklich nachprüfen).
+
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
 Nutzerauftrag „Autonome Entwicklungsleitung fortsetzen“ (E-38): Plan freigegeben, Codex-Wochenlimit vom Nutzer
