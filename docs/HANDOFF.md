@@ -110,6 +110,15 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   Fehllagen (H01, Silber S20) kennzeichnen.
 - **PK-16i-1 gemergt `3b25a80`** in `feature/mvp-auto-x01`. Gesamttests auf integriertem Stand laufen dateiweise
   nacheinander mit Echtdaten (`.local/pk16j/integration-3b25a80/summary.txt`, Speicherwächter < 2 GB → Stopp).
+- **Integrierte Vision-Suite 19:04–19:45 (dateiweise, Echtdaten): alles grün außer 1 Test**
+  (`test_detection_axis.py::test_detached_tips_in_all_cameras_give_the_true_position` erwartet `SICHER` für abgetrennte
+  Spitze, widerspricht E-40; Datei lief nach E-40 in keiner Runde). 3 xfail (PK-16c), 1 Skip (frischer Seed).
+  Freier RAM konstant 9,5–9,8 GB (Nutzerfrage zur Last: Speicherabbruch 13:32 entstand bei einem einzigen
+  pytest-Prozess über 37 min parallel zu Codex; dateiweise Prozesse sind die Regel). **Integration damit noch nicht
+  vollständig grün.**
+- **Testkorrektur läuft:** Worktree `pk16i1fix`, Branch `feature/pk16i1-axis-test` (ab `3a6e796`), Implementierer
+  `01a1d2bd-…` Medium, Auftrag `.local/prompts/pk16i1-fix-1.md`, Protokoll `.local/reviews/pk16i1-fix-1.log`; danach
+  kurzes frisches Review, Merge, Datei erneut. Dann PK-16i-2 (Auftrag bereit: `.local/prompts/pk16i2-impl-1.md`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
