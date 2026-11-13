@@ -12,6 +12,7 @@ class DetectionConfig:
     max_dart_length_mm: float = 180.0  # physische Obergrenze inkl. Reserve für einen rund 150-mm-Dart; in Bildpixel umgerechnet
     join_gap_fraction: float = 0.4    # maximale freie Lücke als Anteil der plausiblen Dartlänge im Bild (kein Boardebenen-Abstand)
     join_gap_support_ratio: float = 3.0  # freie Lücke höchstens dreimal so lang wie das kürzere belegte Stück: mindestens 1/4 lokale Längsevidenz
+    max_group_pieces: int = 256       # Arbeitsbudget nach Flächen-/Entfernungsfilter; darüber nur Hauptfläche, ausdrücklich unsicher
     axis_pixel_error_px: float = 1.0  # Untergrenze Lokalisierungsfehler je Achsenende, vor mm-Fehlerfortpflanzung
     axis_shape_error_px: float = 70.0  # Formfehler der Achse: Pixelbudget mindestens dieser Wert / Streckung (eingefroren Runde 4, Reserve 1,46, siehe PK-05-erkennung.md)
     hough_min_length_px: int = 12     # vier 3-px-Abschnitte für einen Achsenkandidaten

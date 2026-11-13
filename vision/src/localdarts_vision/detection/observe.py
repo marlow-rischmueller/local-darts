@@ -35,6 +35,7 @@ class CameraObservation:
 
     merged_components: int = 1     # Anzahl tatsächlich gruppierter Maskenkomponenten
     max_join_gap_px: float = 0.0    # größte überbrückte Lücke entlang der Suchachse (Bildpixel)
+    grouping_limited: bool = False  # Arbeitsbudget überschritten: keine Gruppierung, nie SICHER
 
 
 def _fail(cid: str, reason: str, area: int = 0) -> CameraObservation:
@@ -78,22 +79,41 @@ def _group_pieces(labels, stats, best, before, after, calibration, config):
     Stücke zählen; der gemeinsame Fit und alle bisherigen Gabel-/Breitenregeln
     prüfen danach die tatsächlichen Pixel. Unbenutzte Labels bleiben sichtbar.
     """
-    pieces = {}
-    for label in range(1, len(stats)):
-        if label != best and stats[label, cv2.CC_STAT_AREA] < config.tip_piece_min_px:
-            continue
+    def pixels(label):
         x, y, w, h = stats[label, :4]
         rows, cols = np.nonzero(labels[y:y+h, x:x+w] == label)
-        pieces[label] = np.column_stack([cols+x, rows+y]).astype(float)
-    main = pieces[best]
-    if not config.axis_close or len(pieces) == 1:
-        return main, {best}, False, 0.
-    limit = _dart_length_px(calibration, main.mean(axis=0), config)
-    # Entfernte Strukturen nicht fitten; sie zählen weiterhin als Zweitfläche.
+        return np.column_stack([cols+x, rows+y]).astype(float)
+
+    main = pixels(best)
+    if not config.axis_close:
+        return main, {best}, False, 0., False, None
     centre = main.mean(axis=0)
-    pieces = {i: p for i, p in pieces.items() if i == best or np.linalg.norm(p.mean(axis=0)-centre) <= limit}
-    fits = {i: _fit_axis(p, config) for i, p in pieces.items()}
+    limit = _dart_length_px(calibration, centre, config)
+    pieces = {best: main}
+    for label in range(1, len(stats)):
+        if label == best or stats[label, cv2.CC_STAT_AREA] < config.tip_piece_min_px:
+            continue
+        x, y, w, h = stats[label, :4]
+        nearest = np.clip(centre, [x, y], [x+w-1, y+h-1])
+        if np.linalg.norm(nearest-centre) > limit:
+            continue
+        p = pixels(label)
+        if np.linalg.norm(p.mean(axis=0)-centre) <= limit:
+            pieces[label] = p
+            if len(pieces) > config.max_group_pieces:
+                return main, {best}, True, 0., True, None
+    # Labelreihenfolge ist auch bei gleich großen Gruppen der bisherige Tie-Break.
+    pieces = dict(sorted(pieces.items()))
+    if len(pieces) == 1:
+        return main, {best}, False, 0., False, None
+    fits = {}
     states = {}
+    supports = {}
+
+    def axis(label):
+        if label not in fits:
+            fits[label] = _fit_axis(pieces[label], config)
+        return fits[label]
 
     def texture(label):
         if label not in states:
@@ -101,32 +121,51 @@ def _group_pieces(labels, stats, best, before, after, calibration, config):
             states[label] = _texture_state(before, after, p[:, 1], p[:, 0], config)
         return states[label]
 
-    chosen = (main, {best}, False, 0.)
+    def body(label):
+        if label not in supports:
+            supports[label] = _body_support(pieces[label], axis(label), config)
+        return supports[label]
+
+    chosen = (main, {best}, False, 0., False, None)
     score = len(main)
-    for seed, fit in fits.items():
+    for seed in pieces:
         # Eine Suchachse braucht selbst mindestens die bisherige Mindestfläche.
         # Ein schmaler Restfleck darf einem großen runden Flight keine Richtung
         # erfinden; kleine Spitzenstücke können einer gestützten Achse folgen.
-        if (len(pieces[seed]) < config.min_area_px or fit is None
-                or fit[4] < config.hough_min_length_px or fit[4] / fit[5] < config.min_elongation):
+        if len(pieces[seed]) < config.min_area_px or texture(seed) == "kept":
             continue
-        if texture(seed) == "kept":
+        fit = axis(seed)
+        if (fit is None
+                or fit[4] < config.hough_min_length_px or fit[4] / fit[5] < config.min_elongation):
             continue
         c, u = fit[:2]
         v = np.array([-u[1], u[0]])
         intervals = {}
         for label, p in pieces.items():
+            x, y, w, h = stats[label, :4]
+            corners = np.array([[x, y], [x+w-1, y], [x, y+h-1], [x+w-1, y+h-1]])
+            normal_bounds = (corners-c) @ v
+            bound = max(config.tip_band_px, fit[5], (np.ptp(normal_bounds)+1.)/4)
+            box_wide = np.ptp(normal_bounds)+1 > config.shaft_width_factor*fit[5]
+            if (not box_wide and (normal_bounds.min() > bound or normal_bounds.max() < -bound)
+                    or box_wide and (normal_bounds.min() > max(config.tip_band_px, fit[5])
+                                     or normal_bounds.max() < -max(config.tip_band_px, fit[5]))):
+                continue  # selbst die Bounding-Box kann das bisherige Band nicht erfüllen
             q = p-c
             t, n = q @ u, q @ v
             width = float(np.ptp(n)) + 1.
-            # Ein Flight darf breit sein; die Achse muss durch seinen mittleren
-            # Bereich laufen. Ein schmaler Körper liegt im engen Dartband.
+            # Ein Flight darf breit sein und die Achse im belegten Umriss
+            # schneiden. Ein schmaler Körper liegt im engen Dartband.
             band = max(config.tip_band_px, fit[5], width/4)
-            if abs(float((n.min()+n.max())/2)) > band:
+            wide = width > config.shaft_width_factor*fit[5]
+            if label != seed and ((not wide and abs(float((n.min()+n.max())/2)) > band)
+                                  or (wide and (n.min() > max(config.tip_band_px, fit[5])
+                                               or n.max() < -max(config.tip_band_px, fit[5])))):
                 continue
-            other = fits[label]
-            if (label != seed and other is not None and other[4]/other[5] >= config.min_elongation
-                    and other[5] <= config.shaft_width_factor*fit[5]):
+            if texture(label) == "kept":
+                continue
+            other = axis(label)
+            if (label != seed and not wide and other is not None and other[4]/other[5] >= config.min_elongation):
                 # Beide Enden einer schlanken Komponente müssen zur Geraden
                 # passen; ein kreuzender zweiter Schaft darf nicht verschwinden.
                 ends = (other[0] + np.array([other[2], other[3]])[:, None]*other[1] - c) @ v
@@ -168,15 +207,90 @@ def _group_pieces(labels, stats, best, before, after, calibration, config):
         refit = _fit_axis(pts, config)
         if refit is None or refit[4] > limit or refit[4]/refit[5] < config.min_elongation:
             continue
-        doubtful = any(texture(i) == "unknown" for i in members)
-        for i in members - {best}:
-            p, f = pieces[i], fits[i]
-            if f is not None:
-                tip_t = f[2] if f[6] == 1 else f[3]
-                doubtful |= _tip_zone_keeps_board(before, after, p, f[0], f[1], tip_t, f[6], config)
-        chosen = pts, members, doubtful, gap
+        normal = np.array([-refit[1][1], refit[1][0]])
+        narrow_width = min(axis(i)[5] for i in members if axis(i) is not None)
+        evidence_parts = []
+        body_labels = set()
+        for i in members:
+            q = pieces[i]-refit[0]
+            across = np.ptp(q @ normal)+1.
+            if (across > config.shaft_width_factor*narrow_width
+                    and np.ptp(q @ refit[1]) < across):
+                continue  # breite Queransicht des Flights, keine eigene Schaftachse
+            evidence = body(i)
+            if evidence is not None:
+                evidence_parts.append(evidence)
+                body_labels.add(i)
+        if not evidence_parts:
+            continue
+        body_fit = _fit_axis(np.vstack([e[0] for e in evidence_parts]), config)
+        if body_fit is not None:
+            c_body, u_body = body_fit[:2]
+            normal = np.array([-u_body[1], u_body[0]])
+            if any(np.max(np.abs((centers-c_body) @ normal)) > max(config.tip_band_px, body_width)
+                   for centers, body_width in evidence_parts):
+                continue
+            t, n = (pts-c_body) @ u_body, (pts-c_body) @ normal
+            low, high = _robust_ends(t, config)
+            length = high-low
+            refit = (c_body, u_body, low, high, length, len(pts)/max(length, 1.),
+                     widths_sign(t, n, low, high, config))
+        if refit[4] > limit or refit[4]/refit[5] < config.min_elongation:
+            continue  # ein vorhandener Schaft darf nicht zugunsten eines Nachbarstücks verschwinden
+        ends = _choose_tip_end(pts, *refit[:4], refit[6], calibration, config)
+        if ends is None:
+            continue
+        near_width, far_width = (ends[3], ends[4]) if ends[0] == 1 else (ends[4], ends[3])
+        if near_width > config.end_width_ratio*far_width:
+            tip_t = refit[2] if ends[0] == 1 else refit[3]
+            tip_label = min(members, key=lambda i: float(np.min(np.abs((pieces[i]-refit[0]) @ refit[1]-tip_t))))
+            if tip_label not in body_labels:
+                continue  # Plausibilität allein macht aus dem breiten Flightende keine Spitze
+        chosen = pts, members, any(texture(i) == "unknown" for i in members), gap, False, refit
         score = len(pts)
+    pts, members, doubtful, gap, limited, fitted = chosen
+    for i in members - {best}:
+        p, f = pieces[i], axis(i)
+        if f is not None:
+            tip_t = f[2] if f[6] == 1 else f[3]
+            doubtful |= _tip_zone_keeps_board(before, after, p, f[0], f[1], tip_t, f[6], config)
+    chosen = pts, members, doubtful, gap, limited, fitted
     return chosen
+
+
+def _body_support(pts, fit, config):
+    """Belegte schmale Körperachse; eine bloße Flightfläche liefert keine.
+
+    Abschnittsmitten wie im Achsfit. Bei Breitenkontrast zählt ein durchgehender
+    schmaler Lauf mit dem schon geforderten Schaft-Mindestlängenanteil. Ohne
+    Kontrast muss auch Länge/maximale Breite länglich sein, nicht nur Länge/
+    mittlere Breite (eine dünne Queransicht des Flights reicht dafür nicht).
+    """
+    if fit is None:
+        return None
+    c, u, low, high, length = fit[:5]
+    v = np.array([-u[1], u[0]])
+    t, n = (pts-c) @ u, (pts-c) @ v
+    bins = max(3, int(length/config.slice_px))
+    idx = np.clip(((t-low)/length*bins).astype(int), 0, bins-1)
+    mn, mx = np.full(bins, np.inf), np.full(bins, -np.inf)
+    np.minimum.at(mn, idx, n)
+    np.maximum.at(mx, idx, n)
+    occupied = np.isfinite(mn)
+    widths = np.where(occupied, mx-mn+1., 0.)
+    typical = float(np.percentile(widths[occupied], config.core_quantile))
+    if widths.max() <= config.shaft_width_factor*typical:
+        if length/widths.max() < config.min_elongation:
+            return None
+        return c+np.array([low, high])[:, None]*u, fit[5]
+    narrow = np.flatnonzero(occupied & (widths <= config.shaft_width_factor*typical))
+    runs = np.split(narrow, np.flatnonzero(np.diff(narrow) != 1)+1)
+    run = max(runs, key=len)
+    if len(run)/bins < config.shaft_min_fraction:
+        return None
+    tc = low+(run+.5)*length/bins
+    centers = c+tc[:, None]*u+((mn[run]+mx[run])/2)[:, None]*v
+    return centers, typical
 
 
 def _fit_axis(pts: np.ndarray, config: DetectionConfig):
@@ -417,23 +531,47 @@ def _tip_zone_keeps_board(before, after, pts, c, u, t_tip, sign, config) -> bool
     Fläche. Das Faktorraster ist dicht genug, dass ein Faktor dazwischen eine texturierte Gruppe nicht verfehlt."""
     zone = ((pts - c) @ u - t_tip) * sign <= config.tip_zone_px
     rows, cols = pts[zone, 1].astype(int), pts[zone, 0].astype(int)
+    if len(rows) == 0:
+        return False
+    # Die R1-Entscheidung verlangt eine vollständige 3x3-Fläche. Ihre möglichen
+    # Nachbarschaften einmal im lokalen Ausschnitt bestimmen, statt für jede
+    # Kennlinie immer wieder Raster anzulegen und zu erodieren.
+    index = np.full((np.ptp(rows)+3, np.ptp(cols)+3), -1, np.int32)
+    rr, cc = rows-rows.min()+1, cols-cols.min()+1
+    index[rr, cc] = np.arange(len(rows))
+    yy, xx = np.nonzero(cv2.erode((index >= 0).astype(np.uint8), np.ones((3, 3), np.uint8), borderValue=0))
+    if len(yy) == 0:
+        return False
+    dy, dx = np.mgrid[-1:2, -1:2]
+    neighbors = index[yy[:, None]+dy.ravel(), xx[:, None]+dx.ravel()]
     b, a = before[rows, cols].astype(float), after[rows, cols].astype(float)
     if a.ndim == 2:
         b, a = b.mean(axis=1), a.mean(axis=1)
     for gain in config.shadow_gains:
         rest = a - gain * b
-        for centre in np.unique(np.round(rest / config.shadow_band)) * config.shadow_band:
+        centres = np.unique(np.round(rest / config.shadow_band)) * config.shadow_band
+        values = rest[neighbors]
+        # Ein Intervall muss alle neun Restwerte enthalten können. Die Reserve
+        # betrifft nur Gleitkommarundung beim Vorfilter; der anschließende Test
+        # nutzt exakt die bisherige abs(rest-centre)-Bedingung.
+        rounding = 4*np.finfo(float).eps*(np.abs(rest).max()+np.abs(centres).max()+config.shadow_band)
+        starts = np.searchsorted(centres, values.max(axis=1)-config.shadow_band-rounding, side="left")
+        stops = np.searchsorted(centres, values.min(axis=1)+config.shadow_band+rounding, side="right")
+        valid = starts < stops
+        changes = (np.bincount(starts[valid], minlength=len(centres)+1)
+                   - np.bincount(stops[valid], minlength=len(centres)+1))
+        candidates = centres[np.cumsum(changes[:-1]) > 0]
+        for centre in candidates:
             group = np.abs(rest - centre) <= config.shadow_band
+            if not group[neighbors].all(axis=1).any():
+                continue
             if (group.sum() < config.tip_piece_min_px or b[group].std() < config.light_min_texture
                     or a[group].std() < config.const_after_std  # konstant: Das Band allein trennt keinen einfarbigen Dart
                     or a[group].mean() >= b[group].mean()):  # Schatten dunkeln ab
                 continue
             if np.corrcoef(b[group], a[group])[0, 1] < config.light_corr:
                 continue
-            patch = np.zeros((rows.max() - rows.min() + 1, cols.max() - cols.min() + 1), np.uint8)
-            patch[rows[group] - rows.min(), cols[group] - cols.min()] = 1
-            if cv2.erode(patch, np.ones((3, 3), np.uint8), borderValue=0).any():  # Fläche, keine weiche Dartkante
-                return True
+            return True  # dieselbe 3x3-Fläche, dieselben photometrischen Bedingungen
     return False
 
 
@@ -456,11 +594,11 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
         return _fail(cid, "keine_aenderung", area)
     if area < config.min_area_px:
         return _fail(cid, "zu_klein", area)
-    pts, members, doubtful_piece, gap = _group_pieces(labels, stats, best, before, after, calibration, config)
+    pts, members, doubtful_piece, gap, grouping_limited, group_fit = _group_pieces(labels, stats, best, before, after, calibration, config)
     texture = _texture_state(before, after, pts[:, 1].astype(int), pts[:, 0].astype(int), config)
     if texture == "kept":
         return _fail(cid, "lichtaenderung", area)
-    fit = _fit_axis(pts, config)
+    fit = group_fit if group_fit is not None else _fit_axis(pts, config)
     if fit is None:
         return _fail(cid, "nicht_laenglich", area)
     c, u, tmin, tmax, length, width, sign = fit
@@ -498,7 +636,7 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
             pixel_budget += abs(float((pixel - c) @ u)) * np.sin(np.deg2rad(config.hough_theta_deg / 2))
         errors.append(float(np.linalg.norm(normal @ jacobian)) * pixel_budget)
     core_width_mm = _core_width_px(pts, c, u, t_tip, t_far, config) * lateral_mm_per_px
-    ambiguous = (_structure_residual(pts, c, u, tmin, tmax, sign, config) > config.structure_residual
+    ambiguous = (grouping_limited or _structure_residual(pts, c, u, tmin, tmax, sign, config) > config.structure_residual
                  or _forked(pts, c, u, tmin, config, sign)
                  or not config.min_core_width_mm <= core_width_mm <= config.max_core_width_mm
                  or any(int(a) >= max(config.min_second_area_px, config.second_area_fraction * area) for i, a in enumerate(areas, 1) if i not in members))
@@ -507,4 +645,4 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
                              ((float(mm[0][0]), float(mm[0][1])), (float(mm[1][0]), float(mm[1][1]))),
                              ambiguous, tip_ambiguous, texture == "unknown",
                              (float(lo_mm[0]), float(lo_mm[1])), (float(hi_mm[0]), float(hi_mm[1])), w_lo, w_hi,
-                             tuple(errors), elongation, core_width_mm, len(members), gap)
+                             tuple(errors), elongation, core_width_mm, len(members), gap, grouping_limited)

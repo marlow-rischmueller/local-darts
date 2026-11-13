@@ -368,3 +368,326 @@ gegebenenfalls ein ausdrücklich abgegrenztes Automatenpaket; sie sind nicht dur
 Lockerung der `SICHER`-Regeln zu lösen. Den einzelnen verbliebenen groben Fehllagen fehlt
 weiterhin eine eigene Plausibilitätskennzeichnung. Laufzeitspitzen begrenzen und dann
 erneut messen. Unabhängiges Review durch eine frische andere Session steht aus.
+
+## Runde 2: Laufzeit und Nachbardarts (13.11.2026)
+
+Dieser Nachtrag ergänzt die Messgeschichte der Runde 1. Der Zwischencommit ist
+`b9161d7`; die Änderungen dieser Runde bleiben uncommittet und sind nicht freigegeben.
+Kein Hardwarezugriff, keine Originaldaten-/Kalibrierungsänderung, kein Holdout.
+`machine.py`, `fuse.py` und die Manager-Dokumente bleiben unverändert.
+
+### Aufwand begrenzen, Texturentscheidung erhalten
+
+Alle 32 bisherigen Bildsätze mit mehr als 10 ms zusätzlichem Aufwand wurden einzeln
+profiliert. Die vollständigen Komponenten-, Fit- und Funktionszahlen stehen in
+`pk16i1-r2-final-live/r1-spitzenprofil.json`. Bei `0004_H01A-01` hatten die drei
+Kameras 373/342/348 relevante Stücke und 100/223/172 Achsfits. Andere Spitzen
+entstanden schon bei wenigen Stücken durch wiederholte photometrische Gruppen
+in `_tip_zone_keeps_board` (z. B. H10A-02 S15: 99 ms in drei Aufrufen im Profil).
+Profilzeiten enthalten Instrumentierungsaufwand; sie ersetzen nicht die gepaarte
+Laufzeitmessung. Es gab keine exponentielle Teilmengensuche: Aufwand entstand
+durch jede Startachse gegen viele Stücke sowie wiederholte Fits und Texturarbeit.
+Die lesbare Zuordnung **jedes** der 32 Einzelfälle einschließlich Fit- und
+Stückzahlen steht in `pk16i1-r2-final-live/ursachen-spitzen.md`.
+
+Fläche und Bounding-Box-Abstand filtern vor dem Fit; Pixel werden nur aus dem
+Komponentenausschnitt gelesen. Fits, Körperstützen und Texturzustände sind je Stück
+zwischengespeichert. Nur die endgültig gewählte Gruppe erhält zusätzliche lokale
+Spitzentexturprüfungen. Die Schattenprüfung berechnet mögliche vollständige
+3×3-Nachbarschaften einmal lokal und überspringt photometrische Intervalle, die
+keine solche Fläche enthalten können. Die anschließenden Pixel-, Varianz- und
+Korrelationsbedingungen entsprechen exakt Runde 1; 32 unabhängige Oracle-Fälle
+prüfen dies für Grau-/Farbbilder, Löcher und Randlagen.
+
+Einziger neuer Parameter: `max_group_pieces=256`, Einheit **Komponenten** nach
+Flächen-/Entfernungsfilter. Das ist ein Ressourcenbudget, keine geometrische
+Erkennungsschwelle. Bei Überschreitung wird die unveränderte Hauptfläche verwendet,
+`grouping_limited=True` gesetzt und die Beobachtung ausdrücklich mehrdeutig sowie
+texturunsicher; damit entsteht kein `SICHER`. Ein eigener Test prüft Ergebnis und
+maximal einen Achsfit im Rückfall. Die Arbeit der Gruppensuche ist damit begrenzt;
+die unvermeidliche Masken-/Komponentenberechnung bleibt von der Bildgröße abhängig.
+
+Die bereits vorhandenen Läufe `pk16i1-r2-perf-live` und `pk16i1-r2-perf-hand85`
+isolieren diese Optimierung **vor** den folgenden Geometriekorrekturen. Feld und
+Position sind dort gegenüber `pk16i1-final2` für sämtliche Darts exakt gleich.
+Sie wurden wiederverwendet. Der abschließende Lauf enthält zusätzlich die
+beabsichtigten Geometrieänderungen; jede Positions-/Feldabweichung wird separat
+in `r2-details.json` erfasst, nicht als Optimierungsparität ausgegeben.
+
+### Gruppierung an tatsächlich sichtbaren Körperstücken prüfen
+
+Rote synthetische Tests zeigten drei Fehler: Ein größeres benachbartes Barrel
+konnte die Achse eines bereits sichtbaren Schafts überstimmen; ein dünner quer
+gesehener Flight wurde wegen seiner mittleren Breite als Körperachse behandelt;
+Boardplausibilität konnte das breite Flightende zur Spitze machen, obwohl dort
+kein Körperstück lag. Die drei Tests in `test_pk16i_nachbarn.py` bestehen nach
+der Korrektur. Bestehende Tests und xfail-Markierungen wurden nicht abgeschwächt.
+
+Eine Startfläche darf ihre eigene Achse stützen. Breite Flights müssen die
+Suchachse innerhalb ihres belegten Umrisses schneiden, brauchen aber keine
+eigene parallele Längsachse. Die gemeinsame Richtung wird anschließend aus den
+belegten schmalen Körperabschnitten bestimmt: vorhandene Abschnittsmitten,
+Breitenfaktor, Breitenquantil und Schaft-Mindestanteil werden wiederverwendet.
+Körperstützen, die dieser gemeinsamen Achse widersprechen, verwerfen die Gruppe.
+Die Enden stammen weiterhin aus tatsächlichen Gruppenpixeln; es wird nichts
+verlängert. Wenn nur das breite Flightende auf dem Board plausibel wäre, muss
+dort auch eine Körperstütze vorhanden sein. Keine Erkennungsschwelle wurde verändert.
+
+### Altdartursache: Korrektur der Vermutung aus Runde 1
+
+Die instrumentierten vollständigen Szenen HB2, H07A, HB1 und P08 protokollieren
+`_remember`, `_observe_remaining`, Maskenüberlappungen und `_accept_wobble`.
+`_remember` speichert `_change_mask & _deviating_mask`, **nicht** die gruppierte
+Beobachtungsmaske. Die gespeicherten Flächen waren vor/Runde 1 identisch. Bei
+HB2-02 und H07A-02 gab es keine Wackelbereinigung, die neue Teile entfernte.
+Nur HB2-03 verlor in Runde 1 S16-Komponenten mit 6476 und 250 Pixeln, als Folge
+der schon falschen HB2-02-Position. Die korrigierte Gruppierung behebt HB2-02
+und anschließend HB2-03, ohne Automatenänderung und ohne diese Entfernung.
+
+H07A-02: Der quer sichtbare Flight hatte 829 Pixel, das echte Barrel 786 Pixel.
+Seine alte Eigenachse durfte das Barrel nicht abweisen. Die neue Körperachse
+verbessert die Lage deutlich, liegt aber weiter im falschen Doppelring. Ein
+weiteres Spitzenstück bleibt mit erhaltener Textur ausgeschlossen. Eine Anpassung
+von Textur- oder Ringschwellen wäre hier keine begründete Lösung.
+
+P08-03: S16 verband in Runde 1 den Hauptflight (8294 Pixel) mit dem benachbarten
+Barrel (293 Pixel) statt dem echten Barrel (256 Pixel). Dessen größere Fläche
+gewann, obwohl seine Richtung dem schon sichtbaren Schaft widersprach. Die neue
+Körperprüfung beseitigt dies. S20 zeigt zusätzlich überlagerte Flightteile;
+deren breites Ende darf keine neue Spitze begründen. Die genaue Restlage wird
+unten mit Feld und Abstand ausgewiesen.
+
+HB1-05: Die Eingangsbilder von S20 waren vor/Runde 1 identisch; es gab dort weder
+eine zusätzliche Entfernung noch eine Gruppierung. Echte separate Reste mit
+236/170 Pixeln behalten nach der bestehenden Prüfung die Boardtextur und werden
+nicht angebunden. Die alte kurze morphologische Schließung änderte den Fit der
+abgeschnittenen Hauptfläche; die nachfolgende Paarwahl verstärkt diesen Unterschied.
+Eine sichere Trennung der schon zusammenhängenden Überlagerung bzw. eine andere
+Paarwahl wäre ein größeres Paket. Die Texturprüfung wird dafür nicht gelockert.
+
+### Abschlussmessung Runde 2
+
+Alle Pfade in diesem Abschnitt liegen unter `C:/Users/Darts/Projects/CustomDartSoftware/.local/pk16j/`. Live wurde genau einmal mit `vision/tools/pk16j_replay.py run` aus dem Worktree gerechnet, Hand genau einmal mit den zwei freigegebenen Datensätzen, `--lage szene --modus automat --frame 0`. Keine weiteren Datensätze wurden untersucht. Beide Laufzeitmessungen liefen anschließend einzeln mit einem warmen und drei alternierend angeordneten Messdurchläufen auf bereits geladenen identischen Bildern/Kalibrierungen.
+
+| Datensatz | Baseline richtig/falsch | Runde 1 | Runde 2 | Repariert / verschlechtert gegen Baseline | Drei Achsen vorher / R1 / R2 | SICHER R2 / falsch SICHER |
+|---|---:|---:|---:|---:|---:|---:|
+| Schwarz | 3/13 | 14/2 | 15/1 | 13 / 1 | 74 / 87 / 89 | 0 / 0 |
+| Silber | 49/4 | 51/2 | 50/3 | 2 / 1 | 31 / 53 / 53 | 3 / 0 |
+| 07.11. | 1/4 | 5/0 | 5/0 | 4 / 0 | 29 / 32 / 31 | 0 / 0 |
+| Hand85 | 70/15 | 74/11 | 79/6 | 10 / 1 | 68 / 80 / 81 | 1 / 0 |
+
+Schwarz zählt 16 explizit bestätigte Darts von 90, 07.11. fünf von 34; übrige Darts sind unbestätigt. Silber zählt alle 53 einschließlich impliziter Bestätigung. Hand zählt alle 85 einschließlich einer Nichterkennung. Die Wahrheitsklassen werden getrennt ausgewiesen:
+
+| Datensatz / Wahrheitsklasse | n | Baseline richtig/falsch | R1 | R2 |
+|---|---:|---:|---:|---:|
+| Schwarz / akzeptiert_unbestaetigt | 74 | unbewertet | unbewertet | unbewertet |
+| Schwarz / bestaetigt_feld_korrigiert | 14 | 1/13 | 12/2 | 14/0 |
+| Schwarz / bestaetigt_lage_korrigiert | 2 | 2/0 | 2/0 | 1/1 |
+| Silber / bestaetigt_feld_korrigiert | 4 | 0/4 | 3/1 | 2/2 |
+| Silber / bestaetigt_lage_korrigiert | 14 | 14/0 | 13/1 | 13/1 |
+| Silber / implizit_bestaetigt | 35 | 35/0 | 35/0 | 35/0 |
+| 07.11. / akzeptiert_unbestaetigt | 29 | unbewertet | unbewertet | unbewertet |
+| 07.11. / bestaetigt_feld_korrigiert | 3 | 0/3 | 3/0 | 3/0 |
+| 07.11. / bestaetigt_lage_korrigiert | 2 | 1/1 | 2/0 | 2/0 |
+| Hand85 / feld_sicher | 50 | 40/10 | 42/8 | 46/4 |
+| Hand85 / grenznah | 35 | 30/5 | 32/3 | 33/2 |
+
+Die unveränderte Automatenlogik meldet **32/32 Hand-Entnahmen**, wie Baseline und Runde 1. `SICHER` bleibt je Datensatz bei 0/3/0/1; kein falsches `SICHER` in den bewertbaren Wahrheitsklassen.
+
+| Bildsätze | Median Baseline / R2 (ms) | Median Differenz (ms) | Maximum Differenz R1 → R2 (ms) | >+10 ms R1 → R2 |
+|---|---:|---:|---:|---:|
+| Schwarz, 90 | 93.40 / 47.48 | -46.78 | 38.27 → -10.71 | 15 → 0 |
+| Silber, 53 | 90.35 / 44.48 | -45.39 | 69.22 → -16.29 | 3 → 0 |
+| 07.11., 34 | 93.40 / 49.53 | -43.99 | 57.46 → -20.45 | 4 → 0 |
+| Hand85, 85 | 88.15 / 46.66 | -39.86 | 267.25 → 93.08 | 10 → 1 |
+
+Damit bleiben **1/262 Ausnahmen**, Maximum +93,08 ms bei `0004_H01A-01`. Im gezielten Profil nach der einzigen Vollmessung brauchen die drei Gruppensuchen 44/105/73 ms (inklusive Profilaufwand). Auch nach Flächen-/Entfernungsfilter bleiben viele Stücke unter dem 256er-Budget: die Suchachsen prüfen weiterhin viele mögliche Körper/Flights; 65/60 Texturzustände werden in S16/S20 ausgewertet. Das ist eine begrenzte, aber weiterhin quadratische Gruppensuche, keine unbegrenzte Vollbild-/Teilmengenoperation. Eine weitere Absenkung des Budgets nur für diesen Datensatz wurde verworfen; konservativer Rückfall würde Ergebnisse verändern. Das Laufzeitziel für **jeden** Bildsatz ist daher nicht vollständig erfüllt. Profil: `pk16i1-r2-final-live/r2-spitzenprofil.json`.
+
+#### Alle Feldänderungen gegenüber Runde 1
+
+| Datensatz / Dart | Wahrheit | Klasse | Feld A → B | Abstand A → B (mm) | Positionsänderung (mm) | Einordnung |
+|---|---|---|---|---:|---:|---|
+| Schwarz / v0008-d3 (2026-11-12T232929-341536Z-37b33cfd661342ec9b5ef0004e1113fc) | T4 | bestaetigt_feld_korrigiert | S4 → T4 | 6.82 → 1.01 | 7.27 | repaired |
+| Schwarz / v0001-d2 (2026-11-12T235320-931528Z-6ef41a7c062c47b4ae2b11e85ad1d561) | None | akzeptiert_unbestaetigt | T20 → S20 | — → — | 4.20 | unconfirmed |
+| Schwarz / v0003-d2 (2026-11-12T235320-931528Z-6ef41a7c062c47b4ae2b11e85ad1d561) | None | akzeptiert_unbestaetigt | T12 → S5 | — → — | 8.72 | unconfirmed |
+| Schwarz / v0004-d3 (2026-11-12T235320-931528Z-6ef41a7c062c47b4ae2b11e85ad1d561) | D20 | bestaetigt_feld_korrigiert | S20 → D20 | 4.71 → 4.44 | 1.99 | repaired |
+| Schwarz / v0005-d2 (2026-11-12T235320-931528Z-6ef41a7c062c47b4ae2b11e85ad1d561) | S12 | bestaetigt_lage_korrigiert | S12 → S5 | 7.95 → 5.91 | 5.31 | degraded |
+| Silber / v0008-d2 (2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d) | T20 | bestaetigt_feld_korrigiert | T20 → S20 | 2.58 → 2.59 | 0.71 | degraded |
+| Hand85 / 0015_P03-03 (probe-2026-11-06) | S25 | feld_sicher | S6 → S25 | 21.12 → 17.15 | 17.55 | repaired |
+| Hand85 / 0031_P06-03 (probe-2026-11-06) | S3 | grenznah | T17 → S3 | 21.20 → 10.20 | 24.71 | repaired |
+| Hand85 / 0041_P08-03 (probe-2026-11-06) | S9 | feld_sicher | S12 → S9 | 53.91 → 1.67 | 52.47 | repaired |
+| Hand85 / 0050_HB2-02 (haupt-teil1-2026-11-06) | S25 | feld_sicher | S16 → S25 | 30.57 → 4.52 | 28.36 | repaired |
+| Hand85 / 0051_HB2-03 (haupt-teil1-2026-11-06) | S25 | feld_sicher | S5 → S25 | 31.41 → 5.25 | 34.43 | repaired |
+| Hand85 / 0079_H07A-02 (haupt-teil1-2026-11-06) | S7 | grenznah | S19 → D7 | 41.55 → 4.65 | 43.01 | changed_wrong |
+
+Die zwei unbestätigten Feldwechsel (beide Schwarz 2: `v0001-d2` und `v0003-d2`) werden nicht als Fehler gewertet: geändert hat sich die gestützte Achsen-/Paarlage, es gibt keine unabhängige bestätigte Feldwahrheit. Die Rohbeobachtungen und Koordinaten bleiben zur Sichtprüfung erhalten.
+
+Beide S15-Nachherbilder wurden einzeln gesichtet: v0001-d2 zeigt zwei getrennte
+Schaftprojektionen, v0003-d2 stark überlagerte Schäfte/Flights. Die angebundenen
+Stückzahlen bleiben in allen Kameras jeweils unverändert (2/4/1 bzw. 2/2/1).
+v0001-d2 verschiebt sich bei unveränderter Dreikamerastützung um 4,20 mm,
+v0003-d2 beim unveränderten Paar S15/S16 um 8,72 mm. Daraus lässt sich ohne
+Bestätigung weder das alte noch das neue Feld als richtig ableiten.
+
+Es gibt 206 Feld-/Positionsabweichungen gegenüber Runde 1; **jede einzelne** steht in `pk16i1-r2-final-live/abweichungen-r1.md` und maschinenlesbar in `r2-details.json`. Die reine Optimierung hatte null Abweichungen. Gegen die ursprüngliche Baseline gibt es 32 positive Positionsfehlerdifferenzen, ebenfalls einzeln in `lageverschlechterungen-baseline.md`; auch kleinste Änderungen werden nicht verschwiegen. Keine bestätigte Position wird in R2 um mehr als 10 mm schlechter als in Runde 1.
+
+#### Spitzen, Ablehnungen und grobe Fehllagen
+
+Anzahl Spitzen über 40 mm / Anzahl gefundener Spitzen gegen **explizit bestätigte Positionen**, Kamerareihenfolge S15 / S16 / S20. Die Nenner steigen durch neu gefundene Achsen.
+
+| Datensatz | Baseline | Runde 1 | Runde 2 |
+|---|---|---|---|
+| Schwarz | 10/16 / 12/13 / 3/15 | 2/16 / 1/16 / 1/16 | 1/16 / 1/16 / 1/16 |
+| Silber | 1/16 / 0/7 / 1/18 | 0/18 / 0/18 / 1/18 | 0/18 / 0/18 / 1/18 |
+| 07.11. | 2/4 / 2/3 / 3/4 | 0/4 / 1/4 / 0/4 | 0/4 / 1/4 / 1/4 |
+| Hand85 | 20/80 / 24/78 / 19/77 | 3/83 / 8/83 / 10/82 | 4/83 / 6/83 / 11/83 |
+
+Ergänzend der bisherige, schwächere **Endberichts-Positionsproxy** für alle Darts, auch unbestätigte (Anzahl >40 mm / gefunden; keine unabhängige Wahrheit):
+
+| Datensatz | Baseline | Runde 1 | Runde 2 |
+|---|---|---|---|
+| Schwarz | 36/87 / 35/85 / 23/81 | 7/90 / 4/89 / 4/88 | 6/90 / 4/90 / 4/89 |
+| Silber | 2/49 / 0/34 / 1/52 | 1/53 / 0/53 / 1/53 | 1/53 / 0/53 / 1/53 |
+| 07.11. | 12/33 / 9/32 / 6/31 | 0/33 / 2/33 / 1/33 | 1/33 / 3/33 / 3/32 |
+
+Die 07.11.-Übertragbarkeit ist damit **nicht durchgehend besser als Runde 1**: eine dreiachsige Beobachtung weniger und zusätzliche grobe Spitzenabstände gegen den unbestätigten Proxy. Das wird trotz unverändert 5/5 bestätigter Felder nicht als Erfolg verdeckt.
+
+| Datensatz / Kamera | nicht_laenglich Baseline / R1 / R2 | mehrdeutig Baseline / R1 / R2 |
+|---|---:|---:|
+| Schwarz / S15 | 2 / 0 / 0 | 17 / 16 / 17 |
+| Schwarz / S16 | 5 / 1 / 0 | 12 / 8 / 10 |
+| Schwarz / S20 | 7 / 1 / 0 | 24 / 34 / 34 |
+| Silber / S15 | 4 / 0 / 0 | 2 / 2 / 2 |
+| Silber / S16 | 18 / 0 / 0 | 2 / 3 / 2 |
+| Silber / S20 | 1 / 0 / 0 | 4 / 5 / 4 |
+| 07.11. / S15 | 1 / 1 / 1 | 5 / 6 / 6 |
+| 07.11. / S16 | 2 / 1 / 1 | 5 / 3 / 4 |
+| 07.11. / S20 | 3 / 1 / 2 | 13 / 12 / 10 |
+
+Silber S16: Die ursprüngliche Diagnose zählte 19 Ausfälle; das eingefrorene Replay weist davon 18 als `nicht_laenglich` und einen als `lichtaenderung` aus. Beide Runden finden alle 53 S16-Achsen. Alle weiteren Gründe, Achsenquerabstände, Median/P90/Maximum der Spitzenabstände und Replaylaufzeiten stehen vollständig in `extended-metrics.json`; Hand nach Kamera in `pk16i1-r2-final-hand85/summary.json`.
+
+Grobe fusionierte Fehllagen >50 mm gegen explizite Positionen: Schwarz 1→0→0, Silber 1→1→1, 07.11. 3→0→0. Hand R2 bleibt bei H01A-01 und HB1-05.
+
+#### Einzelne Abnahmefälle und verbleibende Regressionen
+
+| Fall | Baseline Feld / Positionsfehler mm | Runde 1 | Runde 2 | Befund |
+|---|---|---|---|---|
+| Hand HB2-02 | S25 / 6,40 | S16 / 30,57 | S25 / 4,52 | Querflight/Barrel stützen gemeinsame Körperachse; repariert |
+| Hand HB2-03 | S25 / 5,20 | S5 / 31,41 | S25 / 5,25 | Falsche Besitz-/Wackelkaskade nach HB2-02 entfällt |
+| Hand H07A-02 | S7 / 9,88 | S19 / 41,55 | D7 / 4,65 | Lage besser, bestätigtes Feld weiter falsch; keine Ringschwellenkorrektur |
+| Schwarz 2 v0006-d2 | T5 / 19,28 | S5 / 24,57 | S5 / 2,50 | Sichtbare Körperstütze verbessert gemeinsame Achse |
+| Hand P08-03 | S12 / 21,47 | S12 / 53,91 | S9 / 1,67 | Nachbarbarrel widerspricht sichtbarem Schaft und wird verworfen |
+| Hand HB1-05 | S16 / 64,36 | D16 / 164,98 | D16 / 164,98 | Zusammenhängende Überlagerung und ungünstige Paarwahl; ungelöst |
+| Schwarz 2 v0005-d2 | S12 / 11,58 | S12 / 7,95 | S5 / 5,91 | Neue bestätigte Feldregression trotz genauerer Position |
+| Silber v0008-d2 | S20 / 14,41 | T20 / 2,58 | S20 / 2,59 | Reparatur aus R1 geht verloren, neue Dreikamerastützung statt Paar S15/S16 |
+| Silber v0013-d3 | MISS / 93,93 | S18 / 88,55 | S18 / 88,55 | Weiter falsches Paar S15/S20; ausdrücklich PK-16i-2 |
+
+Die neue Schwarz-Regression ist kein angebundener Nachbardart: die Stückzahlen
+bleiben S15/S16/S20 bei 3/3/2 und die Fusion verwendet weiter S15/S16. Die neue
+Körperachse bringt die S15-Spitze von etwa 6,10 auf 0,83 mm an die Klickposition;
+der resultierende Geradenschnitt liegt trotzdem im Nachbarfeld. Das alte Feld
+durch eine schlechtere Achse wiederherzustellen wäre eine Datenanpassung.
+Silber v0008-d2 wechselt bei praktisch gleichem Positionsfehler auf die andere
+Ringseite; ein Schwellen- oder Kalibrierungseingriff wurde ebenfalls verworfen.
+
+Für Silber v0013-d3 lassen sich **nicht alle Kameras als richtig bestätigen**:
+
+| Kamera | Spitze zur bestätigten Position Baseline / R1 / R2 (mm) | Bewertung |
+|---|---:|---|
+| S15 | nicht gefunden / 9,70 / 9,65 | wiedergewonnene, brauchbare Beobachtung |
+| S16 | 3,53 / 3,43 / 3,43 | leicht besser |
+| S20 | 93,93 / 93,86 / 93,86 | minimal besser, weiterhin grob falsch |
+
+Die S20-Achse bleibt eine durch die überlagerte Struktur gestützte falsche
+Beobachtung; die Fusion darf sie nicht dem guten S16-Paar vorziehen. `fuse.py`
+wurde nicht geändert. Die dafür erforderliche Fusionsarbeit ist keine Freigabe
+der jetzigen bestätigten Feldregressionen.
+
+#### Nachweis der unveränderten Automatenpfade
+
+`machine.py:745` ruft die Beobachtung in einem kalibrierten Ausschnitt auf,
+`:757` für den verbleibenden Dart und `:763` bei wackelnden Komponenten für die
+Besitzzuteilung. Diese Pfade profitieren bzw. hängen von den geänderten Achsen ab;
+ein Verhaltensgleichheitsversprechen für alle möglichen Szenen wäre falsch.
+Die vier gezielt instrumentierten Szenen erklären die gemessenen Änderungen.
+`:835` kann die Enden nach kamerübergreifendem Abstand umdrehen; auch dieser Code
+bleibt unverändert. Die Leer-/Entnahmeentscheidung verwendet ihre eigenen
+`_empty_mask`/`_change_mask`/`_near_empty`-Pfade, nicht die gruppierten Pixel.
+Ihre Implementierung und Maskenschwellen sind unverändert. Betroffene Maschinen-
+und PK-16c-Tests sowie 32/32 reale Hand-Entnahmen sichern die untersuchten Fälle ab.
+
+Die lokalen Diagnoseeingaben und Instrumentierung liegen im Worktree unter
+`.local/pk16i1/r2-inputs/`, `r2-owner-trace.json`, `r2-owner-current.json` und
+`r2-live-cases.json`. Das zentrale Ergebnisartefakt enthält zusätzlich alle
+32 ursprünglichen Spitzenprofile und die eine verbleibende Ausnahme, sodass
+die Laufzeitbefunde auch ohne erneute Rechnung nachvollziehbar sind.
+
+#### Nicht erfolgreiche bzw. bewusst begrenzte Ansätze
+
+- Nur einen neuen Gruppenfit ohne Schaftstütze zu verwenden ließ das größere
+  Nachbarbarrel gewinnen (roter Nachbartest). Eine dünne Flightkante allein ist
+  ebenfalls keine Körperachse (zwei weitere rote Tests).
+- Nur die Eigenachsen parallel zu verlangen verlor den quer sichtbaren Flight
+  in HB2/H07A. Entscheidend ist seine Breite **in der gemeinsamen Projektion**.
+- Ein uneingeschränkter Körperfit ohne Endprüfung konnte in P08 S20 eine alte
+  Flightkante mit einem neuen runden Flight verbinden und das breite Ende zur
+  Spitze machen. Der dritte neue Nachbartest belegt den konservativen Ausschluss.
+- Das 256er-Budget nur wegen H01A-01 abzusenken wäre keine ergebnisgleiche
+  Laufzeitoptimierung. Die verbleibende Ausnahme wird ausgewiesen.
+- Dunkle Reste mit erhaltener Boardtextur nur zur Verbesserung von HB1-05
+  freizuschalten oder Feld-/Ringschwellen nachzujustieren wurde nicht umgesetzt.
+
+**Stand nach Runde 2: nicht abnahmereif.** Laufzeitspitzen sind auf eine begründete
+Ausnahme reduziert, HB2 und P08 sind repariert und Hand erreicht 79/85. Es bleiben
+die bestätigte H07A-Feldregression, die neue Schwarz-Feldregression, die verlorene
+Silber-Reparatur, HB1-05 sowie die schlechteren Einzelbeobachtungen vom 07.11.
+Eine Freigabe darf daraus nicht abgeleitet werden. Für PK-16i-2 bleiben robuste
+Paarwahl mit Spitzenevidenz und eine Behandlung der überlagerten S20-Strukturen
+offen; eine sichere Zerlegung bereits zusammenhängender Darts wäre ein eigenes
+größeres Segmentierungspaket. Unabhängiges Review steht unverändert aus.
+
+### Test- und Artefaktnachweis Runde 2
+
+Betroffene Dateien zuerst, ohne parallele Test-/Messprozesse, mit beiden
+Echtdatenvariablen: **520 bestanden, 3 erwartete xfail, 0 XPASS**, 307,41 s.
+Protokoll: `pk16i1-r2-tests-betroffen.txt`. Enthalten sind die beiden neuen Dateien,
+`test_pk16i_segmente.py`, `test_detection_camera.py`, `test_detection_axis.py`,
+`test_detection_axis_safety.py`, `test_detection_machine.py`, `test_pk16c_entnahme.py`
+und `test_pk16c_review1.py`. Die neuen Dateien enthalten zusammen 38 Fälle.
+Rote Ausgangsprotokolle liegen im Worktree unter
+`.local/pk16i1/r2-budget-red.txt` und `r2-nachbarn-red.txt`.
+
+Neue Messpfade (jeweils unter dem zentralen `.local/pk16j/`):
+
+- `pk16i1-r2-final-live/`: vollständiges Replay, manifestierte Quellen, zusätzliche
+  Kennzahlen, jede Einzelabweichung und beide Profilstufen.
+- `pk16i1-r2-final-hand85/`: Hand 85 einschließlich Entnahmeauswertung.
+- `pk16i1-r2-vergleich-baseline/`: offizieller Replayvergleich gegen `baseline-4a7a2fa`.
+- `pk16i1-r2-vergleich-r1/`: offizieller Replayvergleich gegen `pk16i1-final2`.
+- `pk16i1-r2-laufzeit-live/timing.json` und
+  `pk16i1-r2-laufzeit-hand85/timing.json`: alle gepaarten Rohwiederholungen.
+- `pk16i1-r2-vision-voll.txt`: genau ein Lauf der gesamten Vision-Suite nach den
+  Messungen, `--tb=short -q -p no:cacheprovider`, keine Repository-basetemp.
+
+Die gemessenen SHA-256-Werte von `observe.py`/`config.py` stehen in
+`pk16i1-r2-final-live/r2-details.json` und wurden vor Abschluss erneut abgeglichen.
+Nach den Abschlussmessungen gab es keine Änderung am Produktionscode.
+Der offizielle R1-Vergleich hat 244 gemeinsame Zeilen, keine verlorene oder
+zusätzliche Erkennung und keine Vergleichswarnung. Positionsgleichheit behauptet
+er nicht; dafür liegen die gesonderten Einzelabweichungen vor.
+
+Die einmalige Gesamtsuite auf genau diesem Produktionscode ist abgeschlossen:
+**2579 bestanden, 1 übersprungen, 4 erwartete xfail, 0 fehlgeschlagen, 0 XPASS**,
+2213,62 s (**36:53 Minuten**), **Exitcode 0**. Das Protokoll enthält den Exitcode.
+Der Skip bleibt der optionale frische Sicherheitssweep ohne
+`LOCALDARTS_SWEEP_CONTROL_SEED`; die vorhandenen beiden Sweepstichproben liefen.
+Die unverändert erwarteten xfail sind auch in Runde 2 einzeln:
+
+- `test_detection_review1.py::test_real_single_throws_are_not_flagged_wholesale_as_ambiguous`.
+- `test_pk16c_entnahme.py::test_05_small_drift_and_light_preserve_board[0.7-3-True]`.
+- `test_pk16c_entnahme.py::test_05_small_drift_and_light_preserve_board[1.0--3-True]`.
+- `test_pk16c_entnahme.py::test_05_small_drift_and_light_preserve_board[1.5-3-True]`.
+
+Kein unerwartet bestandener xfail und keine geänderte Markierung. Die grünen
+Tests und unveränderten Entnahmen ersetzen keine Freigabe der oben einzeln
+genannten realen Regressionen. Es wurde nichts committet, gepusht oder gemergt.
