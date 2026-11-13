@@ -221,7 +221,7 @@ Die Python-Auswahlkürzel sind mit `pytest -k` auffindbar; U nennt Testtitelprä
 | W07 `publish`/PNG-/Archivfehler | Ablehnung, alt, Capture defekt/nicht bereit | V: `any_capture_error_before_exchange` (`publish`), `archive_error_preserves` |
 | W08 Erstes/zweites `prepared_output` oder dauerhaftes Journal scheitert | Keine Übernahme, alt, Capture defekt; Endantwort ohne defektes Journal versucht | V: `any_capture_error_before_exchange` (`prepared_output`, `prepared_board`), `permanent_journal_failure` |
 | W09 Serialisierung vor dem Austausch scheitert ohne Capturefehler | Ablehnung, alt; Capture bleibt nutzbar | V: `precommit_serialization_failure` |
-| W10 Nach Archiv: Frische/Generation/Metadaten/Frist ungültig oder Rebinding angekündigt | Alt; kein Austausch; bei Capturefehler nicht bereit, bei Kameraausfall normale Sperre | V: `final_checks_after_archive`, `camera_loss_during_archive`, `recapture_rejects_rebinding_while_archiving` |
+| W10 Nach Archiv: Kamerastatus, unveränderte gültige Generation/Stempel/Identität oder Gesamtfrist verletzt; Rebinding angekündigt | Alt; kein Austausch; bei Capturefehler nicht bereit, bei Kameraausfall normale Sperre | V: `final_checks_after_archive`, `long_archive_with_fault`, `final_metadata_requires_valid`, `camera_loss_during_archive`, `recapture_rejects_rebinding_while_archiving` |
 | W11 Stop während Blockierung, nach `publish` oder in letzter Statusabfrage | Kein Austausch, keine weiteren vorbereiteten Journalaufrufe nach bekanntem Stop, Merker frei | V: `stop_after_publish`, `stop_in_final_camera_status`; `test_live_shutdown_capture.py`: `stop_is_bounded` |
 | W12 Gemeinsamer Austausch; danach Erfolgsausgabe wirft/geht vollständig verloren | Gemeinsam neu; Capture defekt, Erfolgsmeldung/Fehlerstatus versucht; niemals nachträglich „nicht übernommen“ | V: `changed_empty_scene`, `delivery_failure_after_exchange`, `permanent_output_loss_after_exchange` |
 | W13 Timeout-/Terminaljournal scheitert im Steuer- oder Bildpfad | Alt, aktive Anfrage gelöst; Capturefehler sichtbar, Folgeanfrage sauber abgelehnt | V: `timeout_journal_failure_keeps_control`, `timeout_journal_failure_in_frame_path`, `terminal_emit_failure` |
@@ -242,6 +242,22 @@ Die Python-Auswahlkürzel sind mit `pytest -k` auffindbar; U nennt Testtitelprä
 | U06 Reconnect mit fehlender/anderer/weiter bekannter eigener Anfrage | Fehlend: vorläufig unbekannt; gleiche aktive ID: Sperre bis Ergebnis/Frist; späte Belege bleiben zuordenbar | U: `server restart and reconnect`, `a different terminal after reconnect`, `reconnect retains the lock` |
 | U07 Alter Socket oder Antwort eines verlassenen Matches | Ignoriert; neue Match-/Anfragezustände und Timer werden nicht überschrieben | U: `changing matches releases`, `malformed WS remains bounded and old socket` |
 | U08 Ungültige WS-Meldung oder später Callback nach lokalem Ablauf | Keine falsche Erfolgsmeldung/erneute Sperre; Frist und Datensatzzuordnung bleiben wirksam | U: `malformed WS remains bounded`, `checking WS before a lost HTTP response`, `late HTTP after the local deadline` |
+
+**PK-16h (13.11.2026):** Nach der Archivierung prüft `ensure_unchanged` je
+Kalibrierkamera gültige Typen, endlichen `source_t`, `identity_valid is True` und
+exakte Übereinstimmung von `generation`/`source_t` mit dem letzten ruhigen Bildsatz.
+Nur hier entfällt die Altersgrenze zur aktuellen Worker-Uhr: Der Worker verarbeitet
+während der PNG-Archivierung keine neuen Bildsätze. Konstruktor und `feed` behalten
+ihre strenge Frischeprüfung (1,0 s). Eine simulierte Archivzeit von 1,5 s mit
+unveränderten Daten muss daher gelingen (`long_archive_with_unchanged_metadata`).
+Die Schlussprüfung verlangt weiterhin `OK`/`FRISCH` für alle drei Kameras und eine
+Gesamtdauer **unter 10 s ab Konstruktion von `ReferenceRecapture`**, gemessen mit
+`time.monotonic()` einschließlich Ruheprüfung, Kompensation und Archivierung.
+Ab 10 s wird vor dem Austausch abgelehnt, selbst bei weiterhin gesundem Kamerastatus.
+Der echte Rig-Status erkennt zusätzlich fehlenden neuen Bildinhalt nach 0,5 s;
+seine Leser laufen unabhängig vom blockierten Vision-Worker weiter. Die Frist
+begrenzt die Übernahme, kann einen blockierten nativen Archivaufruf jedoch nicht
+vorzeitig beenden. Kein bestehender Test wurde abgeschwächt oder entfernt.
 
 Grenzen bleiben ausdrücklich: Ohne gültig zuordenbare ID/Antwort ist das Ergebnis
 unbekannt, nicht automatisch Erfolg oder Ablehnung. Serverneustart verliert den
