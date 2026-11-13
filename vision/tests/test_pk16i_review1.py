@@ -83,8 +83,11 @@ def test_short_normalization_cannot_hide_two_complete_darts_either():
         cv2.rectangle(after, (a, 96), (b-20, 104), (30, 32, 28), -1)
         cv2.fillPoly(after, [np.array([(b-30, 100), (b, 89), (b, 111)])], (30, 32, 28))
     result = observe_camera(before, after, cal)
-    assert not result.found and result.reason == 'mehrdeutig'
+    assert result.found and result.reason == 'mehrdeutig'
     assert result.ambiguous and result.texture_unknown
+    old = baseline().observe_camera(before, after, cal)
+    np.testing.assert_allclose(result.axis_mm, old.axis_mm, atol=1e-6, rtol=0)
+    np.testing.assert_allclose(result.tip_mm, old.tip_mm, atol=1e-6, rtol=0)
 
 
 def review_calibrations(tip_x=70.):

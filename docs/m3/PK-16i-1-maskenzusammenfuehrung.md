@@ -988,3 +988,164 @@ Beide Ergebnisordner enthalten `provenance.json`: HEAD
 und SHA256 jeder `detection/*.py`. Der Produktionscode ist seit den Messungen
 unverändert; anschließend wurden nur Ergebnisdokumentation und Bericht ergänzt.
 Externer Abschlussbericht: `.local/reviews/pk16i1-impl-3.md`.
+
+### Runde 4 – unabhängiges Review 2
+
+Ausgangspunkt `5ec35c46ef5cb754ffc9fee0f77d5c5856e6646f`. Der kleine zweite
+Flight (119 Pixel neben 1.906 Pixeln) unterschritt die gemeinsame Breitenreferenz;
+das kurze Kompatibilitätsband hob anschließend den Zuordnungszweifel auf. Jetzt
+prüft ein zusätzliches Veto jede ansonsten zweifelsfreie ausgewählte Gruppe auf
+mehrere **einzeln** vollständige Dartformen. `_complete_dart_piece` erhält dabei
+den vorhandenen Achsfit; die Prüfung endet bei der zweiten Form. Eine kleinere
+Fläche als `min_area_px` schützt eine tatsächlich erkannte zweite Dartform nicht
+vor diesem Veto: Für Fragmente gilt die vorhandene `tip_piece_min_px`-Grenze.
+Eine gemeinsame Breitenreferenz oder das Kompatibilitätsband kann das Veto nicht
+mehr löschen. Bereits zweifelhafte Gruppen bleiben zweifelhaft, auch wenn die
+zusätzliche reine Qualitätsprüfung übersprungen wird. Keine neue Zahl/Schwelle.
+
+Bei widersprüchlicher kurzer Normalisierung bleibt die vorhandene
+Baseline-Geometrie als Beobachtung mit **`ambiguous=True` und
+`texture_unknown=True`** erhalten. Damit muss der unveränderte Automat die
+Änderung nicht mangels zweier Achsen als Abdeckung einordnen und den Folgedart
+verschlucken. Im gezielten Original-H01A-Burstreplay wird H01A-02 wieder S1/
+UNSICHER; die entsprechenden Singleton-Achsen/-Spitzen stimmen bis 1e-6 mm mit
+9184bc1 überein. `machine.py` und `fuse.py` bleiben unverändert.
+
+Roter Nachweis auf unveränderter Produktion `5ec35c4`:
+`.local/pk16i1/r4-review-rot.txt`, **23 fehlgeschlagen**. Neue Testdatei
+`test_pk16i_review2.py`: Originalreproduktion Schwarz/Silber, zehn geometrische
+Varianten je Farbe (Flight-Halbbreiten 4/5/6/8 px, verschiedene Abstände,
+Winkel ±6° und verdeckte Spitzenanteile) mit beobachtungs- und maschinenseitigem
+Qualitätsschutz; zusätzlich beide originalen `feed`-Reproduktionen und die
+H01A-Originalszene. Die einzelne Testdatei besteht nach der Korrektur mit
+**23 bestanden**. Die Konstruktionen verlangen ausdrücklich, dass beide Formen
+bereits einzeln als vollständiger Dart erkannt werden; dies ist kein Beweis für
+beliebig verdeckte, unterhalb dieser Formerkennung liegende Objekte.
+
+Ein alter Test wird an den ausdrücklich geänderten Vertrag angepasst:
+`test_short_normalization_cannot_hide_two_complete_darts_either` verlangt nun
+eine gefundene mehrdeutige/texturunsichere Beobachtung statt `found=False` und
+prüft zusätzlich die exakte Baseline-Geometrie. Der Qualitätsschutz wird nicht
+gelockert; kein xfail wird geändert. Keine volle Testsuite in Runde 4, die
+Gesamtprüfung übernimmt nach Nutzervorgabe der Manager. Abschließende Messungen
+und Testergebnisse werden unten ergänzt.
+
+#### Endmessung Runde 4
+
+| Datensatz | Baseline richtig/falsch | R2 | R3 | R4 | SICHER R2/R3/R4 | falsche SICHER R4 |
+|---|---:|---:|---:|---:|---:|---:|
+| Schwarz | 3/13 | 15/1 | 14/2 | 14/2 | 0 / 0 / 0 | 0 |
+| Silber | 49/4 | 50/3 | 50/3 | 50/3 | 3 / 3 / 3 | 0 |
+| 07.11. | 1/4 | 5/0 | 5/0 | 5/0 | 0 / 0 / 0 | 0 |
+| Hand85 | 70/15 | 79/6 | 77/8 | 78/7 | 1 / 1 / 1 | 0 |
+
+Schwarz 16 bestätigte/90, Silber 53 einschließlich impliziter Bestätigung, 07.11. fünf bestätigte/34, Hand alle 85 einschließlich Nichterkennungen. Unbestätigte Feldwechsel werden einzeln ohne Fehlerwertung geführt. Wahrheitsklassen, Qualitätswechsel, alle Positions-/Feldänderungen und Ausnahmen: `r4-details.json`.
+
+Feldänderungen R3 → R4:
+
+| ID / Dart | Wahrheit | Feld alt → R4 | Lagefehler alt → R4 mm | Status |
+|---|---|---|---:|---|
+| haupt-teil1-2026-11-06/0004_H01A-01 /  | D1 | None → MISS | — → 1822.868 | changed_wrong |
+| haupt-teil1-2026-11-06/0005_H01A-02 /  | S1 | None → S1 | — → 3.938 | repaired |
+
+Feldänderungen R2 → R4 (einschließlich verbliebener verlorener Reparaturen):
+
+| ID / Dart | Wahrheit | Feld alt → R4 | Lagefehler alt → R4 mm | Status |
+|---|---|---|---:|---|
+| 2026-11-12T232929-341536Z-37b33cfd661342ec9b5ef0004e1113fc/binding-18-seq-39 / v0008-d3 | T4 | T4 → S4 | 1.008 → 14.289 | degraded |
+| probe-2026-11-06/0009_P02-02 /  | D20 | D20 → S20 | 4.720 → 4.893 | degraded |
+| haupt-teil1-2026-11-06/0015_HB1-05 /  | D25 | D16 → S16 | 164.979 → 64.361 | changed_wrong |
+
+Jede weitere positive Lagefehlerdifferenz, auch unter 1 mm, steht in `positionsverschlechterungen-before.md`, `-r2.md`, `-r3.md`. Alle Koordinaten und Verschiebungen bleiben in `r4-details.json` erhalten. Diese Daten sind bereits untersuchte Entwicklungsdaten, kein unabhängiger Holdout.
+
+| Datensatz | >+10 ms R2/R3/R4 | Max. Δ ms R2/R3/R4 | Baseline/R4 Median ms aktuell |
+|---|---:|---:|---:|
+| Schwarz | 0/21/23 | -10.71/27.51/26.95 | 90.57/88.90 |
+| Silber | 0/18/19 | -16.29/28.79/29.20 | 88.39/90.22 |
+| 07.11. | 0/10/8 | -20.45/41.81/45.14 | 96.02/94.42 |
+| Hand85 | 1/28/28 | 93.08/33.01/35.26 | 86.99/90.97 |
+
+Insgesamt **78/262** über +10 ms, Maximum **+45.14 ms**. Ein warmer plus drei alternierende gepaarte Durchläufe je Version auf identischen geladenen Arrays, drei Kameras, Bildlesen ausgeschlossen. Vergleiche R2/R3 sind vorhandene frühere Messungen, keine gleichzeitig neu vermessenen Versionen.
+
+H01A-01 r2: 85.36→178.44 ms (Δ 93.08). H01A-01 r3: 83.64→101.23 ms (Δ 17.59). H01A-01 r4: 84.28→92.64 ms (Δ 8.36).
+
+Singleton-Äquivalenz gegen 9184bc1, wiederverwendetes Auditwerkzeug auf tatsächlich während der Endläufe gespeicherten bereinigten Inputs inklusive lokaler Kalibrierungen:
+
+- live: `{"calls": 460, "unique_inputs": 460, "classes": {"same_geometry": 459, "explicit_ambiguity_rejection": 1}, "lost_texture": 0, "lost_structure": 0}`
+- hand85: `{"calls": 414, "unique_inputs": 414, "classes": {"same_geometry": 413, "explicit_ambiguity_rejection": 1}, "lost_texture": 0, "lost_structure": 0}`
+
+Alle einzelnen Abweichungen stehen zusätzlich in `singleton-audit.json` und `r4-details.json`; Textur-/Strukturzweifel werden gesondert auf Verlust geprüft.
+
+Entnahmen: `{"erwartet": 32, "leer_gemeldet": 32}`; Ereignisse ohne Handplatzierung: 1.
+
+Gezielte Tests, **jede Datei einzeln und nacheinander**, beide Echtdatenvariablen gesetzt; Logs Worktree `.local/pk16i1/r4-test-*.txt`:
+
+- `r4-test-test_detection_camera.txt`: 36 passed in 7.60s
+- `r4-test-test_detection_machine.txt`: 89 passed in 123.34s (0:02:03)
+- `r4-test-test_pk16c_entnahme.txt`: 28 passed, 3 xfailed in 118.46s (0:01:58)
+- `r4-test-test_pk16c_live_replay.txt`: 2 passed in 7.97s
+- `r4-test-test_pk16c_review1.txt`: 14 passed in 46.65s
+- `r4-test-test_pk16i_budget.txt`: 35 passed in 0.43s
+- `r4-test-test_pk16i_nachbarn.txt`: 3 passed in 0.14s
+- `r4-test-test_pk16i_review1.txt`: 10 passed in 5.88s
+- `r4-test-test_pk16i_review2.txt`: 23 passed in 8.22s
+- `r4-test-test_pk16i_segmente.txt`: 16 passed in 0.46s
+
+Summe **256 bestanden**, drei bekannte strikte PK-16c-xfail, kein XPASS; keine xfail-Markierung verändert. **Keine volle Suite in Runde 4**; Gesamtprüfung nach Nutzervorgabe durch den Manager. Der R3-Gesamtlauf bleibt ausdrücklich unvollständig und wird nicht als erfolgreicher Nachweis übernommen.
+
+Kopien aller Endtestprotokolle und des roten Nachweises liegen zusätzlich unter `.local/pk16j/pk16i1-r4-abschluss-tests/`.
+
+Alle einmaligen Endmessungen unter `C:/Users/Darts/Projects/CustomDartSoftware/.local/pk16j/`:
+
+- `pk16i1-r4-abschluss-live/`
+- `pk16i1-r4-abschluss-hand85/`
+- `pk16i1-r4-abschluss-laufzeit-live/timing.json`
+- `pk16i1-r4-abschluss-laufzeit-hand85/timing.json`
+- `pk16i1-r4-abschluss-vergleich-baseline/`
+- `pk16i1-r4-abschluss-vergleich-r2/`
+- `pk16i1-r4-abschluss-vergleich-r3/`
+
+Live und Hand besitzen jeweils `provenance.json` mit tatsächlichem HEAD, Detektor-Diff-Hash und SHA256 jeder `detection/*.py`; nach den Messungen erneut unverändert geprüft. Vergleichsbasis: `baseline-4a7a2fa`, Hand `../pk16b/results/automat-szene-f0-df41192`, `pk16i1-r2-final-{live,hand85}`, `pk16i1-r3-abschluss-{live,hand85}`.
+
+Grenzen/offen: unabhängige Abnahme; heuristische Erkennung vollständiger Dartformen (kein Nachweis für beliebig verdeckte, nicht mehr als solche erkennbare Formen); verbleibende Feld-/Positionsfehler und Laufzeitbudget gemäß Zahlen. Silber v0013-d3 bleibt falsche Paar-/Endpunktwahl mit grob falscher S20-Beobachtung; PK-16i-2. HB1-05 bleibt beim in R3 nachgewiesenen Baseline-Verhalten 64,360957 mm, S16 statt Soll D25; das wörtliche ≤64,00-mm-Ziel ist nicht erfüllt. Keine Freigabe durch diese Session.
+
+
+#### Einzelbefunde nach der Endmessung Runde 4
+
+Gegenüber Runde 3 **kein verlorenes richtiges Feld**, ein zurückgewonnenes Feld:
+H01A-02 S1/UNSICHER, Positionsfehler 3,938 mm. Die zweite Änderung ist die
+wieder ausgegebene falsche H01A-01-Platzierung: **MISS/UNSICHER/uneinig** bei
+Soll D1, Position `(21,977; -1664,757)` mm, Fehler **1822,868 mm**; R2 hatte
+bereits einen falschen MISS, aber nur 126,782 mm Fehler, R3 kein Ereignis.
+S15 und S16 bleiben beide mehrdeutig und texturunsicher; ihre verlängerten
+Baseline-Achsen schneiden sich weit außerhalb des Boards. S20 bleibt
+`zu_gross` (65.632 Pixel). Dieser grobe Schnittfehler wird weder als reparierte
+Position noch als sicheres Ergebnis gewertet. Die unveränderte Fusion liefert
+hier eine unbrauchbare unsichere Position; die Positionswahl bleibt offen.
+
+Einziger zusätzlicher positiver Positionsfehler unter den beidseitig vorhandenen
+bestätigten R3/R4-Ergebnissen: **HB2-02 S25 bleibt S25, 4,321→6,397 mm**
+(+2,076 mm). Die zuvor abgelehnte S20-Beobachtung lebt nun ebenfalls als
+mehrdeutige/texturunsichere Baseline-Beobachtung weiter und beeinflusst die
+Fusion. Alle übrigen positiven Differenzen zu Baseline/R2 stehen einzeln in
+den Positionsverschlechterungsdateien. Insbesondere bleibt der schon in R3
+verlorene Ortsgewinn 07.11. v0010-d1 (6,574→189,351 mm gegenüber R2) offen.
+Die verlorenen Feldreparaturen gegenüber R2 bleiben Schwarz v0008-d3 T4→S4
+(akzeptiertes Ein-Dart-Veto) und Probe P02-02 D20→S20 (Singleton-Baseline).
+
+Der offizielle Live-Vergleich R3/R4 meldet für alle 244 gemeinsamen Captures
+**keine verlorene/zusätzliche Erkennung und keinen Feldwechsel**, auch nicht
+bei unbestätigten Darts. SICHER bleibt 0/3/0/1 für Schwarz/Silber/07.11./Hand,
+kein falsches SICHER in bewertbaren Klassen. Drei Achsen und Kameradiagnostik
+stehen in `r4-details.json`/`extended-metrics.json`.
+
+Das nachrangige Laufzeitziel ist **nicht erreicht**: 78/262 über +10 ms,
+Maximum +45,14 ms gegenüber R3 77/262/+41,81 ms. H01A-01 liegt in diesem
+gepaarten Lauf mit +8,36 ms im Ziel; dies beseitigt die übrigen Ausnahmen nicht.
+Keine Aussage einer allgemeinen Beschleunigung aus zeitversetzten Messungen.
+
+Provenienz der Endläufe: tatsächlicher HEAD `5ec35c46ef5cb754ffc9fee0f77d5c5856e6646f`,
+Detektor-Diff-SHA256 `33bdd7153f8d23cdbdeaa4cb9a8a6ff86da3da056931bb131198f931dea22baf`.
+Die gespeicherten SHA256 aller Detektordateien wurden nach den Messungen erneut
+gegen den unveränderten Produktionscode geprüft. Keine weitere Messung oder
+Gesamtsuite gestartet. Abschlussbericht `.local/reviews/pk16i1-impl-4.md`.
