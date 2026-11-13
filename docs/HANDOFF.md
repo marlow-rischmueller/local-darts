@@ -95,6 +95,12 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   nach baselinegleicher Rauschmorphologie, vor Achsschluss/Gruppierung/Anbindung.
 - **Runde 7 läuft** (Implementierer `01a1d2bd-…`, High, Auftrag `.local/prompts/pk16i1-impl-7.md`, Protokoll
   `.local/reviews/pk16i1-impl-7.log`). Danach Managertests, Review Runde 5 frisch.
+- **18:52 Runde 7 fertig** (`.local/reviews/pk16i1-impl-7.md`): Herkunft nach Rauschmorphologie; `SICHER` 0/3/0/1
+  wieder wie R5, kein falsches; Felder/Positionen identisch; HB1-05 2 Quellen, 64,36 mm; Review-1–4-Gegenbeispiele
+  unsicher; Codex-Tests 434 grün, 3 xfail. Manager: `test_pk16i_e40a.py` rot auf `d991bf2`, PK-16i-Tests +
+  axis_safety 197 grün. **Worktree-Commit `cd40f07`.**
+- **Review Runde 5 läuft seit ca. 19:00** (frisch, High, read-only, Prompt `.local/reviews/pk16i1-review-prompt-5.md`,
+  Protokoll `.local/reviews/pk16i1-review-5.log`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
