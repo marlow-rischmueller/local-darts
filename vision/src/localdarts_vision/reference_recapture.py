@@ -45,6 +45,21 @@ class ReferenceRecapture:
             stamps[cid] = (generation, stamp)
         return stamps
 
+    def ensure_unchanged(self, metadata):
+        """Validate the final quiet set after blocking archive I/O.
+
+        Its age grows while the worker cannot feed new frames. The worker checks
+        camera health and the overall timeout separately before installation.
+        """
+        self.measurements["last_metadata"] = metadata
+        for cid in self.probe._calibrations:
+            info = metadata.get(cid, {})
+            stamp, generation = info.get("source_t"), info.get("generation")
+            if (type(stamp) not in (int, float) or not math.isfinite(stamp)
+                    or type(generation) is not int or info.get("identity_valid") is not True
+                    or (generation, stamp) != self.previous[cid]):
+                raise RecaptureRejected(f"Kamera {cid}: Kameradaten während Archivierung geändert oder ungültig; Leerbild abgebrochen.")
+
     def feed(self, frames, metadata, at):
         if not self.probe._complete(frames):
             raise RecaptureRejected("Bildsatz unvollständig: drei frische Kamerabilder erforderlich.")
