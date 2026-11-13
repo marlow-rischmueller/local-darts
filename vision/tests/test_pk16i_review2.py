@@ -64,6 +64,7 @@ def test_exact_review_short_second_dart_never_becomes_safe_through_feed(silver):
 
 @pytest.mark.replay
 def test_h01_original_burst_keeps_second_dart_with_both_doubts(monkeypatch):
+    from helpers import observe_with_raw_sources
     if not os.environ.get('LOCALDARTS_TEST_DATA') or not os.environ.get('LOCALDARTS_LIVE501_DATA'):
         pytest.skip('both real-data environment variables required')
     from localdarts_vision.evaluation.automat import replay_scene
@@ -81,14 +82,15 @@ def test_h01_original_burst_keeps_second_dart_with_both_doubts(monkeypatch):
     state = [None]
     seen = []
     def checked(before,after,cal,config):
-        result = observe_camera(before,after,cal,config)
+        result,sources = observe_with_raw_sources(monkeypatch,before,after,cal,config)
+        if result.found:
+            assert result.merged_components == len(sources)
         if state[0] == '0004_H01A-01' and result.found and result.ambiguous and result.texture_unknown:
             seen.append(result)
-            if result.merged_components == 1:
-                old = baseline().observe_camera(before,after,cal,config)
-                assert old.found
-                np.testing.assert_allclose(result.axis_mm,old.axis_mm,atol=1e-6,rtol=0)
-                np.testing.assert_allclose(result.tip_mm,old.tip_mm,atol=1e-6,rtol=0)
+            old = baseline().observe_camera(before,after,cal,config)
+            assert old.found
+            np.testing.assert_allclose(result.axis_mm,old.axis_mm,atol=1e-6,rtol=0)
+            np.testing.assert_allclose(result.tip_mm,old.tip_mm,atol=1e-6,rtol=0)
         return result
     def loader(info):
         state[0] = info.state_id

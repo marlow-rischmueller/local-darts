@@ -31,3 +31,32 @@ def read_lines(path: Path) -> list[str]:
 def write_lines(path: Path, lines: list[str], *, trailing_newline: bool = True) -> None:
     text = "\n".join(lines) + ("\n" if trailing_newline else "")
     path.write_bytes(text.encode("utf-8"))
+
+
+def raw_difference_labels(before, after, threshold):
+    """Independent oracle: thresholded image evidence, before any morphology."""
+    import cv2
+    import numpy as np
+    difference = np.abs(after.astype(np.int16) - before.astype(np.int16))
+    changed = np.any(difference >= threshold, axis=2) if difference.ndim == 3 else difference >= threshold
+    return cv2.connectedComponents(changed.astype(np.uint8), connectivity=8)[1]
+
+
+def observe_with_raw_sources(monkeypatch, before, after, calibration, config=None):
+    """Count source labels of actual fitted pixels, never using the reported counter."""
+    import localdarts_vision.detection.observe as observation
+    from localdarts_vision.detection import DetectionConfig
+    config = DetectionConfig() if config is None else config
+    used = []
+    original = observation._core_width_px
+    def measured(points, *args):
+        used.append(points.copy())
+        return original(points, *args)
+    with monkeypatch.context() as patch:
+        patch.setattr(observation, '_core_width_px', measured)
+        result = observation.observe_camera(before, after, calibration, config)
+    labels = raw_difference_labels(before, after, config.diff_threshold)
+    sources = {int(labels[int(y), int(x)]) for x, y in used[-1]} - {0} if used else set()
+    if result.found:
+        assert len(used) == 1
+    return result, sources

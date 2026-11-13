@@ -1250,3 +1250,126 @@ Geänderte Dateien: `vision/src/localdarts_vision/detection/observe.py`, neu `vi
 Offen bleiben unabhängige Abnahme/Gesamtprüfung, das bekannte Laufzeitdefizit und die Positions-/Fusionsfehler aus R4: insbesondere H01A-01 MISS/UNSICHER/uneinig mit 1822,868 mm, Silber v0013-d3 mit grob falscher S20-Sicht, 07.11. v0010-d1 mit 189,351 mm. Die Gruppierung liefert weiterhin unsichere Feldvorschläge; E-40 begründet keine Garantie, dass eine Gruppe physisch genau einen Dart enthält. Alle Messbilder sind bekannte Entwicklungsdaten, kein unabhängiger Holdout.
 
 Endlauf-Provenienz: HEAD `198c118e7867d16ef7424e3850affc3cbfc897a4`, Detektor-Diff-SHA256 `85134d215d22952d18cedf503a84156d6f49da085405e2d85b71309d740aa8b5`. Der offizielle Live-Vergleich umfasst alle 244 gemeinsamen Captures: keine zusätzliche/verlorene Erkennung und kein Feldwechsel. Abschlussbericht `.local/reviews/pk16i1-impl-5.md`.
+
+### Runde 6 – Rohkomponentenherkunft vor jeder Morphologie
+
+Ausgangspunkt `9705cad5505b1c3a5d6b7a6df56b223fe813d026`, Review 4 vollständig
+gelesen. Der Normalisierungspfad setzte die Herkunft nach kurzem Achsschluss auf
+`{best}` zurück. Außerdem konnte bereits der quadratische 5-px-Schluss mehrere
+Rohkomponenten zu einem Label verbinden. Ein Herkunftszähler aus diesen späteren
+Labels genügt daher auch mit E-40 nicht.
+
+Die Herkunft beginnt jetzt beim reinen Schwellwert-Differenzsignal **vor jeder
+Morphologie**. Nach allen geometrischen Entscheidungen werden dessen Rohlabels
+an genau den tatsächlich verwendeten Punkten ausgewertet: Label 0 (synthetische
+Brücke) zählt nicht; jeder andere beitragende Rohlabel zählt, auch unterhalb der
+8-px-Stückgrenze. Unverwendete Nachbarn/Schatten zählen nicht. Ohne morphologische
+Änderung werden die ohnehin vorhandenen Labels wiederverwendet. Auswahl der
+Punkte, Masken, Fits, Endwahl und Mehrdeutigkeitsprüfung bleiben unverändert.
+`merged_components` beschreibt jetzt diese Herkunft; mehr als eine Quelle setzt
+zusätzlich `texture_unknown=True`. Ablehnungen vor einer Punktauswahl melden
+null Quellen; spätere Ablehnungen behalten die Herkunft der ausgewählten Punkte.
+
+Geprüfte Pfade: quadratischer Schluss einschließlich `axis_close=False`, kurzer
+Achsschluss, lange Gruppierung in beide Richtungen, kurze Spitzenanbindung,
+Normalisierung mit anschließender Spitzenanbindung, Konflikt-/Budgetrückfall,
+entfernte Schatten und ausgeschlossene Nachbarn. `_detached_tip` ist bereits
+integriert und existiert nicht als zusätzlicher unabhängiger Anbindepfad.
+`machine.py`, `fuse.py` und Konfiguration bleiben unverändert.
+
+Die neuen Tests ermitteln Quellen unabhängig per NumPy-Schwellwertmaske vor
+Morphologie und den über `_core_width_px` beobachteten echten Punkten. Der
+gemeldete Zähler ist nur ein zu prüfendes Ergebnis, kein Gruppierungsorakel.
+Roter Nachweis auf unveränderter Produktion `9705cad`:
+`.local/pk16i1/r6-review-rot.txt`, **22 fehlgeschlagen, vier bestanden**.
+Nach Korrektur alle **26 grün**. Originalfälle Schwarz/Silber direkt und über
+`feed`, dazu Stückgrößen, Abstände, Winkel und alle oben genannten Pfade;
+Varianten prüfen Achse und Spitze exakt gegen `9705cad`.
+
+Alttestkorrekturen/-härtungen, ohne gelockerten Qualitätsschutz:
+
+- Review 1 / HB1: Der alte erwartete Zähler 1 war falsch (beobachtete Eingabe:
+  63 Rohkomponenten). Jetzt unabhängiger Quellenabgleich, Zweifel bei mehreren
+  Quellen und weiterhin unveränderte Baseline-Achsen-/Spitzenassertionen.
+- Review 2 / H01: Herkunft unabhängig geprüft; die alte zählerabhängige Bedingung
+  für den Baseline-Vergleich entfällt, der Vergleich wird damit nicht übersprungen.
+- Review 3 / direkte Gegenbeispiele: Rohlabels statt bereits geschlossener Labels
+  als Voraussetzung; gemeldeter Zähler zusätzlich gegen unabhängige Quelle geprüft.
+- Review 3 / `feed`: tatsächliche Quellen der einzelnen Kameraaufrufe werden
+  geprüft, statt Gruppierung aus dem gemeldeten Zähler abzuleiten.
+- Review 3 / generische Gruppen: Fixture und Veto stützen sich auf Quellen der
+  verwendeten Pixel; keine Erkennung durch `merged_components > 1` als Prämisse.
+
+Keine xfail-Änderung. Der Endaudit speichert **alle** Beobachtungsaufrufe und
+verwendeten Punkte, damit ein korrigierter Zähler alte Baseline-Prüffälle nicht
+aus dem Audit entfernt. Er vergleicht alle Geometrien mit R5 und sowohl die
+historischen R5-Singletons als auch echte Roh-Singletons gegen `9184bc1`.
+Endmessung und finale Testergebnisse werden unten ergänzt.
+
+#### Endmessung Runde 6
+
+| Datensatz | Baseline richtig/falsch | R5 | R6 | SICHER R5→R6 | verloren | falsche SICHER R6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Schwarz | 3/13 | 14/2 | 14/2 | 0→0 | 0 | 0 |
+| Silber | 49/4 | 50/3 | 50/3 | 3→0 | 3 | 0 |
+| 07.11. | 1/4 | 5/0 | 5/0 | 0→0 | 0 | 0 |
+| Hand85 | 70/15 | 78/7 | 78/7 | 1→0 | 1 | 0 |
+
+Schwarz 16 bestätigte/90, Silber 53 inklusive impliziter Bestätigung, 07.11. fünf bestätigte/34, Hand alle 85 inklusive Nichterkennung. Wahrheitsklassen vollständig in `r6-details.json`.
+
+Verlorene SICHER einzeln:
+
+| ID / Dart | Feld | Wahrheit | R6 | Grund | Position |
+|---|---|---|---|---|---|
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-41-seq-49 / v0010-d2 | S17 | S17 | UNSICHER | textur_unbekannt | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-42-seq-53 / v0011-d1 | MISS | MISS | UNSICHER | textur_unbekannt | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-51-seq-86 / v0019-d2 | MISS | MISS | UNSICHER | textur_unbekannt | gleich |
+| probe-2026-11-06/0043_P08-05 /  | S8 | S8 | UNSICHER | textur_unbekannt | gleich |
+
+Neue SICHER: 0. Alle 20 Änderungen von Qualitätsklasse **oder Grund** stehen einzeln in `dart-quality-changes.md` und `r6-details.json`; jede Kamera-Flagänderung zusätzlich in `camera-quality-changes.jsonl` beider Endläufe.
+
+**Alle Felder und Positionen der 177 Live-Darts und 85 Handplatzierungen sind exakt gleich zu R5**, einschließlich unbestätigter Darts/Nichterkennungen. Keine verlorene Feldreparatur oder neue Positionsverschlechterung.
+
+**Geometrieaudit ohne Zähler-Blindstelle:** Alle Kameraaufrufe inklusive tatsächlich verwendeter Punkte wurden gespeichert. Vergleich aller Geometrien gegen R5; historische R5-Singletons und echte Roh-Singletons zusätzlich gegen 9184bc1. So verschwinden durch korrigierte Zähler keine früheren Prüffälle.
+
+- live: `{"calls": 727, "unique_inputs": 727, "r5_geometry_differences": 0, "historical_singletons": {"n": 460, "classes": {"same_geometry": 459, "explicit_ambiguity_rejection": 1}}, "raw_singletons": {"n": 1, "classes": {"same_geometry": 1}}, "restored_origin_count": 321, "corrected_counts": 696, "quality_flag_changes": 352, "lost_texture": 0, "lost_structure": 0}`
+- hand85: `{"calls": 541, "unique_inputs": 541, "r5_geometry_differences": 0, "historical_singletons": {"n": 414, "classes": {"same_geometry": 413, "explicit_ambiguity_rejection": 1}}, "raw_singletons": {"n": 2, "classes": {"same_geometry": 2}}, "restored_origin_count": 225, "corrected_counts": 505, "quality_flag_changes": 284, "lost_texture": 0, "lost_structure": 0}`
+
+Toleranz 1e-6 mm/px; keine Geometrieabweichung zu R5, kein verlorener Textur-/Strukturzweifel zu R5 oder zur überprüften Baseline. Historische explizite Ablehnungen bleiben gekennzeichnet. HB1-05 behält die Baseline-Achse/-Spitze und 64,360957 mm Gesamtfehler (S16 bei Soll D25), nicht als ≤64,00 mm gerundet.
+
+- live: 588 unabhängig nach Rohlabels/Punkten erkannte Mehrquellenaufrufe, keiner ohne Zweifel.
+- hand85: 352 unabhängig nach Rohlabels/Punkten erkannte Mehrquellenaufrufe, keiner ohne Zweifel.
+
+Entnahmen: `{"erwartet": 32, "leer_gemeldet": 32}`. Keine zusätzliche Laufzeit-Vollmessung beauftragt; reine Provenienzprüfung mit bedarfsweise zusätzlichem Labelbild, keine Änderung der geometrischen Suche. R4s 78/262 Überschreitungen/+45,14 ms bleiben ein offener früherer Befund, kein R6-Laufzeitnachweis. Instrumentierte Replayzeiten werden nicht als isolierter Performancenachweis ausgegeben.
+
+Gezielte Tests, jede Datei einzeln und nacheinander; beide Echtdatenvariablen gesetzt:
+
+- `r6-test-test_detection_camera.txt`: 36 passed in 7.72s
+- `r6-test-test_detection_fuse.txt`: 92 passed in 2.99s
+- `r6-test-test_detection_machine.txt`: 89 passed in 122.38s (0:02:02)
+- `r6-test-test_pk16c_entnahme.txt`: 28 passed, 3 xfailed in 118.39s (0:01:58)
+- `r6-test-test_pk16i_budget.txt`: 35 passed in 0.43s
+- `r6-test-test_pk16i_nachbarn.txt`: 3 passed in 0.14s
+- `r6-test-test_pk16i_review1.txt`: 10 passed in 5.86s
+- `r6-test-test_pk16i_review2.txt`: 23 passed in 8.54s
+- `r6-test-test_pk16i_review3.txt`: 32 passed in 1.54s
+- `r6-test-test_pk16i_review4.txt`: 26 passed in 1.28s
+- `r6-test-test_pk16i_segmente.txt`: 16 passed in 0.46s
+
+Summe **390 bestanden, drei bekannte strikte PK-16c-xfail, kein XPASS**. Keine volle Suite; Gesamtprüfung beim Manager.
+
+Einmalige serielle Endläufe unter `C:/Users/Darts/Projects/CustomDartSoftware/.local/pk16j/`:
+
+- `pk16i1-r6-abschluss-live/`
+- `pk16i1-r6-abschluss-hand85/`
+- `pk16i1-r6-abschluss-vergleich-baseline/`
+- `pk16i1-r6-abschluss-vergleich-r5/`
+- `pk16i1-r6-abschluss-tests/`
+
+Beide Endläufe enthalten `provenance.json` (tatsächlicher HEAD, Detektor-Diff-Hash und SHA256 aller `detection/*.py`), `observations-index.jsonl`, gespeicherte Originalkopien/lokale Kalibrierungen/verwendete Punkte und `geometry-audit.json`. Codehashes nach Messung unverändert geprüft; Datenmanifest vom Replaywerkzeug geprüft. Baseline: `baseline-4a7a2fa`, Hand `../pk16b/results/automat-szene-f0-df41192`; direkter Vergleich `pk16i1-r5-abschluss-{live,hand85}`.
+
+Geändert: `observe.py`, `vision/tests/helpers.py`, `test_pk16i_review1.py`, `test_pk16i_review2.py`, `test_pk16i_review3.py`, neu `test_pk16i_review4.py`, Paketdoku. `machine.py`, `fuse.py`, `config.py`, Manager-Dokumente unverändert.
+
+Offen: unabhängiges Review/Gesamtprüfung, bekanntes Laufzeitdefizit und Positions-/Fusionsfehler (H01A-01 1822,868 mm unsicher, Silber v0013-d3, 07.11. v0010-d1 189,351 mm). Physisch mehrere berührende Darts mit nur einer Rohkomponente bleiben die bekannte Baseline-Grenze; Herkunftszahl ist kein physischer Ein-Dart-Beweis. Entwicklungsdaten, kein unabhängiger Holdout.
+
+R6-Endlauf-Provenienz: HEAD `9705cad5505b1c3a5d6b7a6df56b223fe813d026`, Detektor-Diff-SHA256 `93c2279dee3e2eeaf6c508d8a6857d2a208dd21378e3d9d42212d155195431b6`. Offizieller R5/R6-Vergleich: 244 gemeinsame Captures, keine verlorene/zusätzliche Erkennung und kein Feldwechsel. Abschlussbericht `.local/reviews/pk16i1-impl-6.md`.
