@@ -24,6 +24,27 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   als Claude Code den Hintergrundbefehl wegen kritisch wenig RAM beendete. Kein Bericht `pk16i1-impl-3.md`, Worktree
   weiter uncommittet, keine Codex-/Python-Prozesse mehr. Neustart nur auf Nutzeranweisung (Systemvorgabe nach
   Speicherabbruch). Nächster Schritt danach: dieselbe Session fortsetzen, nur Suite-Rest bzw. Bericht abschließen.
+- **15:56: Nutzer-Freigabe „WEITER“ mit geändertem Ablauf:** Codex (gleiche Session, High) schreibt nur noch den
+  Bericht, **keine volle Suite** (Protokoll bis ca. 97 % auswerten, Gesamtlauf als unvollständig kennzeichnen);
+  danach testet der Manager ressourcenschonend in getrennten Testgruppen nacheinander; nicht ausgeführte Tests gelten
+  nicht als bestanden. RAM-Schutz von Claude Code bleibt aktiv (`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP` NICHT
+  setzen). Code im Worktree seit erster Sicherung unverändert, nur Doku gewachsen; zweite Sicherung
+  `.local/backups/pk16i1-r3b-20261113/`. Auftrag `.local/prompts/pk16i1-impl-3-resume2.md`, Protokoll
+  `.local/reviews/pk16i1-impl-3c.log`. Bei erneutem Speicherengpass sauber anhalten und dokumentieren.
+- **16:01 Runde 3 fertig** (Bericht `.local/reviews/pk16i1-impl-3.md`, Codex-Session beendet). Alle drei HOCH laut
+  Implementierer behoben; Preis: Schwarz 15/1 → **14/2**, Hand 79/6 → **77/8**, Silber/07.11. unverändert; verloren
+  Schwarz `v0008-d3`, Probe `0009_P02-02`, neue Nichterkennung Hand `0005_H01A-02`, 07.11. `v0010-d1` Ortsfehler
+  6,57 → 189 mm (Feld MISS richtig); HB1-05 164,98 → 64,36 mm (= Baseline); Laufzeit 77/262 Bildsätze > +10 ms, max.
+  +41,8 ms; kein falsches `SICHER`, Entnahmen 32/32. Gesamtsuite unvollständig (97 %, 2530 Punkte, 4 xfail, 1 Skip,
+  keine Fehler).
+- **Managerprüfung (16:05–16:40), getrennte Prozesse nacheinander:** fehlender Rest `test_reference_recapture.py`
+  125 grün, `test_roundtrip/sync/synthetic/verify` 48 grün; `test_pk16i_*`, `test_detection_machine/fuse/safety_sweep`,
+  `test_pk16c_entnahme` 364 grün, 3 xfail, 4 Skip (ohne Echtdaten); mit Echtdaten `test_pk16i_review1/segmente` 26
+  grün; **alle 10 Reviewtests scheitern auf `3605a84`** (eigener alter Baum im Scratchpad, Echtdaten). Protokolle
+  `.local/pk16j/pk16i1-r3-manager-*.txt`. Hinweis: pytest setzt `pythonpath=src` vor `PYTHONPATH`; Prüfungen alter
+  Stände nur mit vollständigem altem Baum. **Worktree-Commit `5ec35c4`.**
+- **Review Runde 2 läuft seit ca. 16:45** (frische Codex-Session, High, read-only, Prompt
+  `.local/reviews/pk16i1-review-prompt-2.md`, Protokoll `.local/reviews/pk16i1-review-2.log`, Session-ID im Kopf).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
