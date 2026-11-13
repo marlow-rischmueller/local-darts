@@ -10,6 +10,7 @@ from localdarts_vision.detection.observe import _complete_dart_piece
 from test_pk16i_review1 import feed_pair, review_calibrations
 from test_pk16i_review2 import narrow_pair
 from test_pk16i_segmente import pair
+from helpers import observe_with_raw_sources, raw_difference_labels
 
 
 def review_pair(kind, silver):
@@ -31,15 +32,15 @@ def review_pair(kind, silver):
 
 @pytest.mark.parametrize('kind,areas,count',[('narrow',[107],2),('split',[39,55],3)])
 @pytest.mark.parametrize('silver',[False,True],ids=['black','silver'])
-def test_review_incomplete_second_structure_keeps_assignment_doubt(kind,areas,count,silver):
+def test_review_incomplete_second_structure_keeps_assignment_doubt(monkeypatch,kind,areas,count,silver):
     before,after,cal=review_pair(kind,silver)
     # Exact review premise: no individual small component is a complete dart.
-    from localdarts_vision.detection.observe import _foreground
-    _,labels,stats,_=cv2.connectedComponentsWithStats(_foreground(before,after,DetectionConfig()))
+    labels=raw_difference_labels(before,after,DetectionConfig().diff_threshold)
+    sizes=np.bincount(labels.ravel())
     small=[]
     pieces=[]
-    for label in range(1,len(stats)):
-        if stats[label,cv2.CC_STAT_AREA]>=120:
+    for label in range(1,len(sizes)):
+        if sizes[label]>=120:
             continue
         yy,xx=np.nonzero(labels==label)
         pts=np.column_stack([xx,yy]).astype(float)
@@ -48,26 +49,37 @@ def test_review_incomplete_second_structure_keeps_assignment_doubt(kind,areas,co
     assert sorted(small)==areas
     if kind=='split':
         assert _complete_dart_piece(np.vstack(pieces),DetectionConfig())
-    result=observe_camera(before,after,cal)
-    assert result.found and result.merged_components==count
+    result,sources=observe_with_raw_sources(monkeypatch,before,after,cal)
+    assert result.found and len(sources)==count
+    assert result.merged_components==len(sources)
     assert result.texture_unknown, 'E-40 assignment doubt must not depend on complete pieces'
 
 
 @pytest.mark.parametrize('kind',['narrow','split'])
 @pytest.mark.parametrize('silver',[False,True],ids=['black','silver'])
-def test_review_incomplete_second_structure_never_becomes_safe_through_feed(kind,silver):
+def test_review_incomplete_second_structure_never_becomes_safe_through_feed(monkeypatch,kind,silver):
+    import localdarts_vision.detection.machine as machine
     before,after,_=review_pair(kind,silver)
+    calls=[]
+    def checked(b,a,cal,config):
+        result,sources=observe_with_raw_sources(monkeypatch,b,a,cal,config)
+        if result.found:
+            calls.append((result,sources))
+        return result
+    monkeypatch.setattr(machine,'observe_camera',checked)
     darts=feed_pair(before,after,review_calibrations(64))
-    assert darts
+    assert darts and any(len(s)>1 for _,s in calls)
     for dart in darts:
         assert dart.quality is DartQuality.UNSICHER
-        assert any(o.merged_components>1 for o in dart.observations)
-        assert all(o.texture_unknown for o in dart.observations if o.merged_components>1)
+    for result,sources in calls:
+        assert result.merged_components==len(sources)
+        if len(sources)>1:
+            assert result.texture_unknown
 
 
 @pytest.mark.parametrize('kind',['barrel','shaft','both_ends','round_flight','short_tip','complete_second','narrow','split'])
 @pytest.mark.parametrize('mirror',[False,True])
-def test_every_grouped_observation_has_assignment_doubt(kind,mirror):
+def test_every_grouped_observation_has_assignment_doubt(monkeypatch,kind,mirror):
     if kind=='barrel':
         before,after,cal=pair([((40,97),(85,103)),((140,96),(210,104))])
     elif kind=='shaft':
@@ -85,8 +97,9 @@ def test_every_grouped_observation_has_assignment_doubt(kind,mirror):
         before,after,cal=review_pair(kind,False)
     if mirror:
         before,after=before[:,::-1].copy(),after[:,::-1].copy()
-    result=observe_camera(before,after,cal)
-    assert result.found and result.merged_components>1, 'fixture must exercise grouping'
+    result,sources=observe_with_raw_sources(monkeypatch,before,after,cal)
+    assert result.found and len(sources)>1, 'fixture must combine actual source components'
+    assert result.merged_components==len(sources)
     assert result.texture_unknown
 
 

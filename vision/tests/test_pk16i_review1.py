@@ -160,6 +160,7 @@ def test_rejected_group_is_fitted_once_even_with_several_seeds(monkeypatch):
 
 @pytest.mark.replay
 def test_review_hb1_full_burst_single_component_preserves_baseline_axis(monkeypatch):
+    from helpers import observe_with_raw_sources
     if not os.environ.get('LOCALDARTS_TEST_DATA') or not os.environ.get('LOCALDARTS_LIVE501_DATA'):
         pytest.skip('LOCALDARTS_TEST_DATA and LOCALDARTS_LIVE501_DATA required')
     from localdarts_vision.evaluation.automat import replay_scene
@@ -187,9 +188,11 @@ def test_review_hb1_full_burst_single_component_preserves_baseline_axis(monkeypa
         finally:
             remaining[0] = False
     def observe(before, after, cal, config):
-        result = observe_camera(before, after, cal, config)
         if remaining[0] and current[0] == '0015_HB1-05' and cal.camera_id == 'S20':
-            observations.append((result, baseline().observe_camera(before, after, cal, config)))
+            result, sources = observe_with_raw_sources(monkeypatch, before, after, cal, config)
+            observations.append((result, baseline().observe_camera(before, after, cal, config), sources))
+        else:
+            result = observe_camera(before, after, cal, config)
         return result
     def loader(info):
         current[0] = info.state_id
@@ -199,7 +202,10 @@ def test_review_hb1_full_burst_single_component_preserves_baseline_axis(monkeypa
     replay_scene(cals, {c: reader(empty, c, 0) for c in base},
                  infos[[i.state_id for i in infos].index(empty)+1:], loader)
     assert observations, 'actual final S20 observation must be captured'
-    for result, old in observations:
-        assert result.merged_components == 1 and old.found and result.found
+    for result, old, sources in observations:
+        assert old.found and result.found
+        assert result.merged_components == len(sources)
+        if len(sources) > 1:
+            assert result.texture_unknown
         np.testing.assert_allclose(result.axis_mm, old.axis_mm, atol=1e-6)
         np.testing.assert_allclose(result.tip_mm, old.tip_mm, atol=1e-6)

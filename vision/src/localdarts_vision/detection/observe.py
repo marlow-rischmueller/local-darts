@@ -33,21 +33,27 @@ class CameraObservation:
     elongation: float = 0.0        # Länge / mittlere Breite der Struktur im Bild; klein: Dart zeigt zur Kamera
     core_width_mm: float = 0.0     # Breite des Dartkörpers vor dem Flight, quer zur Blickrichtung
 
-    merged_components: int = 1     # Anzahl tatsächlich gruppierter Maskenkomponenten
+    merged_components: int = 1     # beitragende Rohkomponenten vor jeder Morphologie; 0 ohne ausgewählte Punkte
     max_join_gap_px: float = 0.0    # größte überbrückte Lücke entlang der Suchachse (Bildpixel)
     grouping_limited: bool = False  # Arbeitsbudget überschritten: keine Gruppierung, nie SICHER
 
 
-def _fail(cid: str, reason: str, area: int = 0) -> CameraObservation:
-    return CameraObservation(cid, False, reason, int(area), None, None, None, None)
+def _fail(cid: str, reason: str, area: int = 0, components: int = 0) -> CameraObservation:
+    return CameraObservation(cid, False, reason, int(area), None, None, None, None,
+                             texture_unknown=components > 1, merged_components=components)
 
 
-def _foreground(before: np.ndarray, after: np.ndarray, config: DetectionConfig):
-    """Differenzevidenz mit dem bisherigen quadratischen Schließkern."""
+def _difference_mask(before: np.ndarray, after: np.ndarray, config: DetectionConfig):
+    """Rohes Differenzsignal, bevor irgendein Schließkern Herkunft verbindet."""
     diff = cv2.absdiff(after, before)
     if diff.ndim == 3:
         diff = cv2.max(cv2.max(diff[..., 0], diff[..., 1]), diff[..., 2])
-    mask = (diff >= config.diff_threshold).astype(np.uint8)
+    return (diff >= config.diff_threshold).astype(np.uint8)
+
+
+def _foreground(before: np.ndarray, after: np.ndarray, config: DetectionConfig, difference=None):
+    """Differenzevidenz mit dem bisherigen quadratischen Schließkern."""
+    mask = _difference_mask(before, after, config) if difference is None else difference
     k = max(1, int(config.close_kernel_px))
     if k > 1:
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
@@ -756,13 +762,15 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     cid = calibration.camera_id
     if before.shape != after.shape:
         return _fail(cid, "keine_aenderung")
-    raw = mask = _foreground(before, after, config)
+    difference = _difference_mask(before, after, config)
+    raw = mask = _foreground(before, after, config, difference)
     closed, closing_doubt, main_fit = (_close_along_axis(raw, before, after, config)
                                       if config.axis_close else (raw, False, None))
     total = cv2.countNonZero(mask)
     n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if n <= 1:
         return _fail(cid, "keine_aenderung")
+    source_labels = labels if np.array_equal(difference, raw) else cv2.connectedComponents(difference, connectivity=8)[1]
     areas = stats[1:, cv2.CC_STAT_AREA]
     best = int(np.argmax(areas)) + 1
     area = int(areas[best - 1])
@@ -819,27 +827,32 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
             grouping_limited |= short_limit
     if len(pts) == 0:
         return CameraObservation(cid, False, "mehrdeutig", area, None, None, None, None,
-                                 ambiguous=True, texture_unknown=True)
+                                 ambiguous=True, texture_unknown=True, merged_components=0)
+    # Herkunft ausschließlich aus den tatsächlich verwendeten Pixeln bestimmen.
+    # Normalisierte Labels/{best} und synthetische Brückenpixel zählen nicht.
+    origins = np.unique(source_labels[pts[:, 1].astype(int), pts[:, 0].astype(int)])
+    components = int(np.count_nonzero(origins))
+    doubtful_piece |= components > 1  # E-40 gilt auch für quadratischen/kurzen Achsschluss und Rückfälle
     if cv2.countNonZero(mask) > config.max_area_px or area > config.max_area_px:
-        return _fail(cid, "zu_gross", max(cv2.countNonZero(mask), area))
+        return _fail(cid, "zu_gross", max(cv2.countNonZero(mask), area), components)
     if area < config.noise_area_px:
-        return _fail(cid, "keine_aenderung", area)
+        return _fail(cid, "keine_aenderung", area, components)
     if area < config.min_area_px:
-        return _fail(cid, "zu_klein", area)
+        return _fail(cid, "zu_klein", area, components)
     changed = raw[pts[:, 1].astype(int), pts[:, 0].astype(int)] != 0
     texture = _texture_state(before, after, pts[changed, 1].astype(int), pts[changed, 0].astype(int), config)
     if texture == "kept":
-        return _fail(cid, "lichtaenderung", area)
+        return _fail(cid, "lichtaenderung", area, components)
     fit = group_fit if group_fit is not None else _fit_axis(pts, config)
     if fit is None:
-        return _fail(cid, "nicht_laenglich", area)
+        return _fail(cid, "nicht_laenglich", area, components)
     c, u, tmin, tmax, length, width, sign = fit
     if width <= 0 or length / width < config.min_elongation:
-        return _fail(cid, "nicht_laenglich", area)
+        return _fail(cid, "nicht_laenglich", area, components)
 
     ends = _choose_tip_end(pts, c, u, tmin, tmax, sign, calibration, config)
     if ends is None:
-        return _fail(cid, "nicht_laenglich", area)
+        return _fail(cid, "nicht_laenglich", area, components)
     sign, tip_ambiguous, ends_mm, w_lo, w_hi = ends
     lo_mm, hi_mm = ends_mm
     t_tip, t_far = (tmin, tmax) if sign == 1 else (tmax, tmin)
@@ -877,4 +890,4 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
                              ((float(mm[0][0]), float(mm[0][1])), (float(mm[1][0]), float(mm[1][1]))),
                              ambiguous, tip_ambiguous, texture == "unknown",
                              (float(lo_mm[0]), float(lo_mm[1])), (float(hi_mm[0]), float(hi_mm[1])), w_lo, w_hi,
-                             tuple(errors), elongation, core_width_mm, len(members), gap, grouping_limited)
+                             tuple(errors), elongation, core_width_mm, components, gap, grouping_limited)
