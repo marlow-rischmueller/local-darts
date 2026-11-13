@@ -19,6 +19,11 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   Bericht `.local/reviews/pk16i1-impl-3.md`). Endet die Manager-Session vorher, diesen Befehl von Hand neu starten.
   Danach: Manager prüft, committet im Worktree, Review Runde 2 in frischer Codex-Session High (alle drei HOCH-Befunde
   ausdrücklich nachprüfen).
+- **13:32: Fortsetzung abgebrochen (Speichermangel).** Codex lief ab 12:36 (Protokoll `pk16i1-impl-3b.log`) und war in
+  der abschließenden vollen Vision-Suite bei 94 % ohne Fehler/XPASS (`.local/pk16j/pk16i1-r3-abschluss-vision-voll.txt`),
+  als Claude Code den Hintergrundbefehl wegen kritisch wenig RAM beendete. Kein Bericht `pk16i1-impl-3.md`, Worktree
+  weiter uncommittet, keine Codex-/Python-Prozesse mehr. Neustart nur auf Nutzeranweisung (Systemvorgabe nach
+  Speicherabbruch). Nächster Schritt danach: dieselbe Session fortsetzen, nur Suite-Rest bzw. Bericht abschließen.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
