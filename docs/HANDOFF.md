@@ -73,6 +73,14 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   tragen immer Zuordnungszweifel, nie `SICHER`; keine weiteren Formheuristiken.
 - **Runde 5 läuft** (Implementierer-Session `01a1d2bd-…`, High, Auftrag `.local/prompts/pk16i1-impl-5.md`,
   Protokoll `.local/reviews/pk16i1-impl-5.log`, Bericht `.local/reviews/pk16i1-impl-5.md`).
+- **17:38 Runde 5 fertig:** `observe.py` setzt Zuordnungszweifel für jede Gruppe bedingungslos (Kompatibilitätsband
+  entfernt, Formvetos bleiben). Alle 177 Live-Darts und 85 Handplatzierungen in Feld und Position identisch zu R4;
+  `SICHER` 0/3/0/1 unverändert, keines verloren; gruppierte Beobachtungen Live 267 / Hand 127, alle mit Zweifel;
+  Singleton-Äquivalenz unverändert; Entnahmen 32/32; Codex-Tests 364 grün, 3 xfail; keine Alttests angepasst.
+  Manager: 22 von 32 Tests `test_pk16i_review3.py` rot auf `198c118`, grün auf HEAD; axis_safety 62, review1 67+1 xfail
+  grün. **Worktree-Commit `9705cad`.**
+- **Review Runde 4 läuft seit ca. 17:45** (frisch, High, read-only, Prompt `.local/reviews/pk16i1-review-prompt-4.md`,
+  Protokoll `.local/reviews/pk16i1-review-4.log`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
