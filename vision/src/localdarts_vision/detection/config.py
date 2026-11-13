@@ -8,7 +8,10 @@ from dataclasses import dataclass
 class DetectionConfig:
     axis_method: str = "pca"          # pca (bisheriger Fit) oder hough
     position_method: str = "supported_pair"  # unsichere Position ohne Endpunktveto; alternativ end_supported
-    axis_close: bool = True          # zusätzlich in Achsrichtung schließen (gemessenes Profil PK-05c)
+    axis_close: bool = True          # getrennte Dartstücke vor dem Achsfit gruppieren (PK-16i-1)
+    max_dart_length_mm: float = 180.0  # physische Obergrenze inkl. Reserve für einen rund 150-mm-Dart; in Bildpixel umgerechnet
+    join_gap_fraction: float = 0.4    # maximale freie Lücke als Anteil der plausiblen Dartlänge im Bild (kein Boardebenen-Abstand)
+    join_gap_support_ratio: float = 3.0  # freie Lücke höchstens dreimal so lang wie das kürzere belegte Stück: mindestens 1/4 lokale Längsevidenz
     axis_pixel_error_px: float = 1.0  # Untergrenze Lokalisierungsfehler je Achsenende, vor mm-Fehlerfortpflanzung
     axis_shape_error_px: float = 70.0  # Formfehler der Achse: Pixelbudget mindestens dieser Wert / Streckung (eingefroren Runde 4, Reserve 1,46, siehe PK-05-erkennung.md)
     hough_min_length_px: int = 12     # vier 3-px-Abschnitte für einen Achsenkandidaten
@@ -28,9 +31,9 @@ class DetectionConfig:
     slice_px: float = 3.0             # Abschnittsbreite entlang der Achse
     end_min_px: int = 3               # so viele Pixel auf 3 px Achsenlänge gelten als Ende der Struktur (Mindestbelegung)
     tip_band_px: float = 6.0          # halbe Breite des Bandes um die verlängerte Achse für abgetrennte Spitzen
-    tip_band_len_px: float = 40.0     # so weit hinter dem Spitzenende zählen abgetrennte Stücke zur Struktur
+    tip_band_len_px: float = 40.0     # Legacy-Konfiguration (PK-16i-1 ersetzt die einseitige Spitzensuche)
     tip_piece_min_px: int = 8         # kleinere Stücke sind Rest- oder Schattenpixel und zählen nie
-    tip_piece_inside: float = 0.8     # so viel eines Stücks muss im Band liegen
+    tip_piece_inside: float = 0.8     # Legacy-Konfiguration der ersetzten einseitigen Spitzensuche
     tip_zone_px: float = 15.0         # so weit ab dem Spitzenende braucht die Struktur eigene Texturevidenz
     shadow_gains: tuple[float, ...] = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2)  # Raster der Abdunklung; einfarbiger Dart scheitert an der Korrelation
     shadow_band: float = 4.0          # zulässige Abweichung von der Kennlinie (Grauwerte)

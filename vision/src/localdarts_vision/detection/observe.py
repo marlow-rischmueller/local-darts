@@ -33,13 +33,16 @@ class CameraObservation:
     elongation: float = 0.0        # Länge / mittlere Breite der Struktur im Bild; klein: Dart zeigt zur Kamera
     core_width_mm: float = 0.0     # Breite des Dartkörpers vor dem Flight, quer zur Blickrichtung
 
+    merged_components: int = 1     # Anzahl tatsächlich gruppierter Maskenkomponenten
+    max_join_gap_px: float = 0.0    # größte überbrückte Lücke entlang der Suchachse (Bildpixel)
+
 
 def _fail(cid: str, reason: str, area: int = 0) -> CameraObservation:
     return CameraObservation(cid, False, reason, int(area), None, None, None, None)
 
 
 def _foreground(before: np.ndarray, after: np.ndarray, config: DetectionConfig):
-    """Liefert (Maske ohne Achsschluss, Maske, Texturzweifel eines angebundenen Stücks)."""
+    """Differenzevidenz mit dem bisherigen quadratischen Schließkern."""
     diff = cv2.absdiff(after, before)
     if diff.ndim == 3:
         diff = cv2.max(cv2.max(diff[..., 0], diff[..., 1]), diff[..., 2])
@@ -47,66 +50,133 @@ def _foreground(before: np.ndarray, after: np.ndarray, config: DetectionConfig):
     k = max(1, int(config.close_kernel_px))
     if k > 1:
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
-    if not config.axis_close:
-        return mask, mask, False
-    closed, doubtful = _close_along_axis(mask, before, after, config)
-    return mask, closed, doubtful
+    return mask
 
 
-def _close_along_axis(mask, before, after, config):
-    """Schmale Längslücken verbinden, ohne den quadratischen Quer-Schließradius zu erhöhen.
+def _dart_length_px(calibration, centre, config):
+    """Physische Länge mit dem unverkürzten lokalen Maßstab in Bildpixel umrechnen.
 
-    Vorläufige Achse der Hauptkomponente; Linienkern mit doppeltem bisherigen
-    Radius (bei 5x5: 9 Pixel). Keine neue an Labels angepasste Längenschwelle.
-    Jedes angebundene Stück ab `tip_piece_min_px` braucht eigene Texturevidenz: Erhält es den Boardzustand,
-    unterbleibt seine Anbindung, unklare Textur meldet Zweifel. Kleinere Stücke zählen nur innerhalb der Struktur.
+    Der größte Bildmaßstab entspricht der Richtung quer zum flachen Blick.
+    Die Rückprojektion entlang der Dartachse in die Boardebene wäre hier falsch:
+    der Dart steht aus der Ebene heraus. Die Kalibrierung enthält keine volle
+    3D-Pose; 180 statt etwa 150 mm lässt eine begrenzte Perspektivreserve.
     """
-    if cv2.countNonZero(mask) > config.max_area_px:
-        return mask, False  # große Abdeckung/Lichtwechsel braucht keinen aufwendigen Achsfit
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
-    if count < 2 or config.close_kernel_px <= 1:
-        return mask, False
-    best = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-    if stats[best, cv2.CC_STAT_AREA] < config.min_area_px:
-        return mask, False
-    ys, xs = np.nonzero(labels == best)
-    fit = _fit_axis(np.column_stack([xs, ys]).astype(float), config)
-    if fit is None:
-        return mask, False
-    radius = int(config.close_kernel_px) - 1
-    kernel = np.zeros((2 * radius + 1, 2 * radius + 1), np.uint8)
-    start = tuple(np.round(radius - radius * fit[1]).astype(int))
-    end = tuple(np.round(radius + radius * fit[1]).astype(int))
-    cv2.line(kernel, start, end, 1)
-    closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
-    _, joined = cv2.connectedComponents(closed, connectivity=8)
-    main = np.bincount(joined[ys, xs])[1:].argmax() + 1
-    rows, cols = np.nonzero((joined == main) & (labels != best) & (labels != 0))
-    order = np.argsort(labels[rows, cols], kind="stable")
-    rows, cols = rows[order], cols[order]
-    found, starts = np.unique(labels[rows, cols], return_index=True)
-    members = [(int(label), r, k) for label, r, k in zip(found, np.split(rows, starts[1:]), np.split(cols, starts[1:]))]
-    along = lambda rows, cols: (np.column_stack([cols, rows]) - fit[0]) @ fit[1]
-    reach = along(ys, xs)
-    low, high = reach.min(), reach.max()
-    removed = np.zeros(count, np.uint8)
-    doubtful = False
-    for label, rows, cols in members:
-        if len(rows) < config.tip_piece_min_px:
+    origin = calibration.to_image([(0., 0.)])[0]
+    points = np.asarray([centre, origin])
+    offsets = np.array([[.5, 0], [-.5, 0], [0, .5], [0, -.5]])
+    mm = calibration.to_board((points[:, None, :] + offsets).reshape(-1, 2)).reshape(2, 4, 2)
+    jac = np.stack([mm[:, 0] - mm[:, 1], mm[:, 2] - mm[:, 3]], axis=2)
+    scales = np.linalg.svd(jac, compute_uv=False)[:, -1]
+    return config.max_dart_length_mm / max(float(scales.min()), 1e-9)
+
+
+def _group_pieces(labels, stats, best, before, after, calibration, config):
+    """Eine gemeinsame Gruppe, ohne erfundene Brückenpixel oder Endpunkte.
+
+    Jede längliche Komponente kann die Suchachse liefern, auch ein kleines
+    Barrel neben einem großen runden Flight. Nur längs getrennte, quer passende
+    Stücke zählen; der gemeinsame Fit und alle bisherigen Gabel-/Breitenregeln
+    prüfen danach die tatsächlichen Pixel. Unbenutzte Labels bleiben sichtbar.
+    """
+    pieces = {}
+    for label in range(1, len(stats)):
+        if label != best and stats[label, cv2.CC_STAT_AREA] < config.tip_piece_min_px:
             continue
-        state = _texture_state(before, after, rows, cols, config)
-        removed[label] = state == "kept"
-        doubtful |= state == "unknown"
-        if state != "kept":
-            reach = along(rows, cols)
-            low, high = min(low, reach.min()), max(high, reach.max())
-    for label, rows, cols in members:  # Restpixel füllen Lücken, verlängern die Struktur aber nie
-        if len(rows) < config.tip_piece_min_px:
-            removed[label] = not low <= along(rows, cols).mean() <= high
-    if removed.any():  # Vollbild-Labels nur hier: Der Normalfall bleibt schnell
-        gone = removed[labels]
-        closed = cv2.morphologyEx(mask & (1 - gone), cv2.MORPH_CLOSE, kernel) | gone
-    return closed, doubtful
+        x, y, w, h = stats[label, :4]
+        rows, cols = np.nonzero(labels[y:y+h, x:x+w] == label)
+        pieces[label] = np.column_stack([cols+x, rows+y]).astype(float)
+    main = pieces[best]
+    if not config.axis_close or len(pieces) == 1:
+        return main, {best}, False, 0.
+    limit = _dart_length_px(calibration, main.mean(axis=0), config)
+    # Entfernte Strukturen nicht fitten; sie zählen weiterhin als Zweitfläche.
+    centre = main.mean(axis=0)
+    pieces = {i: p for i, p in pieces.items() if i == best or np.linalg.norm(p.mean(axis=0)-centre) <= limit}
+    fits = {i: _fit_axis(p, config) for i, p in pieces.items()}
+    states = {}
+
+    def texture(label):
+        if label not in states:
+            p = pieces[label].astype(int)
+            states[label] = _texture_state(before, after, p[:, 1], p[:, 0], config)
+        return states[label]
+
+    chosen = (main, {best}, False, 0.)
+    score = len(main)
+    for seed, fit in fits.items():
+        # Eine Suchachse braucht selbst mindestens die bisherige Mindestfläche.
+        # Ein schmaler Restfleck darf einem großen runden Flight keine Richtung
+        # erfinden; kleine Spitzenstücke können einer gestützten Achse folgen.
+        if (len(pieces[seed]) < config.min_area_px or fit is None
+                or fit[4] < config.hough_min_length_px or fit[4] / fit[5] < config.min_elongation):
+            continue
+        if texture(seed) == "kept":
+            continue
+        c, u = fit[:2]
+        v = np.array([-u[1], u[0]])
+        intervals = {}
+        for label, p in pieces.items():
+            q = p-c
+            t, n = q @ u, q @ v
+            width = float(np.ptp(n)) + 1.
+            # Ein Flight darf breit sein; die Achse muss durch seinen mittleren
+            # Bereich laufen. Ein schmaler Körper liegt im engen Dartband.
+            band = max(config.tip_band_px, fit[5], width/4)
+            if abs(float((n.min()+n.max())/2)) > band:
+                continue
+            other = fits[label]
+            if (label != seed and other is not None and other[4]/other[5] >= config.min_elongation
+                    and other[5] <= config.shaft_width_factor*fit[5]):
+                # Beide Enden einer schlanken Komponente müssen zur Geraden
+                # passen; ein kreuzender zweiter Schaft darf nicht verschwinden.
+                ends = (other[0] + np.array([other[2], other[3]])[:, None]*other[1] - c) @ v
+                if np.max(np.abs(ends)) > max(config.tip_band_px, fit[5], other[5]):
+                    continue
+            intervals[label] = (float(t.min()), float(t.max()))
+        if seed not in intervals:
+            continue  # ein gekrümmter Rest liefert keine gestützte Suchachse
+        members = {seed}
+        low, high = intervals[seed]
+        gap = 0.
+        while True:
+            options = []
+            for label, (a, b) in intervals.items():
+                if label in members:
+                    continue
+                distance = max(low-b, a-high, 0.)
+                # Längs überlappende, getrennte Flächen sind zwei Äste und
+                # werden nicht nachträglich zu einer einzigen Struktur erklärt.
+                overlap = min(high, b)-max(low, a)
+                if (overlap > config.slice_px or distance > config.join_gap_fraction*limit
+                        or distance > config.join_gap_support_ratio*min(high-low, b-a)
+                        or max(high, b)-min(low, a) > limit):
+                    continue
+                if texture(label) != "kept":
+                    options.append((distance, -len(pieces[label]), label))
+            if not options:
+                break
+            distance, _, label = min(options)
+            members.add(label)
+            a, b = intervals[label]
+            low, high = min(low, a), max(high, b)
+            gap = max(gap, distance)
+        if len(members) < 2:
+            continue
+        pts = np.vstack([pieces[i] for i in sorted(members)])
+        if len(pts) <= score:
+            continue
+        refit = _fit_axis(pts, config)
+        if refit is None or refit[4] > limit or refit[4]/refit[5] < config.min_elongation:
+            continue
+        doubtful = any(texture(i) == "unknown" for i in members)
+        for i in members - {best}:
+            p, f = pieces[i], fits[i]
+            if f is not None:
+                tip_t = f[2] if f[6] == 1 else f[3]
+                doubtful |= _tip_zone_keeps_board(before, after, p, f[0], f[1], tip_t, f[6], config)
+        chosen = pts, members, doubtful, gap
+        score = len(pts)
+    return chosen
 
 
 def _fit_axis(pts: np.ndarray, config: DetectionConfig):
@@ -297,26 +367,6 @@ def _core_width_px(pts, c, u, t_tip, t_far, config) -> float:
     return float(np.percentile(high - low + 1.0, config.core_quantile))
 
 
-def _detached_tip(labels, stats, count, best, tip, outward, config) -> list[np.ndarray]:
-    """Abgetrennte Stücke im schmalen Band um die verlängerte Achse hinter dem Spitzenende. Zu kleine Stücke sind Rest-
-    oder Schattenpixel."""
-    side = np.array([-outward[1], outward[0]])
-    pieces = []
-    for label in range(1, count):
-        area = int(stats[label, cv2.CC_STAT_AREA])
-        if label == best or area < config.tip_piece_min_px:
-            continue
-        x0, y0, w, h = (int(stats[label, k]) for k in (cv2.CC_STAT_LEFT, cv2.CC_STAT_TOP,
-                                                       cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT))
-        ys, xs = np.nonzero(labels[y0:y0 + h, x0:x0 + w] == label)
-        piece = np.column_stack([xs + x0, ys + y0]).astype(float)
-        along, across = (piece - tip) @ outward, (piece - tip) @ side
-        inside = (along >= 0.0) & (along <= config.tip_band_len_px) & (np.abs(across) <= config.tip_band_px)
-        if inside.mean() >= config.tip_piece_inside:
-            pieces.append(piece)
-    return pieces
-
-
 def _choose_tip_end(pts, c, u, tmin, tmax, sign, calibration, config):
     """Beide Enden prüfen: Das Ende, dessen Boardprojektion auf der Scheibe liegt, gewinnt. Liefert (Spitzenseite,
     Ende unklar, Boardpunkte beider Enden, Breiten beider Enden) oder None."""
@@ -392,7 +442,7 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     cid = calibration.camera_id
     if before.shape != after.shape:
         return _fail(cid, "keine_aenderung")
-    unclosed, mask, doubtful_piece = _foreground(before, after, config)
+    mask = _foreground(before, after, config)
     total = cv2.countNonZero(mask)
     n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if n <= 1:
@@ -406,15 +456,10 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
         return _fail(cid, "keine_aenderung", area)
     if area < config.min_area_px:
         return _fail(cid, "zu_klein", area)
-    x0, y0, w, h = (int(stats[best, k]) for k in (cv2.CC_STAT_LEFT, cv2.CC_STAT_TOP,
-                                                  cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT))
-    ys, xs = np.nonzero(labels[y0:y0 + h, x0:x0 + w] == best)
-    # Pixel, die erst der Achsschluss einfügt, sind keine Änderungsevidenz.
-    changed = unclosed[ys + y0, xs + x0] != 0
-    texture = _texture_state(before, after, ys[changed] + y0, xs[changed] + x0, config)
+    pts, members, doubtful_piece, gap = _group_pieces(labels, stats, best, before, after, calibration, config)
+    texture = _texture_state(before, after, pts[:, 1].astype(int), pts[:, 0].astype(int), config)
     if texture == "kept":
         return _fail(cid, "lichtaenderung", area)
-    pts = np.column_stack([xs + x0, ys + y0]).astype(float)
     fit = _fit_axis(pts, config)
     if fit is None:
         return _fail(cid, "nicht_laenglich", area)
@@ -425,22 +470,6 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     ends = _choose_tip_end(pts, c, u, tmin, tmax, sign, calibration, config)
     if ends is None:
         return _fail(cid, "nicht_laenglich", area)
-    sign = ends[0]
-    pieces = _detached_tip(labels, stats, n, best, c + (tmin if sign == 1 else tmax) * u, -sign * u, config)
-    # Jedes Stück braucht eigene Evidenz für verlorene Boardtextur. Ein Schatten
-    # darf weder den Endpunkt noch dessen Plausibilitätsprüfung verlängern.
-    checked = [(p, _texture_state(before, after, p[:, 1].astype(int), p[:, 0].astype(int), config))
-               for p in pieces]
-    pieces = [p for p, state in checked if state != "kept"]
-    if pieces:
-        joined = np.vstack([pts, *pieces])
-        refit = _fit_axis(joined, config)
-        refined = None if refit is None else _choose_tip_end(joined, *refit[:4], refit[6], calibration, config)
-        if refined is not None:
-            pts, ends = joined, refined
-            c, u, tmin, tmax, length = refit[:5]
-            if any(state == "unknown" for _, state in checked):
-                texture = "unknown"
     sign, tip_ambiguous, ends_mm, w_lo, w_hi = ends
     lo_mm, hi_mm = ends_mm
     t_tip, t_far = (tmin, tmax) if sign == 1 else (tmax, tmin)
@@ -472,10 +501,10 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     ambiguous = (_structure_residual(pts, c, u, tmin, tmax, sign, config) > config.structure_residual
                  or _forked(pts, c, u, tmin, config, sign)
                  or not config.min_core_width_mm <= core_width_mm <= config.max_core_width_mm
-                 or any(int(a) >= max(config.min_second_area_px, config.second_area_fraction * area) for i, a in enumerate(areas, 1) if i != best))
+                 or any(int(a) >= max(config.min_second_area_px, config.second_area_fraction * area) for i, a in enumerate(areas, 1) if i not in members))
     return CameraObservation(cid, True, "mehrdeutig" if ambiguous else "ok", len(pts), tip_px, (tip_px, far_px),
                              (float(mm[0][0]), float(mm[0][1])),
                              ((float(mm[0][0]), float(mm[0][1])), (float(mm[1][0]), float(mm[1][1]))),
                              ambiguous, tip_ambiguous, texture == "unknown",
                              (float(lo_mm[0]), float(lo_mm[1])), (float(hi_mm[0]), float(hi_mm[1])), w_lo, w_hi,
-                             tuple(errors), elongation, core_width_mm)
+                             tuple(errors), elongation, core_width_mm, len(members), gap)
