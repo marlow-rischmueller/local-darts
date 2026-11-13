@@ -82,10 +82,11 @@ def test_short_close_variants_use_source_evidence_without_changing_geometry(monk
     before,after,cal=closing_pair(silver,half_width,shift,angle)
     old=before_r6().observe_camera(before,after,cal)
     result,sources=observe_with_raw_sources(monkeypatch,before,after,cal)
-    assert result.found and len(sources)>1
+    assert result.found and len(sources)==(1 if shift==3 else 2)
     np.testing.assert_array_equal(result.axis_mm,old.axis_mm)
     np.testing.assert_array_equal(result.tip_mm,old.tip_mm)
-    assert result.texture_unknown
+    if len(sources)>1:
+        assert result.texture_unknown
     assert result.merged_components==len(sources)
 
 
@@ -127,8 +128,8 @@ def test_all_connection_paths_use_contributing_raw_labels(monkeypatch,path):
         before,after,cal=pair([((100,96),(210,104)),((100,150),(210,158))])
     result,sources=observe_with_raw_sources(monkeypatch,before,after,cal,config)
     assert result.found
-    if path in ('excluded_shadow','excluded_neighbor'):
-        assert len(sources)==1, 'unselected labels must not pollute provenance'
+    if path in ('excluded_shadow','excluded_neighbor','square_close','square_close_axis_disabled','single_pixel'):
+        assert len(sources)==1, 'noise-cleaned or unselected labels are not additional sources (E-40a)'
     else:
         assert len(sources)>1, 'path must actually combine independent source evidence'
         assert result.texture_unknown

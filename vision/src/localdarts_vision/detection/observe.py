@@ -33,7 +33,7 @@ class CameraObservation:
     elongation: float = 0.0        # Länge / mittlere Breite der Struktur im Bild; klein: Dart zeigt zur Kamera
     core_width_mm: float = 0.0     # Breite des Dartkörpers vor dem Flight, quer zur Blickrichtung
 
-    merged_components: int = 1     # beitragende Rohkomponenten vor jeder Morphologie; 0 ohne ausgewählte Punkte
+    merged_components: int = 1     # Quellen nach Rauschmorphologie, vor Dart-Anbindungen (E-40a); 0 ohne Punkte
     max_join_gap_px: float = 0.0    # größte überbrückte Lücke entlang der Suchachse (Bildpixel)
     grouping_limited: bool = False  # Arbeitsbudget überschritten: keine Gruppierung, nie SICHER
 
@@ -770,7 +770,7 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if n <= 1:
         return _fail(cid, "keine_aenderung")
-    source_labels = labels if np.array_equal(difference, raw) else cv2.connectedComponents(difference, connectivity=8)[1]
+    source_labels = labels  # E-40a: baselinegleiche Rauschmorphologie ist Teil einer Herkunftseinheit
     areas = stats[1:, cv2.CC_STAT_AREA]
     best = int(np.argmax(areas)) + 1
     area = int(areas[best - 1])
@@ -832,7 +832,7 @@ def observe_camera(before: np.ndarray, after: np.ndarray, calibration: CameraCal
     # Normalisierte Labels/{best} und synthetische Brückenpixel zählen nicht.
     origins = np.unique(source_labels[pts[:, 1].astype(int), pts[:, 0].astype(int)])
     components = int(np.count_nonzero(origins))
-    doubtful_piece |= components > 1  # E-40 gilt auch für quadratischen/kurzen Achsschluss und Rückfälle
+    doubtful_piece |= components > 1  # E-40a gilt für jede anschließende Anbindung und jeden Rückfall
     if cv2.countNonZero(mask) > config.max_area_px or area > config.max_area_px:
         return _fail(cid, "zu_gross", max(cv2.countNonZero(mask), area), components)
     if area < config.noise_area_px:

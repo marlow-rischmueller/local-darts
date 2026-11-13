@@ -1373,3 +1373,149 @@ Geändert: `observe.py`, `vision/tests/helpers.py`, `test_pk16i_review1.py`, `te
 Offen: unabhängiges Review/Gesamtprüfung, bekanntes Laufzeitdefizit und Positions-/Fusionsfehler (H01A-01 1822,868 mm unsicher, Silber v0013-d3, 07.11. v0010-d1 189,351 mm). Physisch mehrere berührende Darts mit nur einer Rohkomponente bleiben die bekannte Baseline-Grenze; Herkunftszahl ist kein physischer Ein-Dart-Beweis. Entwicklungsdaten, kein unabhängiger Holdout.
 
 R6-Endlauf-Provenienz: HEAD `9705cad5505b1c3a5d6b7a6df56b223fe813d026`, Detektor-Diff-SHA256 `93c2279dee3e2eeaf6c508d8a6857d2a208dd21378e3d9d42212d155195431b6`. Offizieller R5/R6-Vergleich: 244 gemeinsame Captures, keine verlorene/zusätzliche Erkennung und kein Feldwechsel. Abschlussbericht `.local/reviews/pk16i1-impl-6.md`.
+
+### Runde 7 – Herkunftseinheit nach E-40a
+
+Ausgangspunkt `d991bf275850999ea4e632530c2041d6d1922e0f`. Managerbewertung R6 und
+E-40a im Hauptbaum `docs/DECISIONS.md` vollständig gelesen. Die R6-Zählung vor
+jeder Morphologie wird ausdrücklich verworfen: Die Herkunftseinheit ist die
+Komponente **nach der baselinegleichen quadratischen Rauschmorphologie**, vor
+allen dart-spezifischen Anbindungen. `source_labels` hält deshalb die ursprünglichen
+Labels dieser bereinigten Maske fest. Die R6-Punktauswertung und alle erfassten
+Normalisierungs-/Gruppierungs-/Spitzen-/Rückfallpfade bleiben unverändert.
+Auch die Auswahl selbst, Fits, Endpunkte, `machine.py`, `fuse.py` und `config.py`
+ändern sich nicht. Der zusätzliche Labeldurchlauf vor der Rauschbereinigung entfällt.
+
+Das unabhängige Testorakel berechnet NumPy-Differenz/Schwelle und Rauschschließung
+als Dilatation plus Erosion, ohne die Produktionsfunktion aufzurufen. Kernelgröße
+kommt aus der unveränderten Konfiguration. E-40a-Herkunft wird weiterhin anhand
+der tatsächlich verwendeten Punkte geprüft, nicht aus dem gemeldeten Zähler
+abgeleitet. Historische Helfernamen mit `raw` meinen hier die Basis vor
+dart-spezifischen Anbindungen, nicht die verworfene R6-Rohpixelbasis.
+
+Neue `test_pk16i_e40a.py`: **acht rot / 36 bestanden auf unveränderter Produktion
+d991bf2**, danach **44 grün**. Beide Farben: Baseline-SICHER bei ausschließlicher
+Rauschverbindung, alle Original-Gegenbeispiele Review 1–4 mit explizit geprüften
+zwei bzw. drei Komponenten **nach** Rauschmorphologie, direkt und über `feed`.
+Mit deaktiviertem Achsschluss werden Kernel 1/3/5 und gerade Lücken 1–10 Pixel
+gegen `9184bc1` geprüft: identische bereinigte Maske; horizontale Lücken größer
+als `k-1` bleiben getrennt. Eine zusätzliche Fernanbindung über die Baseline-
+Rauschmorphologie wurde dabei nicht gefunden. Wenn getrennte Komponenten später
+angebunden werden, setzt dieselbe Herkunftsauswertung weiterhin Zweifel.
+Berührende bzw. schon in der Baseline-Bereinigung verbundene Formen bleiben
+deren bekannte Grenze; keine neue Formheuristik wird eingeführt.
+
+Alttestanpassungen:
+
+- `helpers.py`: Herkunftsmaskenbasis nach E-40a, unabhängig als Dilatation/Erosion;
+  die tatsächliche konfigurierte Kernelgröße wird übergeben. Dadurch verwenden
+  auch HB1/H01 und die gehärteten Review-3-Tests dieselbe korrekte Definition;
+  deren Geometrie-/Qualitätsassertionen bleiben bestehen.
+- Review 4 / Varianten: `shift=3` liegt vollständig in der Rauschschließung und
+  erwartet nun eine Quelle. Für alle tatsächlich mehrquelligen Varianten bleibt
+  der Zweifel zwingend; sämtliche Geometrieassertionen bleiben bestehen.
+- Review 4 / Pfadmatrix: quadratischer Schluss, deaktivierter Achsschluss und
+  Ein-Pixel-Rest innerhalb der Rauschmorphologie zählen als eine Quelle.
+  Alle anderen Anbindungspfad- und Herkunftsassertionen bleiben bestehen.
+
+Die neue positive SICHER-Gegenprobe verhindert eine pauschale Einstufung aller
+Beobachtungen als unsicher. Keine xfail-Änderungen. Zwölf gezielte Dateien
+einzeln/seriell: **434 bestanden, drei bekannte strikte xfail, kein XPASS**.
+Keine volle Suite. Einmalige Endmessungen/Audit werden unten ergänzt.
+
+#### Endmessung Runde 7
+
+HB1-05 S20 im tatsächlichen remaining-Aufruf: beitragende Komponenten nach E-40a **2**, statt R6-Rohpixelbeispiel 63. Achse/Spitze weiterhin baselinegleich, Gesamtfehler 64,360957 mm; keine Rundung zu einem wörtlich erfüllten ≤64,00-mm-Ziel.
+
+| Datensatz | Baseline richtig/falsch | R5 | R6 | R7 | SICHER R5/R6/R7 | falsch SICHER R7 |
+|---|---:|---:|---:|---:|---:|---:|
+| Schwarz | 3/13 | 14/2 | 14/2 | 14/2 | 0/0/0 | 0 |
+| Silber | 49/4 | 50/3 | 50/3 | 50/3 | 3/0/3 | 0 |
+| 07.11. | 1/4 | 5/0 | 5/0 | 5/0 | 0/0/0 | 0 |
+| Hand85 | 70/15 | 78/7 | 78/7 | 78/7 | 1/0/1 | 0 |
+
+Schwarz 16 bestätigte/90, Silber 53 inklusive impliziter Bestätigung, 07.11. fünf bestätigte/34, Hand alle 85 inklusive Nichterkennung. Vollständige Klassen in `r7-details.json`.
+
+**Alle Qualitätsklassen-/Grundänderungen r5 → R7 einzeln:**
+
+| ID / Dart | Feld | r5 → R7 | Grund alt → R7 | Position |
+|---|---|---|---|---|
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-25-seq-18 / v0004-d2 | S19 | UNSICHER → UNSICHER | drahtnah → textur_unbekannt | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-37-seq-37 / v0008-d1 | S20 | UNSICHER → UNSICHER | drahtnah → textur_unbekannt | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-48-seq-75 / v0016-d2 | MISS | UNSICHER → UNSICHER |  → textur_unbekannt | gleich |
+
+Verlorene SICHER: 0; gewonnene SICHER: 0. Aufgehobener R6-Zuordnungszweifel ist ausschließlich bei höchstens einer E-40a-Quelle und fehlendem R5-Texturzweifel erlaubt; dies prüft der Audit pro Aufruf. Mehrquellen behalten Zweifel, andere Qualitätsblocker bleiben wirksam.
+
+Alle Felder und Positionen von 177 Live-Darts und 85 Handplatzierungen exakt gleich zu r5. Keine verlorene Feldreparatur oder Positionsverschlechterung.
+
+**Alle Qualitätsklassen-/Grundänderungen r6 → R7 einzeln:**
+
+| ID / Dart | Feld | r6 → R7 | Grund alt → R7 | Position |
+|---|---|---|---|---|
+| 2026-11-07T172104-231275Z-1d895bcc74af45daad4832d87511b823/binding-2-seq-8 / v0002-d1 | S5 | UNSICHER → UNSICHER | textur_unbekannt → drahtnah | gleich |
+| 2026-11-12T235320-931528Z-6ef41a7c062c47b4ae2b11e85ad1d561/binding-18-seq-49 / v0009-d3 | S20 | UNSICHER → UNSICHER | textur_unbekannt → drahtnah | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-12-seq-7 / v0002-d1 | S5 | UNSICHER → UNSICHER | textur_unbekannt → drahtnah | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-25-seq-19 / v0004-d3 | S25 | UNSICHER → UNSICHER | textur_unbekannt → drahtnah | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-31-seq-28 / v0006-d2 | S20 | UNSICHER → UNSICHER | textur_unbekannt →  | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-32-seq-34 / v0007-d3 | S10 | UNSICHER → UNSICHER | textur_unbekannt → drahtnah | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-40-seq-44 / v0009-d2 | S16 | UNSICHER → UNSICHER | textur_unbekannt → drahtnah | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-41-seq-48 / v0010-d1 | S15 | UNSICHER → UNSICHER | textur_unbekannt → drahtnah | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-41-seq-49 / v0010-d2 | S17 | UNSICHER → SICHER | textur_unbekannt →  | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-42-seq-53 / v0011-d1 | MISS | UNSICHER → SICHER | textur_unbekannt →  | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-44-seq-62 / v0013-d2 | MISS | UNSICHER → UNSICHER | textur_unbekannt → winkel | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-48-seq-76 / v0016-d3 | S1 | UNSICHER → UNSICHER | textur_unbekannt → drahtnah | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-49-seq-79 / v0017-d1 | S1 | UNSICHER → UNSICHER | textur_unbekannt → drahtnah | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-51-seq-86 / v0019-d2 | MISS | UNSICHER → SICHER | textur_unbekannt →  | gleich |
+| 2026-11-13T010023-211545Z-50a1857e473145d484a90eaf1c15c32d/binding-54-seq-93 / v0021-d1 | MISS | UNSICHER → UNSICHER | textur_unbekannt → winkel | gleich |
+| probe-2026-11-06/0043_P08-05 /  | S8 | UNSICHER → SICHER | textur_unbekannt → ok | gleich |
+| haupt-teil1-2026-11-06/0055_H12A-02 /  | S12 | UNSICHER → UNSICHER | textur_unbekannt → drahtnah | gleich |
+
+Verlorene SICHER: 0; gewonnene SICHER: 4. Aufgehobener R6-Zuordnungszweifel ist ausschließlich bei höchstens einer E-40a-Quelle und fehlendem R5-Texturzweifel erlaubt; dies prüft der Audit pro Aufruf. Mehrquellen behalten Zweifel, andere Qualitätsblocker bleiben wirksam.
+
+Alle Felder und Positionen von 177 Live-Darts und 85 Handplatzierungen exakt gleich zu r6. Keine verlorene Feldreparatur oder Positionsverschlechterung.
+
+**Geometrie-/Herkunftsaudit aller Kameraaufrufe**, keine Filterung durch den korrigierten Zähler:
+
+- live: `{"calls": 727, "unique_inputs": 727, "r5_geometry_differences": 0, "r6_geometry_differences": 0, "historical_singletons": {"n": 460, "classes": {"same_geometry": 459, "explicit_ambiguity_rejection": 1}}, "source_singletons": {"n": 262, "classes": {"same_geometry": 262}}, "r6_assignment_cleared": 312, "quality_flag_changes": 352, "lost_texture": 0, "lost_structure": 0}`
+- hand85: `{"calls": 541, "unique_inputs": 541, "r5_geometry_differences": 0, "r6_geometry_differences": 0, "historical_singletons": {"n": 414, "classes": {"same_geometry": 413, "explicit_ambiguity_rejection": 1}}, "source_singletons": {"n": 186, "classes": {"same_geometry": 186}}, "r6_assignment_cleared": 265, "quality_flag_changes": 284, "lost_texture": 0, "lost_structure": 0}`
+
+Alle Geometrien zu R5/R6 gleich bis 1e-6 mm/px. Historische R5-Singletons bleiben vollständig zusätzlich gegen 9184bc1 geprüft; echte E-40a-Einzelquellen ebenfalls. Keine verlorenen Textur-/Strukturzweifel zu R5/überprüfter Baseline. R6-Zuordnungszweifel dürfen nach E-40a gezielt entfallen; jede Kamera-Flagänderung steht in `camera-quality-changes.jsonl`, sämtliche Referenzwerte in `geometry-audit.json`.
+
+- live: **327** Mehrquellenaufrufe nach E-40a, **null ohne Zweifel**.
+- hand85: **168** Mehrquellenaufrufe nach E-40a, **null ohne Zweifel**.
+
+Entnahmen: `{"erwartet": 32, "leer_gemeldet": 32}`. Keine neue Laufzeit-Vollmessung; der zusätzliche R6-Rohlabeldurchlauf entfällt, daraus wird keine gemessene Beschleunigung behauptet. R4s 78/262 über +10 ms/+45,14 ms bleiben offener früherer Befund, kein R7-Laufzeitnachweis.
+
+Gezielte Tests: jede Datei einzeln/nacheinander, beide Echtdatenvariablen gesetzt:
+
+- `r7-test-test_detection_camera.txt`: 36 passed in 7.59s
+- `r7-test-test_detection_fuse.txt`: 92 passed in 2.97s
+- `r7-test-test_detection_machine.txt`: 89 passed in 123.44s (0:02:03)
+- `r7-test-test_pk16c_entnahme.txt`: 28 passed, 3 xfailed in 118.64s (0:01:58)
+- `r7-test-test_pk16i_budget.txt`: 35 passed in 0.43s
+- `r7-test-test_pk16i_e40a.txt`: 44 passed in 2.97s
+- `r7-test-test_pk16i_nachbarn.txt`: 3 passed in 0.14s
+- `r7-test-test_pk16i_review1.txt`: 10 passed in 5.89s
+- `r7-test-test_pk16i_review2.txt`: 23 passed in 8.49s
+- `r7-test-test_pk16i_review3.txt`: 32 passed in 1.58s
+- `r7-test-test_pk16i_review4.txt`: 26 passed in 1.23s
+- `r7-test-test_pk16i_segmente.txt`: 16 passed in 0.46s
+
+**434 bestanden, drei bekannte strikte PK-16c-xfail, kein XPASS**. Keine volle Suite; Gesamtprüfung beim Manager.
+
+Einmalige serielle Endläufe unter `C:/Users/Darts/Projects/CustomDartSoftware/.local/pk16j/`:
+
+- `pk16i1-r7-abschluss-live/`
+- `pk16i1-r7-abschluss-hand85/`
+- `pk16i1-r7-abschluss-vergleich-baseline/`
+- `pk16i1-r7-abschluss-vergleich-r5/`
+- `pk16i1-r7-abschluss-vergleich-r6/`
+- `pk16i1-r7-abschluss-tests/`
+
+Vergleichsbasen: `pk16i1-r5-abschluss-{live,hand85}`, `pk16i1-r6-abschluss-{live,hand85}`, `baseline-4a7a2fa`, Hand `../pk16b/results/automat-szene-f0-df41192`. Beide Endläufe enthalten `provenance.json` (tatsächlicher HEAD/Diff-Hash/Detektordateihashes/Herkunftsdefinition), `observations-index.jsonl`, gespeicherte Eingabekopien/Kalibrierungen/Punkte, Gruppen- und Qualitätslisten und Geometrieaudit. Produktionshashes nach Messung unverändert geprüft; Datenmanifest vom Replaywerkzeug geprüft.
+
+Geändert: `observe.py`, `vision/tests/helpers.py`, `test_pk16i_review4.py`, neu `test_pk16i_e40a.py`, Paketdoku. `fuse.py`, `machine.py`, `config.py`, Review-1–3-Dateien und Manager-Dokumente unverändert.
+
+Offen: unabhängige Abnahme/Gesamtprüfung, bekanntes Laufzeitdefizit, Positions-/Fusionsfehler (H01A-01 unsichere 1822,868 mm; Silber v0013-d3; 07.11. v0010-d1 unsichere 189,351 mm). Nach Baseline-Bereinigung bereits zusammenhängende Doppelstrukturen bleiben deren bekannte Grenze. Bekannte Entwicklungsdaten, kein unabhängiger Holdout.
+
+R7-Endlauf-Provenienz: HEAD `d991bf275850999ea4e632530c2041d6d1922e0f`, Detektor-Diff-SHA256 `164310eb331c4448f923ea24b4690d312c802b6196ec91c88ca6151420987a51`. Alle vier korrekten R5-SICHER sind wiederhergestellt: Silber v0010-d2/S17, v0011-d1/MISS, v0019-d2/MISS und Probe 0043_P08-05/S8. Gegen R5 keine Änderung der Qualitätsklasse; drei zusätzliche Zuordnungsgründe bleiben bei bereits unsicheren Silber-Darts korrekt ausgewiesen. Gegen R6 vier SICHER zurück, sonst nur andere Ablehnungsgründe. Abschlussbericht `.local/reviews/pk16i1-impl-7.md`.
