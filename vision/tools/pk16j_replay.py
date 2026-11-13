@@ -268,6 +268,7 @@ def summarize(rows):
     for cls in CLASSES:
         selected = [r for r in rows if r["truth_class"] == cls]
         correct = wrong = secure = false_secure = gross = 0
+        false_secure_ids, gross_ids = [], []
         errors, runtimes, no_position, no_field_truth, no_position_truth = [], [], [], [], []
         reasons, cameras = Counter(), Counter()
         for row in selected:
@@ -283,6 +284,8 @@ def summarize(rows):
                 correct += segment == truth["segment"]
                 wrong += segment != truth["segment"]
                 false_secure += is_secure and segment != truth["segment"]
+                if is_secure and segment != truth["segment"]:
+                    false_secure_ids.append(row["id"])
             else:
                 no_field_truth.append(row["id"])
             if position is None:
@@ -293,6 +296,8 @@ def summarize(rows):
                 error = math.dist(position, truth["position_mm"])
                 errors.append(error)
                 gross += error > 50
+                if error > 50:
+                    gross_ids.append(row["id"])
             for observation in prediction.get("observations", []):
                 reasons[f"{observation['camera_id']}:{observation['reason']}"] += 1
             for cid in prediction.get("used_cameras", []):
@@ -300,6 +305,7 @@ def summarize(rows):
         result[cls] = dict(n=len(selected), field_correct=correct, field_wrong=wrong,
                            position_error_mm=stats(errors), gross_over_50mm=gross,
                            secure=secure, false_secure=false_secure, runtime_ms=stats(runtimes),
+                           false_secure_ids=false_secure_ids, gross_over_50mm_ids=gross_ids,
                            used_cameras=dict(cameras), camera_reasons=dict(reasons),
                            missing_position=no_position, missing_field_truth=no_field_truth,
                            missing_position_truth=no_position_truth)
@@ -461,37 +467,127 @@ def load_rows(folder):
 
 
 def compare_rows(a, b):
+    """Compare replay A with replay B, never either replay with historical Live.
+
+    Position presence and field changes are observable even without shared truth.
+    Accuracy transitions require identical truth in both rows. Per-run statistics
+    include each run's complete capture set under that run's own truth policy.
+    """
     details = []
     for identity in sorted(a.keys() | b.keys()):
         old, new = a.get(identity), b.get(identity)
-        item = dict(id=identity)
+        pa, pb = (old or {}).get("replay") or {}, (new or {}).get("replay") or {}
+        xa, xb = pa.get("position_mm"), pb.get("position_mm")
+        fa, fb = pa.get("segment"), pb.get("segment")
+        ta, tb = (old or {}).get("truth") or {}, (new or {}).get("truth") or {}
+        same_truth = (old is not None and new is not None and old["truth_class"] == new["truth_class"]
+                      and old.get("truth") == new.get("truth"))
+        judged = same_truth and old["truth_class"] != NC and ta.get("segment") is not None
+        field_changed = fa is not None and fb is not None and fa != fb
+        item = dict(id=identity, truth_class_a=(old or {}).get("truth_class"),
+                    truth_class_b=(new or {}).get("truth_class"), field_a=fa, field_b=fb,
+                    field_changed=field_changed, field_change_judged=bool(judged),
+                    lost=xa is not None and xb is None, additional=xa is None and xb is not None,
+                    position_delta_mm=math.dist(xa, xb) if xa is not None and xb is not None else None,
+                    error_a_mm=math.dist(xa, ta["position_mm"]) if xa is not None and ta.get("position_mm") else None,
+                    error_b_mm=math.dist(xb, tb["position_mm"]) if xb is not None and tb.get("position_mm") else None)
         if old is None or new is None:
             item.update(status="fehlt_in_a" if old is None else "fehlt_in_b", truth_class=(old or new)["truth_class"])
-        elif old["truth_class"] != new["truth_class"] or old.get("truth") != new.get("truth"):
+        elif not same_truth:
             item.update(status="wahrheit_nicht_vergleichbar", truth_class=NC)
         else:
-            cls, truth = old["truth_class"], old.get("truth") or {}
-            pa, pb = old.get("replay") or {}, new.get("replay") or {}
-            xa, xb = pa.get("position_mm"), pb.get("position_mm")
-            fa, fb = pa.get("segment"), pb.get("segment")
+            cls, truth = old["truth_class"], ta
             if cls == NC:
                 status = NC
             elif truth.get("segment") is None:
-                status = "feldwechsel_unbestaetigt" if fa != fb else "unveraendert_unbestaetigt"
+                status = "feldwechsel_unbestaetigt" if field_changed else "unveraendert_unbestaetigt"
             else:
                 ca, cb = fa == truth["segment"], fb == truth["segment"]
                 status = "repariert" if not ca and cb else "verschlechtert" if ca and not cb else "unveraendert"
-            item.update(status=status, truth_class=cls, field_a=fa, field_b=fb,
-                        lost=xa is not None and xb is None, additional=xa is None and xb is not None,
-                        position_delta_mm=math.dist(xa, xb) if xa is not None and xb is not None else None,
-                        error_a_mm=math.dist(xa, truth["position_mm"]) if xa is not None and truth.get("position_mm") else None,
-                        error_b_mm=math.dist(xb, truth["position_mm"]) if xb is not None and truth.get("position_mm") else None)
+            item.update(status=status, truth_class=cls)
         details.append(item)
     return dict(schema="localdarts.pk16j-compare/1", a=summarize(list(a.values())), b=summarize(list(b.values())),
                 counts=dict(Counter(d["status"] for d in details)),
                 by_truth_class={cls: dict(Counter(d["status"] for d in details if d["truth_class"] == cls)) for cls in CLASSES},
                 lost=sum(d.get("lost", False) for d in details), additional=sum(d.get("additional", False) for d in details),
+                lost_ids=[d["id"] for d in details if d["lost"]],
+                additional_ids=[d["id"] for d in details if d["additional"]],
+                field_change_ids=[d["id"] for d in details if d["field_changed"]],
+                unjudged_field_change_ids=[d["id"] for d in details if d["field_changed"] and not d["field_change_judged"]],
+                capture_sets=dict(a=len(a), b=len(b), shared=len(a.keys() & b.keys()),
+                                  only_a=sorted(a.keys() - b.keys()), only_b=sorted(b.keys() - a.keys())),
+                comparison_basis="replay_a_vs_replay_b",
                 details=details)
+
+
+def comparison_metadata(a, b):
+    """Read provenance only from run artifacts; no access to the original source."""
+    summaries, manifests, warnings = {}, {}, []
+    for label, folder in (("a", a), ("b", b)):
+        summary_path = Path(folder) / "summary.json"
+        summaries[label] = read_json(summary_path) if summary_path.exists() else {}
+        manifest_path = Path(folder) / "source_manifest.json"
+        manifests[label] = read_json(manifest_path) if manifest_path.exists() else {}
+        missing = [key for key in ("source", "calibration", "truth_rules", "cameras")
+                   if key not in summaries[label]]
+        if missing:
+            warnings.append(dict(code="missing_metadata", message=f"Lauf {label.upper()}: fehlend {', '.join(missing)}"))
+    for key in ("source", "calibration", "truth_rules"):
+        left, right = summaries["a"].get(key), summaries["b"].get(key)
+        if left != right:
+            warnings.append(dict(code=f"different_{key}",
+                                 message=f"Unterschiedliche {key} in Lauf A und B; Qualitätsänderungen nur eingeschränkt vergleichbar."))
+    for key in ("source", "calibration"):
+        left, right = manifests["a"].get(key), manifests["b"].get(key)
+        if left != right:
+            warnings.append(dict(code=f"different_{key}_content",
+                                 message=f"Unterschiedliche oder einseitig fehlende {key}-Inhaltsmanifeste."))
+    metadata = {label: dict(path=str(Path(folder).resolve()),
+                            **{key: summaries[label].get(key) for key in
+                               ("cameras", "source", "calibration", "truth_rules", "git_head")})
+                for label, folder in (("a", a), ("b", b))}
+    # Camera ordering is immaterial; different sets are a supported ablation.
+    metadata["camera_selection_differs"] = (set(summaries["a"].get("cameras") or []) !=
+                                             set(summaries["b"].get("cameras") or []))
+    return metadata, warnings
+
+
+def comparison_markdown(result):
+    md = ("Vergleich ausschließlich Replay A → Replay B. Repariert/verschlechtert wird aus den beiden "
+          "Replay-Feldern gegen gemeinsame Wahrheit berechnet; historische Live-Ergebnisse werden niemals verwendet.\n\n")
+    md += "| Lauf | Kameras | Quelle | Kalibrierung |\n|---|---|---|---|\n"
+    for label in ("a", "b"):
+        meta = result["metadata"][label]
+        md += f"| {label.upper()} | {','.join(meta['cameras'] or []) or 'unbekannt'} | {meta['source']} | {meta['calibration']} |\n"
+    if result["metadata"]["camera_selection_differs"]:
+        md += "\nUnterschiedliche Kameraauswahl (Ablationsvergleich).\n"
+    for warning in result["warnings"]:
+        md += f"\n**WARNUNG {warning['code']}:** {warning['message']}\n"
+    sets = result["capture_sets"]
+    md += (f"\nCapture-Mengen: A {sets['a']}, B {sets['b']}, gemeinsam {sets['shared']}, "
+           f"nur A {len(sets['only_a'])}, nur B {len(sets['only_b'])}.\n\n")
+    md += ("| Gesamtzähler | Anzahl |\n|---|---:|\n"
+           f"| Verlorene Treffer | {result['lost']} |\n| Zusätzliche Treffer | {result['additional']} |\n"
+           f"| Feldwechsel | {len(result['field_change_ids'])} |\n"
+           f"| Feldwechsel ohne gemeinsame Wahrheit | {len(result['unjudged_field_change_ids'])} |\n")
+    md += "\nStatistiken je Lauf über dessen vollständige Capture-Menge und eigene Wahrheit.\n"
+    for label in ("a", "b"):
+        classes = result[label]
+        md += f"\nLauf {label.upper()}\n\n" + markdown(classes)
+        md += "\n| Wahrheitsklasse | Kamerabeteiligung | Beobachtungsgründe |\n|---|---|---|\n"
+        for cls, value in classes.items():
+            counts = lambda values: ", ".join(f"{k}={v}" for k, v in sorted(values.items())) or "–"
+            md += f"| {cls} | {counts(value['used_cameras'])} | {counts(value['camera_reasons'])} |\n"
+        md += "\n| Beleg | Wahrheitsklasse | Dart-ID |\n|---|---|---|\n"
+        for cls, value in classes.items():
+            for kind, key in (("falsch SICHER", "false_secure_ids"), (">50 mm", "gross_over_50mm_ids")):
+                for identity in value[key]:
+                    md += f"| {kind} | {cls} | {identity} |\n"
+    md += "\n| Dart | Klasse A | Klasse B | Ergebnis | Feld A → B | verloren | zusätzlich |\n|---|---|---|---|---|---|---|\n"
+    for item in result["details"]:
+        md += (f"| {item['id']} | {item['truth_class_a']} | {item['truth_class_b']} | {item['status']} | "
+               f"{item['field_a']} → {item['field_b']} | {item['lost']} | {item['additional']} |\n")
+    return md
 
 
 def compare(a, b, output=None):
@@ -504,10 +600,8 @@ def compare(a, b, output=None):
                 inputs.extend(summary[key] for key in ("source", "calibration") if summary.get(key))
         validate_output(output, *inputs)
     result = compare_rows(load_rows(a), load_rows(b))
-    md = "Lauf A\n\n" + markdown(result["a"]) + "\nLauf B\n\n" + markdown(result["b"])
-    md += "\n| Dart | Klasse | Ergebnis | verloren | zusaetzlich |\n|---|---|---|---|---|\n"
-    for item in result["details"]:
-        md += f"| {item['id']} | {item['truth_class']} | {item['status']} | {item.get('lost', False)} | {item.get('additional', False)} |\n"
+    result["metadata"], result["warnings"] = comparison_metadata(a, b)
+    md = comparison_markdown(result)
     if output:
         Path(output).mkdir(parents=True, exist_ok=False)
         write_json(Path(output) / "compare.json", result)

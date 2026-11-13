@@ -125,7 +125,153 @@ def test_compare_repaired_worsened_lost_additional_unconfirmed_and_missing():
     assert result['b'][j.FIELD]['false_secure'] == 2
     assert result['b'][j.FIELD]['position_error_mm']['max'] == 70
     assert result['b'][j.ACCEPTED]['field_wrong'] == 0
-    assert result['lost'] == result['additional'] == 1
+    assert result['lost'] == 2  # Includes the entirely missing row.
+    assert result['additional'] == 1
+
+
+@pytest.mark.parametrize('cls', j.CLASSES)
+@pytest.mark.parametrize('absent', [True, False])
+def test_compare_position_presence_counts_all_truth_classes_and_missing_rows(cls, absent):
+    hit = prediction('dart', 'S20', [0, 130], cls)
+    empty = {} if absent else {'dart': prediction('dart', None, None, j.NC)}
+    lost = j.compare_rows({'dart': hit}, empty)
+    additional = j.compare_rows(empty, {'dart': hit})
+    assert lost['lost'] == additional['additional'] == 1
+    assert lost['lost_ids'] == additional['additional_ids'] == ['dart']
+    assert lost['details'][0]['lost'] is True
+    assert additional['details'][0]['additional'] is True
+    assert lost['additional'] == additional['lost'] == 0
+
+
+def test_compare_all_counters_include_unmatched_and_changed_truth_rows():
+    wrong = prediction('only-a', 'T20', [0, 0])
+    changed = prediction('changed', 'T20', [0, 0])
+    unconfirmed = prediction('changed', 'S20', [0, 130], j.ACCEPTED)
+    unconfirmed['replay'].update(used_cameras=['S20'],
+                                observations=[dict(camera_id='S20', reason='ok')])
+    result = j.compare_rows({'only-a': wrong, 'changed': changed}, {'changed': unconfirmed})
+    assert result['a'][j.FIELD]['false_secure'] == 2
+    assert result['a'][j.FIELD]['false_secure_ids'] == ['only-a', 'changed']
+    assert result['a'][j.FIELD]['gross_over_50mm'] == 2
+    assert result['a'][j.FIELD]['gross_over_50mm_ids'] == ['only-a', 'changed']
+    assert result['a'][j.FIELD]['used_cameras'] == {'S15': 2}
+    assert result['a'][j.FIELD]['camera_reasons'] == {'S16:nicht_laenglich': 2}
+    assert result['b'][j.ACCEPTED]['used_cameras'] == {'S20': 1}
+    assert result['b'][j.ACCEPTED]['camera_reasons'] == {'S20:ok': 1}
+    assert result['b'][j.ACCEPTED]['secure'] == 1
+    assert result['b'][j.ACCEPTED]['false_secure'] == 0  # No truth must stay unevaluated.
+    assert result['b'][j.ACCEPTED]['gross_over_50mm'] == 0
+    assert result['field_change_ids'] == result['unjudged_field_change_ids'] == ['changed']
+    detail = next(d for d in result['details'] if d['id'] == 'changed')
+    assert detail['status'] == 'wahrheit_nicht_vergleichbar'
+    assert (detail['field_a'], detail['field_b']) == ('T20', 'S20')
+    assert detail['truth_class_a'] == j.FIELD
+    assert detail['truth_class_b'] == j.ACCEPTED
+    assert detail['error_a_mm'] == 130
+    assert detail['error_b_mm'] is None
+    assert result['counts'].get('repariert', 0) == 0
+
+
+@pytest.mark.parametrize('cls', [j.FIELD, j.ACCEPTED, j.NC])
+def test_compare_field_changes_are_visible_without_comparable_truth(cls):
+    a = prediction('dart', 'T20', [0, 0], cls)
+    b = prediction('dart', 'S20', [0, 130], cls)
+    if cls == j.FIELD:
+        # Same class, different truth: per-run accuracy is valid, repair is not.
+        b['truth'] = dict(segment='S1', position_mm=[10, 130])
+    result = j.compare_rows({'dart': a}, {'dart': b})
+    assert result['field_change_ids'] == result['unjudged_field_change_ids'] == ['dart']
+    assert result['counts'].get('repariert', 0) == result['counts'].get('verschlechtert', 0) == 0
+    if cls == j.FIELD:
+        assert result['a'][cls]['field_wrong'] == result['b'][cls]['field_wrong'] == 1
+        assert result['a'][cls]['false_secure'] == result['b'][cls]['false_secure'] == 1
+        assert result['a'][cls]['gross_over_50mm'] == 1
+        assert result['b'][cls]['gross_over_50mm'] == 0
+
+
+def test_compare_missing_rows_without_positions_are_not_hits():
+    row = prediction('empty', None, None, j.NC)
+    for a, b in [({'empty': row}, {}), ({}, {'empty': row})]:
+        result = j.compare_rows(a, b)
+        assert result['lost'] == result['additional'] == 0
+        assert result['lost_ids'] == result['additional_ids'] == []
+        assert result['field_change_ids'] == []
+
+
+def comparison_fixture(tmp_path, rows_a, rows_b, **metadata_b):
+    a, b = tmp_path / 'a', tmp_path / 'b'
+    meta = dict(cameras=['S15', 'S16', 'S20'], source=str(tmp_path / 'source'),
+                calibration=str(tmp_path / 'calibration'), truth_rules={'version': 1})
+    for folder, rows, summary in [(a, rows_a, meta), (b, rows_b, dict(meta, **metadata_b))]:
+        folder.mkdir()
+        j.write_json(folder / 'summary.json', summary)
+        (folder / 'darts.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+    return a, b
+
+
+def test_compare_ablation_metadata_and_markdown_totals(tmp_path):
+    row = prediction('lost', 'T20', [0, 0])
+    a, b = comparison_fixture(tmp_path, [row], [], cameras=['S15', 'S20'])
+    result = j.compare(a, b, tmp_path / 'compare')
+    assert result['metadata']['a']['cameras'] == ['S15', 'S16', 'S20']
+    assert result['metadata']['b']['cameras'] == ['S15', 'S20']
+    assert result['metadata']['camera_selection_differs'] is True
+    assert result['warnings'] == []  # Camera ablation is supported.
+    assert result['capture_sets'] == dict(a=1, b=0, shared=0, only_a=['lost'], only_b=[])
+    md = (tmp_path / 'compare/compare.md').read_text(encoding='utf-8')
+    assert 'S15,S16,S20' in md and 'S15,S20' in md
+    assert '| Verlorene Treffer | 1 |' in md
+    assert '| Zusätzliche Treffer | 0 |' in md
+    assert '| lost |' in md
+    assert 'S16:nicht_laenglich' in md
+    assert 'false_secure_ids' not in md  # Human-readable evidence list instead of JSON keys.
+    assert result['a'][j.FIELD]['false_secure'] == result['a'][j.FIELD]['gross_over_50mm'] == 1
+    assert j.read_json(tmp_path / 'compare/compare.json')['lost_ids'] == ['lost']
+
+
+@pytest.mark.parametrize('key,value,warning', [
+    ('source', '/another-source', 'different_source'),
+    ('calibration', '/another-calibration', 'different_calibration'),
+    ('truth_rules', {'version': 2}, 'different_truth_rules')])
+def test_compare_warns_about_incompatible_metadata(tmp_path, key, value, warning):
+    a, b = comparison_fixture(tmp_path, [], [], **{key: value})
+    result = j.compare(a, b, tmp_path / 'compare')
+    assert warning in {w['code'] for w in result['warnings']}
+    assert warning in (tmp_path / 'compare/compare.md').read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize('area', ['source', 'calibration'])
+def test_compare_warns_if_same_path_has_changed_content(tmp_path, area):
+    a, b = comparison_fixture(tmp_path, [], [])
+    manifest = dict(source={'capture.png': 'same'}, calibration={'board.json': 'same'})
+    j.write_json(a / 'source_manifest.json', manifest)
+    manifest[area][next(iter(manifest[area]))] = 'changed'
+    j.write_json(b / 'source_manifest.json', manifest)
+    result = j.compare(a, b, tmp_path / 'compare')
+    assert f'different_{area}_content' in {w['code'] for w in result['warnings']}
+
+
+def test_compare_missing_metadata_is_explicit(tmp_path):
+    a, b = comparison_fixture(tmp_path, [], [])
+    (b / 'summary.json').unlink()
+    result = j.compare(a, b, tmp_path / 'compare')
+    assert 'missing_metadata' in {w['code'] for w in result['warnings']}
+    assert 'WARNUNG missing_metadata' in (tmp_path / 'compare/compare.md').read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize('live_field', ['S20', 'S5', 'S1'])
+def test_compare_repair_and_worsening_use_only_replay_a_and_b(live_field):
+    # A may already disagree with historical Live (the known reconstruction issue).
+    a = prediction('dart', 'S20', [0, 130])
+    a['live'] = dict(segment=live_field, position_mm=[0, 103])
+    a['archived_detection'] = dict(segment=live_field)
+    a['live_difference'] = dict(field_changed=True)
+    same = copy.deepcopy(a)
+    assert j.compare_rows({'dart': a}, {'dart': same})['counts'] == {'unveraendert': 1}
+    wrong = copy.deepcopy(a)
+    wrong['replay']['segment'] = 'T20'
+    assert j.compare_rows({'dart': wrong}, {'dart': a})['counts'] == {'repariert': 1}
+    assert j.compare_rows({'dart': a}, {'dart': wrong})['counts'] == {'verschlechtert': 1}
 
 
 def test_compare_truth_change_and_duplicate_are_explicit(tmp_path):
