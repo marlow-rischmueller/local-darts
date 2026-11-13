@@ -66,11 +66,36 @@ bleibt erhalten, damit ein fehlendes Ergebnis im Vergleich als Verlust erkennbar
 Statistiken beider Läufe und eine Liste aller Darts: repariert/verschlechtert (Feld), unverändert,
 unbestätigter Feldwechsel, fehlend oder Wahrheit nicht vergleichbar. Positionsänderung und Fehler beider
 Läufe stehen je Dart daneben; Verlust und zusätzlicher Treffer sind eigene Flags.
+Ein Verlust liegt vor, wenn A eine Trefferposition hat und B für dieselbe ID keine Position **oder
+keine Zeile** hat; Zusatz ist die umgekehrte Richtung. Das gilt für alle Wahrheitsklassen und auch
+bei Klassenwechsel. JSON enthält Gesamtsummen und `lost_ids`/`additional_ids`; Markdown enthält
+die Gesamtsummen und alle IDs mit den Flags. Fehlende Zeilen ohne Position sind keine Treffer.
+
+Feldwechsel sind zusätzlich unabhängig von der Wahrheit in `field_change_ids` sichtbar;
+`unjudged_field_change_ids` enthält die Wechsel ohne gemeinsame bewertbare Wahrheit, einschließlich
+geänderter Wahrheitsklasse/-werte. Beide ursprünglichen Klassen und Felder bleiben je ID sichtbar.
+Ein fehlendes Feld wird als Verlust/Zusatz behandelt, nicht als Wechsel zwischen zwei Feldern.
+`repariert`/`verschlechtert` erfordert zwei vorhandene Replayzeilen mit identischer Wahrheitsklasse
+und identischen Wahrheitswerten: ausschließlich das Replay-Feld von A wird mit dem Replay-Feld von B
+gegen diese gemeinsame Wahrheit verglichen. **Die drei bekannten Replay–Live-Feldabweichungen sind
+bereits Bestandteil der Baseline A.** Weder `live`, `archived_detection` noch `live_difference`
+werden für diese Einstufung gelesen. Unverändertes A/B ergibt daher niemals „repariert“, selbst
+wenn das Replay vom historischen Liveergebnis abweicht.
+
+Der Kopf beider Ausgabeformate nennt Quelle, Kalibrierung und Kameras beider Läufe sowie Größe,
+Schnittmenge und einseitige IDs der Capture-Mengen. Unterschiedliche Kamerasätze sind erlaubt und
+als Ablationsvergleich gekennzeichnet. Unterschiedliche Quellen, Kalibrierungen oder Wahrheitsregeln
+erzeugen deutliche Warnungen; vorhandene Inhaltsmanifeste erkennen auch Änderungen am gleichen Pfad.
+Fehlende Laufmetadaten werden als Warnung genannt. Dafür werden nur die Laufartefakte gelesen.
+Statistiken je Lauf umfassen dessen **gesamte** Capture-Menge mit dessen eigener Wahrheit, nicht nur
+die Schnittmenge. Bei verschiedener Wahrheit sind sie keine gemeinsame Qualitätsdifferenz.
 Fehlende Position zählt gegen vorhandene Feldwahrheit als falsch/fehlend. Positionsfehler werden nur
 bei vorhandener Klickwahrheit und Replayposition berechnet; fehlende Position/Wahrheit wird mit IDs
 aufgelistet. Median/P90/Max enthalten jeweils ihre Stichprobengröße. Falsche `SICHER` und >50-mm-Fehler
 werden je Klasse getrennt gezählt; implizite Bestätigung bleibt von expliziter Korrektur unterscheidbar.
-Kamerabeteiligung, Ablehnungsgründe und Laufzeit stehen in beiden Statistiksätzen.
+Falsche `SICHER` und >50-mm-Fehler enthalten Beleg-IDs auch für nur einseitig vorhandene oder anders
+klassifizierte Zeilen. Ohne Wahrheit wird daraus kein Fehler. Kamerabeteiligung, Ablehnungsgründe
+und Laufzeit stehen in beiden Statistiksätzen; Kamerabeteiligung und Gründe auch als Markdown-Tabelle.
 Ohne `--out` erscheinen Markdown und JSON auf stdout, sonst in `compare.md`/`compare.json`.
 
 ## Livepfad und reproduzierbare Grenzen
@@ -125,7 +150,11 @@ Synthetisch: Wahrheitsklassen, mehrfache Korrekturen/Schlüssel/Widersprüche, m
 alle sieben Kameraauswahlen mit echtem Automaten, Compare inklusive Verlust/Zusatz,
 Ausgabeschutz und unveränderte Eingabe. Audit-Regressionsfixtures prüfen Leerbild- und ungebundene
 Captures vollständig einschließlich Hashjournal. Kein Echtdatenzugriff in diesen Tests.
-Gemessen: Replay 31 bestanden, Audit 33 bestanden (nacheinander). Freigabe erfolgt in anderer Session.
+Nach Review Runde 1: rote Regression zuerst (18 fehlgeschlagen, 33 bestanden), danach Replay
+56 bestanden und Audit 33 bestanden, strikt nacheinander. Neue Regressionen: Verlust/Zusatz in
+allen Klassen, fehlende Zeilen, geänderte Wahrheit, vollständige laufbezogene Zähler, Ablationskopf,
+Metadaten-/Inhaltswarnungen und Ausschluss historischer Livewerte aus Repariert/Verschlechtert.
+Unabhängige Freigabe der Nachbesserung steht aus.
 
 ## Gemessene Baseline am 13.11.2026
 
@@ -191,3 +220,6 @@ Echtdaten-Audit ebenfalls erfolgreich: Worktree `.local/pk16j/audit-current/`, 2
 177 gebuchte Darts, Quellbytes unverändert; eigene ungebundene Klassen: 1 ohne Spielbindung und
 2 Leerbild-Neuaufnahmen. Baseline-Selbstvergleich in `.local/pk16j/baseline-self-compare/`:
 74 unverändert mit Wahrheit, 103 unverändert unbestätigt, 67 nicht vergleichbar, 0 Verluste/Zusätze.
+Nach Review Runde 1 erneut mit korrigiertem Compare ausgeführt:
+`.local/pk16j/baseline-self-compare-review1/`, identische Klassenzahlen, **0 Verluste, 0 Zusätze,
+0 Feldwechsel, keine Warnungen**. Baseline-Dateien unverändert; kein erneuter Erkennungslauf nötig.
