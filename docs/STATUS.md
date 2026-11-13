@@ -1,5 +1,13 @@
 # Status
 
+## 13.11.2026, 01:15: Zweiter Live-Spieltest am Dell (HARDWARE, gemessen)
+Stand `dc2010f`. Zwei vollständige 501-Double-Out-Spiele, 34 Aufnahmen, 90 automatische Darts. **Bestanden:**
+Entnahmeerkennung (34 von 34 Aufnahmen durch Entnahme bestätigt, kein Zusatztreffer beim Ziehen), Teilentnahme,
+Hand vor dem Board, Fehlwurf, Korrektur, Bust/Checkout/Sieg/Bericht. **Nicht bestanden:** Leerbild-Neuaufnahme
+(Ursache geklärt, PK-16h). **Treffergenauigkeit ungenügend:** 14 von 90 Feldern falsch (Untergrenze), stark
+abhängig vom Kamera-Spread; Nutzerbewertung „inakzeptabel“ (PK-16i). Bericht `docs/m3/PK-16-spieltest-2-ergebnis.md`.
+Sicherung auf `Z:` ausstehend (Ziel nicht erreichbar).
+
 ## 12.11.2026, abends: PK-16b integriert, Software bereit für den zweiten Spieltest
 Aktuell, SIMULIERT und REPLAY, kein Hardwaretest. `feature/mvp-auto-x01` enthält mit `df41192` alle vier Pakete
 PK-16a, b, c, d, jeweils mit unabhängiger Codex-FREIGABE (PK-16b: sieben Reviewrunden, E-37).

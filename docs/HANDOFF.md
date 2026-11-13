@@ -2,6 +2,28 @@
 
 Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026: `docs/archiv/HANDOFF-bis-2026-11-07.md`.
 
+## Stand 13.11.2026, 01:20 MEZ: Zweiter Spieltest durchgeführt, gültiger Stand
+
+Manager-Session (Opus 5.5) hat den Live-Test geleitet; keine Codeänderung, keine Codex-Aufträge, keine Agenten.
+Branch `feature/mvp-auto-x01`, Code unverändert `dc2010f`, nur Doku-Commit dazu. Server geordnet beendet, keine
+Python-Prozesse mehr. Ergebnis: `docs/m3/PK-16-spieltest-2-ergebnis.md`; Rohprotokoll `.local/pk16-spieltest2/`.
+
+- Bestanden am Board: Entnahme (PK-16c), Teilentnahme, Hand vor Board, Fehlwurf, Korrektur, vollständiges 501 DO (zweimal).
+- Nicht bestanden: Leerbild-Neuaufnahme (PK-16b) → **PK-16h**, Ursache `live.py:841` (Stempelalter nach Archivierung).
+- Treffergenauigkeit ungenügend → **PK-16i** (Priorität 1 des Nutzers); Fehler korrelieren mit Kamera-Spread, fast nur
+  Zwei-Kamera-Darts.
+- Neue Nutzerwünsche: PK-17a (Kamera-Vorwärmen beim Werkzeugstart), PK-17b (Korrektur per Drag-and-drop/Lupe/Pfeiltasten),
+  PK-17c (Checkout-Vorschläge). Nebenbefunde PK-16j.
+- Daten: App-Daten vom 07.11. vorab kopiert nach `%USERPROFILE%\LocalDartsData\snapshots\live501-app-vor-2026-11-13`.
+  **Sicherung offen:** `\192.168.178.41\DevShare` (Z:) nicht erreichbar. Nach Erreichbarkeit und Nutzerfreigabe:
+  `powershell -ExecutionPolicy Bypass -File tools\Backup-Live501.ps1 -Generation 2026-11-13_live501 -Transfer`
+  (neue Generation nötig; Standard ist die vom 07.11.).
+
+### Sofort weiter
+1. Sicherung, sobald Ziel erreichbar und vom Nutzer freigegeben.
+2. PK-16h (klein, Codex-Implementierung + unabhängiges Review), danach Prüfpunkte 7–9 erneut am Board.
+3. PK-16i: Ursachenanalyse der 14 Feldfehler an den Captures (Manager-Analyse, dann Plan); PK-17a–c einplanen.
+
 ## Nachtrag 12.11.2026, 18:10 MEZ: Skill /handoff (E-36)
 
 Separate Hintergrund-Session (nicht die PK-16b-Manager-Session) hat den Skill `/handoff` gebaut und lokal auf `feature/mvp-auto-x01` committet: `.claude/skills/handoff/SKILL.md`, `.claude/hooks/session_handoff.py`, `.claude/hooks/claude-manager.ps1`, Hook-Erweiterung in `context_guard.py` (SessionStart `startup`, SessionEnd) und `.claude/settings.json`. Tests: 33 Einheitstests grün (`python -I -m unittest discover -s .claude/hooks/tests`), echte Wechsel nur im Testprojekt `.local/handoff-test/e2e` mit Haiku; die PK-16b-Arbeit wurde nicht berührt. Bedienung und Grenzen: `.claude/hooks/README.md`, Abschnitt „/handoff“. Der PK-16b-Stand unten gilt unverändert.
