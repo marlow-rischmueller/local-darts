@@ -635,16 +635,33 @@ def test_detached_thin_tip_is_part_of_the_structure(rig, cals, sim, cid, window)
     assert point_line_distance(truth, *obs.axis_mm) <= bound
 
 
-def test_detached_tips_in_all_cameras_give_the_true_position(rig, cals, sim):
+def test_detached_tips_in_all_cameras_keep_true_position_but_are_uncertain(rig, cals, sim, monkeypatch):
+    """Die 10-px-Lücke überlebt die 5x5-Rauschbereinigung: genaue Position, aber UNSICHER nach E-40a."""
+    from helpers import observe_with_raw_sources
+
     spec = GAP_DART
     fb, fa = sim.frames(()), sim.frames((spec,))
-    obs = tuple(observe_camera(fb[c], cut_gap(fb[c], fa[c], rig[c], spec, 12, 22), cals[c]) for c in cals)
+    observations = []
+    for c in cals:
+        cut = cut_gap(fb[c], fa[c], rig[c], spec, 12, 22)
+        observation, sources = observe_with_raw_sources(monkeypatch, fb[c], cut, cals[c])
+        assert observation.found and len(sources) == 2  # unabhängig aus bereinigten Labels und verwendeten Pixeln
+        assert observation.merged_components == len(sources)
+        assert observation.texture_unknown  # Zuordnungszweifel bleiben bis zur Fusion erhalten
+        observations.append(observation)
+    obs = tuple(observations)
     res = fuse(obs)
-    assert res.quality is DartQuality.SICHER, res.reason
+    assert res.quality is DartQuality.UNSICHER and res.reason == "textur_unbekannt"
+    assert all(o.texture_unknown for o in res.observations)
     assert mm_dist(res.x_mm, res.y_mm, spec) <= 4.0  # Toleranz wie die Bildpipeline in test_detection_fuse
     assert res.segment == expected_label(spec.x, spec.y)
     assert len(res.used_cameras) == 3
-    sure_invariants(res)
+    # Alle geometrischen Alt-Invarianten aus sure_invariants bleiben unverändert gefordert.
+    assert res.spread_mm is not None and res.wire_distance_mm is not None
+    assert res.spread_mm <= CFG.agreement_mm
+    assert res.wire_distance_mm >= res.spread_mm
+    assert res.wire_distance_mm >= CFG.min_wire_margin_mm
+    assert res.axis_residual_mm is not None and 0.0 <= res.axis_residual_mm <= CFG.axis_residual_mm
 
 
 @pytest.mark.parametrize("distance", [8.0, 20.0, 50.0])
