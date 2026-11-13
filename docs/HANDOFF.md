@@ -80,7 +80,15 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   Manager: 22 von 32 Tests `test_pk16i_review3.py` rot auf `198c118`, grün auf HEAD; axis_safety 62, review1 67+1 xfail
   grün. **Worktree-Commit `9705cad`.**
 - **Review Runde 4 läuft seit ca. 17:45** (frisch, High, read-only, Prompt `.local/reviews/pk16i1-review-prompt-4.md`,
-  Protokoll `.local/reviews/pk16i1-review-4.log`).
+  Protokoll `.local/reviews/pk16i1-review-4.log`, Session `01a1d5c6-b63d-7541-9976-5cef7e0a04c7`).
+- **Review Runde 4: NACHBESSERN** (`.local/reviews/pk16i1-review-4.md`): Zahlen, H01, Textur, HB1-05, Gruppen mit
+  Zweifel, keine Phantomtreffer bestätigt. Neuer HOCH: kurze Achsschließung (`observe.py:787/809`, baselinegleich)
+  verbindet zwei Rohkomponenten, setzt aber `merged_components=1` → E-40 umgangen, `SICHER` (Baseline ebenso).
+  Berührende Doppelstrukturen in einer Komponente: baselinegleich `SICHER`, bekannte Grenze (→ PK-16i-2/Folgepaket).
+  Laufzeit MITTEL, für Ruheauswertung vertretbar.
+- **Runde 6 läuft** (Implementierer `01a1d2bd-…`, High, Auftrag `.local/prompts/pk16i1-impl-6.md`, Protokoll
+  `.local/reviews/pk16i1-impl-6.log`): Komponentenherkunft durch alle Pfade, Geometrie unverändert, verlorene
+  `SICHER` zählen.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
