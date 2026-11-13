@@ -65,7 +65,14 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   frischer Seed) grün (`.local/pk16j/pk16i1-r4-manager-*.txt`). Geänderter R3-Test nicht abgeschwächt (verlangt
   weiter `mehrdeutig` und beide Zweifel, plus Baseline-Geometrie). **Worktree-Commit `198c118`.**
 - **Review Runde 3 läuft seit ca. 17:20** (frisch, High, read-only, Prompt `.local/reviews/pk16i1-review-prompt-3.md`,
-  Protokoll `.local/reviews/pk16i1-review-3.log`).
+  Protokoll `.local/reviews/pk16i1-review-3.log`, Session `01a1d5af-6bae-7f31-b439-3dc35cec38fc`).
+- **Review Runde 3: NACHBESSERN** (`.local/reviews/pk16i1-review-3.md`): Texturzweifel, HB1-05, H01 (MISS 1823 mm
+  ist `UNSICHER/uneinig`, identisch zur Baseline) und geänderter Test bestätigt; Ein-Dart-Garantie weiter verletzt
+  (`narrow_pair(width=3)`, zerfallener zweiter Dart 39+55 px → `SICHER`; Baseline ebenso). Laufzeit MITTEL,
+  für Ruheauswertung vertretbar. **Managerentscheidung E-40:** gruppierte Beobachtungen (`merged_components > 1`)
+  tragen immer Zuordnungszweifel, nie `SICHER`; keine weiteren Formheuristiken.
+- **Runde 5 läuft** (Implementierer-Session `01a1d2bd-…`, High, Auftrag `.local/prompts/pk16i1-impl-5.md`,
+  Protokoll `.local/reviews/pk16i1-impl-5.log`, Bericht `.local/reviews/pk16i1-impl-5.md`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
