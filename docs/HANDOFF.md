@@ -119,6 +119,17 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
 - **Testkorrektur läuft:** Worktree `pk16i1fix`, Branch `feature/pk16i1-axis-test` (ab `3a6e796`), Implementierer
   `01a1d2bd-…` Medium, Auftrag `.local/prompts/pk16i1-fix-1.md`, Protokoll `.local/reviews/pk16i1-fix-1.log`; danach
   kurzes frisches Review, Merge, Datei erneut. Dann PK-16i-2 (Auftrag bereit: `.local/prompts/pk16i2-impl-1.md`).
+- **Testnachtrag fertig:** Lücke überlebt Rauschmorphologie (2 Quellen je Kamera), Test erwartet `UNSICHER`, alle
+  geometrischen Invarianten bleiben (`.local/reviews/pk16i1-fix-1.md`); Kurzreview Codex Medium frisch (Session
+  `01a1d643-ab01-7a32-b23c-e23a508a192e`): **FREIGABE** (`.local/reviews/pk16i1-fix-review-1.md`). **Gemergt `60bf21b`**,
+  `test_detection_axis.py` 237 grün. **App-Suite 1183 grün, 4 übersprungen.** Integrierter Stand damit vollständig
+  grün (Vision dateiweise + Nachtest, App).
+- **PK-16i-2 läuft seit ca. 20:00:** Worktree `.local/worktrees/pk16i2`, Branch `feature/pk16i2-fusion` (ab
+  `60bf21b`), Codex High, Session `01a1d647-d245-7d42-b84a-9664af380720`, Auftrag `.local/prompts/pk16i2-impl-1.md`,
+  Protokoll `.local/reviews/pk16i2-impl-1.log`, Bericht `.local/reviews/pk16i2-impl-1.md`. Ziele: Spitzen als
+  gewichtete Messung, dritte Kamera nutzen, grobe Widersprüche kennzeichnen, Silber ≤ 2 Feldfehler, Schwarz/Hand nicht
+  schlechter (14/2, 78/7), kein neuer `SICHER`-Weg, E-40 erhalten, ≤ +10 ms; Ablation aller Kamerakombinationen.
+  Danach: Managertests dateiweise, Review frisch High.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
