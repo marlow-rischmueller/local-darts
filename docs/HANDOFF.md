@@ -13,15 +13,25 @@ keine Agenten; alle Worktrees sauber übernommen.
 - **Sicherung:** `Z:` erreichbar; `tools\Backup-Live501.ps1 -Generation 2026-11-13_live501 -Transfer` gestartet
   02:39 (Freigabe des Nutzers nur für diese Sicherung). Protokoll `.local/live501/backup-logs/2026-11-13_live501-*.log`,
   Konsole `2026-11-13_run-console.txt`. Ergebnis siehe unten, sobald abgeschlossen.
-- **PK-16h:** Worktree `.local/worktrees/pk16h`, Branch `feature/pk16h-schlusspruefung` (ab `4a7a2fa`). Auftrag
-  `.local/prompts/pk16h-impl-1.md`, Codex-Implementierer Medium, Session `01a1d291-e358-7db1-8676-3a7d70628b5b`,
-  Protokoll `.local/reviews/pk16h-impl-1.log`, Bericht `.local/reviews/pk16h-impl-1.md`. Danach Review (High, frisch).
-- **PK-16j-a:** Auftrag vorbereitet `.local/prompts/pk16ja-impl-1.md` (Replay-Werkzeug `vision/tools/pk16j_replay.py`
-  mit `run`/`compare`, Wahrheitsklassen, Kamera-Ablation `--cameras`, Reparatur `pk16_live_auswertung.py`, Baseline
-  nach `.local/pk16j/baseline-4a7a2fa/`). Start nach PK-16h-Implementierung; Worktree `pk16ja` noch anzulegen.
+- **PK-16h FERTIG, gemergt `6127211`** (Worktree `pk16h`, Commit `fa84329`): `ReferenceRecapture.ensure_unchanged`
+  prüft nach der Archivierung Unverändertheit (Generation, Stempel, Identität) statt Alter; Kamerastatus und
+  `TIMEOUT_S` (10 s ab Beginn) begrenzen weiter. Implementierung Codex Medium (Session `01a1d291-…`, Bericht
+  `.local/reviews/pk16h-impl-1.md`), Review Codex High frisch und read-only: **Runde 1 FREIGABE, keine Befunde**
+  (`.local/reviews/pk16h-review-1.md`; Probe mit echtem Workercode: 1,5 s Archivierung gelingt, Folgebildsatz,
+  Bewegung während Archivierung und alle Abbruchpfade geprüft). Tests: `test_reference_recapture.py` 125 (Manager
+  nachgeprüft), `test_live.py` 69 (Codex). Volle Vision-Suite erst bei der Integration von PK-16i. **Offen: Prüfpunkte
+  7–9 am Board** (nach Licht und Bereitschaft).
+- **PK-16j-a LÄUFT:** Worktree `.local/worktrees/pk16ja`, Branch `feature/pk16ja-replay` (ab `6127211`), Auftrag
+  `.local/prompts/pk16ja-impl-1.md` (Replay-Werkzeug `vision/tools/pk16j_replay.py` mit `run`/`compare`,
+  Wahrheitsklassen, Kamera-Ablation `--cameras`, Reparatur `pk16_live_auswertung.py`, Baseline nach
+  `.local/pk16j/baseline-4a7a2fa/`). Codex Medium, gestartet 03:00, Protokoll `.local/reviews/pk16ja-impl-1.log`
+  (Session-ID im Kopf), Bericht `.local/reviews/pk16ja-impl-1.md`. Danach Review (Medium, frisch).
 - **Reihenfolge danach:** PK-16i-1 (Maske, Codex High) → PK-16i-2 (Fusion, Codex High) → Integration, Gesamtsuiten,
   Sicherheits-Sweep mit frischem Seed, Kamera-Ablation und Ausfallfolgen (Nutzerauftrag §6) → PK-18c, PK-18b, PK-18a,
   PK-16j-b, Wortlaut „Weiter“, PK-16g. Erfolgskriterien: Nutzerauftrag §7 (in `docs/TASKS.md` bei PK-16i).
+- **Kamerasperre (Nutzer, 13.11. ca. 02:50):** Lichtring und Raumlicht sind bis auf Weiteres aus. Keinerlei
+  Kamerazugriff (auch kein Geräte-Probing, kein `Start-Live501.ps1 -Live`, keine Tests mit echten Kameras), bis der
+  Nutzer Licht und Bereitschaft meldet. Kameraabhängige Aufgaben zurückstellen; nur Replay, Simulation, Offline-Tests.
 - **Wartet auf Nutzer:** Board-Bestätigung PK-16h (Prüfpunkte 7–9) und Spieltest nach PK-16i, erst nach Bereitschaft.
 
 ## Stand 13.11.2026, später: PK-16i-Analyse fertig, Plan lag beim Nutzer (GO inzwischen erteilt, siehe oben)
