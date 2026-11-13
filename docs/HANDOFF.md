@@ -2,7 +2,56 @@
 
 Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026: `docs/archiv/HANDOFF-bis-2026-11-07.md`.
 
-## Stand 13.11.2026, 01:20 MEZ: Zweiter Spieltest durchgeführt, gültiger Stand
+## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
+
+Nutzerauftrag „Autonome Entwicklungsleitung fortsetzen“ (E-38): Plan freigegeben, Codex-Wochenlimit vom Nutzer
+zurückgesetzt, **Codex `gpt-6.1-sol` wieder Implementierer und Reviewer** (Low/Medium/High nach Schwierigkeit; Review
+frisch und read-only, High bei Erkennung/Fusion/Kamera/Zustand). **Höchstens eine Codex-Session zugleich**, keine
+volle Vision-Suite parallel. Opus nur Ersatz. Bestandsaufnahme: Vorsession hat nur Dokumente geändert, kein Code,
+keine Agenten; alle Worktrees sauber übernommen.
+
+- **Sicherung:** `Z:` erreichbar; `tools\Backup-Live501.ps1 -Generation 2026-11-13_live501 -Transfer` gestartet
+  02:39 (Freigabe des Nutzers nur für diese Sicherung). Protokoll `.local/live501/backup-logs/2026-11-13_live501-*.log`,
+  Konsole `2026-11-13_run-console.txt`. Ergebnis siehe unten, sobald abgeschlossen.
+- **PK-16h:** Worktree `.local/worktrees/pk16h`, Branch `feature/pk16h-schlusspruefung` (ab `4a7a2fa`). Auftrag
+  `.local/prompts/pk16h-impl-1.md`, Codex-Implementierer Medium, Session `01a1d291-e358-7db1-8676-3a7d70628b5b`,
+  Protokoll `.local/reviews/pk16h-impl-1.log`, Bericht `.local/reviews/pk16h-impl-1.md`. Danach Review (High, frisch).
+- **PK-16j-a:** Auftrag vorbereitet `.local/prompts/pk16ja-impl-1.md` (Replay-Werkzeug `vision/tools/pk16j_replay.py`
+  mit `run`/`compare`, Wahrheitsklassen, Kamera-Ablation `--cameras`, Reparatur `pk16_live_auswertung.py`, Baseline
+  nach `.local/pk16j/baseline-4a7a2fa/`). Start nach PK-16h-Implementierung; Worktree `pk16ja` noch anzulegen.
+- **Reihenfolge danach:** PK-16i-1 (Maske, Codex High) → PK-16i-2 (Fusion, Codex High) → Integration, Gesamtsuiten,
+  Sicherheits-Sweep mit frischem Seed, Kamera-Ablation und Ausfallfolgen (Nutzerauftrag §6) → PK-18c, PK-18b, PK-18a,
+  PK-16j-b, Wortlaut „Weiter“, PK-16g. Erfolgskriterien: Nutzerauftrag §7 (in `docs/TASKS.md` bei PK-16i).
+- **Wartet auf Nutzer:** Board-Bestätigung PK-16h (Prüfpunkte 7–9) und Spieltest nach PK-16i, erst nach Bereitschaft.
+
+## Stand 13.11.2026, später: PK-16i-Analyse fertig, Plan lag beim Nutzer (GO inzwischen erteilt, siehe oben)
+
+Manager Fable 5.2 (Effort medium), Nutzerauftrag „Entwicklungsleitung nach dem zweiten Live-Spieltest“. Phase 1
+(nur Analyse und Plan) abgeschlossen; **kein Produktivcode geändert, keine Agenten gestartet**. Uncommittet:
+`docs/m3/PK-16i-ursachenanalyse.md` und dieser Abschnitt.
+
+- **Ursache der Feldfehler belegt** (`docs/m3/PK-16i-ursachenanalyse.md`): Maske reißt am dunklen Barrel ab, Spitze
+  70–125 mm zu kurz, Achse nur aus Flight/Schaft und dadurch 9–14 mm quer daneben; Fusion verwirft deshalb die
+  dritte Kamera (74 von 90 Darts hatten drei Achsen) und wählt Paare ohne Spitzenstützung. Gleiches Muster auf den
+  85 Handplatzierungen. Skripte und Ausgaben `.local/pk16i/`.
+- **PK-16h geprüft:** `live.py:841` ruft `_stamps(..., self._clock())`; `frame_metadata` beschreibt die zuletzt
+  gelieferten Bilder, die Stempel sind nach der Archivierung also unverändert, aber älter als 1 s. Reparatur:
+  Schlussprüfung auf Gleichheit von Generation/Stempel/Identität ohne Altersgrenze; Gesamtdauer bleibt durch
+  `TIMEOUT_S` und Kamerastatus begrenzt.
+- **Geplante Pakete (erst nach GO):** PK-16h → PK-16j-a (Replay-Messwerkzeug für Live-Captures) → PK-16i-1
+  (Maske entlang der Achse vervollständigen) → PK-16i-2 (Fusion mit Spitzenstützung, Kennzeichnung unplausibler
+  Lagen) → Integration; danach PK-18c, PK-18b, PK-18a (bisher doppelt vergeben als PK-17a–c), PK-16j-b, PK-16g.
+- **Spieltest 3 (silberne Barrels, 13.11., 02:00–02:16, unveränderte Software):** 53 Darts, 4 Feldfehler (8 % gegen
+  16 %), zu kurze Spitzen 0–4 % statt 25–39 %; Analyse bestätigt. Neu: Maske reißt am hellen Schaft, S16
+  `nicht_laenglich` 19 von 53; Paar S15+S20 radial schlecht bestimmt. Strategie angepasst (Nachtrag in der
+  Ursachenanalyse): A = Bruchstücke farbunabhängig zusammenführen, B = Spitzen als gewichtete Messung. Daten: Match
+  `faf7b1cc…`, Captures `2026-11-13T010023…`, Protokoll `.local/pk16-spieltest3/`. Server beendet, keine Prozesse.
+  Wahrheit: alle 53 Darts vom Nutzer geprüft (korrigiert oder implizit bestätigt). Sicherung auf `Z:` offen.
+- **Regeln dieses Auftrags:** Codex-Wochenlimit erschöpft, keine Codex-Aufrufe; Claude-Agenten (Sonnet einfach,
+  Opus komplex), Review durch Opus in frischer Session; ein Agent zugleich; kein Netzlaufwerktransfer ohne Freigabe
+  (`Z:` am 13.11. weiter nicht erreichbar).
+
+## Stand 13.11.2026, 01:20 MEZ: Zweiter Spieltest durchgeführt
 
 Manager-Session (Opus 5.5) hat den Live-Test geleitet; keine Codeänderung, keine Codex-Aufträge, keine Agenten.
 Branch `feature/mvp-auto-x01`, Code unverändert `dc2010f`, nur Doku-Commit dazu. Server geordnet beendet, keine
