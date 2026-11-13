@@ -1,5 +1,18 @@
 # Status
 
+## 13.11.2026, 20:05: PK-16h, PK-16j-a, PK-16i-1 integriert (REPLAY/SIMULIERT, kein Hardwaretest)
+Stand `60bf21b` auf `feature/mvp-auto-x01`, jeweils mit unabhängiger Codex-FREIGABE: PK-16h (Leerbild-Neuaufnahme,
+Schlussprüfung), PK-16j-a (Replay-Messwerkzeug), **PK-16i-1 (Bruchstücke zusammenführen; fünf Reviewrunden, E-40/E-40a:
+zusammengeführte Beobachtungen nie `SICHER`)**. Gemessen per Replay auf gespeicherten Captures (bestätigte Felder
+richtig/falsch, vorher → jetzt): Schwarz 3/13 → 14/2, Silber 49/4 → 50/3, 07.11. 1/4 → 5/0, Hand 85 70/15 → 78/7;
+kein falsches `SICHER`, Entnahmen 32/32. Laufzeit: 78 von 262 Bildsätzen über +10 ms (max. +45 ms, Median ~90 ms).
+Gesamtsuiten vom Manager am 13.11. auf dem Dell, dateiweise mit Echtdaten: Vision alle Dateien grün (3 `xfail`
+bekannte Grenze Lagesprung, 1 `xfail` E-33, 1 Skip frischer Seed; `.local/pk16j/integration-3b25a80/`), App 1183
+grün, 4 übersprungen. Offen: Silber 3 statt ≤ 2 Feldfehler, grobe Fehllagen nur `UNSICHER` statt eigens
+gekennzeichnet (→ PK-16i-2, läuft), Laufzeitbudget. Nicht nachgewiesen: alles am echten Board (Kamerasperre bis
+Nutzermeldung).
+
+
 ## 13.11.2026, 01:15: Zweiter Live-Spieltest am Dell (HARDWARE, gemessen)
 Stand `dc2010f`. Zwei vollständige 501-Double-Out-Spiele, 34 Aufnahmen, 90 automatische Darts. **Bestanden:**
 Entnahmeerkennung (34 von 34 Aufnahmen durch Entnahme bestätigt, kein Zusatztreffer beim Ziehen), Teilentnahme,
