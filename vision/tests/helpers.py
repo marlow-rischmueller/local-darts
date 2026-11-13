@@ -33,13 +33,18 @@ def write_lines(path: Path, lines: list[str], *, trailing_newline: bool = True) 
     path.write_bytes(text.encode("utf-8"))
 
 
-def raw_difference_labels(before, after, threshold):
-    """Independent oracle: thresholded image evidence, before any morphology."""
+def raw_difference_labels(before, after, threshold, close_kernel_px=5):
+    """E-40a oracle: independent threshold + baseline noise closing, before dart joins."""
     import cv2
     import numpy as np
     difference = np.abs(after.astype(np.int16) - before.astype(np.int16))
     changed = np.any(difference >= threshold, axis=2) if difference.ndim == 3 else difference >= threshold
-    return cv2.connectedComponents(changed.astype(np.uint8), connectivity=8)[1]
+    mask = changed.astype(np.uint8)
+    k = max(1, int(close_kernel_px))
+    if k > 1:
+        kernel = np.ones((k, k), np.uint8)
+        mask = cv2.erode(cv2.dilate(mask, kernel), kernel)
+    return cv2.connectedComponents(mask, connectivity=8)[1]
 
 
 def observe_with_raw_sources(monkeypatch, before, after, calibration, config=None):
@@ -55,7 +60,7 @@ def observe_with_raw_sources(monkeypatch, before, after, calibration, config=Non
     with monkeypatch.context() as patch:
         patch.setattr(observation, '_core_width_px', measured)
         result = observation.observe_camera(before, after, calibration, config)
-    labels = raw_difference_labels(before, after, config.diff_threshold)
+    labels = raw_difference_labels(before, after, config.diff_threshold, config.close_kernel_px)
     sources = {int(labels[int(y), int(x)]) for x, y in used[-1]} - {0} if used else set()
     if result.found:
         assert len(used) == 1
