@@ -44,7 +44,17 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   `.local/pk16j/pk16i1-r3-manager-*.txt`. Hinweis: pytest setzt `pythonpath=src` vor `PYTHONPATH`; Prüfungen alter
   Stände nur mit vollständigem altem Baum. **Worktree-Commit `5ec35c4`.**
 - **Review Runde 2 läuft seit ca. 16:45** (frische Codex-Session, High, read-only, Prompt
-  `.local/reviews/pk16i1-review-prompt-2.md`, Protokoll `.local/reviews/pk16i1-review-2.log`, Session-ID im Kopf).
+  `.local/reviews/pk16i1-review-prompt-2.md`, Protokoll `.local/reviews/pk16i1-review-2.log`, Session
+  `01a1d57d-aac3-74e2-adec-67c3b1aab494`).
+- **Review Runde 2: NACHBESSERN** (`.local/reviews/pk16i1-review-2.md`). R1(b) und R1(c) behoben bestätigt; R1(a)
+  **nicht vollständig**: neuer HOCH – kurzer zweiter Dart mit schmalerem Flight wird mit Hauptdart gruppiert, `ok`
+  ohne Zweifel, `SICHER` (auch Baseline betroffen, aber Ein-Dart-Garantie verletzt). MITTEL: H01A-02-Folgenichterkennung
+  vermeidbar; Laufzeit 77/262 > +10 ms. Verluste bewertet: `v0008-d3` begründet (Veto), `P02-02` und `v0010-d1`
+  exakte Baseline (`v0010-d1` ist `UNSICHER/eine_kamera`, also gekennzeichnet). Manager: HOCH und H01 angenommen,
+  Laufzeit nachrangig.
+- **Runde 4 läuft** (gleiche Implementierer-Session `01a1d2bd-…`, High, Auftrag `.local/prompts/pk16i1-impl-4.md`,
+  Protokoll `.local/reviews/pk16i1-impl-4.log`, Bericht `.local/reviews/pk16i1-impl-4.md`; keine volle Suite durch
+  Codex, Messläufe einmal am Ende nacheinander). Danach Managertests in Gruppen, Review Runde 3 frisch.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
