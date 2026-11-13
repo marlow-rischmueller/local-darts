@@ -43,7 +43,7 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → unabhängiges 
 | PK-18a | Kameras/Worker beim Start des Werkzeugs vorbereiten, Spiel sofort nach „Spiel starten“ bereit | `app`, `vision/.../live.py` | Nutzerwunsch 13.11. | – | OFFEN |
 | PK-18b | Korrektur-UX: Drag-and-drop mit Lupe, Treffer anklicken und mit Pfeiltasten verschieben | `app/.../static` | Nutzerwunsch 13.11. | – | OFFEN |
 | PK-18c | Checkout-Vorschläge im Checkout-Bereich anzeigen | `app` (Regeln/UI) | Nutzerwunsch 13.11. | – | OFFEN |
-| PK-16j | Klein: Worker-Stop beim Serverende im Journal prüfen; `pk16_live_auswertung.py` für Captures ohne `command_prefix` (Leerbild, Vorab-Sitzung) | `app`, `vision/tools` | Spieltest 2 | – | OFFEN |
+| PK-16j | a: Replay-Messwerkzeug `vision/tools/pk16j_replay.py` (Vorher-Nachher, Wahrheitsklassen, Kamera-Ablation) und Reparatur `pk16_live_auswertung.py`; b: Worker-Stop beim Serverende im Journal prüfen, Auswertungsdetails | `app`, `vision/tools` | Spieltest 2, E-38 | – | a FERTIG (Runde 2 FREIGABE, gemergt `9184bc1`, Baseline `.local/pk16j/baseline-4a7a2fa`); b OFFEN |
 | PK-17a | Autodarts-Machbarkeit: Version, lesende Schnittstellen, Koordinaten, Parallelbetrieb Kameras (ohne Hardware) | `docs` | Auftrag 11.11. §7–9 | – | FERTIG (Bericht `docs/m3/PK-17a-autodarts-machbarkeit.md`) |
 | PK-17b–d | Lesender Adapter, gemeinsame Trefferanzeige, Referenzdatenerfassung | – | Auftrag 11.11. §13 | PK-17a | zurückgestellt (E-32) |
 
