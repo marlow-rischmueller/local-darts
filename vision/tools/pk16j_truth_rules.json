@@ -1,0 +1,12 @@
+{
+  "schema": "localdarts.pk16j-truth-rules/1",
+  "default": "accepted_unconfirmed",
+  "matches": {
+    "956d032ce5c54368b206a6e8e6273a6b": {"rule": "accepted_unconfirmed", "dataset": "schwarz_1"},
+    "56b1753f97ca4127bc4e4aa12d6a6461": {"rule": "accepted_unconfirmed", "dataset": "schwarz_2"},
+    "faf7b1cc672b4bfcb6865a1536f059b9": {
+      "rule": "implicit_checked", "dataset": "silber",
+      "evidence": "docs/m3/PK-16i-ursachenanalyse.md: Nachtrag Silbertest; Nutzer pruefte jeden Dart, Toleranz unbekannt"
+    }
+  }
+}
