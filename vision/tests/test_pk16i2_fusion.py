@@ -224,3 +224,124 @@ def test_isolated_tip_far_beyond_supported_cut_has_no_longitudinal_weight():
     result=fuse(observations)
     assert xy(result)==pytest.approx(q,abs=1e-7)
     assert result.quality is DartQuality.UNSICHER
+
+
+@pytest.mark.parametrize("pair", list(itertools.combinations(("S15", "S16", "S20"), 2)))
+@pytest.mark.parametrize("angle", (60., 90.))
+@pytest.mark.parametrize("gap", (25., 30.))
+def test_single_clean_tip_cannot_replace_consistent_pair_with_weak_third(pair, angle, gap):
+    q = np.array([-120., -70.])
+    spike = q + np.array([0., gap])
+    remaining = next(cid for cid in ("S15", "S16", "S20") if cid not in pair)
+    weak_direction = np.array([math.sin(math.radians(angle / 2)),
+                               math.cos(math.radians(angle / 2))])
+    observations = [sight(pair[0], q, angle, texture_unknown=True, merged_components=2),
+                    sight(pair[1], spike, 0.),
+                    replace(sight(remaining, spike + 100 * weak_direction, angle / 2,
+                                  ambiguous=True, texture_unknown=True),
+                            axis_endpoint_error_mm=(20., 20.))]
+    # Unabhängige Wahrheit: die beiden präzisen, nicht strukturell mehrdeutigen
+    # Geraden schneiden exakt Q. Nur die Längsmessung der zweiten ist falsch.
+    result = fuse(observations)
+    assert xy(result) == pytest.approx(q, abs=1e-7)
+    assert set(result.used_cameras) == set(pair)
+    assert result.quality is DartQuality.UNSICHER
+    assert "sicht_widerspruch" in result.review_flags
+
+
+@pytest.mark.parametrize("n", (2, 3))
+@pytest.mark.parametrize("radius,offset", ((99.6, -8.), (107.2, 8.)))
+@pytest.mark.parametrize("rotation", (0., 18., 36.))
+def test_weaker_tip_measurement_does_not_move_axis_solution_across_ring(n, radius, offset, rotation):
+    direction = np.array([math.sin(math.radians(rotation)), math.cos(math.radians(rotation))])
+    q = radius * direction
+    observations = [replace(sight("S15", q, rotation + 90., texture_unknown=True),
+                            axis_endpoint_error_mm=(2., 2.)),
+                    replace(sight("S20", q + offset * direction, rotation),
+                            axis_endpoint_error_mm=(2., 2.))]
+    if n == 3:
+        observations.append(replace(sight("S16", q, rotation - 45., texture_unknown=True),
+                                    axis_endpoint_error_mm=(2., 2.)))
+    # Pixelmaßstab 1 mm/px, bestehendes Längsbudget mindestens 6 mm.
+    # Unabhängige Normalenmatrix: Achsenschnitt radial höchstens 2 mm RSS,
+    # mit drei Kameras sqrt(3) mm. Die gröbere Spitze darf ihn nicht ersetzen.
+    normals = np.array([[-math.cos(math.radians(a)), math.sin(math.radians(a))]
+                        for a in (rotation + 90., rotation, rotation - 45.)[:n]])
+    covariance = np.linalg.inv(normals.T @ normals / 4.)
+    assert direction @ covariance @ direction < 6. ** 2
+    result = fuse(observations)
+    reference = fuse(observations, DetectionConfig(position_method="end_supported"))
+    assert xy(reference) == pytest.approx(q, abs=1e-7)
+    assert xy(result) == pytest.approx(q, abs=1e-7)
+    assert result.segment == reference.segment
+    assert result.quality is DartQuality.UNSICHER
+
+
+def test_numerically_singular_error_model_keeps_uncertain_axis_reference():
+    observations = [replace(sight("S15", (0., 130.), 60., texture_unknown=True),
+                            axis_endpoint_error_mm=(0., 0.)),
+                    replace(sight("S20", (0., 130.), 0.),
+                            axis_endpoint_error_mm=(1e12, 1e12))]
+    result = fuse(observations)
+    assert xy(result) == pytest.approx((0., 130.), abs=1e-7)
+    assert result.quality is DartQuality.UNSICHER
+
+
+@pytest.mark.parametrize("n", (1, 2, 3))
+def test_historical_observation_without_provenance_stays_uncertain(n):
+    from dataclasses import asdict
+    from types import SimpleNamespace
+    observations = []
+    for cid, angle in list(zip(("S15", "S16", "S20"), (0., 60., 120.)))[:n]:
+        values = asdict(sight(cid, (0., 130.), angle))
+        values.pop("merged_components")
+        values.pop("grouping_limited")
+        observations.append(SimpleNamespace(**values))
+    result = fuse(observations)
+    assert result.quality is DartQuality.UNSICHER
+    assert xy(result) == pytest.approx((0., 130.), abs=1e-7)
+
+
+@pytest.mark.parametrize("pair", list(itertools.combinations(("S15", "S16", "S20"), 2)))
+def test_precise_consistent_third_axis_precedes_single_tip(pair):
+    q = np.array([0., 130.])
+    other = next(cid for cid in ("S15", "S16", "S20") if cid not in pair)
+    observations = [sight(pair[0], q + (0., 2.), 0.),
+                    sight(pair[1], q, 25., texture_unknown=True),
+                    replace(sight(other, q + (100., .5), 90., texture_unknown=True),
+                            axis_endpoint_error_mm=(1.5, 1.5))]
+    normals, errors = [], []
+    for o in observations[:2]:
+        a, b = np.array(o.axis_mm)
+        direction = (b-a)/np.linalg.norm(b-a)
+        parameter = (q-a)@direction/np.linalg.norm(b-a)
+        errors.append(abs(1-parameter)*3.+abs(parameter)*3.)
+        normals.append([-direction[1],direction[0]])
+    inverse = np.linalg.inv(np.array(normals))
+    prior = inverse @ np.diag(np.square(errors)) @ inverse.T
+    # Die dritte Achse misst y=130.5 mit auf 3 mm extrapoliertem Querbudget.
+    normal = np.array([0., 1.])
+    updated = prior - np.outer(prior@normal, prior@normal)/(9.+normal@prior@normal)
+    assert normal@updated@normal < 6.**2
+    expected = q + prior@normal*.5/(9.+normal@prior@normal)
+    result = fuse(observations)
+    assert xy(result) == pytest.approx(expected, abs=1e-7)
+    assert set(result.used_cameras) == {"S15", "S16", "S20"}
+    assert result.quality is DartQuality.UNSICHER
+
+
+@pytest.mark.parametrize("pair", list(itertools.combinations(("S15", "S16", "S20"), 2)))
+@pytest.mark.parametrize("lateral", (1., 2.))
+def test_unclear_reference_is_not_reselected_without_incompatible_measurement(pair, lateral):
+    q = np.array([130., 0.])
+    other = next(cid for cid in ("S15", "S16", "S20") if cid not in pair)
+    direction = np.array([1., 1.])/math.sqrt(2.)
+    normal = np.array([-1., 1.])/math.sqrt(2.)
+    observations = [sight(pair[0], q + (1., 0.), 90.),
+                    sight(pair[1], q, 0., ambiguous=True, texture_unknown=True),
+                    sight(other, q + lateral*normal + 100*direction, 45., texture_unknown=True)]
+    result = fuse(observations)
+    # Die einzige saubere Spitze passt zum bisherigen Schnitt. Ihre Präzision
+    # rechtfertigt keinen Sprung zum anderen, ebenfalls plausiblen Kamerapaar.
+    assert xy(result) == pytest.approx(q, abs=1e-7)
+    assert result.quality is DartQuality.UNSICHER
