@@ -32,9 +32,9 @@ class DetectionConfig:
     slice_px: float = 3.0             # Abschnittsbreite entlang der Achse
     end_min_px: int = 3               # so viele Pixel auf 3 px Achsenlänge gelten als Ende der Struktur (Mindestbelegung)
     tip_band_px: float = 6.0          # halbe Breite des Bandes um die verlängerte Achse für abgetrennte Spitzen
-    tip_band_len_px: float = 40.0     # Legacy-Konfiguration (PK-16i-1 ersetzt die einseitige Spitzensuche)
+    tip_band_len_px: float = 40.0     # kurzes Baseline-Kompatibilitätsband; neue lange Gruppen erhalten Zuordnungszweifel
     tip_piece_min_px: int = 8         # kleinere Stücke sind Rest- oder Schattenpixel und zählen nie
-    tip_piece_inside: float = 0.8     # Legacy-Konfiguration der ersetzten einseitigen Spitzensuche
+    tip_piece_inside: float = 0.8     # Mindestanteil der Stückpixel im kurzen Kompatibilitätsband
     tip_zone_px: float = 15.0         # so weit ab dem Spitzenende braucht die Struktur eigene Texturevidenz
     shadow_gains: tuple[float, ...] = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2)  # Raster der Abdunklung; einfarbiger Dart scheitert an der Korrelation
     shadow_band: float = 4.0          # zulässige Abweichung von der Kennlinie (Grauwerte)

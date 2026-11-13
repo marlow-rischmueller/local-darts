@@ -691,3 +691,300 @@ Die unverändert erwarteten xfail sind auch in Runde 2 einzeln:
 Kein unerwartet bestandener xfail und keine geänderte Markierung. Die grünen
 Tests und unveränderten Entnahmen ersetzen keine Freigabe der oben einzeln
 genannten realen Regressionen. Es wurde nichts committet, gepusht oder gemergt.
+
+## Runde 3: unabhängiges Review 1 (13.11.2026)
+
+Ausgangspunkt ist Managercommit `3605a84`. Der vollständige Reviewbericht liegt
+unter `.local/reviews/pk16i1-review-1.md` im Hauptprojekt. Seine drei HOCH-Befunde
+wurden zuerst mit den exakten Bildreproduktionen bzw. der originalen HB1-Szene
+als rote Tests festgehalten (`.local/pk16i1/r3-review-rot.txt` im Worktree:
+vier Fehler). `test_pk16i_review1.py` ergänzt außerdem den Feed-Fall mit zwei
+vollständigen Dartformen, kurze Normalisierungslücken, einen kleineren zweiten
+Flight unterhalb der Flächenschwelle und das Fitbudget verworfener Gruppen.
+Bestehende Tests und xfail-Markierungen bleiben unverändert.
+
+### Befund 1: zweite Objektfolge und unbewiesene Zuordnung
+
+Kollinearität und maximale Länge reichen nicht aus. Der gemeinsame Gruppenfit
+wird zusätzlich anhand seiner tatsächlich belegten Querbreiten geprüft. Ein
+weiterer breiter Flightbereich hinter einem belegten schmalen Körperabschnitt
+verwirft die Gruppe. Die Abschnittsbreite (`slice_px`), das Körperquantil
+(`core_quantile`), der vorhandene Breitenfaktor (`shaft_width_factor`) und die
+kleinste gestützte Linienlänge (`hough_min_length_px`) bleiben unverändert.
+Lücken ohne Pixel sind kein Beleg für einen zweiten Schaft. Die vorhandenen
+Breiten-/Körperprüfungen des gewählten Spitzenendes bleiben zusätzlich aktiv.
+Eine neue lange Gruppe ohne eindeutige Objektzuordnung erhält Textur-/
+Zuordnungszweifel und kann damit keine sichere Qualitätsentscheidung erzeugen.
+
+Auch eine verworfene zweite Breitenfolge bleibt als Zweifel erhalten, wenn
+danach die Hauptfläche oder eine andere Gruppe gewählt wird. Sonst könnte eine
+kleinere zweite Dartform unterhalb von `second_area_fraction` erneut verschwinden.
+Der zusätzliche rote Test mit unterschiedlich großen Flights belegt genau dies.
+Unbenutzte Komponenten bleiben weiterhin in der bisherigen Zweitflächenprüfung.
+
+Nur die bereits vor PK-16i-1 vorhandene kurze Spitzenzuordnung darf ihre alte
+Qualitätsmöglichkeit behalten: dieselbe Kandidatenmenge im ursprünglichen
+40-px-Band, mindestens 80 % der Stückpixel innerhalb des Bandes, keine entfernte
+Zweitfläche oberhalb der ursprünglichen Flächenschwelle und keine eigenen
+Texturzweifel. Das ist ein Kompatibilitäts-/Qualitätsveto, keine Lockerung der
+Fusion. Die neuen langen Zuordnungen bekommen dadurch kein neues `SICHER`.
+Die unveränderte positive Gegenprobe
+`test_detached_tips_in_all_cameras_give_the_true_position` bleibt erhalten.
+
+Die Review-Reproduktion mit zwei vollständigen Formen bleibt getrennt und
+mehrdeutig. Die beiden `DetectionMachine.feed`-Gegenproben (zwei vollständige
+Formen bzw. das separate 105-Pixel-Stück) dürfen nie `SICHER` werden. Auch der
+kurze 9-px-Achsschluss darf zwei vollständige, unabhängig erkennbare
+Flight-/Körperfolgen nicht normalisieren: in diesem Konflikt wird ausdrücklich
+ohne Achse als `mehrdeutig`, `ambiguous=True`, `texture_unknown=True` abgelehnt.
+
+### Befund 2: Texturzweifel dürfen nicht verdünnt werden
+
+Der Zustand der Hauptkomponente wird vor jeder Gruppierung festgehalten und
+zwischengespeichert. Jeder gewählte Teil, einschließlich `best`, bekommt seine
+eigene lokale Spitzenprüfung mit seiner eigenen Endwahl. Zweifel werden mit
+ODER verknüpft, auch über die kurze Formnormalisierung hinweg. Die globale
+Prüfung der Gruppe und ihrer neuen Spitze kommt hinzu und kann einen früheren
+Zweifel nicht löschen. Eingefügte Schließpixel zählen weiterhin nicht als
+photometrische Änderungsevidenz. Die photometrischen Grenzwerte und die in
+Runde 2 optimierte Schattenentscheidung wurden nicht geändert.
+
+Der exakte Reviewfall (`default_rng(161)`, Schattenzone `[96:105,150:166]`)
+meldet weiterhin `texture_unknown=True`; ein zusätzlicher Spy im Test stellt
+sicher, dass tatsächlich die eigene Zone der Hauptkomponente geprüft wird.
+
+### Befund 3: Singleton-Geometrie und HB1-05
+
+Die Vermutung aus Runde 2, HB1-05 ausschließlich der Fusion zuzuordnen, war
+unzureichend. Auf identischen bereinigten Eingaben ändert schon der fehlende
+kurze Achsschluss die S20-Achse. Die ursprüngliche 9-px-Formnormalisierung
+(Radius `close_kernel_px-1`) wird wiederverwendet. Sie wird einmal vorbereitet;
+die neue lange Suche arbeitet weiterhin auf den ursprünglichen Komponenten,
+damit die Glättung keine Flight-/Barrel-Geometrie vorgibt. Ohne neue Gruppe
+gelten die normalisierte Hauptmaske und der ursprüngliche Fit. Eine kurze
+Spitzenkandidatenmenge wird im selben Gruppenprüfer mit dem ursprünglichen
+gemeinsamen Fit geprüft; `_detached_tip` wird nicht als paralleler Mechanismus
+zurückgebracht. Die Masken-/Flächenobergrenzen der Baseline gelten ebenfalls.
+
+Der HB1-Regressionstest spielt die Originalszene mit sämtlichen gespeicherten
+Burstbildern durch `DetectionMachine` und vergleicht die finale S20-Beobachtung
+auf genau denselben bereinigten Arrays mit `9184bc1`. Achsenenden und Spitze
+müssen bis auf 1e-6 mm übereinstimmen. Im gezielten vollständigen Szenenablauf
+kehrt auch die fusionierte Lage von 164,98 auf 64,36 mm zurück; das ursprünglich
+schon falsche Feld S16 bleibt dabei falsch. Das ist keine Behauptung einer
+gelösten Fusion für diesen Dart.
+
+Ein vorgelagerter Rohbildaudit untersuchte alle 262 freigegebenen Bildpaare
+ohne Fusion. Dabei wurden 452 Singleton-Beobachtungen und 18 anfängliche
+Unterschiede gefunden (`.local/pk16i1/r3-singletons-raw.json`). Die gezielte
+Ursachenprüfung unterschied fehlende kurze Spitzenkandidaten von abgelehnten
+Mehrfachobjekt-Normalisierungen. Rohbildpaare mit noch sichtbaren Altdarts sind
+dabei ausdrücklich nicht die vom Automaten bereinigten Eingaben.
+
+Der abschließende Audit erfasst deshalb **jeden tatsächlichen Singleton-Aufruf**
+der beiden Abschlussläufe, einschließlich Komponenten-/Altdartbeobachtungen und
+finalem `_observe_remaining`. Eingabearrays, vollständige lokale Kalibrierung,
+Konfiguration, Aufrufkontext und neue Beobachtung werden gespeichert; erst
+anschließend wird `9184bc1` auf diesen identischen Arrays ausgeführt. Die
+Quelltextidentität des verwendeten Baseline-Snapshots mit `9184bc1` wurde geprüft.
+Gleiche Geometrie (1e-6 mm), explizite Mehrdeutigkeitsablehnung und jede sonstige
+Abweichung werden getrennt gezählt. Die gespeicherten Eingaben machen auch
+negative Befunde ohne erneuten Datensatzlauf reproduzierbar.
+
+### Herkunft, Laufzeit und negative Zwischenstände
+
+Beide Abschlussordner erhalten `provenance.json` mit tatsächlichem HEAD,
+SHA-256 des Detektions-Diffs und SHA-256 jeder Datei `detection/*.py`.
+Die Hashes werden am Ende erneut verglichen. Diese Begleitdatei belegt auch
+die Handmessung unabhängig von der älteren Git-Metadatenroutine des Auswerters;
+das Auswertungsmodul selbst wurde nicht geändert. Der Audit-Adapter ändert
+keine Bilder oder Ergebnisse; seine erfasste Speicher-/Hash-I/O wird von den
+Replay-Zeiten abgezogen. Der gesonderte Vergleich von `observe_camera` auf
+geladenen Bildern läuft vollständig ohne diesen Adapter.
+
+Die Bounding-Box-Prüfung je Startachse wird vektorisiert. Dieselbe Stückmenge
+wird unabhängig von ihrer Startachse nur einmal vollständig gefittet und
+geprüft. Der rote Fitbudgettest sank von sechs gleichen Gruppenfits auf einen.
+Das vorhandene 256er-Komponentenbudget und sein konservativer Rückfall bleiben.
+Gezielte H01A-01-Messungen und Profile bleiben im Worktree unter
+`.local/pk16i1/r3-h01-*`; die abschließende Vollmessung ist maßgeblich.
+
+Negative Zwischenstände: Die Normalisierung vor der langen Suche veränderte
+zwei bisher gefundene Live-Achsen und wurde deshalb von deren Suchmaske getrennt.
+Ein pauschales Unsicherheitsveto für alle Gruppen brach den bestehenden positiven
+Kurztippentest; ersetzt wurde es durch die ursprüngliche enge Kandidatenmenge,
+ohne dessen Test oder Schwellen zu ändern. Die neue kurze Prüfung erreichte
+anfangs Einpixelreste vor der Mindestflächenprüfung (13 NaN-Ausnahmen in
+Kamera-/Wackeltests); die mathematische Vorbedingung greift jetzt vor dem Fit.
+Die Nachprüfung aller Kamera-/Maschinenfälle blieb grün. `machine.py`, `fuse.py`
+und Manager-Dokumente wurden nicht geändert; keine Abhängigkeiten ergänzt.
+
+### Abschlusszahlen Runde 3
+
+Die während der unterbrochenen Session erzeugten `pk16i1-r3-final-*`-Ordner sind ein **Zwischenstand vor den letzten Audit-Korrekturen**. Seine 863 gespeicherten Singleton-Eingaben wurden vollständig wiederverwendet: 861 Aufrufergebnisse blieben gleich, zwei mussten explizit abgelehnt werden (`pk16i1-r3-equivalence/`). Die folgenden endgültigen Zahlen stammen ausschließlich aus dem abschließenden vollständigen Lauf auf aktuellem Patch unter `pk16i1-r3-abschluss-*`. Die Herkunft beider Endläufe ist jeweils in `provenance.json` dokumentiert.
+
+| Datensatz | Vorher richtig/falsch | R2 | R3 | Repariert / verschlechtert gegen Baseline | Drei Achsen vorher / R2 / R3 | SICHER vorher / R2 / R3 | Falsch SICHER R3 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Schwarz | 3/13 | 15/1 | 14/2 | 12 / 1 | 74 / 89 / 88 | 0 / 0 / 0 | 0 |
+| Silber | 49/4 | 50/3 | 50/3 | 2 / 1 | 31 / 53 / 53 | 3 / 3 / 3 | 0 |
+| 07.11. | 1/4 | 5/0 | 5/0 | 4 / 0 | 29 / 31 / 31 | 0 / 0 / 0 | 0 |
+| Hand85 | 70/15 | 79/6 | 77/8 | 9 / 2 | 68 / 81 / 78 | 1 / 1 / 1 | 0 |
+
+Nur bewertbare Wahrheit zählt: Schwarz 16 von 90, 07.11. fünf von 34; die übrigen Live-Darts bleiben unbestätigt. Silber enthält 18 explizit und 35 implizit bestätigte Darts. Hand enthält alle 85 einschließlich Nichterkennungen.
+
+| Datensatz / Wahrheitsklasse | n | Vorher | R2 | R3 richtig/falsch |
+|---|---:|---:|---:|---:|
+| Schwarz / akzeptiert_unbestaetigt | 74 | unbewertet | unbewertet | unbewertet |
+| Schwarz / bestaetigt_feld_korrigiert | 14 | 1/13 | 14/0 | 13/1 |
+| Schwarz / bestaetigt_lage_korrigiert | 2 | 2/0 | 1/1 | 1/1 |
+| Silber / bestaetigt_feld_korrigiert | 4 | 0/4 | 2/2 | 2/2 |
+| Silber / bestaetigt_lage_korrigiert | 14 | 14/0 | 13/1 | 13/1 |
+| Silber / implizit_bestaetigt | 35 | 35/0 | 35/0 | 35/0 |
+| 07.11. / akzeptiert_unbestaetigt | 29 | unbewertet | unbewertet | unbewertet |
+| 07.11. / bestaetigt_feld_korrigiert | 3 | 0/3 | 3/0 | 3/0 |
+| 07.11. / bestaetigt_lage_korrigiert | 2 | 1/1 | 2/0 | 2/0 |
+| Hand85 / feld_sicher | 50 | 40/10 | 46/4 | 44/6 |
+| Hand85 / grenznah | 35 | 30/5 | 33/2 | 33/2 |
+
+#### Alle Feldänderungen und verlorenen Reparaturen
+
+| Fall | Wahrheit / Klasse | Feld A → B | Abstand A → B mm | Einordnung |
+|---|---|---|---:|---|
+| schwarz_1 / v0008-d3 / binding-18-seq-39 | T4 / bestaetigt_feld_korrigiert | T4 → S4 | 1.01 → 14.29 | degraded |
+| probe-2026-11-06/0009_P02-02 | D20 / feld_sicher | D20 → S20 | 4.72 → 4.89 | degraded |
+| haupt-teil1-2026-11-06/0004_H01A-01 | D1 / feld_sicher | MISS → None | 126.78 → — | changed_wrong |
+| haupt-teil1-2026-11-06/0005_H01A-02 | S1 / feld_sicher | S1 → None | 3.94 → — | degraded |
+| haupt-teil1-2026-11-06/0015_HB1-05 | D25 / feld_sicher | D16 → S16 | 164.98 → 64.36 | changed_wrong |
+
+Verlorene Reparaturen sind **Schwarz 1 v0008-d3 (T4→S4)** und **Probe 0009_P02-02 (D20→S20)**. Zusätzlich geht der zuvor bereits baseline-richtige Treffer **Haupt 0005_H01A-02 (S1→kein Ereignis)** verloren. Das ist eine neue bestätigte Nichterkennung, keine verlorene Reparatur. H01A-01 liefert nun ebenfalls kein Ereignis statt des schon falschen MISS. In dieser Szene werden S15/S16 der ersten Platzierung ausdrücklich mehrdeutig abgelehnt, S20 meldet `zu_gross`; die Folgeplatzierung bleibt im unveränderten Automaten ohne Treffer. Diese Kaskade wird nicht durch Phantomschutz-/Entnahmelockerung kaschiert.
+
+HB1-05 erreicht **64,360957 mm** und S16 wie die ursprüngliche Baseline, statt R2 164,978783 mm/D16. Das ist erreichtes Baseline-Verhalten; ein wörtliches Ziel ≤64,00 mm wird damit um 0,36 mm verfehlt und nicht durch Rundung als erfüllt ausgegeben. Der Feldfehler bei Soll D25 bleibt für die Positions-/Fusionsarbeit offen.
+
+Bereits bestehende bestätigte Regressionen zur Baseline bleiben Schwarz 2 v0005-d2 (S12→S5), Silber v0013-d3 (MISS→S18) und Hand H07A-02 (S7→D7). Jede positive Positionsfehlerdifferenz zur Baseline steht zusätzlich in `positionsverschlechterungen-baseline.md`, auch unter 1 mm; alle 194 Positions-/Feldänderungen zu R2 stehen in `abweichungen-r2.md` und maschinenlesbar in `r3-details.json`.
+
+Unbestätigte Feldwechsel gegen Baseline werden einzeln ohne Fehlerwertung geführt:
+
+| Fall | Wahrheit / Klasse | Feld A → B | Abstand A → B mm | Einordnung |
+|---|---|---|---:|---|
+| 2026-11-07T173038-714458Z-698c3c6d485b4e298c0d239e39642917 / v0009-d3 / binding-21-seq-45 | None / akzeptiert_unbestaetigt | S15 → S10 | — → — | unconfirmed |
+| schwarz_2 / v0001-d2 / binding-1-seq-3 | None / akzeptiert_unbestaetigt | T20 → S20 | — → — | unconfirmed |
+| schwarz_2 / v0003-d2 / binding-5-seq-18 | None / akzeptiert_unbestaetigt | T5 → S5 | — → — | unconfirmed |
+
+#### Vollständiger Singleton-Audit
+
+| Endlauf | Aufrufe / eindeutige Inputs | Gleiche Geometrie (inkl. beidseitiger Ablehnung) | Neue explizite Ablehnung | Sonstige Geometrieabweichung | Verlorene Textur-/Strukturzweifel |
+|---|---:|---:|---:|---:|---:|
+| pk16i1-r3-abschluss-live | 460 / 460 | 459 | 1 | 0 | 0 / 0 |
+| pk16i1-r3-abschluss-hand85 | 403 / 403 | 399 | 4 | 0 | 0 / 0 |
+
+Alle angenommenen Singleton-Achsen und -Spitzen stimmen mit 9184bc1 bis 1e-6 mm überein. Die fünf abweichenden Fälle erhalten ausdrücklich keine neue Achse: Schwarz 1 `binding-4-seq-7/S20`, Hand `0004_H01A-01/S15`, `0004_H01A-01/S16`, `0050_HB2-02/S20`, `0093_H03B-02/S16`. Im letzten Fall wurde ein altes kurzes Spitzenstück wegen Überschreitung der plausiblen Gruppenlänge verworfen; vorher wurde dann fälschlich die Hauptfläche ohne dessen Texturzweifel ausgegeben. Jetzt ist die gesamte Zuordnung ausdrücklich unklar. Der 40-px-Kompatibilitätsfilter darf zudem Kandidaten nicht schon über den Abstand zum Hauptflächenzentrum verlieren; er bleibt durch sein eigenes endliches Band und das Komponentenbudget begrenzt. Zwei zusätzliche rote Skalenvarianten belegen beide Ablehnungswege.
+
+Die pro Stück erhaltenen Zweifel werden nur noch dann durch weitere lokale reine ODER-Prüfungen ergänzt, solange noch kein Zweifel feststeht. Ein bereits gesetztes Flag kann dadurch weder gelöscht noch die Qualität aufgewertet werden. Haupt-/Stück-Texturzustände werden weiterhin separat geprüft und gespeichert; die Review-Schattenreproduktion kontrolliert die Hauptkomponentenprüfung.
+
+#### Laufzeit des finalen Codes
+
+Drei Kameras je Bildsatz, Bildlesen ausgeschlossen; ein warmer plus drei alternierend angeordnete Messdurchläufe, Median je Bildsatz. R2 und R3 werden jeweils gegen die identische ältere Detektorfassung gepaart gemessen.
+
+| Datensatz | Baseline / R3 Median ms | Median Δ ms | >+10 ms R2 → R3 | Max Δ R2 → R3 ms |
+|---|---:|---:|---:|---:|
+| Schwarz | 91.44 / 89.03 | -0.36 | 0 → 21 | -10.71 → 27.51 |
+| Silber | 89.39 / 90.57 | 0.48 | 0 → 18 | -16.29 → 28.79 |
+| 07.11. | 92.38 / 94.00 | 1.45 | 0 → 10 | -20.45 → 41.81 |
+| Hand85 | 87.01 / 90.78 | 5.64 | 1 → 28 | 93.08 → 33.01 |
+
+**Das Laufzeitziel bleibt verfehlt:** 77/262 Bildsätze über +10 ms, Maximum 41.81 ms. H01A-01 verbessert sich von 85,36→178,44 ms in R2 auf **83,64→101,23 ms** in R3 (+17,59 ms); die Ausnahme ist kleiner, nicht beseitigt. Hauptkomponenten-Texturprüfung und Baseline-Normalisierung kosten gegenüber R2 zusätzliche Arbeit; sie dürfen zur Laufzeitverbesserung nicht erneut entfallen. Vektorisierte Boxfilter, Fitcache und reine ODER-Kurzschlüsse reichen für das gemeinsame Budget noch nicht aus. Sämtliche 77 Ausnahme-IDs und gepaarten Rohmessungen bleiben erhalten; keine Schwelle wurde zur Vermeidung dieser Fälle verändert.
+
+Hand-Entnahmen bleiben **32/32**. Die Nichterkennungen steigen gegenüber R2 von einer auf drei; der Rückgang grober Hand-Lagefehler >50 mm von zwei auf einen ist deshalb teilweise eine Ablehnung von H01A-01 und kein reparierter Treffer. Kein falsches SICHER in den bewertbaren Wahrheitsklassen.
+
+**Keine Abnahmebehauptung:** Die drei konkreten HOCH-Reproduktionen und der vollständige Singleton-Audit sind abgesichert. Laufzeitbudget, H01-Folgenichterkennung und die verbleibenden Feld-/Fusionsfehler sind offen. Die Messdaten sind weiterhin untersuchte Entwicklungsdaten, kein unabhängiger Holdout.
+
+Zusätzlich geht eine **Ortsreparatur** verloren: 07.11. (17:30), `v0010-d1`,
+`binding-22-seq-48`, bestätigter MISS. Der Positionsfehler steigt von R2
+**6,57 auf 189,35 mm** bei unverändertem Feld MISS. Die uniforme Wiederherstellung
+der Baseline-Geometrie ist deshalb keine universelle Genauigkeitsverbesserung.
+Diese Verschlechterung betrifft die Beobachtung/Endpunktwahl und ihre nachfolgende
+Verwendung; sie wird nicht allein der Fusion zugeschrieben. Unter allen bestätigten
+R2→R3-Ortsvergleichen überschreiten nur dieser Fall und Schwarz 1 `v0008-d3`
+(1,01→14,29 mm) eine zusätzliche Verschlechterung von 10 mm. Beide stehen auch
+mit vollständigen Koordinaten in `r3-details.json`/`abweichungen-r2.md`.
+
+#### Kameraergebnisse Runde 3
+
+Spitzenabstand >40 mm / gefundene Spitzen, Kamerareihenfolge S15 / S16 / S20, nur explizit bestätigte Positionen (nicht alle Feldbestätigungen besitzen eine Position):
+
+| Datensatz | Baseline | R2 | R3 |
+|---|---|---|---|
+| Schwarz | 10/16 / 12/13 / 3/15 | 1/16 / 1/16 / 1/16 | 1/16 / 1/16 / 1/16 |
+| Silber | 1/16 / 0/7 / 1/18 | 0/18 / 0/18 / 1/18 | 0/18 / 0/18 / 1/18 |
+| 07.11. | 2/4 / 2/3 / 3/4 | 0/4 / 1/4 / 1/4 | 0/4 / 1/4 / 2/4 |
+
+Silber S16 bleibt bei **53/53 gefundenen Achsen und null `nicht_laenglich`**. Alle anderen Ablehnungs-/Mehrdeutigkeitsgründe je Kamera, Spitzenmediane/P90/Maxima und Achsenquerfehler stehen in `pk16i1-r3-abschluss-live/extended-metrics.json`. Gleiche >40-mm-Anzahlen schließen Lageverschlechterungen innerhalb dieser Klasse nicht aus: Schwarz S15 hat in R3 ein Maximum von 120,58 mm statt R2 48,90 mm, 07.11. S20 189,35 statt 111,34 mm.
+
+Grobe fusionierte Fehllagen >50 mm gegen explizite Positionen: Schwarz **0→0**, Silber **1→1**, 07.11. **0→1**, Hand **2→1** (R2→R3). Bei Hand entfällt H01A-01 durch Nichterkennung, nicht durch eine genauere Position.
+
+Silber `v0013-d3` bleibt ausdrücklich offen. Spitzenabstand Baseline / R2 / R3:
+S15 nicht gefunden / **9,65 / 9,65 mm**, S16 **3,53 / 3,43 / 3,53 mm**,
+S20 **93,93 / 93,85 / 93,93 mm**. Die Singleton-Kompatibilität stellt bei S16/S20
+die Baseline wieder her; S20 bleibt mehrdeutig und grob falsch. Nur S15 wird
+gegenüber der Baseline wiedergewonnen. Die falsche Paarwahl darf deshalb nicht
+mit drei richtigen Kamerabeobachtungen begründet werden; die Fusionsarbeit bleibt
+PK-16i-2, die überlagerte S20-Struktur zugleich ein Beobachtungsproblem.
+
+#### Abschließende Tests Runde 3: Gesamtlauf unvollständig
+
+Auf dem finalen Produktionscode: **301 bestanden in 21,79 s** bei den gezielten
+betroffenen Dateien (`pk16i1-r3-resume-tests-gezielt.txt`). Die zehn neuen
+Review-Regressionstestfälle sind darin enthalten. Vor den letzten Audit-Korrekturen
+waren zusätzlich 527 Tests und drei bekannte xfail in zwei seriellen Teilblöcken
+dokumentiert; dieser frühere Nachweis ersetzt den finalen Gesamtlauf nicht.
+
+**Der einzige abschließende Gesamtlauf wurde extern wegen kritisch wenig
+Arbeitsspeicher beendet und ist ausdrücklich unvollständig.** Laut Nutzer beendete
+Claude Code den Hintergrundbefehl gegen 13:32 Uhr am 13.11.2026. Start war
+12:53:15; das Protokoll endet nach dem 97-%-Band mit zwei Punkten, ohne
+pytest-Abschlussblock oder Gesamt-Exitcode. Aus den Fortschrittszeichen ergeben
+sich **2.530 bestandene Call-Ergebnisse, vier xfail und ein Skip**: 2.535
+berichtete Fälle, keine gemeldeten Fehler und kein XPASS bis zum Abbruch.
+Die neue Nutzervorgabe untersagt einen Neustart; danach wurden keine Tests
+oder Messungen mehr gestartet.
+
+Rekonstruktion ohne neue Sammlung oder Python-Import der Tests: Die Standard-
+Dateireihenfolge, Quellparametrisierungen und die vorhandenen Tempordner unter
+`C:/Users/Darts/AppData/Local/Temp/pytest-of-Darts/pytest-729/` verorten den
+Abbruch im begonnenen
+`test_reference_recapture.py::test_removed_board_recapture_rebuilds_machine_and_emits_leer`.
+Neuester Tempordner: `test_removed_board_recapture_r0`, 13:32:36, davor
+`test_rebinding_aborts_recaptur0`, 13:32:35. Das `-q`-Protokoll enthält keine
+Node-IDs; die Zuordnung ist daher rekonstruiert und kein namentliches Testprotokoll.
+
+| Ohne abschließendes Ergebnis | Fälle | Rekonstruierter Stand |
+|---|---:|---|
+| `test_reference_recapture.py` ab obigem Fall | 11 | ein Fall unterbrochen, zehn folgende nicht mehr erreicht |
+| `test_roundtrip.py` | 10 | nicht mehr erreicht |
+| `test_sync.py` | 6 | nicht mehr erreicht |
+| `test_synthetic.py` | 15 | nicht mehr erreicht |
+| `test_verify.py` | 17 | nicht mehr erreicht |
+| Gesamt | **59** | **ein unterbrochener und 58 folgende Fälle** |
+
+Die Fallzahlen passen zu 2.594 Fällen insgesamt. Alle früher einsortierten
+Python-Testdateien sind nach dieser Rekonstruktion abgeschlossen, insbesondere
+die neuen PK-16i-Reviewtests, Budget-, Nachbar-, Segmenttests, PK-16c-Entnahme-/
+Maschinentests und PK-16j. Die vier xfail entsprechen der bekannten
+PK-16e-Gesamtmehrdeutigkeit und den drei PK-16c-Lagesprungvarianten; keine
+Markierung wurde verändert. **Keine Aussage über das Ergebnis des nicht
+abgeschlossenen Rests und keine Behauptung einer grünen Gesamtsuite.**
+
+Endgültige Messartefakte unter
+`C:/Users/Darts/Projects/CustomDartSoftware/.local/pk16j/`:
+
+- `pk16i1-r3-abschluss-live/` und `pk16i1-r3-abschluss-hand85/`
+- `pk16i1-r3-abschluss-vergleich-baseline/` und `pk16i1-r3-abschluss-vergleich-r2/`
+- `pk16i1-r3-abschluss-laufzeit-live/timing.json` und `pk16i1-r3-abschluss-laufzeit-hand85/timing.json`
+- `pk16i1-r3-abschluss-vision-voll.txt` (**abgebrochen**, unverändert erhalten)
+
+Beide Ergebnisordner enthalten `provenance.json`: HEAD
+`3605a847b96d78cc40c512b50725ca48de6eed30`, Detektor-Diff-SHA256
+`ba4d83c36f7ea6f85ae503e10f7598f1c5b8fc59f7cc22e3ac0fc6bb161878c4`
+und SHA256 jeder `detection/*.py`. Der Produktionscode ist seit den Messungen
+unverändert; anschließend wurden nur Ergebnisdokumentation und Bericht ergänzt.
+Externer Abschlussbericht: `.local/reviews/pk16i1-impl-3.md`.
