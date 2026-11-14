@@ -234,7 +234,7 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   sperrt mangels gemeinsamer Bewegung, vererbt auf 0009/0010) – Testvertrag des Replays über Aufzeichnungslücken
   klären (Vorschlag Manager: Lücke > `max_frame_gap_s` = Ausfall/Neustart im Replay abbilden, Assertion nicht lockern).
   Kein Python-/Codex-Prozess aktiv. Integrierter Stand `feature/mvp-auto-x01` = `88618a8` (+Doku) grün; PK-16k nicht
-  integriert. **Nutzerentscheidung E-42: bis 20.11. 02:42 warten**, dann dieselbe Session mit Auftrag `.local/prompts/pk16k-impl-4.md` + Hinweis auf WIP `f542cd4`, `progress.md` und Managerantwort zur P02-Frage fortsetzen.
+  integriert. **Nutzerentscheidung E-42: bis 20.11. 02:42 warten**, dann fortsetzen: `cd .local/worktrees/pk16k && codex exec resume 01a1d783-eff0-7422-9e12-7c2f2e6f1ac3 -c model_reasoning_effort="high" -c sandbox_mode="workspace-write" - < <Repo>/.local/prompts/pk16k-impl-4-resume.md > <Repo>/.local/reviews/pk16k-impl-4b.log 2>&1` (Auftrag enthält Managerantwort zur P02-Frage). Danach Managertests inkl. `feed_timed`-Echtdatentests, Review 3 frisch High.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
