@@ -212,6 +212,13 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   dieselbe Session fort (Auftrag `.local/prompts/pk16k-impl-3-resume.md`, Protokoll `.local/reviews/pk16k-impl-3b.log`).
   Endet die Manager-Session vorher: `cd .local/worktrees/pk16k && codex exec resume 01a1d783-eff0-7422-9e12-7c2f2e6f1ac3
   -c model_reasoning_effort="high" -c sandbox_mode="workspace-write" - < <Repo>/.local/prompts/pk16k-impl-3-resume.md`.
+- **09:05 Runde 3 fertig** (Bericht `.local/reviews/pk16k-impl-3.md`; Worktree-Commit **`55b419e`**). Ursache: `feed`
+  ohne Einzelzeiten galt nie als zeitlich getrennte Episode, plus Wackelveto ohne spätere Bewegung → Fehlsperren
+  (H01A-02 vererbt auf -03..-05). Fix `machine.py:94,261,318,760,908`. Alle 6 Szenen in Ruhe; Sperrquoten/Latenz
+  wie R2; Live-Replay 244/244 gleich; Codex 986 Tests grün (14 Dateien inkl. aller Echtdaten-`feed`-Tests).
+  Managertests grün (7 Dateien, 614 bestanden, 3 xfail; `.local/pk16j/pk16k-r3-manager/`). **Review 2 läuft**
+  (frische Session High read-only, Prompt `.local/reviews/pk16k-review-prompt-2.md`, Protokoll
+  `.local/reviews/pk16k-review-2.log`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
