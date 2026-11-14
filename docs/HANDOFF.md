@@ -162,6 +162,14 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   Einziger Befund **NIEDRIG**: `fuse.py:403` `budget ** 2` wirft `OverflowError` bei extremem endlichem Budget
   (1e200, synthetisch, kein Echtdatenfall) → kleiner Nachtrag offen. **Integriert als `88618a8`** in
   `feature/mvp-auto-x01`. Gesamttests dateiweise laufen (`.local/pk16j/integration-88618a8/summary.txt`).
+- **Integrierte Gesamttests grün** (seriell, Echtdaten): Vision 67 Dateien + App = 3994 bestanden, 4 xfail, 5 Skips,
+  0 Fehler; App allein 1183 grün, 4 Skips. E-38-Kriterien erfüllt (Schwarz 11 von 13 Feldfehlern behoben, Hand 78 ≥ 75,
+  Silber 2 Fehler, kein falsches `SICHER`, Entnahmen 32/32, ≤ +10 ms).
+- **PK-16k gestartet** (Kameraausfall-Matrix im Worker + NIEDRIG-Nachtrag Overflow `fuse.py:403`): Worktree
+  `.local/worktrees/pk16k`, Branch `feature/pk16k-ausfall` ab `88618a8`, Codex High, Session
+  `01a1d783-eff0-7422-9e12-7c2f2e6f1ac3`, Auftrag `.local/prompts/pk16k-impl-1.md`, Protokoll
+  `.local/reviews/pk16k-impl-1.log`, Bericht `.local/reviews/pk16k-impl-1.md`. Danach Managertests, Review frisch High,
+  dann PK-18c, PK-18b, PK-18a, PK-16j-b, PK-16g.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
