@@ -91,7 +91,6 @@ class _KnownDart:
     axes_mm: dict[str, Axis]
     masks: dict[str, np.ndarray]
     areas_px: dict[str, int]
-    last_wobble_at: float | None = None  # Quellzeit der bereits zugeordneten Wackelbewegung
 
 
 @dataclass(eq=False)
@@ -157,6 +156,7 @@ class DetectionMachine:
         self._timing_clear = False
         self._evaluation_from_feed = False
         self._last_dart_at: float | None = None
+        self._motion_at: dict[str, float] = {}
 
     @property
     def state(self) -> str:
@@ -212,6 +212,7 @@ class DetectionMachine:
         self._previous_times = {}
         self._timing_clear = False
         self._last_dart_at = None
+        self._motion_at = {}
         self._reference_version += 1
 
     def reset_visit(self) -> None:
@@ -286,15 +287,12 @@ class DetectionMachine:
         events: list[DartDetected | BoardChanged] = []
         current = {cid: frames[cid].copy() for cid in self._calibrations}
         gap = self._last_at is not None and at - self._last_at > self._config.max_frame_gap_s
-        moved = gap or self._current is None or self._moved(self._current, current)
-        changed = set()
-        if times is not None and self._current is not None:
-            # Auch kleine Schaft-/Spitzenänderungen müssen die Live-Ruhe neu
-            # beginnen lassen; das verkleinerte Bewegungsbild kann sie verlieren.
-            changed = {cid for cid in self._calibrations
-                       if cv2.countNonZero(self._change_mask(self._current[cid], current[cid]))
-                       >= self._config.detection.noise_area_px}
-            moved |= bool(changed)
+        changed = self._moving_cameras(self._current, current) if self._current is not None else set()
+        moved = gap or self._current is None or bool(changed)
+        if gap or self._current is None:
+            self._motion_at = {}
+        for cid in changed:
+            self._motion_at[cid] = times[cid] if times is not None else at
         self._current = current
         self._last_at = at
         if moved:
@@ -368,14 +366,16 @@ class DetectionMachine:
         return {cid: self._reduce(frames[cid]) for cid in self._calibrations}
 
     def _moved(self, previous: Frames, current: Frames) -> bool:
+        return bool(self._moving_cameras(previous, current))
+
+    def _moving_cameras(self, previous: Frames, current: Frames) -> set[str]:
+        """Dasselbe Bewegungsmaß für Ruhebarriere und zeitliche Kamerazuordnung."""
         before, after = self._reduced_of(previous), self._reduced_of(current)
         self._reduced = (current, after)
         threshold = self._config.motion_threshold
-        for cid in self._calibrations:
-            changed = self._difference(before[cid], after[cid]) > threshold
-            if np.count_nonzero(changed) >= self._config.motion_min_px:
-                return True
-        return False
+        return {cid for cid in self._calibrations
+                if np.count_nonzero(self._difference(before[cid], after[cid]) > threshold)
+                >= self._config.motion_min_px}
 
     def _change_mask(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         return (self._difference(a, b) >= self._config.detection.diff_threshold).astype(np.uint8)
@@ -495,6 +495,7 @@ class DetectionMachine:
         self._last_motion = float("-inf")
         self._confirm_since = None
         self._previous_times = {}
+        self._motion_at = {}
         self._disturbed = False
         self._stale_since = None
         events: list[BoardChanged] = []
@@ -511,6 +512,7 @@ class DetectionMachine:
         was_empty = self._board is BoardObservation.LEER
         self._settle_on_current()
         self._rebase_pending = False
+        self._motion_at = {}
         if self._near_empty():
             self._removal_pending |= bool(self._known)
             self._known = []
@@ -751,28 +753,39 @@ class DetectionMachine:
         Eine Einzelsicht kann das falsche Achsenende vorschlagen. Deshalb auch
         Achsenkompatibilität prüfen; reine Spitzennähe verfehlt diesen Fall.
         """
-        separate_episode = (self._timing_clear and self._last_dart_at is not None
-                            and self._last_motion > self._last_dart_at + self._config.max_frame_gap_s)
         axes = {o.camera_id: o.axis_mm for o in dart.observations if o.found and o.axis_mm is not None}
         point = (dart.x_mm, dart.y_mm)
         for known in self._known:
             new_views = axes.keys() - known.axes_mm.keys()
-            previous_wobble = (known.last_wobble_at is not None
-                               and 0 < self._last_motion - known.last_wobble_at <= self._config.max_frame_gap_s)
             late_wobble = (self._evaluation_from_feed and len(axes) == 1 and vanished is not None
-                           and (not separate_episode or previous_wobble)
                            and self._vanished_cameras(known, vanished) >= 1)
-            if separate_episode and not late_wobble:
+            if self._joint_motion(axes.keys() | known.axes_mm.keys()):
                 continue
             if (not axes or not known.axes_mm or not (new_views or late_wobble)
                     or (not self._evaluation_from_feed and not axes.keys().isdisjoint(known.axes_mm))):
                 continue
+            if self._evaluation_from_feed:
+                # Ohne gemeinsame Bewegung kann auch ein anderes Achsenende
+                # einer Einzelsicht keinen eigenständigen Wurf belegen.
+                return True
             old_point = (known.x_mm, known.y_mm)
             if (math.dist(point, old_point) <= self._config.close_dart_mm
                     or all(_line_distance(old_point, a) <= self._config.wobble_tip_mm for a in axes.values())
                     or all(_line_distance(point, a) <= self._config.wobble_tip_mm for a in known.axes_mm.values())):
                 return True
         return False
+
+    def _joint_motion(self, cameras: set[str]) -> bool:
+        """Neuer Wurf braucht gemeinsame Bewegung der alten und neuen sehenden Sichten.
+
+        Verstrichene Zeit allein ist kein Nachweis: auch lange gepufferte neue
+        Projektionen bleiben unklar. Nur das normale Bewegungsmaß trägt bei.
+        """
+        if not self._evaluation_from_feed or not self._timing_clear or self._last_dart_at is None or len(cameras) < 2:
+            return False
+        times = [self._motion_at.get(cid, float("-inf")) for cid in cameras]
+        return (min(times) > self._last_dart_at
+                and max(times) - min(times) <= self._config.settle_s + 1e-9)
 
     def _missing_cameras(self, dart: _KnownDart, occupied: dict[str, np.ndarray]) -> int:
         """Kameras, in denen die gespeicherte Projektion dieses Darts weitgehend verschwunden ist."""
@@ -905,7 +918,6 @@ class DetectionMachine:
 
     def _accept_wobble(self, change: _Change, cleaned: Frames) -> None:
         cid, window, selected = change.camera_id, change.window, change.selected
-        change.dart.last_wobble_at = self._last_motion
         cleaned[cid][window][selected] = self._base[cid][window][selected]
         change.dart.masks[cid][window][selected] = 1
         if change.observation is not None and change.observation.found and change.observation.axis_mm is not None:

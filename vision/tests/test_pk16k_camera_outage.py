@@ -362,15 +362,24 @@ def test_partly_synchronous_throw_is_never_duplicated(lag, ticks):
 
 
 @pytest.mark.parametrize("missing", SUBSETS[:-1], ids=lambda s: "+".join(s))
-def test_distinct_following_dart_with_complementary_views_is_still_reported(missing):
+def test_distinct_following_dart_with_common_motion_and_complementary_views_is_still_reported(missing):
     h = Harness()
     h.hold("dart", lag=missing)
     assert len(h.messages("dart")) == 1
-    # Ein anderer Einstichpunkt in den bisher leeren Sichten ist kein
-    # nachträglicher Beleg für den ersten Dart; Einzel-/Zweikameras bleiben erlaubt.
+    # Gemeinsame Bewegung belegt den Folgewurf auch bei späterer Verdeckung.
+    h.step("hand", scenes={cid: "far_dart" for cid in missing})
     h.hold("dart", scenes={cid: "far_dart" for cid in missing})
     assert len(h.messages("dart")) == 2
     assert h.messages("dart")[-1]["quality"] == "UNSICHER"
+
+
+@pytest.mark.parametrize("missing", SUBSETS[:-1], ids=lambda s: "+".join(s))
+def test_review4_far_static_complement_does_not_replace_common_motion(missing):
+    h = Harness()
+    h.hold("dart", lag=missing)
+    h.hold("dart", scenes={cid: "far_dart" for cid in missing})
+    assert len(h.messages("dart")) == 1
+    assert h.worker._machine.board is BoardObservation.UNBEKANNT
 
 
 @pytest.mark.parametrize("drop", SUBSETS, ids=lambda s: "+".join(s))
@@ -514,32 +523,41 @@ def dense_frames(original, leading, offset, scene, index):
     for k, cid in enumerate(IDS):
         tip = (128, 97)  # (0,103) im Board
         direction = ((-80, 50), (0, 100), (80, 50))[k]
-        if scene in ("first", "second") and cid in leading:
+        if scene in ("first", "second", "throw") and cid in leading:
             cv2.line(frames[cid], tip, tuple(a + b for a, b in zip(tip, direction)), (210, 210, 210), 6)
-        if scene == "second" and cid not in leading:
+        if scene in ("second", "throw") and cid not in leading:
             point = (tip[0] + offset[0], tip[1] - offset[1])
             cv2.line(frames[cid], point, tuple(a + b for a, b in zip(point, direction)), (210, 210, 210), 6)
+        if scene == "throw":
+            # Ein echter Folgewurf hat auch in den später verdeckten Sichten Bewegung.
+            cv2.rectangle(frames[cid], (100, 20), (160, 40), (150, 150, 150), -1)
     return frames
 
 
 @pytest.mark.parametrize("leading", (("S15", "S16"), ("S20",)))
 @pytest.mark.parametrize("shifted", (False, True), ids=("synchron", "capture-delay-0.2s"))
 @pytest.mark.parametrize("offset", DENSE_GRID)
+@pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
 def test_review2_dense_following_darts_are_not_locked_without_temporal_ambiguity(
-        leading, shifted, offset, monkeypatch):
+        leading, shifted, offset, timed, monkeypatch):
     original = images
     monkeypatch.setattr(__import__(__name__), "images",
                         lambda scene, index: dense_frames(original, leading, offset, scene, index))
     h = Harness({"S20": 2} if shifted else None)
+    if not timed:
+        machine = h.worker._machine
+        monkeypatch.setattr(machine, "feed_timed", lambda frames, at, times: machine.feed(frames, at))
     h.hold("first", 18)
     assert len(h.messages("dart")) == 1
-    h.hold("second", 18)
+    h.step("throw")
+    h.hold("second", 17)
     assert h.worker._machine._board_evidence != "kamera_zuordnung_unklar"
     assert len(h.messages("dart")) == 2, (leading, shifted, offset)
 
 
 @pytest.mark.parametrize("timed", (False, True), ids=("legacy", "source-times"))
-def test_review2_perspective_delayed_wobble_is_not_a_new_dart(timed):
+@pytest.mark.parametrize("lag_ticks", (7, 14, 50))
+def test_review2_perspective_delayed_wobble_is_not_a_new_dart(timed, lag_ticks):
     from machine_helpers import Dart, Scene, make_calibrations, render_all
     from test_live_worker import _synchronous_worker
     worker = _synchronous_worker()
@@ -557,7 +575,7 @@ def test_review2_perspective_delayed_wobble_is_not_a_new_dart(timed):
             worker._step(frames, index * .1, worker._rebinds)
             index += 1
     show(40., 18)
-    show(50., 7, lag=True)
+    show(50., lag_ticks, lag=True)
     show(50., 12)
     darts = [json.loads(s) for s in worker._stdout.getvalue().splitlines() if json.loads(s)["type"] == "dart"]
     assert len(darts) == 1, "Review: verspätetes S16 nach 40°->50° erzeugt einen zweiten Wurf"
@@ -585,7 +603,10 @@ def test_review2_invalid_capture_times_lock_and_reset_recovers(bad):
     assert h.worker._machine.state != "GESPERRT" and not h.messages("dart")
 
 
-def test_review2_overlapping_worker_lines_store_only_one_dart(monkeypatch, tmp_path):
+@pytest.mark.parametrize("lag_ticks", (7, 18, 50))
+@pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
+@pytest.mark.parametrize("overlap", (False, True), ids=("disjoint", "overlap"))
+def test_review2_overlapping_worker_lines_store_only_one_dart(monkeypatch, tmp_path, lag_ticks, timed, overlap):
     root = Path(__file__).resolve().parents[2]
     monkeypatch.syspath_prepend(str(root / "app" / "src"))
     monkeypatch.syspath_prepend(str(root / "app" / "tests"))
@@ -596,6 +617,9 @@ def test_review2_overlapping_worker_lines_store_only_one_dart(monkeypatch, tmp_p
         env.start()
         env.line({"type": "hello", "protocol": 1, "worker": "pk16k-review2"})
         h = Harness()
+        if not timed:
+            machine = h.worker._machine
+            monkeypatch.setattr(machine, "feed_timed", lambda frames, at, times: machine.feed(frames, at))
         cursor = 0
         def pump():
             nonlocal cursor
@@ -604,23 +628,23 @@ def test_review2_overlapping_worker_lines_store_only_one_dart(monkeypatch, tmp_p
                 env.line(message)
             cursor = len(rows)
         pump()
-        h.hold("dart", 7, lag=("S20",))
+        h.hold("dart", lag_ticks, lag=("S20",))
         pump()
         assert env.view().scores["Anna"] == 481
         original = images
-        monkeypatch.setattr(__import__(__name__), "images",
-                            lambda scene, index: review_overlap_frames(original, scene, index))
+        if overlap:
+            monkeypatch.setattr(__import__(__name__), "images",
+                                lambda scene, index: review_overlap_frames(original, scene, index))
         h.hold("dart", 8)
         pump()
-        assert env.view().scores["Anna"] == 481
-        assert len(env.view().darts) == 1
         restored = GameSession.resume(env.store, env.mid, 200.).state()
-        assert restored.scores["Anna"] == 481 and len(restored.darts) == 1
+        assert (env.view().scores["Anna"], len(env.view().darts),
+                restored.scores["Anna"], len(restored.darts)) == (481, 1, 481, 1)
     finally:
         env.close()
 
 
-def test_review2_small_shaft_change_restarts_capture_quiet_even_below_coarse_motion(monkeypatch):
+def test_review4_small_shaft_change_does_not_replace_the_normal_motion_criterion(monkeypatch):
     h = Harness()
     h.hold("dart")
     machine = h.worker._machine
@@ -631,8 +655,8 @@ def test_review2_small_shaft_change_restarts_capture_quiet_even_below_coarse_mot
     monkeypatch.setattr(__import__(__name__), "images",
                         lambda scene, index: review_overlap_frames(original, scene, index, (47, 119)))
     h.step("dart")
-    assert machine._last_motion > previous_motion
-    assert not machine._timing_clear
+    assert machine._last_motion == previous_motion
+    assert machine._timing_clear
     assert len(h.messages("dart")) == 1
 
 
@@ -656,10 +680,11 @@ def test_review3_common_batch_time_separates_real_following_throws(leading):
     machine = h.worker._machine
     events = []
     for scene in ("first", "second"):
-        for _ in range(18):
+        for tick in range(18):
             h.now = round(h.now + .1, 6)
             h.index += 1
-            frames = dense_frames(images, leading, (4, 0), scene, h.index)
+            step_scene = "throw" if scene == "second" and tick == 0 else scene
+            frames = dense_frames(images, leading, (4, 0), step_scene, h.index)
             events.extend(machine.feed(frames, h.now))
     assert machine.state != "GESPERRT"
     assert len([e for e in events if isinstance(e, DartDetected)]) == 2
@@ -710,3 +735,66 @@ def test_review3_fast_single_view_wobble_retains_conservative_lock():
     darts = [json.loads(s) for s in worker._stdout.getvalue().splitlines() if json.loads(s)["type"] == "dart"]
     assert len(darts) == 1, "Zeitlich unklare Einzelsicht darf auch ohne zuvor zugeordnetes Wackeln nicht buchen"
     assert worker._machine.board is BoardObservation.UNBEKANNT
+
+
+@pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
+@pytest.mark.parametrize("noise", ("scattered", "flicker"))
+def test_review4_sparse_noise_and_small_flicker_still_settle(monkeypatch, timed, noise):
+    h = Harness()
+    machine = h.worker._machine
+    if not timed:
+        monkeypatch.setattr(machine, "feed_timed", lambda frames, at, times: machine.feed(frames, at))
+    original = images
+    def noisy(scene, index):
+        frames = original(scene, index)
+        if index % 2:
+            if noise == "scattered":
+                for j in range(20):
+                    frames["S15"][8 + 12 * (j // 10), 10 + 12 * (j % 10)] = 110
+            else:
+                frames["S15"][8:10, 10:20] = 110
+        return frames
+    assert not machine._moved(noisy("dart", 100), noisy("dart", 101))
+    monkeypatch.setattr(__import__(__name__), "images", noisy)
+    h.hold("dart", 40)
+    assert not h.worker._untrusted
+    assert all(row["status"] == "FRISCH" for row in h.source.status().values())
+    assert machine.state == "RUHE"
+    assert len(h.messages("dart")) == 1
+
+
+@pytest.mark.parametrize("lag_ticks", (10, 18, 30, 50))
+@pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
+@pytest.mark.parametrize("endpoint", (None, (46, 117), (47, 119)), ids=("disjoint", "overlap", "subthreshold"))
+def test_review4_long_delayed_views_never_book_twice(monkeypatch, lag_ticks, timed, endpoint):
+    h = Harness()
+    if not timed:
+        machine = h.worker._machine
+        monkeypatch.setattr(machine, "feed_timed", lambda frames, at, times: machine.feed(frames, at))
+    h.hold("dart", lag_ticks, lag=("S20",))
+    assert len(h.messages("dart")) == 1
+    original = images
+    if endpoint is not None:
+        monkeypatch.setattr(__import__(__name__), "images",
+                            lambda scene, index: review_overlap_frames(original, scene, index, endpoint))
+    h.hold("dart", 8)
+    assert len(h.messages("dart")) == 1
+    assert h.worker._machine.board is BoardObservation.UNBEKANNT
+
+
+@pytest.mark.parametrize("leading", (("S15", "S16"), ("S20",)))
+@pytest.mark.parametrize("delay", (0, 2))
+@pytest.mark.parametrize("offset", ((4, 0), (-12, -3), (12, 3)))
+@pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
+def test_review4_static_complement_without_common_motion_remains_ambiguous(monkeypatch, leading, delay, offset, timed):
+    original = images
+    monkeypatch.setattr(__import__(__name__), "images",
+                        lambda scene, index: dense_frames(original, leading, offset, scene, index))
+    h = Harness({"S20": delay} if delay else None)
+    if not timed:
+        machine = h.worker._machine
+        monkeypatch.setattr(machine, "feed_timed", lambda frames, at, times: machine.feed(frames, at))
+    h.hold("first", 50)
+    h.hold("second", 18)
+    assert len(h.messages("dart")) == 1
+    assert h.worker._machine.board is BoardObservation.UNBEKANNT
