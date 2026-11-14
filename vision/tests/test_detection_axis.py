@@ -331,7 +331,17 @@ def test_axis_residual_is_reported_on_the_result(rig):
     assert res.axis_residual_mm == pytest.approx(oracle_residual(obs), abs=EXACT_TOL_MM)
     # auch nicht SICHERE Ergebnisse melden den Restfehler (Diagnose im Replay)
     bad = three(rig, q, gaps=(5.0, 5.0, 5.0), laterals=laterals_for(rig, q, LATERAL_PATTERNS["wechselnd"], 6.0))
-    assert fuse(bad).axis_residual_mm == pytest.approx(oracle_residual(bad), abs=EXACT_TOL_MM)
+    # PK-16i-2: UNSICHER kann jetzt eine gewichtete Position haben. Der
+    # Diagnosewert muss deren Querfehler melden, nicht den des alten LS-Punkts.
+    weighted = fuse(bad)
+    point = np.array([weighted.x_mm, weighted.y_mm])
+    distances = []
+    for observation in bad:
+        a, b = np.array(observation.axis_mm)
+        direction = (b - a) / np.linalg.norm(b - a)
+        distances.append(abs((point - a) @ np.array([-direction[1], direction[0]])))
+    assert weighted.axis_residual_mm == pytest.approx(max(distances), abs=EXACT_TOL_MM)
+    assert weighted.quality is DartQuality.UNSICHER
 
 
 # ---------------------------------------------------------------------------------------------
