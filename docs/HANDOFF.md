@@ -190,6 +190,11 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   in denen jede Kamera nach Bewegungsende + Ruhe aufgenommen hat; Sperre nur Rückfall, ohne Versetzung 0/20 Sperren;
   Latenz ≤ +0,3 s. **Runde 2 läuft** (gleiche Session `01a1d783-…`, Auftrag `.local/prompts/pk16k-impl-2.md`,
   Protokoll `.local/reviews/pk16k-impl-2.log`).
+- **02:47 Codex-5h-Limit („try again at 3:39 AM“)** in der Analysephase, Worktree unverändert (`f8baa8c`).
+  **Hintergrundbefehl wartet bis 03:41** und setzt dieselbe Session fort (Auftrag `.local/prompts/pk16k-impl-2-resume.md`,
+  Protokoll `.local/reviews/pk16k-impl-2b.log`). Endet die Manager-Session vorher: `cd .local/worktrees/pk16k && codex
+  exec resume 01a1d783-eff0-7422-9e12-7c2f2e6f1ac3 -c model_reasoning_effort="high" -c sandbox_mode="workspace-write"
+  - < <Repo>/.local/prompts/pk16k-impl-2-resume.md`.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
