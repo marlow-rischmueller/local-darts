@@ -182,6 +182,14 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   `feed`-Gates). Managertests seriell grün: 15 Dateien, 1064 bestanden, 3 xfail, 1 Skip
   (`.local/pk16j/pk16k-manager/summary.txt`). **Review 1 läuft** (frische Codex-Session High read-only, Prompt
   `.local/reviews/pk16k-review-prompt-1.md`, Protokoll `.local/reviews/pk16k-review-1.log`).
+- **Review 1 PK-16k: NACHBESSERN** (`.local/reviews/pk16k-review-1.md`, Session `01a1d7b1-f3dc-7a13-b5a8-70113f3811d9`):
+  HOCH Doppelbuchung bei zeitversetzten Sichten mit gemeinsamer Kamera (auch Basis, 501 → 461 über Bridge/SQLite);
+  NIEDRIG Reset direkt nach Sperre wirkungslos; NIEDRIG Sperre bei dichten T20-Gruppen 18/20 (synthetisch). Bestätigt:
+  Frische je Kamera ok (`time.monotonic`), Overflow-Fix basisgleich, Matrix echt, Wiederverbindung F-23 offen.
+  **Managerrichtung:** Ursache (zeitlich versetzte Kamerabilder im ausgewerteten Satz) beheben – nur Sätze auswerten,
+  in denen jede Kamera nach Bewegungsende + Ruhe aufgenommen hat; Sperre nur Rückfall, ohne Versetzung 0/20 Sperren;
+  Latenz ≤ +0,3 s. **Runde 2 läuft** (gleiche Session `01a1d783-…`, Auftrag `.local/prompts/pk16k-impl-2.md`,
+  Protokoll `.local/reviews/pk16k-impl-2.log`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
