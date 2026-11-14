@@ -10,6 +10,7 @@ Kamera-ID -> Bild oder `None`, wenn kein vollständiger neuer Satz da ist), `sta
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -71,7 +72,13 @@ class IdentifiedRigSource:
                         return None  # Generationswechsel während der Identifikation: neue Prüfung im nächsten Aufruf
                 if all(self._rig.identity_valid(device) for device in self._devices) and self._assignment:
                     stamp = tuple(raw[device][1] for device in sorted(raw))
-                    if stamp != self._last_stamp and not self._stop.is_set():
+                    # Ein neuer Satz braucht neuen Inhalt JEDER Kamera. Ein
+                    # verändertes Tupel allein ließ stehende/rückläufige Einzel-
+                    # zeiten zusammen mit frischen Nachbarkameras passieren.
+                    advances = (all(math.isfinite(t) for t in stamp)
+                                and (self._last_stamp is None or generations != seen or
+                                     all(t > old for t, old in zip(stamp, self._last_stamp))))
+                    if advances and not self._stop.is_set():
                         self._last_stamp = stamp
                         self._seen_generations = generations
                         if outage:
