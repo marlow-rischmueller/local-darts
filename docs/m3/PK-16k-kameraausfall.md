@@ -1,5 +1,85 @@
 # PK-16k – Kameraausfall im Live-Worker
 
+## Nachbesserung Runde 4 (Basis 55b419e, E-41)
+
+Uncommittet, unabhängiges Review ausstehend. Diese Runde ersetzt den zeitlichen
+Freigabenachweis aus Runde 3 und die empfindlichere Vollbild-Bewegungsprüfung.
+
+### Befunde und Korrektur
+
+Der Live-Zeitpfad zählte zusätzlich alle Vollbild-Differenzpixel. Schon 20 räumlich
+verteilte Pixel oder ein 20-Pixel-Flackern verhinderten Ruhe, obwohl `_moved`
+keine Bewegung meldete. Die sechs Echtszenen aus Runde 3 blieben mit fortlaufenden
+Einzelzeiten vollständig in `BEWEGUNG` ohne Treffer; derselbe Replay über `feed`
+war grün. Die Barriere verwendet nun in beiden Pfaden ausschließlich dasselbe
+Bewegungsmaß: Flächenmittel-Verkleinerung, 5×5-Gaußfilter, `motion_threshold`,
+`motion_min_px`, getrennt je Kamera. Keine neue Schwelle, keine empfindlichere
+Vollbild-Ersatzregel. Kleine Schaftänderungen darunter setzen die Ruhe nicht neu;
+eine zweifelhafte neue Projektion bleibt über die Zuordnungssperre geschützt.
+
+Zeitabstand allein schaltet die Sperre nicht mehr ab. Gespeichert wird die letzte
+normale Bewegung jeder Kamera mit ihrer Quellzeit (bei `feed` gemeinsame Satzzeit).
+Ein kompatibler Vorschlag wird nur dann als neue Episode zugelassen, wenn die alten
+und neuen sehenden Kameras seit der letzten Meldung gemeinsam Bewegung lieferten:
+alle nach der letzten Dartmeldung, innerhalb eines `settle_s`-Fensters und erst
+nach erfüllter globaler Ruhebarriere. Fehlende Ereignisse, isolierte/späte Änderungen
+und bloß vergangene Zeit belegen dies nicht. Die vorhandene räumliche Rückfallsperre
+bleibt dann bestehen, auch bei 1–5 s Verzögerung. Bei Ausfall/Reset werden die
+Bewegungsnachweise verworfen. Die alte Einzelzeit des Wackelns ist damit überflüssig.
+
+Auch räumlicher Abstand allein gibt im Live-Pfad keine unzugeordnete Sicht frei:
+Einzelsichten können das andere Achsenende vorschlagen. Die Gegenprobe mit den
+Gitterecken `(-12,-3)`/`(12,3)` war im ersten Fixentwurf achtmal rot, obwohl keine
+gemeinsame Bewegung vorlag (`isolated-corners-red.txt`). Diese isolierten neuen
+Sichten werden nun ebenfalls gesperrt; der direkte Standbild-Replay behält seinen
+bisherigen räumlichen Vergleich.
+
+### Echtdaten und Gruppenaufbau
+
+Motion und Leerbild werden zusätzlich über `feed_timed` geprüft. Eine fortlaufende
+10-Hz-Replayzeit erhält je Burstindex den realen Kameraversatz aus `state.json`.
+Die historischen Zeiten werden nicht zyklisch zurückgespult. Sowohl zyklische
+Burstbilder als auch Wiederholung des letzten Bildes laufen durch die echte
+`feed_timed`-Methode, einschließlich ihrer Zeitvalidierung und Ruhebarriere.
+
+Die frühere Gruppenattrappe zeigte den Folgedart nur in komplementären Kameras,
+während die übrigen Sichten stillstanden: dieselbe Bildfolge kann ein verspäteter
+Altdart sein. Für echte Folgewürfe enthält sie nun ein gemeinsames Bewegungsbild
+vor den ruhigen Endbildern. Ergebnisassertionen unverändert, 20 Review-Gitterpunkte
+pro Richtung und Versatz, zusätzlich beide Feed-Einstiege. Die ursprüngliche
+statische Folge bleibt als Gegenprobe erhalten und wird getrennt quantifiziert.
+Eine Freigabe allein nach 1,8 s Pause würde den zweiten Reviewbefund wieder öffnen.
+Auch die Fernpunkt-Attrappe erhält für echte Folgewürfe diesen Bewegungsnachweis;
+die unveränderte statische Folge bleibt in allen sechs Teilmengen als Sperrprobe.
+
+### Belege und Abschlussprüfung Runde 4
+
+Rot auf `55b419e`: `.local/pk16k-r4/review2-red-55b419e.txt` (22 rot, 10 grün),
+einschließlich 501→461 über Worker/Bridge/SQLite und Wiederherstellung;
+`real-red-55b419e.txt` (alle sechs Zustände mit Einzelzeiten `BEWEGUNG`, null Treffer).
+Die gezielten Gegenproben sind nach der Korrektur grün. Die vollständige Matrix
+wird zusätzlich um beide Feed-Pfade im gesamten Gruppenraster erweitert.
+
+R4_VALIDATION_PENDING
+
+R4_METRICS_PENDING
+
+R4_REPLAY_PENDING
+
+Offener Vertrag des Gesamt-Replays: P02 `0008_P02-02-before` führt unter der
+neuen Schutzregel zur Sperre (nur S20-Bewegung, keine gemeinsame Episode);
+`0009_P02-02`/`0010_P02-03` erben sie. Die Aufnahme enthält zwischen den Bursts
+102,146 s ohne Zwischenbilder, der bisherige Test spielt sie als 1,8-s-Folge ab.
+In beiden Feed-Pfaden ist deshalb der unveränderte vollständige Ruhetest noch rot
+(`p02-strict-red.txt`, `p02-trace.json`). Managerklärung zur expliziten manuellen
+Synchronisierung an solchen Archivlücken angefragt; keine Assertion gelockert.
+
+Grenzen: Die Zeitnachweise stammen aus der Quelle, nicht aus einem Hardwarestempel
+der Belichtung. Gepufferter Inhalt mit plausiblen Empfangszeiten bleibt begrenzt
+entscheidbar; isolierte kompatible Sichten werden vorsichtshalber gesperrt.
+Reale Sperrhäufigkeit und USB-/CPU-Latenz bleiben gemäß E-41 Hardware-Prüfpunkte.
+Keine Kamera, keine Holdout-Daten, keine Originaldaten-/Kalibrierungsänderung.
+
 ## Nachbesserung Runde 3 (Basis 9a9d9d1, E-41)
 
 Uncommittet, unabhängiges Review ausstehend. E-41 (Managerentscheidung im

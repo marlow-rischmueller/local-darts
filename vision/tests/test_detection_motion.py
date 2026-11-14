@@ -343,10 +343,11 @@ def test_real_removals_are_motion(real_scenes) -> None:
     assert missed == [], f"keine Bewegung bei {len(missed)} von {total} Entnahmen: {missed[:10]}"
 
 
-def _cyclic_scene(path, cameras, base, infos):
+def _cyclic_scene(path, cameras, base, infos, timed=False):
     """Alle Burstbilder zyklisch, echte Maschine und Standardzeiten, frischer Start je Szene."""
     from localdarts_vision.evaluation.automat import FRAME_STEP_S, rest_steps
     from localdarts_vision.evaluation.truth import read_frame, state_dir
+    from replay_timing import ReplayClock
 
     empty = next((i for i in infos if i.kind == "empty" and not i.darts), None)
     assert empty is not None, f"keine Leerreferenz: {path.name}, {infos[0].state_id}"
@@ -355,19 +356,26 @@ def _cyclic_scene(path, cameras, base, infos):
     machine.set_empty_reference({c: read_frame(state_dir(path, empty.state_id), c, 0) for c in cameras})
     step = 0
     previous = empty
+    clock = ReplayClock(path, cameras)
     for info in infos[infos.index(empty) + 1:]:
         burst = _burst(path, cameras, info.state_id)
         assert burst, f"keine Burstbilder: {info.state_id}"
         events = []
+        if timed:
+            clock.select(info.state_id)
         for i in range(len(burst) + rest_steps(config)):
-            events.extend(machine.feed(burst[i % len(burst)], round(step * FRAME_STEP_S, 6)))
+            at = round(step * FRAME_STEP_S, 6)
+            frames = burst[i % len(burst)]
+            events.extend(machine.feed_timed(frames, at, clock.times(at, cyclic=True)) if timed
+                          else machine.feed(frames, at))
             step += 1
         yield previous, info, events, machine.state
         previous = info
 
 
 @pytest.mark.replay
-def test_real_hb1_partial_removal_never_creates_a_hit(real_scenes) -> None:
+@pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
+def test_real_hb1_partial_removal_never_creates_a_hit(real_scenes, timed) -> None:
     """Festlegung 4: HB1 vollständig bis zur echten Teilentnahme einspielen."""
     target = "0014_HB1-04"
     for path, cameras, base, truth in real_scenes:
@@ -376,7 +384,7 @@ def test_real_hb1_partial_removal_never_creates_a_hit(real_scenes) -> None:
             if target not in ids:
                 continue
             prefix = infos[:ids.index(target) + 1]
-            rows = list(_cyclic_scene(path, cameras, base, prefix))
+            rows = list(_cyclic_scene(path, cameras, base, prefix, timed))
             previous, info, events, state = rows[-1]
             assert info.state_id == target and info.kind == "removed"
             assert 0 < len(info.darts) < len(previous.darts)
@@ -392,7 +400,8 @@ def test_real_hb1_partial_removal_never_creates_a_hit(real_scenes) -> None:
 
 @pytest.mark.replay
 @pytest.mark.sweep
-def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes) -> None:
+@pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
+def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes, timed) -> None:
     """Festlegung 5: Alle Szenen, alle Ereignisse und Endzustände ohne eingefrorenes Schlussbild."""
     seen_states = 0
     stuck = []
@@ -404,7 +413,7 @@ def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes) 
     expected_scenes = sum(len(truth.scenes) for _, _, _, truth in real_scenes)
     for path, cameras, base, truth in real_scenes:
         for scene_id, infos in truth.scenes.items():
-            for previous, info, events, state in _cyclic_scene(path, cameras, base, infos):
+            for previous, info, events, state in _cyclic_scene(path, cameras, base, infos, timed):
                 seen_states += 1
                 if state in ("BEWEGUNG", "GESPERRT"):
                     stuck.append((path.name, info.state_id, state))
@@ -425,3 +434,23 @@ def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes) 
         f"falsches LEER: {false_empty}; Treffer bei Entnahmen: {removal_hits}; "
         f"LEER fehlt bei {len(missing_empty)}/{full_removals} Entnahmen: {missing_empty}"
     )
+
+
+@pytest.mark.replay
+@pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
+def test_review4_real_healthy_scenes_settle_with_hits(real_scenes, timed):
+    targets = {"0015_P03-03", "0005_H01A-02", "0006_H01A-03", "0007_H01A-04",
+               "0008_H01A-05", "0020_H20C-03"}
+    seen, bad = set(), []
+    for path, cameras, base, truth in real_scenes:
+        for infos in truth.scenes.values():
+            if not any(i.state_id in targets for i in infos):
+                continue
+            last = max(n for n, i in enumerate(infos) if i.state_id in targets)
+            for previous, info, events, state in _cyclic_scene(path, cameras, base, infos[:last + 1], timed):
+                if info.state_id in targets:
+                    seen.add(info.state_id)
+                    if state in ("BEWEGUNG", "GESPERRT") or (info.kind == "after" and not hits(events)):
+                        bad.append((info.state_id, state, len(hits(events))))
+    assert seen == targets
+    assert not bad, bad
