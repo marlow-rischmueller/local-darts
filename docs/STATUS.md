@@ -1,5 +1,12 @@
 # Status
 
+## 14.11.2026, 01:30: PK-16i-2 integriert (REPLAY/SIMULIERT, kein Hardwaretest)
+Fusion nutzt Spitzen je Kamera als gewichtete Messung, grobe Fehllagen werden als prüfbedürftig gekennzeichnet
+(`88618a8`, Review FREIGABE). Replay Baseline `4a7a2fa` → jetzt (bestätigte Felder richtig/falsch): Schwarz
+3/13 → 14/2, Silber 49/4 → 51/2, 07.11. 1/4 → 5/0, Hand 70/15 → 78/7; kein falsches `SICHER`; Entnahmen 32/32;
+Mehrlaufzeit ≤ +4 ms je Bildsatz. Gesamttests dateiweise grün (3994). Spieltest am Board steht aus (Kamerasperre).
+Nächstes: PK-16k Kameraausfall-Matrix (Simulation).
+
 ## 13.11.2026, 20:05: PK-16h, PK-16j-a, PK-16i-1 integriert (REPLAY/SIMULIERT, kein Hardwaretest)
 Stand `60bf21b` auf `feature/mvp-auto-x01`, jeweils mit unabhängiger Codex-FREIGABE: PK-16h (Leerbild-Neuaufnahme,
 Schlussprüfung), PK-16j-a (Replay-Messwerkzeug), **PK-16i-1 (Bruchstücke zusammenführen; fünf Reviewrunden, E-40/E-40a:
