@@ -1,5 +1,12 @@
 # Status
 
+## 14.11.2026, 11:00: PAUSE bis Codex-Reset 20.11. 02:42 (E-42); PK-16k nicht integriert
+Integrierter Stand `feature/mvp-auto-x01` = `88618a8` (PK-16i-2) + Doku, alle Tests grün, spielbar. PK-16k
+(Kameraausfall-Matrix, SIMULIERT) nach 3 Runden und 2 Reviews (NACHBESSERN) mitten in Runde 4 durch das
+Codex-Wochenlimit unterbrochen; WIP `f542cd4` im Worktree `pk16k`, ungeprüft. Offene Review-Befunde: Rauschen
+verhindert im Live-Zeitpfad Ruhe (HOCH), Doppelbuchung bei langer Kameraverzögerung (HOCH). E-41: Restsperre bei
+schnellem Sichtwechsel und bis +0,4 s Latenz vorläufig angenommen. Danach: PK-18c, PK-18b, PK-18a, PK-16j-b, PK-16g.
+
 ## 14.11.2026, 01:30: PK-16i-2 integriert (REPLAY/SIMULIERT, kein Hardwaretest)
 Fusion nutzt Spitzen je Kamera als gewichtete Messung, grobe Fehllagen werden als prüfbedürftig gekennzeichnet
 (`88618a8`, Review FREIGABE). Replay Baseline `4a7a2fa` → jetzt (bestätigte Felder richtig/falsch): Schwarz
