@@ -91,6 +91,7 @@ class _KnownDart:
     axes_mm: dict[str, Axis]
     masks: dict[str, np.ndarray]
     areas_px: dict[str, int]
+    last_wobble_at: float | None = None  # Quellzeit der bereits zugeordneten Wackelbewegung
 
 
 @dataclass(eq=False)
@@ -258,6 +259,11 @@ class DetectionMachine:
             self._input_times = None
 
     def feed(self, frames: Frames | None, at: float) -> list[DartDetected | BoardChanged]:
+        """Bildsatz zur gemeinsamen Quell-/Replayzeit `at`; Einzelzeiten via feed_timed.
+
+        Ohne Einzelzeiten bezeichnet der Aufrufer den gesamten Satz mit `at`.
+        Die Livequelle liefert dagegen ihre tatsächlichen Einzelzeiten separat.
+        """
         self._timing_clear = False
         if self._empty is None:
             return self._lock(at, "keine_referenz")
@@ -309,7 +315,7 @@ class DetectionMachine:
         quiet = at - self._last_motion >= self._config.settle_s
         if times is not None:
             quiet = min(times.values()) - self._last_motion >= self._config.settle_s - 1e-9
-            self._timing_clear = quiet
+        self._timing_clear = quiet
         if moved and self._state != "GESPERRT":
             self._state = "BEWEGUNG"
         if quiet and self._rebase_pending:
@@ -751,7 +757,10 @@ class DetectionMachine:
         point = (dart.x_mm, dart.y_mm)
         for known in self._known:
             new_views = axes.keys() - known.axes_mm.keys()
+            previous_wobble = (known.last_wobble_at is not None
+                               and 0 < self._last_motion - known.last_wobble_at <= self._config.max_frame_gap_s)
             late_wobble = (self._evaluation_from_feed and len(axes) == 1 and vanished is not None
+                           and (not separate_episode or previous_wobble)
                            and self._vanished_cameras(known, vanished) >= 1)
             if separate_episode and not late_wobble:
                 continue
@@ -896,6 +905,7 @@ class DetectionMachine:
 
     def _accept_wobble(self, change: _Change, cleaned: Frames) -> None:
         cid, window, selected = change.camera_id, change.window, change.selected
+        change.dart.last_wobble_at = self._last_motion
         cleaned[cid][window][selected] = self._base[cid][window][selected]
         change.dart.masks[cid][window][selected] = 1
         if change.observation is not None and change.observation.found and change.observation.axis_mm is not None:
