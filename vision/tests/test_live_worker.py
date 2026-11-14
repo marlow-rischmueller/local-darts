@@ -623,7 +623,8 @@ def test_binding_never_decreases_across_lines(armed) -> None:
     armed.send(type="bind", binding=3)
     armed.show(Scene((S20, S6), hand=True), 0.8)
     armed.show(EMPTY, 4.0)
-    wait_until(lambda: any(m["board"] == "LEER" for m in armed.messages("board")), "LEER")
+    wait_until(lambda: any(m["board"] == "LEER" and m["binding"] == 3
+                           for m in armed.messages("board")), "LEER unter letzter Bindung")
     bindings = [m["binding"] for m in armed.messages() if m["type"] in ("dart", "board")]
     assert bindings == sorted(bindings) and bindings[0] == 1 and bindings[-1] == 3
     armed.finish()

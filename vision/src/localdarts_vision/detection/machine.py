@@ -272,6 +272,8 @@ class DetectionMachine:
         elif quiet and self._state == "BEWEGUNG":
             self._state = "BEREIT_ZUR_AUSWERTUNG"
             self._evaluate(at, events)
+            if self._current is None:  # Auswertung hat den unklaren Bildsatz gesperrt.
+                return events
         if quiet and self._state != "BEWEGUNG":
             self._confirm_empty(at, events)
         self._check_stale(at, quiet and not moved, self._near_empty(), events)
@@ -602,6 +604,12 @@ class DetectionMachine:
         if dart.quality is DartQuality.KEIN_TREFFER and mixed:
             dart = self._mixed_dart(mixed[0], dart)
         if dart.quality is not DartQuality.KEIN_TREFFER:
+            if self._unassigned_complement(dart):
+                # Zeitversetzte komplementäre Sichten können derselbe Dart sein.
+                # Ohne gemeinsame Sicht ist ein kompatibler zweiter Wurf unbelegt;
+                # bestehende Treffer behalten, bis LEER/Reset manuell klären.
+                events.extend(self._lock(at, "kamera_zuordnung_unklar"))
+                return
             if forced_unsure or multi_cameras >= config.multi_structure_cameras or self._close_to_known(dart):
                 dart = dataclasses.replace(dart, quality=DartQuality.UNSICHER)
             events.append(DartDetected(at, dart))
@@ -680,6 +688,24 @@ class DetectionMachine:
 
     def _close_to_known(self, dart: FusedDart) -> bool:
         return any(math.hypot(dart.x_mm - k.x_mm, dart.y_mm - k.y_mm) <= self._config.close_dart_mm for k in self._known)
+
+    def _unassigned_complement(self, dart: FusedDart) -> bool:
+        """Disjunkte Sichten können die fehlende Projektion eines Altdarts sein.
+
+        Eine Einzelsicht kann das falsche Achsenende vorschlagen. Deshalb auch
+        Achsenkompatibilität prüfen; reine Spitzennähe verfehlt diesen Fall.
+        """
+        axes = {o.camera_id: o.axis_mm for o in dart.observations if o.found and o.axis_mm is not None}
+        point = (dart.x_mm, dart.y_mm)
+        for known in self._known:
+            if not axes or not known.axes_mm or not axes.keys().isdisjoint(known.axes_mm):
+                continue
+            old_point = (known.x_mm, known.y_mm)
+            if (math.dist(point, old_point) <= self._config.close_dart_mm
+                    or all(_line_distance(old_point, a) <= self._config.wobble_tip_mm for a in axes.values())
+                    or all(_line_distance(point, a) <= self._config.wobble_tip_mm for a in known.axes_mm.values())):
+                return True
+        return False
 
     def _missing_cameras(self, dart: _KnownDart, occupied: dict[str, np.ndarray]) -> int:
         """Kameras, in denen die gespeicherte Projektion dieses Darts weitgehend verschwunden ist."""
