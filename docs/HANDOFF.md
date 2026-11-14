@@ -226,6 +226,15 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   **Runde 4 läuft** (gleiche Session, Auftrag `.local/prompts/pk16k-impl-4.md`, Protokoll
   `.local/reviews/pk16k-impl-4.log`): Barriere mit `_moved`-Kriterium, Echtdatentests auch über `feed_timed`, Episode
   nur mit gemeinsamer Bewegung aller sehenden Kameras, im Zweifel Sperre statt Doppelbuchung.
+- **10:40 Codex-WOCHENLIMIT („try again at Nov 20th, 2026 2:42 AM“)** mitten in Runde 4 (Prüfblock lief). Kein
+  Bericht. Stand gesichert: `.local/backups/pk16k-r4-20261114/` und Worktree-WIP-Commit **`f542cd4`** (ungeprüft, nicht
+  integrieren). Codex-Notizen `.local/worktrees/pk16k/.local/pk16k-r4/progress.md`: alle 6 Echtszenen in `feed` und
+  `feed_timed` in Ruhe mit Treffern; Matrix 499 grün, Maschine/Worker/Entnahme grün; **offene Frage an den Manager:**
+  `test_detection_motion.py` 2 rot bei `0008_P02-02-before` (Rohbilder mit 102 s Aufzeichnungslücke, Produktion
+  sperrt mangels gemeinsamer Bewegung, vererbt auf 0009/0010) – Testvertrag des Replays über Aufzeichnungslücken
+  klären (Vorschlag Manager: Lücke > `max_frame_gap_s` = Ausfall/Neustart im Replay abbilden, Assertion nicht lockern).
+  Kein Python-/Codex-Prozess aktiv. Integrierter Stand `feature/mvp-auto-x01` = `88618a8` (+Doku) grün; PK-16k nicht
+  integriert. **Weiter nur nach Nutzerentscheidung** (E-39: kein Ersatz durch Opus/Claude ohne Freigabe).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
