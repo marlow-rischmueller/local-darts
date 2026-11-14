@@ -157,6 +157,11 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   1 Skip über 14 Dateien (fusion, fuse, axis, machine, safety_sweep, pk16c_entnahme, pk16i_*). Rot belegt: neue Tests
   auf `c3f4e01` 36 rot/61 grün (alter Baum im Scratchpad). **Review 1 läuft** (frische Codex-Session, High,
   read-only, Protokoll `.local/reviews/pk16i2-review-1.log`).
+- **Review 1: FREIGABE** (`.local/reviews/pk16i2-review-1.md`, Session `01a1d755-f325-75d0-b030-53c00633d278`):
+  kein neuer `SICHER`-Pfad, Vetos erhalten, Zahlen und Hashes unabhängig nachgerechnet, Altteständerungen sachgerecht.
+  Einziger Befund **NIEDRIG**: `fuse.py:403` `budget ** 2` wirft `OverflowError` bei extremem endlichem Budget
+  (1e200, synthetisch, kein Echtdatenfall) → kleiner Nachtrag offen. **Integriert als `88618a8`** in
+  `feature/mvp-auto-x01`. Gesamttests dateiweise laufen (`.local/pk16j/integration-88618a8/summary.txt`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
