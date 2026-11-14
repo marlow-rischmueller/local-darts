@@ -219,6 +219,13 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   Managertests grün (7 Dateien, 614 bestanden, 3 xfail; `.local/pk16j/pk16k-r3-manager/`). **Review 2 läuft**
   (frische Session High read-only, Prompt `.local/reviews/pk16k-review-prompt-2.md`, Protokoll
   `.local/reviews/pk16k-review-2.log`).
+- **Review 2 PK-16k: NACHBESSERN** (`.local/reviews/pk16k-review-2.md`, Session `01a1d925-81b3-7102-8608-eb66aab5d983`).
+  Reset und dichte Gruppen behoben. **HOCH 1:** Zeitbarriere zählt Vollbild-Rauschpixel (`machine.py:294`) → im
+  Live-Pfad `feed_timed` nie Ruhe, keine Treffer (echte H01A-02-Bursts 307–439 Rauschpixel); Tests nutzen nur `feed`.
+  **HOCH 2:** Zeitabstand allein schaltet Doppelbuchungsschutz ab (`machine.py:765`; 1,8 s Verzögerung → 501 → 461).
+  **Runde 4 läuft** (gleiche Session, Auftrag `.local/prompts/pk16k-impl-4.md`, Protokoll
+  `.local/reviews/pk16k-impl-4.log`): Barriere mit `_moved`-Kriterium, Echtdatentests auch über `feed_timed`, Episode
+  nur mit gemeinsamer Bewegung aller sehenden Kameras, im Zweifel Sperre statt Doppelbuchung.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
