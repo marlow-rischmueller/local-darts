@@ -207,6 +207,11 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   Codex hatte die Datei nicht ausgeführt. Übrige 15 Dateien grün (`.local/pk16j/pk16k-r2-manager/summary.txt`).
   **Runde 3 läuft** (gleiche Session, Auftrag `.local/prompts/pk16k-impl-3.md`, Protokoll
   `.local/reviews/pk16k-impl-3.log`): Ursache je Szene, allgemein beheben, alle Echtdaten-`feed`-Tests einzeln.
+- **06:24 Codex-5h-Limit („try again at 8:41 AM“)** in Runde 3; uncommittet `machine.py`, `test_pk16k_camera_outage.py`,
+  Doku, gesichert `.local/backups/pk16k-r3-20261114/uncommitted.patch`. **Hintergrundbefehl wartet bis 08:43** und setzt
+  dieselbe Session fort (Auftrag `.local/prompts/pk16k-impl-3-resume.md`, Protokoll `.local/reviews/pk16k-impl-3b.log`).
+  Endet die Manager-Session vorher: `cd .local/worktrees/pk16k && codex exec resume 01a1d783-eff0-7422-9e12-7c2f2e6f1ac3
+  -c model_reasoning_effort="high" -c sandbox_mode="workspace-write" - < <Repo>/.local/prompts/pk16k-impl-3-resume.md`.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
