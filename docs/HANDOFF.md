@@ -202,6 +202,11 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   Live-Replay 244/244 exakt gleich. Codex 927 Tests grün. **E-41** (Grenzen vorläufig angenommen, Prüfpunkt im
   nächsten Spieltest). Managertests laufen (`.local/pk16j/pk16k-r2-manager/`), danach Review 2
   (`.local/reviews/pk16k-review-prompt-2.md`).
+- **Managertests R2: 1 Echtdaten-Regression.** `test_detection_motion.py::test_real_replay_without_repeating_the_last_frame_reaches_rest`
+  rot auf `9a9d9d1` (grün auf `88618a8`): 6 echte Hand-Szenen enden `GESPERRT` (P03-03, H01A-02..05, H20C-03).
+  Codex hatte die Datei nicht ausgeführt. Übrige 15 Dateien grün (`.local/pk16j/pk16k-r2-manager/summary.txt`).
+  **Runde 3 läuft** (gleiche Session, Auftrag `.local/prompts/pk16k-impl-3.md`, Protokoll
+  `.local/reviews/pk16k-impl-3.log`): Ursache je Szene, allgemein beheben, alle Echtdaten-`feed`-Tests einzeln.
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
