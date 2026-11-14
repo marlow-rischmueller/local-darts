@@ -151,6 +151,11 @@ class DetectionMachine:
         self._unexplained_excluded: dict[str, np.ndarray] = {}
         self._removal_pending = False
         self._fresh_debug: dict[str, int] = {}
+        self._input_times: dict[str, float] | None = None
+        self._previous_times: dict[str, float] = {}
+        self._timing_clear = False
+        self._evaluation_from_feed = False
+        self._last_dart_at: float | None = None
 
     @property
     def state(self) -> str:
@@ -203,14 +208,20 @@ class DetectionMachine:
         self._unexplained_excluded = {}
         self._removal_pending = False
         self._fresh_debug = {}
+        self._previous_times = {}
+        self._timing_clear = False
+        self._last_dart_at = None
         self._reference_version += 1
 
     def reset_visit(self) -> None:
-        """Macht das aktuelle ruhige Bild zur Basis. Ohne gültige Bilder bleibt alles, wie es ist."""
+        """Aktuelles ruhiges Bild übernehmen; ohne Bild bis zum nächsten ruhigen Satz merken."""
         if self._empty is None or self._current is None:
+            self._rebase_pending = True
             return
         self._empty_masks = {}
-        if self._last_at is None or self._last_at - self._last_motion >= self._config.settle_s:
+        quiet = (self._timing_clear if self._previous_times else
+                 self._last_at is None or self._last_at - self._last_motion >= self._config.settle_s)
+        if quiet:
             self._rebase()
         else:
             self._rebase_pending = True
@@ -234,7 +245,20 @@ class DetectionMachine:
         bounds = {cid: self._bounds(cid, image) for cid, image in images.items()}
         return images, bounds
 
+    def feed_timed(self, frames: Frames | None, at: float, frame_times: dict) -> list[DartDetected | BoardChanged]:
+        """Live-Aufnahmezeiten im selben monotonen Zeitmaß wie `at`.
+
+        Der Aufruf über feed erhält bestehende Instrumentierung/Subklassen.
+        Replay ohne Einzelzeiten verwendet weiterhin feed(frames, at).
+        """
+        self._input_times = frame_times
+        try:
+            return self.feed(frames, at)
+        finally:
+            self._input_times = None
+
     def feed(self, frames: Frames | None, at: float) -> list[DartDetected | BoardChanged]:
+        self._timing_clear = False
         if self._empty is None:
             return self._lock(at, "keine_referenz")
         if self._last_at is not None and at < self._last_at:
@@ -242,16 +266,34 @@ class DetectionMachine:
         if not self._complete(frames):
             return self._lock(at, "bilder_fehlen")
 
+        times = self._input_times
+        if times is not None:
+            if any(type(times.get(cid)) not in (int, float) or not math.isfinite(times[cid])
+                   or not 0 <= at - times[cid] <= self._config.max_frame_gap_s
+                   or (cid in self._previous_times and times[cid] <= self._previous_times[cid])
+                   for cid in self._calibrations):
+                return self._lock(at, "kamera_zeit_ungueltig")
+            self._previous_times = dict(times)
+
         self._empty_masks = {}
         self._empty_checks = {}
         events: list[DartDetected | BoardChanged] = []
         current = {cid: frames[cid].copy() for cid in self._calibrations}
         gap = self._last_at is not None and at - self._last_at > self._config.max_frame_gap_s
         moved = gap or self._current is None or self._moved(self._current, current)
+        changed = set()
+        if times is not None and self._current is not None:
+            # Auch kleine Schaft-/Spitzenänderungen müssen die Live-Ruhe neu
+            # beginnen lassen; das verkleinerte Bewegungsbild kann sie verlieren.
+            changed = {cid for cid in self._calibrations
+                       if cv2.countNonZero(self._change_mask(self._current[cid], current[cid]))
+                       >= self._config.detection.noise_area_px}
+            moved |= bool(changed)
         self._current = current
         self._last_at = at
         if moved:
-            self._last_motion = at
+            motion_at = max(times[cid] for cid in (changed or times.keys())) if times is not None else at
+            self._last_motion = max(self._last_motion, motion_at) if times is not None else at
             self._confirmed_empty = False
         if self._unexplained:
             remaining = self._tolerant_blobs(self._unexplained_bounds, self._unexplained_excluded)
@@ -265,13 +307,20 @@ class DetectionMachine:
             self._confirm_since = at
 
         quiet = at - self._last_motion >= self._config.settle_s
+        if times is not None:
+            quiet = min(times.values()) - self._last_motion >= self._config.settle_s - 1e-9
+            self._timing_clear = quiet
         if moved and self._state != "GESPERRT":
             self._state = "BEWEGUNG"
         if quiet and self._rebase_pending:
             self._rebase()
         elif quiet and self._state == "BEWEGUNG":
             self._state = "BEREIT_ZUR_AUSWERTUNG"
-            self._evaluate(at, events)
+            self._evaluation_from_feed = True
+            try:
+                self._evaluate(at, events)
+            finally:
+                self._evaluation_from_feed = False
             if self._current is None:  # Auswertung hat den unklaren Bildsatz gesperrt.
                 return events
         if quiet and self._state != "BEWEGUNG":
@@ -439,7 +488,7 @@ class DetectionMachine:
         self._last_at = at
         self._last_motion = float("-inf")
         self._confirm_since = None
-        self._rebase_pending = False
+        self._previous_times = {}
         self._disturbed = False
         self._stale_since = None
         events: list[BoardChanged] = []
@@ -604,15 +653,16 @@ class DetectionMachine:
         if dart.quality is DartQuality.KEIN_TREFFER and mixed:
             dart = self._mixed_dart(mixed[0], dart)
         if dart.quality is not DartQuality.KEIN_TREFFER:
-            if self._unassigned_complement(dart):
-                # Zeitversetzte komplementäre Sichten können derselbe Dart sein.
-                # Ohne gemeinsame Sicht ist ein kompatibler zweiter Wurf unbelegt;
+            if self._unassigned_complement(dart, vanished):
+                # Zeitversetzte neue Sichten oder einseitiges Wackeln können
+                # derselbe Dart sein; ein kompatibler zweiter Wurf ist unbelegt.
                 # bestehende Treffer behalten, bis LEER/Reset manuell klären.
                 events.extend(self._lock(at, "kamera_zuordnung_unklar"))
                 return
             if forced_unsure or multi_cameras >= config.multi_structure_cameras or self._close_to_known(dart):
                 dart = dataclasses.replace(dart, quality=DartQuality.UNSICHER)
             events.append(DartDetected(at, dart))
+            self._last_dart_at = at
             self._known.append(self._remember(dart, cleaned))
             self._settle_on_current()
             self._report(at, BoardObservation.BELEGT, "neuer_dart", events)
@@ -689,16 +739,24 @@ class DetectionMachine:
     def _close_to_known(self, dart: FusedDart) -> bool:
         return any(math.hypot(dart.x_mm - k.x_mm, dart.y_mm - k.y_mm) <= self._config.close_dart_mm for k in self._known)
 
-    def _unassigned_complement(self, dart: FusedDart) -> bool:
-        """Disjunkte Sichten können die fehlende Projektion eines Altdarts sein.
+    def _unassigned_complement(self, dart: FusedDart, vanished: dict | None = None) -> bool:
+        """Rückfall bei zeitlich nicht getrennten neuen Projektionen/Wackeln.
 
         Eine Einzelsicht kann das falsche Achsenende vorschlagen. Deshalb auch
         Achsenkompatibilität prüfen; reine Spitzennähe verfehlt diesen Fall.
         """
+        separate_episode = (self._timing_clear and self._last_dart_at is not None
+                            and self._last_motion > self._last_dart_at + self._config.max_frame_gap_s)
         axes = {o.camera_id: o.axis_mm for o in dart.observations if o.found and o.axis_mm is not None}
         point = (dart.x_mm, dart.y_mm)
         for known in self._known:
-            if not axes or not known.axes_mm or not axes.keys().isdisjoint(known.axes_mm):
+            new_views = axes.keys() - known.axes_mm.keys()
+            late_wobble = (self._evaluation_from_feed and len(axes) == 1 and vanished is not None
+                           and self._vanished_cameras(known, vanished) >= 1)
+            if separate_episode and not late_wobble:
+                continue
+            if (not axes or not known.axes_mm or not (new_views or late_wobble)
+                    or (not self._evaluation_from_feed and not axes.keys().isdisjoint(known.axes_mm))):
                 continue
             old_point = (known.x_mm, known.y_mm)
             if (math.dist(point, old_point) <= self._config.close_dart_mm

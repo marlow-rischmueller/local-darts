@@ -683,7 +683,12 @@ class _Worker:
                                       "binding": getattr(self, "_frame_binding", self._binding),
                                       "context": getattr(self, "_frame_context", dict(self._context)),
                                       "cameras": self._camera_status()}
-            events = self._machine.feed({cid: frames[cid] for cid in self._calibrations}, at)
+            current = {cid: frames[cid] for cid in self._calibrations}
+            if callable(getattr(self._source, "frame_metadata", None)):
+                events = self._machine.feed_timed(
+                    current, at, {cid: metadata.get(cid, {}).get("source_t") for cid in self._calibrations})
+            else:
+                events = self._machine.feed(current, at)
             self._track_reference(at, metadata)
             if self._shutting_down.is_set():
                 return

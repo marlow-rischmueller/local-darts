@@ -615,12 +615,24 @@ def test_no_dart_under_the_old_binding_after_rebinding(armed) -> None:
     armed.finish()
 
 
-def test_binding_never_decreases_across_lines(armed) -> None:
+def test_binding_never_decreases_across_lines(armed, monkeypatch) -> None:
+    applied = []
+    original = armed.live._Worker._rebind
+
+    def rebind(subject, binding, **kwargs):
+        result = original(subject, binding, **kwargs)
+        if subject._source is armed.source:
+            applied.append(binding)
+        return result
+
+    monkeypatch.setattr(armed.live._Worker, "_rebind", rebind)
     armed.show(Scene((S20,)), SETTLE_WAIT)
     wait_until(lambda: darts(armed), "Dart")
     armed.send(type="bind", binding=2)
+    wait_until(lambda: 2 in applied, "Bindung 2 angewendet")
     armed.show(Scene((S20, S6)), SETTLE_WAIT)
     armed.send(type="bind", binding=3)
+    wait_until(lambda: 3 in applied, "Bindung 3 vor neuer Bildphase angewendet")
     armed.show(Scene((S20, S6), hand=True), 0.8)
     armed.show(EMPTY, 4.0)
     wait_until(lambda: any(m["board"] == "LEER" and m["binding"] == 3
