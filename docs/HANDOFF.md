@@ -170,6 +170,18 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   `01a1d783-eff0-7422-9e12-7c2f2e6f1ac3`, Auftrag `.local/prompts/pk16k-impl-1.md`, Protokoll
   `.local/reviews/pk16k-impl-1.log`, Bericht `.local/reviews/pk16k-impl-1.md`. Danach Managertests, Review frisch High,
   dann PK-18c, PK-18b, PK-18a, PK-16j-b, PK-16g.
+- **14.11. 02:13 PK-16k Runde 1 fertig** (Bericht `.local/reviews/pk16k-impl-1.md`, Doku
+  `docs/m3/PK-16k-kameraausfall.md`; Worktree-Commit **`f8baa8c`**). Matrix 232 Fälle Vision + 36 App, 797 Tests grün
+  (einzeln). Behoben: Teil A Overflow (`fuse.py:399`), MITTEL veraltete Einzelzeit je Kamera (`source.py:75`), HOCH
+  Doppelbuchung bei zeitversetzten komplementären Sichten → neue Sperre `UNBEKANNT/kamera_zuordnung_unklar`
+  (`machine.py:607`, `_unassigned_complement`). Offene Produktfragen: Nachtrag nicht erkannter Würfe nach Ausfall
+  (manuell vs. Abgleichdialog); automatisches Wiederöffnen nach USB-Abziehen (heute Worker-Neustart).
+  **Managerbedenken:** Die Sperre könnte bei eng gruppierten echten Darts fälschlich greifen (Einzelsicht-Achse nahe
+  Altdart). Prüfung: Live-Replay mit PK-16k-Code gegen PK-16i-2 (`.local/pk16j/pk16k-live`, `pk16k-compare-live`).
+  **Ergebnis:** 244 Captures, 0 Feldwechsel, 0 verlorene/zusätzliche Treffer, Sperre greift nie (Replay umgeht
+  `feed`-Gates). Managertests seriell grün: 15 Dateien, 1064 bestanden, 3 xfail, 1 Skip
+  (`.local/pk16j/pk16k-manager/summary.txt`). **Review 1 läuft** (frische Codex-Session High read-only, Prompt
+  `.local/reviews/pk16k-review-prompt-1.md`, Protokoll `.local/reviews/pk16k-review-1.log`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
