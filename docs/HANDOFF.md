@@ -195,6 +195,13 @@ Codex-Session zugleich, PK-16i-1 erst nach unabhängiger FREIGABE integrieren (S
   Protokoll `.local/reviews/pk16k-impl-2b.log`). Endet die Manager-Session vorher: `cd .local/worktrees/pk16k && codex
   exec resume 01a1d783-eff0-7422-9e12-7c2f2e6f1ac3 -c model_reasoning_effort="high" -c sandbox_mode="workspace-write"
   - < <Repo>/.local/prompts/pk16k-impl-2-resume.md`.
+- **04:44 PK-16k Runde 2 fertig** (Bericht `.local/reviews/pk16k-impl-2.md`; Worktree-Commit **`9a9d9d1`**). Ursache:
+  Worker reichte Einzelzeiten je Kamera nicht an `feed` weiter. Jetzt Zeitbarriere (alle Kameras nach letzter Bewegung
+  + Ruhe), vorgemerkter Reset, Überlappungsschutz. Doppelbuchung 461 → 481 (ein Dart); dichte Gruppen getrennte Würfe
+  0/20 (R1 18/20); schneller Sichtwechsel weiter 18/20 Rückfallsperre; Latenz bis +0,4 s bei 0,4 s Versatz.
+  Live-Replay 244/244 exakt gleich. Codex 927 Tests grün. **E-41** (Grenzen vorläufig angenommen, Prüfpunkt im
+  nächsten Spieltest). Managertests laufen (`.local/pk16j/pk16k-r2-manager/`), danach Review 2
+  (`.local/reviews/pk16k-review-prompt-2.md`).
 
 ## Stand 13.11.2026, 02:45 MEZ: GO erteilt, Umsetzung läuft (neue Manager-Session)
 
