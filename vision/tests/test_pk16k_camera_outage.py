@@ -79,8 +79,10 @@ class RigSource(IdentifiedRigSource):
 
 
 class Harness:
-    def __init__(self):
-        self.now, self.index = 100., 0
+    def __init__(self, capture_delay_ticks=None, start_at=100.):
+        self.now, self.index = start_at, 0
+        self.capture_delay_ticks = capture_delay_ticks or {}
+        self.history = {}
         self.assignment = dict(zip(IDS, (0, 1, 2)))
         self.rig = CameraRig((0, 1, 2), lambda d: pytest.fail("Treiber geöffnet"),
                              health_factory=lambda: FrameHealth(clock=lambda: self.now))
@@ -119,9 +121,17 @@ class Harness:
             frames.update({cid: old_scene[cid] for cid in lag})
         for cid in black:
             frames[cid][:] = 0
+        self.history[self.index] = frames
         for cid, device in self.assignment.items():
             if cid not in freeze:
-                self.rig._publish(self.rig._readers[device], None if cid in drop else frames[cid])
+                ticks = self.capture_delay_ticks.get(cid, 0)
+                captured = self.history.get(self.index - ticks, frames)[cid]
+                now = self.now
+                self.now = round(now - ticks * .1, 6)
+                self.rig._publish(self.rig._readers[device], None if cid in drop else captured)
+                self.now = now
+        # Nur wenige kleine Bildsätze für Aufnahmeversatz behalten.
+        self.history = {i: f for i, f in self.history.items() if i >= self.index - 5}
         w = self.worker
         w._frame_recapture = w._recapture
         w._step(self.source.frames(), self.now, w._rebinds)
@@ -436,3 +446,204 @@ def test_actual_worker_lines_reach_bridge_without_loss_or_double_booking(drop, m
         assert restored.scores == env.view().scores and restored.darts == env.view().darts
     finally:
         env.close()
+
+
+def review_overlap_frames(original, scene, index, endpoint=(46, 117)):
+    frames = original(scene, index)
+    if scene == "dart":
+        frame = original("empty", index)["S15"]
+        cv2.line(frame, (128, 70), endpoint, (210, 210, 210), 6)
+        frames["S15"] = frame
+    return frames
+
+
+def test_review2_overlapping_delayed_views_cannot_emit_a_second_dart(monkeypatch):
+    h = Harness()
+    h.hold("dart", 7, lag=("S20",))
+    assert len(h.messages("dart")) == 1
+    original = images
+    monkeypatch.setattr(__import__(__name__), "images",
+                        lambda scene, index: review_overlap_frames(original, scene, index))
+    h.hold("dart", 8)
+    assert len(h.messages("dart")) == 1, "Review: gemeinsames S15 umgeht die disjoint-Sperre"
+    assert h.worker._machine.board is BoardObservation.UNBEKANNT
+
+
+@pytest.mark.parametrize("reason", ("bilder_fehlen", "zeitruecksprung", "kamera_zuordnung_unklar", "kamera_zeit_ungueltig"))
+@pytest.mark.parametrize("another_loss", (False, True))
+def test_review2_reset_immediately_after_lock_is_deferred_until_valid_quiet_frames(reason, another_loss):
+    h = Harness()
+    machine = h.worker._machine
+    machine._lock(h.now, reason)
+    assert machine._current is None
+    h.worker._handle_line(json.dumps({"type": "reset_visit", "binding": 2, "visit_id": "v2"}))
+    assert machine._rebase_pending, "Reset darf ohne aktuellen Bildsatz nicht verloren gehen"
+    if another_loss:
+        h.step(drop=IDS)
+        assert machine._rebase_pending, "Auch weitere Bildausfälle dürfen den Reset nicht löschen"
+    h.hold("dart", 12)
+    assert machine.state != "GESPERRT"
+    assert not machine._rebase_pending
+    assert h.worker._untrusted is another_loss  # neuer Ausfall braucht weiterhin LEER oder einen neuen Reset
+    assert not h.messages("dart")
+
+
+@pytest.mark.parametrize("camera", IDS)
+@pytest.mark.parametrize("delay", (1, 2, 4))
+def test_review2_every_evaluated_frame_is_after_global_motion_plus_settle(camera, delay, monkeypatch):
+    h = Harness({camera: delay})
+    seen = []
+    original = h.worker._send_dart
+    def send(event):
+        machine = h.worker._machine
+        times = {cid: row["source_t"] for cid, row in h.source.frame_metadata().items()}
+        seen.append((h.now, machine._last_motion, times))
+        original(event)
+    monkeypatch.setattr(h.worker, "_send_dart", send)
+    h.hold("dart", 18)
+    assert len(seen) == 1
+    _, motion, times = seen[0]
+    assert min(times.values()) + 1e-9 >= motion + h.worker._machine._config.settle_s
+
+
+DENSE_GRID = [(dx, dy) for dx in range(-12, 13, 4) for dy in (-3, 0, 3) if (dx, dy) != (0, 0)]
+
+
+def dense_frames(original, leading, offset, scene, index):
+    frames = original("empty", index)
+    for k, cid in enumerate(IDS):
+        tip = (128, 97)  # (0,103) im Board
+        direction = ((-80, 50), (0, 100), (80, 50))[k]
+        if scene in ("first", "second") and cid in leading:
+            cv2.line(frames[cid], tip, tuple(a + b for a, b in zip(tip, direction)), (210, 210, 210), 6)
+        if scene == "second" and cid not in leading:
+            point = (tip[0] + offset[0], tip[1] - offset[1])
+            cv2.line(frames[cid], point, tuple(a + b for a, b in zip(point, direction)), (210, 210, 210), 6)
+    return frames
+
+
+@pytest.mark.parametrize("leading", (("S15", "S16"), ("S20",)))
+@pytest.mark.parametrize("shifted", (False, True), ids=("synchron", "capture-delay-0.2s"))
+@pytest.mark.parametrize("offset", DENSE_GRID)
+def test_review2_dense_following_darts_are_not_locked_without_temporal_ambiguity(
+        leading, shifted, offset, monkeypatch):
+    original = images
+    monkeypatch.setattr(__import__(__name__), "images",
+                        lambda scene, index: dense_frames(original, leading, offset, scene, index))
+    h = Harness({"S20": 2} if shifted else None)
+    h.hold("first", 18)
+    assert len(h.messages("dart")) == 1
+    h.hold("second", 18)
+    assert h.worker._machine._board_evidence != "kamera_zuordnung_unklar"
+    assert len(h.messages("dart")) == 2, (leading, shifted, offset)
+
+
+@pytest.mark.parametrize("timed", (False, True), ids=("legacy", "source-times"))
+def test_review2_perspective_delayed_wobble_is_not_a_new_dart(timed):
+    from machine_helpers import Dart, Scene, make_calibrations, render_all
+    from test_live_worker import _synchronous_worker
+    worker = _synchronous_worker()
+    index = 0
+    if timed:
+        worker._source = SimpleNamespace(
+            frame_metadata=lambda: {cid: {"source_t": index * .1} for cid in IDS},
+            status=lambda: {cid: {"status": "FRISCH", "fps": 10.} for cid in IDS})
+    def show(tilt, count, lag=False):
+        nonlocal index
+        for _ in range(count):
+            frames = render_all(Scene((Dart(0., 130., tilt_deg=tilt),)), SEED, index)
+            if lag:
+                frames["S16"] = render_all(Scene((Dart(0., 130., tilt_deg=40.),)), SEED, index)["S16"]
+            worker._step(frames, index * .1, worker._rebinds)
+            index += 1
+    show(40., 18)
+    show(50., 7, lag=True)
+    show(50., 12)
+    darts = [json.loads(s) for s in worker._stdout.getvalue().splitlines() if json.loads(s)["type"] == "dart"]
+    assert len(darts) == 1, "Review: verspätetes S16 nach 40°->50° erzeugt einen zweiten Wurf"
+
+
+@pytest.mark.parametrize("bad", (None, float("nan"), float("inf"), "100", "future", "backward", "standing"))
+def test_review2_invalid_capture_times_lock_and_reset_recovers(bad):
+    h = Harness()
+    original = h.source.frame_metadata
+    previous_stamp = h.worker._machine._previous_times["S20"]
+    def metadata():
+        rows = original()
+        value = {"future": h.now + .1, "backward": h.now - 2.,
+                 "standing": previous_stamp}.get(bad, bad)
+        rows["S20"]["source_t"] = value
+        return rows
+    h.source.frame_metadata = metadata
+    h.step("dart")
+    assert h.worker._machine.board is BoardObservation.UNBEKANNT
+    assert h.worker._machine._board_evidence == "kamera_zeit_ungueltig"
+    assert not h.messages("dart")
+    h.worker._handle_line(json.dumps({"type": "reset_visit", "binding": 2, "visit_id": "v2"}))
+    h.source.frame_metadata = original
+    h.hold("dart")
+    assert h.worker._machine.state != "GESPERRT" and not h.messages("dart")
+
+
+def test_review2_overlapping_worker_lines_store_only_one_dart(monkeypatch, tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.syspath_prepend(str(root / "app" / "src"))
+    monkeypatch.syspath_prepend(str(root / "app" / "tests"))
+    from test_live_bridge import Env
+    from localdarts.storage import GameSession
+    env = Env(tmp_path)
+    try:
+        env.start()
+        env.line({"type": "hello", "protocol": 1, "worker": "pk16k-review2"})
+        h = Harness()
+        cursor = 0
+        def pump():
+            nonlocal cursor
+            rows = h.messages()
+            for message in rows[cursor:]:
+                env.line(message)
+            cursor = len(rows)
+        pump()
+        h.hold("dart", 7, lag=("S20",))
+        pump()
+        assert env.view().scores["Anna"] == 481
+        original = images
+        monkeypatch.setattr(__import__(__name__), "images",
+                            lambda scene, index: review_overlap_frames(original, scene, index))
+        h.hold("dart", 8)
+        pump()
+        assert env.view().scores["Anna"] == 481
+        assert len(env.view().darts) == 1
+        restored = GameSession.resume(env.store, env.mid, 200.).state()
+        assert restored.scores["Anna"] == 481 and len(restored.darts) == 1
+    finally:
+        env.close()
+
+
+def test_review2_small_shaft_change_restarts_capture_quiet_even_below_coarse_motion(monkeypatch):
+    h = Harness()
+    h.hold("dart")
+    machine = h.worker._machine
+    original = images
+    changed = review_overlap_frames(original, "dart", h.index + 1, (47, 119))
+    assert not machine._moved(machine._current, changed), "1-Pixel-Variante unter grobem Bewegungsmaß"
+    previous_motion = machine._last_motion
+    monkeypatch.setattr(__import__(__name__), "images",
+                        lambda scene, index: review_overlap_frames(original, scene, index, (47, 119)))
+    h.step("dart")
+    assert machine._last_motion > previous_motion
+    assert not machine._timing_clear
+    assert len(h.messages("dart")) == 1
+
+
+def test_review2_reset_with_current_frame_still_waits_for_all_capture_times():
+    h = Harness({"S20": 4})
+    h.hold("dart", 5)
+    machine = h.worker._machine
+    assert machine._current is not None and not machine._timing_clear
+    assert machine._last_at - machine._last_motion >= machine._config.settle_s
+    h.worker._handle_line(json.dumps({"type": "reset_visit", "binding": 2, "visit_id": "v2"}))
+    assert machine._rebase_pending, "Worker-Ruhe allein darf die Aufnahmezeitbarriere nicht umgehen"
+    h.hold("dart", 12)
+    assert not machine._rebase_pending and machine.state == "RUHE"
+    assert not h.messages("dart")
