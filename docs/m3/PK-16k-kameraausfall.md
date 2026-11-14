@@ -1,5 +1,138 @@
 # PK-16k – Kameraausfall im Live-Worker
 
+## Nachbesserung Runde 3 (Basis 9a9d9d1, E-41)
+
+Uncommittet, unabhängiges Review ausstehend. E-41 (Managerentscheidung im
+Hauptprojekt) nimmt die schnellen Sichtwechsel-Sperren und bis +0,4 s Zusatzlatenz
+vorläufig als Grenzen an. Die folgenden Fehlsperren getrennt aufgenommener
+Echtszenen fallen **nicht** unter diese Grenze.
+
+### Ursache der sechs Fehlsperren
+
+Der unveränderte Test `test_real_replay_without_repeating_the_last_frame_reaches_rest`
+ist auf 9a9d9d1 rot (31 Szenen, 121 Zustände, sechs gesperrt). Im mit `git archive`
+unter `.local/pk16k-r3/baseline-f8/` entpackten f8baa8c ist derselbe Test grün;
+pytest lief dort aus `vision/` mit dessen eigenem `src`. Es handelt sich um eine
+Regression aus Runde 2, nicht um einen Fehler des älteren Datensatzes.
+
+| Datensatz / Zustand | Ursprünglicher Grund und Sichten | Zeitnachweis |
+|---|---|---|
+| Probe `0015_P03-03` | `kamera_zuordnung_unklar`; neuer Vorschlag nur S16, beide Altdarts mit S15/S16/S20; unspezifisch als spätes Wackeln behandelt | Replay Auswertung 4,0 s, Bewegung 3,6 s, letzter Dart 2,1 s; reale Aufnahmelücke 12,871 s |
+| Hand `0005_H01A-02` | `kamera_zuordnung_unklar`; neuer Vorschlag S15/S16/S20, Altdart nur S15; überlappende neue Sichten als alte Projektion behandelt | Replay 2,1 / 1,8 / 0,3 s; reale Lücke 22,028 s |
+| Hand `0006_H01A-03` | fortbestehende Sperre aus H01A-02; keine neue Guardentscheidung | reale Lücke 14,208 s |
+| Hand `0007_H01A-04` | dieselbe Folgesperre bei Teilentnahme 3→2 Darts; kein vollständiges LEER zum Aufheben | reale Lücke 8,948 s |
+| Hand `0008_H01A-05` | dieselbe Folgesperre beim nächsten hinzugefügten Dart | reale Lücke 16,080 s |
+| Hand `0020_H20C-03` | `kamera_zuordnung_unklar`; neuer Vorschlag nur S20, beide Altdarts mit S15/S16/S20; unspezifisches Wackelveto | Replay 4,0 / 3,6 / 2,1 s; reale Lücke 11,805 s |
+
+Die übrigen fünf Übergänge fügen laut unveränderter Belegungswahrheit jeweils
+genau einen Dart hinzu. Der Versatz zwischen Kameras pro Burstindex ist höchstens 40 ms;
+kein Nachweis einer Doppelankunft. Alle sechs Fälle hatten **keine** Einzelzeiten
+im `feed`-Aufruf und keine `kamera_zeit_ungueltig`-Sperre. Die gemeinsame Replayzeit
+lief mit 0,1 s weiter. Runde 2 setzte `_timing_clear` jedoch nur bei `feed_timed`;
+somit galt selbst eine getrennte Episode bei `feed` immer als zeitlich ungeklärt.
+Zusätzlich genügte für spätes Wackeln verschwundene Altdartfläche in irgendeiner
+Kamera, ohne eine vorausgehende zugeordnete Wackelbewegung zu verlangen.
+
+Belege: `.local/pk16k-r3/current-red.{txt,json}`, `f8-before.{txt,json}`,
+`scene-metadata.{txt,json}`. Die Rohzeiten wurden nur gelesen, nicht umgeschrieben.
+
+### Allgemeine Korrektur
+
+`feed(frames, at)` behandelt `at` wieder als gemeinsame Zeit des übergebenen
+Bildsatzes/Replay-Schrittes. Die vorhandene Ruhebedingung kann damit auch dort
+getrennte Episoden belegen; die Livequelle verwendet unverändert ihre echten
+Einzelzeiten über `feed_timed`. Es werden keine Einzelzeiten erfunden oder
+aufgezeichnete Burstzeiten zyklisch zurückgespult. Der Replay-Test und seine
+Assertions bleiben unverändert.
+
+Bei nachweislich getrennten Episoden kann eine alte Projektion nur als verspätetes Wackeln gesperrt werden, wenn die
+bestehende Wackelbehandlung diesem Altdart kurz vorher tatsächlich eine Bewegung
+zugeordnet hat. Diese Zuordnung basiert bereits auf verschwundener Fläche in
+der Kameramehrheit und einer zugeordneten Achse bzw. Projektion; ihr Zeitpunkt wird am Altdart
+gemerkt, auf Basis ihrer Quellzeit (`_last_motion`), nicht der späteren Auswertezeit.
+Die spätere Bewegung muss **strikt danach**, innerhalb der vorhandenen maximalen
+Bildlücke eintreffen. Eine zugleich in derselben Auswertung zugeordnete
+Wackelbewegung ist kein Nachweis eines verspäteten Bildes: Die Spur von P03-03
+und H20C-03 zeigt dafür identische Bewegungs-/Wackelzeit 3,6 s
+(`same-batch-red.txt`, `same-batch-trace.json`). Bloß verschwundene Pixel eines lange ruhigen Altdarts
+reichen dort nicht mehr. Bei zeitlich unklaren Episoden bleibt die bisherige
+konservative Sperre dagegen unverändert: Ein schneller einseitiger 40°→50°-Wechsel
+nach nur 0,7 s erzeugte im Fixentwurf sonst zwei Meldungen, weil noch keine
+Wackelzuordnung vorausging (`fast-wobble-red.txt`). Die neue Herkunftsprüfung
+begrenzt deshalb ausschließlich das Veto bei zeitlich getrennten Episoden.
+Keine szenenspezifische Zahl, kein geänderter Erkennungsparameter.
+
+Zwei neue synthetische, zuvor rote Fälle prüfen den echten Folgedart bei gemeinsamer
+Bildsatzzeit in beiden Sichtrichtungen. Ein weiterer roter Fall des Fixentwurfs
+kombiniert perspektivisches Wackeln mit 0,4 s Aufnahmeversatz und 0,6 s
+Sichtverzögerung: Bei Auswertung 3,1 s war die neue Bewegung auf 2,4 s datiert,
+die vorherige Wackelzuordnung aber auf Auswertezeit 2,5 s; der negative Abstand
+ließ fälschlich einen zweiten Dart zu. Die Speicherung der Quellzeit behebt dies
+(`wobble-clock-red.txt`, `wobble-clock-trace.json`). Die acht gezielten
+Regressionen sind anschließend grün (`targeted-final-green.txt`).
+Die Review-1-Reproduktionen (überlappende
+Doppelbuchung über Worker/Bridge/SQLite, perspektivisches 40°→50°-Wackeln mit/ohne
+Einzelzeiten) sind nach der Korrektur gezielt grün. Der vollständige Echtdaten-Test
+ist wieder grün, ohne Sperren, falsches LEER oder Treffer bei Entnahmen; 32/32
+vollständige Entnahmen liefern LEER.
+
+### Abschlussprüfungen Runde 3
+
+**986 bestanden, 3 bestehende XFAILs, 1 bestehender Skip.** Alle 14 Dateien einzeln,
+nacheinander aus `vision/` bzw. `app/`, Hauptprojekt-venvs,
+`pytest tests/<Datei> -q --tb=short --basetemp <eigener TEMP-Ordner>`
+(Sicherheitsdurchlauf `-v`). Beide Echtdatenvariablen wie beauftragt gesetzt.
+Sechs vollständige Protokolle nach Nutzungslimit bei identischen Code-Hashes
+übernommen; unterbrochenen Sicherheitslauf und älteren Recapture-Lauf erneuert.
+
+| Datei | Ergebnis | Sekunden |
+|---|---|---:|
+| `vision/tests/test_detection_motion.py` | 29 bestanden | 206.15 |
+| `vision/tests/test_pk16k_camera_outage.py` | 346 bestanden | 98.56 |
+| `vision/tests/test_detection_machine.py` | 89 bestanden | 122.57 |
+| `vision/tests/test_live_worker.py` | 57 bestanden | 53.63 |
+| `vision/tests/test_pk16c_entnahme.py` | 28 bestanden, 3 XFAIL | 118.24 |
+| `vision/tests/test_pk16c_review1.py` | 14 bestanden | 46.97 |
+| `vision/tests/test_detection_safety_sweep.py` | 94 bestanden, 1 Skip | 548.30 |
+| `vision/tests/test_reference_recapture.py` | 125 bestanden | 125.44 |
+| `vision/tests/test_detection_empty.py` | 63 bestanden | 268.78 |
+| `vision/tests/test_pk16c_live_replay.py` | 2 bestanden | 8.12 |
+| `vision/tests/test_pk16i_review1.py` | 10 bestanden | 5.89 |
+| `vision/tests/test_pk16i_review2.py` | 23 bestanden | 8.68 |
+| `app/tests/test_pk16k_camera_outage.py` | 36 bestanden | 3.32 |
+| `app/tests/test_live_bridge.py` | 70 bestanden | 6.80 |
+
+Der Skip betrifft den ungesetzten frischen Kontrollseed, die drei XFAILs die
+bestehende Driftgrenze. Zusätzlich nur pytest-Cachewarnungen (nicht beschreibbar)
+und die bestehende Starlette-Warnung; keine fehlgeschlagene Assertion.
+Die Matrix bleibt mit **98,56 s unter 3 min**. Die vier zusätzlich gefundenen
+Echtdaten-Dateien: `test_detection_empty.py`, `test_pk16c_live_replay.py`,
+`test_pk16i_review1.py`, `test_pk16i_review2.py`. Suche über `rg`, inklusive
+`replay_scene → feed` und `Sim.hold_frames → feed`; Beleg:
+`real-feed-discovery.json`/`real-feed-search.txt`. Keine volle Suite.
+
+**Sperrquoten/Latenz neu gemessen, exakt wie Runde 2:** 160 Gitterfälle,
+beide Sichtrichtungen, je 20 Punkte. Getrennte Würfe (1,8 s): **0/20**
+gesperrt, ohne Versatz sowie mit 0,2 s echtem S20-Aufnahmeversatz.
+Schneller Sichtwechsel (0,7 s): jeweils **18/20**, gemäß E-41 angenommen.
+60 Latenzproben: Meldung nach 0,3/0,4/0,5/0,6/0,7 s bei
+0/0,1/0,2/0,3/0,4 s Versatz; zusätzlich zur f8-`feed`-Basis −0,1 bis +0,4 s.
+Bis 0,3 s Versatz maximal 0 s zusätzlich; bei 0,4 s maximal +0,4 s.
+Runde 3 fügt keine Wartebedingung hinzu. Beide Mess-JSONs stimmen vollständig
+mit Runde 2 überein (`measurement-equivalence.json`). Logische Simulationszeit,
+kein Nachweis echter USB-/CPU-Latenz.
+
+**Live-Replay einmal am Ende:** alle sieben Sitzungen, Worktree-`vision/src` im
+`PYTHONPATH`, `run` und `compare` gegen
+`C:/Users/Darts/Projects/CustomDartSoftware/.local/pk16j/pk16k-live`.
+**244/244 vollständige Replay-Ergebnisse exakt identisch**, keine verlorenen oder
+zusätzlichen Treffer, keine Feldwechsel, keine Vergleichswarnungen/Replayfehler.
+`source_unchanged=true`, Kalibrierungsprüfungen unverändert.
+Belege unter `.local/pk16k-r3/`: `live-final/summary.json`,
+`live-compare/compare.json`, `replay-equivalence.json`. Geprüfte Python-Hashes:
+`final-code.json`; Änderungen seit den übernommenen Läufen ausgeschlossen.
+
+
 ## Nachbesserung Runde 2 (Basis f8baa8c)
 
 Uncommittet, **keine Eigenfreigabe**. Review 1 vollständig ausgewertet. Die folgende
@@ -65,13 +198,13 @@ Je Richtung S15+S16→S20 und S20→S15+S16, 20 Punkte
 | 0,7 s, schneller Sichtwechsel | 0 s | **18/20** | 2/20 |
 | 0,7 s, schneller Sichtwechsel | 0,2 s (S20) | **18/20** | 2/20 |
 
-**Offen:** Das Ziel 0/20 ohne Versetzung ist für schnelle Sichtwechsel nicht allgemein
+**Seit E-41 vorläufig angenommene Grenze:** Das Ziel 0/20 ohne Versetzung ist für schnelle Sichtwechsel nicht allgemein
 erreicht. Die alte Lag-Attrappe rendert alte Boardinhalte mit neuem Rauschen und neuen
 Empfangszeiten. Eine zeitliche Barriere kann diese scheinbar frischen Inhalte nicht von
 einem neuen nahen Dart unterscheiden. `source_t` ist auch produktiv ein Empfangs-/
 Inhaltszeitpunkt, kein Hardwarestempel der Belichtung. Ohne zusätzliche Aufnahme- oder
 Zuordnungsinformation bleibt hier die sichtbare Rückfallsperre. Die Quote wird nicht
-als behoben dargestellt; Klärfrage an den Manager gestellt. Das 1-s-Fenster ist eine
+als behoben dargestellt; der Manager hat diese Rückfallsperre bis zur Hardwaremessung angenommen. Das 1-s-Fenster ist eine
 konservative Nutzung der vorhandenen maximalen Bildlücke, keine gemessene USB-Garantie.
 `fast_target_probe.py` prüft das 0/20-Ziel auf diesen Messwerten ausdrücklich rot
 (`fast-target-red.txt`); die grüne Regressionstabelle ist keine Freigabe dieses Teilziels.
@@ -86,8 +219,8 @@ maximal 0 s zusätzlich; bei 0,4 s Versatz kann die Basis schon nach 0,3 s einen
 Teilbild-Treffer melden, während die neue Barriere erst nach 0,7 s erfüllt ist.
 Damit wird der Richtwert +0,3 s in diesem Fall **überschritten**.
 
-**Offen:** +0,4 s bei so alten Teilbildern akzeptieren oder den Quellversatz in einer
-gesonderten Aufnahme-/Hardwarearbeit reduzieren. Keine Ruhebedingung zugunsten
+**Seit E-41 vorläufig angenommen:** +0,4 s bei so alten Teilbildern; der Quellversatz
+bleibt Prüfpunkt einer gesonderten Aufnahme-/Hardwarearbeit. Keine Ruhebedingung zugunsten
 der Latenz gelockert. Die ursprünglichen 15 Proben nur beim Zeitursprung 100 s
 hatten diese frühe Basismeldung durch Gleitkomma-/10-Hz-Quantisierung verdeckt;
 sie belegen keine allgemeine Latenzgrenze. Gemessen ist logische Quellzeit,

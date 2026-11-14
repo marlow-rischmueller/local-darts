@@ -647,3 +647,66 @@ def test_review2_reset_with_current_frame_still_waits_for_all_capture_times():
     h.hold("dart", 12)
     assert not machine._rebase_pending and machine.state == "RUHE"
     assert not h.messages("dart")
+
+
+@pytest.mark.parametrize("leading", (("S15", "S16"), ("S20",)))
+def test_review3_common_batch_time_separates_real_following_throws(leading):
+    from localdarts_vision.detection import DartDetected
+    h = Harness()
+    machine = h.worker._machine
+    events = []
+    for scene in ("first", "second"):
+        for _ in range(18):
+            h.now = round(h.now + .1, 6)
+            h.index += 1
+            frames = dense_frames(images, leading, (4, 0), scene, h.index)
+            events.extend(machine.feed(frames, h.now))
+    assert machine.state != "GESPERRT"
+    assert len([e for e in events if isinstance(e, DartDetected)]) == 2
+
+
+def test_review3_delayed_wobble_keeps_source_time_with_capture_skew():
+    # S16: 0,4 s Aufnahmeversatz plus 0,6 s verspätet sichtbares Wackeln.
+    from machine_helpers import Dart, Scene, render_all
+    from test_live_worker import _synchronous_worker
+    worker = _synchronous_worker()
+    index, delay = 0, 4
+    history = {}
+    worker._source = SimpleNamespace(
+        frame_metadata=lambda: {cid: {"source_t": (index - (delay if cid == "S16" else 0)) * .1}
+                                for cid in IDS},
+        status=lambda: {cid: {"status": "FRISCH", "fps": 10.} for cid in IDS})
+    for tilt, count, lag in ((40., 18, False), (50., 6, True), (50., 18, False)):
+        for _ in range(count):
+            frames = render_all(Scene((Dart(0., 130., tilt_deg=tilt),)), SEED, index)
+            if lag:
+                frames["S16"] = render_all(Scene((Dart(0., 130., tilt_deg=40.),)), SEED, index)["S16"]
+            history[index] = frames
+            frames = {cid: history.get(index - (delay if cid == "S16" else 0), frames)[cid] for cid in IDS}
+            worker._step(frames, index * .1, worker._rebinds)
+            history = {i: f for i, f in history.items() if i >= index - delay}
+            index += 1
+    darts = [json.loads(s) for s in worker._stdout.getvalue().splitlines() if json.loads(s)["type"] == "dart"]
+    assert len(darts) == 1, "Wackelzeit und Folgemotion müssen dieselbe Quellzeitbasis benutzen"
+    assert worker._machine.board is BoardObservation.UNBEKANNT
+    assert worker._machine._board_evidence == "kamera_zuordnung_unklar"
+
+
+def test_review3_fast_single_view_wobble_retains_conservative_lock():
+    from machine_helpers import Dart, Scene, render_all
+    from test_live_worker import _synchronous_worker
+    worker = _synchronous_worker()
+    index = 0
+    worker._source = SimpleNamespace(
+        frame_metadata=lambda: {cid: {"source_t": index * .1} for cid in IDS},
+        status=lambda: {cid: {"status": "FRISCH", "fps": 10.} for cid in IDS})
+    for count, wobble in ((7, False), (18, True)):
+        for _ in range(count):
+            frames = render_all(Scene((Dart(0., 130., tilt_deg=40.),)), SEED, index)
+            if wobble:
+                frames["S16"] = render_all(Scene((Dart(0., 130., tilt_deg=50.),)), SEED, index)["S16"]
+            worker._step(frames, index * .1, worker._rebinds)
+            index += 1
+    darts = [json.loads(s) for s in worker._stdout.getvalue().splitlines() if json.loads(s)["type"] == "dart"]
+    assert len(darts) == 1, "Zeitlich unklare Einzelsicht darf auch ohne zuvor zugeordnetes Wackeln nicht buchen"
+    assert worker._machine.board is BoardObservation.UNBEKANNT
