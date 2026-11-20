@@ -80,6 +80,12 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
 - **PK-18b R4** (`0f4421e`): **App 1262 grün, 4 Skips; Node 324/324** (allein, `.local/pk18b-r4/`). **Review 4 läuft**
   als frischer Opus-High-Subagent mit Ursachenanalyse nach E-45 (3 negative Reviews, Regressionen je Runde in
   Gesten-/Klicklogik), Bericht `.local/reviews/pk18b-review-4.md`.
+- **PK-18b Review 4 NACHBESSERN** (2× MITTEL: Hängezustand nach Escape+blur/visibilitychange über `ignorePointer`;
+  Tippen-wählt-nur hängt davon ab, dass Edge kein `click` liefert; 5× NIEDRIG). Ursache (E-45): vier konkurrierende
+  Eingabewege, gekoppelt über Flags unterschiedlicher Lebensdauer. Empfehlung: Besitz der Zeigerfolge bei
+  `pointerdown`, Klickweg aus `pointerup` über `correctAt()`, ein Ausgang `finishSequence()`, Flags entfallen;
+  22-Folgen-Abnahmetabelle. **Runde 5 = Umbau** durch frischen Sonnet-High-Implementierer (Codex für PK-16k
+  reserviert, UI-Umbau klein), TDD mit der Tabelle; danach unabhängiges Review 5.
 - (erledigt) Offen beim Nutzer: Freigabe, die abgebrochenen Tests neu zu starten (PK-16k Safety-Sweep + App-Teil; PK-18b
   App-Suite), nacheinander ohne parallele Agenten.
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
