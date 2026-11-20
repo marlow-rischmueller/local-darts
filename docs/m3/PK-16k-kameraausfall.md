@@ -36,11 +36,20 @@ bisherigen räumlichen Vergleich.
 
 ### Echtdaten und Gruppenaufbau
 
-Motion und Leerbild werden zusätzlich über `feed_timed` geprüft. Eine fortlaufende
-10-Hz-Replayzeit erhält je Burstindex den realen Kameraversatz aus `state.json`.
-Die historischen Zeiten werden nicht zyklisch zurückgespult. Sowohl zyklische
-Burstbilder als auch Wiederholung des letzten Bildes laufen durch die echte
-`feed_timed`-Methode, einschließlich ihrer Zeitvalidierung und Ruhebarriere.
+Motion und Leerbild werden zusätzlich über `feed_timed` geprüft. Der gemeinsame
+Test-Replay-Helfer erhält Burstindex-Abstände und Kameraversatz aus `state.json`.
+Historische Einzelzeiten werden nicht zyklisch zurückgespult; der ausdrücklich
+synthetische Ruhe-Nachlauf prüft gespeichertes Bildrauschen mit fortlaufenden Zeiten.
+Er ersetzt keine fehlende Bewegung zwischen zwei Aufnahmen.
+
+Nach Managerantwort vom 20.11. bildet derselbe Helfer in **beiden** Feed-Pfaden jede
+Aufzeichnungslücke über `max_frame_gap_s` als `feed(None, ...)` ab: der Eingang für
+Bildausfall wie im Worker, danach Wiederaufnahme mit dem nächsten Burst. Nur eine
+protokollierte Referenzannahme (`abweichung_bestaetigt`, Flag
+`zustand_verschoben_bestaetigt`, `abweichung.darts_on_board`) löst anschließend den
+öffentlichen `reset_visit` aus. Automatisches `before`, Soll-Darts und bestätigte
+Feldannotation lösen keinen Reset und keine Buchung aus. Die bestehenden
+Ergebnisassertionen bleiben unverändert streng.
 
 Die frühere Gruppenattrappe zeigte den Folgedart nur in komplementären Kameras,
 während die übrigen Sichten stillstanden: dieselbe Bildfolge kann ein verspäteter
@@ -58,21 +67,101 @@ Rot auf `55b419e`: `.local/pk16k-r4/review2-red-55b419e.txt` (22 rot, 10 grün),
 einschließlich 501→461 über Worker/Bridge/SQLite und Wiederherstellung;
 `real-red-55b419e.txt` (alle sechs Zustände mit Einzelzeiten `BEWEGUNG`, null Treffer).
 Die gezielten Gegenproben sind nach der Korrektur grün. Die vollständige Matrix
-wird zusätzlich um beide Feed-Pfade im gesamten Gruppenraster erweitert.
+ist um beide Feed-Pfade im gesamten Gruppenraster erweitert und neu geprüft.
 
-R4_VALIDATION_PENDING
+| Datei (jeweils vollständig, nacheinander) | Ergebnis | Zeit |
+|---|---|---|
+| `vision/tests/test_detection_motion.py` | 6 rot, 27 grün | 288.10 s |
+| `vision/tests/test_detection_empty.py` | 65 grün | 315.23 s |
+| `vision/tests/test_pk16k_camera_outage.py` | 499 grün | 159.44 s |
+| `vision/tests/test_detection_machine.py` | 89 grün | 161.09 s |
+| `vision/tests/test_live_worker.py` | 57 grün | 54.78 s |
+| `vision/tests/test_pk16c_entnahme.py` | 28 grün, 3 XFAIL | 135.24 s |
+| `vision/tests/test_pk16c_review1.py` | 14 grün | 57.71 s |
+| `vision/tests/test_detection_safety_sweep.py` | 94 grün, 1 SKIP | 627.81 s |
+| `vision/tests/test_reference_recapture.py` | 125 grün | 117.96 s |
+| `vision/tests/test_pk16c_live_replay.py` | 2 grün | 8.46 s |
+| `vision/tests/test_pk16i_review1.py` | 10 grün | 6.10 s |
+| `vision/tests/test_pk16i_review2.py` | 23 grün | 9.05 s |
+| `vision/tests/test_replay_timing.py` | 8 grün | 1.02 s |
+| `app/tests/test_pk16k_camera_outage.py` | 36 grün | 3.19 s |
+| `app/tests/test_live_bridge.py` | 70 grün | 6.40 s |
 
-R4_METRICS_PENDING
+Neu ausgeführt am 20.11., nach WIP-Fortsetzung: **1147 grün,
+6 rot, 3 XFAIL, 1 SKIP**.
+Die sechs roten Fälle sind drei unverändert strenge Motion-Verträge in beiden
+Feed-Pfaden: HB1 fehlt nach Bildausfall schon der vorher erkannte Dart;
+Gesamtreplay (88/121 Zustände gesperrt, ausschließlich `GESPERRT`, kein dauerhaftes
+`BEWEGUNG`); sechs Zielzustände ohne beobachtete Würfe (`GESPERRT`, null Treffer).
+Keine falschen LEER, keine Entnahmetreffer, keine fehlende volle Entnahme im
+Gesamtreplay. P02-Referenzannahme und tatsächliche Lücken separat auditiert.
+Die acht Helferfälle und die 499-Fälle-Matrix sind davon getrennte Nachweise.
 
-R4_REPLAY_PENDING
+Befehlsform: Hauptprojekt-venv, cwd `vision/` bzw. `app/`, `python -m pytest
+tests/<Datei> -q --tb=short --basetemp <eindeutiger TEMP-Ordner>` (Safety: `-v`).
+Beide vorgegebenen Echtdatenvariablen gesetzt, `PYTHONPATH` auf Worktree-src.
+`rg` über alle Vision-Testdateien: Echtdaten-Feed zusätzlich in Motion, Empty,
+PK16c-Live-Replay, PK16i-Review1/2; alle enthalten. Keine volle Suite.
+Nichtfunktionale Warnungen: pytest-Cache-Zugriff; App ggf. bekannte Starlette-Warnung.
+Logs und Start-/Endzeiten: `.local/pk16k-r4/final-results.json`, `test-*.txt`, `app-*.txt`.
 
-Offener Vertrag des Gesamt-Replays: P02 `0008_P02-02-before` führt unter der
-neuen Schutzregel zur Sperre (nur S20-Bewegung, keine gemeinsame Episode);
-`0009_P02-02`/`0010_P02-03` erben sie. Die Aufnahme enthält zwischen den Bursts
-102,146 s ohne Zwischenbilder, der bisherige Test spielt sie als 1,8-s-Folge ab.
-In beiden Feed-Pfaden ist deshalb der unveränderte vollständige Ruhetest noch rot
-(`p02-strict-red.txt`, `p02-trace.json`). Managerklärung zur expliziten manuellen
-Synchronisierung an solchen Archivlücken angefragt; keine Assertion gelockert.
+
+480 deterministische Rasterläufe, jeweils 20 Punkte; beide Sichtrichtungen,
+beide Feed-Pfade, ohne und mit 0,2 s S20-Aufnahmeversatz. Jeder Tabellenwert
+gilt für jede der acht Kombinationen einer Zeile.
+
+| Bildfolge | Sperren | Genau zwei Treffer | Sonstige |
+|---|---|---|---|
+| Getrennte Würfe, gemeinsames Bewegungsbild | 0/20 | 20/20 | 0/20 |
+| Statische komplementäre Sichten, 1,8 s Pause | 20/20 | 0/20 | 0/20 |
+| Statische komplementäre Sichten, 0,7 s Pause | 20/20 | 0/20 | 0/20 |
+
+Die statischen Folgen belegen keine neue Episode und bleiben bewusst gesperrt:
+gleiche Pixel sind auch mit einer verspäteten Altsicht vereinbar. Die Grenze
+ist nun konservativer als E-41/R2 (damals 18/20): kein Freigeben einzelner
+Gitterpunkte durch falsch gewähltes Achsenende. Kein Rückschritt bei Würfen
+mit gemeinsamer Bewegung: durchgehend 0/20 Sperren.
+
+Latenz: 60 Offline-Proben, vier monotone Zeitursprünge, jede Kamera, Versatz
+0–0,4 s, 10-Hz-Worker; Vergleich mit `feed` aus `f8baa8c`.
+Zusatzlatenz **-0.1 bis +0.4 s**;
+bei Versatz ≤0,3 s maximal **+0.0 s**.
+Meldung nach erster Dartaufnahme: aktuell 0.3–0.7 s, Vergleich 0.3–0.8 s. Keine zusätzliche Wartefrist gegenüber WIP;
+Quantisierung bei 10 Hz, keine Dell-/USB-Messung. E-41-Grenze bleibt.
+Rohdaten: `grid.json`, `latency-phases.json`; Skripte `measure.py`, `latency_phases.py`.
+
+Live-Replay am Ende **einmal** über alle sieben Sitzungen ausgeführt, Worktree-
+`PYTHONPATH`, Hauptprojektkalibrierung, Vergleich gegen `.local/pk16j/pk16k-live`:
+**244/244 Replayobjekte exakt identisch**, gleiche IDs und Kalibrierungsprüfungen;
+0 Verluste, Zusätze, Feldwechsel, Vergleichswarnungen oder Replayfehler.
+`source_unchanged=true`. Logs: `live-run.txt`, `live-compare.txt`,
+`replay-equivalence.{json,txt}`. Dieses Werkzeug prüft gepaarte Captures;
+es liefert keinen fehlenden kontinuierlichen Bewegungsstrom für den Archivtest.
+
+**Archivgrenze nach korrekter Lückenabbildung:** Die 31 Dev-/Probe-Szenen enthalten
+121 Übergänge mit 6,239–375,666 s Aufzeichnungslücke (alle über 1 s), bei 120 ändert
+sich die dokumentierte Belegung. Es handelt sich um gespeicherte ruhige Bursts,
+nicht um einen lückenlosen Bewegungsstrom. Der vorherige Replay komprimierte diese
+Lücken auf einen vermeintlich lückenlosen 10-Hz-Strom. Ein unaufgezeichneter Wurf
+darf nach Bildausfall nicht allein aus einem veränderten Board gebucht werden.
+
+P02 `0008_P02-02-before`: Zwischen den Rohbildern fehlen 102,146 s (gemeinsamer
+Satzabstand 102,182 s). Die Aufnahmenotiz belegt, dass Dart 2 in dieser Lücke schon
+gesteckt und wieder entfernt wurde, bevor Dart 1 bestätigt wurde. Der neue
+`before` enthält die ausdrücklich angenommene Referenz mit einem Dart; der
+allgemeine protokollierte Reset führt nun in **beiden** Feed-Pfaden zu `RUHE`, ohne
+Phantomtreffer oder falsches LEER. Die weiteren P02-Würfe liegen wiederum in
+unaufgezeichneten Lücken und bleiben nach Wiederaufnahme gesperrt. Die vollständige
+Entnahme führt in beiden Pfaden zu `RUHE/LEER`, ohne Treffer. Belege:
+`.local/pk16k-r4/recording-gap-audit.{json,txt}`, Original `state.json` und
+Aufnahmevertrag `docs/schnittstellen/PK-11-datensatz.md` § Referenz.
+
+Die ursprünglichen sechs Zielzustände sind unter diesem realen Ausfallablauf keine
+gesunden lückenlosen Streams. Ruhe **mit erkannten Würfen** ist dort ohne fehlende
+Zwischenbilder oder eine unbelegte Wiederfreigabe nicht nachweisbar. Diese Grenze
+wird als offener Nachweis berichtet; weder Assertions noch Produktionsschutz werden
+gelockert. Lückenlose gemeinsame Bewegung ist gesondert in beiden Produktions-
+Feed-Pfaden mit zwei Treffern und Ruhe geprüft (`test_replay_timing.py`).
 
 Grenzen: Die Zeitnachweise stammen aus der Quelle, nicht aus einem Hardwarestempel
 der Belichtung. Gepufferter Inhalt mit plausiblen Empfangszeiten bleibt begrenzt

@@ -491,13 +491,12 @@ def _replay_real(timed=False) -> tuple[list[tuple[str, str, bool, bool, tuple[in
                 after = infos[ids.index(empty_id) + 1:]
                 by_id = {info.state_id: info for info in after}
                 clock = ReplayClock(path, cameras)
+                clock.reference(empty_id)
                 def load(info):
-                    if timed:
-                        clock.select(info.state_id)
+                    clock.select(info.state_id)
                     return {c: read_frames(state_dir(path, info.state_id), c) for c in cameras}
                 with pytest.MonkeyPatch.context() as patch:
-                    if timed:
-                        patch.setattr(automat, "DetectionMachine", clock.machine_type())
+                    patch.setattr(automat, "DetectionMachine", clock.machine_type(timed))
                     replays = replay_scene(base, empty_images, after, load)
                 scenes_seen += 1
                 for replay in replays:
