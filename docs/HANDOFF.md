@@ -56,6 +56,14 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   3×-Stabilität ohne `settle_layout()` offen. Wartet auf Nutzerfreigabe zum Testneustart, danach frisches Review 4.
 - **PK-16k Review 3 läuft** (frische Codex-Session High read-only, einziger schwerer Prozess, Prompt
   `.local/reviews/pk16k-review-prompt-3.md`, Protokoll `.local/reviews/pk16k-review-3.log`).
+- **PK-16k Review 3: NACHBESSERN** (`.local/reviews/pk16k-review-3.md`, Session `01a1f91b-ea57-76a2-90c3-bf8c95fe00ed`):
+  Review-2-HOCH 1 (Rauschen) und 2 (Doppelbuchung, 481/1 über SQLite) **behoben**; E-44-Tests sachgerecht. Neu
+  2× HOCH Fehlsperren echter Folgewürfe: (1) Pflichtmenge = Vereinigung alter/neuer Sichtkameras verlangt Bewegung
+  einer Kamera, die den neuen Dart nicht sieht (`machine.py:762`); (2) spätere Einzelbewegung löscht gültigen
+  gemeinsamen Nachweis (`machine.py:295,786`). **Runde 6 läuft** (gleiche Session `01a1d783-…`, Auftrag
+  `.local/prompts/pk16k-impl-6.md`, Protokoll `.local/reviews/pk16k-impl-6.log`): Pflichtmenge nur Kameras mit neuer
+  Beobachtung, haftender Bewegungsnachweis, Doppelbuchungsschutz bleibt. Scheitert Review 4 erneut an der
+  Freigaberegel: Opus-High-Designanalyse erwägen (Nutzerauftrag 20.11. §4). PK-18b ruht solange (RAM).
 - **Offen beim Nutzer:** Freigabe, die abgebrochenen Tests neu zu starten (PK-16k Safety-Sweep + App-Teil; PK-18b
   App-Suite), nacheinander ohne parallele Agenten.
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
