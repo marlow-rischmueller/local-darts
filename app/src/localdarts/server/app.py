@@ -23,7 +23,7 @@ from localdarts.live import LiveBridge
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
 
 from .hub import Hub, Subscription
-from .confirmation import EXPORT_DIR, Confirmations, ConfirmationError
+from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationError
 from .report import build_report, report_filename, save_report
 from .schemas import ANNOTATION, COMMAND, NewMatch, ReferenceRecaptureRequest
 from .security import SecurityMiddleware
@@ -305,11 +305,21 @@ def create_app(
     @app.get("/api/matches/{match_id}/confirmation")
     def get_confirmation(match_id: str) -> JSONResponse:
         try:
-            document = confirmations.document(match_id)
+            document, version = confirmations.versioned(match_id)
         except ConfirmationError as exc:
             raise HTTPException(404 if exc.not_found else 409, exc.reason) from None
         filename = report_filename(match_id).replace(".json", "-bestaetigung.json")
-        return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+        return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                                               CONFIRMATION_VERSION: version, "Cache-Control": "no-store"})
+
+    @app.get("/api/matches/{match_id}/confirmation/version")
+    def get_confirmation_version(match_id: str) -> JSONResponse:
+        """PK-19a, Runde 4: billige Abfrage, ob sich das Bestätigungsdokument geändert hat (Invariante I-A)."""
+        try:
+            version = confirmations.version(match_id)
+        except ConfirmationError as exc:
+            raise HTTPException(404 if exc.not_found else 409, exc.reason) from None
+        return JSONResponse({"version": version}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/matches/{match_id}/confirmation")
     def post_confirmation(match_id: str, body: Body) -> JSONResponse:
@@ -318,12 +328,13 @@ def create_app(
         except ValidationError:
             raise _invalid() from None
         try:
-            status, document, saved = confirmations.apply(match_id, parsed)
+            status, document, saved, version = confirmations.apply(match_id, parsed)
         except ConfirmationError as exc:
             if exc.not_found:
                 raise HTTPException(404, exc.reason) from None
             return JSONResponse({"status": "REJECTED", "reason": exc.reason}, 409)
-        return JSONResponse({"status": status, "confirmation": document, "export_saved": saved})
+        return JSONResponse({"status": status, "confirmation": document, "export_saved": saved},
+                            headers={CONFIRMATION_VERSION: version, "Cache-Control": "no-store"})
 
     @app.post("/api/matches/{match_id}/end-test")
     def end_test(match_id: str) -> dict:

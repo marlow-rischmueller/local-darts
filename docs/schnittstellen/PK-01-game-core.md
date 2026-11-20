@@ -108,7 +108,7 @@ Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert.
    Sollstruktur v2 geprüft (sonst ROLLBACK). Bei Fehler oder Absturz bleibt sie v1. `EventStore._verify_schema` (auch von
    `backup.py` genutzt) prüft v1 wie v2 über dieselben Definitionen. Hinweis: Das Format bleibt Version 2; eine mit dem
    ungeprüften Stand `9772770` erzeugte v2-Datei (alter Einfüge-Trigger) wird als abweichend abgelehnt.
-3. **API:** `GET /api/matches/{id}/confirmation` liefert das abgeleitete Dokument (Schema `localdarts.pk19a-confirmation/2`,
+3. **API:** `GET /api/matches/{id}/confirmation` liefert das abgeleitete Dokument (aktuell Schema `localdarts.pk19a-confirmation/4`, siehe Punkte 5, 9 und 10;
    `Content-Disposition: attachment`; 404 unbekanntes Spiel). `POST /api/matches/{id}/confirmation` nimmt genau einen strikten
    JSON-Körper mit `annotation_id` (1 bis 128 Zeichen, Idempotenz) und `type`:
    `meta` (`confirmation_mode`, `throw_mode` wurf|handplatziert|null, `dart_model` max. 64 Zeichen; nur gesetzte Felder ändern sich),
@@ -120,7 +120,7 @@ Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert.
    422 bei ungültigem Körper. Dieselben Sicherheitsregeln wie die übrigen POST-Endpunkte (Header, Content-Type, Größenlimit).
 4. **Live-Bridge:** optionaler Rückruf `LiveBridge(..., on_capture=fn(match_id, command_id, capture_ref))` nach angenommenem
    Dart- oder Boardkommando, wenn die Workermeldung `capture_ref` enthält. Fehler im Rückruf stören das Spiel nie. Ohne Rückruf ändert sich nichts.
-5. **Formatversion `localdarts.pk19a-confirmation/2`** (gegenüber /1: Zusätze und die Pflichtfelder von `dart_verdict`):
+5. **Formatversion `localdarts.pk19a-confirmation/2`** (historisch, aktuell `/4`, Punkte 9 und 10; gegenüber /1: Zusätze und die Pflichtfelder von `dart_verdict`):
    Zeile je Dart zusätzlich `dart_rev` (Event-Seq der letzten Buchung/Bearbeitung des Darts), `current_field`, `verdict_field`.
    „unklar“ bleibt nach einer späteren Korrektur `unklar` (E-50), `current_field` zeigt das korrigierte Feld, es entsteht keine
    Klasse `bestaetigt…`; nur „richtig“ wird durch spätere Bearbeitung ungültig. Mehrdeutigkeit zusätzlich `capture_reason`
@@ -149,3 +149,11 @@ Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert.
    Speicher: nur Schemaversion `"1"`/`"2"` (kanonisch), geprüft über eine nur lesende Verbindung vor jeder Änderung; gilt
    auch für `create_backup`, `verify` und `restore`. Die API-Endpunkte bleiben unverändert. Einzelheiten:
    `docs/m3/PK-19a-bestaetigungsmodus.md` §5.
+10. **Runde 4 (Formatversion `localdarts.pk19a-confirmation/4`):** Eine Basis für Zähler und Nenner „je dichter Gruppe“
+   (`counts.definitions.dense_basis`: gebuchte, im Endstand nicht entfernte Darts, Endlage). Geänderte Bedeutung:
+   `per_dense_group` listet alle bekannten Gruppen des Endstands (auch ohne Fall), `ambiguities_in_dense_groups` zählt
+   Fälle in Gruppen des Endstands, `dense_group` je Fall ohne entfernte Darts. Neu: `stuck_darts[].removed`,
+   `darts_actual.limit_conflicts` (Obergrenze 3 Darts je Durchgang gilt auch für `min`). API additiv: Antwortkopf
+   `X-LocalDarts-Confirmation-Version` (GET und POST `/confirmation`) und `GET /api/matches/{id}/confirmation/version` →
+   `{"version": "<schema>:<event_seq>.<annotation_seq>"}` (404 unbekanntes Spiel, `Cache-Control: no-store`). Speicher:
+   `EventStore.match_versions(match_id)`, nur lesend. Spielkern, `MatchView` und `app.js` unverändert.

@@ -29,8 +29,9 @@ from localdarts.storage import Annotation, EventStore, StorageError
 
 from .report import save_report
 
-SCHEMA = "localdarts.pk19a-confirmation/3"  # /3 (Runde 3): tatsächliche Darts, Spannen, Gründe für „unbekannt“
+SCHEMA = "localdarts.pk19a-confirmation/4"  # /4 (Runde 4): eine Basis für dichte Gruppen, Obergrenze 3 Darts
 EXPORT_DIR = "confirmations"
+CONFIRMATION_VERSION = "X-LocalDarts-Confirmation-Version"  # Antwortkopf: Version des gelieferten Dokuments
 THROW_MODES = ("wurf", "handplatziert")
 FURTHER_DART = ("ja", "nein", "unklar")
 AMBIGUITY_MARKERS = ("kamera_zuordnung_unklar", "mehrdeutig")
@@ -47,18 +48,30 @@ DEFINITIONS = {
     "darts_actual": "tatsächliche Darts = gebuchte + bestätigte, nicht gebuchte weitere Darts. min: belegt (Antwort "
                     "„ja“ und danach im Durchgang kein Dart mehr gebucht; mehrere solche Meldungen eines Durchgangs "
                     "zählen als ein Dart). max: jede Meldung mit „ja“, „unklar“ oder ohne Antwort kann ein eigener "
-                    "ungebuchter Dart sein, höchstens 3 Darts je Durchgang. value nur bei min = max, sonst „unbekannt“",
+                    "ungebuchter Dart sein. Höchstens 3 Darts je Durchgang, auch für min: eine Antwort „ja“ bei bereits "
+                    "3 gebuchten Darts widerspricht der Obergrenze und steht in limit_conflicts (Zahl der "
+                    "Durchgänge). value nur bei min = max, sonst „unbekannt“",
     "ambiguities_per_100_darts": "Fälle / darts_actual * 100; „unbekannt“ mit Spanne, solange darts_actual offen ist",
     "ambiguities_per_100_booked_darts": "Fälle / darts * 100 (nur gebuchte Darts, zum Vergleich)",
     "further_dart_booked": "false = belegt nicht gebucht (danach kein Dart im Durchgang gebucht); null = kein "
                            "weiterer Dart (Antwort nein); „unbekannt“ = später gebuchter Dart kann es gewesen sein "
                            "oder Antwort offen/unklar",
-    "dense_group": "Spitzenabstand < 15 mm (Einfachverkettung) unter den zum Zeitpunkt steckenden Darts; true nur "
-                   "bei bekanntem dichtem Paar; false nur bei Antwort „nein“ und vollständig bekannten Lagen; sonst "
-                   "„unbekannt“ mit dense_group_reason",
-    "dense_groups": "dichte Gruppen aller Durchgänge im Endstand (gebuchte Darts, Lage = korrigiert, sonst erkannt) "
-                    "als Spanne; Darts ohne Lage und mögliche ungebuchte Darts machen sie offen",
-    "ambiguities_per_dense_group": "Fälle in dichter Gruppe / dense_groups",
+    "dense_basis": "eine Basis für alle Angaben zu dichten Gruppen: gebuchte, im Endstand nicht entfernte Darts "
+                   "eines Durchgangs mit ihrer Endlage (korrigiert, sonst erkannt); Gruppe = Einfachverkettung mit "
+                   "Spitzenabstand < 15 mm. Entfernte Darts gehören nie dazu (stuck_darts zeigt sie mit removed)",
+    "dense_group": "je Mehrdeutigkeit, auf der Basis dense_basis unter den zu ihrem Zeitpunkt steckenden Darts; true "
+                   "nur bei bekanntem dichtem Paar; false nur bei Antwort „nein“ und vollständig bekannten Lagen; "
+                   "sonst „unbekannt“ mit dense_group_reason",
+    "dense_groups": "Nenner: dichte Gruppen des Endstands aller Durchgänge (dense_basis) als Spanne; Darts ohne Lage "
+                    "und mögliche ungebuchte Darts machen sie offen",
+    "ambiguities_in_dense_groups": "Zähler: Mehrdeutigkeiten, zu deren Zeitpunkt mindestens zwei Darts einer Gruppe "
+                                   "des Endstands steckten (dense_group true). max zusätzlich „unbekannt“, sofern im "
+                                   "Durchgang eine Gruppe möglich ist. Jeder gezählte Fall liegt in einer gezählten "
+                                   "Gruppe",
+    "per_dense_group": "alle bekannten Gruppen des Endstands (auch ohne Fall) mit ihren Fällen; Summe der Fälle = "
+                       "ambiguities_in_dense_groups.min",
+    "ambiguities_per_dense_group": "ambiguities_in_dense_groups / dense_groups; „unbekannt“ mit Spanne, solange eins "
+                                   "davon offen ist; null ohne Gruppe",
 }
 LIMITATIONS = [
     {"id": "PK-19c", "decision": "E-51",
@@ -146,7 +159,7 @@ def _stuck_dart(dart) -> dict:
     else:
         position, source = None, None
     return {"dart_id": dart.dart_id, "position_mm": [float(position[0]), float(position[1])] if position else None,
-            "position_source": source}
+            "position_source": source, "removed": bool(dart.removed)}
 
 
 def _clusters(known: list[tuple[str, list[float]]]) -> list[list[int]]:
@@ -366,7 +379,9 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
             stuck_ids = stuck_before(visit_id, entry["seq"])
             before = len(stuck_ids)
             stuck = [_stuck_dart(by_id[d]) for d in stuck_ids if d in by_id]
-            dense, dense_darts, dense_reason = _dense_group(stuck, possible.get(further))
+            # Basis dense_basis: nur im Endstand nicht entfernte Darts (gleiche Basis wie der Nenner dense_groups).
+            dense, dense_darts, dense_reason = _dense_group([x for x in stuck if not x["removed"]],
+                                                            possible.get(further))
         # Wurde der weitere Dart gebucht? false nur belegt (danach im Durchgang kein Dart mehr gebucht), null ohne
         # weiteren Dart (Antwort nein), sonst „unbekannt“.
         if further == "nein":
@@ -399,40 +414,63 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
     meta_now = current_meta(annotations)
 
     # Tatsächliche Darts (Bezugsgröße der Quote je 100 Darts) und dichte Gruppen je Durchgang, als belegte Spannen.
-    unbooked_min = unbooked_max = 0
+    # Zähler und Nenner „je dichter Gruppe“ auf derselben Basis (dense_basis): Gruppen des Endstands; ein Fall zählt in
+    # der Gruppe, deren Darts zu seinem Zeitpunkt (mindestens zu zweit) steckten.
+    unbooked_min = unbooked_max = conflicts = 0
     groups_min = groups_max = visits_unknown = 0
+    in_dense_min = in_dense_max = 0
+    groups: list[dict] = []
+    empty_further = {name: 0 for name in (*FURTHER_DART, "offen")}
     for visit_id in players:
         booked = final_booked.get(visit_id, [])
         here = [a for a in ambiguities if a["visit_id"] == visit_id]
         maybe = sum(1 for a in here if a["further_dart"] in possible)
-        proven = 1 if any(a["further_dart_booked"] is False for a in here) else 0
-        extra_max = max(proven, min(MAX_DARTS_PER_VISIT - len(booked), maybe))
+        room = max(0, MAX_DARTS_PER_VISIT - len(booked))
+        claimed = 1 if any(a["further_dart_booked"] is False for a in here) else 0
+        proven = min(claimed, room)  # nie mehr als 3 Darts je Durchgang (Widerspruch wird ausgewiesen)
+        conflicts += claimed - proven
+        extra_max = max(proven, min(room, maybe))
         unbooked_min += proven
         unbooked_max += extra_max
         positions = []
+        known: list[tuple[str, list[float]]] = []
         for _, dart in booked:
             position = dart.corrected_position if dart.corrected_position is not None else dart.position
-            positions.append([float(position[0]), float(position[1])] if position is not None else None)
+            point = [float(position[0]), float(position[1])] if position is not None else None
+            positions.append(point)
+            if point is not None:
+                known.append((dart.dart_id, point))
         low, high = _visit_groups(positions, extra_max)
         groups_min, groups_max = groups_min + low, groups_max + high
         visits_unknown += low != high
-    unbooked_max += sum(1 for a in ambiguities if a["visit_id"] is None and a["further_dart"] in possible)
+        final_groups = []
+        for members in _clusters(known):
+            if len(members) >= 2:
+                ids = [known[i][0] for i in members]
+                final_groups.append({"group_id": f"{visit_id}:{'+'.join(ids)}", "visit_id": visit_id, "darts": ids,
+                                     "ambiguities": 0, "further_dart": dict(empty_further)})
+        groups.extend(final_groups)
+        for item in here:
+            if item["dense_group"] is True:
+                owner = next(g for g in final_groups if set(item["dense_group_darts"]) <= set(g["darts"]))
+                owner["ambiguities"] += 1
+                owner["further_dart"][item["further_dart"]] += 1
+                in_dense_min += 1
+                in_dense_max += 1
+            elif item["dense_group"] == UNKNOWN and high > 0:
+                in_dense_max += 1  # kann in einer Gruppe dieses Durchgangs liegen
+    unknown_visit = [a for a in ambiguities if a["visit_id"] is None]
+    unbooked_max += sum(1 for a in unknown_visit if a["further_dart"] in possible)
+    if groups_max > 0:
+        in_dense_max += len(unknown_visit)
     actual = (total_darts + unbooked_min, total_darts + unbooked_max)
     cases = (len(ambiguities), len(ambiguities))
     per_100, per_100_range = _rate(cases, actual, 100.0)
     per_100_booked, _ = _rate(cases, (total_darts, total_darts), 100.0)
     dense_counts = {"ja": 0, "nein": 0, UNKNOWN: 0}
-    groups: dict[tuple, dict] = {}
     for item in ambiguities:
         dense_counts["ja" if item["dense_group"] is True else "nein" if item["dense_group"] is False else UNKNOWN] += 1
-        if item["dense_group"] is True:
-            ids = tuple(item["dense_group_darts"])
-            group = groups.setdefault((item["visit_id"], ids), {
-                "group_id": f"{item['visit_id']}:{'+'.join(ids)}", "visit_id": item["visit_id"], "darts": list(ids),
-                "ambiguities": 0, "further_dart": {name: 0 for name in (*FURTHER_DART, "offen")}})
-            group["ambiguities"] += 1
-            group["further_dart"][item["further_dart"]] += 1
-    in_dense = (dense_counts["ja"], dense_counts["ja"] + dense_counts[UNKNOWN])
+    in_dense = (in_dense_min, in_dense_max)
     per_group, per_group_range = _rate(in_dense, (groups_min, groups_max), 1.0)
     return {
         "schema": SCHEMA,
@@ -448,7 +486,8 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
                    "darts_actual": {"value": actual[0] if actual[0] == actual[1] else UNKNOWN,
                                     "min": actual[0], "max": actual[1], "booked": total_darts,
                                     "unbooked_confirmed": unbooked_min,
-                                    "unbooked_possible": unbooked_max - unbooked_min},
+                                    "unbooked_possible": unbooked_max - unbooked_min,
+                                    "limit_conflicts": conflicts},
                    "ambiguities_per_100_darts": per_100,
                    "ambiguities_per_100_darts_range": per_100_range,
                    "ambiguities_per_100_booked_darts": per_100_booked,
@@ -458,7 +497,7 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
                    "ambiguities_in_dense_groups": {"min": in_dense[0], "max": in_dense[1]},
                    "ambiguities_per_dense_group": per_group,
                    "ambiguities_per_dense_group_range": per_group_range,
-                   "per_dense_group": sorted(groups.values(), key=lambda g: g["group_id"]),
+                   "per_dense_group": sorted(groups, key=lambda g: g["group_id"]),
                    "definitions": DEFINITIONS},
         "notes": ["richtig = ausdrücklich bestätigtes Feld; korrigiert = Nutzerkorrektur laut Spielverlauf; "
                   "unklar = ausdrücklich unklar; offen = keine Angabe (keine Wahrheit).",
@@ -474,6 +513,11 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
     }
 
 
+def _version(events, annotations) -> str:
+    """Dokumentversion: ändert sich mit jedem Event und jeder Annotation des Spiels (Seq sind lückenlos)."""
+    return f"{SCHEMA}:{events[-1].seq}.{len(annotations)}"
+
+
 class Confirmations:
     """Schreibt Annotationen unter dem Store-Lock (gleiche Sperre wie Spielkommandos) und pflegt die Exportdatei."""
 
@@ -487,6 +531,10 @@ class Confirmations:
 
     # --- Lesen ---------------------------------------------------------------------
     def document(self, match_id: str) -> dict:
+        return self.versioned(match_id)[0]
+
+    def versioned(self, match_id: str) -> tuple[dict, str]:
+        """Dokument und seine Version (aus demselben, unter der Sperre gelesenen Stand)."""
         with self.store.lock:
             try:
                 events = self.store.load_events(match_id)
@@ -495,7 +543,18 @@ class Confirmations:
                     raise ConfirmationError("match_not_found", not_found=True) from exc
                 raise
             annotations = self.store.load_annotations(match_id)
-        return build_confirmation(events, annotations, generated_at=self.clock())
+        return build_confirmation(events, annotations, generated_at=self.clock()), _version(events, annotations)
+
+    def version(self, match_id: str) -> str:
+        """Version des Dokuments ohne es zu erzeugen (Invariante I-A: Anzeige erkennt jede Änderung des Dokuments,
+        auch ohne Revisionssprung des Spiels, z. B. eine weitere Sperrmeldung oder eine Angabe eines anderen Geräts)."""
+        try:
+            events, annotations = self.store.match_versions(match_id)
+        except StorageError as exc:
+            if "Unbekanntes Match" in str(exc):
+                raise ConfirmationError("match_not_found", not_found=True) from exc
+            raise
+        return f"{SCHEMA}:{events}.{annotations}"
 
     def _remember_mode(self, match_id: str, annotations) -> bool:
         """Der Cache wird immer aus dem persistierten Zustand abgeleitet, nie aus einer Anfrage."""
@@ -534,8 +593,9 @@ class Confirmations:
             annotations = self.store.load_annotations(match_id)
             self._remember_mode(match_id, annotations)  # auch bei DUPLICATE: persistierter Zustand gilt
             document = build_confirmation(events, annotations, generated_at=self.clock())
+            version = _version(events, annotations)
         saved = self.export(match_id)  # schreibt den dann aktuellen Datenbankstand, serialisiert je Spiel
-        return ("DUPLICATE" if record is None else "ACCEPTED"), document, saved
+        return ("DUPLICATE" if record is None else "ACCEPTED"), document, saved, version
 
     def _plan(self, match_id, body, events, annotations) -> tuple[str, str, dict]:
         meta = current_meta(annotations)

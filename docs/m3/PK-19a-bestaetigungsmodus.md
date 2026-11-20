@@ -1,6 +1,6 @@
 # PK-19a: Bestätigungsmodus (Testmodus)
 
-Stand 20.11.2026, Implementierung Sonnet High; Runde 2 (Nachbesserung nach Review 1, 10 Befunde); Runde 3 (E-45-Ursachenanalyse nach Review 2, Invarianten I-A/I-Z/I-S, §5) ungeprüft. Ziel: Für die nächste Aufnahmesitzung (PK-19)
+Stand 20.11.2026, Implementierung Sonnet High; Runde 2 (Nachbesserung nach Review 1, 10 Befunde); Runde 3 (E-45-Ursachenanalyse nach Review 2, Invarianten I-A/I-Z/I-S, §5); Runde 4 (Nachbesserung nach Review 3, §6) ungeprüft. Ziel: Für die nächste Aufnahmesitzung (PK-19)
 entsteht je Dart eine belastbare Wahrheit, ohne Spielregeln, Korrekturregeln oder Persistenz des Spiels zu ändern.
 Der Modus ist **standardmäßig aus**, wird je Spiel eingeschaltet und blockiert das Spiel nie.
 
@@ -35,13 +35,13 @@ Im Spielbildschirm gibt es unter den Aktionen den Bereich **Testmodus / Bestäti
 Datei `<data-dir>/confirmations/<match_id>.json` (Datenstamm wie Datenbank und `reports/`, per `--data-dir` konfigurierbar,
 außerhalb des Repositorys; atomar geschrieben wie der Spielbericht). Sie wird bei jeder Angabe, bei jeder Spielwirkung
 (auch Korrekturen) und beim Serverstart aus der Datenbank neu erzeugt, ist also eine **abgeleitete** Sicht. Schema
-`localdarts.pk19a-confirmation/3` (seit Runde 3, §5). Pro Datei ein Spiel (ein JSON-Dokument; alle Spiele einer Sitzung liegen nebeneinander).
+`localdarts.pk19a-confirmation/4` (seit Runde 4, §6; /3 seit Runde 3, §5). Pro Datei ein Spiel (ein JSON-Dokument; alle Spiele einer Sitzung liegen nebeneinander).
 
 Wichtige Felder (Beispiel gekürzt, erzeugt mit `build_confirmation`):
 
 ```json
 {
- "schema": "localdarts.pk19a-confirmation/3", "generated_at": 100.0, "match_id": "beispiel",
+ "schema": "localdarts.pk19a-confirmation/4", "generated_at": 100.0, "match_id": "beispiel",
  "meta": {"confirmation_mode": true, "throw_mode": "wurf", "dart_model": "schwarz"},
  "darts": [
   {"dart_id": "v0001-d1", "visit_no": 1, "slot": 1, "command_id": "live:b1:1:2",
@@ -59,7 +59,7 @@ Wichtige Felder (Beispiel gekürzt, erzeugt mit `build_confirmation`):
  "counts": {"darts": 2, "richtig": 1, "korrigiert": 1, "unklar": 0, "offen": 0, "entfernt": 0, "ambiguities": 1,
             "further_dart": {"ja": 1, "nein": 0, "unklar": 0, "offen": 0},
             "darts_actual": {"value": "unbekannt", "min": 2, "max": 3, "booked": 2, "unbooked_confirmed": 0,
-                             "unbooked_possible": 1},
+                             "unbooked_possible": 1, "limit_conflicts": 0},
             "ambiguities_per_100_darts": "unbekannt", "ambiguities_per_100_darts_range": [33.33, 50.0],
             "ambiguities_per_100_booked_darts": 50.0}, "definitions": {"...": "..."}, "limitations": [{"id": "PK-19c"}]
 }
@@ -71,10 +71,11 @@ Wichtige Felder (Beispiel gekürzt, erzeugt mit `build_confirmation`):
 - Zeile je Dart zusätzlich: `dart_rev` (Revision des Darts), `current_field` (aktuelles Feld), `verdict_field` (Feld, auf das sich die Angabe bezog).
   `unklar` nach späterer Korrektur: `verdict: "unklar"`, `current_field` = korrigiertes Feld, `replay_truth_class: nicht_vergleichbar`
   (`nutzer_unklar`); es gibt nie eine Klasse `bestaetigt…` daraus.
-- Mehrdeutigkeit zusätzlich: `capture_reason`, `stuck_darts` (Spitzenlagen in mm der zum Zeitpunkt steckenden Darts des Besuchs),
-  `dense_group` (true | false | `"unbekannt"`), `dense_group_darts`. `counts.dense_group` zählt ja/nein/unbekannt,
-  `counts.per_dense_group` zählt je dichter Gruppe (Abstand < 15 mm, Einfachverkettung). Lage = korrigierte Lage, sonst erkannte
-  Lage, sonst unbekannt; fehlt eine Lage und gibt es kein bekanntes dichtes Paar, steht ehrlich `"unbekannt"`.
+- Mehrdeutigkeit zusätzlich: `capture_reason`, `stuck_darts` (Spitzenlagen in mm der zum Zeitpunkt steckenden Darts des Besuchs,
+  mit `removed`), `dense_group` (true | false | `"unbekannt"`), `dense_group_darts`. `counts.dense_group` zählt ja/nein/unbekannt,
+  `counts.per_dense_group` listet die dichten Gruppen des Endstands mit ihren Fällen (Abstand < 15 mm, Einfachverkettung; Basis
+  `dense_basis`, §6). Lage = korrigierte Lage, sonst erkannte Lage, sonst unbekannt; fehlt eine Lage und gibt es kein bekanntes
+  dichtes Paar, steht ehrlich `"unbekannt"`.
 - **Capture bei Mehrdeutigkeiten (E-48, ehrlicher Stand):** Der Vision-Worker liefert derzeit nur für gebuchte Darts eine
   `capture_ref`, **nicht** für `kamera_zuordnung_unklar`. Mehrdeutigkeiten haben daher `capture: null` mit
   `capture_reason: "worker_ohne_capture_referenz"` (manuell gemeldete: `manuell_ohne_aufnahme`). Der Worker wurde bewusst nicht
@@ -119,8 +120,8 @@ mit den Capture-Zeilen verbunden werden.
   speichert nichts; die Oberfläche lädt neu und zeigt „Die Anzeige war veraltet und wurde neu geladen. Bitte den Dart erneut prüfen.“
 - **Reihenfolge:** Exporte sind je Spiel serialisiert und schreiben den frisch gelesenen Datenbankstand; nach einer
   Capture-Verknüpfung wird die Datei neu geschrieben. Die Oberfläche verwirft Leseantworten, die vor einem Schreibvorgang
-  gestartet wurden (Generationszähler), und holt sie nach (I-A, §5). Beim Ausschalten des Testmodus und beim Zuklappen des
-  Bereichs endet der Spitzenmodus sofort.
+  gestartet wurden (Generationszähler), und holt sie nach (I-A, §5). Jede Änderung des Dokuments wird über seine Version
+  erkannt (§6). Beim Ausschalten des Testmodus und beim Zuklappen des Bereichs endet der Spitzenmodus sofort.
 - **Veraltung:** Jede Annotation speichert `event_seq` (letzter Spielevent beim Schreiben). Eine Korrektur, Rücknahme,
   Entfernung oder Wiederherstellung desselben Darts nach der Angabe macht die Angabe *richtig* ungültig; der Spielverlauf gilt.
   *Unklar* bleibt bestehen (E-50), auch wenn das Feld später korrigiert wurde.
@@ -161,3 +162,29 @@ fest und prüft sie mit dauerhaften Tests.
   **nur lesende** Verbindung (`EventStore._precheck`), damit eine abgelehnte Datei samt WAL byte-identisch bleibt (kein
   Checkpoint). `create_backup` lehnt eine nicht unterstützte Quelle vor dem Kopieren ab; `verify`/`restore` lehnen eine
   Sicherung mit nicht unterstützter Version ab.
+
+## 6. Runde 4: Nachbesserung nach Review 3
+
+- **I-A, Eingaben (Befund 1):** Neuzeichnen ersetzt nie Knoten, auf denen gerade gezeigt, getippt oder fokussiert wird.
+  Listen werden abgeglichen (Schlüssel `data-key`, vorhandene Knoten bleiben), Schaltflächen werden während eines
+  Schreibvorgangs nicht gesperrt (Angaben laufen ohnehin nacheinander), Kästchen und Felder behalten während eines
+  Schreibvorgangs den Wert des Nutzers. Vorher ersetzte das `change` beim Verlassen des Modellfelds die Schaltflächen
+  zwischen Drücken und Loslassen; „Richtig“, „Unklar“, „Spitze setzen“ und das Kästchen gingen lautlos verloren, und nach
+  einer Antwort per Tastatur fiel der Fokus auf die Seite. Eine Angabe nimmt die beim Klick angezeigte Zeile.
+- **I-A, Auslöser (Befund 3):** Der Server liefert eine **Dokumentversion** (letzte Event-Seq und letzte Annotations-Seq
+  des Spiels): Antwortkopf `X-LocalDarts-Confirmation-Version` bei GET und POST sowie die billige Abfrage
+  `GET /api/matches/{id}/confirmation/version`. Die Oberfläche prüft sie bei jedem Neuzeichnen des Spielbildschirms und
+  im Sekundentakt, solange der Bereich offen oder der Testmodus an ist, und lädt bei Abweichung nach. Damit erscheinen
+  auch eine weitere Sperrmeldung ohne Revisionssprung (`BOARD_OBSERVED` bei schon unbekanntem Board), Angaben anderer
+  Geräte und Aufnahme-Verknüpfungen. Ohne Testmodus und zugeklappt fragt die Oberfläche nichts ab.
+- **I-Z, eine Basis (Befund 2):** `dense_basis` = gebuchte, im Endstand nicht entfernte Darts eines Durchgangs mit
+  Endlage (korrigiert, sonst erkannt). Nenner `dense_groups` = dichte Gruppen des Endstands; Zähler
+  `ambiguities_in_dense_groups` = Mehrdeutigkeiten, zu deren Zeitpunkt mindestens zwei Darts einer solchen Gruppe steckten
+  (`dense_group` true), max zusätzlich „unbekannt“, sofern im Durchgang eine Gruppe möglich ist. Jeder gezählte Fall liegt
+  in genau einer gezählten Gruppe; `per_dense_group` listet alle bekannten Gruppen des Endstands, auch ohne Fall. Entfernte
+  Darts gehören nie dazu und stehen in `stuck_darts` mit `removed: true`. Vorher zählte der Zähler Gruppen mit später
+  entfernten Darts, der Nenner nicht (Quote 1,0 ohne Beleg).
+- **NIEDRIG:** `darts_actual` hält die Obergrenze 3 je Durchgang auch für `min`; eine Antwort „ja“ bei drei gebuchten Darts
+  steht in `darts_actual.limit_conflicts`. Hinweise einer Nutzerhandlung bleiben stehen, bis der Nutzer erneut handelt;
+  ein automatisches Nachladen löscht nur Lesefehler. Formatversion `/4` (geänderte Bedeutung von `per_dense_group` und
+  `ambiguities_in_dense_groups`, neue Felder `dense_basis`, `removed`, `limit_conflicts`).

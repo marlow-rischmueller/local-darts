@@ -575,6 +575,15 @@ class EventStore:
             result.append(Annotation(match_id, seq, annotation_id, kind, key, at, event_seq, data))
         return tuple(result)
 
+    def match_versions(self, match_id: str) -> tuple[int, int]:
+        """(letzte Event-Seq, letzte Annotations-Seq) eines Spiels, ohne die Daten zu laden (PK-19a: Dokumentversion)."""
+        with self._lock:
+            if not self._read("SELECT 1 FROM matches WHERE match_id=?", (match_id,)):
+                raise StorageError(f"Unbekanntes Match: {match_id}")
+            events = self._read("SELECT COALESCE(MAX(seq), 0) FROM events WHERE match_id=?", (match_id,))
+            annotations = self._read("SELECT COALESCE(MAX(seq), 0) FROM annotations WHERE match_id=?", (match_id,))
+        return int(events[0][0]), int(annotations[0][0])
+
     def annotated_matches(self) -> tuple[str, ...]:
         return tuple(r[0] for r in self._read("SELECT DISTINCT match_id FROM annotations ORDER BY match_id"))
 

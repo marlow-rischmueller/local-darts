@@ -9,12 +9,17 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const REFRESH_DELAY_MS = 300;
+const POLL_MS = 1000;
 const TIMEOUT_MS = 8000;
+const VERSION_HEADER = "X-LocalDarts-Confirmation-Version";
 
 
 // `sync`: Abgleich mit dem Server (Invariante I-A, siehe createSync): Schreibgenerationen gegen Lese-Schreib-Rennen
 // (Review 1, Befund 9) und ein geschuldetes Nachladen, das nie verworfen wird (Review 2, Befund 3).
-const ui = { matchId: null, doc: null, tipFor: null, all: false, timer: null, token: 0, sync: createSync() };
+// `version`: Dokumentversion des Servers zu `doc` (ändert sich mit jedem Event und jeder Angabe, Runde 4, Befund 3).
+// `sticky`: der angezeigte Hinweis stammt aus einer Nutzerhandlung und bleibt bis zur nächsten stehen (Runde 4).
+const ui = { matchId: null, doc: null, version: null, tipFor: null, all: false, timer: null, checkTimer: null,
+  checking: false, token: 0, sticky: false, sync: createSync() };
 const busy = () => ui.sync.busy;
 // Spielstand-Revision, die der Spielbildschirm anzeigt (app.js setzt sie bei jedem Rendern).
 const observedRevision = () => Number($("game")?.dataset.revision);
@@ -41,14 +46,17 @@ async function call(method, path, body) {
     const r = await fetch(path, init);
     let data = null;
     try { data = await r.json(); } catch { data = null; }
-    return { code: r.status, data };
+    return { code: r.status, data, version: r.headers.get(VERSION_HEADER) };
   } finally {
     clearTimeout(timer);
   }
 }
 
-function message(text) {
+// Hinweise einer Nutzerhandlung (`sticky`) bleiben stehen, bis der Nutzer erneut handelt; ein automatisches Nachladen
+// löscht nur Lesefehler (Runde 4, NIEDRIG: vorher löschte jedes Nachladen „Angabe nicht gespeichert.“ sofort).
+function message(text, sticky = true) {
   const node = $("confirm-msg");
+  ui.sticky = !!text && sticky;
   node.hidden = !text;
   node.textContent = text || "";
 }
@@ -58,7 +66,9 @@ function message(text) {
 async function refresh(note = "") {
   const id = currentMatch();
   if (!id || $("game").hidden) return;
-  if (id !== ui.matchId) { ui.matchId = id; ui.doc = null; ui.tipFor = null; ui.all = false; message(""); }
+  if (id !== ui.matchId) {
+    ui.matchId = id; ui.doc = null; ui.version = null; ui.tipFor = null; ui.all = false; message("");
+  }
   clearTimeout(ui.timer);
   ui.timer = null;
   const token = ++ui.token;
@@ -67,10 +77,34 @@ async function refresh(note = "") {
     const r = await call("GET", url(id));
     if (token !== ui.token || id !== currentMatch()) return;  // ein jüngeres Nachladen übernimmt
     if (!ui.sync.accept(ticket)) { scheduleRefresh(); return; }  // ein Schreibvorgang war schneller: Antwort veraltet
-    if (r.code === 200 && r.data?.match_id === id) { ui.doc = r.data; message(note); }
-    else { ui.sync.failed(); if (r.code !== 404) message("Bestätigungsdaten nicht lesbar."); }
-  } catch { if (token === ui.token) { ui.sync.failed(); message("Keine Verbindung für die Bestätigung."); } }
+    if (r.code === 200 && r.data?.match_id === id) {
+      ui.doc = r.data;
+      ui.version = r.version;
+      if (note) message(note); else if (!ui.sticky) message("");
+    } else { ui.sync.failed(); if (r.code !== 404) message("Bestätigungsdaten nicht lesbar.", false); }
+  } catch {
+    if (token === ui.token) { ui.sync.failed(); message("Keine Verbindung für die Bestätigung.", false); }
+  }
   render();
+}
+
+// Billige Prüfung, ob sich das Dokument auf dem Server geändert hat (Version aus Events und Angaben). Deckt alles ab,
+// was das Dokument ändert, auch ohne Revisionssprung des Spiels (Runde 4, Befund 3): weitere Sperrmeldung bei schon
+// unbekanntem Board, Angaben anderer Geräte, Aufnahme-Verknüpfungen.
+async function check() {
+  const id = currentMatch();
+  if (!id || id !== ui.matchId || $("game").hidden || ui.checking) return;
+  if (busy()) { ui.sync.changed(); return; }  // während des Schreibens: Nachladen danach (geschuldet)
+  ui.checking = true;
+  try {
+    const r = await call("GET", `${url(id)}/version`);
+    if (id === ui.matchId && r.code === 200 && r.data?.version !== ui.version) scheduleRefresh();
+  } catch { /* kein Netz: der nächste Takt prüft erneut */ } finally { ui.checking = false; }
+}
+
+function scheduleCheck() {
+  if (ui.checkTimer !== null) return;  // gedrosselt wie scheduleRefresh
+  ui.checkTimer = setTimeout(() => { ui.checkTimer = null; check(); }, REFRESH_DELAY_MS);
 }
 
 // Jede beobachtete Änderung führt zu einem Nachladen: sofort geplant oder, während eines Schreibvorgangs, geschuldet
@@ -82,13 +116,14 @@ function scheduleRefresh() {
   ui.timer = setTimeout(() => { ui.timer = null; refresh(); }, REFRESH_DELAY_MS);
 }
 
-// Spielbildschirm hat neu gerendert: nachladen, wenn das Dokument älter ist als der angezeigte Spielstand.
+// Spielbildschirm hat neu gerendert: nachladen, wenn das Dokument älter ist als der angezeigte Spielstand, sonst die
+// Dokumentversion prüfen (jedes Neuzeichnen kann eine Änderung ohne Revisionssprung bedeuten).
 function gameChanged() {
   const id = currentMatch();
   if (!id) return;
   if (id !== ui.matchId) { refresh(); return; }  // erstes Rendern oder Spielwechsel: sofort laden
-  if (!busy() && !ui.sync.owed && !docIsStale(ui.doc, id, observedRevision())) return;
-  scheduleRefresh();
+  if (busy() || ui.sync.owed || docIsStale(ui.doc, id, observedRevision())) scheduleRefresh();
+  else scheduleCheck();
 }
 
 /* Schreiben */
@@ -114,7 +149,7 @@ async function send(id, body) {
     if (r.code === 200 && r.data?.confirmation?.match_id === id) {
       ok = true;
       text = r.data.export_saved === false ? "Gespeichert, die Exportdatei konnte aber nicht geschrieben werden." : "";
-      if (id === ui.matchId) ui.doc = r.data.confirmation;  // nie das Dokument eines anderen Spiels übernehmen
+      if (id === ui.matchId) { ui.doc = r.data.confirmation; ui.version = r.version; }  // nie ein fremdes Spiel
     } else {
       text = r.code === 409 || r.code === 404 ? reasonText(r.data?.reason ?? r.data?.detail) : "Angabe nicht gespeichert.";
     }
@@ -133,72 +168,137 @@ async function send(id, body) {
 
 /* Anzeige */
 
-function button(text, onClick, { pressed = null, disabled = false } = {}) {
+// Invariante I-A, Runde 4 (Befund 1): Neuzeichnen ersetzt nie Knoten, auf denen gerade gezeigt, getippt oder
+// fokussiert wird. Schaltflächen werden während eines Schreibvorgangs nicht gesperrt (Angaben laufen ohnehin
+// nacheinander, siehe post); Listen werden abgeglichen statt ersetzt; Eingabefelder behalten während eines
+// Schreibvorgangs den Wert des Nutzers. Vorher ersetzte das `change` beim Verlassen des Modellfelds die Schaltfläche
+// zwischen Drücken und Loslassen, der Klick ging lautlos verloren.
+function button(text, onClick) {
   const b = el("button", "", text);
   b.type = "button";
-  b.disabled = disabled || busy();
-  if (pressed !== null) b.setAttribute("aria-pressed", String(pressed));
   b.addEventListener("click", onClick);
   return b;
 }
 
+const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+const setClass = (node, cls) => { if (node.className !== cls) node.className = cls; };
+const setFlag = (node, name, on) => { if (node[name] !== on) node[name] = on; };
+const setPressed = (node, on) => { if (node.getAttribute("aria-pressed") !== String(on)) node.setAttribute("aria-pressed", String(on)); };
+
+// Abgleich einer Liste: vorhandene Knoten (Schlüssel `data-key`) bleiben erhalten und werden nur aktualisiert; neue
+// entstehen, überzählige verschwinden, die Reihenfolge wird mit möglichst wenigen Verschiebungen hergestellt.
+function reconcile(list, items, keyOf, create, update) {
+  const existing = new Map([...list.children].map((node) => [node.dataset.key, node]));
+  const keep = new Set();
+  let cursor = list.firstElementChild;
+  for (const item of items) {
+    const key = keyOf(item);
+    let node = existing.get(key);
+    if (!node) { node = create(item); node.dataset.key = key; }
+    update(node, item);
+    keep.add(node);
+    if (node === cursor) cursor = cursor.nextElementSibling;
+    else list.insertBefore(node, cursor);
+  }
+  for (const node of [...list.children]) if (!keep.has(node)) node.remove();
+}
+
 function renderMeta(meta) {
-  $("confirm-mode").checked = meta.mode;
-  $("confirm-mode").disabled = busy();
-  $("confirm-fields").hidden = !meta.mode;
-  $("confirm-throw").value = meta.throwMode;
-  if (document.activeElement !== $("confirm-model")) $("confirm-model").value = meta.dartModel;
+  // Während eines Schreibvorgangs zeigt das Kästchen bzw. Feld den Wert des Nutzers (seine Angabe ist unterwegs);
+  // danach wieder den Serverstand.
+  if (!busy()) {
+    setFlag($("confirm-mode"), "checked", meta.mode);
+    if (document.activeElement !== $("confirm-throw") && $("confirm-throw").value !== meta.throwMode) {
+      $("confirm-throw").value = meta.throwMode;
+    }
+    if (document.activeElement !== $("confirm-model") && $("confirm-model").value !== meta.dartModel) {
+      $("confirm-model").value = meta.dartModel;
+    }
+  }
+  setFlag($("confirm-fields"), "hidden", !meta.mode);
+}
+
+function createDart() {
+  const li = el("li");
+  const text = el("div", "confirm-dart-text");
+  li.title_ = el("strong");
+  li.state_ = el("span", "confirm-state");
+  text.append(li.title_, li.state_);
+  // Die Angabe nimmt die Zeile, die beim Klick angezeigt war (li.row_), nie eine später geladene.
+  li.right_ = button("Richtig", () => post(verdictBody(li.row_, "richtig", uuid)));
+  li.right_.dataset.action = "richtig";
+  li.unclear_ = button("Unklar", () => post(verdictBody(li.row_, "unklar", uuid)));
+  li.unclear_.dataset.action = "unklar";
+  li.tip_ = button("Spitze setzen", () => {
+    ui.tipFor = ui.tipFor === li.row_.dart_id ? null : li.row_.dart_id;
+    render();
+  });
+  li.tip_.dataset.action = "tip";
+  li.clear_ = button("Spitze löschen", () => post(tipBody(li.row_.dart_id, null, uuid)));
+  li.clear_.dataset.action = "clear-tip";
+  const tools = el("div", "confirm-tools");
+  tools.append(li.right_, li.unclear_, li.tip_, li.clear_);
+  li.append(text, tools);
+  return li;
+}
+
+function updateDart(li, row, meta) {
+  li.row_ = row;
+  const act = actionsFor(row, meta.mode);
+  const tipActive = ui.tipFor === row.dart_id;
+  setClass(li, `confirm-dart verdict-${row.verdict}`);
+  li.dataset.dartId = row.dart_id;
+  setText(li.title_, dartTitle(row));
+  setText(li.state_, verdictLine(row));
+  setFlag(li.right_, "disabled", !act.richtig);
+  setFlag(li.unclear_, "disabled", !act.unklar);
+  setText(li.tip_, tipActive ? "Spitze: aufs Board klicken" : "Spitze setzen");
+  setFlag(li.tip_, "disabled", !act.tip);
+  setPressed(li.tip_, tipActive);
+  setFlag(li.clear_, "hidden", !act.clearTip);
 }
 
 function renderDarts(doc, meta) {
-  const list = $("confirm-darts");
-  list.replaceChildren();
-  for (const row of visibleRows(doc, ui.all)) {
-    const act = actionsFor(row, meta.mode);
-    const li = el("li", `confirm-dart verdict-${row.verdict}`);
-    li.dataset.dartId = row.dart_id;
-    const text = el("div", "confirm-dart-text");
-    text.append(el("strong", "", dartTitle(row)), el("span", "confirm-state", verdictLine(row)));
-    const tools = el("div", "confirm-tools");
-    const tipActive = ui.tipFor === row.dart_id;
-    const tip = button(tipActive ? "Spitze: aufs Board klicken" : "Spitze setzen",
-      () => { ui.tipFor = tipActive ? null : row.dart_id; render(); }, { disabled: !act.tip, pressed: tipActive });
-    tip.dataset.action = "tip";
-    const right = button("Richtig", () => post(verdictBody(row, "richtig", uuid)), { disabled: !act.richtig });
-    right.dataset.action = "richtig";
-    const unclear = button("Unklar", () => post(verdictBody(row, "unklar", uuid)), { disabled: !act.unklar });
-    unclear.dataset.action = "unklar";
-    tools.append(right, unclear, tip);
-    if (act.clearTip) tools.append(button("Spitze löschen", () => post(tipBody(row.dart_id, null, uuid))));
-    li.append(text, tools);
-    list.append(li);
-  }
+  reconcile($("confirm-darts"), visibleRows(doc, ui.all), (row) => `d:${row.dart_id}`, createDart,
+    (li, row) => updateDart(li, row, meta));
   const total = (doc.darts ?? []).filter((r) => r.verdict !== "entfernt").length;
   const more = $("confirm-more");
-  more.hidden = total <= visibleRows(doc, false).length;
-  more.textContent = ui.all ? "Nur die letzten Darts zeigen" : `Alle ${total} Darts zeigen`;
+  setFlag(more, "hidden", total <= visibleRows(doc, false).length);
+  setText(more, ui.all ? "Nur die letzten Darts zeigen" : `Alle ${total} Darts zeigen`);
+}
+
+function createAmbiguity() {
+  const li = el("li", "confirm-ambiguity");
+  li.title_ = el("strong");
+  li.note_ = el("span", "confirm-state");
+  const tools = el("div", "confirm-tools");
+  tools.append(el("span", "confirm-question", "Steckte ein weiterer Dart?"));
+  li.answers_ = {};
+  for (const [value, label] of Object.entries(FURTHER)) {
+    const b = button(label, () => post(answerBody(li.item_.key, value, null, uuid)));
+    b.dataset.answer = value;
+    li.answers_[value] = b;
+    tools.append(b);
+  }
+  li.append(li.title_, li.note_, tools);
+  return li;
+}
+
+function updateAmbiguity(li, item, meta) {
+  li.item_ = item;
+  setText(li.title_, ambiguityTitle(item));
+  setText(li.note_, item.note ? `Notiz: ${item.note}` : "");
+  setFlag(li.note_, "hidden", !item.note);
+  for (const [value, b] of Object.entries(li.answers_)) {
+    setPressed(b, item.further_dart === value);
+    setFlag(b, "disabled", !meta.mode);
+  }
 }
 
 function renderAmbiguities(doc, meta) {
-  const list = $("confirm-ambiguities");
-  list.replaceChildren();
-  for (const item of doc.ambiguities ?? []) {
-    const li = el("li", "confirm-ambiguity");
-    li.dataset.key = item.key;
-    li.append(el("strong", "", ambiguityTitle(item)));
-    if (item.note) li.append(el("span", "confirm-state", `Notiz: ${item.note}`));
-    const tools = el("div", "confirm-tools");
-    tools.append(el("span", "confirm-question", "Steckte ein weiterer Dart?"));
-    for (const [value, label] of Object.entries(FURTHER)) {
-      const b = button(label, () => post(answerBody(item.key, value, null, uuid)),
-        { pressed: item.further_dart === value, disabled: !meta.mode });
-      b.dataset.answer = value;
-      tools.append(b);
-    }
-    li.append(tools);
-    list.append(li);
-  }
-  $("confirm-ambiguity-empty").hidden = (doc.ambiguities ?? []).length > 0;
+  reconcile($("confirm-ambiguities"), doc.ambiguities ?? [], (item) => item.key, createAmbiguity,
+    (li, item) => updateAmbiguity(li, item, meta));
+  setFlag($("confirm-ambiguity-empty"), "hidden", (doc.ambiguities ?? []).length > 0);
 }
 
 function renderTips() {
@@ -209,6 +309,7 @@ function renderTips() {
   if (!layer) {
     layer = document.createElementNS(svg.namespaceURI, "g");
     layer.setAttribute("data-layer", "tips");
+    layer.setAttribute("pointer-events", "none");  // Markierungen fangen nie einen Klick ab (sie werden neu gezeichnet)
     art.append(layer);
   }
   layer.replaceChildren();
@@ -294,7 +395,12 @@ function init() {
   for (const id of ["players", "slots", "removed-darts"]) watch.observe($(id), { childList: true, subtree: true });
 
   refresh();
-  setInterval(() => { if (currentMatch() !== ui.matchId) refresh(); }, 1000);
+  // Takt: Spielwechsel laden; sonst die Dokumentversion prüfen, solange der Bereich offen oder der Testmodus an ist
+  // (Angaben anderer Geräte und Sperrmeldungen ohne Spieländerung). Ohne Testmodus und zugeklappt: keine Abfrage.
+  setInterval(() => {
+    if (currentMatch() !== ui.matchId) refresh();
+    else if ($("confirm-panel").open || metaFields(ui.doc).mode) check();
+  }, POLL_MS);
 }
 
 init();

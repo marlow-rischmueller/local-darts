@@ -204,7 +204,7 @@ def test_schema_version_three_documents_the_new_fields():
     d = driver()
     d.record("T20", position=(0.0, 103.0))
     document = doc(d, [])
-    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/3"
+    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/4"
     assert "darts_actual" in document["counts"]["definitions"]
     json.dumps(document, allow_nan=False)
 
