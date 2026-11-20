@@ -1,5 +1,181 @@
 # PK-16k – Kameraausfall im Live-Worker
 
+## Runde 7: Ansatz D und geometrische Zuordnung (E-45/E-47)
+
+Basis `03aa356`, uncommittet, unabhängiges Review ausstehend. Verbindlich ist
+die Designanalyse `.local/reviews/pk16k-design-analyse.md`, §§5.1/5.2/5.5/6/7.
+Die folgenden älteren Runden beschreiben historische Zwischenstände.
+
+Die Zeitvalidierung und Ruhebarriere bleiben: je Kamera streng fortschreitende
+Quellzeiten, Auswertung erst bei `min(t_c) >= last_motion + settle_s`.
+Das normale rauschrobuste Bewegungsmaß, Ausfall/Wiederkehr und vorgemerkter Reset
+bleiben erhalten. Bewegung entscheidet ausschließlich über Ruhe; Bewegungsgruppen,
+Intervalle, Vorbewegungsfreigabe, Ein-Kamera-Veto und Feed/Snapshot-Sonderpfad
+sind entfernt. Auch `_last_dart_at` und die nur dafür gespeicherten Kamerazeiten
+entfallen. Es gibt keine neue Schwelle und keine zusätzliche Wartefrist.
+
+**Regel E** (`_assignment_ambiguous`) erklärt jede gefundene Kandidatensicht
+durch gebuchte Darts: fehlende, geometrisch kompatible K-Sicht = SPÄTE_SICHT;
+bereits gebuchte passende Sicht mit verschwundener K-Fläche in genau dieser
+Kamera = SPÄTES_EINZELWACKELN; sonst UNABHÄNGIG. Die Kompatibilität verwendet
+`close_dart_mm`/`wobble_tip_mm`, Kandidatenspitze und beide Achsenenden sowie
+bei Einzelsicht-K beide alten Achsenenden. Schon eine unabhängige Sicht erlaubt
+den normalen Buchungspfad; Nähe, Mehrfachstruktur und Mischung begrenzen wie
+bisher die Qualität. Die Entscheidung nutzt Basisbild, Endbild und gebuchte
+Darts, keine Bewegungshistorie, identisch über `feed`, `feed_timed` und Snapshot.
+
+Alle Sichten erklärt heißt MEHRDEUTIG. `_ambiguous_assignment` kapselt den
+vorläufigen **P1**-Ausgang `GESPERRT/kamera_zuordnung_unklar` bis LEER/Reset.
+P2 (nicht haftender Hinweis und Schattendart) ist ausdrücklich nicht umgesetzt;
+Design-I10 gilt erst bei P2. Aktive P1-Tests sichern stattdessen die Haftung.
+
+**E-44 präzisiert:** Vertrag A aus `88618a8` ist wieder aktiv, einschließlich
+HB1 und der sechs Problemzustände, je beide Feed-Pfade. Die ruhigen Burstbilder
+modellieren sofortiges Erscheinen in einem lückenlosen 10-Hz-Strom; bei
+`feed_timed` bleiben relative Einzelzeiten aus `state.json` erhalten (gemessen
+bis 44,54 ms; in der Analyse auf 40 ms gerundet, keine Zeiten gekappt).
+Die sechs strikten XFAIL entfallen. Zusätzlich muss jede Erst-/Folgeplatzierung
+genau einen Treffer ergeben (32/32 und 53/53); Ziel: 121/121 Ruhe, LEER 32/32.
+Vertrag B mit tatsächlichen Archivlücken bleibt separat aktiv: nach Bildausfall
+keine automatische Freigabe bei belegtem Board, kein falsches LEER, keine
+Entnahmetreffer, jede volle Entnahme LEER, protokolliertes `accept_reference`
+als einziger Reset. Keiner der beiden Verträge belegt echte Einschlagdynamik.
+
+**Erwartungsänderungen ausdrücklich:** Die 80 dichten `leading1`-Rasterfälle
+mit Rechteck-Vorbewegung und der gemeinsame Satzzeitfall (zusammen 81) erwarten
+jetzt MEHRDEUTIG statt zwei Treffer. Das ist ein Rückschritt für diesen
+synthetischen Testaufbau: Endbilder enthalten ausschließlich komplementäre
+Sichten und sind ohne weitere Information unentscheidbar. Ohne Vorbewegung
+sperrte bereits R6. Die übrigen 426 Outage-Erwartungen bleiben unverändert.
+Die Tests interner Bewegungsattribute wurden durch beobachtbare Invarianztests
+ersetzt; Reset bestätigt dabei in beiden Varianten dasselbe Bild.
+
+Zusätzlicher Live-Zeitpfad: `vision/tools/pk16k_feed_replay.py --source <live501>
+--calibration <kalibrierung> --out <neuer Ordner>` führt dieselben gepaarten
+Captures durch beide Feed-Pfade. Pro Besuch bleibt die Maschine bestehen,
+before/after werden als 10-Hz-Modellstrom eingespielt (0,6/1,8 s); vorhandene
+relative `source_t`-Abstände bleiben erhalten. Keine direkte `_evaluate`- oder
+Basisbild-Zuweisung. Die historischen Pausen werden ausdrücklich geschlossen;
+die fehlenden Live-Zwischenbilder kann dieses Replay nicht rekonstruieren.
+Quell-/Kalibrierungshashes werden vorher/nachher verglichen.
+
+Offen bis Daueraufnahme am Dell (PK-19 K): tatsächlicher Inhaltsversatz und
+Puffer-Bursts mit frischer Empfangszeit, Verfügbarkeit von Aufnahmezeitstempeln,
+Teilsicht-/Mehrdeutigkeitsquote in echten Gruppen, einseitiges Nachschwingen
+nach Buchung sowie reale Meldelatenz/CPU-Kosten. Keine Hardware in Runde 7.
+
+### Ergebnisse Runde 7
+
+**1598 grün, 3 bekannte Drift-XFAIL, 1 optionaler SKIP,
+keine verbleibenden Fehler/XPASS**, 19 vollständige Testdateien. Nur
+SIMULIERT/REPLAY, keine volle Suite. Zwei Dateien höchstens, zweiter Start nur bei
+mindestens 6 GiB; unter 3 GiB kein Start; Safety-Sweep allein (beide regulären Seeds).
+RAM vor jeder Datei in `ram.jsonl`, Minimum der Abschlussläufe **7.127 GiB**.
+Hauptprojekt-venvs, Worktree-src, beide Datenvariablen wie R6; eindeutige TEMP-Verzeichnisse.
+`runs.jsonl` hält Befehle, Zeiten, Exitcodes und unveränderten Maschinenhash;
+`code-final.json` sichert 217 Quell-/Testdateien. Die beiden Sandbox-Lesefehler
+bei geschützter Originalkalibrierung sind mit denselben Eingaben erneut grün.
+Ein falscher CLI-Unterbefehl im Messrunner wurde vor dem gültigen Live-Lauf
+korrigiert. Frühere Fehlerlogs bleiben erhalten; bereits grüne Dateien wurden
+bei der Wiederaufnahme nicht wiederholt. Bekannte pytest-Cache-/Starlette-Warnungen.
+
+| Datei | Ergebnis | Dauer |
+|---|---|---|
+| `vision/tests/test_pk16k_assignment_invariants.py` | 328 grün | 86.46 s |
+| `vision/tests/test_pk16k_motion_episodes.py` | 39 grün | 38.74 s |
+| `vision/tests/test_pk16k_camera_outage.py` | 507 grün | 163.90 s |
+| `vision/tests/test_detection_machine.py` | 89 grün | 145.28 s |
+| `vision/tests/test_live_worker.py` | 57 grün | 66.26 s |
+| `vision/tests/test_detection_motion.py` | 45 grün | 476.88 s |
+| `vision/tests/test_pk16c_entnahme.py` | 28 grün, 3 XFAIL | 155.91 s |
+| `vision/tests/test_pk16c_review1.py` | 14 grün | 69.20 s |
+| `vision/tests/test_reference_recapture.py` | 125 grün | 152.36 s |
+| `vision/tests/test_pk16c_live_replay.py` | 2 grün | 11.23 s |
+| `vision/tests/test_pk16i_review1.py` | 10 grün | 7.28 s |
+| `vision/tests/test_pk16i_review2.py` | 23 grün | 10.56 s |
+| `vision/tests/test_replay_timing.py` | 8 grün | 1.34 s |
+| `vision/tests/test_pk16k_feed_replay.py` | 2 grün | 0.47 s |
+| `vision/tests/test_pk16j_replay.py` | 56 grün | 7.03 s |
+| `app/tests/test_pk16k_camera_outage.py` | 36 grün | 3.09 s |
+| `app/tests/test_live_bridge.py` | 70 grün | 6.58 s |
+| `vision/tests/test_detection_empty.py` | 65 grün | 334.91 s |
+| `vision/tests/test_detection_safety_sweep.py` | 94 grün, 1 SKIP | 572.86 s |
+
+### Sperrquoten, Archiv und Latenz
+
+960 deterministische Rasterläufe: je 20 Punkte, beide Feed-Pfade und 0/0,2 s
+S20-Aufnahmeversatz. Jeder Tabellenwert gilt für alle vier Varianten.
+Keine Doppelbuchung, kein unzulässiges SICHER des Folgedarts, keine fehlende
+Zweitmeldung ohne sichtbare Zuordnungssperre. Einzelpositionen in `grid.json`.
+
+| Fall (je 20 Punkte) | Sperre | Zwei Treffer | Ohne zweite Meldung und Sperre |
+|---|---|---|---|
+| Komplementär, zwei neue Sichten, Vorbewegung | 20/20 | 0/20 | 0/20 |
+| Komplementär, eine neue Sicht, Vorbewegung | 20/20 | 0/20 | 0/20 |
+| Komplementär, zwei neue Sichten, sofort | 20/20 | 0/20 | 0/20 |
+| Komplementär, eine neue Sicht, sofort | 20/20 | 0/20 | 0/20 |
+| Verdeckung, Fernpunkt, sofort | 0/20 | 20/20 | 0/20 |
+| Verdeckung, Fernpunkt, spätere Einzelbewegung | 0/20 | 20/20 | 0/20 |
+| Verdeckung, dicht, Vorbewegung | 2/20 | 18/20 | 0/20 |
+| Verdeckung, dicht, spätere Einzelbewegung | 2/20 | 18/20 | 0/20 |
+| Gebuchte unveränderte Kamera, eine neue Sicht, Vorbewegung | 0/20 | 20/20 | 0/20 |
+| Gebuchte unveränderte Kamera, eine neue Sicht, sofort | 0/20 | 20/20 | 0/20 |
+| Gebuchte unveränderte Kameras, zwei neue Sichten, Vorbewegung | 0/20 | 20/20 | 0/20 |
+| Gebuchte unveränderte Kameras, zwei neue Sichten, sofort | 0/20 | 20/20 | 0/20 |
+
+Die 2/20 dichten Verdeckungsfälle sind `(-4,-3)` und `(4,3)`:
+S15 liefert `zu_klein`; verwertbar bleibt nur die komplementäre S20-Sicht.
+Die Erklärung folgt jetzt Regel E, nicht einem Ein-Kamera-Veto. Neu instrumentiert:
+`occluded-dense-trace.json`. Bei tatsächlich unabhängigen Sichten 20/20 zweite
+Treffer mit/ohne Zwischenbewegung. Gegenprobe 2-/3-mm-Folgedarts bleibt grün.
+Rückschritt R6 → R7 bei komplementären zwei Sichten mit synthetischer Vorbewegung:
+0/20 → 20/20 Sperren; ohne Vorbewegung schon zuvor 20/20. Keine reale Sperrquote.
+
+Neuer vollständiger Archivbeleg: **121/121 RUHE, Erstwurf 32/32, Folgewurf 53/53
+je genau ein Treffer, LEER 32/32**, keine Entnahmetreffer/falsches LEER.
+Beide Feed-Pfade aktiv grün; zusätzlicher Einzelzustandsbeleg in
+`current-old-contract.json`/`archive-summary.json` (gleicher Vertrag wie Rotprobe).
+Die Lückenverträge bleiben aktiv grün.
+
+Latenz wie E-41: 60 Erstwurfproben (vier Zeitursprünge, jede
+Kamera, 0…0,4 s Versatz), Vergleich gegen `f8baa8c.feed`:
+**-0.1…+0.4 s zusätzlich**,
+bis 0,3 s Versatz maximal **+0.0 s**.
+24 Verdeckungs-/Einzelbewegungs-Folgewürfe:
+**0.3…0.7 s** nach letzter Bewegungs-Quellzeit.
+`latency-phases.json`, `latency-following.json`. Keine zusätzliche Wartefrist.
+P1-gesperrte Fälle haben keine automatische Meldelatenz. 10-Hz-Simulation,
+kein neuer USB-/Dell-Livenachweis.
+
+### Live-Replay einschließlich Zeitpfad
+
+Standbild-Replay: **244/244 exakt identisch** zu `.local/pk16j/pk16k-live`, gleiche
+IDs und Kalibrierungsprüfungen, sieben Sitzungen. Keine Verluste/Zusätze/Feldwechsel,
+Replayfehler oder Vergleichswarnungen. Quellen unverändert; `replay-equivalence.json`.
+
+Zusätzlich dieselben echten Captures als Folge before → after durch die echte
+Maschine, ohne direkten `_evaluate`-Aufruf. Pro Besuch Maschine/gebuchte Darts
+behalten; relative archivierte Einzelzeiten erhalten; historische Pausen geschlossen.
+Das ist ein **Feed-Modellreplay gepaarter Captures**, keine nachträglich erfundene
+Daueraufnahme. Vorher-Phasen-Meldungen werden separat protokolliert und nicht versteckt.
+
+| Pfad | Objekte / ausgewertet | After-Treffer | Before-Treffer | Zuordnungssperren | Abweichende Snapshot-Ergebnisse |
+|---|---|---|---|---|---|
+| `feed` | 244 / 180 | 180 | 0 | 0 | 0 |
+| `feed_timed` | 244 / 180 | 180 | 0 | 0 | 0 |
+
+Beide Zeitpfade: 0 unterschiedliche Entscheidungen/Positionen
+untereinander. Details, IDs und alle Sperr-/Grenzmeldungen in `feed-summary.json`,
+`live-feed/<Pfad>/darts.jsonl`. Quellen unverändert, keine Eingabefehler.
+Keine fehlenden originalen Einzelzeiten, keine Meldung in der Before-Phase,
+keine Mehrfachmeldung über beide Modellphasen. Alle 180 Wurfresultate in
+Position/Qualität/Feld identisch zum Snapshot; die übrigen 64 Objekte sind
+Board-/Referenz-Captures, wie dort ohne Wurfauswertung. Der Feed-Adapter
+übernimmt Basis/Zustand ausschließlich über die Maschinenpfade. Das ist keine
+gemessene Live-Fehlerquote: echte Würfe, Entnahmen, Pausen und Kamerafrische
+zwischen Captures fehlen weiterhin (PK-19 K).
+
+
 ## Nachbesserung Runde 6 (Basis 8975859, E-41/E-44)
 
 ### Pflichtsichten und haftender Bewegungsnachweis

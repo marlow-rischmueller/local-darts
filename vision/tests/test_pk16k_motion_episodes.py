@@ -1,4 +1,4 @@
-"""PK-16k R6: verdeckte Sichten und haftende Bewegung, ohne Kamerazugriff."""
+"""PK-16k R3/R6-Reproduktionen: verdeckte Sichten, bewegungsinvariant; keine Kamera."""
 from pathlib import Path
 
 import cv2
@@ -48,7 +48,7 @@ def following_worker(monkeypatch, timed, first_ticks, tail):
 
 def assert_two_clean_hits(worker):
     machine = worker.worker._machine
-    assert len(worker.messages("dart")) == 2, (machine.state, machine._board_evidence, machine._motion_at)
+    assert len(worker.messages("dart")) == 2, (machine.state, machine._board_evidence)
     assert machine.state == "RUHE"
     assert not worker.worker._untrusted
     assert all(row["status"] == "FRISCH" for row in worker.source.status().values())
@@ -67,10 +67,9 @@ def test_review6_later_single_motion_keeps_common_evidence(monkeypatch, timed, f
 
 
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
-def test_review6_motion_proof_is_consumed_by_the_next_booking(monkeypatch, timed):
+def test_review7_motion_before_booking_cannot_release_a_later_old_view(monkeypatch, timed):
     worker = following_worker(monkeypatch, timed, 18, tail=True)
     assert_two_clean_hits(worker)
-    assert not worker.worker._machine._motion_groups
     worker.hold("complete")  # S16 liefert nun erst die verspätete Sicht des zweiten Darts.
     assert len(worker.messages("dart")) == 2
     assert worker.worker._machine.board is BoardObservation.UNBEKANNT
@@ -78,25 +77,32 @@ def test_review6_motion_proof_is_consumed_by_the_next_booking(monkeypatch, timed
 
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
 @pytest.mark.parametrize("action", ("reset", "loss", "removal"))
-def test_review6_reset_loss_and_removal_clear_motion_proof(monkeypatch, timed, action):
+def test_i3_reset_loss_and_removal_are_invariant_to_intermediate_motion(monkeypatch, timed, action):
     original = outage.images
     monkeypatch.setattr(outage, "images", lambda scene, index: following_frames(original, scene, index))
-    worker = Harness()
-    machine = worker.worker._machine
-    if not timed:
-        monkeypatch.setattr(machine, "feed_timed", lambda frames, at, times: machine.feed(frames, at))
-    worker.hold("first")
-    worker.step("common")
-    assert frozenset(("S15", "S20")) in machine._motion_groups
-    if action == "reset":
-        machine.reset_visit()
-    elif action == "loss":
-        worker.step("second", drop=IDS)
-    else:
-        worker.hold("empty")
-        assert machine.confirmed_empty
-    assert not machine._motion_groups and not machine._motion_intervals
-    assert len(worker.messages("dart")) == 1
+    results = []
+    for intermediate in (False, True):
+        worker = Harness()
+        machine = worker.worker._machine
+        if not timed:
+            monkeypatch.setattr(machine, "feed_timed", lambda frames, at, times, m=machine: m.feed(frames, at))
+        worker.hold("first")
+        if intermediate:
+            worker.step("common")
+        if action == "reset":
+            # Gleiche Reset-Basis in beiden Varianten; sonst bestätigt Reset
+            # verschiedene Boardbilder und I3 wäre nicht anwendbar.
+            worker.step("second")
+            machine.reset_visit()
+        elif action == "loss":
+            worker.step("second", drop=IDS)
+        else:
+            worker.hold("empty")
+            assert machine.confirmed_empty
+        worker.hold("second")
+        results.append(([(r["segment"], r["quality"]) for r in worker.messages("dart")],
+                        machine.state, machine.board, machine._board_evidence))
+    assert results[0] == results[1]
 
 
 def test_review6_source_motion_is_after_booked_images_not_after_dispatch():
