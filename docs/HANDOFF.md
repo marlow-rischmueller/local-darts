@@ -92,7 +92,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   Codex-High-Session ab 17:22 (Auftrag `.local/prompts/pk16k-impl-7.md`, Protokoll `.local/reviews/pk16k-impl-7.log`,
   Bericht `pk16k-impl-7.md`). **Offene Nutzer-Produktentscheidung:** Ausgang MEHRDEUTIG P1 (Sperre) vs. P2 (Hinweis,
   Schattendart, Folgewürfe laufen weiter).
-- **PK-18b Runde 5 (Gestenumbau)** läuft (frischer Sonnet High, nach Limit-Reset fortgesetzt).
+- **PK-18b Runde 5 (Gestenumbau)** fertig, `991cb78`: Besitz der Zeigerfolge bei `pointerdown`, `finishSequence()`,
+  `correctAt()`, Zustand `aborted`; Flags entfallen. 29 neue Browsertests (22-Zeilen-Tabelle, 11 rot auf `0f4421e`),
+  10 Node. App 1291 grün/4 Skips, Node 334, Korrektur-Browser 56. **Review 5 läuft** (Reviewer aus Review 4,
+  Opus High, nicht Implementierer; Browserproben nur ohne laufenden Codex), Bericht `.local/reviews/pk18b-review-5.md`.
 - (erledigt) Offen beim Nutzer: Freigabe, die abgebrochenen Tests neu zu starten (PK-16k Safety-Sweep + App-Teil; PK-18b
   App-Suite), nacheinander ohne parallele Agenten.
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
