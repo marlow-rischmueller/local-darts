@@ -1,5 +1,45 @@
 # PK-16k – Kameraausfall im Live-Worker
 
+## Nachbesserung Runde 5 (E-44, Basis ca396eb)
+
+Managerentscheidung vom 20.11.2026: Die ruhigen Dev-/Probe-Dreierbursts mit
+6–376 s Aufzeichnungslücke enthalten die Würfe/Entnahmen dazwischen nicht.
+Sie können keinen kontinuierlichen Bewegungsnachweis liefern. Die Produktion
+sperrt bei fehlendem Nachweis korrekt; **keine Produktionsänderung in Runde 5**.
+
+Genau drei Motion-Testfunktionen mit je zwei Feed-Parametrisierungen (HB1-
+Vorbedingung, Gesamt-Ruhetest, sechs Zielzustände) tragen nun `xfail(strict=True)`.
+Ihre ursprünglichen Assertions bleiben unverändert; ein unerwartetes Bestehen
+wird zum Fehler. Grund exakt:
+
+> E-44: Archiv ohne kontinuierlichen Bewegungsstrom (Lücken > max_frame_gap_s); Nachweis braucht Daueraufnahme PK-19 Zeile K
+
+Sechs zusätzliche **aktive** Sicherheitsprüfungen je Feed-Pfad verwenden denselben
+gemeinsamen Lückenhelfer über alle Dev-/Probe-Szenen: kein falsches LEER, kein
+Entnahmetreffer, keine Buchung ohne aufgezeichneten gemeinsamen Bewegungsnachweis,
+kein dauerhaftes `BEWEGUNG`, vollständige Entnahmen enden `LEER/RUHE`, P02-Before
+erreicht nach protokolliertem `accept_reference` Ruhe ohne Phantomtreffer/LEER.
+Die Replay-Ergebnisse werden pro Feed-Pfad einmal berechnet, ohne Bilder zu halten.
+
+Der kontinuierliche Echtdaten-Nachweis und die reale Sperrhäufigkeit bleiben offen.
+Beides ist Hardware-Prüfpunkt; der Aufnahmebedarf steht in PK-19 Zeile K
+(Daueraufnahme aller drei Kameras mit Einzelzeiten, einschließlich Entnahmen).
+Keine Aufnahme und kein Kamerazugriff in dieser Runde.
+
+| Datei (vollständig, einzeln nacheinander) | Ergebnis | Laufzeit |
+|---|---|---|
+| `vision/tests/test_detection_motion.py` | 39 bestanden, 6 XFAIL | 407.65 s |
+| `vision/tests/test_detection_empty.py` | 65 bestanden | 353.01 s |
+| `vision/tests/test_replay_timing.py` | 8 bestanden | 1.34 s |
+
+Ergebnis am 20.11.2026: **112 bestanden, genau 6 strikte XFAIL, 0 Fehler/XPASS/SKIP**.
+Die zwölf neuen aktiven Archivfälle (sechs Eigenschaften × zwei Feed-Pfade) sind
+bestanden. AST-Vergleich: alle 24 bisherigen Testkörper unverändert. Nur genau die
+sechs beauftragten Parametrisierungen sind als XFAIL markiert; keine aktive
+Sicherheitsprüfung ist XFAIL. Hauptprojekt-Vision-venv, cwd `vision/`, Worktree-
+`PYTHONPATH`, beide vorgegebenen Datenvariablen. Logs: `.local/pk16k-r5/`.
+
+
 ## Nachbesserung Runde 4 (Basis 55b419e, E-41)
 
 Uncommittet, unabhängiges Review ausstehend. Diese Runde ersetzt den zeitlichen
