@@ -114,6 +114,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   rückläufige Zeiten bei Offsetwechsel (`pk16k_feed_replay.py:61`). Bestätigt: 121/121, 53/53, 481/1, 81 Änderungen
   sachgerecht. Nächster Schritt: Opus-Analyst präzisiert Regel E (Nachtrag in `pk16k-design-analyse.md`), danach
   Codex Runde 8.
+- **Nachtrag Designanalyse fertig** (N1–N5): Regel E + VERVOLLSTÄNDIGUNG/ANWACHSEN (K ≥ 2 Sichten); weitere Lücken
+  `tip_half`, `wide` gefunden; Prototyp 16/16 eine Buchung, alter Vertrag grün, Invarianten 328/328. Restrisiko:
+  seitliches Anwachsen in ≥ 2 Kameras. **Runde 8** Auftrag `.local/prompts/pk16k-impl-8.md`, startet nach PK-19a-Review
+  (eine Codex-Session).
 - **PK-19a Implementierung fertig** (`9772770`, Sonnet High): Schema v2 `annotations` (append-only), Export
   `confirmations/<match_id>.json`, Panel „Testmodus / Bestätigung“; Einzeldateien 828 grün + Edge-Dateien grün, Node 341;
   E-50 dokumentiert. **Review 1 läuft** (frischer Codex High read-only, Prompt `.local/reviews/pk19a-review-prompt-1.md`,
