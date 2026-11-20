@@ -122,6 +122,13 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   `confirmations/<match_id>.json`, Panel „Testmodus / Bestätigung“; Einzeldateien 828 grün + Edge-Dateien grün, Node 341;
   E-50 dokumentiert. **Review 1 läuft** (frischer Codex High read-only, Prompt `.local/reviews/pk19a-review-prompt-1.md`,
   Log `pk19a-review-1.log`). Volle App-Suite auf dem Branch noch nicht gelaufen.
+- **PK-19a Review 1 NACHBESSERN** (Codex Session `01a1fa1b-d4d2-7ae1-8372-67efe639d50b`, `.local/reviews/pk19a-review-1.md`):
+  10× MITTEL (Migration ändert abgelehnte Datei/ungeprüfte Trigger; append-only per INSERT OR REPLACE umgehbar;
+  „unklar“ nach Korrektur verloren; veraltete Anzeige bestätigt anderes Feld; Exportreihenfolge; Capture-Link fehlt im
+  Export; E-48 ohne Capture und ohne Dichte-Gruppen-Auswertung; Moduscache bei DUPLICATE; UI-GET-Rennen; Spitzenmodus
+  nach Ausschalten). **Runde 2 läuft** (frischer Sonnet High, kein `vision/`-Eingriff).
+- **PK-16k Runde 8 läuft** (frische Codex High Session, Auftrag `.local/prompts/pk16k-impl-8.md`, Log
+  `.local/reviews/pk16k-impl-8.log`, Bericht `pk16k-impl-8.md`).
 - (alt) **PK-19a Bestätigungsmodus läuft** (Sonnet High, Worktree `.local/worktrees/pk19a`, Branch
   `feature/pk19a-bestaetigung` ab `bc1c886`, `app/.venv` Verknüpfung); `pk16j_replay.py` bewusst unberührt (Konflikt
   mit PK-16k), Adapter nach PK-16k-Merge. PK-18a wartet auf PK-16k-Merge (berührt `live.py`).
