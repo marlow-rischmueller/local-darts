@@ -278,6 +278,22 @@ def _check_events(conn: sqlite3.Connection, problems: list[str]) -> None:
             problems.append(f"Replay von {match_id} scheitert: {exc}")
 
 
+def _check_annotations(conn: sqlite3.Connection, problems: list[str]) -> None:
+    """Annotationen (PK-19a): lückenlose seq je Match und lesbares JSON."""
+    last: dict[str, int] = {}
+    for match_id, seq, data_json in conn.execute("SELECT match_id, seq, data_json FROM annotations ORDER BY match_id, seq"):
+        if seq != last.get(match_id, 0) + 1:
+            problems.append(f"Annotation: Lücke in seq von {match_id}")
+            return
+        last[match_id] = seq
+        try:
+            if not isinstance(json.loads(data_json), dict):
+                raise ValueError("kein Objekt")
+        except ValueError:
+            problems.append(f"Annotation {match_id}/{seq} nicht lesbar")
+            return
+
+
 def _check_db(path: Path, problems: list[str]) -> int | None:
     """Liest nur (immutable): Die Prüfung legt keine -wal/-shm an und ändert die Generation nie."""
     try:
@@ -299,6 +315,8 @@ def _check_db(path: Path, problems: list[str]) -> int | None:
             if conn.execute("PRAGMA foreign_key_list(events)").fetchall() != expected_fk:
                 problems.append("Fremdschlüsseldefinition von events weicht vom Schema ab")
             _check_events(conn, problems)
+            if version >= 2:
+                _check_annotations(conn, problems)
             return version
     except (sqlite3.Error, StorageError, ValueError) as exc:
         problems.append(f"Datenbank nicht lesbar: {exc}")

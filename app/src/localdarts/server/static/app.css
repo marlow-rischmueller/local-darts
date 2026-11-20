@@ -160,7 +160,9 @@ h2 { font-size: 1.1em; }
 #board-panel { grid-area: board; min-width: 0; text-align: center; }
 #board-host { line-height: 0; position: relative; width: fit-content; max-width: 100%; margin-inline: auto; }
 .dartboard { display: block; width: min(90vw, 49vh); max-width: 100%; height: auto; margin: auto; }
-#diagnostics { grid-area: details; min-width: 0; font-size: .8em; }
+.details-area { grid-area: details; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); }
+.details-area > details { flex: 1 1 18em; }
+#diagnostics { min-width: 0; font-size: .8em; }
 #diagnostic-json { max-height: 45vh; max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .removed-darts { grid-column: 1 / -1; font-size: .7em; }
 .removed-row { display: flex; flex-wrap: wrap; gap: var(--gap); align-items: center; }
@@ -230,3 +232,27 @@ h2 { font-size: 1.1em; }
   color: var(--accent); background: rgba(0, 0, 0, .65); }
 .target-outline { fill: none; stroke: var(--accent); stroke-width: 1.4; pointer-events: none; }
 .origin-ghost { fill: none; stroke: #fff; stroke-width: .6; stroke-dasharray: 1.5 1.5; pointer-events: none; }
+
+/* PK-19a: Testmodus / Bestätigung. Zusätzliche Meta-Angaben; blockiert das Spiel nie. */
+.confirm-panel { padding: 0; }
+.confirm-panel > summary { cursor: pointer; }
+.confirm-inner { display: grid; gap: var(--gap); padding: .5em .7em; border: .1em solid #2a3344; border-radius: .5em; background: var(--panel); }
+.confirm-panel h3 { margin: 0; font-size: 1em; }
+.confirm-switch { display: flex; gap: .5em; align-items: center; font-weight: 700; }
+.confirm-switch input { inline-size: 1.4em; block-size: 1.4em; }
+.confirm-fields { display: flex; flex-wrap: wrap; gap: var(--gap); align-items: end; }
+.confirm-fields .hint { flex-basis: 100%; }
+.confirm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .4em; }
+.confirm-dart, .confirm-ambiguity { display: grid; gap: .3em; padding: .3em .5em; border: .1em solid #2a3344; border-radius: .4em; }
+.confirm-dart.verdict-richtig { border-color: var(--ok); }
+.confirm-dart.verdict-korrigiert { border-color: var(--accent); }
+.confirm-dart.verdict-unklar { border-color: var(--warn); }
+.confirm-dart-text { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: baseline; }
+.confirm-state { color: var(--dim); font-size: .85em; }
+.confirm-tools { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; }
+.confirm-tools button { min-height: 2.6em; }
+.confirm-report { display: flex; flex-wrap: wrap; gap: .4em; }
+.confirm-report input { flex: 1 1 12em; }
+#confirm-download { color: var(--accent); }
+.tip-mark { fill: none; stroke: #4bd2ff; stroke-width: 1.2; pointer-events: none; }
+.dartboard.tip-mode { cursor: crosshair; outline: .2em solid #4bd2ff; }

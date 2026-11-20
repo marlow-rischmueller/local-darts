@@ -219,6 +219,7 @@ class LiveBridge:
         on_change: Callable[[str, str | None], None] | None = None,
         wait: Callable[[float, threading.Event], bool] | None = None,
         boot_id: str | None = None,
+        on_capture: Callable[[str, str, dict], None] | None = None,
     ) -> None:
         self._command = list(command) if command else None  # None: abgeschaltet
         self._boot_id = uuid4().hex if boot_id is None else boot_id
@@ -226,6 +227,7 @@ class LiveBridge:
         self._clock = clock
         self._spawn = spawn or _popen
         self._on_change = on_change or (lambda _kind, _match_id: None)
+        self._on_capture = on_capture  # PK-19a: (match_id, command_id, capture_ref) nach angenommenem Kommando
         self._wait = wait or (lambda seconds, stopped: stopped.wait(seconds))
         self._lock = threading.RLock()
         self._sync_lock = threading.RLock()  # Nach dem Sitzungslock: Bindung und Kommando atomar.
@@ -868,7 +870,8 @@ class LiveBridge:
                     return
                 command = ObserveBoard(self._command_id(run, seq), self._clock(), state,
                                        evidence=evidence, visit_id=run.sent_visit)
-                self._forward(match_id, session, command)
+                if self._forward(match_id, session, command).status == "ACCEPTED":
+                    self._report_capture(match_id, command.command_id, message.get("capture_ref"))
 
     def _on_dart(self, run: _Run, message: dict) -> None:
         if self._reference_in_progress():
@@ -920,9 +923,18 @@ class LiveBridge:
                 self._count("no_hit")
                 self._publish_status(notice="kein_treffer")
                 return
-            self._record_dart(run, match_id, session, seq, segment, position, quality)
+            self._record_dart(run, match_id, session, seq, segment, position, quality, message.get("capture_ref"))
 
-    def _record_dart(self, run, match_id, session, seq, segment, position, quality) -> None:
+    def _report_capture(self, match_id: str, command_id: str, capture_ref) -> None:
+        """Aufnahme-Referenz an die Bestätigungsablage melden. Fehler dort dürfen das Spiel nie stören."""
+        if self._on_capture is None or not isinstance(capture_ref, dict):
+            return
+        try:
+            self._on_capture(match_id, command_id, copy.deepcopy(capture_ref))
+        except Exception:  # noqa: BLE001
+            log.exception("Aufnahme-Referenz %s nicht gemeldet", command_id)
+
+    def _record_dart(self, run, match_id, session, seq, segment, position, quality, capture_ref=None) -> None:
         command = RecordDart(
             command_id=self._command_id(run, seq),
             at=self._clock(),
@@ -935,6 +947,7 @@ class LiveBridge:
         )
         if self._forward(match_id, session, command).status == "ACCEPTED":
             self._publish_status(notice=None, board_evidence=None)
+            self._report_capture(match_id, command.command_id, capture_ref)
 
     def _command_id(self, run: _Run, seq: int | str) -> str:
         return f"live:{self._boot_id}:{run.number}:{seq}"

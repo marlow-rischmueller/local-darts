@@ -23,8 +23,9 @@ from localdarts.live import LiveBridge
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
 
 from .hub import Hub, Subscription
+from .confirmation import EXPORT_DIR, Confirmations, ConfirmationError
 from .report import build_report, report_filename, save_report
-from .schemas import COMMAND, NewMatch, ReferenceRecaptureRequest
+from .schemas import ANNOTATION, COMMAND, NewMatch, ReferenceRecaptureRequest
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
 from .settings import Settings
@@ -78,10 +79,13 @@ class Matches:
         self._sessions: dict[str, GameSession] = {}
         self.report_dir = report_dir
         self.report_status: dict[str, dict] = {}
+        self.confirmations: Confirmations | None = None  # PK-19a: Exportdatei nach Spielkommandos mitführen
         self._lock = threading.RLock()
 
     def _publish(self, match_id: str, view: MatchView) -> None:
         report = self._save_report(match_id)
+        if self.confirmations is not None:
+            self.confirmations.save(match_id)  # best effort, stört das Spiel nie
         self.hub.publish(match_id, {"type": "state", "state": state_json(view), "report": report})
 
     def _save_report(self, match_id: str) -> dict:
@@ -232,6 +236,9 @@ def create_app(
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     store = EventStore(settings.data_dir / _DB_FILE)
     matches = Matches(store, Hub(), clock, settings.data_dir / "reports")
+    confirmations = Confirmations(store, clock, settings.data_dir / EXPORT_DIR)
+    matches.confirmations = confirmations
+    confirmations.rebuild_all()  # Absturzfolge: Exportdateien aus der Datenbank neu schreiben
 
     def live_changed(kind: str, match_id: str | None) -> None:
         if match_id is None:
@@ -241,7 +248,8 @@ def create_app(
         else:
             matches.hub.publish(match_id, {"type": "live", "live": bridge.status()})
 
-    bridge = LiveBridge(settings.live_worker, matches.live_session, clock, spawn=live_spawn, on_change=live_changed)
+    bridge = LiveBridge(settings.live_worker, matches.live_session, clock, spawn=live_spawn, on_change=live_changed,
+                        on_capture=confirmations.link_capture)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -261,6 +269,7 @@ def create_app(
     )
     app.state.matches = matches
     app.state.live = bridge
+    app.state.confirmations = confirmations
     app.add_middleware(SecurityMiddleware, settings=settings)
     for error in _STORE_ERRORS:
         app.add_exception_handler(error, _storage_failed)
@@ -292,6 +301,29 @@ def create_app(
     def match_report(match_id: str) -> JSONResponse:
         report = matches.report(match_id)
         return JSONResponse(report, headers={"Content-Disposition": f'attachment; filename="{report_filename(report["match_id"])}"'})
+
+    @app.get("/api/matches/{match_id}/confirmation")
+    def get_confirmation(match_id: str) -> JSONResponse:
+        try:
+            document = confirmations.document(match_id)
+        except ConfirmationError as exc:
+            raise HTTPException(404 if exc.not_found else 409, exc.reason) from None
+        filename = report_filename(match_id).replace(".json", "-bestaetigung.json")
+        return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+    @app.post("/api/matches/{match_id}/confirmation")
+    def post_confirmation(match_id: str, body: Body) -> JSONResponse:
+        try:
+            parsed = ANNOTATION.validate_json(body)
+        except ValidationError:
+            raise _invalid() from None
+        try:
+            status, document, saved = confirmations.apply(match_id, parsed)
+        except ConfirmationError as exc:
+            if exc.not_found:
+                raise HTTPException(404, exc.reason) from None
+            return JSONResponse({"status": "REJECTED", "reason": exc.reason}, 409)
+        return JSONResponse({"status": status, "confirmation": document, "export_saved": saved})
 
     @app.post("/api/matches/{match_id}/end-test")
     def end_test(match_id: str) -> dict:
