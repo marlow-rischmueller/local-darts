@@ -1,6 +1,9 @@
 import { viewModel, segmentFromInput, newCommand, nextPollDelay } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
-import { createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment } from "./correction.js";
+import {
+  createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
+  sequenceRunning, startSequence, claimClick, OWNER_GESTURE, OWNER_CLICK,
+} from "./correction.js";
 
 const $ = (id) => document.getElementById(id);
 const BANNERS = {
@@ -45,8 +48,8 @@ const app = {
   gesture: createCorrection(),  // PK-18b: Ziehen/Pfeiltasten, siehe correction.js
   preview: null,
   shown: null,
-  pointerCtx: null,
-  clickGuard: false,  // nur nach echtem Ziehen: das unmittelbar folgende click derselben Geste verwerfen
+  pointerCtx: null,   // Gestenkontext, genau dann gesetzt, wenn der Automat eine Zeigerfolge führt (pressed/dragging/aborted)
+  seq: null,          // Besitzer der letzten Zeigerfolge (pointerdown bis click), siehe correction.js startSequence/claimClick
   flushQueued: false,
 };
 
@@ -636,8 +639,8 @@ function flushPreview() {
 /* Nach jedem render(): Auswahl in den Automaten spiegeln und eine laufende Vorschau auf die neuen Marker legen. */
 function reconcileCorrection() {
   const g = app.gesture;
-  if (g.mode === "pressed" || g.mode === "dragging") {
-    if (!editableDart(g.dartId)) dispatchCorrection({ type: "cancel" });
+  if (sequenceRunning(g)) {
+    if (!editableDart(g.dartId)) { finishSequence("cancel"); dispatchCorrection({ type: "cancel" }); }
   } else {
     const id = app.correcting;
     const dart = id && editableDart(id) ? visitDart(id) : null;
@@ -667,49 +670,75 @@ function boardMm(ev, ctx) {
   return [p.x_mm, p.y_mm];
 }
 
-/* Während einer Geste: Boardrechteck bei Scroll/Größenänderung neu lesen, bei Fokusverlust abbrechen. */
-function refreshRect() {
-  const ctx = app.pointerCtx;
-  if (!ctx) return;
-  const rect = ctx.svg.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;  // abgelöst oder ausgeblendet: altes Rechteck behalten
-  ctx.rect = rect;
-  const [clientX, clientY] = ctx.last;
-  dispatchCorrection({ type: "move", pointerId: ctx.pointerId, client: [clientX, clientY], mm: boardMm({ clientX, clientY }, ctx) });
-  if (app.gesture.mode === "dragging") ctx.dragged = true;
+/* Zeigerfolge. Bei pointerdown wird einmal festgelegt, wem sie gehört (app.seq): der Geste (Marker in Greifweite) oder dem
+   alten Klickweg. Ein click, das zu einer Gestenfolge gehört, wird immer verworfen, egal ob und wohin der Browser es liefert.
+   Jedes Ende (pointerup, pointercancel, lostpointercapture, Escape-Folge, blur, Sichtbarkeit, Maus ohne Taste, Besuchs-
+   oder Dartwechsel) läuft durch finishSequence: danach ist pointerCtx null und der Automat wieder in idle/selected. */
+
+function freshRect(ctx) {
+  const rect = ctx.svg.getBoundingClientRect();  // je Ereignis neu: Layoutänderungen über dem Board bleiben ohne Wirkung
+  if (rect.width && rect.height) ctx.rect = rect;  // abgelöst oder ausgeblendet: altes Rechteck behalten
+  return ctx.rect;
 }
 
-function onVisibility() { if (document.hidden) abortGesture(); }
+// Scroll/Größenänderung ohne Zeigerbewegung: Marker bleibt unter dem Zeiger.
+function redispatchMove() {
+  const ctx = app.pointerCtx;
+  if (!ctx) return;
+  freshRect(ctx);
+  const [clientX, clientY] = ctx.last;
+  dispatchCorrection({ type: "move", pointerId: ctx.pointerId, client: [clientX, clientY], mm: boardMm({ clientX, clientY }, ctx) });
+}
+
+const onWindowBlur = () => finishSequence("cancel");
+const onVisibility = () => { if (document.hidden) finishSequence("cancel"); };
 
 function watchGesture(on) {
   const method = on ? "addEventListener" : "removeEventListener";
-  window[method]("scroll", refreshRect, true);
-  window[method]("resize", refreshRect);
-  window[method]("blur", abortGesture);
+  window[method]("scroll", redispatchMove, true);
+  window[method]("resize", redispatchMove);
+  window[method]("blur", onWindowBlur);
   document[method]("visibilitychange", onVisibility);
 }
 
-function abortGesture() {
+// Der einzige Ausgang einer Zeigerfolge. kind "up" mit dem pointerup-Ereignis, alles andere ist Abbruch.
+function finishSequence(kind, ev) {
   const ctx = app.pointerCtx;
   if (!ctx) return;
   app.pointerCtx = null;
   watchGesture(false);
   try { ctx.svg.releasePointerCapture(ctx.pointerId); } catch { /* schon frei */ }
-  dispatchCorrection({ type: "cancel_pointer", pointerId: ctx.pointerId });
-  app.clickGuard = !!(ctx.dragged || ctx.aborted);  // das Loslassen danach darf über den alten Klickweg nichts senden
+  if (kind === "up") {
+    const client = [ev.clientX, ev.clientY];
+    // Der zweite Druck eines Doppelklicks wählt nicht aus und korrigiert nicht (der erste Klick hat bereits gewirkt).
+    const doubled = app.seq?.dbl && app.gesture.mode === "pressed";
+    freshRect(ctx);
+    const mm = boardMm(ev, ctx);
+    // Letzte Zeigerposition mit frischem Rechteck: die Korrektur gilt dem Punkt unter dem Zeiger, auch nach einer Layoutverschiebung.
+    if (!doubled) dispatchCorrection({ type: "move", pointerId: ctx.pointerId, client, mm });
+    const result = dispatchCorrection(doubled ? { type: "cancel_pointer", pointerId: ctx.pointerId }
+      : { type: "up", pointerId: ctx.pointerId, client, mm });
+    if (result.effect.kind === "tap_outside") correctAt(ev.clientX, ev.clientY);  // alter Klickweg, ohne auf ein click zu warten
+  } else {
+    dispatchCorrection({ type: "cancel_pointer", pointerId: ctx.pointerId });
+  }
+  if (sequenceRunning(app.gesture)) dispatchCorrection({ type: "cancel" });  // Sicherung der Invariante
 }
 
 function onPointerDown(ev) {
-  app.clickGuard = false;  // jede neue Eingabe beginnt ohne Altlast aus der vorigen Geste
   if (!ev.isPrimary || (ev.pointerType === "mouse" && ev.button !== 0)) return;
-  if (app.gesture.mode === "pressed" || app.gesture.mode === "dragging") return;
+  finishSequence("cancel");  // nie beendete Folge (verlorenes Ereignis): hier heilen, nicht hängen bleiben
+  dispatchCorrection({ type: "abandon" });  // eine Pfeilverschiebung endet, sobald auf das Board gezeigt wird
   const svg = ev.currentTarget;
-  const rect = svg.getBoundingClientRect();  // je Geste und bei Scroll/Resize, nicht je Bewegung
-  const ctx = { svg, rect, viewBox: svg.getAttribute("viewBox"), pointerId: ev.pointerId, last: [ev.clientX, ev.clientY] };
+  const ctx = { svg, rect: svg.getBoundingClientRect(), viewBox: svg.getAttribute("viewBox"), pointerId: ev.pointerId, last: [ev.clientX, ev.clientY] };
   const mm = boardMm(ev, ctx);
-  const hit = grabTarget(grabbableMarkers(), mm, Math.min(rect.width, rect.height) / viewBoxWidth(svg));
-  if (!hit) return;
-  if (correctionBusy()) { rejectBusy(); return; }
+  const hit = grabTarget(grabbableMarkers(), mm, Math.min(ctx.rect.width, ctx.rect.height) / viewBoxWidth(svg));
+  if (!hit || correctionBusy()) {
+    if (hit) rejectBusy();
+    app.seq = startSequence(ev.pointerId, OWNER_CLICK);  // alter Klickweg
+    return;
+  }
+  app.seq = startSequence(ev.pointerId, OWNER_GESTURE);
   const origin = pointOf(visitDart(hit.dartId));
   app.pointerCtx = ctx;
   watchGesture(true);
@@ -721,23 +750,34 @@ function onPointerDown(ev) {
 function onPointerMove(ev) {
   const ctx = app.pointerCtx;
   if (!ctx || ev.pointerId !== ctx.pointerId) return;
-  if (ev.pointerType === "mouse" && ev.buttons === 0) { abortGesture(); return; }  // Taste unbemerkt losgelassen
+  if (ev.pointerType === "mouse" && ev.buttons === 0) { finishSequence("cancel"); return; }  // Taste unbemerkt losgelassen
+  freshRect(ctx);
   ctx.last = [ev.clientX, ev.clientY];
   dispatchCorrection({ type: "move", pointerId: ev.pointerId, client: ctx.last, mm: boardMm(ev, ctx) });
-  if (app.gesture.mode === "dragging") ctx.dragged = true;  // diese Geste hat gezogen: ihr click wird verworfen, auch nach Escape/blur
 }
 
-function endPointer(ev, type) {
+function endPointer(ev, kind) {
   const ctx = app.pointerCtx;
   if (!ctx || ev.pointerId !== ctx.pointerId) return;
-  app.pointerCtx = null;
-  watchGesture(false);
-  try { ev.currentTarget.releasePointerCapture(ev.pointerId); } catch { /* schon frei */ }
-  if (app.gesture.mode === "dragging") ctx.dragged = true;
-  dispatchCorrection({ type, pointerId: ev.pointerId, client: [ev.clientX, ev.clientY], mm: boardMm(ev, ctx) });
-  // Nur eine Geste, die gezogen hat oder abgebrochen wurde (Escape), darf ihr click nicht in den alten Klickweg schicken.
-  // Auswahl-Tippen und tap_outside brauchen das click unverändert.
-  app.clickGuard = !!(ctx.dragged || ctx.aborted);
+  finishSequence(kind, ev);
+}
+
+// Korrektur der gewählten Dart auf einen Boardpunkt (alter Klickweg), aus click oder aus dem pointerup eines Tippens.
+function correctAt(clientX, clientY) {
+  const svg = boardSvg();
+  if (!svg || !app.correcting || !app.state || app.state.mode === "PAUSE"
+    || ["BEENDET", "ABGEBROCHEN"].includes(app.state.status)
+    || app.state.phase === "FINAL") return;
+  const p = clickToBoard(clientX, clientY, svg.getBoundingClientRect(), svg.getAttribute("viewBox"));
+  const segment = segmentAt(p.x_mm, p.y_mm);
+  if (segment) Promise.resolve(submitSegment(segment, [p.x_mm, p.y_mm])).finally(clearBusyNotice);
+}
+
+// click: nur verarbeiten, wenn er nicht zu einer Gestenfolge gehört (oder gar keine Zeigerfolge vorausging).
+function ownClick(ev) {
+  const result = claimClick(app.seq, ev.detail);
+  app.seq = result.seq;
+  return result.process;
 }
 
 // Enter gehört nur dann der Korrektur, wenn der Fokus auf Board, Marker oder nirgends liegt.
@@ -748,7 +788,7 @@ function enterTargetOk(target) {
 
 function onKeyDown(ev) {
   if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-  if (ev.key === "Escape" && app.pointerCtx) app.pointerCtx.aborted = true;  // Geste läuft noch: ihr click nach dem Loslassen verwerfen
+  if (!app.pointerCtx) app.seq = null;  // Tastaturbedienung: ein folgendes click gehört keiner Zeigerfolge mehr
   const target = ev.target;
   const tag = target && target.tagName ? String(target.tagName).toLowerCase() : "";
   if (tag === "input" || tag === "select" || tag === "textarea" || (target && target.isContentEditable)) return;
@@ -832,7 +872,7 @@ function renderBoard() {
   layer.replaceChildren();
   layer.insertAdjacentHTML("beforeend", markup + rawOnly);
   for (const marker of layer.querySelectorAll("[data-dart-id]")) {
-    marker.addEventListener("click", (ev) => { ev.stopPropagation(); selectDart(marker.dataset.dartId); });
+    marker.addEventListener("click", (ev) => { ev.stopPropagation(); if (ownClick(ev)) selectDart(marker.dataset.dartId); });
     marker.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
@@ -851,7 +891,6 @@ function renderBoard() {
     ? "Position korrigieren: Treffer ziehen, mit den Pfeiltasten verschieben (Umschalt: grob; Enter bestätigt, Escape bricht ab) oder auf das Board klicken. Die Rohposition bleibt gespeichert."
     : "Treffer auf dem Board ziehen oder Dart 1–3 auswählen und auf das Board klicken. Die Rohposition bleibt gespeichert.") + scrollTip;
   reconcileCorrection();
-  if (app.pointerCtx) refreshRect();  // Statustext oder Meldung über dem Board kann sich verschoben haben: Rechteck der laufenden Geste neu lesen
 }
 
 function returnToStart() {
@@ -883,18 +922,11 @@ function buildPad() {
     board.addEventListener("pointerdown", onPointerDown);
     board.addEventListener("pointermove", onPointerMove);
     board.addEventListener("pointerup", (ev) => endPointer(ev, "up"));
-    board.addEventListener("pointercancel", (ev) => endPointer(ev, "cancel_pointer"));
-    board.addEventListener("lostpointercapture", (ev) => endPointer(ev, "cancel_pointer"));
+    board.addEventListener("pointercancel", (ev) => endPointer(ev, "cancel"));
+    board.addEventListener("lostpointercapture", (ev) => endPointer(ev, "cancel"));
+    board.addEventListener("mousedown", (ev) => { if (app.seq && ev.detail >= 2) app.seq.dbl = true; });  // zweiter Druck eines Doppelklicks
+    board.addEventListener("click", (ev) => { if (ownClick(ev)) correctAt(ev.clientX, ev.clientY); });
   }
-  if (board) board.addEventListener("click", (ev) => {
-    if (app.clickGuard) { app.clickGuard = false; return; }
-    if (!app.correcting || !app.state || app.state.mode === "PAUSE"
-      || ["BEENDET", "ABGEBROCHEN"].includes(app.state.status)
-      || app.state.phase === "FINAL") return;
-    const p = clickToBoard(ev.clientX, ev.clientY, board.getBoundingClientRect(), board.getAttribute("viewBox"));
-    const segment = segmentAt(p.x_mm, p.y_mm);
-    if (segment) Promise.resolve(submitSegment(segment, [p.x_mm, p.y_mm])).finally(clearBusyNotice);
-  });
   $("remove-dart").addEventListener("click", () => editDart("remove_dart", app.correcting));
   $("reset-correction").addEventListener("click", () => editDart("reset_dart_correction", app.correcting));
   $("new-501").addEventListener("click", returnToStart);

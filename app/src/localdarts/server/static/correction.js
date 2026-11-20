@@ -96,13 +96,32 @@ export function pickLoupeCorner(current, position) {
 export const moveOffset = (origin, position) => [position[0] - origin[0], -(position[1] - origin[1])];
 
 /* Zustandsautomat.
-   mode: idle | selected | pressed | dragging | adjusting
+   mode: idle | selected | pressed | dragging | aborted | adjusting
+   pressed/dragging/aborted heißen "Zeigerfolge läuft": die Oberfläche hält dann einen Gestenkontext und beendet die
+   Folge über genau einen Ausgang (up oder cancel_pointer). aborted = Escape während der Folge; die Folge ist tot und
+   wartet nur noch auf ihr Ende, Bewegung wird ignoriert. Ein neues down verlässt aborted ebenfalls.
    selection: {dartId, origin} oder null (die in der Oberfläche gewählte Dartkorrektur)
    Wirkung (effect.kind): none | select | tap_outside | preview | commit | cancel | deselect
-   (tap_outside: Tippen ohne Ziehen weiter als 8 mm vom Marker; der alte Klickweg auf das Board gilt.)
+   (tap_outside: Tippen ohne Ziehen weiter als 8 mm vom Marker; die Oberfläche führt die Korrektur auf den Tipppunkt
+   direkt aus dem pointerup aus, das click dieser Folge wird verworfen.)
    handled: true, wenn die Taste verbraucht wurde (Standardverhalten des Browsers unterdrücken). */
 
-export const createCorrection = () => ({ mode: "idle", selection: null, ignorePointer: null });
+export const createCorrection = () => ({ mode: "idle", selection: null });
+export const sequenceRunning = (s) => s.mode === "pressed" || s.mode === "dragging" || s.mode === "aborted";
+
+/* Besitz einer Zeigerfolge (pointerdown bis zum click danach). Wird bei jedem pointerdown neu festgelegt:
+   OWNER_GESTURE (ein Marker in Greifweite: Automat entscheidet alles, ein click dieser Folge wird immer verworfen)
+   oder OWNER_CLICK (der alte Klickweg über das click-Ereignis). Ohne Folge (seq null: Tastatur, Hilfstechnik) gilt das click.
+   dbl: der Druck war der zweite eines Doppelklicks (click-Zahl >= 2). */
+export const OWNER_GESTURE = "gesture";
+export const OWNER_CLICK = "click";
+export const startSequence = (pointerId, owner) => ({ pointerId, owner, dbl: false });
+// Das click verbraucht die Folge (seq danach null). detail = Klickzahl des click-Ereignisses.
+export function claimClick(seq, detail = 1) {
+  if (!seq) return { process: true, seq: null };
+  if (seq.owner === OWNER_GESTURE) return { process: false, seq: null };
+  return { process: !(detail >= 2), seq: null };
+}
 
 const NONE = Object.freeze({ kind: "none" });
 const hasPreview = (s) => s.mode === "dragging" || s.mode === "adjusting";
@@ -128,16 +147,16 @@ export function step(state, ev) {
   switch (ev.type) {
     case "select": {
       const selection = { dartId: ev.dartId, origin: ev.origin ?? null };
-      if (state.mode === "pressed" || state.mode === "dragging") return out({ ...state, selection });
+      if (sequenceRunning(state)) return out({ ...state, selection });
       return out(settled({ ...state, selection }), hasPreview(state) ? { kind: "cancel" } : NONE);
     }
     case "deselect": {
-      if (state.mode === "pressed" || state.mode === "dragging") return out({ ...state, selection: null });
+      if (sequenceRunning(state)) return out({ ...state, selection: null });
       return out(settled({ ...state, selection: null }), hasPreview(state) ? { kind: "cancel" } : NONE);
     }
     case "down": {
       if (state.mode === "pressed" || state.mode === "dragging") return out(state);
-      const cancel = hasPreview(state) ? { kind: "cancel" } : NONE;
+      const cancel = hasPreview(state) ? { kind: "cancel" } : NONE;  // aborted: die tote Folge wird ersetzt
       return out({
         ...state, mode: "pressed", dartId: ev.dartId, origin: ev.origin, pointerId: ev.pointerId,
         pointerType: ev.pointerType, startClient: ev.client, distance: ev.distance ?? Infinity,
@@ -145,7 +164,6 @@ export function step(state, ev) {
       }, cancel);
     }
     case "move": {
-      if (state.ignorePointer === ev.pointerId) return out(state);
       if (ev.pointerId !== state.pointerId) return out(state);
       if (state.mode === "pressed") {
         const moved = Math.hypot(ev.client[0] - state.startClient[0], ev.client[1] - state.startClient[1]);
@@ -161,8 +179,8 @@ export function step(state, ev) {
       return out(state);
     }
     case "up": {
-      if (state.ignorePointer === ev.pointerId) return out({ ...state, ignorePointer: null });
       if (ev.pointerId !== state.pointerId) return out(state);
+      if (state.mode === "aborted") return out(settled(state));
       if (state.mode === "pressed") {
         if (!(state.distance <= GRAB_RADIUS_MM)) return out(settled(state), { kind: "tap_outside" });
         const selection = { dartId: state.dartId, origin: state.origin };
@@ -176,12 +194,15 @@ export function step(state, ev) {
     }
     case "cancel_pointer": {
       if (ev.pointerId !== state.pointerId) return out(state);
-      if (state.mode === "pressed") return out(settled(state));
+      if (state.mode === "pressed" || state.mode === "aborted") return out(settled(state));
       if (state.mode === "dragging") return out(settled(state), { kind: "cancel" });
       return out(state);
     }
     case "cancel":
-      return out(settled({ ...state, selection: null, ignorePointer: null }), hasPreview(state) ? { kind: "cancel" } : NONE);
+      return out(settled({ ...state, selection: null }), hasPreview(state) ? { kind: "cancel" } : NONE);
+    case "abandon":  // ein Zeiger geht auf dem Board nieder: eine laufende Pfeilverschiebung wird verworfen, die Auswahl bleibt
+      if (state.mode === "adjusting") return out(settled(state), { kind: "cancel" });
+      return out(state);
     case "key": {
       const delta = arrowDelta(ev.key, ev.shift);
       if (delta) {
@@ -203,10 +224,9 @@ export function step(state, ev) {
         return out(settled({ ...state, selection: null }), commitEffect(state, state.position), true);
       }
       if (ev.key === "Escape") {
-        if (state.mode === "dragging") {
-          return out(settled(state, { ignorePointer: state.pointerId }), { kind: "cancel" }, true);
-        }
-        if (state.mode === "pressed") return out(settled(state, { ignorePointer: state.pointerId }), NONE, true);
+        if (state.mode === "dragging") return out({ ...state, mode: "aborted", position: undefined }, { kind: "cancel" }, true);
+        if (state.mode === "pressed") return out({ ...state, mode: "aborted" }, NONE, true);
+        if (state.mode === "aborted") return out(state, NONE, true);  // Tastenwiederholung: verbraucht, ohne Wirkung
         if (state.mode === "adjusting") return out(settled(state), { kind: "cancel" }, true);
         if (state.mode === "selected") return out(settled({ ...state, selection: null }), { kind: "deselect" }, true);
         return out(state);
