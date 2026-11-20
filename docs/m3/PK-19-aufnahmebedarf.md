@@ -76,6 +76,23 @@ erfassen (richtige Felder ausdrücklich bestätigen, optional Spitzenposition pe
 handplatziert, Dartmodell je Spiel). Ausgabe im Format, das `pk16j_replay.py` als Wahrheitsklasse `bestaetigt`
 lesen kann. Feldbestätigung bleibt klar getrennt von Lagemessung.
 
+## 6a. Mehrdeutigkeitszählung (E-48)
+Im Spieltest jede Sperre `kamera_zuordnung_unklar` bzw. jeden MEHRDEUTIG-Fall protokollieren: Zeit, Spiel/Durchgang,
+Dart-Nr., Worker-Grund, ob tatsächlich ein weiterer Dart steckte (Nutzerangabe), Capture-/Aufnahmereferenz. Auswertung:
+Fälle je 100 Darts und je dichter Gruppe (Abstand < 15 mm). Grundlage der Entscheidung P1 vs. P2/P2+. Vorbereitung
+offline: Zähler/Export im Worker-/Bridge-Protokoll (prüfen, ob vorhandene Ereignisse genügen), Notizfeld in PK-19a.
+
+## 6b. Speicherbedarf (gemessen 20.11.2026 an vorhandenen Daten)
+| Datenart | Inhalt | Größe |
+|---|---|---|
+| Spiel-Datenbank (`live501/app/localdarts.db`) | Spiele, Würfe, Korrekturen | 0,2 MB für alle bisherigen Spiele |
+| Live-Capture je erkanntem Dart | je Kamera Vorher-/Nachher-PNG 1280×720 (6 × ~0,86 MB) + `capture.json` | ~5,3 MB/Dart (244 Darts = 1,3 GB) |
+| → je Spiel 501 (~50–60 Darts) | | ~0,3 GB |
+| Datensatz handplatziert (PK-11) | Bursts je Zustand, Leerbilder, Kalibrierung, Bericht | ~13,5–14 MB/Platzierung (Probe 25 = 338 MB, Teil 1 60 = 838 MB) |
+| Daueraufnahme Zeile K (Recorder v1, PNG verlustfrei) | 3 Kameras × 10 Bilder/s × ~0,86 MB | **~26 MB/s ≈ 1,5 GB/min** (rechnerisch, nicht gemessen) |
+Folgerung Zeile K: nur kurze Abschnitte (je 1 Spielrunde ≈ 2–3 min ≈ 3–5 GB), insgesamt ≤ ~30 GB; freier Platz C: 108 GB
+(20.11.). Verlustbehaftete Kompression (JPEG) verworfen, solange Bewegungs-/Rauschverhalten geprüft wird.
+
 ## 7. Bis zur Datenerfassung zurückgestellt
 - Abschlussbewertung der Treffergenauigkeit (Holdout).
 - PK-16e Masken (E-33: erst mit bestätigter Wahrheit).
