@@ -9,7 +9,7 @@ import pytest
 from test_server_support import CSP, client, clock, external_urls  # noqa: F401
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "localdarts" / "server" / "static"
-REQUIRED = ["index.html", "app.css", "app.js", "logic.js"]
+REQUIRED = ["index.html", "app.css", "app.js", "logic.js", "board.js", "correction.js"]
 
 
 def read(name: str) -> str:
@@ -48,7 +48,7 @@ def test_no_inline_script_and_no_inline_style_attributes():
     assert not re.search(r"javascript:", html, re.I)
 
 
-@pytest.mark.parametrize("name", ["app.js", "logic.js"])
+@pytest.mark.parametrize("name", ["app.js", "logic.js", "correction.js"])
 def test_no_eval_or_style_injection_in_js(name):
     js = read(name)
     assert not re.search(r"\beval\s*\(", js)
@@ -68,6 +68,15 @@ def test_logic_js_is_dom_free_with_required_exports():
         ), fn
     for dom in ("document.", "window.", "localStorage", "fetch(", "XMLHttpRequest"):
         assert dom not in js, dom
+
+
+def test_correction_js_is_dom_free_and_imported_by_app():
+    js = read("correction.js")
+    for dom in ("document.", "window.", "localStorage", "fetch(", "XMLHttpRequest", "setTimeout", "requestAnimationFrame"):
+        assert dom not in js, dom
+    for fn in ("step", "createCorrection", "clampToBoard", "arrowDelta", "previewFor", "grabTarget"):
+        assert re.search(rf"\bexport\s+(?:function\s+{fn}\b|const\s+{fn}\b)", js), fn
+    assert re.search(r"""from\s+["']\./correction\.js["']""", read("app.js"))
 
 
 def test_app_js_imports_logic_and_is_loaded_as_module():
@@ -121,7 +130,7 @@ def test_all_static_files_served_with_types_and_headers(client):
 
 def test_js_relative_imports_resolve_and_are_served(client):
     imports = 0
-    for name in ("app.js", "logic.js"):
+    for name in ("app.js", "logic.js", "correction.js"):
         for imp in re.findall(r"""(?:from|import)\s*\(?\s*["'](\.{1,2}/[^"']+)["']""", read(name)):
             imports += 1
             target = (STATIC / imp).resolve()
