@@ -33,6 +33,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   verdrängt alten Klickweg; `touch-action: none` aufs ganze Board. Manager: Enter nur bei Fokus Board/Marker/body;
   Auswahl per Tippen ≤ 8 mm (wie vorher), Ziehen ab ≤ min(12 mm, 16 px); `touch-action` nur bei ziehbaren Markern;
   NIEDRIG-Punkte mit. **Runde 2 läuft** (gleiche Implementierer-Session).
+- **PK-18b Runde 2** (`13e5e06`, App 1253 grün, Node 324): **Review 2 NACHBESSERN** – MITTEL Fokus-Wiederherstellung
+  scrollt Seite zum Board (`focus()` ohne `preventScroll`), MITTEL zeitbasierte 300-ms-Klicksperre verschluckt Klick
+  nach Marker-Tippen (echter Fehler, Testpause verdeckte ihn). **Runde 3 läuft** (Sperre nur für den Klick derselben
+  Ziehgeste, Reset bei `pointerdown`).
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
   (gleiches Bewegungsmaß für Barriere und `_moved`), Doppelbuchung (Freigabe nur mit gemeinsamer Bewegung + Ruhe),
   Replay-Lückenhelfer (Lücke > 1 s ⇒ Ausfall). 1147 grün, **6 rot** (Archiv ohne kontinuierlichen Strom), Matrix 499,
