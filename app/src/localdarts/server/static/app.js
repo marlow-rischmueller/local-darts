@@ -347,6 +347,11 @@ function render() {
     if (p.active) head.append(el("span", "turn", " am Wurf"));
     card.append(head, el("div", "rest", String(p.rest)));
     card.append(el("div", "legs", `Legs ${p.legs} · Sets ${p.sets}`));
+    if (p.active && vm.checkout) {
+      const hint = el("div", "checkout", `Checkout: ${vm.checkout.text}`);
+      hint.dataset.checkout = vm.checkout.segments.join(" ");
+      card.append(hint);
+    }
     box.append(card);
   }
 
