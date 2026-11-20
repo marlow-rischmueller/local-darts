@@ -1,5 +1,141 @@
 # PK-16k – Kameraausfall im Live-Worker
 
+## Nachbesserung Runde 6 (Basis 8975859, E-41/E-44)
+
+### Pflichtsichten und haftender Bewegungsnachweis
+
+Review 3 belegt zwei Fehlsperren: Die Vereinigungsmenge mit Altdart-Sichten
+verlangte Bewegung auch in der unveränderten S16-Sicht. Außerdem verglich die
+Freigabe die jeweils letzten Bewegungszeiten; spätere S20-Bewegung überschrieb
+damit einen schon gültigen gemeinsamen Nachweis. Beide Reproduktionen sind auf
+8975859 rot, je beide Feed-Pfade und 1,8/3/5 s erster Bildphase: 12/12 Fehlsperren.
+
+Die Pflichtmenge besteht jetzt ausschließlich aus den gefundenen neuen
+Restbeobachtungen gegenüber dem gebuchten Stand. Die Aufnahmezeiten dieser Bilder
+werden je Kamera festgehalten; Bewegung muss nach den jeweiligen Buchungsbildern
+liegen, nicht erst nach dem späteren Ausgabezeitpunkt der Meldung.
+
+Nur das unveränderte normale Bewegungsmaß (`_moving_cameras`/`_moved`, reduzierte
+Bilder, 5×5-Gaußfilter, `motion_threshold`, `motion_min_px`) liefert Belege.
+Eine Änderung liegt zwischen vorheriger und aktueller Kameraaufnahme. Bis zur
+bestehenden Ruhefrist zusammenhängende Bewegung bildet ein Intervall. Gemeinsame
+Intervalle überlappen oder beginnen innerhalb `settle_s`; es gibt keine neue frei
+gewählte Frist. Einmal belegte Kameragruppen bleiben gültig, auch bei späterer
+Einzelbewegung. Buchung, Reset, Ausfall/Wiederkehr und Entnahme löschen die Belege.
+Der erste Satz nach einer Lücke ist nur ein Zeitanker. Höchstens 2³ Gruppen und
+ein Intervall je Kamera, keine wachsende Bildhistorie. Die globale Ruhebarriere
+über die Quellzeiten aller gelieferten Kameras bleibt erhalten.
+
+### Rückfall bei nicht unterscheidbaren Projektionen
+
+Zwei gleichzeitig eintreffende neue Endbilder können auch zwei verspätete Sichten
+des Altdarts sein. Der erste Fix ohne Zusatzrückfall öffnete 15 alte Negativfälle
+(`negative-focused.txt`). Bei geometrisch kompatiblen **neuen Sichten** muss daher
+zusätzlich normale Bewegung vor der abschließenden Bildänderung in jeder neuen
+Sicht vorliegen (`erste Bewegung < letzte Bewegung`, z. B. Hand, anschließend
+Dart). Der Beleg ist ebenfalls haftend; keine neue Pixel- oder Zeitschwelle.
+Bei bereits gebuchten Sichtmengen bleibt die bisherige Wackel-/Folgedartauswertung
+erhalten (unter anderem die vorhandenen 2-/3-mm-Folgedarts).
+
+Eine einzelne neue kompatible Sicht wird gemäß R6-Punkt 3 gesperrt. Beide
+Achsenenden bleiben bei Einzelsichten mögliche Spitzen; dafür gilt die bestehende
+`close_dart_mm`-Grenze. So gibt ein falsch gewähltes entferntes Ende die alten
+Gitterecken nicht frei. Eine deutlich andere Projektion mit eigenem frischem
+Bewegungsnachweis braucht dagegen keine Bewegung unveränderter Altsichten.
+
+**Abweichung vom früheren pauschalen 0/20-Ziel:** Die alten Positivfälle
+S15+S16 → nur S20 zeigen nur eine neue kompatible Sicht. Sie sind nach dem
+ausdrücklichen Ein-Kamera-Veto jetzt Sperrtests; Sicherheit und Quote werden
+getrennt ausgewiesen. Das 0/20-Ziel für zwei neue Sichten bleibt bestehen.
+Die alten Fernpunkt-Endbilder zeigen tatsächlich einen anderen Dart und sind
+gemäß neuer Pflichtmengenregel Positivfälle. E-44-Assertions, XFAIL-Markierungen
+und aktive Archivtests bleiben unverändert. `observe.py`/`fuse.py` unverändert;
+der gepaarte Standbild-Replay behält seinen bisherigen räumlichen Vergleich.
+
+| Datei (vollständig, nacheinander) | Ergebnis | Laufzeit |
+|---|---|---|
+| `vision/tests/test_pk16k_camera_outage.py` | 507 grün | 133.49 s |
+| `vision/tests/test_pk16k_motion_episodes.py` | 39 grün | 29.36 s |
+| `vision/tests/test_detection_machine.py` | 89 grün | 121.49 s |
+| `vision/tests/test_live_worker.py` | 57 grün | 52.81 s |
+| `vision/tests/test_pk16c_entnahme.py` | 28 grün, 3 XFAIL | 117.79 s |
+| `vision/tests/test_pk16c_review1.py` | 14 grün | 46.83 s |
+| `vision/tests/test_detection_safety_sweep.py` | 94 grün, 1 SKIP | 569.00 s |
+| `vision/tests/test_reference_recapture.py` | 125 grün | 114.93 s |
+| `vision/tests/test_detection_motion.py` | 39 grün, 6 XFAIL | 343.94 s |
+| `vision/tests/test_detection_empty.py` | 65 grün | 295.58 s |
+| `vision/tests/test_pk16c_live_replay.py` | 2 grün | 8.10 s |
+| `vision/tests/test_pk16i_review1.py` | 10 grün | 5.96 s |
+| `vision/tests/test_pk16i_review2.py` | 23 grün | 8.50 s |
+| `vision/tests/test_replay_timing.py` | 8 grün | 1.01 s |
+| `app/tests/test_pk16k_camera_outage.py` | 36 grün | 3.07 s |
+| `app/tests/test_live_bridge.py` | 70 grün | 6.53 s |
+
+20.11.2026: **1206 grün, 9 XFAIL,
+1 SKIP, keine Fehler/XPASS**. XFAIL: sechs unveränderte
+E-44-Verträge und drei bekannte Driftgrenzen; SKIP: optionaler Kontrollseed.
+RAM vor jeder Datei protokolliert, Minimum **8.923 GiB**; Abbruchgrenze
+2 GiB, nie unterschritten. Beide regulären Safety-Seeds ausgeführt. Keine volle
+Suite. Hauptprojekt-venvs, cwd `vision/`/`app/`, beide Datenvariablen und Worktree-
+`PYTHONPATH`; Einzelaufruf `python -m pytest tests/<Datei> -q --tb=short
+--basetemp <eindeutiger TEMP-Ordner>`. Logs/Exitcodes/Quellhash/RAM unter
+`.local/pk16k-r6/`, `runs.jsonl`/`ram.jsonl`. Erfolgreiche Läufe nach einer reinen
+Unicode-Ausgabepanne des Runners nur bei gleichem Quellhash und Exitcode 0 übernommen.
+
+
+640 Rasterläufe, pro Zelle 20 Reviewpunkte (dx −12..12/4, dy −3/0/3, ohne (0,0)).
+Beide Feed-Pfade, ohne/mit 0,2 s S20-Aufnahmeversatz. Ein Einzelwert gilt
+für alle vier Varianten; ein Bereich nennt deren Minimum/Maximum.
+
+| Fall | Sperre | Zwei Treffer | Ohne Zweitmeldung, ohne Zuordnungssperre |
+|---|---|---|---|
+| Dichte Gruppe, zwei neue Sichten, gemeinsame Vorbewegung | 0/20 | 20/20 | 0/20 |
+| Dichte Gruppe, nur eine neue kompatible Sicht, Vorbewegung | 20/20 | 0/20 | 0/20 |
+| Dichte Gruppe, zwei neue Sichten, nur Endbildänderung | 20/20 | 0/20 | 0/20 |
+| Dichte Gruppe, eine neue Sicht, nur Endbildänderung | 20/20 | 0/20 | 0/20 |
+| Verdeckung, neuer Dart nur S15/S20, S16 unverändert, Fernpunkt | 0/20 | 20/20 | 0/20 |
+| Verdeckung/Fernpunkt plus spätere Einzelbewegung S20 | 0/20 | 20/20 | 0/20 |
+| Verdeckung, dichte Gruppe, gemeinsame Vorbewegung nur S15/S20 | 2/20 | 18/20 | 0/20 |
+| Verdeckung/dichte Gruppe plus spätere Einzelbewegung S20 | 2/20 | 18/20 | 0/20 |
+
+**Zielabweichung explizit:** Das alte pauschale 0/20-Ziel für kompatible
+Ein-Kamera-Vorschläge wird mit dem ausdrücklichen R6-Punkt-3-Veto nicht
+beibehalten. Die Umsetzung folgt diesem Veto und der Sicherheitspriorität
+aus Punkt 4; sie behauptet keine zusätzliche Managerfreigabe der Rückfrage.
+R4-Altpositivfälle entsprechend als Sperrproben erhalten. Endbildänderungen
+nahe alter Geometrie bleiben ohne Vorbewegung unentscheidbar (zwei späte
+Altsichten können zeitlich gemeinsam sein). Keine stillschweigende Lockerung.
+Alle Varianten/Offsets im Rohbeleg `grid.json`; keine Quote für echten Spielbetrieb.
+
+Die 2/20 Sperren im dichten Verdeckungsraster sind exakt die Offsets
+`(-4,-3)` und `(4,3)`, in allen vier Varianten. S15 liefert wegen der
+Überlagerung `zu_klein`; tatsächlich verwertbar bleibt nur S20. Gemeinsame
+Bewegung S15/S20 ist vorhanden und haftet, die Sperre folgt dem Ein-Kamera-
+Veto. Keine versteckte Zeitüberschreitung; keine Änderung an der Erkennung.
+Beleg: `occluded-dense-trace.json`. Im Raster kein Mehrfach-/SICHER-Ereignis
+und keine fehlende Zweitmeldung ohne sichtbare Zuordnungssperre.
+
+Latenz neu: 60 Erstwurfproben wie R4 (vier monotone Ursprünge, jede Kamera,
+0–0,4 s Versatz), Vergleich `feed` aus f8baa8c: **-0.1 bis +0.4 s zusätzlich**;
+bis 0,3 s Versatz maximal +0.0 s.
+24 Folgewurfproben der Review-3-Fälle (Verdeckung / spätere Einzelbewegung, 0/0,2/0,4 s Versatz):
+Meldung **0.3–0.7 s nach letzter Bewegungs-Quellzeit**. Davon Ruhezeit/gegebenenfalls Aufnahmeversatz,
+keine zusätzliche Wartefrist für Haftung. Gesperrte Fälle liefern keine automatische
+Meldung (siehe Quotentabelle). E-41 eingehalten. 10-Hz-Simulation,
+keine Dell-/USB-Latenzmessung. Rohdaten `latency-phases.json`, `latency-following.json`.
+
+Einmaliger abschließender Live-Replay über sieben Sitzungen, Worktree-src und
+Hauptprojektkalibrierung: **244/244 Replayobjekte exakt identisch** zu
+Hauptprojekt `.local/pk16j/pk16k-live`, gleiche IDs und Kalibrierungsprüfungen.
+0 Verluste/Zusätze/Feldwechsel/Replayfehler/Vergleichswarnungen,
+`source_unchanged=true`. Belege `live-run.txt`, `live-compare.txt`,
+`replay-equivalence.json`. Gepaarte Captures, kein kontinuierlicher Echtdatennachweis.
+
+Kontinuierliche Echtdaten und reale Sperrhäufigkeit bleiben gemäß E-44/PK-19 K
+Hardware-Prüfpunkte. Simulation ersetzt keinen USB-Ausfall am Dell. Quellzeiten
+sind monotone Softwarezeiten; gepufferter Altinhalt mit plausiblen Empfangszeiten
+bleibt nur begrenzt unterscheidbar. Keine Kamera, Holdouts oder Originaldatenänderung.
+
 ## Nachbesserung Runde 5 (E-44, Basis ca396eb)
 
 Managerentscheidung vom 20.11.2026: Die ruhigen Dev-/Probe-Dreierbursts mit

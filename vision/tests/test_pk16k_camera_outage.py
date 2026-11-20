@@ -374,12 +374,12 @@ def test_distinct_following_dart_with_common_motion_and_complementary_views_is_s
 
 
 @pytest.mark.parametrize("missing", SUBSETS[:-1], ids=lambda s: "+".join(s))
-def test_review4_far_static_complement_does_not_replace_common_motion(missing):
+def test_review6_distinct_far_views_need_no_motion_in_unchanged_old_views(missing):
     h = Harness()
     h.hold("dart", lag=missing)
     h.hold("dart", scenes={cid: "far_dart" for cid in missing})
-    assert len(h.messages("dart")) == 1
-    assert h.worker._machine.board is BoardObservation.UNBEKANNT
+    assert len(h.messages("dart")) == 2
+    assert h.worker._machine.board is BoardObservation.BELEGT
 
 
 @pytest.mark.parametrize("drop", SUBSETS, ids=lambda s: "+".join(s))
@@ -538,7 +538,7 @@ def dense_frames(original, leading, offset, scene, index):
 @pytest.mark.parametrize("shifted", (False, True), ids=("synchron", "capture-delay-0.2s"))
 @pytest.mark.parametrize("offset", DENSE_GRID)
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
-def test_review2_dense_following_darts_are_not_locked_without_temporal_ambiguity(
+def test_review6_dense_following_views_obey_single_view_fallback(
         leading, shifted, offset, timed, monkeypatch):
     original = images
     monkeypatch.setattr(__import__(__name__), "images",
@@ -551,8 +551,12 @@ def test_review2_dense_following_darts_are_not_locked_without_temporal_ambiguity
     assert len(h.messages("dart")) == 1
     h.step("throw")
     h.hold("second", 17)
-    assert h.worker._machine._board_evidence != "kamera_zuordnung_unklar"
-    assert len(h.messages("dart")) == 2, (leading, shifted, offset)
+    if len(leading) == 2:  # Nur S20 sieht den neuen, zum Altdart kompatiblen Dart.
+        assert len(h.messages("dart")) == 1
+        assert h.worker._machine._board_evidence == "kamera_zuordnung_unklar"
+    else:
+        assert h.worker._machine._board_evidence != "kamera_zuordnung_unklar"
+        assert len(h.messages("dart")) == 2, (leading, shifted, offset)
 
 
 @pytest.mark.parametrize("timed", (False, True), ids=("legacy", "source-times"))
@@ -603,7 +607,7 @@ def test_review2_invalid_capture_times_lock_and_reset_recovers(bad):
     assert h.worker._machine.state != "GESPERRT" and not h.messages("dart")
 
 
-@pytest.mark.parametrize("lag_ticks", (7, 18, 50))
+@pytest.mark.parametrize("lag_ticks", (7, 10, 18, 30, 50))
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
 @pytest.mark.parametrize("overlap", (False, True), ids=("disjoint", "overlap"))
 def test_review2_overlapping_worker_lines_store_only_one_dart(monkeypatch, tmp_path, lag_ticks, timed, overlap):
@@ -674,7 +678,7 @@ def test_review2_reset_with_current_frame_still_waits_for_all_capture_times():
 
 
 @pytest.mark.parametrize("leading", (("S15", "S16"), ("S20",)))
-def test_review3_common_batch_time_separates_real_following_throws(leading):
+def test_review6_common_batch_time_keeps_single_view_fallback(leading):
     from localdarts_vision.detection import DartDetected
     h = Harness()
     machine = h.worker._machine
@@ -686,8 +690,11 @@ def test_review3_common_batch_time_separates_real_following_throws(leading):
             step_scene = "throw" if scene == "second" and tick == 0 else scene
             frames = dense_frames(images, leading, (4, 0), step_scene, h.index)
             events.extend(machine.feed(frames, h.now))
-    assert machine.state != "GESPERRT"
-    assert len([e for e in events if isinstance(e, DartDetected)]) == 2
+    found = [e for e in events if isinstance(e, DartDetected)]
+    if len(leading) == 2:
+        assert machine.state == "GESPERRT" and len(found) == 1
+    else:
+        assert machine.state != "GESPERRT" and len(found) == 2
 
 
 def test_review3_delayed_wobble_keeps_source_time_with_capture_skew():
