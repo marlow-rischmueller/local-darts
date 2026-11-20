@@ -48,3 +48,7 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → unabhängiges 
 | PK-17b–d | Lesender Adapter, gemeinsame Trefferanzeige, Referenzdatenerfassung | – | Auftrag 11.11. §13 | PK-17a | zurückgestellt (E-32) |
 | PK-19 | Aufnahmebedarf neue reale Testdaten, Trennung Entwicklung/Regression/Holdout | `docs` | Auftrag 20.11. §7 | – | FERTIG (`docs/m3/PK-19-aufnahmebedarf.md`) |
 | PK-19a | Bestätigungsmodus: jeden Dart richtig/korrigiert/unklar erfassen, Dartmodell je Spiel, Ausgabe lesbar für `pk16j_replay.py` | `app`, `vision/tools` | Auftrag 20.11. §7.4 | PK-18b | OFFEN |
+
+- **PK-19b Ereignisaufnahme mit RAM-Ringpuffer** (E-49) – OFFEN, nach PK-16k/PK-18b. Offline-Paket: Ringpuffer je Kamera,
+  Segmentierung Ruhe→Ereignis→Ruhe, asynchrone PNG-Kodierung, Lückenmarkierung im Format v1, RAM-Obergrenze, Tests mit
+  simulierter Quelle; Replay-Kompatibilität mit `feed_timed`. Kein Kamerazugriff bis Aufnahmetermin.
