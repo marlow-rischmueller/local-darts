@@ -64,7 +64,21 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   `.local/prompts/pk16k-impl-6.md`, Protokoll `.local/reviews/pk16k-impl-6.log`): Pflichtmenge nur Kameras mit neuer
   Beobachtung, haftender Bewegungsnachweis, Doppelbuchungsschutz bleibt. Scheitert Review 4 erneut an der
   Freigaberegel: Opus-High-Designanalyse erwägen (Nutzerauftrag 20.11. §4). PK-18b ruht solange (RAM).
-- **Offen beim Nutzer:** Freigabe, die abgebrochenen Tests neu zu starten (PK-16k Safety-Sweep + App-Teil; PK-18b
+- **Nutzer 20.11. nachmittags: GO** für Testneustarts + Fortsetzung; neue Regeln **E-45** (Eskalation: nach 2 negativen
+  Reviews Opus-High-Ursachenanalyse) und **E-46** (max. 2 Testdateien parallel, RAM-gesteuert; Runner
+  `.local/pk16k-r6-manager/prun.sh`/`run.sh`).
+- **PK-16k Runde 6 fertig** (`03aa356`, Bericht `.local/reviews/pk16k-impl-6.md`): Codex 1206 grün, 9 xfail, 1 skip;
+  Sperrquoten Verdeckung 0/20 bzw. 2/20, Ein-Kamera-kompatibel 20/20 (bewusst); Replay 244/244. Codex danach
+  **Nutzungslimit bis 17:21**.
+- **Safety-Sweep-F aufgeklärt:** Abbruchartefakt (Prozesspool beim RAM-Abbruch beendet); auf `8975859` allein beide
+  Seeds grün (`.local/pk16k-r6-manager/sweep-old.txt`).
+- **E-44 kritisch geprüft – Befund:** Originalverträge aus `88618a8` (Archiv als lückenloser Strom) gegen R6: HB1 grün,
+  Gesamt-Ruhe **rot, 6/121 echte Zustände GESPERRT** (P03-03, H01A-02…05, H20C-03), keine falschen LEER/Entnahmetreffer.
+  D. h. sofort (ohne Vorbewegung) erscheinende Darts nahe gebuchter Darts werden gesperrt – Verfügbarkeitsrisiko, das die
+  xfail-Umstellung nicht sichtbar machte. Nach E-45 **Opus-High-Designanalyse gestartet** (Subagent, Bericht
+  `.local/reviews/pk16k-design-analyse.md`, Proben `.local/pk16k-design/`). Review 4 erst nach der Analyse.
+- **PK-18b R4** (`0f4421e`): volle App-Suite + Node laufen jetzt allein (`.local/pk18b-r4/`).
+- (erledigt) Offen beim Nutzer: Freigabe, die abgebrochenen Tests neu zu starten (PK-16k Safety-Sweep + App-Teil; PK-18b
   App-Suite), nacheinander ohne parallele Agenten.
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
   (gleiches Bewegungsmaß für Barriere und `_moved`), Doppelbuchung (Freigabe nur mit gemeinsamer Bewegung + Ruhe),
