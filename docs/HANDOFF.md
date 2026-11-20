@@ -108,6 +108,12 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   53/53, LEER 32/32; 328 Invariantentests; 1598 grün, 3 Drift-xfail, 1 Skip; Feed-Replay 180/180 identisch;
   81 `leading1`-Erwartungen dokumentiert geändert. **Review 4** (frischer Codex High read-only, Prompt
   `.local/reviews/pk16k-review-prompt-4.md`, Protokoll `pk16k-review-4.log`) **läuft**.
+- **PK-16k Review 4 NACHBESSERN** (`.local/reviews/pk16k-review-4.md`, Session `01a1f9f7-4ace-75a1-9fc9-f5fda5ec38bb`):
+  HOCH Vervollständigung einer gebuchten Teilsicht (kein Flächenverlust) gilt als UNABHÄNGIG → Doppelbuchung 16/16,
+  SQLite 501→461 (`machine.py:768`; Hauptlinie ebenfalls betroffen, R6 sperrte); MITTEL Feed-Replay-Adapter erzeugt
+  rückläufige Zeiten bei Offsetwechsel (`pk16k_feed_replay.py:61`). Bestätigt: 121/121, 53/53, 481/1, 81 Änderungen
+  sachgerecht. Nächster Schritt: Opus-Analyst präzisiert Regel E (Nachtrag in `pk16k-design-analyse.md`), danach
+  Codex Runde 8.
 - **PK-19a Bestätigungsmodus läuft** (Sonnet High, Worktree `.local/worktrees/pk19a`, Branch
   `feature/pk19a-bestaetigung` ab `bc1c886`, `app/.venv` Verknüpfung); `pk16j_replay.py` bewusst unberührt (Konflikt
   mit PK-16k), Adapter nach PK-16k-Merge. PK-18a wartet auf PK-16k-Merge (berührt `live.py`).
