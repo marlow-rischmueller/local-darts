@@ -52,3 +52,5 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → unabhängiges 
 - **PK-19b Ereignisaufnahme mit RAM-Ringpuffer** (E-49) – OFFEN, nach PK-16k/PK-18b. Offline-Paket: Ringpuffer je Kamera,
   Segmentierung Ruhe→Ereignis→Ruhe, asynchrone PNG-Kodierung, Lückenmarkierung im Format v1, RAM-Obergrenze, Tests mit
   simulierter Quelle; Replay-Kompatibilität mit `feed_timed`. Kein Kamerazugriff bis Aufnahmetermin.
+
+- **PK-19c** (E-51): Vision-Worker liefert für `kamera_zuordnung_unklar`/MEHRDEUTIG eine Board-Capture-Referenz (bzw. über PK-19b-Ereignisaufnahme); nach PK-16k-Merge, Pflicht vor nächstem Spieltest. OFFEN.
