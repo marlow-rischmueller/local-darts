@@ -145,6 +145,11 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   `.local/reviews/pk16k-review-prompt-5.md`, Log `pk16k-review-5.log`, Session
   `01a1fac3-81ac-7cb3-8995-80ea6c92af13`) – **Codex-Nutzungslimit** um 22:0x; Fortsetzung derselben Session per `resume`
   automatisch ab 22:24 (Log `pk16k-review-5b.log`).
+- **PK-16k Review 5 NACHBESSERN** (`.local/reviews/pk16k-review-5.md`): HOCH beidseitige axiale Vervollständigung
+  (Doppelbuchung 8/8, 461/2), HOCH Einzelsicht-K wächst + zwei späte Sichten (8/8), MITTEL Fehlsperre 102 mm entfernter
+  Folgedart am Achsenende (R7 8/8 zwei Treffer → R8 8/8 gesperrt). E-52 trägt für den engen Fall; Echtdaten grün.
+  Dritte Patchrunde derselben Klasse → **Opus-High-Grundsatzanalyse** (prinzipielles Kriterium, adversarialer Generator,
+  ehrliche Grenze) läuft; danach Codex Runde 9 oder Produktentscheidung des Nutzers.
 - (alt) **PK-16k Runde 8 läuft** (frische Codex High Session, Auftrag `.local/prompts/pk16k-impl-8.md`, Log
   `.local/reviews/pk16k-impl-8.log`, Bericht `pk16k-impl-8.md`).
 - (alt) **PK-19a Bestätigungsmodus läuft** (Sonnet High, Worktree `.local/worktrees/pk19a`, Branch
