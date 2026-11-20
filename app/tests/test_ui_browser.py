@@ -157,3 +157,25 @@ def test_reference_size_renders_players_and_rest(edge, server, match, tmp_path, 
     sw, sh, distinct = png_info(shot.read_bytes())
     assert sw == w and 0.9 * h <= sh <= h
     assert distinct > 3, "Screenshot ist leer oder einfarbig"
+
+
+def test_checkout_hint_is_rendered_for_active_player(edge, server, tmp_path):
+    """PK-18c: Rest 121 im Double-Out-Spiel zeigt einen Checkout-Vorschlag, Rest 301 keinen."""
+    st = post(server, "/api/matches", {
+        "players": ["Solo"], "start_score": 301, "in_rule": "STRAIGHT", "out_rule": "DOUBLE",
+        "legs_to_win_set": 1, "sets_to_win_match": 1,
+    })
+    mid = st["match_id"]
+    url = f"{server}/?match={mid}"
+    dom = run_edge(edge, ["--window-size=1920,1080", "--dump-dom", url], tmp_path / "c0").stdout.decode("utf-8", "replace")
+    assert "Checkout:" not in dom
+    for i, seg in enumerate(("T20", "T20", "T20")):
+        r = post(server, f"/api/matches/{mid}/commands", {
+            "type": "record_dart", "command_id": f"co-{i}", "visit_id": st["current_visit_id"],
+            "segment": seg, "source": "MANUELL",
+        })
+    post(server, f"/api/matches/{mid}/commands", {
+        "type": "manual_next", "command_id": "co-next", "visit_id": st["current_visit_id"],
+    })
+    dom = run_edge(edge, ["--window-size=1920,1080", "--dump-dom", url], tmp_path / "c1").stdout.decode("utf-8", "replace")
+    assert 'data-checkout="T17 T10 D20"' in dom and "Checkout: T17 T10 D20" in dom
