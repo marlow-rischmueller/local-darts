@@ -1,7 +1,7 @@
 # PK-18b: Komfortablere Trefferkorrektur
 
-Stand: 20.11.2026, Runde 4 (Nachbesserung nach Review 3), ohne Eigenfreigabe; unabhängiges Review steht aus.
-Basis: Branch `feature/pk18b-korrektur`, Basis-Commit `644e462`, Runde 1: `9e7bd87`, Runde 2: `13e5e06`, Runde 3: `774a489`.
+Stand: 20.11.2026, Runde 5 (Gestenumbau nach Review 4 und E-45-Ursachenanalyse), ohne Eigenfreigabe; unabhängiges Review steht aus.
+Basis: Branch `feature/pk18b-korrektur`, Basis-Commit `644e462`, Runde 1: `9e7bd87`, Runde 2: `13e5e06`, Runde 3: `774a489`, Runde 4: `0f4421e`.
 
 ## Ziel
 
@@ -23,7 +23,9 @@ und die Persistenz bleiben unverändert: Es gibt weiterhin nur das bestehende Ko
 | Escape | Beim Ziehen: Abbruch. Nach Pfeiltasten: Verschiebung verwerfen (Auswahl bleibt). Danach: Auswahl aufheben. |
 | Loslassen außerhalb des Boards (r > 225 mm) | Abbruch, nichts wird gesendet. Zwischen 170 und 225 mm gilt das Feld `MISS` wie beim Klick. |
 | Marker per Tab fokussieren, Enter oder Leertaste | Wählt den Treffer aus (Fokus bleibt auch nach späteren Neuzeichnungen auf dem Marker, nur wenn er ihn vorher tatsächlich hatte), danach Pfeiltasten wie oben. Der Fokus wird immer mit `focus({ preventScroll: true })` gesetzt, weil `render()` bei jedem Live-Update läuft und die Seite sonst zum Board springen würde. |
-| Fokusverlust des Fensters (`blur`, `visibilitychange`), Mausbewegung ohne gedrückte Taste, Scrollen/Größenänderung | Fokusverlust und Bewegung ohne Taste brechen das Ziehen ab. Scrollen oder Größenänderung lesen das Boardrechteck neu, der Marker bleibt unter dem Zeiger. |
+| Fokusverlust des Fensters (`blur`, `visibilitychange`), Mausbewegung ohne gedrückte Taste, Scrollen/Größenänderung | Fokusverlust und Bewegung ohne Taste brechen das Ziehen ab. Das Boardrechteck wird je Zeigerereignis neu gelesen; bei Scrollen oder Größenänderung ohne Zeigerbewegung bleibt der Marker unter dem Zeiger. |
+| Zeiger geht auf dem Board nieder, während eine Pfeilverschiebung läuft | Die Pfeilvorschau wird sofort verworfen (Auswahl bleibt); ein Klick auf das Board korrigiert dann auf den Klickpunkt. |
+| Doppelklick auf das Ziel | Genau eine Korrektur; der zweite Druck greift den eben verschobenen Marker nicht und wählt ihn nicht aus. (Doppeltippen mit Touch: Browser melden die Klickzahl erst nach dem `pointerup`; der zweite Tipp kann den Marker dort auswählen, korrigiert aber nichts.) |
 
 Unverändert bleiben: Segmenttasten, Multiplikator, Miss, Bull, „Falsches Ereignis entfernen“,
 „Korrektur rückgängig“, Wiederherstellen entfernter Darts, manuelle Eingabe, Pause, Konfliktanzeige.
@@ -36,29 +38,54 @@ springt dann auf die Serverposition zurück. Beginnt eine neue Geste (Ziehen ode
 Der alte Klickweg hat Vorrang. Ein Zeiger, der höchstens 12 mm (und höchstens 16 px, jeweils das Kleinere,
 nie unter 8 mm) von einem Marker entfernt niedergeht, darf ein Ziehen beginnen; der nächste Marker gewinnt.
 Als Ziehen zählt es ab 4 px (Maus), 5 px (Stift) bzw. 8 px (Touch) Bewegung. Ohne Ziehen wählt ein Tippen/Klick den Marker nur
-aus, wenn der Punkt höchstens 8 mm von ihm entfernt ist (alter Treffbereich). Liegt er weiter weg, wird der Marker nicht
-gegriffen und das normale `click` auf das Board läuft durch (Korrektur des gewählten Darts auf den Klickpunkt).
-Damit bleibt die Feinkorrektur per Tippen neben einem Nachbar-Dart (z. B. drei Darts im Triple 20) erreichbar.
+aus, wenn der Punkt höchstens 8 mm von ihm entfernt ist (alter Treffbereich). Liegt er zwischen 8 und 12 mm daneben, wird nicht
+ausgewählt, sondern wie beim alten Klickweg korrigiert (Wirkung `tap_outside`, siehe unten). Weiter als 12 mm entfernt (oder bei laufender
+vorheriger Korrektur) gehört die Folge dem alten Klickweg. So bleibt die Feinkorrektur per Tippen neben einem Nachbar-Dart
+(z. B. drei Darts im Triple 20) erreichbar.
 Der Greifversatz zwischen Zeiger und Spitze bleibt erhalten, die Spitze springt also nicht zum Finger.
 Vorschau und gesendetes Segment werden aus derselben auf 0,01 mm gerundeten Position berechnet.
 
-### Klicksperre nach dem Ziehen
+### Zeigerfolge: Besitz, Ausgang, Zustände (Runde 5)
 
-Nach einer Geste, die gezogen hat, folgt dem `pointerup` mit der Maus ein `click` auf dem Board, das keine Korrektur auslösen darf
-(sonst würde ein abgebrochenes Ziehen bei gewähltem Dart über den alten Klickweg doch eine Korrektur auf den Loslasspunkt senden).
-Die Sperre ist ereignisbasiert (`app.clickGuard`, kein Zeitfenster). Die Geste merkt sich selbst, ob sie gezogen hat (`ctx.dragged`, gesetzt
-ab Eintritt in `dragging`) oder abgebrochen wurde (`ctx.aborted`, gesetzt bei Escape während die Geste läuft). Die Sperre wird gesetzt beim Loslassen,
-bei `pointercancel`/`lostpointercapture` und in `abortGesture` (`blur`, `visibilitychange`, Maus ohne Taste), jeweils wenn die Geste gezogen hat oder abgebrochen wurde.
-Sie gilt für genau das folgende `click` und wird bei jedem `pointerdown` auf dem Board zurückgesetzt. Auswahl-Tippen und `tap_outside` setzen sie nicht.
-Touch-Ziehen erzeugt kein `click`; die Sperre bleibt dann bis zum nächsten `pointerdown` offen und verschluckt keine spätere Eingabe.
+Ursache der Regressionen der Runden 1 bis 4 (Review 4, E-45): dieselbe Absicht wurde von mehreren Wegen entschieden (Automat, Board-`click`, Marker-`click`)
+und über Flags mit verschiedener Lebensdauer abgestimmt (`clickGuard`, `ctx.dragged`, `ctx.aborted`, `ignorePointer`). Seit Runde 5 gilt:
+
+1. **Besitz.** Bei jedem primären `pointerdown` auf dem Board wird einmal festgelegt, wem die Zeigerfolge (bis zum `click` danach) gehört:
+   `app.seq = {pointerId, owner, dbl}` mit `owner = "gesture"` (Marker in Greifweite und nicht busy) oder `"click"` (alter Klickweg). Jedes `pointerdown` überschreibt `app.seq`.
+   `claimClick(seq, detail)` (rein, in `correction.js`) entscheidet für Board- und Marker-`click` und verbraucht die Folge: Gestenfolge: `click` immer verworfen, egal ob und wohin der
+   Browser es liefert; Klickfolge: verarbeitet, außer ab Klickzahl 2 (Doppelklick); keine Folge (`seq === null`: Tastatur, Hilfstechnik, programmatisches `click`): verarbeitet.
+   Eine Tastaturbedienung (`keydown` ohne laufende Geste) löscht `app.seq`, damit ein veraltetes Gestenmerkmal ein späteres Tastatur-`click` nicht verschluckt.
+2. **`tap_outside` aus dem `pointerup`.** Der Rumpf des alten Board-`click` steht in `correctAt(clientX, clientY)`. Die Wirkung `tap_outside` ruft ihn direkt mit den
+   `pointerup`-Koordinaten auf. Keine Gestenfolge braucht daher ein `click`; das Verhalten hängt nicht davon ab, ob der Browser eines liefert (Edge liefert nach dem Auswahl-Tippen keines,
+   weil `render()` das Ziel ersetzt; Touch liefert es per Treffertest an den neuen Marker).
+3. **Ein Ausgang.** `finishSequence(kind, ev)` beendet jede Folge: `pointerup`, `pointercancel`, `lostpointercapture`, `blur`, `visibilitychange`, Maus ohne Taste, ein neues
+   `pointerdown` (Selbstheilung) sowie Besuchs-/Dartwechsel in `reconcileCorrection`. Er setzt `app.pointerCtx = null`, meldet die Hörer ab, gibt die Zeigererfassung frei
+   und gibt dem Automaten genau ein Endereignis (`up` oder `cancel_pointer`). Invariante: `app.pointerCtx !== null` genau dann, wenn der Automat in `pressed`, `dragging` oder `aborted` steht
+   (`sequenceRunning`); nach `finishSequence` steht er in `idle`/`selected` (eine Sicherung erzwingt das mit `cancel`).
+4. **Zustand `aborted`** ersetzt `ignorePointer`: Escape während `pressed`/`dragging` verwirft die Vorschau sofort, die Folge läuft aber als `aborted` weiter, bis ihr Ende oder ein neues `down` kommt.
+   In `aborted` werden Bewegungen ignoriert, Escape wird verbraucht (Tastenwiederholung), Auswahl und Abwahl ändern nur die Auswahl. Das Ende (`up`/`cancel_pointer`) führt ohne Wirkung zurück.
+   Damit kann kein Zustand hängen bleiben, und es gibt keine pointerId-gebundene Sperre mehr.
+5. **Doppelklick.** `mousedown` mit Klickzahl 2 markiert die Folge (`dbl`); endet sie als Antippen (`pressed`), wird sie ohne Auswahl abgebrochen.
+
+Ereignistabelle (Zeile = Ereignis der laufenden Folge, Spalte = Zustand; `-` = keine Wirkung):
+
+| Ereignis | idle / selected | pressed | dragging | aborted | adjusting |
+| --- | --- | --- | --- | --- | --- |
+| `down` (Marker in Greifweite) | pressed (Pfeilvorschau verworfen) | ignoriert (die Oberfläche beendet vorher die alte Folge) | ignoriert | pressed (alte Folge tot) | pressed, Vorschau verworfen |
+| `move` | - | ab Schwelle: dragging, `preview` | `preview` | - | - |
+| `up` | - | Auswahl (`select`, höchstens 8 mm) oder `tap_outside`; danach idle/selected | `commit` (oder `cancel` außerhalb des Boards) | idle/selected, nichts | - |
+| `cancel_pointer` (`pointercancel`, `lostpointercapture`, `blur`, Sichtbarkeit, Maus ohne Taste, Besuchs-/Dartwechsel) | - | idle/selected | idle/selected, `cancel` | idle/selected | - |
+| Escape | Auswahl aufheben (selected) | aborted | aborted, `cancel` | aborted (verbraucht) | Vorschau verwerfen, selected |
+| `abandon` (`pointerdown` irgendwo auf dem Board) | - | - | - | - | `cancel`, selected |
+| Pfeiltaste / Enter | Pfeiltaste: adjusting; Enter: - | - | - | - | Pfeiltaste: `preview`; Enter: `commit` |
 
 ### Verschiebung des Boards durch den Statustext
 
 Der Statustext über dem Board (`#turn-status`) wechselt je Dart zwischen kurz und lang; gemessen springt das Board dabei um 21 px je Zeile
 (auf dem Telefon bis zu 5 Zeilen). `app.css` reserviert deshalb eine Mindesthöhe: bis 500 px Breite 6,3 em (rund 100 px, vier Zeilen), von 501 bis 1000 px 3,7 em
 (zwei Zeilen), darüber keine. Auf breiten Anzeigen (TV, 1280 px) bleibt ein Sprung nur bei dem seltenen langen Text (Board prüfen/Teilentnahme).
-Zusätzlich liest jedes Neuzeichnen während einer laufenden Geste das Boardrechteck neu (`refreshRect()` am Ende von `renderBoard`), damit
-eine Verschiebung durch Statustext oder Meldung die Zeigerposition nicht verfälscht.
+Seit Runde 5 liest jedes Zeigerereignis (`pointermove`, `pointerup`) das Boardrechteck neu (`freshRect`), sodass eine Verschiebung durch Statustext oder Meldung die
+Zeigerposition nicht verfälscht; `scroll` und `resize` während der Geste schreiben die letzte Zeigerposition mit neuem Rechteck fort. Der Aufruf am Ende von `renderBoard` ist entfallen.
 
 ### Scrollen auf Touchgeräten
 
@@ -80,8 +107,10 @@ Die Lupe ist ein `<use>` der Boardgrafik in einem zweiten `<svg>` mit verschoben
 
 - `static/correction.js`: reine Logik ohne DOM (Schrittweiten, Begrenzung, Klick/Ziehen-Schwelle, Segmentvorschau
   über `segmentAt`, Greiftoleranz, Lupen-viewBox und -Ecke, Zustandsautomat `step`). Zustände:
-  `idle`, `selected`, `pressed`, `dragging`, `adjusting`. Wirkungen: `select`, `tap_outside`, `preview`, `commit`, `cancel`, `deselect`.
-- `static/app.js`: Pointer-Events auf der Boardgrafik (ein Satz für Maus, Touch, Stift), Tastenbehandlung in der
+  `idle`, `selected`, `pressed`, `dragging`, `aborted`, `adjusting`. Wirkungen: `select`, `tap_outside`, `preview`, `commit`, `cancel`, `deselect`.
+  Dazu rein: `startSequence`, `claimClick` (Besitz einer Zeigerfolge), `sequenceRunning`.
+- `static/app.js`: Pointer-Events auf der Boardgrafik (ein Satz für Maus, Touch, Stift) mit `onPointerDown` (Besitz festlegen), `finishSequence` (einziger Ausgang),
+  `correctAt` (alter Klickweg, aus `click` oder aus dem `pointerup` eines Tippens), Tastenbehandlung in der
   Capture-Phase, Anbindung der Wirkungen, `submitSegment` liefert jetzt das Promise von `send` zurück.
   Gesendet wird über denselben Weg wie bisher (`send`, Sperre `correct:<dart_id>`, Wiederholung bei Netzfehler
   mit gleicher `command_id`).
@@ -94,7 +123,7 @@ Die Lupe ist ein `<use>` der Boardgrafik in einem zweiten `<svg>` mit verschoben
 
 ## Leistungsüberlegungen (Dell i3-10100, UHD 630, Edge)
 
-- Pro Pointer-Ereignis nur Rechnung (reiner Automat); `getBoundingClientRect` bei `pointerdown` und danach nur bei `scroll`/`resize` während der Geste, nicht je Bewegung.
+- Pro Pointer-Ereignis nur Rechnung (reiner Automat); `getBoundingClientRect` je Zeigerereignis der Geste (eine Abfrage je Bewegung) und bei `scroll`/`resize` während der Geste.
 - DOM-Schreibzugriffe gesammelt in einem `requestAnimationFrame`: Marker-`transform`, Lupen-`viewBox`; Ecke, Beschriftung,
   Zielumriss und Textzeile nur bei Änderung. Kein Neuaufbau des SVG; der Marker-Layer wird erst bei einem neuen Zustand
   vom Server neu gezeichnet und bekommt die laufende Vorschau danach wieder aufgelegt.
@@ -126,7 +155,8 @@ Die Lupe ist ein `<use>` der Boardgrafik in einem zweiten `<svg>` mit verschoben
   TV-Größen, keine Neuaufbau-Mutationen beim Ziehen. Regressionen aus Review 1: Enter auf „Abbrechen“ und „Nächster
   Spieler“ sendet keine Korrektur; Tippen 12 mm und 18 mm neben Markern auf Telefonbreite korrigiert über den alten
   Klickweg, Tippen innerhalb 8 mm wählt nur aus; `touch-action` nur mit ziehbaren Markern; Scrollen während des Ziehens;
-  Mausbewegung ohne Taste und `blur` brechen ab; Marker-Fokus bleibt nach `render()`; `aria-live` wird gedrosselt. Regressionen aus Review 2: Klick 100 ms nach dem Auswählen eines Markers und 100 ms nach einem Touch-Ziehen wird nicht verworfen (genau eine Korrektur je Klick); Fokus-Wiederherstellung scrollt die Seite nicht (scrollY unverändert nach Zustandsupdate); die Wartemeldung verschwindet nach Abschluss. Regressionen aus Review 3: Escape bzw. `blur` beim Ziehen mit über den Knopf gewähltem Dart und anschließendes Loslassen senden nichts, ebenso Escape im Modus `pressed`; danach korrigiert ein normaler Klick wieder; Verschiebung des Boards mitten in der Geste mit folgendem Neuzeichnen; Wartemeldung verschwindet auch nach einer Korrektur über den alten Klickweg.
+  Mausbewegung ohne Taste und `blur` brechen ab; Marker-Fokus bleibt nach `render()`; `aria-live` wird gedrosselt. Regressionen aus Review 2: Klick 100 ms nach dem Auswählen eines Markers und 100 ms nach einem Touch-Ziehen wird nicht verworfen (genau eine Korrektur je Klick); Fokus-Wiederherstellung scrollt die Seite nicht (scrollY unverändert nach Zustandsupdate); die Wartemeldung verschwindet nach Abschluss. Regressionen aus Review 3: Escape bzw. `blur` beim Ziehen mit über den Knopf gewähltem Dart und anschließendes Loslassen senden nichts, ebenso Escape im Modus `pressed`; danach korrigiert ein normaler Klick wieder; Verschiebung des Boards mitten in der Geste mit folgendem Neuzeichnen; Wartemeldung verschwindet auch nach einer Korrektur über den alten Klickweg. Runde 5 (Abnahmetabelle aus Review 4, Zeilen 1 bis 22, `test_r5_*`): Auswahl-Tippen mit künstlichem `click` am Board (Maus, Touch, mit und ohne vorher gewählten Dart) korrigiert nichts; Tippen 8 bis 12 mm neben dem Marker korrigiert genau einmal, auch wenn kein `click` folgt oder ein zusätzliches kommt; Escape, `blur`, `lostpointercapture`, `pointercancel`, Sichtbarkeitswechsel, Maus ohne Taste, Besuchs-/Dart-/Pausenwechsel und wiederholtes Escape beenden die Folge ohne Senden, danach funktioniert das nächste Ziehen (einmal und zweimal) mit Lupe; Doppelklick korrigiert genau einmal; zweiter Finger stört nicht; WS-Update beim Ziehen sendet mit neuer `base_revision`; Pfeilvorschau verschwindet sofort bei Klick auf das Board; Enter auf body korrigiert einmal; ein `click` ohne `pointerdown` (Tastatur/Hilfstechnik) korrigiert weiterhin; Touch wählt bei überlappenden Markern den nächsten. Die Tests „nichts gesendet“ warten vor der Prüfung 0,5 s. Node (`correction.test.mjs`): Zustand `aborted`, Folgenende aus jedem laufenden Zustand, `abandon`, `claimClick`.
+- Angepasst in Runde 5: der Node-Test „Greifen eines anderen Darts während der Auswahl; Abbruch behält die alte Auswahl“ prüft nach Escape den Zustand `aborted` und erst nach dem Folgenende `selected` (interne Struktur: Escape lässt die Folge laufen, bis sie endet); Inhalt der Prüfung (Auswahl bleibt) unverändert.
 - Angepasst: `app/tests/ui/live-harness.mjs` (neuer Import), `app/tests/ui/instructions.test.mjs`
   (Knopfname statt „Weiter“), `app/tests/test_ui_static.py` (neue Datei in den Prüflisten).
 

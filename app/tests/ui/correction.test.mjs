@@ -6,6 +6,7 @@ import {
   ARROW_STEP_MM, ARROW_STEP_LARGE_MM, BOARD_EDGE_MM, LOUPE_SPAN_MM, GRAB_RADIUS_MM, DRAG_GRAB_MM, DRAG_GRAB_MAX_PX,
   dragThreshold, arrowDelta, clampToBoard, isOutsideBoard, describeSegment, previewFor,
   grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, createCorrection, step,
+  startSequence, claimClick, OWNER_GESTURE, OWNER_CLICK,
 } from "../../src/localdarts/server/static/correction.js";
 import { segmentAt } from "../../src/localdarts/server/static/board.js";
 
@@ -254,8 +255,10 @@ test("Greifen eines anderen Darts während der Auswahl; Abbruch behält die alte
   const r = run(createCorrection(), select("d1"), down({ dartId: "d2", origin: [50, 50], mm: [50, 50], client: [10, 10] }),
     move([10, 60], [50, 0]), key("Escape"));
   assert.equal(r.effects.at(-1).kind, "cancel");
-  assert.equal(r.state.mode, "selected");
-  assert.equal(r.state.selection.dartId, "d1");
+  assert.equal(r.state.mode, "aborted", "Runde 5: die Folge läuft bis zu ihrem Ende weiter als aborted");
+  const end = run(r.state, { type: "cancel_pointer", pointerId: 1 });
+  assert.equal(end.state.mode, "selected");
+  assert.equal(end.state.selection.dartId, "d1");
 });
 
 test("Zustand wird nie mutiert", () => {
@@ -264,4 +267,94 @@ test("Zustand wird nie mutiert", () => {
   step(s0, select());
   step(s0, down());
   assert.equal(JSON.stringify(s0), frozen);
+});
+
+// ---- PK-18b Runde 5: Zeigerfolge hat einen Besitzer, ein Ausgang, Zustand `aborted` statt `ignorePointer` ----
+const cancelPointer = (pointerId = 1) => ({ type: "cancel_pointer", pointerId });
+const isRunning = (mode) => ["pressed", "dragging", "aborted"].includes(mode);
+
+test("Escape beim Ziehen, Folge endet per cancel_pointer: nächste Geste zieht normal (Review 4 MITTEL-1)", () => {
+  const r = run(createCorrection(), down(), move([100, 140], [0, 60]), key("Escape"), cancelPointer(),
+    down(), move([100, 140], [0, 60]), move([100, 150], [0, 50]), up([100, 150], [0, 50]));
+  assert.deepEqual(r.effects.map((e) => e.kind), ["none", "preview", "cancel", "none", "none", "preview", "preview", "commit"]);
+  assert.equal(r.state.mode, "idle");
+});
+
+test("Escape im Zustand pressed, Folge endet per cancel_pointer: nächste Geste zieht normal", () => {
+  const r = run(createCorrection(), down(), key("Escape"), cancelPointer(),
+    down(), move([100, 140], [0, 60]), up([100, 140], [0, 60]));
+  assert.equal(r.effects.at(-1).kind, "commit");
+  assert.equal(r.state.mode, "idle");
+});
+
+test("ein neues down verlässt `aborted` (die abgebrochene Folge ist tot)", () => {
+  const r = run(createCorrection(), down(), key("Escape"), down(), move([100, 140], [0, 60]), up([100, 140], [0, 60]));
+  assert.equal(r.effects.at(-1).kind, "commit");
+});
+
+test("Escape beim Ziehen: Zustand aborted, Bewegung ignoriert, up beendet ohne Wirkung und ohne Altlast", () => {
+  const a = run(createCorrection(), select("d1"), down(), move([100, 140], [0, 60]), key("Escape"));
+  assert.equal(a.state.mode, "aborted");
+  assert.ok(isRunning(a.state.mode));
+  const b = run(a.state, move([100, 150], [0, 50]), up([100, 150], [0, 50]));
+  assert.deepEqual(b.effects.map((e) => e.kind), ["none", "none"]);
+  assert.equal(b.state.mode, "selected", "Auswahl bleibt, Automat ruht");
+  assert.equal("ignorePointer" in b.state, false);
+});
+
+test("zweites Escape (Tastenwiederholung) in aborted wird verbraucht und hebt die Auswahl nicht auf", () => {
+  const r = run(createCorrection(), select("d1"), down(), move([100, 140], [0, 60]), key("Escape"), key("Escape"));
+  assert.equal(r.handled, true);
+  assert.equal(r.state.mode, "aborted");
+  assert.equal(r.state.selection.dartId, "d1");
+});
+
+test("Auswahl und Abwahl während einer laufenden Folge lassen sie laufen (Invariante Folge läuft = running)", () => {
+  for (const mode of ["pressed", "dragging", "aborted"]) {
+    const steps = { pressed: [down()], dragging: [down(), move([100, 140], [0, 60])], aborted: [down(), key("Escape")] }[mode];
+    const sel = run(createCorrection(), ...steps, select("d2", [5, 5]));
+    assert.equal(sel.state.mode, mode, `select in ${mode}`);
+    const des = run(createCorrection(), ...steps, { type: "deselect" });
+    assert.equal(des.state.mode, mode, `deselect in ${mode}`);
+  }
+});
+
+test("jedes Folgenende (up, cancel_pointer) führt aus jedem laufenden Zustand nach idle/selected", () => {
+  const starts = [[down()], [down(), move([100, 140], [0, 60])], [down(), key("Escape")], [down(), move([100, 140], [0, 60]), key("Escape")]];
+  for (const steps of starts) {
+    for (const end of [up([100, 140], [0, 60]), cancelPointer()]) {
+      const r = run(createCorrection(), ...steps, end);
+      assert.ok(["idle", "selected"].includes(r.state.mode), `${JSON.stringify(steps.map((s) => s.type))} + ${end.type}`);
+      assert.equal(r.state.pointerId, undefined);
+    }
+  }
+});
+
+test("abandon verwirft nur eine Pfeilverschiebung und behält die Auswahl", () => {
+  const r = run(createCorrection(), select(), key("ArrowRight"), { type: "abandon" });
+  assert.equal(r.effects.at(-1).kind, "cancel");
+  assert.equal(r.state.mode, "selected");
+  assert.equal(r.state.selection.dartId, "d1");
+  const idle = run(createCorrection(), select(), { type: "abandon" });
+  assert.equal(idle.effects.at(-1).kind, "none");
+  assert.equal(idle.state.mode, "selected");
+});
+
+test("Besitz der Zeigerfolge: Gestenfolge verwirft ihr click immer, auch bei Tastatur-click danach nicht", () => {
+  const gesture = startSequence(1, OWNER_GESTURE);
+  assert.deepEqual(claimClick(gesture, 1), { process: false, seq: null });
+  assert.deepEqual(claimClick(gesture, 0), { process: false, seq: null }, "auch ein künstliches click (detail 0) der Folge");
+  assert.equal(claimClick(null, 0).process, true, "ohne Zeigerfolge (Tastatur, Hilfstechnik) wird verarbeitet");
+  assert.equal(claimClick(null, 1).process, true);
+  const click = startSequence(1, OWNER_CLICK);
+  assert.deepEqual(claimClick(click, 1), { process: true, seq: null });
+  assert.equal(claimClick(click, 2).process, false, "zweiter Klick eines Doppelklicks");
+});
+
+test("startSequence ist frisch und unveränderlich genug: jede Folge ersetzt die vorige", () => {
+  const a = startSequence(1, OWNER_GESTURE);
+  const b = startSequence(1, OWNER_CLICK);
+  assert.notEqual(a, b);
+  assert.equal(b.owner, OWNER_CLICK);
+  assert.equal(b.dbl, false);
 });
