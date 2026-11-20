@@ -20,8 +20,8 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
 - **PK-18c Review 1 NACHBESSERN** (MITTEL: unübliche Setup-Darts T1–T9/S25), Runde 2 `753bf4e` (Strafzahl im
   Auswahlschlüssel: 121 → T17 T10 D20, 43 → S3 D20; Tail-Konsistenz-, Entfernen-, Konflikt-, Spielende-Tests),
   **Review 2 FREIGABE** (`.local/reviews/pk18c-review-2.md`; Brute-Force 0 Abweichungen). Doku-Nachtrag `MatchView`
-  vom Manager. **Gemergt `644e462`.** Gesamt-App- und Node-Suite auf dem Merge läuft
-  (`.local/pk18c-merge-app.txt`, `.local/pk18c-merge-node.txt`). Bekannte Grenze: 80 → T16 D16.
+  vom Manager. **Gemergt `644e462`.** Gesamtsuite auf dem Merge: **App 1231 grün, 4 Skips;
+  Node 298 grün** (`.local/pk18c-merge-app.txt`, `.local/pk18c-merge-node.txt`). Bekannte Grenze: 80 → T16 D16.
 - **PK-18b läuft** (Sonnet High statt Codex Medium, weil Codex mit PK-16k belegt; UI klar abgegrenzt): Worktree
   `.local/worktrees/pk18b`, Branch `feature/pk18b-korrektur` ab `644e462` (`app/.venv` als Verknüpfung), inkl.
   Textkorrektur „Weiter“-Knopf. Danach unabhängiges Review.
