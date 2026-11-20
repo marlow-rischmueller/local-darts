@@ -33,6 +33,13 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   verdrängt alten Klickweg; `touch-action: none` aufs ganze Board. Manager: Enter nur bei Fokus Board/Marker/body;
   Auswahl per Tippen ≤ 8 mm (wie vorher), Ziehen ab ≤ min(12 mm, 16 px); `touch-action` nur bei ziehbaren Markern;
   NIEDRIG-Punkte mit. **Runde 2 läuft** (gleiche Implementierer-Session).
+- **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
+  (gleiches Bewegungsmaß für Barriere und `_moved`), Doppelbuchung (Freigabe nur mit gemeinsamer Bewegung + Ruhe),
+  Replay-Lückenhelfer (Lücke > 1 s ⇒ Ausfall). 1147 grün, **6 rot** (Archiv ohne kontinuierlichen Strom), Matrix 499,
+  getrennte Würfe 0/20 Sperren, statische komplementäre Sichten 20/20 gesperrt, Latenz ≤ +0,4 s, Live-Replay 244/244
+  gleich. **E-44:** 6 Verträge `xfail(strict)` + aktive Sicherheitstests. **Runde 5 läuft** (gleiche Session, Auftrag
+  `.local/prompts/pk16k-impl-5.md`, Protokoll `.local/reviews/pk16k-impl-5.log`). Danach Managertests, Review 3 frisch
+  Codex High.
 - **Aufnahmebedarf dokumentiert:** `docs/m3/PK-19-aufnahmebedarf.md` (Mindestumfang nächster Termin ≈ 175 Darts:
   60 schwarz + 60 silber mit Bestätigung jedes Darts, 38 Holdout handplatziert, 15 Würfe PK-16k-Prüfpunkt).
 - Plan danach: PK-18b (Korrektur-UX) → PK-18a (Vorbereitung beim Start, simuliert) → PK-19a (Bestätigungsmodus) →
