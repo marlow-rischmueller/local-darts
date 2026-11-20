@@ -50,6 +50,14 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   unvollständig: nach 51 Tests ein `F` (Test 53) direkt vor dem Abbruch** – Ursache ungeklärt (möglich MemoryError
   unter Speicherdruck; Codex meldete die Datei 94 grün). App-Teil nicht gelaufen. Neustart nur auf Nutzeranweisung
   (Systemvorgabe nach Speicherabbruch). Lehre: keine Vision-Testreihe parallel zu einem Agenten mit Edge/App-Suite.
+- **PK-18b Runde 4** als WIP `0f4421e` (Escape/blur-Klicksperre über `ctx.dragged`/`ctx.aborted`, `refreshRect` bei
+  Render während Geste, Mindesthöhe `.turn-status` auf schmalen Anzeigen, Busy-Meldung im alten Klickweg). Tests
+  unvollständig (RAM-Abbruch): Node 324 grün, `test_correction_browser.py` einmal 27 grün; volle App-Suite und
+  3×-Stabilität ohne `settle_layout()` offen. Wartet auf Nutzerfreigabe zum Testneustart, danach frisches Review 4.
+- **PK-16k Review 3 läuft** (frische Codex-Session High read-only, einziger schwerer Prozess, Prompt
+  `.local/reviews/pk16k-review-prompt-3.md`, Protokoll `.local/reviews/pk16k-review-3.log`).
+- **Offen beim Nutzer:** Freigabe, die abgebrochenen Tests neu zu starten (PK-16k Safety-Sweep + App-Teil; PK-18b
+  App-Suite), nacheinander ohne parallele Agenten.
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
   (gleiches Bewegungsmaß für Barriere und `_moved`), Doppelbuchung (Freigabe nur mit gemeinsamer Bewegung + Ruhe),
   Replay-Lückenhelfer (Lücke > 1 s ⇒ Ausfall). 1147 grün, **6 rot** (Archiv ohne kontinuierlichen Strom), Matrix 499,
