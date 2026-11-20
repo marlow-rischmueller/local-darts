@@ -9,8 +9,9 @@ export const ARROW_STEP_LARGE_MM = 5;
 export const BOARD_EDGE_MM = 225;   // äußerer Rand der Boardgrafik (dunkler Ring); Miss-Bereich bis hierher
 export const LOUPE_SPAN_MM = 30;    // Kantenlänge des vergrößerten Ausschnitts
 export const LOUPE_FRACTION = 0.36; // Lupenbreite relativ zur Boardbreite (siehe app.css)
-export const GRAB_RADIUS_MM = 8;    // wie der bisherige Treffbereich der Marker
-export const GRAB_MIN_PX = 22;      // auf kleinen Anzeigen muss ein Finger noch treffen
+export const GRAB_RADIUS_MM = 8;      // alter Treffbereich: nur darin wählt ein Tippen/Klick ohne Ziehen einen Marker aus
+export const DRAG_GRAB_MM = 12;       // das Ziehen darf etwas weiter entfernt beginnen ...
+export const DRAG_GRAB_MAX_PX = 16;   // ... aber höchstens 12 mm bzw. 16 px (das Kleinere), nie unter 8 mm
 const BOARD_VIEW_MM = 480;
 const LOUPE_MARGIN_MM = 25;
 
@@ -55,14 +56,15 @@ export function previewFor(position) {
   return { segment, text: describeSegment(segment), outside: isOutsideBoard(position) };
 }
 
-// Nächster Marker innerhalb der Toleranz; scale = Bildschirmpixel je mm.
+// Nächster Marker, dessen Abstand zum Zeiger die Zieh-Toleranz nicht überschreitet; scale = Bildschirmpixel je mm.
+// Ergebnis {dartId, distance} oder null. Ob ein bloßes Tippen auswählt, entscheidet `distance` gegen GRAB_RADIUS_MM.
 export function grabTarget(markers, mm, scale) {
-  const tolerance = Math.max(GRAB_RADIUS_MM, GRAB_MIN_PX / (scale > 0 ? scale : 1));
+  const px = DRAG_GRAB_MAX_PX / (scale > 0 ? scale : 1);
+  const tolerance = Math.max(GRAB_RADIUS_MM, Math.min(DRAG_GRAB_MM, px));
   let best = null;
-  let bestDistance = Infinity;
   for (const marker of markers) {
     const d = Math.hypot(marker.point[0] - mm[0], marker.point[1] - mm[1]);
-    if (d <= tolerance && d < bestDistance) { best = marker.dartId; bestDistance = d; }
+    if (d <= tolerance && (!best || d < best.distance)) best = { dartId: marker.dartId, distance: d };
   }
   return best;
 }
@@ -96,7 +98,8 @@ export const moveOffset = (origin, position) => [position[0] - origin[0], -(posi
 /* Zustandsautomat.
    mode: idle | selected | pressed | dragging | adjusting
    selection: {dartId, origin} oder null (die in der Oberfläche gewählte Dartkorrektur)
-   Wirkung (effect.kind): none | select | preview | commit | cancel | deselect
+   Wirkung (effect.kind): none | select | tap_outside | preview | commit | cancel | deselect
+   (tap_outside: Tippen ohne Ziehen weiter als 8 mm vom Marker; der alte Klickweg auf das Board gilt.)
    handled: true, wenn die Taste verbraucht wurde (Standardverhalten des Browsers unterdrücken). */
 
 export const createCorrection = () => ({ mode: "idle", selection: null, ignorePointer: null });
@@ -111,8 +114,9 @@ const settled = (s, extra = {}) => ({
 const out = (state, effect = NONE, handled = false) => ({ state, effect, handled });
 
 function previewEffect(state, position) {
-  const view = previewFor(position);
-  return { kind: "preview", dartId: state.dartId, origin: state.origin, position: roundPoint(position),
+  const rounded = roundPoint(position);  // Vorschau und Senden rechnen mit derselben Position
+  const view = previewFor(rounded);
+  return { kind: "preview", dartId: state.dartId, origin: state.origin, position: rounded,
     via: state.mode === "dragging" ? "pointer" : "key", ...view };
 }
 function commitEffect(state, position) {
@@ -136,7 +140,7 @@ export function step(state, ev) {
       const cancel = hasPreview(state) ? { kind: "cancel" } : NONE;
       return out({
         ...state, mode: "pressed", dartId: ev.dartId, origin: ev.origin, pointerId: ev.pointerId,
-        pointerType: ev.pointerType, startClient: ev.client,
+        pointerType: ev.pointerType, startClient: ev.client, distance: ev.distance ?? Infinity,
         grab: [ev.origin[0] - ev.mm[0], ev.origin[1] - ev.mm[1]], position: undefined,
       }, cancel);
     }
@@ -160,6 +164,7 @@ export function step(state, ev) {
       if (state.ignorePointer === ev.pointerId) return out({ ...state, ignorePointer: null });
       if (ev.pointerId !== state.pointerId) return out(state);
       if (state.mode === "pressed") {
+        if (!(state.distance <= GRAB_RADIUS_MM)) return out(settled(state), { kind: "tap_outside" });
         const selection = { dartId: state.dartId, origin: state.origin };
         return out(settled({ ...state, selection }), { kind: "select", dartId: state.dartId });
       }

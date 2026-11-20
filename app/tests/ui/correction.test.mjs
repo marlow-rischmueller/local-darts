@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ARROW_STEP_MM, ARROW_STEP_LARGE_MM, BOARD_EDGE_MM, LOUPE_SPAN_MM,
+  ARROW_STEP_MM, ARROW_STEP_LARGE_MM, BOARD_EDGE_MM, LOUPE_SPAN_MM, GRAB_RADIUS_MM, DRAG_GRAB_MM, DRAG_GRAB_MAX_PX,
   dragThreshold, arrowDelta, clampToBoard, isOutsideBoard, describeSegment, previewFor,
   grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, createCorrection, step,
 } from "../../src/localdarts/server/static/correction.js";
@@ -16,7 +16,7 @@ const run = (state, ...events) => events.reduce((acc, ev) => {
 }, { state, effects: [] });
 const select = (id = "d1", origin = ORIGIN) => ({ type: "select", dartId: id, origin });
 const down = (extra = {}) => ({ type: "down", pointerId: 1, pointerType: "mouse", dartId: "d1", origin: ORIGIN,
-  client: [100, 100], mm: [0, 103], ...extra });
+  client: [100, 100], mm: [0, 103], distance: 0, ...extra });
 const move = (client, mm, pointerId = 1) => ({ type: "move", pointerId, client, mm });
 const up = (client, mm, pointerId = 1) => ({ type: "up", pointerId, client, mm });
 const key = (k, shift = false) => ({ type: "key", key: k, shift });
@@ -66,15 +66,25 @@ test("Segmentvorschau nutzt segmentAt und liefert deutschen Text", () => {
   assert.equal(previewFor([0, 100]).outside, false);
 });
 
-test("Zugriff auf Marker: nächster innerhalb der Toleranz, sonst keiner", () => {
+test("Greifen: nächster Marker; Ziehen darf höchstens 12 mm bzw. 16 px entfernt beginnen", () => {
+  assert.equal(GRAB_RADIUS_MM, 8, "Tippen wählt nur innerhalb des alten Treffbereichs aus");
+  assert.equal(DRAG_GRAB_MM, 12);
+  assert.equal(DRAG_GRAB_MAX_PX, 16);
   const markers = [{ dartId: "a", point: [0, 100] }, { dartId: "b", point: [6, 100] }];
-  assert.equal(grabTarget(markers, [5, 100], 1), "b");
-  assert.equal(grabTarget(markers, [1, 100], 1), "a");
+  assert.deepEqual(grabTarget(markers, [5, 100], 1), { dartId: "b", distance: 1 });
+  assert.equal(grabTarget(markers, [1, 100], 1).dartId, "a");
   assert.equal(grabTarget(markers, [60, 100], 1), null, "zu weit entfernt");
-  // Kleine Darstellung (wenig Pixel je mm): Toleranz wächst, damit Finger treffen
-  assert.equal(grabTarget([{ dartId: "a", point: [0, 100] }], [0, 125], 0.5), "a");
-  assert.equal(grabTarget([{ dartId: "a", point: [0, 100] }], [0, 125], 3), null);
   assert.equal(grabTarget([], [0, 0], 1), null);
+  const one = [{ dartId: "a", point: [0, 100] }];
+  // 1 px/mm: 16 px entsprechen 16 mm, aber höchstens 12 mm
+  assert.equal(grabTarget(one, [0, 111], 1).dartId, "a");
+  assert.equal(grabTarget(one, [0, 113], 1), null);
+  // Telefon (0,67 px/mm): 16 px wären 24 mm, es bleibt bei 12 mm; 18 mm daneben greift nicht
+  assert.equal(grabTarget(one, [0, 111.5], 0.67).dartId, "a");
+  assert.equal(grabTarget(one, [0, 118], 0.67), null);
+  // große Darstellung (3 px/mm): 16 px sind nur 5,3 mm, mindestens bleibt der alte Treffbereich von 8 mm
+  assert.equal(grabTarget(one, [0, 107], 3).dartId, "a");
+  assert.equal(grabTarget(one, [0, 109], 3), null);
 });
 
 test("Lupe: viewBox zentriert auf die Spitze (SVG-y gespiegelt)", () => {
@@ -104,6 +114,36 @@ test("Klick unter dem Schwellwert löst keine Korrektur aus, sondern wählt nur 
   assert.deepEqual(r.effects.map((e) => e.kind), ["none", "none", "select"]);
   assert.equal(r.effects[2].dartId, "d1");
   assert.ok(!r.effects.some((e) => e.kind === "commit" || e.kind === "preview"));
+});
+
+test("Tippen mehr als 8 mm neben dem Marker wählt nicht aus; der alte Klickweg bleibt frei", () => {
+  const r = run(createCorrection(), select("d2", [0, 128]), down({ dartId: "d1", distance: 12 }), up([100, 100], [0, 103]));
+  assert.equal(r.effects.at(-1).kind, "tap_outside");
+  assert.ok(!r.effects.some((e) => e.kind === "select" || e.kind === "commit"));
+  assert.equal(r.state.selection.dartId, "d2", "Auswahl bleibt unverändert");
+  assert.equal(r.state.mode, "selected");
+  // genau am Rand des alten Treffbereichs wählt es noch aus
+  const edge = run(createCorrection(), down({ distance: GRAB_RADIUS_MM }), up([100, 100], [0, 103]));
+  assert.equal(edge.effects.at(-1).kind, "select");
+  const beyond = run(createCorrection(), down({ distance: GRAB_RADIUS_MM + 0.01 }), up([100, 100], [0, 103]));
+  assert.equal(beyond.effects.at(-1).kind, "tap_outside");
+});
+
+test("Ziehen beginnt auch bei 12 mm Abstand (Greifversatz bleibt)", () => {
+  const r = run(createCorrection(), down({ distance: 12, mm: [0, 115] }), move([100, 140], [0, 90]), up([100, 140], [0, 90]));
+  assert.equal(r.effects.at(-1).kind, "commit");
+  assert.deepEqual(r.effects.at(-1).position, [0, 78]);
+});
+
+test("Vorschau und gesendetes Segment kommen aus derselben gerundeten Position", () => {
+  // r = 161,996 mm liegt ungerundet im Single-, gerundet (162,00) im Double-Ring
+  assert.equal(segmentAt(0, 161.996), "S20");
+  const r = run(createCorrection(), down(), move([100, 140], [0, 161.996]), up([100, 140], [0, 161.996]));
+  assert.equal(r.effects[1].segment, "D20");
+  assert.deepEqual(r.effects[1].position, [0, 162]);
+  assert.equal(r.effects[2].segment, "D20");
+  const keys = run(createCorrection(), select("d1", [0, 161.996]), key("ArrowUp"), key("ArrowDown"));
+  assert.equal(keys.effects.at(-1).segment, segmentAt(...keys.effects.at(-1).position));
 });
 
 test("Ziehen über den Schwellwert: Vorschau, beim Loslassen genau ein Commit", () => {

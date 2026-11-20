@@ -1,7 +1,7 @@
 # PK-18b: Komfortablere Trefferkorrektur
 
-Stand: 20.11.2026, Implementierung ohne Eigenfreigabe, unabhängiges Review steht aus.
-Basis: Branch `feature/pk18b-korrektur`, Basis-Commit `644e462`.
+Stand: 20.11.2026, Runde 2 (Nachbesserung nach Review 1), ohne Eigenfreigabe; unabhängiges Review steht aus.
+Basis: Branch `feature/pk18b-korrektur`, Basis-Commit `644e462`, Runde 1: `9e7bd87`.
 
 ## Ziel
 
@@ -16,26 +16,39 @@ und die Persistenz bleiben unverändert: Es gibt weiterhin nur das bestehende Ko
 | Aktion | Wirkung |
 | --- | --- |
 | Treffer greifen und ziehen (Maus, Touch, Stift) | Der Marker folgt dem Zeiger. Eine Lupe zeigt die Umgebung der Spitze samt Drähten, das Zielfeld ist gelb umrandet, die Ausgangsposition als gestrichelter Ring. Beim Loslassen wird genau ein `correct_dart` gesendet. |
-| Treffer antippen oder anklicken (ohne Ziehen) | Wählt den Treffer aus (wie der bisherige Klick). Es wird nichts korrigiert. |
-| Auswahl und Klick auf das Board | Unverändert: Position wird auf den Klickpunkt gesetzt (bisheriger Bedienweg). |
+| Treffer antippen oder anklicken (ohne Ziehen), höchstens 8 mm vom Marker entfernt | Wählt den Treffer aus (wie vor PK-18b). Es wird nichts korrigiert. |
+| Klick oder Tippen weiter als 8 mm von jedem Marker entfernt | Unverändert der alte Weg: Ist ein Dart gewählt, wird seine Position auf den Klickpunkt gesetzt. Das gilt auch dicht neben Nachbar-Darts. |
 | Pfeiltasten bei gewähltem Treffer | Verschiebt die Vorschau um 0,5 mm je Tastendruck, mit Umschalt um 5 mm. Lupe, Zielfeld und Textzeile (Segment, x, y) aktualisieren sich. Es wird nichts gesendet. |
-| Enter nach Pfeiltasten | Bestätigt: genau ein `correct_dart`. |
+| Enter nach Pfeiltasten | Bestätigt: genau ein `correct_dart`, aber nur, solange der Fokus auf dem Board, einem Marker oder nirgends (body) liegt. Auf Knöpfen, Links, Eingabefeldern und in Dialogen behält Enter sein Standardverhalten (z. B. „Abbrechen“ oder „Nächster Spieler“ löst den Knopf aus und keine Korrektur). |
 | Escape | Beim Ziehen: Abbruch. Nach Pfeiltasten: Verschiebung verwerfen (Auswahl bleibt). Danach: Auswahl aufheben. |
 | Loslassen außerhalb des Boards (r > 225 mm) | Abbruch, nichts wird gesendet. Zwischen 170 und 225 mm gilt das Feld `MISS` wie beim Klick. |
-| Marker per Tab fokussieren, Enter oder Leertaste | Wählt den Treffer aus (Fokus bleibt auf dem Marker), danach Pfeiltasten wie oben. |
+| Marker per Tab fokussieren, Enter oder Leertaste | Wählt den Treffer aus (Fokus bleibt auch nach späteren Neuzeichnungen auf dem Marker), danach Pfeiltasten wie oben. |
+| Fokusverlust des Fensters (`blur`, `visibilitychange`), Mausbewegung ohne gedrückte Taste, Scrollen/Größenänderung | Fokusverlust und Bewegung ohne Taste brechen das Ziehen ab. Scrollen oder Größenänderung lesen das Boardrechteck neu, der Marker bleibt unter dem Zeiger. |
 
 Unverändert bleiben: Segmenttasten, Multiplikator, Miss, Bull, „Falsches Ereignis entfernen“,
 „Korrektur rückgängig“, Wiederherstellen entfernter Darts, manuelle Eingabe, Pause, Konfliktanzeige.
 Die Korrektur ist nur möglich, solange sie es heute ist (aktueller Durchgang, Phase nicht `FINAL`, Spiel läuft,
 kein Pause-Modus). Abgelehnte Kommandos und Konflikte erscheinen wie bisher in der Meldungszeile; der Marker
-springt dann auf die Serverposition zurück.
+springt dann auf die Serverposition zurück. Beginnt eine neue Geste (Ziehen oder Pfeiltaste/Enter), solange die vorige Korrektur noch gesendet wird, erscheint die Meldung „Die vorige Korrektur wird noch gespeichert. Bitte kurz warten.“ statt eines stillen Verwerfens.
 
 ### Klick oder Ziehen
 
-Ein Zeiger, der auf einem Treffer (Toleranz: mindestens 8 mm, auf kleinen Anzeigen mindestens 22 Pixel,
-der nächste Marker gewinnt) niedergeht, zählt als Ziehen, sobald er sich um mindestens
-4 px (Maus), 5 px (Stift) bzw. 8 px (Touch) bewegt hat. Darunter bleibt es ein Klick und löst keine Korrektur aus.
+Der alte Klickweg hat Vorrang. Ein Zeiger, der höchstens 12 mm (und höchstens 16 px, jeweils das Kleinere,
+nie unter 8 mm) von einem Marker entfernt niedergeht, darf ein Ziehen beginnen; der nächste Marker gewinnt.
+Als Ziehen zählt es ab 4 px (Maus), 5 px (Stift) bzw. 8 px (Touch) Bewegung. Ohne Ziehen wählt ein Tippen/Klick den Marker nur
+aus, wenn der Punkt höchstens 8 mm von ihm entfernt ist (alter Treffbereich). Liegt er weiter weg, wird der Marker nicht
+gegriffen und das normale `click` auf das Board läuft durch (Korrektur des gewählten Darts auf den Klickpunkt).
+Damit bleibt die Feinkorrektur per Tippen neben einem Nachbar-Dart (z. B. drei Darts im Triple 20) erreichbar.
 Der Greifversatz zwischen Zeiger und Spitze bleibt erhalten, die Spitze springt also nicht zum Finger.
+Vorschau und gesendetes Segment werden aus derselben auf 0,01 mm gerundeten Position berechnet.
+
+### Scrollen auf Touchgeräten
+
+`touch-action: none` gilt nur, solange der aktuelle Durchgang ziehbare Marker hat (Klasse `has-markers` am Board-SVG,
+bei jedem Zeichnen gesetzt oder entfernt). Ohne Marker scrollt die Seite auch über dem Board normal. Grenze: Mit Markern
+lässt sich auf dem Telefon nicht über das Board scrollen, sondern nur über den Randbereich daneben (bei 390 px Breite
+etwa 27 px je Seite) oder über die Bereiche außerhalb des Boards; der Hinweistext unter dem Board sagt das. Ein
+`touch-action` nur auf den Markern wirkt in Edge/Chromium nicht (SVG-Kindelemente), deshalb gilt es für das ganze SVG.
 
 ### Lupe
 
@@ -49,20 +62,21 @@ Die Lupe ist ein `<use>` der Boardgrafik in einem zweiten `<svg>` mit verschoben
 
 - `static/correction.js`: reine Logik ohne DOM (Schrittweiten, Begrenzung, Klick/Ziehen-Schwelle, Segmentvorschau
   über `segmentAt`, Greiftoleranz, Lupen-viewBox und -Ecke, Zustandsautomat `step`). Zustände:
-  `idle`, `selected`, `pressed`, `dragging`, `adjusting`. Wirkungen: `select`, `preview`, `commit`, `cancel`, `deselect`.
+  `idle`, `selected`, `pressed`, `dragging`, `adjusting`. Wirkungen: `select`, `tap_outside`, `preview`, `commit`, `cancel`, `deselect`.
 - `static/app.js`: Pointer-Events auf der Boardgrafik (ein Satz für Maus, Touch, Stift), Tastenbehandlung in der
   Capture-Phase, Anbindung der Wirkungen, `submitSegment` liefert jetzt das Promise von `send` zurück.
   Gesendet wird über denselben Weg wie bisher (`send`, Sperre `correct:<dart_id>`, Wiederholung bei Netzfehler
   mit gleicher `command_id`).
 - `static/board.js`: Boardinhalt in der Gruppe `<g id="board-svg-art">` (Quelle der Lupe), Bull-Kreise mit `data-field`.
-- `static/index.html`, `static/app.css`: Textzeile `#correction-readout`, Lupen- und Zielumriss-Stile,
-  `touch-action: none` auf der Boardgrafik (kein Scrollen beim Ziehen mit dem Finger).
+- `static/index.html`, `static/app.css`: sichtbare Textzeile `#correction-readout` (ohne Live-Region), unsichtbare
+  Live-Region `#correction-announce` (Ansage nur bei Segmentwechsel und Bestätigung), Lupen- und Zielumriss-Stile,
+  `touch-action: none` nur mit der Klasse `has-markers`. Marker verweisen per `aria-describedby` auf den Hinweistext.
 - Texte: Hinweise, die den Knopf „Nächster Spieler · manuell bestätigen“ noch „Weiter“ nannten
   (`logic.js` Turn-Status, Servermeldung in `live/bridge.py`), nennen jetzt den tatsächlichen Knopfnamen.
 
 ## Leistungsüberlegungen (Dell i3-10100, UHD 630, Edge)
 
-- Pro Pointer-Ereignis nur Rechnung (reiner Automat), Layout-Lesen einmal je Geste (`getBoundingClientRect` bei `pointerdown`).
+- Pro Pointer-Ereignis nur Rechnung (reiner Automat); `getBoundingClientRect` bei `pointerdown` und danach nur bei `scroll`/`resize` während der Geste, nicht je Bewegung.
 - DOM-Schreibzugriffe gesammelt in einem `requestAnimationFrame`: Marker-`transform`, Lupen-`viewBox`; Ecke, Beschriftung,
   Zielumriss und Textzeile nur bei Änderung. Kein Neuaufbau des SVG; der Marker-Layer wird erst bei einem neuen Zustand
   vom Server neu gezeichnet und bekommt die laufende Vorschau danach wieder aufgelegt.
@@ -77,18 +91,23 @@ Die Lupe ist ein `<use>` der Boardgrafik in einem zweiten `<svg>` mit verschoben
   mit Pfeiltasten verschieben; dafür gelten die bisherigen Wege (Segmenttasten, Klick auf das Board).
 - Bei bis zu drei Darts im selben Cluster entscheidet der nächste Marker beim Greifen; bei exakt überlappenden
   Markern ist der zuerst gefundene betroffen.
-- Pfeiltasten wirken nicht in Eingabefeldern, Auswahllisten und offenen Dialogen und nicht mit Strg, Alt oder Meta.
+- Mit ziehbaren Markern scrollt das Board auf Touchgeräten nicht (siehe oben). Pfeiltasten werden global abgefangen,
+  solange ein Marker ausdrücklich ausgewählt ist; Escape hebt die Auswahl auf. Die Auswahl gilt auch für die Dart-Knöpfe 1 bis 3.
+- Pfeiltasten und Enter wirken nicht in Eingabefeldern, Auswahllisten und offenen Dialogen und nicht mit Strg, Alt oder Meta; Enter zusätzlich nicht auf Knöpfen und Links.
 - Die Lupe zeigt das Board in Kamera-unabhängiger Geometrie; sie ersetzt keine Aussage über die Kamerabilder.
 - Das Verhalten mit echtem Touchgerät und Stift ist nur über synthetische CDP-Ereignisse (Edge headless) geprüft.
 
 ## Tests
 
 - `app/tests/ui/correction.test.mjs` (Node, reine Logik): Schrittweiten, Begrenzung, Schwellen, Vorschau,
-  Zustandsautomat inklusive Abbruchpfade.
+  Zustandsautomat inklusive Abbruchpfade, Greiftoleranzen (8/12 mm, 16 px), Tippen außerhalb 8 mm, Rundung der Vorschau.
 - `app/tests/test_correction_browser.py` (Edge headless, CDP): Ziehen sendet genau eine Korrektur mit Position und Segment,
   Wackler unter der Schwelle und Loslassen außerhalb senden nichts, Escape beim Ziehen und nach Pfeiltasten sendet nichts,
   Pfeiltasten plus Enter senden genau eine Korrektur, bisheriger Klickweg, Touch auf Telefongröße ohne Scrollen,
-  TV-Größen, keine Neuaufbau-Mutationen beim Ziehen.
+  TV-Größen, keine Neuaufbau-Mutationen beim Ziehen. Regressionen aus Review 1: Enter auf „Abbrechen“ und „Nächster
+  Spieler“ sendet keine Korrektur; Tippen 12 mm und 18 mm neben Markern auf Telefonbreite korrigiert über den alten
+  Klickweg, Tippen innerhalb 8 mm wählt nur aus; `touch-action` nur mit ziehbaren Markern; Scrollen während des Ziehens;
+  Mausbewegung ohne Taste und `blur` brechen ab; Marker-Fokus bleibt nach `render()`; `aria-live` wird gedrosselt.
 - Angepasst: `app/tests/ui/live-harness.mjs` (neuer Import), `app/tests/ui/instructions.test.mjs`
   (Knopfname statt „Weiter“), `app/tests/test_ui_static.py` (neue Datei in den Prüflisten).
 

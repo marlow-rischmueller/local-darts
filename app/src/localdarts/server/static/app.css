@@ -206,7 +206,9 @@ h2 { font-size: 1.1em; }
 }
 
 /* PK-18b: Treffer ziehen, Lupe, Pfeiltasten. Keine Skripte im Markup, Positionen nur über Attribute/Klassen. */
-.dartboard { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.dartboard { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.dartboard.has-markers { touch-action: none; }  /* nur mit ziehbaren Markern; sonst scrollt die Seite über dem Board normal */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .dartboard.dragging, .dartboard.dragging .game-marker { cursor: grabbing; }
 .game-marker { cursor: grab; }
 .readout { margin: .2em 0 0; padding: .2em .6em; border: .1em solid var(--accent); border-radius: .4em; background: var(--panel); font-size: .85em; overflow-wrap: anywhere; }
