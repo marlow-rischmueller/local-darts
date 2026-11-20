@@ -37,6 +37,13 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   scrollt Seite zum Board (`focus()` ohne `preventScroll`), MITTEL zeitbasierte 300-ms-Klicksperre verschluckt Klick
   nach Marker-Tippen (echter Fehler, Testpause verdeckte ihn). **Runde 3 läuft** (Sperre nur für den Klick derselben
   Ziehgeste, Reset bei `pointerdown`).
+- **PK-18b Runde 3** (`774a489`, App 1257 grün, Node 324): **Review 3 NACHBESSERN** – beide MITTEL behoben; neuer
+  HOCH (Regression R3): Escape/`blur` beim Ziehen mit gewähltem Dart sendet über alten Klickweg trotzdem Korrektur;
+  NIEDRIG Layoutsprung 21 px über dem Board, Busy-Meldung im alten Klickweg. **Runde 4 läuft.** Reviewer-Kontext
+  groß → Review 4 ggf. frischer Reviewer.
+- **PK-16k Runde 5 fertig** (`8975859`, nur Tests/Doku, `vision/src` hashgleich): 112 grün, 6 strikte xfail (E-44),
+  12 neue aktive Archiv-Sicherheitsfälle. Managertests dateiweise laufen (`.local/pk16j/pk16k-r5-manager/summary.txt`),
+  danach Review 3 Codex High (Prompt `.local/reviews/pk16k-review-prompt-3.md`).
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
   (gleiches Bewegungsmaß für Barriere und `_moved`), Doppelbuchung (Freigabe nur mit gemeinsamer Bewegung + Ruhe),
   Replay-Lückenhelfer (Lücke > 1 s ⇒ Ausfall). 1147 grün, **6 rot** (Archiv ohne kontinuierlichen Strom), Matrix 499,
