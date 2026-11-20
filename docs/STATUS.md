@@ -1,7 +1,7 @@
 # Status
 
 ## 20.11.2026: Entwicklung wieder aufgenommen (E-43)
-PK-16k Runde 4 läuft (Codex, gleiche Session), PK-18c parallel (Sonnet, nur App). Aufnahmebedarf: `docs/m3/PK-19-aufnahmebedarf.md`. Integrierter Stand unverändert `88618a8` + Doku, keine Hardware.
+PK-16k Runde 4 läuft (Codex, gleiche Session), PK-18c parallel (Sonnet, nur App). Aufnahmebedarf: `docs/m3/PK-19-aufnahmebedarf.md`. PK-18c Checkout-Vorschläge integriert `644e462` (Review FREIGABE; App 1231 grün, Node 298 grün). Vision-Code unverändert seit `88618a8`. Keine Hardware.
 
 ## 14.11.2026, 11:00: PAUSE bis Codex-Reset 20.11. 02:42 (E-42); PK-16k nicht integriert
 Integrierter Stand `feature/mvp-auto-x01` = `88618a8` (PK-16i-2) + Doku, alle Tests grün, spielbar. PK-16k
