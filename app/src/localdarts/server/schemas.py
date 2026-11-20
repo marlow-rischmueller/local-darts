@@ -191,6 +191,10 @@ class DartVerdictBody(_Body):
     annotation_id: AnnotationId
     dart_id: Id
     verdict: Literal["richtig", "unklar", "offen"]
+    # Anzeigebasis: das angezeigte Feld und die Revision des Darts (`dart_rev` der Zeile). Weicht der Serverstand ab,
+    # lehnt der Server mit `anzeige_veraltet` ab (Review 1, Befund 4).
+    shown_field: Annotated[str, Field(min_length=1, max_length=8)]
+    dart_rev: Annotated[int, Field(ge=0)]
 
 
 class TipPositionBody(_Body):

@@ -41,7 +41,8 @@ test("Liste: neueste zuerst, entfernte ausgeblendet, begrenzt, auf Wunsch vollst
 
 test("Anfragekörper tragen Typ, neue ID und genau die Felder der Schnittstelle", () => {
   assert.deepEqual(metaBody({ confirmation_mode: true }, uuid), { type: "meta", annotation_id: "id-1", confirmation_mode: true });
-  assert.deepEqual(verdictBody("d1", "richtig", uuid), { type: "dart_verdict", annotation_id: "id-1", dart_id: "d1", verdict: "richtig" });
+  assert.deepEqual(verdictBody({ dart_id: "d1", final_field: "T20", dart_rev: 3 }, "richtig", uuid),
+    { type: "dart_verdict", annotation_id: "id-1", dart_id: "d1", verdict: "richtig", shown_field: "T20", dart_rev: 3 });
   assert.deepEqual(tipBody("d1", [1, 2], uuid), { type: "tip_position", annotation_id: "id-1", dart_id: "d1", position: [1, 2] });
   assert.deepEqual(tipBody("d1", null, uuid).position, null);
   assert.deepEqual(answerBody("obs:7", "ja", null, uuid), { type: "ambiguity_answer", annotation_id: "id-1", key: "obs:7", further_dart: "ja" });

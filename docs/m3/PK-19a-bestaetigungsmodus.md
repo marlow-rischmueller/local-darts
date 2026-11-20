@@ -1,6 +1,6 @@
 # PK-19a: Bestätigungsmodus (Testmodus)
 
-Stand 20.11.2026, Implementierung Sonnet High, ungeprüft (Review offen). Ziel: Für die nächste Aufnahmesitzung (PK-19)
+Stand 20.11.2026, Implementierung Sonnet High; Runde 2 (Nachbesserung nach Review 1, 10 Befunde) ungeprüft. Ziel: Für die nächste Aufnahmesitzung (PK-19)
 entsteht je Dart eine belastbare Wahrheit, ohne Spielregeln, Korrekturregeln oder Persistenz des Spiels zu ändern.
 Der Modus ist **standardmäßig aus**, wird je Spiel eingeschaltet und blockiert das Spiel nie.
 
@@ -17,7 +17,8 @@ Im Spielbildschirm gibt es unter den Aktionen den Bereich **Testmodus / Bestäti
    - **richtig**: Schaltfläche *Richtig* (ausdrückliche Bestätigung des gebuchten Feldes).
    - **korrigiert**: entsteht allein durch die normale Korrektur im Spiel (Ziehen, Pfeiltasten, Zahlenfeld). Das korrigierte
      Feld ist das bestätigte Feld. Bestätigt der Nutzer danach zusätzlich *Richtig*, steht es als richtig mit dem korrigierten Feld.
-   - **unklar**: Schaltfläche *Unklar* (Nutzer kann das Feld nicht sicher sagen; zählt nicht als Wahrheit).
+   - **unklar**: Schaltfläche *Unklar* (Nutzer kann das Feld nicht sicher sagen; zählt nicht als Wahrheit). Bleibt auch nach einer
+     späteren Korrektur bestehen (E-50); die Zeile nennt dann zusätzlich das inzwischen geltende Feld („jetzt Feld S1“).
    - Ohne Angabe bleibt der Dart **offen** (keine Wahrheit, nie als richtig gewertet). Jede spätere Korrektur macht eine
      frühere Angabe *richtig* ungültig (Spielverlauf gewinnt, siehe Abschnitt 4).
 4. **Spitze setzen**: Schaltfläche am Dart, dann auf die Boardgrafik klicken. Das speichert nur eine Lagemessung des Nutzers
@@ -34,13 +35,13 @@ Im Spielbildschirm gibt es unter den Aktionen den Bereich **Testmodus / Bestäti
 Datei `<data-dir>/confirmations/<match_id>.json` (Datenstamm wie Datenbank und `reports/`, per `--data-dir` konfigurierbar,
 außerhalb des Repositorys; atomar geschrieben wie der Spielbericht). Sie wird bei jeder Angabe, bei jeder Spielwirkung
 (auch Korrekturen) und beim Serverstart aus der Datenbank neu erzeugt, ist also eine **abgeleitete** Sicht. Schema
-`localdarts.pk19a-confirmation/1`. Pro Datei ein Spiel (ein JSON-Dokument; alle Spiele einer Sitzung liegen nebeneinander).
+`localdarts.pk19a-confirmation/2`. Pro Datei ein Spiel (ein JSON-Dokument; alle Spiele einer Sitzung liegen nebeneinander).
 
 Wichtige Felder (Beispiel gekürzt, erzeugt mit `build_confirmation`):
 
 ```json
 {
- "schema": "localdarts.pk19a-confirmation/1", "generated_at": 100.0, "match_id": "beispiel",
+ "schema": "localdarts.pk19a-confirmation/2", "generated_at": 100.0, "match_id": "beispiel",
  "meta": {"confirmation_mode": true, "throw_mode": "wurf", "dart_model": "schwarz"},
  "darts": [
   {"dart_id": "v0001-d1", "visit_no": 1, "slot": 1, "command_id": "live:b1:1:2",
@@ -63,6 +64,19 @@ Wichtige Felder (Beispiel gekürzt, erzeugt mit `build_confirmation`):
 - `capture` verbindet mit den Aufnahmen: `run_id` und `capture_id` sind die der Capture-Ablage, `row_id` = `run_id/capture_id`
   ist die Zeilen-ID von `pk16j_replay.py`. Der Wert stammt aus `capture_ref` der Live-Bridge (Worker meldet ihn mit dart/board)
   und wird nur gespeichert, wenn der Modus an ist. Ohne Live-Bridge (manuelle Eingabe) ist er `null`. Absolute Pfade werden nie übernommen.
+- Zeile je Dart zusätzlich: `dart_rev` (Revision des Darts), `current_field` (aktuelles Feld), `verdict_field` (Feld, auf das sich die Angabe bezog).
+  `unklar` nach späterer Korrektur: `verdict: "unklar"`, `current_field` = korrigiertes Feld, `replay_truth_class: nicht_vergleichbar`
+  (`nutzer_unklar`); es gibt nie eine Klasse `bestaetigt…` daraus.
+- Mehrdeutigkeit zusätzlich: `capture_reason`, `stuck_darts` (Spitzenlagen in mm der zum Zeitpunkt steckenden Darts des Besuchs),
+  `dense_group` (true | false | `"unbekannt"`), `dense_group_darts`. `counts.dense_group` zählt ja/nein/unbekannt,
+  `counts.per_dense_group` zählt je dichter Gruppe (Abstand < 15 mm, Einfachverkettung). Lage = korrigierte Lage, sonst erkannte
+  Lage, sonst unbekannt; fehlt eine Lage und gibt es kein bekanntes dichtes Paar, steht ehrlich `"unbekannt"`.
+- **Capture bei Mehrdeutigkeiten (E-48, ehrlicher Stand):** Der Vision-Worker liefert derzeit nur für gebuchte Darts eine
+  `capture_ref`, **nicht** für `kamera_zuordnung_unklar`. Mehrdeutigkeiten haben daher `capture: null` mit
+  `capture_reason: "worker_ohne_capture_referenz"` (manuell gemeldete: `manuell_ohne_aufnahme`). Der Worker wurde bewusst nicht
+  geändert (PK-16k ändert `vision/` parallel). Nachfolgearbeit: **PK-19b** (ereignisgesteuerte Aufnahme aus dem RAM-Ringpuffer,
+  E-49) bzw. eine Worker-Erweiterung nach dem PK-16k-Merge. Der Bridge-Test mit eingespeister Boardreferenz ist ein
+  **Vertragstest** der Schnittstelle, kein Beleg für einen echten Worker.
 - `ambiguities` entstehen aus gespeicherten `BOARD_OBSERVED`-Events, deren Beleg `kamera_zuordnung_unklar` oder
   `mehrdeutig` enthält (PK-16k meldet die Sperre als `board=UNBEKANNT` mit diesem Beleg; **keine Workeränderung nötig**).
   `dart_no` = bereits gebuchte Darts des Besuchs + 1. `source` ist `worker` oder `manuell`.
@@ -95,9 +109,15 @@ mit den Capture-Zeilen verbunden werden.
 
 - Die Bestätigung ist eine Nutzerangabe, keine unabhängige Ground Truth. *Richtig* durch Klicken ohne genaues Hinsehen
   verfälscht die Wahrheit; die UI trennt deshalb Feldbestätigung und Lagemessung.
+- **Veraltete Anzeige:** Jede Angabe `richtig`/`unklar`/`offen` trägt das angezeigte Feld (`shown_field`) und die Revision des
+  Darts (`dart_rev`). Weicht der Serverstand ab (z. B. parallele Korrektur), lehnt der Server mit `anzeige_veraltet` ab und
+  speichert nichts; die Oberfläche lädt neu und zeigt „Die Anzeige war veraltet und wurde neu geladen. Bitte den Dart erneut prüfen.“
+- **Reihenfolge:** Exporte sind je Spiel serialisiert und schreiben den frisch gelesenen Datenbankstand; nach einer
+  Capture-Verknüpfung wird die Datei neu geschrieben. Die Oberfläche verwirft Leseantworten, die vor einem Schreibvorgang
+  gestartet wurden (Generationszähler). Beim Ausschalten des Testmodus endet der Spitzenmodus sofort.
 - **Veraltung:** Jede Annotation speichert `event_seq` (letzter Spielevent beim Schreiben). Eine Korrektur, Rücknahme,
   Entfernung oder Wiederherstellung desselben Darts nach der Angabe macht die Angabe *richtig* ungültig; der Spielverlauf gilt.
-  *Unklar* bleibt bestehen.
+  *Unklar* bleibt bestehen (E-50), auch wenn das Feld später korrigiert wurde.
 - Die Annotationen sind pro Spiel (`match_id`). Der Modus wird je Spiel gesetzt; es gibt kein globales Gedächtnis zwischen Spielen.
 - Kein Ersatz für Aufnahmen: `capture` ist nur gesetzt, wenn die Live-Bridge die Referenz gemeldet hat und der Modus an war.
 - Rückwärtsfüllung der Meta-Angaben (erste Angabe gilt auch für frühere Darts) kann Darts vor dem Einschalten falsch

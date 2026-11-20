@@ -2,8 +2,9 @@
 // Adresse, beobachtet Änderungen der Spielanzeige und nutzt nur die zusätzliche Schnittstelle
 // GET/POST /api/matches/<id>/confirmation. Das Spiel bleibt davon unberührt und läuft auch bei Fehlern weiter.
 import {
-  FURTHER, THROW_MODES, DART_MODELS, actionsFor, ambiguityTitle, answerBody, dartTitle, metaBody, metaFields,
-  reasonText, reportBody, summaryText, tipBody, tipFromPointer, verdictBody, verdictLine, visibleRows,
+  FURTHER, THROW_MODES, DART_MODELS, actionsFor, ambiguityTitle, answerBody, createGate, dartTitle, metaBody,
+  metaFields, reasonText, reportBody, summaryText, tipBody, tipFromPointer, tipStillValid, verdictBody, verdictLine,
+  visibleRows,
 } from "./confirmation.js";
 
 const $ = (id) => document.getElementById(id);
@@ -11,7 +12,8 @@ const REFRESH_DELAY_MS = 300;
 const TIMEOUT_MS = 8000;
 
 
-const ui = { matchId: null, doc: null, tipFor: null, all: false, timer: null, busy: false, token: 0 };
+// `gate`: Generation der Schreibvorgänge. Eine Leseantwort älterer Generation wird verworfen (Review 1, Befund 9).
+const ui = { matchId: null, doc: null, tipFor: null, all: false, timer: null, busy: false, token: 0, gate: createGate() };
 
 const uuid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID()
   : Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join(""));
@@ -49,15 +51,17 @@ function message(text) {
 
 /* Laden */
 
-async function refresh() {
+async function refresh(note = "") {
   const id = currentMatch();
   if (!id || $("game").hidden) return;
   if (id !== ui.matchId) { ui.matchId = id; ui.doc = null; ui.tipFor = null; ui.all = false; message(""); }
   const token = ++ui.token;
+  const generation = ui.gate.ticket();
   try {
     const r = await call("GET", url(id));
     if (token !== ui.token || id !== currentMatch()) return;
-    if (r.code === 200) { ui.doc = r.data; message(""); } else if (r.code !== 404) message("Bestätigungsdaten nicht lesbar.");
+    if (!ui.gate.isCurrent(generation)) { scheduleRefresh(); return; }  // ein Schreibvorgang war schneller: Antwort veraltet
+    if (r.code === 200) { ui.doc = r.data; message(note); } else if (r.code !== 404) message("Bestätigungsdaten nicht lesbar.");
   } catch { if (token === ui.token) message("Keine Verbindung für die Bestätigung."); }
   render();
 }
@@ -84,7 +88,9 @@ async function send(body) {
   const id = currentMatch();
   if (!id) return false;
   ui.busy = true;
+  ui.gate.bump();  // Beginn des Schreibvorgangs: laufende Leseanfragen sind damit überholt
   render();
+  let reload = "";
   try {
     const r = await call("POST", url(id), body);
     if (r.code === 200 && r.data?.confirmation) {
@@ -93,12 +99,15 @@ async function send(body) {
       return true;
     }
     message(r.code === 409 || r.code === 404 ? reasonText(r.data?.reason ?? r.data?.detail) : "Angabe nicht gespeichert.");
+    if (r.code === 409 && r.data?.reason === "anzeige_veraltet") reload = reasonText("anzeige_veraltet");
   } catch {
     message("Keine Verbindung. Angabe nicht gespeichert.");
   } finally {
+    ui.gate.bump();  // Ende des Schreibvorgangs
     ui.busy = false;
     render();
   }
+  if (reload) refresh(reload);  // Anzeige war veraltet: neu laden und den Hinweis stehen lassen
   return false;
 }
 
@@ -135,9 +144,9 @@ function renderDarts(doc, meta) {
     const tip = button(tipActive ? "Spitze: aufs Board klicken" : "Spitze setzen",
       () => { ui.tipFor = tipActive ? null : row.dart_id; render(); }, { disabled: !act.tip, pressed: tipActive });
     tip.dataset.action = "tip";
-    const right = button("Richtig", () => post(verdictBody(row.dart_id, "richtig", uuid)), { disabled: !act.richtig });
+    const right = button("Richtig", () => post(verdictBody(row, "richtig", uuid)), { disabled: !act.richtig });
     right.dataset.action = "richtig";
-    const unclear = button("Unklar", () => post(verdictBody(row.dart_id, "unklar", uuid)), { disabled: !act.unklar });
+    const unclear = button("Unklar", () => post(verdictBody(row, "unklar", uuid)), { disabled: !act.unklar });
     unclear.dataset.action = "unklar";
     tools.append(right, unclear, tip);
     if (act.clearTip) tools.append(button("Spitze löschen", () => post(tipBody(row.dart_id, null, uuid))));
@@ -198,6 +207,8 @@ function render() {
   if (!ui.matchId) return;
   const doc = ui.doc;
   const meta = metaFields(doc);
+  // Spitzenmodus nur bei eingeschaltetem Testmodus und vorhandenem Dart (Befund 10): sonst vollständig zurücksetzen.
+  if (ui.tipFor && !tipStillValid(doc, ui.tipFor)) ui.tipFor = null;
   renderMeta(meta);
   $("confirm-body").hidden = !doc || !meta.mode;
   $("confirm-download").href = url(ui.matchId);
@@ -215,6 +226,7 @@ function render() {
 
 function tipEvent(ev) {
   if (!ui.tipFor) return;
+  if (!tipStillValid(ui.doc, ui.tipFor)) { ui.tipFor = null; render(); return; }  // Modus aus: normale Korrektur bekommt die Eingabe
   ev.stopPropagation();  // Capture-Phase: die Korrekturgesten des Boards bekommen die Zeigerfolge nicht
   ev.preventDefault();
   if (ev.type !== "click") return;
@@ -238,7 +250,9 @@ function init() {
   }
   for (const name of DART_MODELS) $("confirm-model-list").append(Object.assign(el("option"), { value: name }));
   $("confirm-mode").addEventListener("change", (ev) => {
-    post(metaBody({ confirmation_mode: ev.target.checked }, uuid)).then((ok) => { if (!ok) renderMeta(metaFields(ui.doc)); });
+    const wanted = ev.target.checked;  // vor dem Rendern lesen: render() setzt das Kästchen auf den Serverstand zurück
+    if (!wanted) { ui.tipFor = null; render(); }  // Ausschalten beendet den Spitzenmodus sofort
+    post(metaBody({ confirmation_mode: wanted }, uuid)).then((ok) => { if (!ok) renderMeta(metaFields(ui.doc)); });
   });
   $("confirm-throw").addEventListener("change", (ev) => post(metaBody({ throw_mode: ev.target.value || null }, uuid)));
   $("confirm-model").addEventListener("change", (ev) => post(metaBody({ dart_model: ev.target.value.trim() }, uuid)));

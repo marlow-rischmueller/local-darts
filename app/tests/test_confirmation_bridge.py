@@ -1,4 +1,10 @@
-"""PK-19a: Die Live-Bridge meldet Aufnahme-Referenzen gebuchter Darts und Boardmeldungen (E-48, Zuordnung zu Bildern)."""
+"""PK-19a: Die Live-Bridge meldet Aufnahme-Referenzen gebuchter Darts und Boardmeldungen (E-48, Zuordnung zu Bildern).
+
+Ehrlicher Stand (Runde 2, Befund 7): Der Vision-Worker liefert nur für gebuchte Darts eine `capture_ref`. Für Mehrdeutigkeiten
+(`kamera_zuordnung_unklar`, `board=UNBEKANNT`) erzeugt er derzeit keine Aufnahme. Die Tests mit eingespeister Boardreferenz
+sind deshalb VERTRAGSTESTS der Bridge-Schnittstelle (sie gelten, sobald ein Worker die Referenz liefert) und kein Beleg
+für einen echten Worker. Nachfolge: PK-19b (Ereignisaufnahme aus dem RAM-Ringpuffer) bzw. Worker-Erweiterung nach dem
+PK-16k-Merge (`vision/` ändert PK-16k parallel)."""
 from __future__ import annotations
 
 import pytest
@@ -67,7 +73,8 @@ def test_no_hit_reports_nothing(e2):
     assert e2.calls == []
 
 
-def test_board_lock_with_capture_ref_is_reported_with_board_command_id(e2):
+def test_contract_injected_board_capture_ref_is_reported_with_board_command_id(e2):
+    """Vertragstest: die Referenz wird künstlich eingespeist; der echte Worker liefert sie derzeit nicht."""
     started(e2)
     e2.dart(2, "T20")
     e2.line({"type": "board", "seq": 3, "board": "UNBEKANNT", "evidence": "kamera_zuordnung_unklar",

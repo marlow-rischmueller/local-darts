@@ -98,21 +98,44 @@ Manager-Entscheidungen zu den Review-Befunden; sie gelten bis zur Nutzerkorrektu
 Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert. Beschreibung der Bedienung und des Exportformats:
 `docs/m3/PK-19a-bestaetigungsmodus.md`.
 1. **Speicher:** `SCHEMA_VERSION = 2`. Neue Tabelle `annotations(match_id, seq, annotation_id, kind, key, at, event_seq, data_json)`,
-   append-only (Trigger gegen Ändern, Löschen, Ersetzen), eindeutig je `(match_id, annotation_id)`. `EventStore.add_annotation`
+   append-only (Trigger gegen Ändern und Löschen; der Einfüge-Trigger lehnt jede vorhandene `seq` **und** jede vorhandene
+   `annotation_id` ab, damit auch `INSERT OR REPLACE`/`REPLACE`/UPSERT über die UNIQUE-Kollision nichts ersetzt), eindeutig je `(match_id, annotation_id)`. `EventStore.add_annotation`
    (idempotent über `annotation_id`, liest `event_seq` in derselben Transaktion), `load_annotations`, `annotated_matches`; Datentyp `storage.Annotation`.
-2. **Migration:** Eine exakt bestätigte v1-Datei wird beim Öffnen in einer Transaktion auf v2 gehoben (nur Tabelle und Trigger
-   anlegen, Version setzen); bei Fehler oder Absturz bleibt sie v1. Veränderte oder neuere Schemas werden weiter abgelehnt
-   (keine stille Reparatur). Backup/Restore und `verify` prüfen v1 und v2 (bei v2 zusätzlich die Annotationen).
-3. **API:** `GET /api/matches/{id}/confirmation` liefert das abgeleitete Dokument (Schema `localdarts.pk19a-confirmation/1`,
+2. **Migration:** Vor jeder Änderung wird der gesamte Schemakatalog (`sqlite_master`: Tabellen, Trigger, Indizes, Sichten, jeweils
+   mit normalisiertem SQL-Text) gegen die Sollstruktur geprüft; fremde Objekte, eine fremde `annotations`-Tabelle oder wirkungslose
+   gleichnamige Trigger führen zu `CorruptDatabaseError`, die Datei bleibt dabei byte-identisch (auch ohne Wechsel in den WAL-Modus).
+   Nur eine exakt bestätigte v1-Datei wird in einer Transaktion auf v2 gehoben; das Ergebnis wird **vor dem COMMIT** gegen die
+   Sollstruktur v2 geprüft (sonst ROLLBACK). Bei Fehler oder Absturz bleibt sie v1. `EventStore._verify_schema` (auch von
+   `backup.py` genutzt) prüft v1 wie v2 über dieselben Definitionen. Hinweis: Das Format bleibt Version 2; eine mit dem
+   ungeprüften Stand `9772770` erzeugte v2-Datei (alter Einfüge-Trigger) wird als abweichend abgelehnt.
+3. **API:** `GET /api/matches/{id}/confirmation` liefert das abgeleitete Dokument (Schema `localdarts.pk19a-confirmation/2`,
    `Content-Disposition: attachment`; 404 unbekanntes Spiel). `POST /api/matches/{id}/confirmation` nimmt genau einen strikten
    JSON-Körper mit `annotation_id` (1 bis 128 Zeichen, Idempotenz) und `type`:
    `meta` (`confirmation_mode`, `throw_mode` wurf|handplatziert|null, `dart_model` max. 64 Zeichen; nur gesetzte Felder ändern sich),
-   `dart_verdict` (`dart_id`, `verdict` richtig|unklar|offen), `tip_position` (`dart_id`, `position` [x, y] mm bis 250 mm oder null),
+   `dart_verdict` (`dart_id`, `verdict` richtig|unklar|offen, **Pflicht** `shown_field` = angezeigtes Feld und `dart_rev` = Revision
+   des Darts aus der Dokumentzeile; weicht eines vom Serverstand ab, 409 `anzeige_veraltet`, nichts wird gespeichert), `tip_position` (`dart_id`, `position` [x, y] mm bis 250 mm oder null),
    `ambiguity_answer` (`key`, `further_dart` ja|nein|unklar, `note`), `ambiguity_report` (`visit_id` optional, `note`).
    Antwort 200 `{status: ACCEPTED|DUPLICATE, confirmation, export_saved}`; Ablehnung 409 `{status: REJECTED, reason}` mit
-   `bestaetigung_aus`, `dart_unbekannt`, `dart_entfernt`, `position_ausserhalb`, `durchgang_unbekannt`, `mehrdeutigkeit_unbekannt`;
+   `bestaetigung_aus`, `dart_unbekannt`, `dart_entfernt`, `anzeige_veraltet`, `position_ausserhalb`, `durchgang_unbekannt`, `mehrdeutigkeit_unbekannt`;
    422 bei ungültigem Körper. Dieselben Sicherheitsregeln wie die übrigen POST-Endpunkte (Header, Content-Type, Größenlimit).
 4. **Live-Bridge:** optionaler Rückruf `LiveBridge(..., on_capture=fn(match_id, command_id, capture_ref))` nach angenommenem
    Dart- oder Boardkommando, wenn die Workermeldung `capture_ref` enthält. Fehler im Rückruf stören das Spiel nie. Ohne Rückruf ändert sich nichts.
-5. **Wirkung auf das Spiel:** keine. Annotationen sind Meta-Information; Fehler beim Schreiben der Annotation oder der Exportdatei
+5. **Formatversion `localdarts.pk19a-confirmation/2`** (gegenüber /1: Zusätze und die Pflichtfelder von `dart_verdict`):
+   Zeile je Dart zusätzlich `dart_rev` (Event-Seq der letzten Buchung/Bearbeitung des Darts), `current_field`, `verdict_field`.
+   „unklar“ bleibt nach einer späteren Korrektur `unklar` (E-50), `current_field` zeigt das korrigierte Feld, es entsteht keine
+   Klasse `bestaetigt…`; nur „richtig“ wird durch spätere Bearbeitung ungültig. Mehrdeutigkeit zusätzlich `capture_reason`
+   (`worker_ohne_capture_referenz` | `manuell_ohne_aufnahme`, sonst null), `stuck_darts` (`dart_id`, `position_mm`,
+   `position_source` korrigiert|erkannt|null), `dense_group` (true | false | `"unbekannt"`) und `dense_group_darts`.
+   `counts.dense_group` ({ja, nein, unbekannt}) und `counts.per_dense_group` (je dichter Gruppe: `group_id`, `visit_id`, `darts`,
+   `ambiguities`, `further_dart`). Dichte Gruppe = Spitzenabstand < 15 mm (Einfachverkettung) unter den zum Zeitpunkt der
+   Mehrdeutigkeit steckenden Darts des Besuchs; Lage = korrigierte Lage, sonst erkannte; fehlt eine Lage und gibt es kein bekanntes
+   dichtes Paar, lautet die Angabe `"unbekannt"` (nie geraten).
+6. **Exportdatei:** Alle Schreibwege (Angabe, Spielkommando, `link_capture`, Serverstart) laufen über `Confirmations.export`:
+   eine Sperre je Spiel, der Stand wird unter der Sperre frisch aus der Datenbank gelesen. Ein älterer Schreibvorgang kann
+   keinen neueren Stand überschreiben; nach `link_capture` wird die Datei neu geschrieben. Der Modus-Cache wird nach jeder Angabe
+   (auch `DUPLICATE`) und bei `link_capture` aus dem persistierten Zustand abgeleitet; abgelehnte Anfragen ändern ihn nicht.
+7. **Bekannte Lücke (E-48):** Der Vision-Worker liefert derzeit keine Aufnahme zu Mehrdeutigkeiten (`kamera_zuordnung_unklar`);
+   Capture-Referenzen gibt es nur für gebuchte Darts. Der Bridge-Test mit eingespeister Boardreferenz ist ein Vertragstest.
+   Nachfolge: PK-19b (Ereignisaufnahme aus dem RAM-Ringpuffer) bzw. Worker-Erweiterung nach dem PK-16k-Merge.
+8. **Wirkung auf das Spiel:** keine. Annotationen sind Meta-Information; Fehler beim Schreiben der Annotation oder der Exportdatei
    (`<data-dir>/confirmations/<match_id>.json`) verändern weder Spielstand noch Spielbericht. Standard ist ausgeschaltet.
