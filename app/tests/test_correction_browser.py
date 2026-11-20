@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
@@ -23,7 +24,7 @@ IDLE = "document.getElementById('game').getAttribute('aria-busy') === 'false'"
 TIP = [0.0, 103.0]  # Mitte des Triple-Rings der 20
 
 
-def start(page, server, position=TIP, segment="T20", size=(1280, 720)):
+def start(page, server, position=TIP, segment="T20", size=(1280, 720), extra=()):
     page.cdp("Emulation.setDeviceMetricsOverride", width=size[0], height=size[1], deviceScaleFactor=1, mobile=False)
     page.cdp("Page.addScriptToEvaluateOnNewDocument", source=RECORD_FETCH)
     st = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})
@@ -33,6 +34,12 @@ def start(page, server, position=TIP, segment="T20", size=(1280, 720)):
         "segment": segment, "position": list(position), "source": "MANUELL",
     })
     assert r["status"] == "ACCEPTED", r
+    for n, (seg, pos) in enumerate(extra):
+        r = call(server, "POST", f"/api/matches/{mid}/commands", {
+            "type": "record_dart", "command_id": f"pk18b-x{n}", "visit_id": st["current_visit_id"],
+            "segment": seg, "position": list(pos), "source": "MANUELL",
+        })
+        assert r["status"] == "ACCEPTED", r
     page.goto(f"{server}/?match={mid}")
     page.wait("document.querySelector('.game-marker[data-dart-id]') !== null", "Marker sichtbar")
     page.js("document.querySelector('#board-host svg.dartboard').scrollIntoView({block: 'center'})")
@@ -64,10 +71,11 @@ def drag(page, start_mm, end_mm, release=True, steps=6):
     return a, b
 
 
-def press_key(page, key, shift=False):
+def press_key(page, key, shift=False, text=None):
     codes = {"ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40, "Enter": 13, "Escape": 27}
+    extra = {"text": text} if text else {}
     page.cdp("Input.dispatchKeyEvent", type="keyDown", key=key, code=key,
-             windowsVirtualKeyCode=codes[key], modifiers=8 if shift else 0)
+             windowsVirtualKeyCode=codes[key], modifiers=8 if shift else 0, **extra)
     page.cdp("Input.dispatchKeyEvent", type="keyUp", key=key, code=key,
              windowsVirtualKeyCode=codes[key], modifiers=8 if shift else 0)
 
@@ -157,7 +165,6 @@ def test_arrow_keys_then_enter_send_one_correction(page, server):
     page.wait("!document.getElementById('loupe').hidden", "Vorschau mit Lupe")
     readout = page.js("document.getElementById('correction-readout').textContent")
     assert "Enter" in readout and ("S20" in readout or "T20" in readout or "Single 20" in readout), readout
-    assert page.js("window.scrollY") == page.js("window.scrollY")
     press_key(page, "Enter")
     page.wait(f"window.__posts.length === 1 && {IDLE}", "Korrektur gesendet")
     cmd = corrections(page)[0]
@@ -241,3 +248,143 @@ def test_rendering_does_not_rebuild_board_while_dragging(page, server):
     # Nur Attribute ändern sich (nicht beobachtet) und höchstens wenige Knoten für Zielumriss/Geist
     assert page.js("window.__mutations") <= 12, page.js("window.__mutations")
     mouse(page, "mouseReleased", b)
+
+
+def tap(page, mm):
+    c = client_of(page, mm)
+    page.cdp("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": c[0], "y": c[1], "id": 1}])
+    page.cdp("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+
+
+def test_enter_on_buttons_keeps_default_and_never_sends_a_correction(page, server):
+    """Review 1 MITTEL-1: Enter auf „Abbrechen“ und „Nächster Spieler“ bleibt Knopfaktion."""
+    mid = start(page, server)
+    a = client_of(page, TIP)
+    mouse(page, "mouseMoved", a)
+    mouse(page, "mousePressed", a, pressed=True)
+    mouse(page, "mouseReleased", a)
+    page.wait("document.querySelector('.slot.selected') !== null")
+    press_key(page, "ArrowRight", True)
+    page.wait("!document.getElementById('loupe').hidden", "Vorschau läuft")
+    page.js("document.getElementById('cancel-correct').focus()")
+    press_key(page, "Enter", text="\r")
+    page.wait("document.querySelector('.slot.selected') === null", "Abbrechen hat die Auswahl aufgehoben")
+    assert corrections(page) == [] and posts(page) == []
+    page.wait("document.getElementById('loupe').hidden", "Vorschau nach Abbrechen weg")
+    time.sleep(0.5)  # Klick-Sperre (300 ms) nach der Geste abwarten, sonst frisst sie den nächsten Klick
+    # Nächster Spieler: Enter löst den Knopf aus (manual_next), keine Korrektur
+    mouse(page, "mousePressed", a, pressed=True)
+    mouse(page, "mouseReleased", a)
+    page.wait("document.querySelector('.slot.selected') !== null")
+    press_key(page, "ArrowRight", True)
+    page.wait("!document.getElementById('loupe').hidden")
+    page.js("document.getElementById('next').focus()")
+    press_key(page, "Enter", text="\r")
+    page.wait("window.__posts.length === 1", "Knopf Nächster Spieler ausgelöst")
+    assert corrections(page) == [] and posts(page)[0]["type"] == "manual_next"
+    assert state(server, mid)["darts"][0]["segment"] == "T20"
+
+
+def test_tap_beyond_old_hit_radius_still_corrects_selected_dart_on_phone(page, server):
+    """Review 1 MITTEL-2: Tippen 12 mm und 18 mm neben Markern nutzt den alten Klickweg."""
+    mid = start(page, server, size=(390, 844), extra=[("S20", [0.0, 128.0])])
+    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
+    dart2 = state(server, mid)["darts"][1]["dart_id"]
+    page.click(".slot[data-slot='1']")
+    page.wait("document.querySelector('.slot.selected') !== null")
+    tap(page, [0.0, 140.0])  # 12 mm neben Dart 2
+    page.wait(f"window.__posts.length === 1 && {IDLE}", "Korrektur per Tippen")
+    cmd = corrections(page)[0]
+    assert cmd["dart_id"] == dart2 and cmd["segment"] == "S20" and abs(cmd["position"][1] - 140) < 2.5, cmd
+    page.click(".slot[data-slot='1']")
+    page.wait("document.querySelector('.slot.selected') !== null")
+    tap(page, [0.0, 85.0])  # 18 mm neben Dart 1, weit von Dart 2
+    page.wait(f"window.__posts.length === 2 && {IDLE}", "zweite Korrektur per Tippen")
+    cmd = corrections(page)[1]
+    assert cmd["dart_id"] == dart2, "Auswahl bleibt Dart 2"
+    assert abs(cmd["position"][1] - 85) < 2.5, cmd
+
+
+def test_tap_within_old_radius_only_selects(page, server):
+    start(page, server, size=(390, 844))
+    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
+    tap(page, [4.0, 103.0])
+    page.wait("document.querySelector('.slot.selected') !== null", "ausgewählt")
+    assert posts(page) == []
+
+
+def test_touch_action_only_while_markers_are_draggable(page, server):
+    st = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})
+    mid = st["match_id"]
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelector('#board-host svg.dartboard') !== null && document.querySelectorAll('.card').length === 2")
+    touch = "getComputedStyle(document.querySelector('#board-host svg.dartboard')).touchAction"
+    assert page.js(touch) == "auto", "ohne ziehbare Marker normales Scrollen"
+    call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "record_dart", "command_id": "ta-1", "visit_id": st["current_visit_id"],
+        "segment": "T20", "position": [0.0, 103.0], "source": "MANUELL"})
+    page.wait(f"{touch} === 'none'", "mit Marker kein Scrollen auf dem Board")
+    s = state(server, mid)
+    call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "remove_dart", "command_id": "ta-2", "dart_id": s["darts"][0]["dart_id"], "base_revision": s["revision"]})
+    page.wait(f"{touch} === 'auto'", "ohne Marker wieder Scrollen")
+
+
+def test_scroll_during_drag_keeps_marker_under_pointer(page, server):
+    start(page, server, size=(390, 844))
+    a, b = drag(page, TIP, [0.0, -60.0], release=False)
+    time.sleep(0.3)  # letzte Bewegung ist im Frame angekommen
+    before = page.js("document.querySelector('.game-marker').getAttribute('transform')")
+    delta = page.js("(() => { const before = scrollY; scrollBy(0, scrollY > 40 ? -40 : 40); return scrollY - before; })()")
+    assert delta != 0, "Seite muss scrollbar sein"
+    page.wait(f"document.querySelector('.game-marker').getAttribute('transform') !== {json.dumps(before)}", "Marker folgt dem Zeiger nach dem Scrollen")
+    mouse(page, "mouseReleased", b)
+    page.wait(f"window.__posts.length === 1 && {IDLE}", "Korrektur gesendet")
+    back = client_of(page, corrections(page)[0]["position"])
+    assert abs(back[0] - b[0]) < 2.5 and abs(back[1] - b[1]) < 2.5, (back, b)
+
+
+def test_mouse_move_without_button_cancels_drag(page, server):
+    start(page, server)
+    a, b = drag(page, TIP, [0.0, -100.0], release=False)
+    page.wait("!document.getElementById('loupe').hidden")
+    mouse(page, "mouseMoved", [b[0] + 3, b[1] + 3], pressed=False)  # Taste wurde unbemerkt losgelassen
+    page.wait("document.getElementById('loupe').hidden", "Ziehen abgebrochen")
+    mouse(page, "mouseReleased", b)
+    assert posts(page) == []
+
+
+def test_blur_cancels_drag(page, server):
+    start(page, server)
+    a, b = drag(page, TIP, [0.0, -100.0], release=False)
+    page.wait("!document.getElementById('loupe').hidden")
+    page.js("window.dispatchEvent(new Event('blur'))")
+    page.wait("document.getElementById('loupe').hidden", "Ziehen bei Fokusverlust abgebrochen")
+    mouse(page, "mouseReleased", b)
+    assert posts(page) == []
+
+
+def test_marker_focus_survives_render_and_announcements_are_throttled(page, server):
+    mid = start(page, server)
+    page.js("document.querySelector('.game-marker[data-dart-id]').focus()")
+    press_key(page, "Enter")
+    page.wait("document.querySelector('.slot.selected') !== null")
+    page.js("""window.__announce = 0;
+      new MutationObserver((l) => { window.__announce += l.length; })
+        .observe(document.getElementById('correction-announce'), {childList: true, characterData: true, subtree: true});""")
+    assert page.js("document.getElementById('correction-readout').getAttribute('aria-live')") in (None, "off")
+    for _ in range(3):
+        press_key(page, "ArrowLeft")  # bleibt im selben Feld (Triple 20)
+    page.wait("!document.getElementById('loupe').hidden")
+    assert page.js("window.__announce") == 1, "nur die erste Vorschau wird angesagt"
+    press_key(page, "ArrowDown", True)  # y=98: Single 20, Feldwechsel
+    press_key(page, "ArrowDown", True)  # y=93: weiter Single 20, keine neue Ansage
+    page.wait("document.getElementById('correction-announce').textContent.includes('Single 20')")
+    assert page.js("window.__announce") == 2
+    press_key(page, "Escape")
+    # neuer Serverzustand erzeugt render(); der Fokus bleibt auf dem Marker
+    call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "record_dart", "command_id": "pk18b-focus", "visit_id": state(server, mid)["current_visit_id"],
+        "segment": "S5", "position": [-60.0, 100.0], "source": "MANUELL"})
+    page.wait("document.querySelectorAll('.game-marker[data-dart-id]').length === 2")
+    assert page.js("document.activeElement && document.activeElement.classList.contains('game-marker')")
