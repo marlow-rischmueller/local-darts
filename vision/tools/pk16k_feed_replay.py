@@ -31,7 +31,8 @@ class FeedPairReplay:
     def __init__(self, calibrations, *, timed):
         self.calibrations, self.timed = calibrations, timed
         self.machine = self.visit = self.fixed_empty = None
-        self.step = 0
+        self.at = 1.
+        self.last_times = {}
 
     def evaluate(self, before, after, cap):
         used = {cid: dataclasses.replace(calibration, homography=np.asarray(
@@ -57,9 +58,13 @@ class FeedPairReplay:
                 offsets = dict.fromkeys(used, 0.)
                 missing.append(kind)
             for _ in range(count):
-                self.step += 1
-                at = round(1. + self.step * .1, 6)
+                # Ein gemeinsamer Sprung erhält alle relativen Originalabstände.
+                # Bei neuem Offset muss auch die langsamste Einzelzeit weiterlaufen;
+                # innerhalb einer Phase bleibt der 100-ms-Takt unverändert.
+                at = round(max([self.at + .1, *(self.last_times[cid] + .1 - offset
+                           for cid, offset in offsets.items() if cid in self.last_times)]), 6)
                 times = {cid: at + offset for cid, offset in offsets.items()}
+                self.at, self.last_times = at, times
                 current = (self.machine.feed_timed(frames, at, times) if self.timed
                            else self.machine.feed(frames, at))
                 (events if kind == "after" else before_events).extend(current)
