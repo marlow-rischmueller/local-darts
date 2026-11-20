@@ -127,6 +127,9 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   „unklar“ nach Korrektur verloren; veraltete Anzeige bestätigt anderes Feld; Exportreihenfolge; Capture-Link fehlt im
   Export; E-48 ohne Capture und ohne Dichte-Gruppen-Auswertung; Moduscache bei DUPLICATE; UI-GET-Rennen; Spitzenmodus
   nach Ausschalten). **Runde 2 läuft** (frischer Sonnet High, kein `vision/`-Eingriff).
+- **PK-19a Runde 2** `289ed16` (frischer Sonnet High): alle 10 Befunde mit roten Belegen (`.local/pk19a-r2/`),
+  Exportschema `/2`, Dateien einzeln grün, Node 348. **Review 2 läuft** (frischer Codex High read-only,
+  `.local/reviews/pk19a-review-2.log`). Hinweis: v2-DBs von `9772770` werden abgelehnt (keine Echtdaten betroffen).
 - **PK-16k Runde 8 läuft** (frische Codex High Session, Auftrag `.local/prompts/pk16k-impl-8.md`, Log
   `.local/reviews/pk16k-impl-8.log`, Bericht `pk16k-impl-8.md`).
 - (alt) **PK-19a Bestätigungsmodus läuft** (Sonnet High, Worktree `.local/worktrees/pk19a`, Branch
