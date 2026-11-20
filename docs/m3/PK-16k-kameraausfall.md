@@ -1,5 +1,107 @@
 # PK-16k – Kameraausfall im Live-Worker
 
+## Runde 8: Teilsicht-Vervollständigung (Review 4, N1–N5)
+
+**Offene Verfügbarkeitsregression:** Die vorgeschriebene N2-Regel erhöht im
+dichten Verdeckungsraster beide Gruppen von 2/20 auf 18/20 Sperren; der
+Referenzprototyp `extend_solo` bestätigt das. 128 zusätzliche Sperren im
+960er-Raster, nicht alle bisherigen Verfügbarkeitsziele erfüllt. Keine weitere
+Regeländerung vorgenommen; Managerentscheidung zu N2 und Review ausstehend.
+
+Basis `b92118f`, uncommittet; unabhängiges Review ausstehend. Die Regel aus
+Runde 7 wird ausschließlich gemäß Nachtrag N2 ergänzt. Eine gebuchte Achse
+belegt keine vollständige Silhouette. Für eine bereits gebuchte Kamera muss
+die neue Sicht weiterhin `_matches(K, c, O_c)` erfüllen. Ihre beiden Enden
+werden auf Ks gebuchte Pixelachse projiziert:
+
+- **VERVOLLSTÄNDIGUNG:** Querabstand, axiale Überlappung und Intervalllücke
+  jeweils höchstens `wobble_corridor_px` (15 px), an beiden Achsenenden.
+- **ANWACHSEN:** Querabstand und Lücke höchstens 15 px; K hat mindestens zwei
+  gebuchte Sichten. In keiner anderen gebuchten Kamera darf eine Komponente
+  von mindestens `noise_area_px` (20 px) aus `added` an Ks dilatierter Maske
+  oder Achskorridor entstehen. Einzelsicht-K ist ausdrücklich ausgeschlossen.
+
+Keine neue Schwelle, Wartefrist oder Bewegungsregel. Beide Feed-Pfade nutzen
+dieselbe Entscheidung. Eine unabhängige Sicht öffnet weiterhin den normalen
+Buchungspfad; vollständig erklärte Kandidaten bleiben nach E-48 **P1**-gesperrt.
+I11–I14 in `vision/tests/test_pk16k_partial_views.py` sichern beide Seiten
+der Teilsicht, eine/zwei Kameras, 0,7/1,8/3/5 s, Worker → Bridge → SQLite samt
+Wiederherstellung, einseitiges Anwachsen, Einzelsicht-K, echte Folgedarts,
+Glanzlicht und gemeinsames Absinken. Nahe Folgedarts (2/3/4 mm, andere Neigung)
+werden zusätzlich mit/ohne Verdeckung in S16 über beide Feed-Pfade geprüft.
+
+**Aktive Grenze N4:** Seitliches Anwachsen in mindestens zwei gebuchten
+Kameras ohne Flächenverlust kann weiterhin einen zweiten `UNSICHER`-Treffer
+erzeugen. `test_n4_active_limit_two_camera_growth_currently_books_twice` hält
+dieses Verhalten ausdrücklich fest, ohne `xfail`. Ein breites Korridorveto
+verhindert diese Buchung, sperrt aber nahe echte Folgedarts (Gegenversuch unter
+`.local/pk16k-r8/probe_n4.py`). Dieselbe Bild-/Achsenevidenz kann von einem
+nahen zweiten Dart mit Verdeckung in der dritten Kamera stammen. Eine sichere
+Trennung mit den vorgegebenen Größen ist damit nicht belegt; kein zusätzliches
+Veto übernommen. Das ist ein offenes Doppelbuchungsrisiko, keine Freigabe.
+
+**Hardware-Prüfpunkt PK-19 K, erst nach Bereitschaft:** Bei ruhenden Darts
+Wachstum ohne Flächenverlust in mindestens zwei Kameras durch Belichtungs-,
+Weißabgleichs- oder Raumlichtänderungen erfassen (Komponenten ≥ `min_area_px`).
+Häufigkeit und Capture-Referenzen protokollieren; gegebenenfalls feste
+OV9732-Belichtung prüfen bzw. Produktentscheidung vorbereiten. Jede tatsächliche
+P1-Sperre gemäß E-48 mit Zeitpunkt, Durchgang/Dart, Ursache, physischem
+Folgedart und Aufnahmebeleg zählen; Quote je 100 Darts und dichter Gruppe.
+
+Der Feed-Replay-Adapter verschiebt beim Offsetwechsel die gemeinsame Modellzeit
+so weit vorwärts, dass jede Einzelzeit fortschreitet. Relative Quellzeitabstände
+bleiben erhalten, innerhalb der Phasen gilt weiterhin 10 Hz. Die 10 → 17/16,8-s-
+Reproduktion und 0,4 s Versatz sind aktive Tests, einschließlich Besuchswechsel.
+Dies bleibt ein Modellreplay gepaarter Captures, keine echte Daueraufnahme.
+
+### Ergebnisse Runde 8 (SIMULIERT/REPLAY, Review ausstehend)
+
+**1756 grün** (davon 106 unveränderte R7-App-Tests übernommen), 3 bekannte
+Drift-XFAIL, 1 optionaler SKIP. 18 Vision-Dateien neu geprüft. I11–I14 einschließlich
+SQLite 481/ein Dart nach Wiederherstellung grün; I1–I10 unverändert. Alter Vertrag
+beide Pfade: 121/121 RUHE, 32/32 Erstwürfe, 53/53 Folgeplatzierungen je genau ein
+Treffer, LEER 32/32. Ausgangsstand: 64 neue Bildtests und 2 Adaptertests rot.
+RAM-Minimum 7.755 GiB, höchstens zwei Dateien, Safety-Sweep allein.
+
+N4 aktuell: 8/8 Doppelbuchungen als aktiver Grenztest. Verworfener breiter
+Korridorversuch: 8/8 N4 gesperrt, jedoch 12/16 nahe echte Folgedarts gesperrt
+(75 %, aktuell 0/16); 2/3/4 mm je mit/ohne S16-Verdeckung betroffen.
+
+960 Rasterläufe; 8 abweichende Zeilen gegenüber R7. **Neue N2-
+Verfügbarkeitsregression:** beide dichten Verdeckungsgruppen 2/20 → 18/20
+Sperren (128 zusätzliche Sperren im gesamten Raster). K hat nur S15/S16 gebucht,
+S16 bleibt unverändert, S15 wird als ANWACHSEN erklärt, S20 als SPÄTE_SICHT.
+Der unveränderte Referenzprototyp `extend_solo` zeigt ebenfalls 18/20 Sperren
+(20/20 Entscheidungen gleich, `n2-occlusion.json`). N2 wurde nicht eigenmächtig
+geändert; unabhängiges Review und Managerentscheidung zur Verfügbarkeit offen.
+Nicht alle bisherigen Verfügbarkeitsziele sind damit erfüllt. Werte gelten jeweils
+für beide Feed-Pfade und 0/0,2 s Aufnahmeversatz; keine reale Sperrquote.
+
+| Fall (je 20 Punkte) | Sperre | Zwei Treffer | Ohne zweite Meldung/Sperre |
+|---|---|---|---|
+| Komplementär, zwei neue Sichten, Vorbewegung | 20/20 | 0/20 | 0/20 |
+| Komplementär, eine neue Sicht, Vorbewegung | 20/20 | 0/20 | 0/20 |
+| Komplementär, zwei neue Sichten, sofort | 20/20 | 0/20 | 0/20 |
+| Komplementär, eine neue Sicht, sofort | 20/20 | 0/20 | 0/20 |
+| Verdeckung, Fernpunkt, sofort | 0/20 | 20/20 | 0/20 |
+| Verdeckung, Fernpunkt, spätere Einzelbewegung | 0/20 | 20/20 | 0/20 |
+| Verdeckung, dicht, Vorbewegung | 18/20 | 2/20 | 0/20 |
+| Verdeckung, dicht, spätere Einzelbewegung | 18/20 | 2/20 | 0/20 |
+| Gebuchte unveränderte Kamera, eine neue Sicht, Vorbewegung | 0/20 | 20/20 | 0/20 |
+| Gebuchte unveränderte Kamera, eine neue Sicht, sofort | 0/20 | 20/20 | 0/20 |
+| Gebuchte unveränderte Kameras, zwei neue Sichten, Vorbewegung | 0/20 | 20/20 | 0/20 |
+| Gebuchte unveränderte Kameras, zwei neue Sichten, sofort | 0/20 | 20/20 | 0/20 |
+
+Latenz E-41: -0.1…+0.4 s zusätzlich; bis 0,3 s Versatz
+maximal +0,0 s. Folgewürfe 0.3…0.7 s nach letzter Bewegungsquellzeit.
+P1-gesperrte Fälle haben keine automatische Meldelatenz.
+Standbild-Replay 244/244 identisch; Feed-Replay je 244 Objekte/180 Wurfauswertungen,
+180 After-Treffer, keine Before-/Mehrfachtreffer/Sperren/Abweichungen. Quellen
+unverändert. Keine reale Hardwaremessung.
+
+Vollständige Testtabelle und Rotbelege: `.local/reviews/pk16k-impl-8.md` im
+Hauptprojekt; Rohbelege im Worktree `.local/pk16k-r8/`.
+
 ## Runde 7: Ansatz D und geometrische Zuordnung (E-45/E-47)
 
 Basis `03aa356`, uncommittet, unabhängiges Review ausstehend. Verbindlich ist

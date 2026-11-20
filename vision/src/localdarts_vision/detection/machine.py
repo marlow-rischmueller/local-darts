@@ -646,7 +646,7 @@ class DetectionMachine:
         if dart.quality is DartQuality.KEIN_TREFFER and mixed:
             dart = self._mixed_dart(mixed[0], dart)
         if dart.quality is not DartQuality.KEIN_TREFFER:
-            if self._assignment_ambiguous(dart, vanished):
+            if self._assignment_ambiguous(dart, vanished, added):
                 events.extend(self._ambiguous_assignment(at))
                 return
             if forced_unsure or multi_cameras >= config.multi_structure_cameras or self._close_to_known(dart):
@@ -728,11 +728,49 @@ class DetectionMachine:
     def _close_to_known(self, dart: FusedDart) -> bool:
         return any(math.hypot(dart.x_mm - k.x_mm, dart.y_mm - k.y_mm) <= self._config.close_dart_mm for k in self._known)
 
-    def _assignment_ambiguous(self, dart: FusedDart, vanished: dict) -> bool:
+    def _explained_growth(self, known: _KnownDart, cid: str, observation: CameraObservation, added: dict) -> bool:
+        """N2: axiale Vervollständigung oder Anwachsen ausschließlich dieser K-Sicht."""
+        axis = known.axes_px.get(cid)
+        if axis is None or observation.axis_px is None:
+            return False
+        start, end = np.asarray(axis[0], float), np.asarray(axis[1], float)
+        length = float(np.linalg.norm(end - start))
+        if length == 0.:
+            return False
+        unit = (end - start) / length
+        delta = np.asarray(observation.axis_px, float) - start
+        along = delta @ unit
+        across = np.abs(unit[0] * delta[:, 1] - unit[1] * delta[:, 0])
+        lo, hi = float(along.min()), float(along.max())
+        tol = self._config.wobble_corridor_px
+        gap = max(0., lo - length, -hi)
+        if float(across.max()) > tol or gap > tol:
+            return False
+        overlap = max(0., min(hi, length) - max(lo, 0.))
+        if overlap <= tol:  # VERVOLLSTÄNDIGUNG, an beiden Enden zulässig
+            return True
+        if len(known.axes_px) < 2:  # ANWACHSEN braucht eine weitere gebuchte Sicht
+            return False
+        silhouettes = self._silhouettes([known])
+        for other in known.axes_px:
+            if other == cid:
+                continue
+            near = silhouettes[other]
+            corridor = self._corridor(known, other)
+            if corridor is not None:
+                near = cv2.bitwise_or(near, cv2.dilate(corridor, np.ones((3, 3), np.uint8)))
+            mask = cv2.bitwise_and(added[other], near)
+            n, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+            if n > 1 and stats[1:, cv2.CC_STAT_AREA].max() >= self._config.detection.noise_area_px:
+                return False
+        return True
+
+    def _assignment_ambiguous(self, dart: FusedDart, vanished: dict, added: dict) -> bool:
         """Regel E: jede Kandidatensicht muss durch einen gebuchten Dart erklärbar sein.
 
         SPÄTE_SICHT: geometrisch kompatibel, aber bei K noch nicht gebucht.
         SPÄTES_EINZELWACKELN: passt zu K und nur diese Kamera verliert K-Fläche.
+        VERVOLLSTÄNDIGUNG / ANWACHSEN: passende Fortsetzung bzw. einseitiges Wachstum (N2).
         Sonst UNABHÄNGIG: schon eine solche Sicht öffnet den normalen Buchungspfad.
         Ausschließlich Basis-/Endbild und gebuchte Darts, keine Bewegungshistorie.
         """
@@ -765,7 +803,8 @@ class DetectionMachine:
                         or (bool(known.axes_mm) and all(_line_distance(point, axis) <= config.wobble_tip_mm
                                                        for axis in known.axes_mm.values())))
                 else:
-                    explained = lost_in[known] == {cid} and self._matches(known, cid, observation)
+                    explained = self._matches(known, cid, observation) and (
+                        lost_in[known] == {cid} or self._explained_growth(known, cid, observation, added))
                 if explained:
                     break
             if not explained:
