@@ -2,6 +2,21 @@
 
 Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026: `docs/archiv/HANDOFF-bis-2026-11-07.md`.
 
+## Stand 20.11.2026, Sessionstart Opus 5.5 Medium: Pause aufgehoben (E-43)
+
+- Bestandsaufnahme: `feature/mvp-auto-x01` = `305f8c6` (+ Doku), Worktree `pk16k` sauber auf WIP `f542cd4`, keine
+  Codex-/Python-Prozesse, ~9,9 GB RAM frei, Codex CLI 0.167.0.
+- **PK-16k Runde 4 fortgesetzt** (gleiche Session `01a1d783-eff0-7422-9e12-7c2f2e6f1ac3`, High, Auftrag
+  `.local/prompts/pk16k-impl-4-resume.md`, Protokoll `.local/reviews/pk16k-impl-4b.log`, Bericht
+  `.local/reviews/pk16k-impl-4.md`). Danach Managertests dateiweise inkl. `feed_timed`-Echtdaten, Review 3 frisch High.
+- **PK-18c läuft parallel** als Sonnet-Subagent (Claude Code, nur App-Tests) im Worktree `.local/worktrees/pk18c`,
+  Branch `feature/pk18c-checkout` ab `f85d2de`. Danach unabhängiges Review (Codex Medium nach PK-16k-Zyklus oder
+  frischer Sonnet-High-Reviewer).
+- **Aufnahmebedarf dokumentiert:** `docs/m3/PK-19-aufnahmebedarf.md` (Mindestumfang nächster Termin ≈ 175 Darts:
+  60 schwarz + 60 silber mit Bestätigung jedes Darts, 38 Holdout handplatziert, 15 Würfe PK-16k-Prüfpunkt).
+- Plan danach: PK-18b (Korrektur-UX) → PK-18a (Vorbereitung beim Start, simuliert) → PK-19a (Bestätigungsmodus) →
+  PK-16j-b → UI-Texte („Weiter“-Knopfname) → PK-16g (Lageausgleich, Codex High).
+
 ## Stand 13.11.2026, 11:50 MEZ: Managerwechsel Fable 5.2 → Opus 5.5 (Fable-Wochenlimit)
 
 Nutzerauftrag „Entwicklungsleitung übernehmen und autonom fortsetzen“: Codex `gpt-6.1-sol` bevorzugt, eine
