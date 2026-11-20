@@ -101,13 +101,13 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   müssen grün sein; sonst NACHBESSERN. Manager führt sie allein aus, sobald Codex PK-16k R7 fertig ist; danach Merge
   und Merge-Suite. NIEDRIG (Härtung `down` in `pressed`/`dragging`) offen, optional.
 - **PK-18b Bedingung erfüllt:** B1–B5 grün (B5: 1,91 ms je Mausbewegung), `test_correction_browser.py` 56 grün
-  (`.local/pk18b-review4/probe-r5-run.txt`, `.local/pk18b-r4/corr-r5.txt`). **Gemergt `bc1c886`.** Merge-Suite läuft
-  (`.local/pk18b-merge/`).
+  (`.local/pk18b-review4/probe-r5-run.txt`, `.local/pk18b-r4/corr-r5.txt`). **Gemergt `bc1c886`.** Merge-Suite **App 1291 grün,
+  4 Skips; Node 334/334** (`.local/pk18b-merge/`).
 - **PK-16k Runde 7 fertig** (`b92118f`, frische Codex-Session `01a1f9c3-ce94-7662-8ad2-ba8bd2b1d348`, Bericht
   `.local/reviews/pk16k-impl-7.md`): Regel E, 87 Zeilen weniger, E-44-xfails entfernt, alter Echtdatenvertrag 121/121,
   53/53, LEER 32/32; 328 Invariantentests; 1598 grün, 3 Drift-xfail, 1 Skip; Feed-Replay 180/180 identisch;
   81 `leading1`-Erwartungen dokumentiert geändert. **Review 4** (frischer Codex High read-only, Prompt
-  `.local/reviews/pk16k-review-prompt-4.md`) startet nach der Merge-Suite.
+  `.local/reviews/pk16k-review-prompt-4.md`, Protokoll `pk16k-review-4.log`) **läuft**.
 - (erledigt) Offen beim Nutzer: Freigabe, die abgebrochenen Tests neu zu starten (PK-16k Safety-Sweep + App-Teil; PK-18b
   App-Suite), nacheinander ohne parallele Agenten.
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
