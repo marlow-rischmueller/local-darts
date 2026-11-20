@@ -134,8 +134,13 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   Review-1-Befunde 1–6, 8–10 behoben; 4× MITTEL: (1) Worker-Capture für Mehrdeutigkeit fehlt → per **E-51** nach
   **PK-19c** (nach PK-16k-Merge, Pflicht vor Spieltest); (2) E-48-Bezugsgröße/`dense_group` bei ungebuchten weiteren
   Darts falsch; (3) UI verliert Spieländerung während POST; (4) Schemaversion 0/−1 akzeptiert. Nach E-45: **Runde 3 durch
-  Opus-High-Spezialist** (Ursachenanalyse + Fix, Belege `.local/pk19a-r3/`) läuft.
-- **PK-16k Runde 8 läuft** (frische Codex High Session, Auftrag `.local/prompts/pk16k-impl-8.md`, Log
+  Opus-High-Spezialist** (Ursachenanalyse + Fix, Belege `.local/pk19a-r3/`) läuft (durch Claude-5h-Limit unterbrochen, per SendMessage fortgesetzt).
+- **PK-16k Runde 8 fertig** `470a64e` (Codex Session `01a1fa23-8653-7c72-b64a-8bbf1bc63ab7`, `.local/reviews/pk16k-impl-8.md`):
+  Review-4-Repro rot auf R7 (64 rot) → grün; SQLite 481/1; 1756 grün, 3 Drift-xfail, 1 Skip; Echtdaten 121/121, 53/53,
+  LEER 32/32; Replay 244/244, Feed 180/180. Dichte Verdeckung sperrt 2/20 → 18/20, N4 bleibt aktiv getestetes Restrisiko
+  → **E-52** (akzeptiert, Nutzer informiert). **Review 5 läuft** (frischer Codex High read-only, Prompt
+  `.local/reviews/pk16k-review-prompt-5.md`, Log `pk16k-review-5.log`).
+- (alt) **PK-16k Runde 8 läuft** (frische Codex High Session, Auftrag `.local/prompts/pk16k-impl-8.md`, Log
   `.local/reviews/pk16k-impl-8.log`, Bericht `pk16k-impl-8.md`).
 - (alt) **PK-19a Bestätigungsmodus läuft** (Sonnet High, Worktree `.local/worktrees/pk19a`, Branch
   `feature/pk19a-bestaetigung` ab `bc1c886`, `app/.venv` Verknüpfung); `pk16j_replay.py` bewusst unberührt (Konflikt
