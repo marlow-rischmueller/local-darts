@@ -16,6 +16,7 @@ fehlende Angaben werden nie zu 0 oder false. Bezugsgröße der Quote sind die ta
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import threading
@@ -28,6 +29,8 @@ from localdarts.game.state import GameState
 from localdarts.storage import Annotation, EventStore, StorageError
 
 from .report import save_report
+
+_logger = logging.getLogger("localdarts.server")
 
 SCHEMA = "localdarts.pk19a-confirmation/4"  # /4 (Runde 4): eine Basis für dichte Gruppen, Obergrenze 3 Darts
 EXPORT_DIR = "confirmations"
@@ -46,14 +49,14 @@ UNKNOWN = "unbekannt"
 DEFINITIONS = {
     "darts": "gebuchte, nicht entfernte Darts",
     "darts_actual": "tatsächliche Darts = gebuchte + bestätigte, nicht gebuchte weitere Darts. min: belegt (Antwort "
-                    "„ja“ und danach im Durchgang kein Dart mehr gebucht; mehrere solche Meldungen eines Durchgangs "
+                    "„ja“ und danach im Durchgang nie ein Dart gebucht, auch kein später entfernter; mehrere solche Meldungen eines Durchgangs "
                     "zählen als ein Dart). max: jede Meldung mit „ja“, „unklar“ oder ohne Antwort kann ein eigener "
                     "ungebuchter Dart sein. Höchstens 3 Darts je Durchgang, auch für min: eine Antwort „ja“ bei bereits "
                     "3 gebuchten Darts widerspricht der Obergrenze und steht in limit_conflicts (Zahl der "
                     "Durchgänge). value nur bei min = max, sonst „unbekannt“",
     "ambiguities_per_100_darts": "Fälle / darts_actual * 100; „unbekannt“ mit Spanne, solange darts_actual offen ist",
     "ambiguities_per_100_booked_darts": "Fälle / darts * 100 (nur gebuchte Darts, zum Vergleich)",
-    "further_dart_booked": "false = belegt nicht gebucht (danach kein Dart im Durchgang gebucht); null = kein "
+    "further_dart_booked": "false = belegt nicht gebucht (danach wurde im Durchgang nie ein Dart gebucht, auch kein später entfernter); null = kein "
                            "weiterer Dart (Antwort nein); „unbekannt“ = später gebuchter Dart kann es gewesen sein "
                            "oder Antwort offen/unklar",
     "dense_basis": "eine Basis für alle Angaben zu dichten Gruppen: gebuchte, im Endstand nicht entfernte Darts "
@@ -387,8 +390,8 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
         if further == "nein":
             booked_later = None
         elif further == "ja" and visit_id is not None \
-                and not any(seq > entry["seq"] for seq, _ in final_booked.get(visit_id, ())):
-            booked_later = False
+                and not any(s > entry["seq"] and v == visit_id for s, v, _ in booked_at):
+            booked_later = False  # auch ein später gebuchter, dann entfernter Dart widerlegt „danach keiner“ (Runde 5)
         else:
             booked_later = UNKNOWN
         capture = links.get(entry["command_id"]) if entry["command_id"] else None
@@ -528,6 +531,7 @@ class Confirmations:
         self._mode: dict[str, bool] = {}
         self._mode_lock = threading.Lock()
         self._export_locks: dict[str, threading.Lock] = {}
+        self._stale: set[str] = set()  # Exportdatei hinter der Datenbank (letzter Schreibversuch scheiterte)
 
     # --- Lesen ---------------------------------------------------------------------
     def document(self, match_id: str) -> dict:
@@ -674,32 +678,57 @@ class Confirmations:
         with self._mode_lock:
             return self._export_locks.setdefault(match_id, threading.Lock())
 
+    def stale(self, match_id: str) -> bool:
+        """True, wenn die Exportdatei hinter der Datenbank liegt (Schreiben scheiterte; nächster Anlass versucht erneut)."""
+        with self._mode_lock:
+            return match_id in self._stale
+
+    def _mark(self, match_id: str, stale: bool) -> None:
+        with self._mode_lock:
+            (self._stale.add if stale else self._stale.discard)(match_id)
+
     def export(self, match_id: str) -> bool:
         """Exportdatei schreiben. Je Spiel serialisiert; der Stand wird unter der Sperre frisch aus der Datenbank
-        gelesen, so kann ein älterer Schreibvorgang nie einen neueren Stand überschreiben."""
-        with self._export_lock(match_id):
-            try:
-                document = self.document(match_id)
-            except (StorageError, ConfirmationError):
-                return False
-            return self._save(document)
+        gelesen, so kann ein älterer Schreibvorgang nie einen neueren Stand überschreiben.
+
+        Wirft nie (Runde 5, NIEDRIG 3): Die Bestätigung darf Spielkommandos und deren Veröffentlichung nicht stören.
+        Jeder Fehler wird protokolliert und markiert den Export als veraltet (`stale`); der nächste Anlass versucht ihn
+        erneut. Ausnahme: Spiel unbekannt (kein Export nötig)."""
+        try:
+            with self._export_lock(match_id):
+                try:
+                    document = self.document(match_id)
+                except ConfirmationError:
+                    return False
+                ok = self._save(document)
+        except Exception:  # noqa: BLE001 - jede Fehlerklasse bleibt ohne Wirkung auf das Spiel
+            _logger.exception("Bestätigungsexport fehlgeschlagen (Spiel %s)", match_id)
+            ok = False
+        self._mark(match_id, not ok)
+        if not ok:
+            _logger.error("Bestätigungsexport veraltet, wird beim nächsten Anlass erneut versucht (Spiel %s)", match_id)
+        return ok
 
     def save(self, match_id: str) -> bool:
-        """Exportdatei neu schreiben (z. B. nach Korrekturen im Spiel). Nur wenn Angaben existieren."""
+        """Exportdatei neu schreiben (z. B. nach Korrekturen im Spiel). Nur wenn Angaben existieren. Wirft nie."""
         try:
             with self.store.lock:
                 if not any(a.kind != "capture_link" for a in self.store.load_annotations(match_id)):
+                    self._mark(match_id, False)
                     return False
-            return self.export(match_id)
-        except (StorageError, OSError, ValueError):
+        except Exception:  # noqa: BLE001
+            _logger.exception("Bestätigungsexport: Angaben nicht lesbar (Spiel %s)", match_id)
+            self._mark(match_id, True)
             return False
+        return self.export(match_id)
 
     def rebuild_all(self) -> int:
         """Beim Start: Exportdateien aller Spiele mit Angaben aus der Datenbank neu schreiben (Absturzfolge)."""
         count = 0
         try:
             matches = self.store.annotated_matches()
-        except StorageError:
+        except Exception:  # noqa: BLE001 - der Start darf an der Bestätigung nie scheitern
+            _logger.exception("Bestätigungsexport: Spiele mit Angaben nicht lesbar")
             return 0
         for match_id in matches:
             count += bool(self.save(match_id))

@@ -150,8 +150,8 @@ fest und prüft sie mit dauerhaften Tests.
   Zugeklappter Bereich beendet den Spitzenmodus.
 - **I-Z (Zählung):** Jede Zahl oder Gruppierung ist belegt oder ausdrücklich `"unbekannt"` mit Spanne bzw. Grund.
   Bezugsgröße der Quote sind die **tatsächlichen Darts** (`counts.darts_actual`: gebuchte plus bestätigte, nicht gebuchte
-  weitere Darts; Antwort „ja“ ist belegt nicht gebucht, wenn danach im Durchgang kein Dart mehr gebucht wurde, sonst
-  offen; höchstens 3 Darts je Durchgang). `ambiguities_per_100_darts` ist bei offener Bezugsgröße `"unbekannt"` mit
+  weitere Darts; Antwort „ja“ ist belegt nicht gebucht, wenn danach im Durchgang nie ein Dart gebucht wurde (auch kein später
+  entfernter, Runde 5), sonst offen; höchstens 3 Darts je Durchgang). `ambiguities_per_100_darts` ist bei offener Bezugsgröße `"unbekannt"` mit
   `ambiguities_per_100_darts_range`; `ambiguities_per_100_booked_darts` bleibt zum Vergleich. Neu je Mehrdeutigkeit:
   `further_dart_booked` (false | null | `"unbekannt"`), `dense_group_reason`; `dense_group` ist false nur bei Antwort „nein“
   und vollständig bekannten Lagen. Neu in `counts`: `dense_groups` und `ambiguities_in_dense_groups` als Spannen,
@@ -176,7 +176,8 @@ fest und prüft sie mit dauerhaften Tests.
   `GET /api/matches/{id}/confirmation/version`. Die Oberfläche prüft sie bei jedem Neuzeichnen des Spielbildschirms und
   im Sekundentakt, solange der Bereich offen oder der Testmodus an ist, und lädt bei Abweichung nach. Damit erscheinen
   auch eine weitere Sperrmeldung ohne Revisionssprung (`BOARD_OBSERVED` bei schon unbekanntem Board), Angaben anderer
-  Geräte und Aufnahme-Verknüpfungen. Ohne Testmodus und zugeklappt fragt die Oberfläche nichts ab.
+  Geräte und Aufnahme-Verknüpfungen. Ohne Testmodus und zugeklappt fragt der Sekundentakt nichts ab (jede
+  Spieländerung löst dagegen eine Abfrage aus, siehe §7, Punkt 1).
 - **I-Z, eine Basis (Befund 2):** `dense_basis` = gebuchte, im Endstand nicht entfernte Darts eines Durchgangs mit
   Endlage (korrigiert, sonst erkannt). Nenner `dense_groups` = dichte Gruppen des Endstands; Zähler
   `ambiguities_in_dense_groups` = Mehrdeutigkeiten, zu deren Zeitpunkt mindestens zwei Darts einer solchen Gruppe steckten
@@ -188,3 +189,28 @@ fest und prüft sie mit dauerhaften Tests.
   steht in `darts_actual.limit_conflicts`. Hinweise einer Nutzerhandlung bleiben stehen, bis der Nutzer erneut handelt;
   ein automatisches Nachladen löscht nur Lesefehler. Formatversion `/4` (geänderte Bedeutung von `per_dense_group` und
   `ambiguities_in_dense_groups`, neue Felder `dense_basis`, `removed`, `limit_conflicts`).
+
+## 7. Runde 5: Nachbesserung nach Review 4 (sechs NIEDRIG)
+
+1. **Abfrage bei Spieländerung (NIEDRIG 1), Doku korrigiert:** Ohne Testmodus und zugeklappt fragt nur der Sekundentakt nichts
+   ab. Jede Spieländerung (Neuzeichnen des Spielbildschirms, gedrosselt auf 300 ms) löst dagegen einen vollen
+   `GET /confirmation` bzw. die Versionsabfrage aus, auch bei ausgeschaltetem Modus und zugeklapptem Bereich. Das Weglassen
+   wurde probiert und verworfen: Es verletzt I-A, denn ein anderes Gerät kann den Testmodus einschalten, und die Anzeige
+   muss ihn mit der nächsten Spieländerung zeigen (`test_mode_switched_on_elsewhere_appears_with_the_next_game_change`,
+   Review 3 Befund 3; der Block `confirm-body` und die Spitzenmarken am Board sind auch bei zugeklapptem Bereich im DOM).
+   Die Last ist gering (je Spieländerung ein Lesezugriff). Belegt in `test_confirmation_browser_review5.py`.
+2. **Backoff (NIEDRIG 2):** Je Tab läuft höchstens eine Leseanfrage (Version oder voller GET, `createReadGate`); solange
+   eine läuft, auch hängend bis zur Zeitüberschreitung von 8 s, beginnt keine neue, ein abgewiesenes Nachladen folgt nach
+   deren Ende. Nach Lesefehlern verdoppelt sich die Wartezeit von 1 s bis höchstens 10 s (`createBackoff`, gilt für Takt
+   und automatisches Nachladen), nach einem Erfolg gilt wieder 1 s.
+3. **Export blockiert nie (NIEDRIG 3):** `Confirmations.export`, `save` und `rebuild_all` fangen jede Ausnahme, protokollieren
+   sie und markieren den Export als veraltet (`stale`); der nächste Export versucht es erneut. `Matches._publish` hat eine
+   zweite Sicherung. Spielkommando, Hub-Veröffentlichung und Spielstand bleiben unberührt; `POST /confirmation` meldet
+   `export_saved: false`.
+4. **Fokus (NIEDRIG 4):** Der Abgleich entfernt überzählige Knoten vor dem Einfügen; ein mittlerer entfernter Dart lässt den
+   Fokus eines anderen Darts unberührt. Hatte der entfernte Dart selbst den Fokus, geht er auf dieselbe Schaltfläche des
+   Nachbarn.
+5. **Kästchen (NIEDRIG 5):** Das Kästchen zeigt den Wunsch des Nutzers, bis sein Schreibvorgang beendet ist.
+6. **Entfernen bei `darts_actual` (NIEDRIG 6):** `further_dart_booked` ist nur `false`, wenn nach der Meldung im Durchgang nie
+   ein Dart gebucht wurde, auch kein später entfernter; sonst `"unbekannt"`. `unbooked_confirmed` zählt den Fall dann nicht,
+   `max` weiterhin. Formatversion bleibt `/4` (keine neuen Felder, nur die Definition ist genauer).

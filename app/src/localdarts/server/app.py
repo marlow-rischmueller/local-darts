@@ -1,6 +1,7 @@
 """FastAPI-Anwendung: übersetzt HTTP und WebSocket in Kommandos an `GameSession`."""
 
 import asyncio
+import logging
 import sqlite3
 import threading
 import time
@@ -29,6 +30,8 @@ from .schemas import ANNOTATION, COMMAND, NewMatch, ReferenceRecaptureRequest
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
 from .settings import Settings
+
+_logger = logging.getLogger("localdarts.server")
 
 STATIC_DIR = Path(__file__).parent / "static"
 _DB_FILE = "localdarts.db"
@@ -85,7 +88,10 @@ class Matches:
     def _publish(self, match_id: str, view: MatchView) -> None:
         report = self._save_report(match_id)
         if self.confirmations is not None:
-            self.confirmations.save(match_id)  # best effort, stört das Spiel nie
+            try:
+                self.confirmations.save(match_id)  # best effort, stört das Spiel nie
+            except Exception:  # noqa: BLE001 - zweite Sicherung: nichts darf Antwort oder Veröffentlichung verhindern
+                _logger.exception("Bestätigungsexport nach Spielkommando fehlgeschlagen (Spiel %s)", match_id)
         self.hub.publish(match_id, {"type": "state", "state": state_json(view), "report": report})
 
     def _save_report(self, match_id: str) -> dict:

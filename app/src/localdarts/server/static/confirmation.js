@@ -147,6 +147,30 @@ export function createSync() {
   };
 }
 
+// Leseanfragen je Tab (Runde 5, Review 4 NIEDRIG 2): höchstens eine läuft gleichzeitig (Versionsabfrage oder voller GET);
+// solange eine läuft, auch hängend bis zur Zeitüberschreitung, beginnt keine neue. Das Nachladen bleibt geschuldet
+// (createSync) und wird nach dem Ende der laufenden Anfrage ausgeführt.
+export function createReadGate() {
+  let active = false;
+  return {
+    begin: () => { if (active) return false; active = true; return true; },
+    end: () => { active = false; },
+    get active() { return active; },
+  };
+}
+
+// Wartezeit zwischen Leseanfragen: Basis 1 s; jeder Fehler verdoppelt sie bis höchstens 10 s, ein Erfolg setzt zurück.
+export function createBackoff({ baseMs = 1000, maxMs = 10000 } = {}) {
+  let failures = 0;
+  const delay = () => Math.min(maxMs, baseMs * 2 ** failures);
+  return {
+    failure: () => { if (delay() < maxMs) failures += 1; },
+    success: () => { failures = 0; },
+    get delay() { return delay(); },
+    get failing() { return failures > 0; },
+  };
+}
+
 // Ist das Dokument älter als der beobachtete Spielstand? (Revision des Spiels, vom Spielbildschirm gemeldet.)
 export function docIsStale(doc, matchId, observedRevision) {
   if (!doc || doc.match_id !== matchId) return true;
