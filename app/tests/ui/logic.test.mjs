@@ -236,3 +236,23 @@ test("Neuverbindung zeigt den neu gesendeten Live-Status", async () => {
   await ui.message({ type: "live", live: liveStatus({ ready: false, reason: "Neuer Testgrund" }) });
   assert.match(ui.text(), /Neuer Testgrund/);
 });
+
+// PK-18c: Checkout-Vorschlag aus dem Anzeigezustand
+test("viewModel: Checkout-Vorschlag mit Bull-Beschriftung", () => {
+  const vm = viewModel(state({ checkout_hint: ["T20", "T20", "D25"] }));
+  assert.deepEqual(vm.checkout.segments, ["T20", "T20", "D25"]);
+  assert.equal(vm.checkout.text, "T20 T20 Bull");
+  assert.equal(viewModel(state({ checkout_hint: ["D20"] })).checkout.text, "D20");
+  assert.equal(viewModel(state({ checkout_hint: ["S25", "D8"] })).checkout.text, "25 D8");
+});
+
+test("viewModel: kein Checkout ohne gültigen Vorschlag, bei Bust, Checkout oder Spielende", () => {
+  assert.equal(viewModel(state()).checkout, null);
+  assert.equal(viewModel(state({ checkout_hint: null })).checkout, null);
+  assert.equal(viewModel(state({ checkout_hint: [] })).checkout, null);
+  assert.equal(viewModel(state({ checkout_hint: ["X9"] })).checkout, null);
+  assert.equal(viewModel(state({ checkout_hint: ["D1", "D1", "D1", "D1"] })).checkout, null);
+  assert.equal(viewModel(state({ checkout_hint: ["D20"], provisional_bust: true })).checkout, null);
+  assert.equal(viewModel(state({ checkout_hint: ["D20"], provisional_checkout: true })).checkout, null);
+  assert.equal(viewModel(state({ checkout_hint: ["D20"], status: "BEENDET", winner: "Anna" })).checkout, null);
+});

@@ -30,6 +30,21 @@ export function nextPollDelay(attempt) {
   return Math.min(MAX_POLL_DELAY_MS, FIRST_POLL_DELAY_MS * 2 ** Math.min(n, 10));
 }
 
+// PK-18c: Anzeige des vom Server gelieferten Checkout-Vorschlags (Segmentcodes).
+export function checkoutLabel(segment) {
+  if (segment === "D25") return "Bull";
+  if (segment === "S25") return "25";
+  return segment;
+}
+
+function checkoutFor(s) {
+  const hint = s.checkout_hint;
+  if (!Array.isArray(hint) || hint.length < 1 || hint.length > 3) return null;
+  if (!hint.every((x) => typeof x === "string" && /^[SDT]\d{1,2}$/.test(x))) return null;
+  if (s.provisional_bust || s.provisional_checkout || s.status === "BEENDET" || s.status === "ABGEBROCHEN") return null;
+  return { segments: [...hint], text: hint.map(checkoutLabel).join(" ") };
+}
+
 function bannerFor(s) {
   if (s.status === "HISTORISCH_KONFLIKT") return "HISTORISCHER_KONFLIKT";
   if (s.status === "BEENDET" && s.winner) return "SIEGER";
@@ -149,6 +164,7 @@ export function viewModel(state, previousState = null, live = null, capabilities
     players,
     visit: { slots, sum, darts: mine, removed: mine.filter((d) => d.removed) },
     banner: bannerFor(s),
+    checkout: checkoutFor(s),
     warnings: Array.isArray(s.warnings) ? [...s.warnings] : [],
     armed: Boolean(s.armed),
     board: s.board ?? null,

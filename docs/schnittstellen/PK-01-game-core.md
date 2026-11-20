@@ -41,7 +41,7 @@ match.events -> tuple[Event, ...]        # vollständiges Append-only-Log inkl. 
 match.state() -> MatchView
 ```
 
-`MatchView`: `match_id, status, revision, rules_version, mode, board, armed` (Automatik darf werten), `current_player, current_visit_id, phase, visit_start_score, in_open, darts` (Liste `DartView`: `dart_id, slot, visit_id, player, raw_segment, segment, source, position, uncertain, corrected, score_after, bust, checkout`), `scores` (Spieler → Rest), `legs`, `sets` (Spieler → gewonnen), `leg_number, set_number, winner, provisional_checkout, provisional_bust, warnings`.
+`MatchView`: `match_id, status, revision, rules_version, mode, board, armed` (Automatik darf werten), `current_player, current_visit_id, phase, visit_start_score, in_open, darts` (Liste `DartView`: `dart_id, slot, visit_id, player, raw_segment, segment, source, position, uncertain, corrected, score_after, bust, checkout`), `scores` (Spieler → Rest), `legs`, `sets` (Spieler → gewonnen), `leg_number, set_number, winner, provisional_checkout, provisional_bust, warnings`, `out_rule` (konfigurierte Out-Regel), `checkout_hint` (PK-18c: Tupel von Segmentcodes oder `null`).
 
 ## Regeln, die der Test festnageln muss
 - `Event` ist ein unveränderlicher Datensatz mit `seq`, `type`, `at`, `command_id`, `data` (JSON-fähig).
