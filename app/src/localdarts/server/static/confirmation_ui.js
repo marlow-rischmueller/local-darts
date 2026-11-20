@@ -2,7 +2,8 @@
 // Adresse, beobachtet Änderungen der Spielanzeige und nutzt nur die zusätzliche Schnittstelle
 // GET/POST /api/matches/<id>/confirmation. Das Spiel bleibt davon unberührt und läuft auch bei Fehlern weiter.
 import {
-  FURTHER, THROW_MODES, DART_MODELS, actionsFor, ambiguityTitle, answerBody, createSync, dartTitle, docIsStale, metaBody,
+  FURTHER, THROW_MODES, DART_MODELS, actionsFor, ambiguityTitle, answerBody, createBackoff, createReadGate, createSync,
+  dartTitle, docIsStale, metaBody,
   metaFields, reasonText, reportBody, summaryText, tipBody, tipFromPointer, tipStillValid, verdictBody, verdictLine,
   visibleRows,
 } from "./confirmation.js";
@@ -18,8 +19,12 @@ const VERSION_HEADER = "X-LocalDarts-Confirmation-Version";
 // (Review 1, Befund 9) und ein geschuldetes Nachladen, das nie verworfen wird (Review 2, Befund 3).
 // `version`: Dokumentversion des Servers zu `doc` (ändert sich mit jedem Event und jeder Angabe, Runde 4, Befund 3).
 // `sticky`: der angezeigte Hinweis stammt aus einer Nutzerhandlung und bleibt bis zur nächsten stehen (Runde 4).
+// `reads`: höchstens eine Leseanfrage (Version oder voller GET) je Tab gleichzeitig; `again`: ein Nachladen wurde
+// abgewiesen, weil eine läuft, und folgt nach deren Ende. `backoff`: Wartezeit nach Lesefehlern, 1 s bis 10 s (Runde 5).
+// `modeWish`: das vom Nutzer gesetzte Kästchen, solange seine Angabe unterwegs ist (kein optisches Zurückspringen).
 const ui = { matchId: null, doc: null, version: null, tipFor: null, all: false, timer: null, checkTimer: null,
-  checking: false, token: 0, sticky: false, sync: createSync() };
+  sticky: false, sync: createSync(), reads: createReadGate(), backoff: createBackoff(), again: false,
+  note: "", modeWish: null };
 const busy = () => ui.sync.busy;
 // Spielstand-Revision, die der Spielbildschirm anzeigt (app.js setzt sie bei jedem Rendern).
 const observedRevision = () => Number($("game")?.dataset.revision);
@@ -39,14 +44,22 @@ const url = (id) => `/api/matches/${encodeURIComponent(id)}/confirmation`;
 
 async function call(method, path, body) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  // Die Zeitüberschreitung gilt auch dann, wenn ein Fetch das Abbrechen nicht beachtet: Das Lesetor (höchstens eine
+  // Leseanfrage je Tab) darf nie dauerhaft belegt bleiben.
+  let expire;
+  const expired = new Promise((_, reject) => { expire = () => { ctl.abort(); reject(new Error("timeout")); }; });
+  const timer = setTimeout(() => expire(), TIMEOUT_MS);
   try {
     const init = { method, headers: { "X-LocalDarts": "1" }, signal: ctl.signal };
     if (body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
-    const r = await fetch(path, init);
-    let data = null;
-    try { data = await r.json(); } catch { data = null; }
-    return { code: r.status, data, version: r.headers.get(VERSION_HEADER) };
+    const work = (async () => {
+      const r = await fetch(path, init);
+      let data = null;
+      try { data = await r.json(); } catch { data = null; }
+      return { code: r.status, data, version: r.headers.get(VERSION_HEADER) };
+    })();
+    work.catch(() => {});  // ein nach der Zeitüberschreitung scheiternder Fetch bleibt ohne Folgen
+    return await Promise.race([work, expired]);
   } finally {
     clearTimeout(timer);
   }
@@ -69,42 +82,68 @@ async function refresh(note = "") {
   if (id !== ui.matchId) {
     ui.matchId = id; ui.doc = null; ui.version = null; ui.tipFor = null; ui.all = false; message("");
   }
+  if (!ui.reads.begin()) {  // eine Leseanfrage läuft (evtl. hängend): danach nachladen, nie parallel
+    ui.again = true;
+    if (note) ui.note = note;
+    return;
+  }
   clearTimeout(ui.timer);
   ui.timer = null;
-  const token = ++ui.token;
+  note = note || ui.note;
+  ui.note = "";
   const ticket = ui.sync.ticket();
   try {
     const r = await call("GET", url(id));
-    if (token !== ui.token || id !== currentMatch()) return;  // ein jüngeres Nachladen übernimmt
-    if (!ui.sync.accept(ticket)) { scheduleRefresh(); return; }  // ein Schreibvorgang war schneller: Antwort veraltet
+    if (id !== currentMatch()) { ui.again = true; return; }  // Spielwechsel unterwegs: das neue Spiel laden
+    if (!ui.sync.accept(ticket)) { ui.again = true; return; }  // ein Schreibvorgang war schneller: Antwort veraltet
     if (r.code === 200 && r.data?.match_id === id) {
+      ui.backoff.success();
       ui.doc = r.data;
       ui.version = r.version;
       if (note) message(note); else if (!ui.sticky) message("");
-    } else { ui.sync.failed(); if (r.code !== 404) message("Bestätigungsdaten nicht lesbar.", false); }
+    } else {
+      ui.sync.failed();
+      if (r.code !== 404) { ui.backoff.failure(); message("Bestätigungsdaten nicht lesbar.", false); }
+    }
   } catch {
-    if (token === ui.token) { ui.sync.failed(); message("Keine Verbindung für die Bestätigung.", false); }
+    ui.sync.failed();
+    ui.backoff.failure();
+    message("Keine Verbindung für die Bestätigung.", false);
+  } finally {
+    readEnded();
   }
   render();
 }
+
+// Ende einer Leseanfrage: ein währenddessen abgewiesenes Nachladen folgt jetzt (mit Wartezeit nach Fehlern).
+function readEnded() {
+  ui.reads.end();
+  if (ui.again) { ui.again = false; scheduleRefresh(); }
+}
+
+// Wartezeit bis zur nächsten automatischen Anfrage: normal gedrosselt, nach Lesefehlern mit Backoff (bis 10 s).
+const retryDelay = () => (ui.backoff.failing ? ui.backoff.delay : REFRESH_DELAY_MS);
 
 // Billige Prüfung, ob sich das Dokument auf dem Server geändert hat (Version aus Events und Angaben). Deckt alles ab,
 // was das Dokument ändert, auch ohne Revisionssprung des Spiels (Runde 4, Befund 3): weitere Sperrmeldung bei schon
 // unbekanntem Board, Angaben anderer Geräte, Aufnahme-Verknüpfungen.
 async function check() {
   const id = currentMatch();
-  if (!id || id !== ui.matchId || $("game").hidden || ui.checking) return;
+  if (!id || id !== ui.matchId || $("game").hidden) return;
   if (busy()) { ui.sync.changed(); return; }  // während des Schreibens: Nachladen danach (geschuldet)
-  ui.checking = true;
+  if (!ui.reads.begin()) return;  // eine Leseanfrage läuft: keine zweite, auch nicht neben einer hängenden
   try {
     const r = await call("GET", `${url(id)}/version`);
-    if (id === ui.matchId && r.code === 200 && r.data?.version !== ui.version) scheduleRefresh();
-  } catch { /* kein Netz: der nächste Takt prüft erneut */ } finally { ui.checking = false; }
+    if (r.code === 200) {
+      ui.backoff.success();
+      if (id === ui.matchId && r.data?.version !== ui.version) scheduleRefresh();
+    } else if (r.code !== 404) ui.backoff.failure();
+  } catch { ui.backoff.failure(); /* kein Netz: der nächste Takt prüft erneut */ } finally { readEnded(); }
 }
 
 function scheduleCheck() {
   if (ui.checkTimer !== null) return;  // gedrosselt wie scheduleRefresh
-  ui.checkTimer = setTimeout(() => { ui.checkTimer = null; check(); }, REFRESH_DELAY_MS);
+  ui.checkTimer = setTimeout(() => { ui.checkTimer = null; check(); }, retryDelay());
 }
 
 // Jede beobachtete Änderung führt zu einem Nachladen: sofort geplant oder, während eines Schreibvorgangs, geschuldet
@@ -113,7 +152,7 @@ function scheduleCheck() {
 function scheduleRefresh() {
   if (!ui.sync.changed()) return;
   if (ui.timer !== null) return;
-  ui.timer = setTimeout(() => { ui.timer = null; refresh(); }, REFRESH_DELAY_MS);
+  ui.timer = setTimeout(() => { ui.timer = null; refresh(); }, retryDelay());
 }
 
 // Spielbildschirm hat neu gerendert: nachladen, wenn das Dokument älter ist als der angezeigte Spielstand, sonst die
@@ -188,26 +227,44 @@ const setPressed = (node, on) => { if (node.getAttribute("aria-pressed") !== Str
 // Abgleich einer Liste: vorhandene Knoten (Schlüssel `data-key`) bleiben erhalten und werden nur aktualisiert; neue
 // entstehen, überzählige verschwinden, die Reihenfolge wird mit möglichst wenigen Verschiebungen hergestellt.
 function reconcile(list, items, keyOf, create, update) {
+  const wanted = new Set(items.map(keyOf));
+  // Überzählige Knoten zuerst entfernen: so verschiebt das Einfügen keine Knoten mit Fokus (Review 4, NIEDRIG 4).
+  // Hat der entfernte Knoten selbst den Fokus, geht er auf die gleiche Schaltfläche des Nachbarn.
+  for (const node of [...list.children]) {
+    if (wanted.has(node.dataset.key)) continue;
+    if (node.contains(document.activeElement)) moveFocusToNeighbour(node, wanted);
+    node.remove();
+  }
   const existing = new Map([...list.children].map((node) => [node.dataset.key, node]));
-  const keep = new Set();
   let cursor = list.firstElementChild;
   for (const item of items) {
     const key = keyOf(item);
     let node = existing.get(key);
     if (!node) { node = create(item); node.dataset.key = key; }
     update(node, item);
-    keep.add(node);
     if (node === cursor) cursor = cursor.nextElementSibling;
     else list.insertBefore(node, cursor);
   }
-  for (const node of [...list.children]) if (!keep.has(node)) node.remove();
+}
+
+function moveFocusToNeighbour(node, wanted) {
+  const kept = (n) => n && wanted.has(n.dataset.key);
+  let target = node.nextElementSibling;
+  while (target && !kept(target)) target = target.nextElementSibling;
+  if (!target) { target = node.previousElementSibling; while (target && !kept(target)) target = target.previousElementSibling; }
+  if (!target) return;
+  const active = document.activeElement;
+  const selector = active.dataset?.action ? `[data-action="${active.dataset.action}"]`
+    : active.dataset?.answer ? `[data-answer="${active.dataset.answer}"]` : "button";
+  const button = target.querySelector(`${selector}:not(:disabled)`) ?? target.querySelector("button:not(:disabled)");
+  if (button) button.focus();
 }
 
 function renderMeta(meta) {
   // Während eines Schreibvorgangs zeigt das Kästchen bzw. Feld den Wert des Nutzers (seine Angabe ist unterwegs);
   // danach wieder den Serverstand.
+  setFlag($("confirm-mode"), "checked", ui.modeWish ?? meta.mode);  // eigene Angabe unterwegs: kein Zurückspringen
   if (!busy()) {
-    setFlag($("confirm-mode"), "checked", meta.mode);
     if (document.activeElement !== $("confirm-throw") && $("confirm-throw").value !== meta.throwMode) {
       $("confirm-throw").value = meta.throwMode;
     }
@@ -371,9 +428,13 @@ function init() {
   }
   for (const name of DART_MODELS) $("confirm-model-list").append(Object.assign(el("option"), { value: name }));
   $("confirm-mode").addEventListener("change", (ev) => {
-    const wanted = ev.target.checked;  // vor dem Rendern lesen: render() setzt das Kästchen auf den Serverstand zurück
+    const wanted = ev.target.checked;
+    ui.modeWish = wanted;  // bleibt bis zum Ende des Schreibvorgangs sichtbar, auch bei dazwischen liegendem Rendern
     if (!wanted) { ui.tipFor = null; render(); }  // Ausschalten beendet den Spitzenmodus sofort
-    post(metaBody({ confirmation_mode: wanted }, uuid)).then((ok) => { if (!ok) renderMeta(metaFields(ui.doc)); });
+    post(metaBody({ confirmation_mode: wanted }, uuid)).finally(() => {
+      if (ui.modeWish === wanted) ui.modeWish = null;  // danach gilt wieder der Serverstand (auch nach Ablehnung)
+      renderMeta(metaFields(ui.doc));
+    });
   });
   $("confirm-throw").addEventListener("change", (ev) => post(metaBody({ throw_mode: ev.target.value || null }, uuid)));
   $("confirm-model").addEventListener("change", (ev) => post(metaBody({ dart_model: ev.target.value.trim() }, uuid)));
@@ -396,8 +457,15 @@ function init() {
 
   refresh();
   // Takt: Spielwechsel laden; sonst die Dokumentversion prüfen, solange der Bereich offen oder der Testmodus an ist
-  // (Angaben anderer Geräte und Sperrmeldungen ohne Spieländerung). Ohne Testmodus und zugeklappt: keine Abfrage.
+  // (Angaben anderer Geräte und Sperrmeldungen ohne Spieländerung). Ohne Testmodus und zugeklappt: keine Abfrage, auch
+  // nicht bei Spieländerungen (gameChanged merkt nur vor; Aufklappen lädt nach).
+  // Takt je Sekunde; nach Lesefehlern wird nur jeder n-te Takt genutzt (Backoff bis 10 s). Nach einem Erfolg gilt schon
+  // der nächste Sekundentakt wieder.
+  let lastPoll = 0;
   setInterval(() => {
+    const now = Date.now();
+    if (now - lastPoll + 100 < ui.backoff.delay) return;
+    lastPoll = now;
     if (currentMatch() !== ui.matchId) refresh();
     else if ($("confirm-panel").open || metaFields(ui.doc).mode) check();
   }, POLL_MS);
