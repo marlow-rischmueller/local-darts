@@ -77,7 +77,9 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   D. h. sofort (ohne Vorbewegung) erscheinende Darts nahe gebuchter Darts werden gesperrt – Verfügbarkeitsrisiko, das die
   xfail-Umstellung nicht sichtbar machte. Nach E-45 **Opus-High-Designanalyse gestartet** (Subagent, Bericht
   `.local/reviews/pk16k-design-analyse.md`, Proben `.local/pk16k-design/`). Review 4 erst nach der Analyse.
-- **PK-18b R4** (`0f4421e`): volle App-Suite + Node laufen jetzt allein (`.local/pk18b-r4/`).
+- **PK-18b R4** (`0f4421e`): **App 1262 grün, 4 Skips; Node 324/324** (allein, `.local/pk18b-r4/`). **Review 4 läuft**
+  als frischer Opus-High-Subagent mit Ursachenanalyse nach E-45 (3 negative Reviews, Regressionen je Runde in
+  Gesten-/Klicklogik), Bericht `.local/reviews/pk18b-review-4.md`.
 - (erledigt) Offen beim Nutzer: Freigabe, die abgebrochenen Tests neu zu starten (PK-16k Safety-Sweep + App-Teil; PK-18b
   App-Suite), nacheinander ohne parallele Agenten.
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
