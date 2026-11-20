@@ -6,13 +6,15 @@ Eine Bestätigung blockiert nie das Spiel: Schreibfehler hier werden gemeldet, �
 Wahrheit je Dart (abgeleitet, nicht doppelt gespeichert):
   richtig   ausdrückliche Bestätigung des Feldes (Annotation), nur wenn danach keine Korrektur folgte
   korrigiert  Nutzerkorrektur laut Spielevents (Feld und/oder Position), neuer als jede Annotation
-  unklar    ausdrückliche Angabe „unklar“ (Annotation, neuer als jede Korrektur)
+  unklar    ausdrückliche Angabe „unklar“ (Annotation); bleibt auch nach einer späteren Korrektur bestehen (E-50),
+            das aktuelle Feld steht zusätzlich in `current_field`; es entsteht nie eine Wahrheitsklasse `bestaetigt…`
   offen     nichts davon; entfernt: Dart wurde aus dem Spiel genommen
 Die Spitzenposition (`tip_position`) ist davon getrennt: eine Lagemessung bestätigt kein Feld.
 """
 
 from __future__ import annotations
 
+import math
 import re
 import threading
 from collections.abc import Callable
@@ -25,12 +27,16 @@ from localdarts.storage import Annotation, EventStore, StorageError
 
 from .report import save_report
 
-SCHEMA = "localdarts.pk19a-confirmation/1"
+SCHEMA = "localdarts.pk19a-confirmation/2"
 EXPORT_DIR = "confirmations"
 THROW_MODES = ("wurf", "handplatziert")
 FURTHER_DART = ("ja", "nein", "unklar")
 AMBIGUITY_MARKERS = ("kamera_zuordnung_unklar", "mehrdeutig")
 TIP_RADIUS_MM = 250.0
+DENSE_MM = 15.0  # E-48: dichte Gruppe = Spitzenabstand kleiner als 15 mm
+CAPTURE_REASON_WORKER = "worker_ohne_capture_referenz"  # Nachfolge: PK-19b / Worker-Erweiterung nach PK-16k-Merge
+CAPTURE_REASON_MANUAL = "manuell_ohne_aufnahme"
+UNKNOWN = "unbekannt"
 
 REPLAY_CONFIRMED = "bestaetigt"
 REPLAY_FIELD = "bestaetigt_feld_korrigiert"
@@ -100,12 +106,54 @@ def _meta_for(metas: list[Annotation], record_seq: int) -> dict:
     return {**_DEFAULT_META, **chosen.data}
 
 
+def _stuck_dart(dart) -> dict:
+    """Spitzenlage eines steckenden Darts: korrigierte Lage (Nutzer), sonst erkannte Lage, sonst unbekannt."""
+    if dart.corrected_position is not None:
+        position, source = dart.corrected_position, "korrigiert"
+    elif dart.position is not None:
+        position, source = dart.position, "erkannt"
+    else:
+        position, source = None, None
+    return {"dart_id": dart.dart_id, "position_mm": [float(position[0]), float(position[1])] if position else None,
+            "position_source": source}
+
+
+def _dense_group(stuck: list[dict]) -> tuple[bool | str, list[str]]:
+    """Dichte Gruppe (Abstand < 15 mm, Einfachverkettung) unter bekannten Lagen.
+
+    True mit dem größten Cluster; False nur, wenn alle Lagen bekannt sind; sonst ehrlich „unbekannt“."""
+    known = [(item["dart_id"], item["position_mm"]) for item in stuck if item["position_mm"] is not None]
+    parent = list(range(len(known)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(len(known)):
+        for j in range(i + 1, len(known)):
+            if math.dist(known[i][1], known[j][1]) < DENSE_MM:
+                parent[find(i)] = find(j)
+    clusters: dict[int, list[int]] = {}
+    for i in range(len(known)):
+        clusters.setdefault(find(i), []).append(i)
+    dense = [members for members in clusters.values() if len(members) >= 2]
+    if dense:
+        largest = max(dense, key=lambda members: (len(members), -min(members)))
+        return True, [known[i][0] for i in sorted(largest)]
+    if len(known) == len(stuck):
+        return False, []
+    return UNKNOWN, []
+
+
 def build_confirmation(events, annotations, *, generated_at: float) -> dict:
     """Reine Ableitung aus Events und Annotationen (deterministisch, ohne I/O)."""
     config = MatchConfig.from_data(events[0].data)
     game = GameState(config)
     records: dict[str, dict] = {}
     edits: dict[str, int] = {}
+    touched: dict[str, int] = {}  # letzte Event-Seq je Dart (Buchung oder Bearbeitung): `dart_rev`
     removed: set[str] = set()
     observed: list[dict] = []
     booked_at: list[tuple[int, str, str]] = []  # (seq, visit_id, dart_id) für „Darts vor Seq“
@@ -116,8 +164,10 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
         if event.type == EventType.DART_RECORDED:
             records[data["dart_id"]] = {"seq": event.seq, "command_id": event.command_id, "at": event.at}
             booked_at.append((event.seq, data["visit_id"], data["dart_id"]))
+            touched[data["dart_id"]] = event.seq
         elif event.type in _EDITS:
             edits[data["dart_id"]] = event.seq
+            touched[data["dart_id"]] = event.seq
             if event.type in (EventType.DART_REMOVED, EventType.DART_RESTORED):
                 removal_log.append((event.seq, data["dart_id"], event.type == EventType.DART_REMOVED))
         elif event.type == EventType.BOARD_OBSERVED:
@@ -128,14 +178,16 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
     view = game.view()
     players = {visit.visit_id: visit.player for visit in game.visits}
 
-    def booked_before(visit_id: str, seq: int) -> int:
-        """Gebuchte, nicht entfernte Darts des Durchgangs unmittelbar vor/zum Zeitpunkt `seq`."""
+    def stuck_before(visit_id: str, seq: int) -> list[str]:
+        """Gebuchte, nicht entfernte Darts des Durchgangs unmittelbar vor/zum Zeitpunkt `seq` (Buchungsreihenfolge)."""
         gone: set[str] = set()
         for s, dart_id, was_removed in removal_log:
             if s > seq:
                 break
             (gone.add if was_removed else gone.discard)(dart_id)
-        return sum(1 for s, v, d in booked_at if v == visit_id and s <= seq and d not in gone)
+        return [d for s, v, d in booked_at if v == visit_id and s <= seq and d not in gone]
+
+    by_id = {dart.dart_id: dart for dart in view.darts}
 
     links: dict[str, dict] = {}
     for item in annotations:
@@ -162,8 +214,10 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
         meta = _meta_for(metas, record["seq"])
         edit_seq = edits.get(dart.dart_id)
         explicit = verdicts.get(dart.dart_id)
-        if explicit is not None and edit_seq is not None and edit_seq > explicit.event_seq:
-            explicit = None  # später korrigiert/entfernt/wiederhergestellt: die frühere Angabe gilt nicht mehr
+        if explicit is not None and explicit.data.get("verdict") == "richtig" \
+                and edit_seq is not None and edit_seq > explicit.event_seq:
+            explicit = None  # später korrigiert/entfernt/wiederhergestellt: nur „richtig“ wird ungültig, „unklar“ bleibt
+        verdict_field = explicit.data.get("field") if explicit is not None else None
         final_field = dart.segment.code
         replay_class = None
         reason = None
@@ -199,6 +253,9 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
             "detected_field": dart.raw_segment.code,
             "detected_position_mm": list(dart.position) if dart.position is not None else None,
             "final_field": final_field,
+            "current_field": final_field,
+            "verdict_field": verdict_field,
+            "dart_rev": touched.get(dart.dart_id, record["seq"]),
             "corrected_position_mm": list(dart.corrected_position) if dart.corrected_position is not None else None,
             "corrected": dart.corrected,
             "verdict": verdict,
@@ -221,7 +278,14 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
     for entry in entries:
         answer = answers.get(entry["key"])
         visit_id = entry["visit_id"]
-        before = booked_before(visit_id, entry["seq"]) if visit_id else 0
+        stuck_ids = stuck_before(visit_id, entry["seq"]) if visit_id else []
+        before = len(stuck_ids)
+        stuck = [_stuck_dart(by_id[d]) for d in stuck_ids if d in by_id]
+        dense, dense_darts = _dense_group(stuck)
+        capture = links.get(entry["command_id"]) if entry["command_id"] else None
+        reason = None
+        if capture is None:
+            reason = CAPTURE_REASON_WORKER if entry["source"] == "worker" else CAPTURE_REASON_MANUAL
         ambiguities.append({
             "key": entry["key"], "source": entry["source"], "event_seq": entry["seq"],
             "at": entry["at"], "at_iso": _iso(entry["at"]),
@@ -229,13 +293,25 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
             "player": players.get(visit_id), "darts_booked_before": before, "dart_no": before + 1,
             "evidence": entry["evidence"], "note": entry["note"] or (answer.data.get("note") if answer else None),
             "further_dart": answer.data.get("further_dart") if answer else "offen",
-            "capture": links.get(entry["command_id"]) if entry["command_id"] else None,
+            "capture": capture, "capture_reason": reason,
+            "stuck_darts": stuck, "dense_group": dense, "dense_group_darts": dense_darts,
         })
     ambiguities.sort(key=lambda a: (a["at"], a["key"]))
     total_darts = sum(counts.values()) - counts["entfernt"]
     answer_counts = {name: sum(1 for a in ambiguities if a["further_dart"] == name)
                      for name in (*FURTHER_DART, "offen")}
     meta_now = current_meta(annotations)
+    dense_counts = {"ja": 0, "nein": 0, UNKNOWN: 0}
+    groups: dict[tuple, dict] = {}
+    for item in ambiguities:
+        dense_counts["ja" if item["dense_group"] is True else "nein" if item["dense_group"] is False else UNKNOWN] += 1
+        if item["dense_group"] is True:
+            ids = tuple(item["dense_group_darts"])
+            group = groups.setdefault((item["visit_id"], ids), {
+                "group_id": f"{item['visit_id']}:{'+'.join(ids)}", "visit_id": item["visit_id"], "darts": list(ids),
+                "ambiguities": 0, "further_dart": {name: 0 for name in (*FURTHER_DART, "offen")}})
+            group["ambiguities"] += 1
+            group["further_dart"][item["further_dart"]] += 1
     return {
         "schema": SCHEMA,
         "generated_at": generated_at,
@@ -247,10 +323,19 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
         "darts": darts,
         "ambiguities": ambiguities,
         "counts": {"darts": total_darts, **counts, "ambiguities": len(ambiguities), "further_dart": answer_counts,
-                   "ambiguities_per_100_darts": round(len(ambiguities) / total_darts * 100, 2) if total_darts else None},
+                   "ambiguities_per_100_darts": round(len(ambiguities) / total_darts * 100, 2) if total_darts else None,
+                   "dense_group": dense_counts,
+                   "per_dense_group": sorted(groups.values(), key=lambda g: g["group_id"])},
         "notes": ["richtig = ausdrücklich bestätigtes Feld; korrigiert = Nutzerkorrektur laut Spielverlauf; "
                   "unklar = ausdrücklich unklar; offen = keine Angabe (keine Wahrheit).",
-                  "tip_position_mm ist eine Lagemessung des Nutzers und bestätigt kein Feld."],
+                  "tip_position_mm ist eine Lagemessung des Nutzers und bestätigt kein Feld.",
+                  "unklar bleibt nach einer späteren Korrektur bestehen; das korrigierte Feld steht in current_field.",
+                  "Mehrdeutigkeiten des Workers haben derzeit keine Capture-Referenz (capture: null, capture_reason); "
+                  "Nachfolgearbeit PK-19b (Ereignisaufnahme aus dem RAM-Ringpuffer) bzw. Worker-Erweiterung nach dem "
+                  "PK-16k-Merge.",
+                  "dense_group: Spitzenabstand < 15 mm unter den steckenden Darts des Besuchs zum Zeitpunkt der "
+                  "Mehrdeutigkeit; Lage = korrigierte Lage, sonst erkannte Lage; fehlt eine Lage und gibt es kein "
+                  "bekanntes dichtes Paar, lautet die Angabe \"unbekannt\"."],
     }
 
 
@@ -263,6 +348,7 @@ class Confirmations:
         self.directory = Path(directory)
         self._mode: dict[str, bool] = {}
         self._mode_lock = threading.Lock()
+        self._export_locks: dict[str, threading.Lock] = {}
 
     # --- Lesen ---------------------------------------------------------------------
     def document(self, match_id: str) -> dict:
@@ -275,6 +361,13 @@ class Confirmations:
                 raise
             annotations = self.store.load_annotations(match_id)
         return build_confirmation(events, annotations, generated_at=self.clock())
+
+    def _remember_mode(self, match_id: str, annotations) -> bool:
+        """Der Cache wird immer aus dem persistierten Zustand abgeleitet, nie aus einer Anfrage."""
+        on = bool(current_meta(annotations)["confirmation_mode"])
+        with self._mode_lock:
+            self._mode[match_id] = on
+        return on
 
     def mode_on(self, match_id: str) -> bool:
         with self._mode_lock:
@@ -303,12 +396,10 @@ class Confirmations:
             kind, key, data = self._plan(match_id, body, events, annotations)
             record = self.store.add_annotation(match_id, annotation_id=body.annotation_id, kind=kind, key=key,
                                                at=self.clock(), data=data)
-            if kind == "session_meta":
-                with self._mode_lock:
-                    self._mode[match_id] = bool(data["confirmation_mode"])
             annotations = self.store.load_annotations(match_id)
+            self._remember_mode(match_id, annotations)  # auch bei DUPLICATE: persistierter Zustand gilt
             document = build_confirmation(events, annotations, generated_at=self.clock())
-        saved = self._save(document)
+        saved = self.export(match_id)  # schreibt den dann aktuellen Datenbankstand, serialisiert je Spiel
         return ("DUPLICATE" if record is None else "ACCEPTED"), document, saved
 
     def _plan(self, match_id, body, events, annotations) -> tuple[str, str, dict]:
@@ -335,6 +426,10 @@ class Confirmations:
             if dart.removed:
                 raise ConfirmationError("dart_entfernt")
             if body.type == "dart_verdict":
+                current_rev = max((e.seq for e in events if e.data.get("dart_id") == dart.dart_id
+                                   and (e.type == EventType.DART_RECORDED or e.type in _EDITS)), default=0)
+                if body.shown_field != dart.segment.code or body.dart_rev != current_rev:
+                    raise ConfirmationError("anzeige_veraltet")  # der Nutzer sah einen anderen Stand
                 return "dart_verdict", dart.dart_id, {"verdict": body.verdict, "field": dart.segment.code,
                                                       "source": dart.source.name}
             if body.position is not None and (abs(body.position[0]) > TIP_RADIUS_MM
@@ -358,15 +453,18 @@ class Confirmations:
 
         Nur bei eingeschaltetem Modus; jeder Fehler bleibt wirkungslos für das Spiel (False)."""
         clean = valid_capture_ref(ref)
-        if clean is None or not isinstance(command_id, str) or not command_id or not self.mode_on(match_id):
+        if clean is None or not isinstance(command_id, str) or not command_id:
             return False
         try:
             with self.store.lock:
+                if not self._remember_mode(match_id, self.store.load_annotations(match_id)):
+                    return False  # Entscheidung aus dem persistierten Zustand
                 self.store.add_annotation(match_id, annotation_id=f"cap:{command_id}"[:200], kind="capture_link",
                                           key=command_id[:200], at=self.clock(),
                                           data={"capture_ref": {k: v for k, v in clean.items() if k != "row_id"}})
         except Exception:  # noqa: BLE001 - die Bestätigung darf das Spiel nie stören
             return False
+        self.export(match_id)  # die Exportdatei muss die Verknüpfung enthalten
         return True
 
     # --- Exportdatei -----------------------------------------------------------------
@@ -377,14 +475,28 @@ class Confirmations:
         except (OSError, ValueError):
             return False
 
+    def _export_lock(self, match_id: str) -> threading.Lock:
+        with self._mode_lock:
+            return self._export_locks.setdefault(match_id, threading.Lock())
+
+    def export(self, match_id: str) -> bool:
+        """Exportdatei schreiben. Je Spiel serialisiert; der Stand wird unter der Sperre frisch aus der Datenbank
+        gelesen, so kann ein älterer Schreibvorgang nie einen neueren Stand überschreiben."""
+        with self._export_lock(match_id):
+            try:
+                document = self.document(match_id)
+            except (StorageError, ConfirmationError):
+                return False
+            return self._save(document)
+
     def save(self, match_id: str) -> bool:
         """Exportdatei neu schreiben (z. B. nach Korrekturen im Spiel). Nur wenn Angaben existieren."""
         try:
             with self.store.lock:
                 if not any(a.kind != "capture_link" for a in self.store.load_annotations(match_id)):
                     return False
-            return self._save(self.document(match_id))
-        except (StorageError, ConfirmationError, OSError, ValueError):
+            return self.export(match_id)
+        except (StorageError, OSError, ValueError):
             return False
 
     def rebuild_all(self) -> int:

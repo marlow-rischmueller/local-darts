@@ -52,11 +52,37 @@ _SCHEMA_V2 = (
         BEGIN SELECT RAISE(ABORT, 'annotations ist append-only'); END""",
     """CREATE TRIGGER IF NOT EXISTS annotations_no_delete BEFORE DELETE ON annotations
         BEGIN SELECT RAISE(ABORT, 'annotations ist append-only'); END""",
+    # Lehnt jede vorhandene seq UND jede vorhandene annotation_id ab: auch INSERT OR REPLACE / REPLACE / UPSERT
+    # über die UNIQUE-Kollision (Review 1, Befund 2). BEFORE INSERT läuft vor der Konfliktauflösung.
     """CREATE TRIGGER IF NOT EXISTS annotations_no_replace BEFORE INSERT ON annotations
-        WHEN EXISTS (SELECT 1 FROM annotations WHERE match_id = NEW.match_id AND seq = NEW.seq)
+        WHEN EXISTS (SELECT 1 FROM annotations WHERE match_id = NEW.match_id
+                     AND (seq = NEW.seq OR annotation_id = NEW.annotation_id))
         BEGIN SELECT RAISE(ABORT, 'annotations ist append-only'); END""",
 )
 _SCHEMA = (*_SCHEMA_V1, *_SCHEMA_V2)
+
+
+def _catalog(conn: sqlite3.Connection) -> dict:
+    """Alle Schemaobjekte (Typ, Tabelle, normalisierter SQL-Text); `sqlite_stat*`/`sqlite_sequence` zählen nicht."""
+    return {
+        name: (kind, table, " ".join(sql.split()) if sql else None)
+        for kind, name, table, sql in conn.execute("SELECT type, name, tbl_name, sql FROM sqlite_master")
+        if not name.startswith(("sqlite_stat", "sqlite_sequence"))
+    }
+
+
+def _reference_catalog(statements: Sequence[str]) -> dict:
+    conn = sqlite3.connect(":memory:")
+    try:
+        for statement in statements:
+            conn.execute(statement)
+        return _catalog(conn)
+    finally:
+        conn.close()
+
+
+_CATALOG_V1 = _reference_catalog(_SCHEMA_V1)
+_CATALOG_V2 = _reference_catalog(_SCHEMA)
 
 _COLUMNS_V2 = {
     "annotations": (
@@ -185,14 +211,17 @@ class EventStore:
         result = [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()]
         if result != ["ok"]:
             raise CorruptDatabaseError(f"integrity_check: {result[:3]}")
+        # Anlegen nur in einer leeren Datei; vorhandene Anwendungsstruktur wird nie still ergaenzt.
+        empty = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchone()[0] == 0
+        if not empty:
+            # Nur lesend und vor jeder Aenderung: eine abgelehnte Datei bleibt byte-identisch.
+            EventStore._verify_schema(conn)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=FULL")
         conn.execute("PRAGMA foreign_keys=ON")
-        # Anlegen nur in einer leeren Datei; vorhandene Anwendungsstruktur wird nie still ergaenzt.
-        empty = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchone()[0] == 0
         if empty:
             EventStore._create_schema(conn)
-        else:
+        elif EventStore._stored_version(conn) == 1:
             EventStore._migrate(conn)
         EventStore._verify_schema(conn)
 
@@ -212,20 +241,26 @@ class EventStore:
         conn.execute("COMMIT")
 
     @staticmethod
-    def _migrate(conn: sqlite3.Connection) -> None:
-        """v1 -> v2: nur eine exakt bestätigte v1-Datei, additiv und in genau einer Transaktion."""
+    def _stored_version(conn: sqlite3.Connection) -> int | None:
+        row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
         try:
-            row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
-        except sqlite3.Error:
-            return  # fehlende Tabelle: _verify_schema meldet die Beschädigung
-        if row is None or row[0] != "1":
-            return
-        EventStore._verify_schema(conn)  # keine stille Ergänzung einer veränderten Struktur
+            return int(row[0]) if row else None
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _migrate(conn: sqlite3.Connection) -> None:
+        """v1 -> v2: nur eine exakt bestätigte v1-Datei, additiv, in genau einer Transaktion.
+
+        Das Ergebnis wird vor dem COMMIT gegen die Sollstruktur geprüft; weicht es ab, wird zurückgerollt."""
         conn.execute("BEGIN IMMEDIATE")
         try:
+            if _catalog(conn) != _CATALOG_V1:  # erneut unter Schreibsperre: keine fremden Objekte
+                raise CorruptDatabaseError("Schema weicht vom exakten Format 1 ab; keine Migration")
             for statement in _SCHEMA_V2:
                 conn.execute(statement)
             conn.execute("UPDATE schema_meta SET value='2' WHERE key='schema_version'")
+            EventStore._verify_schema(conn)  # tatsächliche Definitionen, noch vor dem Commit
         except BaseException:
             conn.execute("ROLLBACK")
             raise
@@ -257,6 +292,12 @@ class EventStore:
             found = tuple((r[1], (r[2] or "").upper(), r[5]) for r in conn.execute(f"PRAGMA table_info({table})"))
             if found != expected:
                 raise CorruptDatabaseError(f"Tabelle {table} weicht vom Schema ab: {found}")
+        # Tatsaechliche Definitionen (Tabellen, Trigger, Indizes, fremde Objekte), nicht nur Namen und Spalten.
+        reference = _CATALOG_V2 if version >= 2 else _CATALOG_V1
+        actual = _catalog(conn)
+        if actual != reference:
+            differing = sorted(name for name in {*actual, *reference} if actual.get(name) != reference.get(name))
+            raise CorruptDatabaseError(f"Schemadefinition weicht vom Soll ab: {differing}")
 
     # --- Verwaltung -----------------------------------------------------------------
     def close(self) -> None:

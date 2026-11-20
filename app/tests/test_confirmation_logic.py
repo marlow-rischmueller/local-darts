@@ -43,7 +43,7 @@ def meta(d, **data):
 def test_empty_game_document_shape():
     d = driver()
     document = doc(d, [])
-    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/1"
+    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/2"
     assert document["match_id"] == MID
     assert document["meta"] == {"confirmation_mode": False, "throw_mode": None, "dart_model": None}
     assert document["darts"] == [] and document["ambiguities"] == []

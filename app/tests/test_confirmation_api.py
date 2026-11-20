@@ -12,6 +12,11 @@ from test_server_support import (  # noqa: F401
 
 def post(client, mid, body, **fields):
     body = {"annotation_id": uuid4().hex, **body, **fields}
+    if body.get("type") == "dart_verdict" and "shown_field" not in body and "dart_rev" not in body:
+        # Anzeigebasis wie die Oberfläche: aktuelles Feld und Revision des Darts aus dem Dokument (Runde 2, Befund 4).
+        rows = client.get(f"/api/matches/{mid}/confirmation").json().get("darts", [])
+        row = next((x for x in rows if x["dart_id"] == body.get("dart_id")), None)
+        body.update(shown_field=row["final_field"] if row else "T20", dart_rev=row["dart_rev"] if row else 0)
     return client.post(f"/api/matches/{mid}/confirmation", json=body, headers=SAME)
 
 
@@ -61,7 +66,7 @@ def test_meta_enables_mode_and_verdicts_are_recorded(client, tmp_path):
     assert row(document, "v0001-d1")["verdict"] == "richtig"
     assert row(document, "v0001-d1")["dart_model"] == "schwarz" and row(document, "v0001-d1")["throw_mode"] == "wurf"
     saved = json.loads(export_file(tmp_path, mid).read_text(encoding="utf-8"))
-    assert saved["schema"] == "localdarts.pk19a-confirmation/1"
+    assert saved["schema"] == "localdarts.pk19a-confirmation/2"
     assert row(saved, "v0001-d1")["replay_truth_class"] == "bestaetigt"
     assert r.json()["export_saved"] is True
 

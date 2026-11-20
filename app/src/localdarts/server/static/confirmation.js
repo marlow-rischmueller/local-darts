@@ -17,6 +17,7 @@ const REASONS = Object.freeze({
   durchgang_unbekannt: "Durchgang nicht gefunden.",
   mehrdeutigkeit_unbekannt: "Mehrdeutigkeit nicht gefunden.",
   match_not_found: "Spiel nicht gefunden.",
+  anzeige_veraltet: "Die Anzeige war veraltet und wurde neu geladen. Bitte den Dart erneut prüfen.",
 });
 
 export const reasonText = (reason) => REASONS[reason] ?? "Angabe nicht gespeichert.";
@@ -35,6 +36,10 @@ export function dartTitle(row) {
 export function verdictLine(row) {
   const parts = [verdictText(row.verdict)];
   if (row.confirmed_field) parts.push(`Feld ${row.confirmed_field}`);
+  // „unklar“ bleibt nach einer späteren Korrektur bestehen (E-50); das inzwischen geltende Feld wird zusätzlich genannt.
+  else if (row.verdict === "unklar" && row.verdict_field && row.current_field && row.verdict_field !== row.current_field) {
+    parts.push(`jetzt Feld ${row.current_field}`);
+  }
   if (Array.isArray(row.tip_position_mm)) parts.push(`Spitze ${row.tip_position_mm[0]} / ${row.tip_position_mm[1]} mm`);
   return parts.join(" · ");
 }
@@ -74,7 +79,11 @@ export function summaryText(doc) {
 
 // Anfragekörper; `uuid` liefert die Idempotenz-ID (neue Aktion = neue ID).
 export const metaBody = (fields, uuid) => ({ type: "meta", annotation_id: uuid(), ...fields });
-export const verdictBody = (dartId, verdict, uuid) => ({ type: "dart_verdict", annotation_id: uuid(), dart_id: dartId, verdict });
+// Die Anzeigebasis (angezeigtes Feld, Revision des Darts) geht mit: der Server lehnt veraltete Anzeigen ab.
+export const verdictBody = (row, verdict, uuid) => ({
+  type: "dart_verdict", annotation_id: uuid(), dart_id: row.dart_id, verdict,
+  shown_field: row.final_field, dart_rev: row.dart_rev,
+});
 export const tipBody = (dartId, position, uuid) => ({ type: "tip_position", annotation_id: uuid(), dart_id: dartId, position });
 export const answerBody = (key, furtherDart, note, uuid) => ({
   type: "ambiguity_answer", annotation_id: uuid(), key, further_dart: furtherDart, ...(note ? { note } : {}),
@@ -96,4 +105,22 @@ export function tipFromPointer(clientX, clientY, rect, viewBox) {
 export function metaFields(doc) {
   const m = doc?.meta ?? {};
   return { mode: !!m.confirmation_mode, throwMode: m.throw_mode ?? "", dartModel: m.dart_model ?? "" };
+}
+
+// Generationen gegen Lese-Schreib-Rennen: Jeder Schreibvorgang erhöht die Generation (Beginn und Ende). Eine Leseantwort,
+// die unter einer älteren Generation gestartet wurde, darf den Zustand nicht mehr überschreiben.
+export function createGate() {
+  let generation = 0;
+  return {
+    ticket: () => generation,
+    bump: () => { generation += 1; return generation; },
+    isCurrent: (ticket) => ticket === generation,
+  };
+}
+
+// Der Spitzenmodus gilt nur, solange der Testmodus an ist und der Dart noch existiert und nicht entfernt ist.
+export function tipStillValid(doc, dartId) {
+  if (!dartId || !metaFields(doc).mode) return false;
+  const found = (doc?.darts ?? []).find((r) => r.dart_id === dartId);
+  return !!found && found.verdict !== "entfernt";
 }
