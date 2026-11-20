@@ -130,6 +130,11 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
 - **PK-19a Runde 2** `289ed16` (frischer Sonnet High): alle 10 Befunde mit roten Belegen (`.local/pk19a-r2/`),
   Exportschema `/2`, Dateien einzeln grün, Node 348. **Review 2 läuft** (frischer Codex High read-only,
   `.local/reviews/pk19a-review-2.log`). Hinweis: v2-DBs von `9772770` werden abgelehnt (keine Echtdaten betroffen).
+- **PK-19a Review 2 NACHBESSERN** (Codex Session `01a1fa34-5686-7d30-8e5c-97d7a19a65d0`, `.local/reviews/pk19a-review-2.md`):
+  Review-1-Befunde 1–6, 8–10 behoben; 4× MITTEL: (1) Worker-Capture für Mehrdeutigkeit fehlt → per **E-51** nach
+  **PK-19c** (nach PK-16k-Merge, Pflicht vor Spieltest); (2) E-48-Bezugsgröße/`dense_group` bei ungebuchten weiteren
+  Darts falsch; (3) UI verliert Spieländerung während POST; (4) Schemaversion 0/−1 akzeptiert. Nach E-45: **Runde 3 durch
+  Opus-High-Spezialist** (Ursachenanalyse + Fix, Belege `.local/pk19a-r3/`) läuft.
 - **PK-16k Runde 8 läuft** (frische Codex High Session, Auftrag `.local/prompts/pk16k-impl-8.md`, Log
   `.local/reviews/pk16k-impl-8.log`, Bericht `pk16k-impl-8.md`).
 - (alt) **PK-19a Bestätigungsmodus läuft** (Sonnet High, Worktree `.local/worktrees/pk19a`, Branch
