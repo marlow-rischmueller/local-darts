@@ -77,8 +77,8 @@ function turnStatusFor(s, previous, live, capabilities) {
     return `${heading}. Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen`;
   }
   const recovery = capabilities.canRecaptureEmpty
-    ? 'Leerbild neu aufnehmen oder Aufnahme mit „Weiter“ bestätigen.'
-    : 'Aufnahme mit „Weiter“ bestätigen.';
+    ? 'Leerbild neu aufnehmen oder Aufnahme mit „Nächster Spieler · manuell bestätigen“ bestätigen.'
+    : 'Aufnahme mit „Nächster Spieler · manuell bestätigen“ bestätigen.';
   const removalHint = `Board prüfen – bitte alle Darts entfernen. Board leer und Anzeige bleibt? ${recovery}`;
   // A discarded-dart notice may outlive the lock. Never request takeout just
   // because of that stale notice when the current state permits another dart.
