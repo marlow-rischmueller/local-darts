@@ -4,8 +4,9 @@ Die Spielregeln (`scoring.py`) bleiben unberührt; dieses Modul liest nur `OutRu
 Ein Vorschlag ist eine Folge von Segmentcodes ("T20", "D25"), deren Punktsumme
 exakt dem Rest entspricht und deren letzter Dart die Out-Regel erfüllt.
 
-Auswahl: 1. wenigste Darts, 2. wenigste Doubles als Setup-Darts, 3. bevorzugtes
-Abschlussfeld (D20, D16, D8, ...), 4. bevorzugte Setup-Darts in Wurfreihenfolge (Triple 20, 19, ... vor Bull vor Single vor Double).
+Auswahl: 1. wenigste Darts, 2. wenigste Doubles als Setup-Darts, 3. wenigste unübliche
+Setup-Darts (Triple unter 10, Outer Bull), 4. bevorzugtes
+Abschlussfeld (D20, D16, D8, ...), 5. bevorzugte Setup-Darts in Wurfreihenfolge (Triple 20, 19, ... vor Bull vor Single vor Double).
 """
 
 from functools import lru_cache
@@ -59,7 +60,8 @@ def _search(rest: int, darts: int, out_rule: OutRule) -> tuple[str, ...] | None:
             if found is None:
                 continue
             doubles = sum(segment.multiplier == 2 for segment in setup)
-            key = (doubles, found[0], tuple(_RANK[segment] for segment in setup))
+            odd = sum((seg.multiplier == 3 and seg.base < 10) or seg == _OUTER for seg in setup)
+            key = (doubles, odd, found[0], tuple(_RANK[segment] for segment in setup))
             if best is None or key < best[0]:
                 best = (key, setup + (found[1],))
         if best is not None:
