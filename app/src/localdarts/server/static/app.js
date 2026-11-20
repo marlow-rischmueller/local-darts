@@ -1,5 +1,6 @@
 import { viewModel, segmentFromInput, newCommand, nextPollDelay } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
+import { createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset } from "./correction.js";
 
 const $ = (id) => document.getElementById(id);
 const BANNERS = {
@@ -41,6 +42,12 @@ const app = {
   referenceNotice: null,
   referenceActive: null,
   referenceExpired: null,
+  gesture: createCorrection(),  // PK-18b: Ziehen/Pfeiltasten, siehe correction.js
+  preview: null,
+  shown: null,
+  pointerCtx: null,
+  clickGuardUntil: 0,
+  flushQueued: false,
 };
 
 function uuid() {
@@ -438,13 +445,233 @@ function submitSegment(segment, position) {
     const dart = (st.darts || []).find((x) => x.dart_id === app.correcting);
     if (!dart || dart.visit_id !== st.current_visit_id) return;
     const id = app.correcting;
-    send((cid) => ({ type: "correct_dart", command_id: cid, dart_id: id, segment, base_revision: st.revision, ...(position ? { position } : {}) }),
+    return send((cid) => ({ type: "correct_dart", command_id: cid, dart_id: id, segment, base_revision: st.revision, ...(position ? { position } : {}) }),
       `correct:${id}`);
-  } else {
-    const visit = st.current_visit_id;
-    send((cid) => newCommand("record_dart", { visit_id: visit, segment, source: "MANUELL" }, () => cid),
-      "dart");
   }
+  const visit = st.current_visit_id;
+  return send((cid) => newCommand("record_dart", { visit_id: visit, segment, source: "MANUELL" }, () => cid),
+    "dart");
+}
+
+/* PK-18b: Korrektur per Ziehen, Lupe und Pfeiltasten. Die Logik steckt in correction.js (rein);
+   hier stehen nur DOM-Anbindung und das Senden. Während des Ziehens ändern sich nur Attribute
+   (Marker-transform, Lupen-viewBox), gesammelt höchstens einmal je Animationsframe; das SVG wird
+   nicht neu aufgebaut. Gesendet wird erst beim Loslassen bzw. mit Enter. */
+
+const pointOf = (d) => (d.corrected ? d.corrected_position : d.position);
+const samePoint = (a, b) => Array.isArray(a) && Array.isArray(b) && a[0] === b[0] && a[1] === b[1];
+
+function correctionAllowed() {
+  const st = app.state;
+  return !!st && st.mode !== "PAUSE" && !["BEENDET", "ABGEBROCHEN"].includes(st.status) && st.phase !== "FINAL";
+}
+
+function visitDart(id) {
+  return (app.vm?.visit.darts || []).find((d) => d.dart_id === id && !d.removed) || null;
+}
+
+function editableDart(id) {
+  const dart = id ? visitDart(id) : null;
+  const raw = dart && (app.state.darts || []).find((d) => d.dart_id === id);
+  return !!(correctionAllowed() && dart && raw && raw.visit_id === app.state.current_visit_id);
+}
+
+function grabbableMarkers() {
+  return (app.vm?.visit.darts || [])
+    .filter((d) => !d.removed && Array.isArray(pointOf(d)) && editableDart(d.dart_id))
+    .map((d) => ({ dartId: d.dart_id, point: [pointOf(d)[0], pointOf(d)[1]] }));
+}
+
+function boardSvg() { return $("board-host").querySelector("svg"); }
+
+function findMarker(dartId) {
+  const layer = boardSvg()?.querySelector('[data-layer="markers"]');
+  return layer ? [...layer.querySelectorAll("[data-dart-id]")].find((m) => m.dataset.dartId === dartId) || null : null;
+}
+
+function dispatchCorrection(event) {
+  const result = step(app.gesture, event);
+  app.gesture = result.state;
+  applyEffect(result.effect);
+  return result;
+}
+
+function applyEffect(effect) {
+  switch (effect.kind) {
+    case "select":
+      selectDart(effect.dartId);
+      break;
+    case "deselect":
+      app.correcting = null;
+      app.inputGen++;
+      render();
+      break;
+    case "preview":
+      app.preview = { ...effect, pending: false };
+      scheduleFlush();
+      break;
+    case "cancel":
+      app.preview = null;
+      clearPreviewDom();
+      break;
+    case "commit":
+      commitCorrection(effect);
+      break;
+    default:
+  }
+}
+
+function commitCorrection(effect) {
+  if (!editableDart(effect.dartId)) { app.preview = null; clearPreviewDom(); return; }
+  if (app.preview) app.preview.pending = true;  // Vorschau bleibt bis zur Antwort, damit nichts zurückspringt
+  app.correcting = effect.dartId;
+  app.inputGen++;
+  app.inputVisit = app.state.current_visit_id;
+  const done = submitSegment(effect.segment, effect.position);
+  Promise.resolve(done).finally(() => { app.preview = null; clearPreviewDom(); });
+}
+
+function scheduleFlush() {
+  if (app.flushQueued) return;
+  app.flushQueued = true;
+  const run = () => { app.flushQueued = false; flushPreview(); };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(run); else run();
+}
+
+function readoutText(p) {
+  const dart = visitDart(p.dartId);
+  const name = dart ? `Dart ${dart.slot}` : "Dart";
+  if (p.via === "key") {
+    return `${name}: ${p.text}, x ${p.position[0].toFixed(1)} mm, y ${p.position[1].toFixed(1)} mm. Enter bestätigt, Escape bricht ab.`;
+  }
+  return p.outside ? `${name}: außerhalb des Boards, Loslassen bricht ab.` : `${name}: ${p.text}. Loslassen bestätigt, Escape bricht ab.`;
+}
+
+function outlineMarkup(svg, segment, origin) {
+  const parts = [];
+  for (const node of svg.querySelectorAll(`[data-field="${segment}"]`)) {
+    const d = node.getAttribute("d");
+    const r = node.getAttribute("r");
+    if (d) parts.push(`<path class="target-outline" d="${escapeHTML(d)}"/>`);
+    else if (r) parts.push(`<circle class="target-outline" r="${escapeHTML(r)}"/>`);
+  }
+  parts.push(`<circle class="origin-ghost" cx="${origin[0]}" cy="${-origin[1]}" r="2.2"/>`);
+  return parts.join("");
+}
+
+function clearPreviewDom() {
+  const svg = boardSvg();
+  const loupe = $("loupe");
+  if (svg) {
+    for (const marker of svg.querySelectorAll("[data-dart-id]")) marker.removeAttribute("transform");
+    svg.querySelector('[data-layer="selection"]')?.replaceChildren();
+    svg.classList.toggle("dragging", false);
+  }
+  if (loupe) loupe.hidden = true;
+  show($("correction-readout"), "");
+  app.shown = null;
+}
+
+function flushPreview() {
+  const p = app.preview;
+  if (!p) return;
+  const svg = boardSvg();
+  const loupe = $("loupe");
+  if (!svg || !loupe) return;
+  const shown = app.shown && app.shown.dartId === p.dartId ? app.shown
+    : (app.shown = { dartId: p.dartId, marker: null, corner: null, segment: null, readout: null });
+  if (!shown.marker || !shown.marker.isConnected) shown.marker = findMarker(p.dartId);
+  const [dx, dy] = moveOffset(p.origin, p.position);
+  shown.marker?.setAttribute("transform", `translate(${dx} ${dy})`);
+  if (p.via === "pointer") svg.classList.toggle("dragging", true);
+  loupe.hidden = false;
+  loupe.querySelector("svg").setAttribute("viewBox", loupeViewBox(p.position));
+  const corner = pickLoupeCorner(shown.corner, p.position);
+  if (corner !== shown.corner) { shown.corner = corner; loupe.dataset.corner = corner; }
+  if (p.segment !== shown.segment) {
+    shown.segment = p.segment;
+    loupe.querySelector(".loupe-label").textContent = p.segment;
+    const layer = svg.querySelector('[data-layer="selection"]');
+    layer.replaceChildren();
+    layer.insertAdjacentHTML("beforeend", outlineMarkup(svg, p.segment, p.origin));
+  }
+  const text = readoutText(p);
+  if (text !== shown.readout) { shown.readout = text; show($("correction-readout"), text); }
+}
+
+/* Nach jedem render(): Auswahl in den Automaten spiegeln und eine laufende Vorschau auf die neuen Marker legen. */
+function reconcileCorrection() {
+  const g = app.gesture;
+  if (g.mode === "pressed" || g.mode === "dragging") {
+    if (!editableDart(g.dartId)) dispatchCorrection({ type: "cancel" });
+  } else {
+    const id = app.correcting;
+    const dart = id && editableDart(id) ? visitDart(id) : null;
+    if (dart) {
+      const point = pointOf(dart);
+      const origin = Array.isArray(point) ? [point[0], point[1]] : null;
+      const sel = g.selection;
+      if (!sel || sel.dartId !== id || (origin ? !samePoint(sel.origin, origin) : sel.origin !== null)) {
+        dispatchCorrection({ type: "select", dartId: id, origin });
+      }
+    } else if (g.selection || g.mode !== "idle") {
+      dispatchCorrection({ type: "deselect" });
+    }
+  }
+  const p = app.preview;
+  if (p?.pending) {
+    const now = visitDart(p.dartId);
+    if (!now || !samePoint(pointOf(now), p.origin)) app.preview = null;  // Server hat die neue Position geliefert
+  }
+  if (app.preview) { app.shown = null; flushPreview(); } else if (app.shown) clearPreviewDom();
+}
+
+function viewBoxWidth(svg) { return Number(String(svg.getAttribute("viewBox")).trim().split(/[\s,]+/)[2]) || 480; }
+
+function boardMm(ev, ctx) {
+  const p = clickToBoard(ev.clientX, ev.clientY, ctx.rect, ctx.viewBox);
+  return [p.x_mm, p.y_mm];
+}
+
+function onPointerDown(ev) {
+  if (!ev.isPrimary || (ev.pointerType === "mouse" && ev.button !== 0)) return;
+  if (app.gesture.mode === "pressed" || app.gesture.mode === "dragging") return;
+  const svg = ev.currentTarget;
+  const rect = svg.getBoundingClientRect();  // einmal je Geste; während des Ziehens kein Layout-Lesen
+  const ctx = { rect, viewBox: svg.getAttribute("viewBox"), pointerId: ev.pointerId };
+  const mm = boardMm(ev, ctx);
+  const id = grabTarget(grabbableMarkers(), mm, Math.min(rect.width, rect.height) / viewBoxWidth(svg));
+  if (!id) return;
+  const origin = pointOf(visitDart(id));
+  app.pointerCtx = ctx;
+  try { svg.setPointerCapture(ev.pointerId); } catch { /* ohne Capture weiter */ }
+  dispatchCorrection({ type: "down", pointerId: ev.pointerId, pointerType: ev.pointerType || "mouse", dartId: id,
+    origin: [origin[0], origin[1]], client: [ev.clientX, ev.clientY], mm });
+}
+
+function onPointerMove(ev) {
+  const ctx = app.pointerCtx;
+  if (!ctx || ev.pointerId !== ctx.pointerId) return;
+  dispatchCorrection({ type: "move", pointerId: ev.pointerId, client: [ev.clientX, ev.clientY], mm: boardMm(ev, ctx) });
+}
+
+function endPointer(ev, type) {
+  const ctx = app.pointerCtx;
+  if (!ctx || ev.pointerId !== ctx.pointerId) return;
+  app.pointerCtx = null;
+  app.clickGuardUntil = Date.now() + 300;  // das folgende click-Ereignis gehört zu dieser Geste
+  try { ev.currentTarget.releasePointerCapture(ev.pointerId); } catch { /* schon frei */ }
+  dispatchCorrection({ type, pointerId: ev.pointerId, client: [ev.clientX, ev.clientY], mm: boardMm(ev, ctx) });
+}
+
+function onKeyDown(ev) {
+  if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  const target = ev.target;
+  const tag = target && target.tagName ? String(target.tagName).toLowerCase() : "";
+  if (tag === "input" || tag === "select" || tag === "textarea" || (target && target.isContentEditable)) return;
+  if ($("confirm").open || $("reference-confirm").open) return;
+  const result = dispatchCorrection({ type: "key", key: ev.key, shift: ev.shiftKey });
+  if (result.handled) { ev.preventDefault(); ev.stopPropagation(); }
 }
 
 function renderDiagnostics() {
@@ -514,12 +741,18 @@ function renderBoard() {
   for (const marker of layer.querySelectorAll("[data-dart-id]")) {
     marker.addEventListener("click", (ev) => { ev.stopPropagation(); selectDart(marker.dataset.dartId); });
     marker.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectDart(marker.dataset.dartId); }
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        const id = marker.dataset.dartId;
+        selectDart(id);
+        findMarker(id)?.focus();  // render() hat die Marker ersetzt; Fokus für die Pfeiltasten behalten
+      }
     });
   }
   $("board-hint").textContent = app.correcting
-    ? "Position korrigieren: auf das Board klicken. Die Rohposition bleibt gespeichert."
-    : "Dart 1–3 auswählen, dann zur Korrektur auf das Board klicken.";
+    ? "Position korrigieren: Treffer ziehen, mit den Pfeiltasten verschieben (Umschalt: grob; Enter bestätigt, Escape bricht ab) oder auf das Board klicken. Die Rohposition bleibt gespeichert."
+    : "Treffer auf dem Board ziehen oder Dart 1–3 auswählen und auf das Board klicken. Die Rohposition bleibt gespeichert.";
+  reconcileCorrection();
 }
 
 function returnToStart() {
@@ -543,7 +776,19 @@ function returnToStart() {
 function buildPad() {
   $("board-host").insertAdjacentHTML("beforeend", boardMarkup());
   const board = $("board-host").querySelector("svg");
+  $("board-host").insertAdjacentHTML("beforeend",
+    '<div id="loupe" class="loupe" data-corner="tl" aria-hidden="true" hidden>'
+    + '<svg viewBox="-15 -15 30 30" preserveAspectRatio="xMidYMid slice"><use href="#board-svg-art"/></svg>'
+    + '<span class="loupe-label"></span></div>');
+  if (board) {
+    board.addEventListener("pointerdown", onPointerDown);
+    board.addEventListener("pointermove", onPointerMove);
+    board.addEventListener("pointerup", (ev) => endPointer(ev, "up"));
+    board.addEventListener("pointercancel", (ev) => endPointer(ev, "cancel_pointer"));
+    board.addEventListener("lostpointercapture", (ev) => endPointer(ev, "cancel_pointer"));
+  }
   if (board) board.addEventListener("click", (ev) => {
+    if (Date.now() < app.clickGuardUntil) { app.clickGuardUntil = 0; return; }
     if (!app.correcting || !app.state || app.state.mode === "PAUSE"
       || ["BEENDET", "ABGEBROCHEN"].includes(app.state.status)
       || app.state.phase === "FINAL") return;
@@ -656,6 +901,7 @@ function buildPad() {
     }
   });
   $("cancel-correct").addEventListener("click", () => { app.correcting = null; app.inputGen++; render(); });
+  document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !$("confirm").open) {
       if (app.correcting) { app.correcting = null; app.inputGen++; render(); }

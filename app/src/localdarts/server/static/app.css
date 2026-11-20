@@ -154,7 +154,7 @@ h2 { font-size: 1.1em; }
 #game { font-size: clamp(14px, 1.8vmin, 42px); grid-template-areas: "turn" "banner" "notice" "live" "players" "board" "visit" "pad" "actions" "details"; grid-template-rows: none; }
 .turn-status { grid-area: turn; margin: 0; padding: .45em .7em; border: .12em solid var(--accent); border-radius: .4em; background: var(--panel); color: var(--fg); font-size: 1.15em; font-weight: 700; overflow-wrap: anywhere; }
 #board-panel { grid-area: board; min-width: 0; text-align: center; }
-#board-host { line-height: 0; }
+#board-host { line-height: 0; position: relative; width: fit-content; max-width: 100%; margin-inline: auto; }
 .dartboard { display: block; width: min(90vw, 49vh); max-width: 100%; height: auto; margin: auto; }
 #diagnostics { grid-area: details; min-width: 0; font-size: .8em; }
 #diagnostic-json { max-height: 45vh; max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -204,3 +204,23 @@ h2 { font-size: 1.1em; }
   .numbers { grid-template-columns: repeat(10, minmax(0, 1fr)); }
   .dartboard { width: min(40vw, 55vh); }
 }
+
+/* PK-18b: Treffer ziehen, Lupe, Pfeiltasten. Keine Skripte im Markup, Positionen nur über Attribute/Klassen. */
+.dartboard { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.dartboard.dragging, .dartboard.dragging .game-marker { cursor: grabbing; }
+.game-marker { cursor: grab; }
+.readout { margin: .2em 0 0; padding: .2em .6em; border: .1em solid var(--accent); border-radius: .4em; background: var(--panel); font-size: .85em; overflow-wrap: anywhere; }
+.loupe { position: absolute; width: 36%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; z-index: 2;
+  border: .2em solid var(--accent); background: #111518; box-shadow: 0 .3em 1em rgba(0, 0, 0, .7); pointer-events: none; }
+.loupe[data-corner="tl"] { top: 0; left: 0; }
+.loupe[data-corner="tr"] { top: 0; right: 0; }
+.loupe[data-corner="bl"] { bottom: 0; left: 0; }
+.loupe[data-corner="br"] { bottom: 0; right: 0; }
+.loupe svg { display: block; width: 100%; height: 100%; }
+.loupe::before, .loupe::after { content: ""; position: absolute; background: rgba(255, 255, 255, .7); }
+.loupe::before { left: 50%; top: 0; bottom: 0; width: 1px; }
+.loupe::after { top: 50%; left: 0; right: 0; height: 1px; }
+.loupe-label { position: absolute; left: 0; right: 0; bottom: .3em; text-align: center; line-height: 1.2; font-weight: 800; font-size: 1.1em;
+  color: var(--accent); background: rgba(0, 0, 0, .65); }
+.target-outline { fill: none; stroke: var(--accent); stroke-width: 1.4; pointer-events: none; }
+.origin-ghost { fill: none; stroke: #fff; stroke-width: .6; stroke-dasharray: 1.5 1.5; pointer-events: none; }

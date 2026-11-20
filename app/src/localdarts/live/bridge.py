@@ -401,7 +401,7 @@ class LiveBridge:
             # reference. Protect the bound visit until the user resolves it.
             if current.get("protect_visit"):
                 self._reference_visit_guards[current["match_id"]] = current["visit_id"]
-                message += " Übernahme unklar; vorhandene Treffer bleiben bis Weiter geschützt."
+                message += " Übernahme unklar; vorhandene Treffer bleiben bis „Nächster Spieler · manuell bestätigen“ geschützt."
             self._reference_recapture = {**current, "state": "failed", "message": message, "outcome": "unknown"}
         self._emit("live", self._attached)
 
