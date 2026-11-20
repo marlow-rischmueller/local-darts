@@ -1,6 +1,6 @@
 # PK-19a: Bestätigungsmodus (Testmodus)
 
-Stand 20.11.2026, Implementierung Sonnet High; Runde 2 (Nachbesserung nach Review 1, 10 Befunde) ungeprüft. Ziel: Für die nächste Aufnahmesitzung (PK-19)
+Stand 20.11.2026, Implementierung Sonnet High; Runde 2 (Nachbesserung nach Review 1, 10 Befunde); Runde 3 (E-45-Ursachenanalyse nach Review 2, Invarianten I-A/I-Z/I-S, §5) ungeprüft. Ziel: Für die nächste Aufnahmesitzung (PK-19)
 entsteht je Dart eine belastbare Wahrheit, ohne Spielregeln, Korrekturregeln oder Persistenz des Spiels zu ändern.
 Der Modus ist **standardmäßig aus**, wird je Spiel eingeschaltet und blockiert das Spiel nie.
 
@@ -35,13 +35,13 @@ Im Spielbildschirm gibt es unter den Aktionen den Bereich **Testmodus / Bestäti
 Datei `<data-dir>/confirmations/<match_id>.json` (Datenstamm wie Datenbank und `reports/`, per `--data-dir` konfigurierbar,
 außerhalb des Repositorys; atomar geschrieben wie der Spielbericht). Sie wird bei jeder Angabe, bei jeder Spielwirkung
 (auch Korrekturen) und beim Serverstart aus der Datenbank neu erzeugt, ist also eine **abgeleitete** Sicht. Schema
-`localdarts.pk19a-confirmation/2`. Pro Datei ein Spiel (ein JSON-Dokument; alle Spiele einer Sitzung liegen nebeneinander).
+`localdarts.pk19a-confirmation/3` (seit Runde 3, §5). Pro Datei ein Spiel (ein JSON-Dokument; alle Spiele einer Sitzung liegen nebeneinander).
 
 Wichtige Felder (Beispiel gekürzt, erzeugt mit `build_confirmation`):
 
 ```json
 {
- "schema": "localdarts.pk19a-confirmation/2", "generated_at": 100.0, "match_id": "beispiel",
+ "schema": "localdarts.pk19a-confirmation/3", "generated_at": 100.0, "match_id": "beispiel",
  "meta": {"confirmation_mode": true, "throw_mode": "wurf", "dart_model": "schwarz"},
  "darts": [
   {"dart_id": "v0001-d1", "visit_no": 1, "slot": 1, "command_id": "live:b1:1:2",
@@ -57,7 +57,11 @@ Wichtige Felder (Beispiel gekürzt, erzeugt mit `build_confirmation`):
    "visit_id": "v0001", "visit_no": 1, "player": "Anna", "darts_booked_before": 2, "dart_no": 3,
    "evidence": "kamera_zuordnung_unklar", "note": null, "further_dart": "ja", "capture": null}],
  "counts": {"darts": 2, "richtig": 1, "korrigiert": 1, "unklar": 0, "offen": 0, "entfernt": 0, "ambiguities": 1,
-            "further_dart": {"ja": 1, "nein": 0, "unklar": 0, "offen": 0}, "ambiguities_per_100_darts": 50.0}
+            "further_dart": {"ja": 1, "nein": 0, "unklar": 0, "offen": 0},
+            "darts_actual": {"value": "unbekannt", "min": 2, "max": 3, "booked": 2, "unbooked_confirmed": 0,
+                             "unbooked_possible": 1},
+            "ambiguities_per_100_darts": "unbekannt", "ambiguities_per_100_darts_range": [33.33, 50.0],
+            "ambiguities_per_100_booked_darts": 50.0}, "definitions": {"...": "..."}, "limitations": [{"id": "PK-19c"}]
 }
 ```
 
@@ -74,12 +78,13 @@ Wichtige Felder (Beispiel gekürzt, erzeugt mit `build_confirmation`):
 - **Capture bei Mehrdeutigkeiten (E-48, ehrlicher Stand):** Der Vision-Worker liefert derzeit nur für gebuchte Darts eine
   `capture_ref`, **nicht** für `kamera_zuordnung_unklar`. Mehrdeutigkeiten haben daher `capture: null` mit
   `capture_reason: "worker_ohne_capture_referenz"` (manuell gemeldete: `manuell_ohne_aufnahme`). Der Worker wurde bewusst nicht
-  geändert (PK-16k ändert `vision/` parallel). Nachfolgearbeit: **PK-19b** (ereignisgesteuerte Aufnahme aus dem RAM-Ringpuffer,
-  E-49) bzw. eine Worker-Erweiterung nach dem PK-16k-Merge. Der Bridge-Test mit eingespeister Boardreferenz ist ein
+  geändert (PK-16k ändert `vision/` parallel). Nachfolgearbeit: **PK-19c** (Worker-Erweiterung nach dem PK-16k-Merge, E-51,
+  Pflicht vor dem nächsten Spieltest; die Datei nennt das unter `limitations`). Der Bridge-Test mit eingespeister Boardreferenz ist ein
   **Vertragstest** der Schnittstelle, kein Beleg für einen echten Worker.
 - `ambiguities` entstehen aus gespeicherten `BOARD_OBSERVED`-Events, deren Beleg `kamera_zuordnung_unklar` oder
   `mehrdeutig` enthält (PK-16k meldet die Sperre als `board=UNBEKANNT` mit diesem Beleg; **keine Workeränderung nötig**).
-  `dart_no` = bereits gebuchte Darts des Besuchs + 1. `source` ist `worker` oder `manuell`.
+  `dart_no` = bereits gebuchte Darts des Besuchs + 1; bei unbekanntem Besuch sind `visit_id`, `darts_booked_before` und
+  `dart_no` `null` (Runde 3). `source` ist `worker` oder `manuell`.
 - `replay_truth_class` folgt den Klassen von `pk16j_replay.py` plus neu `bestaetigt` (ausdrücklich bestätigt, Feld unverändert);
   `unklar` ergibt `nicht_vergleichbar` mit Grund `nutzer_unklar`; `offen` ergibt `null`.
 - Lagewahrheit nur aus `tip_position_mm` bzw. `corrected_position_mm` (Nutzerklick), nie aus der erkannten Position.
@@ -114,7 +119,8 @@ mit den Capture-Zeilen verbunden werden.
   speichert nichts; die Oberfläche lädt neu und zeigt „Die Anzeige war veraltet und wurde neu geladen. Bitte den Dart erneut prüfen.“
 - **Reihenfolge:** Exporte sind je Spiel serialisiert und schreiben den frisch gelesenen Datenbankstand; nach einer
   Capture-Verknüpfung wird die Datei neu geschrieben. Die Oberfläche verwirft Leseantworten, die vor einem Schreibvorgang
-  gestartet wurden (Generationszähler). Beim Ausschalten des Testmodus endet der Spitzenmodus sofort.
+  gestartet wurden (Generationszähler), und holt sie nach (I-A, §5). Beim Ausschalten des Testmodus und beim Zuklappen des
+  Bereichs endet der Spitzenmodus sofort.
 - **Veraltung:** Jede Annotation speichert `event_seq` (letzter Spielevent beim Schreiben). Eine Korrektur, Rücknahme,
   Entfernung oder Wiederherstellung desselben Darts nach der Angabe macht die Angabe *richtig* ungültig; der Spielverlauf gilt.
   *Unklar* bleibt bestehen (E-50), auch wenn das Feld später korrigiert wurde.
@@ -125,3 +131,33 @@ mit den Capture-Zeilen verbunden werden.
 - Nicht enthalten: Eingabe beim Spielstart (Kontrollkästchen im Startformular), Mehrfachauswahl, Sammelbestätigung.
 - Schreibfehler der Exportdatei (z. B. Platte voll) lassen die Angabe in der Datenbank bestehen; die Antwort meldet
   `export_saved: false`, beim nächsten Start wird die Datei neu erzeugt.
+
+## 5. Runde 3: Invarianten statt Einzelkorrekturen (E-45, nach Review 2)
+
+Ursache der wiederkehrenden Befundklassen: Die Runden 1 und 2 behoben einzelne Reproduktionen. Drei Grundmuster blieben:
+Aktualisierungsauslöser wurden **gefiltert** statt vorgemerkt (UI), fehlende Information wurde zu **0/false** (Zählung),
+und die Versionsprüfung war **nachsichtig und lief auf der Schreibverbindung** (Schema). Runde 3 legt je Klasse eine Invariante
+fest und prüft sie mit dauerhaften Tests.
+
+- **I-A (Oberfläche):** Nach jeder Ruhephase zeigt der Bereich einen Serverstand, der jünger ist als jede beobachtete
+  Spieländerung und jeder eigene Schreibvorgang. Änderungen werden nie verworfen, sondern als „Nachladen geschuldet“
+  vorgemerkt (`createSync` in `confirmation.js`): während eines Schreibvorgangs, nach überholter Leseantwort, nach
+  Netzfehler und nach abgelehntem oder unbekanntem Schreibergebnis. Auslöser ist die angezeigte Spielrevision
+  (`#game[data-revision]`, gesetzt von `app.js`); veraltet ist das Dokument, wenn `match.revision` kleiner ist.
+  Kein Modusfilter mehr (ein anderes Gerät kann den Testmodus eingeschaltet haben), Drosselung statt Entprellung.
+  Angaben sind beim Klick an ihr Spiel gebunden; die Antwort eines alten Spiels ersetzt nie das angezeigte.
+  Zugeklappter Bereich beendet den Spitzenmodus.
+- **I-Z (Zählung):** Jede Zahl oder Gruppierung ist belegt oder ausdrücklich `"unbekannt"` mit Spanne bzw. Grund.
+  Bezugsgröße der Quote sind die **tatsächlichen Darts** (`counts.darts_actual`: gebuchte plus bestätigte, nicht gebuchte
+  weitere Darts; Antwort „ja“ ist belegt nicht gebucht, wenn danach im Durchgang kein Dart mehr gebucht wurde, sonst
+  offen; höchstens 3 Darts je Durchgang). `ambiguities_per_100_darts` ist bei offener Bezugsgröße `"unbekannt"` mit
+  `ambiguities_per_100_darts_range`; `ambiguities_per_100_booked_darts` bleibt zum Vergleich. Neu je Mehrdeutigkeit:
+  `further_dart_booked` (false | null | `"unbekannt"`), `dense_group_reason`; `dense_group` ist false nur bei Antwort „nein“
+  und vollständig bekannten Lagen. Neu in `counts`: `dense_groups` und `ambiguities_in_dense_groups` als Spannen,
+  `ambiguities_per_dense_group(_range)`. Je Dart `meta_source` (`angegeben` | `rueckwirkend` | null). Alle Begriffe stehen
+  maschinenlesbar unter `definitions`, die offene Capture-Lücke unter `limitations` (PK-19c, E-51).
+- **I-S (Schema):** Nur die Versionen `"1"` und `"2"` (kanonischer Text, keine führende Null, kein Vorzeichen oder
+  Leerzeichen) werden geöffnet, gesichert oder als Sicherung bestätigt. Geprüft wird vor jeder Änderung über eine
+  **nur lesende** Verbindung (`EventStore._precheck`), damit eine abgelehnte Datei samt WAL byte-identisch bleibt (kein
+  Checkpoint). `create_backup` lehnt eine nicht unterstützte Quelle vor dem Kopieren ab; `verify`/`restore` lehnen eine
+  Sicherung mit nicht unterstützter Version ab.

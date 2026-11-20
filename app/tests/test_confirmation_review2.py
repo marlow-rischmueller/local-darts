@@ -294,14 +294,18 @@ def test_manual_report_has_its_own_capture_reason():
 
 
 # --- Befund 7b: dichte Gruppen (< 15 mm) ----------------------------------------------------------------
-def dense_case(*positions, corrected=None):
+def dense_case(*positions, corrected=None, further=None):
+    """`further`: Antwort auf „Steckte ein weiterer Dart?“. Seit Runde 3 (I-Z) ist „kein dichtes Paar“ nur mit der
+    Antwort „nein“ belegt; ohne Antwort ist die Lage eines möglichen weiteren Darts unbekannt."""
     d = driver()
     for n, position in enumerate(positions):
         d.record("T20", **({"position": position} if position is not None else {}))
     for dart_id, segment, position in (corrected or ()):
         d.correct(dart_id, segment, position=position)
     lock(d)
-    return doc(d, [])
+    if further is None:
+        return doc(d, [])
+    return doc(d, [ann(d, "ambiguity_answer", doc(d, [])["ambiguities"][0]["key"], {"further_dart": further})])
 
 
 def test_two_darts_closer_than_15_mm_form_a_dense_group():
@@ -317,12 +321,12 @@ def test_two_darts_closer_than_15_mm_form_a_dense_group():
 
 
 def test_exactly_15_mm_is_not_dense():
-    item = dense_case((0.0, 100.0), (15.0, 100.0))["ambiguities"][0]
+    item = dense_case((0.0, 100.0), (15.0, 100.0), further="nein")["ambiguities"][0]
     assert item["dense_group"] is False and item["dense_group_darts"] == []
 
 
 def test_far_apart_darts_are_not_dense():
-    document = dense_case((0.0, 100.0), (60.0, 80.0))
+    document = dense_case((0.0, 100.0), (60.0, 80.0), further="nein")
     assert document["ambiguities"][0]["dense_group"] is False
     assert document["counts"]["dense_group"] == {"ja": 0, "nein": 1, "unbekannt": 0}
     assert document["counts"]["per_dense_group"] == []
@@ -342,8 +346,10 @@ def test_a_known_close_pair_is_dense_even_when_a_third_position_is_missing():
 
 
 def test_single_or_no_stuck_dart_is_not_a_dense_group():
-    assert dense_case()["ambiguities"][0]["dense_group"] is False
-    assert dense_case((0.0, 100.0))["ambiguities"][0]["dense_group"] is False
+    assert dense_case(further="nein")["ambiguities"][0]["dense_group"] is False
+    assert dense_case((0.0, 100.0), further="nein")["ambiguities"][0]["dense_group"] is False
+    # Runde 3 (I-Z): ohne Antwort kann ein weiterer Dart unbekannter Lage stecken, also nie „nein“.
+    assert dense_case((0.0, 100.0))["ambiguities"][0]["dense_group"] == "unbekannt"
 
 
 def test_corrected_position_replaces_the_detected_one():
@@ -358,7 +364,8 @@ def test_only_darts_booked_before_the_event_count():
     d.record("T20", position=(0.0, 100.0))
     lock(d)
     d.record("T20", position=(3.0, 100.0))  # erst nach der Mehrdeutigkeit
-    [item] = doc(d, [])["ambiguities"]
+    no = ann(d, "ambiguity_answer", doc(d, [])["ambiguities"][0]["key"], {"further_dart": "nein"})
+    [item] = doc(d, [no])["ambiguities"]
     assert item["dense_group"] is False and [s["dart_id"] for s in item["stuck_darts"]] == ["v0001-d1"]
 
 
@@ -370,7 +377,8 @@ def test_removed_dart_is_not_stuck_any_more():
     d.record("T20", position=(3.0, 100.0))
     d.send(RemoveDart(d.new_id("rm"), 120.0, "v0001-d2", d.view.revision))
     lock(d)
-    [item] = doc(d, [])["ambiguities"]
+    no = ann(d, "ambiguity_answer", doc(d, [])["ambiguities"][0]["key"], {"further_dart": "nein"})
+    [item] = doc(d, [no])["ambiguities"]
     assert [s["dart_id"] for s in item["stuck_darts"]] == ["v0001-d1"] and item["dense_group"] is False
 
 

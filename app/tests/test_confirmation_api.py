@@ -66,7 +66,7 @@ def test_meta_enables_mode_and_verdicts_are_recorded(client, tmp_path):
     assert row(document, "v0001-d1")["verdict"] == "richtig"
     assert row(document, "v0001-d1")["dart_model"] == "schwarz" and row(document, "v0001-d1")["throw_mode"] == "wurf"
     saved = json.loads(export_file(tmp_path, mid).read_text(encoding="utf-8"))
-    assert saved["schema"] == "localdarts.pk19a-confirmation/2"
+    assert saved["schema"] == "localdarts.pk19a-confirmation/3"
     assert row(saved, "v0001-d1")["replay_truth_class"] == "bestaetigt"
     assert r.json()["export_saved"] is True
 
