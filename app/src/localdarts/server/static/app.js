@@ -671,9 +671,12 @@ function boardMm(ev, ctx) {
 function refreshRect() {
   const ctx = app.pointerCtx;
   if (!ctx) return;
-  ctx.rect = ctx.svg.getBoundingClientRect();
+  const rect = ctx.svg.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;  // abgelöst oder ausgeblendet: altes Rechteck behalten
+  ctx.rect = rect;
   const [clientX, clientY] = ctx.last;
   dispatchCorrection({ type: "move", pointerId: ctx.pointerId, client: [clientX, clientY], mm: boardMm({ clientX, clientY }, ctx) });
+  if (app.gesture.mode === "dragging") ctx.dragged = true;
 }
 
 function onVisibility() { if (document.hidden) abortGesture(); }
@@ -693,6 +696,7 @@ function abortGesture() {
   watchGesture(false);
   try { ctx.svg.releasePointerCapture(ctx.pointerId); } catch { /* schon frei */ }
   dispatchCorrection({ type: "cancel_pointer", pointerId: ctx.pointerId });
+  app.clickGuard = !!(ctx.dragged || ctx.aborted);  // das Loslassen danach darf über den alten Klickweg nichts senden
 }
 
 function onPointerDown(ev) {
@@ -720,6 +724,7 @@ function onPointerMove(ev) {
   if (ev.pointerType === "mouse" && ev.buttons === 0) { abortGesture(); return; }  // Taste unbemerkt losgelassen
   ctx.last = [ev.clientX, ev.clientY];
   dispatchCorrection({ type: "move", pointerId: ev.pointerId, client: ctx.last, mm: boardMm(ev, ctx) });
+  if (app.gesture.mode === "dragging") ctx.dragged = true;  // diese Geste hat gezogen: ihr click wird verworfen, auch nach Escape/blur
 }
 
 function endPointer(ev, type) {
@@ -728,10 +733,11 @@ function endPointer(ev, type) {
   app.pointerCtx = null;
   watchGesture(false);
   try { ev.currentTarget.releasePointerCapture(ev.pointerId); } catch { /* schon frei */ }
-  const wasDragging = type === "up" && app.gesture.mode === "dragging";
+  if (app.gesture.mode === "dragging") ctx.dragged = true;
   dispatchCorrection({ type, pointerId: ev.pointerId, client: [ev.clientX, ev.clientY], mm: boardMm(ev, ctx) });
-  // Nur nach echtem Ziehen folgt ein unerwünschtes click (Maus); Auswahl-Tippen und tap_outside brauchen es unverändert.
-  app.clickGuard = wasDragging;
+  // Nur eine Geste, die gezogen hat oder abgebrochen wurde (Escape), darf ihr click nicht in den alten Klickweg schicken.
+  // Auswahl-Tippen und tap_outside brauchen das click unverändert.
+  app.clickGuard = !!(ctx.dragged || ctx.aborted);
 }
 
 // Enter gehört nur dann der Korrektur, wenn der Fokus auf Board, Marker oder nirgends liegt.
@@ -742,6 +748,7 @@ function enterTargetOk(target) {
 
 function onKeyDown(ev) {
   if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  if (ev.key === "Escape" && app.pointerCtx) app.pointerCtx.aborted = true;  // Geste läuft noch: ihr click nach dem Loslassen verwerfen
   const target = ev.target;
   const tag = target && target.tagName ? String(target.tagName).toLowerCase() : "";
   if (tag === "input" || tag === "select" || tag === "textarea" || (target && target.isContentEditable)) return;
@@ -844,6 +851,7 @@ function renderBoard() {
     ? "Position korrigieren: Treffer ziehen, mit den Pfeiltasten verschieben (Umschalt: grob; Enter bestätigt, Escape bricht ab) oder auf das Board klicken. Die Rohposition bleibt gespeichert."
     : "Treffer auf dem Board ziehen oder Dart 1–3 auswählen und auf das Board klicken. Die Rohposition bleibt gespeichert.") + scrollTip;
   reconcileCorrection();
+  if (app.pointerCtx) refreshRect();  // Statustext oder Meldung über dem Board kann sich verschoben haben: Rechteck der laufenden Geste neu lesen
 }
 
 function returnToStart() {
@@ -885,7 +893,7 @@ function buildPad() {
       || app.state.phase === "FINAL") return;
     const p = clickToBoard(ev.clientX, ev.clientY, board.getBoundingClientRect(), board.getAttribute("viewBox"));
     const segment = segmentAt(p.x_mm, p.y_mm);
-    if (segment) submitSegment(segment, [p.x_mm, p.y_mm]);
+    if (segment) Promise.resolve(submitSegment(segment, [p.x_mm, p.y_mm])).finally(clearBusyNotice);
   });
   $("remove-dart").addEventListener("click", () => editDart("remove_dart", app.correcting));
   $("reset-correction").addEventListener("click", () => editDart("reset_dart_correction", app.correcting));
