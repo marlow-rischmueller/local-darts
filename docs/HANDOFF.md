@@ -114,7 +114,11 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   rückläufige Zeiten bei Offsetwechsel (`pk16k_feed_replay.py:61`). Bestätigt: 121/121, 53/53, 481/1, 81 Änderungen
   sachgerecht. Nächster Schritt: Opus-Analyst präzisiert Regel E (Nachtrag in `pk16k-design-analyse.md`), danach
   Codex Runde 8.
-- **PK-19a Bestätigungsmodus läuft** (Sonnet High, Worktree `.local/worktrees/pk19a`, Branch
+- **PK-19a Implementierung fertig** (`9772770`, Sonnet High): Schema v2 `annotations` (append-only), Export
+  `confirmations/<match_id>.json`, Panel „Testmodus / Bestätigung“; Einzeldateien 828 grün + Edge-Dateien grün, Node 341;
+  E-50 dokumentiert. **Review 1 läuft** (frischer Codex High read-only, Prompt `.local/reviews/pk19a-review-prompt-1.md`,
+  Log `pk19a-review-1.log`). Volle App-Suite auf dem Branch noch nicht gelaufen.
+- (alt) **PK-19a Bestätigungsmodus läuft** (Sonnet High, Worktree `.local/worktrees/pk19a`, Branch
   `feature/pk19a-bestaetigung` ab `bc1c886`, `app/.venv` Verknüpfung); `pk16j_replay.py` bewusst unberührt (Konflikt
   mit PK-16k), Adapter nach PK-16k-Merge. PK-18a wartet auf PK-16k-Merge (berührt `live.py`).
 - (erledigt) Offen beim Nutzer: Freigabe, die abgebrochenen Tests neu zu starten (PK-16k Safety-Sweep + App-Teil; PK-18b
