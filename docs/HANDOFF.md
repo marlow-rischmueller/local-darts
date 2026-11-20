@@ -17,6 +17,14 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   venv im Worktree; Manager mit venv-Verknüpfung (`app/.venv` → Haupt-venv, ignoriert): `test_live501_tools`,
   checkout, contract 76 grün; Node 298 grün. Offen: unübliche Wege (121 → T20 T7 D20, 80 → T16 D16).
   **Review 1 läuft** (frischer Sonnet-High-Subagent, Bericht `.local/reviews/pk18c-review-1.md`).
+- **PK-18c Review 1 NACHBESSERN** (MITTEL: unübliche Setup-Darts T1–T9/S25), Runde 2 `753bf4e` (Strafzahl im
+  Auswahlschlüssel: 121 → T17 T10 D20, 43 → S3 D20; Tail-Konsistenz-, Entfernen-, Konflikt-, Spielende-Tests),
+  **Review 2 FREIGABE** (`.local/reviews/pk18c-review-2.md`; Brute-Force 0 Abweichungen). Doku-Nachtrag `MatchView`
+  vom Manager. **Gemergt `644e462`.** Gesamt-App- und Node-Suite auf dem Merge läuft
+  (`.local/pk18c-merge-app.txt`, `.local/pk18c-merge-node.txt`). Bekannte Grenze: 80 → T16 D16.
+- **PK-18b läuft** (Sonnet High statt Codex Medium, weil Codex mit PK-16k belegt; UI klar abgegrenzt): Worktree
+  `.local/worktrees/pk18b`, Branch `feature/pk18b-korrektur` ab `644e462` (`app/.venv` als Verknüpfung), inkl.
+  Textkorrektur „Weiter“-Knopf. Danach unabhängiges Review.
 - **Aufnahmebedarf dokumentiert:** `docs/m3/PK-19-aufnahmebedarf.md` (Mindestumfang nächster Termin ≈ 175 Darts:
   60 schwarz + 60 silber mit Bestätigung jedes Darts, 38 Holdout handplatziert, 15 Würfe PK-16k-Prüfpunkt).
 - Plan danach: PK-18b (Korrektur-UX) → PK-18a (Vorbereitung beim Start, simuliert) → PK-19a (Bestätigungsmodus) →
