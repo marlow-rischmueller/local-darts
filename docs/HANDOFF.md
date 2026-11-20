@@ -108,6 +108,9 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   53/53, LEER 32/32; 328 Invariantentests; 1598 grün, 3 Drift-xfail, 1 Skip; Feed-Replay 180/180 identisch;
   81 `leading1`-Erwartungen dokumentiert geändert. **Review 4** (frischer Codex High read-only, Prompt
   `.local/reviews/pk16k-review-prompt-4.md`, Protokoll `pk16k-review-4.log`) **läuft**.
+- **PK-19a Bestätigungsmodus läuft** (Sonnet High, Worktree `.local/worktrees/pk19a`, Branch
+  `feature/pk19a-bestaetigung` ab `bc1c886`, `app/.venv` Verknüpfung); `pk16j_replay.py` bewusst unberührt (Konflikt
+  mit PK-16k), Adapter nach PK-16k-Merge. PK-18a wartet auf PK-16k-Merge (berührt `live.py`).
 - (erledigt) Offen beim Nutzer: Freigabe, die abgebrochenen Tests neu zu starten (PK-16k Safety-Sweep + App-Teil; PK-18b
   App-Suite), nacheinander ohne parallele Agenten.
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
