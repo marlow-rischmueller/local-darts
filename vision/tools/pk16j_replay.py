@@ -336,7 +336,8 @@ def live_difference(row):
                              if field_changed or position_changed else "reproduced_within_1e-6mm"))
 
 
-def run(source, calibration, output, sessions=(), cameras=CAMERAS, rules_path=None):
+def run(source, calibration, output, sessions=(), cameras=CAMERAS, rules_path=None, *,
+        adapter_type=PairReplay, deviations=DEVIATIONS):
     source, calibration, output = map(lambda p: Path(p).resolve(), (source, calibration, output))
     validate_output(output, source, calibration)
     cameras = camera_selection(cameras)
@@ -364,7 +365,7 @@ def run(source, calibration, output, sessions=(), cameras=CAMERAS, rules_path=No
             archived_sha256=manifest.get("calibration_files", {}).get(f"calibration/{cid}/board.json"),
             matches=digest(calibration / cid / "board.json") == manifest.get("calibration_files", {}).get(
                 f"calibration/{cid}/board.json")) for cid in cameras}))
-        adapter = PairReplay(calibrations)
+        adapter = adapter_type(calibrations)
         journal_path = session / "events.jsonl"
         journal = [dict(read_json_line=json.loads(line), line=i) for i, line in
                    enumerate(journal_path.read_text(encoding="utf-8").splitlines(), 1)] if journal_path.exists() else []
@@ -427,7 +428,7 @@ def run(source, calibration, output, sessions=(), cameras=CAMERAS, rules_path=No
                    source_unchanged=unchanged, cameras=cameras, sessions=[p.name for p in runs],
                    git_head=git, code_sha256={p.relative_to(root).as_posix(): digest(p) for p in code_files},
                    environment=dict(python=platform.python_version(), opencv=cv2.__version__, numpy=np.__version__),
-                   machine_config=plain(MachineConfig()), deviations=DEVIATIONS, truth_rules=rules,
+                   machine_config=plain(MachineConfig()), deviations=deviations, truth_rules=rules,
                    calibration_checks=calibration_checks,
                    rows=len(rows), by_truth_class=summarize(rows),
                    replay_errors=[dict(id=r["id"], error=r["replay_error"]) for r in rows if r.get("replay_error")],

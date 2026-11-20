@@ -529,7 +529,7 @@ def dense_frames(original, leading, offset, scene, index):
             point = (tip[0] + offset[0], tip[1] - offset[1])
             cv2.line(frames[cid], point, tuple(a + b for a, b in zip(point, direction)), (210, 210, 210), 6)
         if scene == "throw":
-            # Ein echter Folgewurf hat auch in den später verdeckten Sichten Bewegung.
+            # Synthetische Vorbewegung; kein Nachweis eines echten Wurfs.
             cv2.rectangle(frames[cid], (100, 20), (160, 40), (150, 150, 150), -1)
     return frames
 
@@ -538,7 +538,7 @@ def dense_frames(original, leading, offset, scene, index):
 @pytest.mark.parametrize("shifted", (False, True), ids=("synchron", "capture-delay-0.2s"))
 @pytest.mark.parametrize("offset", DENSE_GRID)
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
-def test_review6_dense_following_views_obey_single_view_fallback(
+def test_review7_dense_complement_is_ambiguous_even_with_pre_motion(
         leading, shifted, offset, timed, monkeypatch):
     original = images
     monkeypatch.setattr(__import__(__name__), "images",
@@ -551,12 +551,10 @@ def test_review6_dense_following_views_obey_single_view_fallback(
     assert len(h.messages("dart")) == 1
     h.step("throw")
     h.hold("second", 17)
-    if len(leading) == 2:  # Nur S20 sieht den neuen, zum Altdart kompatiblen Dart.
-        assert len(h.messages("dart")) == 1
-        assert h.worker._machine._board_evidence == "kamera_zuordnung_unklar"
-    else:
-        assert h.worker._machine._board_evidence != "kamera_zuordnung_unklar"
-        assert len(h.messages("dart")) == 2, (leading, shifted, offset)
+    # E-47: rein komplementär in beiden Richtungen. Vorbewegung liefert keine
+    # unabhängige Sicht. Rückschritt gegenüber R6: 80 leading1-Parametrisierungen.
+    assert len(h.messages("dart")) == 1
+    assert h.worker._machine._board_evidence == "kamera_zuordnung_unklar"
 
 
 @pytest.mark.parametrize("timed", (False, True), ids=("legacy", "source-times"))
@@ -678,7 +676,7 @@ def test_review2_reset_with_current_frame_still_waits_for_all_capture_times():
 
 
 @pytest.mark.parametrize("leading", (("S15", "S16"), ("S20",)))
-def test_review6_common_batch_time_keeps_single_view_fallback(leading):
+def test_review7_common_batch_time_keeps_complement_ambiguous(leading):
     from localdarts_vision.detection import DartDetected
     h = Harness()
     machine = h.worker._machine
@@ -691,10 +689,9 @@ def test_review6_common_batch_time_keeps_single_view_fallback(leading):
             frames = dense_frames(images, leading, (4, 0), step_scene, h.index)
             events.extend(machine.feed(frames, h.now))
     found = [e for e in events if isinstance(e, DartDetected)]
-    if len(leading) == 2:
-        assert machine.state == "GESPERRT" and len(found) == 1
-    else:
-        assert machine.state != "GESPERRT" and len(found) == 2
+    # 81. leading1-Rückschritt: auch gemeinsame Satzzeit erlaubt keinen
+    # Schluss von synthetischer Vorbewegung auf einen zweiten physischen Dart.
+    assert machine.state == "GESPERRT" and len(found) == 1
 
 
 def test_review3_delayed_wobble_keeps_source_time_with_capture_skew():

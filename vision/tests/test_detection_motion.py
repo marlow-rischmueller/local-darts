@@ -239,10 +239,6 @@ def test_low_contrast_shaft_without_flight_is_below_motion_limit(width: int) -> 
 # --- Echte Bilder (lesend, nur dev/probe, ohne Daten übersprungen) --------------------------------------
 
 DATASETS = ("probe-2026-11-06", "haupt-teil1-2026-11-06")
-ARCHIVE_STREAM_REASON = (
-    "E-44: Archiv ohne kontinuierlichen Bewegungsstrom (Lücken > max_frame_gap_s); "
-    "Nachweis braucht Daueraufnahme PK-19 Zeile K"
-)
 
 
 def _dataset_root() -> Path:
@@ -347,7 +343,7 @@ def test_real_removals_are_motion(real_scenes) -> None:
     assert missed == [], f"keine Bewegung bei {len(missed)} von {total} Entnahmen: {missed[:10]}"
 
 
-def _cyclic_scene(path, cameras, base, infos, timed=False, audit=None):
+def _gap_scene(path, cameras, base, infos, timed=False, audit=None):
     """Alle Burstbilder zyklisch, echte Maschine und Standardzeiten, frischer Start je Szene."""
     from localdarts_vision.evaluation.automat import FRAME_STEP_S, rest_steps
     from localdarts_vision.evaluation.truth import read_frame, state_dir
@@ -373,8 +369,44 @@ def _cyclic_scene(path, cameras, base, infos, timed=False, audit=None):
         previous = info
 
 
+def _cyclic_scene(path, cameras, base, infos, timed=False):
+    """Vertrag A aus 88618a8: sofortiges Erscheinen im lückenlosen 10-Hz-Strom.
+
+    Historische Pausen werden ausdrücklich nicht modelliert (dafür Vertrag B).
+    Einzelzeiten erhalten den relativen Kameraversatz aus state.json, auch beim
+    zyklischen Rauschnachlauf; sie laufen stets vorwärts. Keine Wurfattrappe.
+    """
+    import json
+    from localdarts_vision.evaluation.automat import FRAME_STEP_S, rest_steps
+    from localdarts_vision.evaluation.truth import read_frame, state_dir
+
+    empty = next(i for i in infos if i.kind == "empty" and not i.darts)
+    machine = DetectionMachine(base)
+    machine.set_empty_reference({c: read_frame(state_dir(path, empty.state_id), c, 0) for c in cameras})
+    step, previous = 0, empty
+    for info in infos[infos.index(empty) + 1:]:
+        burst = _burst(path, cameras, info.state_id)
+        data = json.loads((state_dir(path, info.state_id) / "state.json").read_text(encoding="utf-8"))
+        times = {c: [f["t"] for f in data["cameras"][c]["frames"]] for c in cameras}
+        events = []
+        for i in range(len(burst) + rest_steps(machine._config)):
+            index = i % len(burst)
+            at = round(step * FRAME_STEP_S, 6)
+            latest = max(times[c][index] for c in cameras)
+            offsets = {c: times[c][index] - latest for c in cameras}
+            # Die Analyse rundete auf 40 ms; das Archiv enthält bis 44,54 ms.
+            # Originalversatz beibehalten. Er muss kleiner als der Modellschritt
+            # bleiben, damit auch beim zyklischen Nachlauf alle Zeiten steigen.
+            assert min(offsets.values()) > -FRAME_STEP_S, offsets
+            source_times = {c: at + offsets[c] for c in cameras}
+            events.extend(machine.feed_timed(burst[index], at, source_times) if timed
+                          else machine.feed(burst[index], at))
+            step += 1
+        yield previous, info, events, machine.state
+        previous = info
+
+
 @pytest.mark.replay
-@pytest.mark.xfail(strict=True, reason=ARCHIVE_STREAM_REASON)
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
 def test_real_hb1_partial_removal_never_creates_a_hit(real_scenes, timed) -> None:
     """Festlegung 4: HB1 vollständig bis zur echten Teilentnahme einspielen."""
@@ -401,7 +433,6 @@ def test_real_hb1_partial_removal_never_creates_a_hit(real_scenes, timed) -> Non
 
 @pytest.mark.replay
 @pytest.mark.sweep
-@pytest.mark.xfail(strict=True, reason=ARCHIVE_STREAM_REASON)
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
 def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes, timed) -> None:
     """Festlegung 5: Alle Szenen, alle Ereignisse und Endzustände ohne eingefrorenes Schlussbild."""
@@ -412,11 +443,14 @@ def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes, 
     removal_hits = []
     full_removals = 0
     scenes_done = 0
+    first_hits, following_hits = [], []
     expected_scenes = sum(len(truth.scenes) for _, _, _, truth in real_scenes)
     for path, cameras, base, truth in real_scenes:
         for scene_id, infos in truth.scenes.items():
             for previous, info, events, state in _cyclic_scene(path, cameras, base, infos, timed):
                 seen_states += 1
+                if info.kind == "after" and len(info.darts) > len(previous.darts):
+                    (following_hits if previous.darts else first_hits).append((info.state_id, len(hits(events))))
                 if state in ("BEWEGUNG", "GESPERRT"):
                     stuck.append((path.name, info.state_id, state))
                 if info.darts and empties(events):
@@ -431,6 +465,8 @@ def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes, 
     assert seen_states > 0, "keine Zustände eingespielt"
     assert scenes_done == expected_scenes
     assert full_removals > 0, "keine vollständigen Entnahmen eingespielt"
+    assert (scenes_done, seen_states, len(first_hits), len(following_hits), full_removals) == (31, 121, 32, 53, 32)
+    assert all(n == 1 for _, n in first_hits + following_hits), (first_hits, following_hits)
     assert not (stuck or false_empty or removal_hits or missing_empty), (
         f"{scenes_done} Szenen, {seen_states} Zustände; keine Ruhe: {stuck}; "
         f"falsches LEER: {false_empty}; Treffer bei Entnahmen: {removal_hits}; "
@@ -439,7 +475,6 @@ def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes, 
 
 
 @pytest.mark.replay
-@pytest.mark.xfail(strict=True, reason=ARCHIVE_STREAM_REASON)
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
 def test_review4_real_healthy_scenes_settle_with_hits(real_scenes, timed):
     targets = {"0015_P03-03", "0005_H01A-02", "0006_H01A-03", "0007_H01A-04",
@@ -463,7 +498,7 @@ def test_review4_real_healthy_scenes_settle_with_hits(real_scenes, timed):
 def archive_gap_replay(real_scenes, request):
     """Ein Replay pro Feed-Pfad; nur Ereignisse/Zustände halten, keine Bildkopien.
 
-    Derselbe Lückenhelfer wie bei den strengen E-44-Verträgen. Die Ruhe innerhalb
+    Vertrag B mit historischen Lücken, getrennt vom Dauerstromvertrag A. Die Ruhe innerhalb
     der gespeicherten Bursts prüft test_real_consecutive_burst_frames_are_never_motion.
     """
     rows = []
@@ -471,7 +506,7 @@ def archive_gap_replay(real_scenes, request):
     for path, cameras, base, truth in real_scenes:
         for infos in truth.scenes.values():
             audit = []
-            replay = list(_cyclic_scene(path, cameras, base, infos, request.param, audit))
+            replay = list(_gap_scene(path, cameras, base, infos, request.param, audit))
             for (previous, info, events, state), timing in zip(replay, audit, strict=True):
                 assert timing["state"] == info.state_id
                 rows.append((path.name, previous, info, events, state, timing))
@@ -500,7 +535,7 @@ def test_real_archive_gaps_never_report_a_hit_during_removal(archive_gap_replay)
 
 @pytest.mark.replay
 def test_real_archive_gaps_never_book_unobserved_throws(archive_gap_replay):
-    """Nach Ausfall sind ruhige Bursts kein gemeinsamer Bewegungsnachweis."""
+    """Nach Ausfall bei belegtem Board darf ein ruhiger Burst nicht automatisch entsperren."""
     limit = MachineConfig().max_frame_gap_s
     assert all(timing["gap_s"] > limit and timing["loss"]
                for _, _, _, _, _, timing in archive_gap_replay), "Archivlücke nicht als Bildausfall eingespielt"
