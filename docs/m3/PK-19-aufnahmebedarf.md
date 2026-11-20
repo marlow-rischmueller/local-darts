@@ -90,7 +90,7 @@ offline: Zähler/Export im Worker-/Bridge-Protokoll (prüfen, ob vorhandene Erei
 | → je Spiel 501 (~50–60 Darts) | | ~0,3 GB |
 | Datensatz handplatziert (PK-11) | Bursts je Zustand, Leerbilder, Kalibrierung, Bericht | ~13,5–14 MB/Platzierung (Probe 25 = 338 MB, Teil 1 60 = 838 MB) |
 | Daueraufnahme Zeile K (Recorder v1, PNG verlustfrei) | 3 Kameras × 10 Bilder/s × ~0,86 MB | **~26 MB/s ≈ 1,5 GB/min** (rechnerisch, nicht gemessen) |
-Folgerung Zeile K: nur kurze Abschnitte (je 1 Spielrunde ≈ 2–3 min ≈ 3–5 GB), insgesamt ≤ ~30 GB; freier Platz C: 108 GB
+Folgerung Zeile K (E-49: Umsetzung als Ereignisaufnahme mit RAM-Ringpuffer, PK-19b): nur kurze Abschnitte (je 1 Spielrunde ≈ 2–3 min ≈ 3–5 GB), insgesamt ≤ ~30 GB; freier Platz C: 108 GB
 (20.11.). Verlustbehaftete Kompression (JPEG) verworfen, solange Bewegungs-/Rauschverhalten geprüft wird.
 
 ## 7. Bis zur Datenerfassung zurückgestellt
