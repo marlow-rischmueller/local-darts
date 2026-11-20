@@ -1,5 +1,8 @@
 # Status
 
+## 20.11.2026: Entwicklung wieder aufgenommen (E-43)
+PK-16k Runde 4 läuft (Codex, gleiche Session), PK-18c parallel (Sonnet, nur App). Aufnahmebedarf: `docs/m3/PK-19-aufnahmebedarf.md`. Integrierter Stand unverändert `88618a8` + Doku, keine Hardware.
+
 ## 14.11.2026, 11:00: PAUSE bis Codex-Reset 20.11. 02:42 (E-42); PK-16k nicht integriert
 Integrierter Stand `feature/mvp-auto-x01` = `88618a8` (PK-16i-2) + Doku, alle Tests grün, spielbar. PK-16k
 (Kameraausfall-Matrix, SIMULIERT) nach 3 Runden und 2 Reviews (NACHBESSERN) mitten in Runde 4 durch das
