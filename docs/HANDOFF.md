@@ -139,7 +139,9 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   Review-4-Repro rot auf R7 (64 rot) → grün; SQLite 481/1; 1756 grün, 3 Drift-xfail, 1 Skip; Echtdaten 121/121, 53/53,
   LEER 32/32; Replay 244/244, Feed 180/180. Dichte Verdeckung sperrt 2/20 → 18/20, N4 bleibt aktiv getestetes Restrisiko
   → **E-52** (akzeptiert, Nutzer informiert). **Review 5 läuft** (frischer Codex High read-only, Prompt
-  `.local/reviews/pk16k-review-prompt-5.md`, Log `pk16k-review-5.log`).
+  `.local/reviews/pk16k-review-prompt-5.md`, Log `pk16k-review-5.log`, Session
+  `01a1fac3-81ac-7cb3-8995-80ea6c92af13`) – **Codex-Nutzungslimit** um 22:0x; Fortsetzung derselben Session per `resume`
+  automatisch ab 22:24 (Log `pk16k-review-5b.log`).
 - (alt) **PK-16k Runde 8 läuft** (frische Codex High Session, Auftrag `.local/prompts/pk16k-impl-8.md`, Log
   `.local/reviews/pk16k-impl-8.log`, Bericht `pk16k-impl-8.md`).
 - (alt) **PK-19a Bestätigungsmodus läuft** (Sonnet High, Worktree `.local/worktrees/pk19a`, Branch
