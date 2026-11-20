@@ -28,7 +28,7 @@ Platzierungen in 16 Szenen) sind **nicht aufgenommen**.
 3. **Keine explizite Bestätigung richtiger Felder bei Würfen.** „Unkorrigiert“ ≠ „bestätigt“ (Silber: implizit).
 4. **Sektoren 13, 8, 9, 11, 14** kaum vorhanden; Doubles/Triples dünn je Sektor.
 5. **Enge Gruppen und Verdeckung** nur wenige Fälle (handplatziert, Cluster-Familien); bei Würfen unbekannt.
-6. **Kameraausfall/Verzögerung (PK-16k)** nur simuliert. E-41 verlangt einen Prüfpunkt am Board (Latenz,
+6. **Kameraausfall/Verzögerung (PK-16k)** nur simuliert; **es gibt keine kontinuierliche Echtaufnahme** – alle Archive sind Einzelbursts (E-44), das neue Zeitgating ist am echten Strom unbelegt. E-41 verlangt einen Prüfpunkt am Board (Latenz,
    Sperrquote bei schnellem Sichtwechsel).
 7. **Lagesprung mit steckenden Darts (PK-16g)**: nur 3 synthetische `xfail`-Tests, keine echte Aufnahme.
 8. **Beleuchtung**: alle Daten mit Lichtring an, Raumlicht unverändert; keine Variation.
@@ -47,6 +47,7 @@ Platzierungen in 16 Szenen) sind **nicht aufgenommen**.
 | G | PK-16g Lagesprung | beliebig | 5 / 10 Ereignisse | 2–3 steckende Darts | Board leicht anstoßen | keine neuen Treffer erwartet | 3 | Entwicklung PK-16g |
 | H | Teil 2 Entwicklung | Set 1/2 | 27 / 27 | Plan `haupt-v1-teil2.json` | Umstecken (PK-11g) | Feld + Soll-Lage | 3 | Entwicklung |
 | I | Licht | Silber | 0 / 30 | normales Spiel | Raumlicht an/aus bei Lichtring an | jeden Dart | 4 | Regression |
+| K | PK-16k kontinuierlicher Nachweis (E-44) | beliebig | 3 / 6 Aufnahmen à 1 Spielrunde (≈ 30 / 60 Darts, zählt bei A/B mit) | normales Spiel | **Daueraufnahme aller drei Kameras** mit Aufnahmezeit je Bild (Recorder Format v1) parallel zum Spiel, inkl. Entnahmen | Buchungen je Wurf, Sperren notieren | 1 | Entwicklung + Regression PK-16k |
 | J | Weitere Modelle | anderer Schaft/Flight | 0 / 30 | normales Spiel | – | jeden Dart | 4 | Regression |
 
 Begründung Mengen A/B: Bei ~90 % Feldtreffern ergibt n = 60 ein 95-%-Intervall von etwa ±8 Prozentpunkten, n = 120
