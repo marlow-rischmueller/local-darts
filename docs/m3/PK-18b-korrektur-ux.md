@@ -1,7 +1,7 @@
 # PK-18b: Komfortablere Trefferkorrektur
 
-Stand: 20.11.2026, Runde 2 (Nachbesserung nach Review 1), ohne Eigenfreigabe; unabhängiges Review steht aus.
-Basis: Branch `feature/pk18b-korrektur`, Basis-Commit `644e462`, Runde 1: `9e7bd87`.
+Stand: 20.11.2026, Runde 3 (Nachbesserung nach Review 2), ohne Eigenfreigabe; unabhängiges Review steht aus.
+Basis: Branch `feature/pk18b-korrektur`, Basis-Commit `644e462`, Runde 1: `9e7bd87`, Runde 2: `13e5e06`.
 
 ## Ziel
 
@@ -22,14 +22,14 @@ und die Persistenz bleiben unverändert: Es gibt weiterhin nur das bestehende Ko
 | Enter nach Pfeiltasten | Bestätigt: genau ein `correct_dart`, aber nur, solange der Fokus auf dem Board, einem Marker oder nirgends (body) liegt. Auf Knöpfen, Links, Eingabefeldern und in Dialogen behält Enter sein Standardverhalten (z. B. „Abbrechen“ oder „Nächster Spieler“ löst den Knopf aus und keine Korrektur). |
 | Escape | Beim Ziehen: Abbruch. Nach Pfeiltasten: Verschiebung verwerfen (Auswahl bleibt). Danach: Auswahl aufheben. |
 | Loslassen außerhalb des Boards (r > 225 mm) | Abbruch, nichts wird gesendet. Zwischen 170 und 225 mm gilt das Feld `MISS` wie beim Klick. |
-| Marker per Tab fokussieren, Enter oder Leertaste | Wählt den Treffer aus (Fokus bleibt auch nach späteren Neuzeichnungen auf dem Marker), danach Pfeiltasten wie oben. |
+| Marker per Tab fokussieren, Enter oder Leertaste | Wählt den Treffer aus (Fokus bleibt auch nach späteren Neuzeichnungen auf dem Marker, nur wenn er ihn vorher tatsächlich hatte), danach Pfeiltasten wie oben. Der Fokus wird immer mit `focus({ preventScroll: true })` gesetzt, weil `render()` bei jedem Live-Update läuft und die Seite sonst zum Board springen würde. |
 | Fokusverlust des Fensters (`blur`, `visibilitychange`), Mausbewegung ohne gedrückte Taste, Scrollen/Größenänderung | Fokusverlust und Bewegung ohne Taste brechen das Ziehen ab. Scrollen oder Größenänderung lesen das Boardrechteck neu, der Marker bleibt unter dem Zeiger. |
 
 Unverändert bleiben: Segmenttasten, Multiplikator, Miss, Bull, „Falsches Ereignis entfernen“,
 „Korrektur rückgängig“, Wiederherstellen entfernter Darts, manuelle Eingabe, Pause, Konfliktanzeige.
 Die Korrektur ist nur möglich, solange sie es heute ist (aktueller Durchgang, Phase nicht `FINAL`, Spiel läuft,
 kein Pause-Modus). Abgelehnte Kommandos und Konflikte erscheinen wie bisher in der Meldungszeile; der Marker
-springt dann auf die Serverposition zurück. Beginnt eine neue Geste (Ziehen oder Pfeiltaste/Enter), solange die vorige Korrektur noch gesendet wird, erscheint die Meldung „Die vorige Korrektur wird noch gespeichert. Bitte kurz warten.“ statt eines stillen Verwerfens.
+springt dann auf die Serverposition zurück. Beginnt eine neue Geste (Ziehen oder Pfeiltaste/Enter), solange die vorige Korrektur noch gesendet wird, erscheint die Meldung „Die vorige Korrektur wird noch gespeichert. Bitte kurz warten.“ statt eines stillen Verwerfens. Die Meldung wird gelöscht, sobald die Korrektur abgeschlossen ist (andere Meldungen bleiben).
 
 ### Klick oder Ziehen
 
@@ -41,6 +41,14 @@ gegriffen und das normale `click` auf das Board läuft durch (Korrektur des gew�
 Damit bleibt die Feinkorrektur per Tippen neben einem Nachbar-Dart (z. B. drei Darts im Triple 20) erreichbar.
 Der Greifversatz zwischen Zeiger und Spitze bleibt erhalten, die Spitze springt also nicht zum Finger.
 Vorschau und gesendetes Segment werden aus derselben auf 0,01 mm gerundeten Position berechnet.
+
+### Klicksperre nach dem Ziehen
+
+Nach einem echten Ziehen mit der Maus folgt dem `pointerup` ein `click` auf dem Board, das keine zweite Korrektur auslösen darf.
+Dafür gibt es eine ereignisbasierte Sperre (`app.clickGuard`, kein Zeitfenster): Sie wird nur beim Loslassen nach einem Ziehen gesetzt
+(nicht bei Auswahl-Tippen, `tap_outside`, Abbruch), gilt genau für das unmittelbar folgende `click` und wird bei jedem
+folgenden `pointerdown` auf dem Board zurückgesetzt. Touch-Ziehen erzeugt kein `click`; die Sperre bleibt dann bis zum nächsten
+`pointerdown` offen und verschluckt keine spätere Eingabe. Damit gehen auch Klicks unmittelbar nach dem Auswählen oder Ziehen nicht verloren.
 
 ### Scrollen auf Touchgeräten
 
@@ -91,6 +99,7 @@ Die Lupe ist ein `<use>` der Boardgrafik in einem zweiten `<svg>` mit verschoben
   mit Pfeiltasten verschieben; dafür gelten die bisherigen Wege (Segmenttasten, Klick auf das Board).
 - Bei bis zu drei Darts im selben Cluster entscheidet der nächste Marker beim Greifen; bei exakt überlappenden
   Markern ist der zuerst gefundene betroffen.
+- Die gestrichelte Korrekturlinie zwischen Roh- und Korrekturposition gehört zum Marker: Ein Klick genau auf sie wählt den Treffer aus und setzt keine Position (bestand schon vor PK-18b).
 - Mit ziehbaren Markern scrollt das Board auf Touchgeräten nicht (siehe oben). Pfeiltasten werden global abgefangen,
   solange ein Marker ausdrücklich ausgewählt ist; Escape hebt die Auswahl auf. Die Auswahl gilt auch für die Dart-Knöpfe 1 bis 3.
 - Pfeiltasten und Enter wirken nicht in Eingabefeldern, Auswahllisten und offenen Dialogen und nicht mit Strg, Alt oder Meta; Enter zusätzlich nicht auf Knöpfen und Links.
@@ -107,7 +116,7 @@ Die Lupe ist ein `<use>` der Boardgrafik in einem zweiten `<svg>` mit verschoben
   TV-Größen, keine Neuaufbau-Mutationen beim Ziehen. Regressionen aus Review 1: Enter auf „Abbrechen“ und „Nächster
   Spieler“ sendet keine Korrektur; Tippen 12 mm und 18 mm neben Markern auf Telefonbreite korrigiert über den alten
   Klickweg, Tippen innerhalb 8 mm wählt nur aus; `touch-action` nur mit ziehbaren Markern; Scrollen während des Ziehens;
-  Mausbewegung ohne Taste und `blur` brechen ab; Marker-Fokus bleibt nach `render()`; `aria-live` wird gedrosselt.
+  Mausbewegung ohne Taste und `blur` brechen ab; Marker-Fokus bleibt nach `render()`; `aria-live` wird gedrosselt. Regressionen aus Review 2: Klick 100 ms nach dem Auswählen eines Markers und 100 ms nach einem Touch-Ziehen wird nicht verworfen (genau eine Korrektur je Klick); Fokus-Wiederherstellung scrollt die Seite nicht (scrollY unverändert nach Zustandsupdate); die Wartemeldung verschwindet nach Abschluss.
 - Angepasst: `app/tests/ui/live-harness.mjs` (neuer Import), `app/tests/ui/instructions.test.mjs`
   (Knopfname statt „Weiter“), `app/tests/test_ui_static.py` (neue Datei in den Prüflisten).
 

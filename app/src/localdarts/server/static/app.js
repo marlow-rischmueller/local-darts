@@ -46,7 +46,7 @@ const app = {
   preview: null,
   shown: null,
   pointerCtx: null,
-  clickGuardUntil: 0,
+  clickGuard: false,  // nur nach echtem Ziehen: das unmittelbar folgende click derselben Geste verwerfen
   flushQueued: false,
 };
 
@@ -532,7 +532,10 @@ function commitCorrection(effect) {
   announce(`${dart ? `Dart ${dart.slot}` : "Dart"}: ${describeSegment(effect.segment)} gesendet.`);
   const done = submitSegment(effect.segment, effect.position);
   // Nur die eigene Vorschau aufräumen; eine inzwischen begonnene neue Geste bleibt unberührt.
-  Promise.resolve(done).finally(() => { if (app.preview === mine) { app.preview = null; clearPreviewDom(); } });
+  Promise.resolve(done).finally(() => {
+    if (app.preview === mine) { app.preview = null; clearPreviewDom(); }
+    clearBusyNotice();
+  });
 }
 
 function announce(text) {
@@ -545,8 +548,16 @@ function correctionBusy() {
   return !!app.preview?.pending || [...app.inflight].some((key) => String(key).startsWith("correct:"));
 }
 
+const BUSY_TEXT = "Die vorige Korrektur wird noch gespeichert. Bitte kurz warten.";
+
 function rejectBusy() {
-  show($("notice"), "Die vorige Korrektur wird noch gespeichert. Bitte kurz warten.");
+  show($("notice"), BUSY_TEXT);
+}
+
+// Die Wartemeldung verschwindet, sobald die Korrektur abgeschlossen ist (andere Meldungen bleiben).
+function clearBusyNotice() {
+  const notice = $("notice");
+  if (notice && notice.textContent === BUSY_TEXT && !correctionBusy()) show(notice, "");
 }
 
 function scheduleFlush() {
@@ -685,6 +696,7 @@ function abortGesture() {
 }
 
 function onPointerDown(ev) {
+  app.clickGuard = false;  // jede neue Eingabe beginnt ohne Altlast aus der vorigen Geste
   if (!ev.isPrimary || (ev.pointerType === "mouse" && ev.button !== 0)) return;
   if (app.gesture.mode === "pressed" || app.gesture.mode === "dragging") return;
   const svg = ev.currentTarget;
@@ -716,9 +728,10 @@ function endPointer(ev, type) {
   app.pointerCtx = null;
   watchGesture(false);
   try { ev.currentTarget.releasePointerCapture(ev.pointerId); } catch { /* schon frei */ }
-  const result = dispatchCorrection({ type, pointerId: ev.pointerId, client: [ev.clientX, ev.clientY], mm: boardMm(ev, ctx) });
-  // Tippen weit neben dem Marker ist der alte Klickweg: das folgende click darf durchlaufen.
-  if (result.effect.kind !== "tap_outside") app.clickGuardUntil = Date.now() + 300;
+  const wasDragging = type === "up" && app.gesture.mode === "dragging";
+  dispatchCorrection({ type, pointerId: ev.pointerId, client: [ev.clientX, ev.clientY], mm: boardMm(ev, ctx) });
+  // Nur nach echtem Ziehen folgt ein unerwünschtes click (Maus); Auswahl-Tippen und tap_outside brauchen es unverändert.
+  app.clickGuard = wasDragging;
 }
 
 // Enter gehört nur dann der Korrektur, wenn der Fokus auf Board, Marker oder nirgends liegt.
@@ -808,7 +821,7 @@ function renderBoard() {
     return `<g class="game-marker raw-only" data-dart-id="${escapeHTML(d.dart_id)}" role="button" tabindex="0" aria-label="Rohposition Dart ${d.slot}; aktuelle Korrektur ohne Position"><path class="raw-point" d="M ${x-3} ${-y-3} l 6 6 M ${x-3} ${-y+3} l 6 -6"/><text x="${x+8}" y="${-y}">R${d.slot}</text></g>`;
   }).join("");
   const focused = document.activeElement;
-  const focusId = focused && focused.dataset ? focused.dataset.dartId : undefined;  // Marker im Fokus merken
+  const focusId = focused && focused.classList && focused.classList.contains("game-marker") ? focused.dataset.dartId : undefined;  // nur ein tatsächlich fokussierter Marker wird wiederhergestellt
   layer.replaceChildren();
   layer.insertAdjacentHTML("beforeend", markup + rawOnly);
   for (const marker of layer.querySelectorAll("[data-dart-id]")) {
@@ -818,11 +831,11 @@ function renderBoard() {
         ev.preventDefault();
         const id = marker.dataset.dartId;
         selectDart(id);
-        findMarker(id)?.focus();  // render() hat die Marker ersetzt; Fokus für die Pfeiltasten behalten
+        findMarker(id)?.focus({ preventScroll: true });  // render() hat die Marker ersetzt; Fokus für die Pfeiltasten behalten
       }
     });
   }
-  if (focusId) findMarker(focusId)?.focus();
+  if (focusId) findMarker(focusId)?.focus({ preventScroll: true });  // nie scrollen: render() läuft auch bei jedem Live-Update
   // touch-action: none nur, solange es ziehbare Marker gibt; sonst scrollt das Board normal mit.
   const draggable = grabbableMarkers().length > 0;
   svg.classList.toggle("has-markers", draggable);
@@ -866,7 +879,7 @@ function buildPad() {
     board.addEventListener("lostpointercapture", (ev) => endPointer(ev, "cancel_pointer"));
   }
   if (board) board.addEventListener("click", (ev) => {
-    if (Date.now() < app.clickGuardUntil) { app.clickGuardUntil = 0; return; }
+    if (app.clickGuard) { app.clickGuard = false; return; }
     if (!app.correcting || !app.state || app.state.mode === "PAUSE"
       || ["BEENDET", "ABGEBROCHEN"].includes(app.state.status)
       || app.state.phase === "FINAL") return;
