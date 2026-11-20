@@ -1,0 +1,99 @@
+// PK-19a: reine Logik des Bestätigungsmodus (Testmodus). Kein DOM, kein Netzwerk.
+// Boardkoordinaten in mm (Ursprung Bull, x rechts, y oben) wie in board.js und im Exportformat.
+import { clickToBoard } from "./board.js";
+
+export const TIP_LIMIT_MM = 225;   // nur Klicks auf der Boardgrafik (Serverlimit: 250 mm)
+export const RECENT_DARTS = 12;
+export const FURTHER = Object.freeze({ ja: "Ja", nein: "Nein", unklar: "Unklar" });
+export const THROW_MODES = Object.freeze({ wurf: "Wurf", handplatziert: "Handplatziert" });
+export const DART_MODELS = Object.freeze(["schwarz", "silber"]);
+
+const VERDICT_TEXT = Object.freeze({ richtig: "richtig", korrigiert: "korrigiert", unklar: "unklar", offen: "noch offen", entfernt: "entfernt" });
+const REASONS = Object.freeze({
+  bestaetigung_aus: "Testmodus ist ausgeschaltet.",
+  dart_unbekannt: "Dart nicht gefunden.",
+  dart_entfernt: "Entfernter Dart kann nicht bestätigt werden.",
+  position_ausserhalb: "Position liegt außerhalb des Boards.",
+  durchgang_unbekannt: "Durchgang nicht gefunden.",
+  mehrdeutigkeit_unbekannt: "Mehrdeutigkeit nicht gefunden.",
+  match_not_found: "Spiel nicht gefunden.",
+});
+
+export const reasonText = (reason) => REASONS[reason] ?? "Angabe nicht gespeichert.";
+export const verdictText = (verdict) => VERDICT_TEXT[verdict] ?? "noch offen";
+
+const fieldText = (code) => (code ? String(code) : "-");
+
+export function dartTitle(row) {
+  const visit = row.visit_no ?? "?";
+  const changed = row.final_field && row.final_field !== row.detected_field;
+  const field = changed ? `${fieldText(row.detected_field)} → ${fieldText(row.final_field)}`
+    : fieldText(row.final_field ?? row.detected_field);
+  return `Besuch ${visit} · Dart ${row.slot}: ${field}`;
+}
+
+export function verdictLine(row) {
+  const parts = [verdictText(row.verdict)];
+  if (row.confirmed_field) parts.push(`Feld ${row.confirmed_field}`);
+  if (Array.isArray(row.tip_position_mm)) parts.push(`Spitze ${row.tip_position_mm[0]} / ${row.tip_position_mm[1]} mm`);
+  return parts.join(" · ");
+}
+
+// Welche Schaltflächen ein Dart anbietet. Entfernte Darts und ausgeschalteter Modus: keine.
+export function actionsFor(row, modeOn) {
+  const editable = !!modeOn && row.verdict !== "entfernt";
+  return {
+    richtig: editable && row.verdict !== "richtig",
+    unklar: editable && row.verdict !== "unklar",
+    tip: editable,
+    clearTip: editable && Array.isArray(row.tip_position_mm),
+  };
+}
+
+// Neueste zuerst; solange nicht alle verlangt werden, nur die letzten Darts.
+export function visibleRows(doc, all = false) {
+  const newest = (doc?.darts ?? []).filter((r) => r.verdict !== "entfernt").reverse();
+  return all ? newest : newest.slice(0, RECENT_DARTS);
+}
+
+export function ambiguityTitle(item) {
+  const who = item.player ? `${item.player}, ` : "";
+  const dart = item.dart_no ? ` · Dart ${item.dart_no}` : "";
+  const origin = item.source === "manuell" ? "manuell gemeldet" : "Kamera unklar";
+  return `${who}Besuch ${item.visit_no ?? "?"}${dart} · ${origin}`;
+}
+
+export function summaryText(doc) {
+  const c = doc?.counts;
+  if (!c) return "";
+  const per = c.ambiguities_per_100_darts;
+  const ambiguity = `${c.ambiguities} Mehrdeutigkeit${c.ambiguities === 1 ? "" : "en"}`
+    + (per === null || per === undefined ? "" : ` (${per} je 100 Darts)`);
+  return `Darts: ${c.richtig} richtig, ${c.korrigiert} korrigiert, ${c.unklar} unklar, ${c.offen} offen · ${ambiguity}`;
+}
+
+// Anfragekörper; `uuid` liefert die Idempotenz-ID (neue Aktion = neue ID).
+export const metaBody = (fields, uuid) => ({ type: "meta", annotation_id: uuid(), ...fields });
+export const verdictBody = (dartId, verdict, uuid) => ({ type: "dart_verdict", annotation_id: uuid(), dart_id: dartId, verdict });
+export const tipBody = (dartId, position, uuid) => ({ type: "tip_position", annotation_id: uuid(), dart_id: dartId, position });
+export const answerBody = (key, furtherDart, note, uuid) => ({
+  type: "ambiguity_answer", annotation_id: uuid(), key, further_dart: furtherDart, ...(note ? { note } : {}),
+});
+export const reportBody = (visitId, note, uuid) => ({
+  type: "ambiguity_report", annotation_id: uuid(), ...(visitId ? { visit_id: visitId } : {}), ...(note ? { note } : {}),
+});
+
+// Klick auf die Boardgrafik -> Spitzenposition in mm (0,1 mm gerundet) oder null außerhalb des Boards.
+export function tipFromPointer(clientX, clientY, rect, viewBox) {
+  if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+  const { x_mm, y_mm } = clickToBoard(clientX, clientY, rect, viewBox);
+  if (!Number.isFinite(x_mm) || !Number.isFinite(y_mm) || Math.hypot(x_mm, y_mm) > TIP_LIMIT_MM) return null;
+  const round = (v) => Math.round(v * 10) / 10 + 0;  // + 0 macht aus -0 eine 0
+  return [round(x_mm), round(y_mm)];
+}
+
+// Anzeigewerte aus dem Dokument (Modus, Wurfart, Dartmodell).
+export function metaFields(doc) {
+  const m = doc?.meta ?? {};
+  return { mode: !!m.confirmation_mode, throwMode: m.throw_mode ?? "", dartModel: m.dart_model ?? "" };
+}

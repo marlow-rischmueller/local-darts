@@ -93,3 +93,26 @@ Manager-Entscheidungen zu den Review-Befunden; sie gelten bis zur Nutzerkorrektu
 9. **Belegungsnachweis wird verbraucht:** Jede vollständige `LEER_VERIFIZIERT`-Beobachtung verbraucht den Nachweis des Visits, auch ohne Finalisierung mangels Darts. Belegung vor manueller Buchung gilt bis zur zugehörigen Entnahme.
 10. **Eventdaten als JSON-Text (Nachbesserung 3):** `Event` speichert `data` intern als kanonischen JSON-Text (`sort_keys=True`, `ensure_ascii=False`); `Event.data` liefert bei jedem Zugriff eine neue `FrozenMapping`-Ansicht. Mutation herausgegebener Strukturen (auch via `__reduce__`, `__getstate__`, `_store`) wirkt nie auf das Event. Bedrohungsmodell: versehentliche Mutation im Prozess, nicht absichtliche Manipulation privater Attribute.
 11. **Konflikt nach Matchende:** Die Sperre `match_finished` gilt nur bei konfliktfreiem Match. Im Konflikt werden `RecordDart`, `ManualNext` und finalisierende `ObserveBoard` mit `historischer_konflikt` abgewiesen; nicht finalisierende Beobachtungen bleiben erlaubt.
+
+## Nachtrag PK-19a: Bestätigungsmodus (20.11.2026, rein additiv)
+Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert. Beschreibung der Bedienung und des Exportformats:
+`docs/m3/PK-19a-bestaetigungsmodus.md`.
+1. **Speicher:** `SCHEMA_VERSION = 2`. Neue Tabelle `annotations(match_id, seq, annotation_id, kind, key, at, event_seq, data_json)`,
+   append-only (Trigger gegen Ändern, Löschen, Ersetzen), eindeutig je `(match_id, annotation_id)`. `EventStore.add_annotation`
+   (idempotent über `annotation_id`, liest `event_seq` in derselben Transaktion), `load_annotations`, `annotated_matches`; Datentyp `storage.Annotation`.
+2. **Migration:** Eine exakt bestätigte v1-Datei wird beim Öffnen in einer Transaktion auf v2 gehoben (nur Tabelle und Trigger
+   anlegen, Version setzen); bei Fehler oder Absturz bleibt sie v1. Veränderte oder neuere Schemas werden weiter abgelehnt
+   (keine stille Reparatur). Backup/Restore und `verify` prüfen v1 und v2 (bei v2 zusätzlich die Annotationen).
+3. **API:** `GET /api/matches/{id}/confirmation` liefert das abgeleitete Dokument (Schema `localdarts.pk19a-confirmation/1`,
+   `Content-Disposition: attachment`; 404 unbekanntes Spiel). `POST /api/matches/{id}/confirmation` nimmt genau einen strikten
+   JSON-Körper mit `annotation_id` (1 bis 128 Zeichen, Idempotenz) und `type`:
+   `meta` (`confirmation_mode`, `throw_mode` wurf|handplatziert|null, `dart_model` max. 64 Zeichen; nur gesetzte Felder ändern sich),
+   `dart_verdict` (`dart_id`, `verdict` richtig|unklar|offen), `tip_position` (`dart_id`, `position` [x, y] mm bis 250 mm oder null),
+   `ambiguity_answer` (`key`, `further_dart` ja|nein|unklar, `note`), `ambiguity_report` (`visit_id` optional, `note`).
+   Antwort 200 `{status: ACCEPTED|DUPLICATE, confirmation, export_saved}`; Ablehnung 409 `{status: REJECTED, reason}` mit
+   `bestaetigung_aus`, `dart_unbekannt`, `dart_entfernt`, `position_ausserhalb`, `durchgang_unbekannt`, `mehrdeutigkeit_unbekannt`;
+   422 bei ungültigem Körper. Dieselben Sicherheitsregeln wie die übrigen POST-Endpunkte (Header, Content-Type, Größenlimit).
+4. **Live-Bridge:** optionaler Rückruf `LiveBridge(..., on_capture=fn(match_id, command_id, capture_ref))` nach angenommenem
+   Dart- oder Boardkommando, wenn die Workermeldung `capture_ref` enthält. Fehler im Rückruf stören das Spiel nie. Ohne Rückruf ändert sich nichts.
+5. **Wirkung auf das Spiel:** keine. Annotationen sind Meta-Information; Fehler beim Schreiben der Annotation oder der Exportdatei
+   (`<data-dir>/confirmations/<match_id>.json`) verändern weder Spielstand noch Spielbericht. Standard ist ausgeschaltet.
