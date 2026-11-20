@@ -178,4 +178,4 @@ def test_checkout_hint_is_rendered_for_active_player(edge, server, tmp_path):
         "type": "manual_next", "command_id": "co-next", "visit_id": st["current_visit_id"],
     })
     dom = run_edge(edge, ["--window-size=1920,1080", "--dump-dom", url], tmp_path / "c1").stdout.decode("utf-8", "replace")
-    assert 'data-checkout="T20 T' in dom and "Checkout: T20 T" in dom
+    assert 'data-checkout="T17 T10 D20"' in dom and "Checkout: T17 T10 D20" in dom

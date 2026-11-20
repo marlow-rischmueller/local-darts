@@ -90,9 +90,61 @@ def test_known_examples(rest, expected):
     assert checkout_hint(rest, 3, OutRule.DOUBLE) == expected
 
 
-def test_121_is_three_darts_ending_on_d20():
-    hint = checkout_hint(121, 3, OutRule.DOUBLE)
-    assert len(hint) == 3 and hint[-1] == "D20" and points(hint) == 121
+@pytest.mark.parametrize(
+    ("rest", "expected"),
+    [
+        (43, ("S3", "D20")),
+        (61, ("T15", "D8")),
+        (103, ("T20", "S3", "D20")),
+        (121, ("T17", "T10", "D20")),
+        (122, ("T20", "T10", "D16")),
+    ],
+)
+def test_common_rests_avoid_unusual_setup_darts(rest, expected):
+    assert checkout_hint(rest, 3, OutRule.DOUBLE) == expected
+
+
+def test_no_unusual_setup_dart_when_equal_length_alternative_exists():
+    def unusual(code):
+        seg = parse_segment(code)
+        return (seg.multiplier == 3 and seg.base < 10) or code == "S25"
+
+    for rest in range(2, 171):
+        hint = checkout_hint(rest, 3, OutRule.DOUBLE)
+        if not hint or not any(unusual(c) for c in hint[:-1]):
+            continue
+        n = len(hint)
+        # Gegenprobe: gleich lange Wege ohne Doubles und unübliche Setup-Darts darf es nicht geben
+        for rule_free in _paths(rest, n):
+            assert not (all(not unusual(c) and not c.startswith("D") for c in rule_free[:-1])), (rest, hint, rule_free)
+
+
+def _paths(rest, n):
+    codes = [f"{p}{k}" for p in "SDT" for k in range(1, 21)] + ["S25", "D25"]
+
+    def go(left, k):
+        if k == 1:
+            return [(c,) for c in codes if parse_segment(c).points == left and c.startswith("D")]
+        out = []
+        for c in codes:
+            pts = parse_segment(c).points
+            if pts < left:
+                out += [(c,) + tail for tail in go(left - pts, k - 1)]
+        return out
+
+    return go(rest, n)
+
+
+@pytest.mark.parametrize("darts", [2, 3])
+@pytest.mark.parametrize("rule", list(OutRule))
+def test_tail_consistency(rule, darts):
+    """Trifft der Spieler den vorgeschlagenen Dart, ist der neue Vorschlag der Rest des alten."""
+    for rest in range(2, 181):
+        hint = checkout_hint(rest, darts, rule)
+        if hint is None or len(hint) < 2:
+            continue
+        nxt = rest - parse_segment(hint[0]).points
+        assert checkout_hint(nxt, darts - 1, rule) == hint[1:], (rest, hint)
 
 
 def test_darts_left_limits_suggestion():
@@ -185,3 +237,28 @@ def test_view_hint_only_for_current_player_and_after_next():
     assert game.view.checkout_hint is None  # keine Darts mehr im Durchgang
     game.advance()
     assert game.view.current_player == "B" and game.view.checkout_hint is None
+
+
+def test_view_removed_and_restored_darts():
+    from localdarts.game.commands import RemoveDart, RestoreDart
+
+    game = solo_at_rest(100)
+    first = game.play("S20")
+    assert game.view.checkout_hint == ("T16", "D16")  # Rest 80, 2 Darts
+    rev = game.view.revision
+    assert game.send(RemoveDart(game.new_id("rm"), 99.0, first.dart_id, rev)).status == "ACCEPTED"
+    assert game.view.scores["A"] == 100 and game.view.checkout_hint == ("T20", "D20")
+    rev = game.view.revision
+    assert game.send(RestoreDart(game.new_id("rs"), 100.0, first.dart_id, rev)).status == "ACCEPTED"
+    assert game.view.checkout_hint == ("T16", "D16")
+
+
+def test_view_no_hint_after_game_end_and_in_conflict():
+    from test_pk01_nachbesserung import conflict_game
+
+    game = driver(("A",))
+    game.win_leg("A")
+    assert game.view.winner == "A" and game.view.checkout_hint is None
+
+    game, _ = conflict_game()
+    assert game.view.checkout_hint is None

@@ -14,7 +14,7 @@ VIEW_FIELDS = {
     "match_id", "status", "revision", "rules_version", "mode", "board", "armed",
     "current_player", "current_visit_id", "phase", "visit_start_score", "in_open", "darts",
     "scores", "legs", "sets", "leg_number", "set_number", "winner",
-    "provisional_checkout", "provisional_bust", "warnings",
+    "provisional_checkout", "provisional_bust", "warnings", "out_rule", "checkout_hint",
 }
 DART_FIELDS = {
     "dart_id", "slot", "visit_id", "player", "raw_segment", "segment", "source", "position",

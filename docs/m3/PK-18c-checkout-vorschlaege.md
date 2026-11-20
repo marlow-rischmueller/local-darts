@@ -25,17 +25,21 @@ Der Rest ist der aktuell angezeigte Rest (nach Korrekturen neu berechnet); verf�
 ## Auswahlreihenfolge (deterministisch)
 1. Wenigste Darts.
 2. Wenigste Doubles als Setup-Darts (verhindert z. B. `D20 D20` f체r 80).
-3. Bevorzugtes Abschlussfeld. Double Out: D20, D16, D8, D10, D12, D18, D4, D6, D14, D2, D1, D5, D9, D13,
+3. Wenigste un체bliche Setup-Darts: Triple unter 10 (T1..T9) und Outer Bull (S25).
+4. Bevorzugtes Abschlussfeld. Double Out: D20, D16, D8, D10, D12, D18, D4, D6, D14, D2, D1, D5, D9, D13,
    D15, D17, D3, D7, D11, D19, Bull. Master Out: dieselben Doubles, danach Triples 20 bis 1.
    Straight Out: allgemeine Reihenfolge.
-4. Setup-Darts in Wurfreihenfolge nach Rang: Triple 20..1, Bull, Single 20..1, Outer Bull, Double 20..1.
+5. Setup-Darts in Wurfreihenfolge nach Rang: Triple 20..1, Bull, Single 20..1, Outer Bull, Double 20..1.
 
-Beispiele (3 Darts, Double Out): 170 T20 T20 Bull; 167 T20 T19 Bull; 164 T20 T18 Bull; 161 T20 T17 Bull;
-160 T20 T20 D20; 100 T20 D20; 60 S20 D20; 50 Bull; 40 D20; 32 D16; 3 S1 D1; 2 D1.
+Beispiele (Double Out): 170 T20 T20 Bull; 167 T20 T19 Bull; 164 T20 T18 Bull; 161 T20 T17 Bull;
+160 T20 T20 D20; 121 T17 T10 D20; 103 T20 S3 D20; 100 T20 D20; 61 T15 D8; 60 S20 D20; 50 Bull;
+43 S3 D20; 40 D20; 32 D16; 3 S1 D1; 2 D1.
+Tail-Konsistenz: Trifft der Spieler den vorgeschlagenen Dart, ist der neue Vorschlag der Rest des alten
+(dauerhafter Test), die Anzeige springt nicht.
 
 ## Grenzen
 - Die Tabelle wird algorithmisch erzeugt, nicht aus Fremdquellen kopiert. Einzelne Wege sind g체ltig und
-  minimal, weichen aber von g채ngigen Profitabellen ab (z. B. 121 `T20 T7 D20` statt `T20 T11 D14`;
+  minimal, weichen aber von g채ngigen Profitabellen ab (z. B. 121 `T17 T10 D20` statt `T20 T11 D14`;
   80 `T16 D16` statt `T20 D10`). Eine kuratierte Tabelle w채re eine Produktentscheidung.
 - Straight Out: Vorschlag = wenigste Darts mit beliebigem Abschlussfeld (Rest bis 180); Master Out: Abschluss
   auf Double oder Triple. Beide sind korrekt, aber nicht f체r Anzeigekomfort optimiert.
