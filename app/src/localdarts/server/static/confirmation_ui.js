@@ -2,7 +2,7 @@
 // Adresse, beobachtet Änderungen der Spielanzeige und nutzt nur die zusätzliche Schnittstelle
 // GET/POST /api/matches/<id>/confirmation. Das Spiel bleibt davon unberührt und läuft auch bei Fehlern weiter.
 import {
-  FURTHER, THROW_MODES, DART_MODELS, actionsFor, ambiguityTitle, answerBody, createGate, dartTitle, metaBody,
+  FURTHER, THROW_MODES, DART_MODELS, actionsFor, ambiguityTitle, answerBody, createSync, dartTitle, docIsStale, metaBody,
   metaFields, reasonText, reportBody, summaryText, tipBody, tipFromPointer, tipStillValid, verdictBody, verdictLine,
   visibleRows,
 } from "./confirmation.js";
@@ -12,8 +12,12 @@ const REFRESH_DELAY_MS = 300;
 const TIMEOUT_MS = 8000;
 
 
-// `gate`: Generation der Schreibvorgänge. Eine Leseantwort älterer Generation wird verworfen (Review 1, Befund 9).
-const ui = { matchId: null, doc: null, tipFor: null, all: false, timer: null, busy: false, token: 0, gate: createGate() };
+// `sync`: Abgleich mit dem Server (Invariante I-A, siehe createSync): Schreibgenerationen gegen Lese-Schreib-Rennen
+// (Review 1, Befund 9) und ein geschuldetes Nachladen, das nie verworfen wird (Review 2, Befund 3).
+const ui = { matchId: null, doc: null, tipFor: null, all: false, timer: null, token: 0, sync: createSync() };
+const busy = () => ui.sync.busy;
+// Spielstand-Revision, die der Spielbildschirm anzeigt (app.js setzt sie bei jedem Rendern).
+const observedRevision = () => Number($("game")?.dataset.revision);
 
 const uuid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID()
   : Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join(""));
@@ -55,60 +59,76 @@ async function refresh(note = "") {
   const id = currentMatch();
   if (!id || $("game").hidden) return;
   if (id !== ui.matchId) { ui.matchId = id; ui.doc = null; ui.tipFor = null; ui.all = false; message(""); }
+  clearTimeout(ui.timer);
+  ui.timer = null;
   const token = ++ui.token;
-  const generation = ui.gate.ticket();
+  const ticket = ui.sync.ticket();
   try {
     const r = await call("GET", url(id));
-    if (token !== ui.token || id !== currentMatch()) return;
-    if (!ui.gate.isCurrent(generation)) { scheduleRefresh(); return; }  // ein Schreibvorgang war schneller: Antwort veraltet
-    if (r.code === 200) { ui.doc = r.data; message(note); } else if (r.code !== 404) message("Bestätigungsdaten nicht lesbar.");
-  } catch { if (token === ui.token) message("Keine Verbindung für die Bestätigung."); }
+    if (token !== ui.token || id !== currentMatch()) return;  // ein jüngeres Nachladen übernimmt
+    if (!ui.sync.accept(ticket)) { scheduleRefresh(); return; }  // ein Schreibvorgang war schneller: Antwort veraltet
+    if (r.code === 200 && r.data?.match_id === id) { ui.doc = r.data; message(note); }
+    else { ui.sync.failed(); if (r.code !== 404) message("Bestätigungsdaten nicht lesbar."); }
+  } catch { if (token === ui.token) { ui.sync.failed(); message("Keine Verbindung für die Bestätigung."); } }
   render();
 }
 
+// Jede beobachtete Änderung führt zu einem Nachladen: sofort geplant oder, während eines Schreibvorgangs, geschuldet
+// und nach dessen Ende ausgeführt. Kein Modusfilter: ein anderes Gerät kann den Testmodus eingeschaltet haben.
+// Gedrosselt statt entprellt: ein laufender Zeitgeber wird nicht verschoben, damit Dauerereignisse nichts aushungern.
 function scheduleRefresh() {
-  if (ui.busy) return;
+  if (!ui.sync.changed()) return;
+  if (ui.timer !== null) return;
+  ui.timer = setTimeout(() => { ui.timer = null; refresh(); }, REFRESH_DELAY_MS);
+}
+
+// Spielbildschirm hat neu gerendert: nachladen, wenn das Dokument älter ist als der angezeigte Spielstand.
+function gameChanged() {
   const id = currentMatch();
-  if (id && id === ui.matchId && ui.doc && !metaFields(ui.doc).mode) return;  // Modus aus: kein Nachladen bei jeder Änderung
-  clearTimeout(ui.timer);
-  ui.timer = setTimeout(refresh, REFRESH_DELAY_MS);
+  if (!id) return;
+  if (id !== ui.matchId) { refresh(); return; }  // erstes Rendern oder Spielwechsel: sofort laden
+  if (!busy() && !ui.sync.owed && !docIsStale(ui.doc, id, observedRevision())) return;
+  scheduleRefresh();
 }
 
 /* Schreiben */
 
-// Angaben laufen nacheinander; eine zweite Eingabe während der ersten geht nicht verloren.
+// Angaben laufen nacheinander; eine zweite Eingabe während der ersten geht nicht verloren. Das Spiel wird beim Klick
+// festgehalten: Wechselt die Adresse inzwischen auf ein anderes Spiel, geht die Angabe trotzdem an das gemeinte.
 let chain = Promise.resolve();
 function post(body) {
-  const run = chain.then(() => send(body));
+  const id = ui.matchId || currentMatch();  // vor dem ersten Laden gilt die Adresse
+  const run = chain.then(() => send(id, body));
   chain = run.catch(() => {});
   return run;
 }
 
-async function send(body) {
-  const id = currentMatch();
+async function send(id, body) {
   if (!id) return false;
-  ui.busy = true;
-  ui.gate.bump();  // Beginn des Schreibvorgangs: laufende Leseanfragen sind damit überholt
+  ui.sync.writeStart();  // laufende Leseanfragen sind damit überholt
   render();
-  let reload = "";
+  let ok = false;
+  let text = "";
   try {
     const r = await call("POST", url(id), body);
-    if (r.code === 200 && r.data?.confirmation) {
-      ui.doc = r.data.confirmation;
-      message(r.data.export_saved === false ? "Gespeichert, die Exportdatei konnte aber nicht geschrieben werden." : "");
-      return true;
+    if (r.code === 200 && r.data?.confirmation?.match_id === id) {
+      ok = true;
+      text = r.data.export_saved === false ? "Gespeichert, die Exportdatei konnte aber nicht geschrieben werden." : "";
+      if (id === ui.matchId) ui.doc = r.data.confirmation;  // nie das Dokument eines anderen Spiels übernehmen
+    } else {
+      text = r.code === 409 || r.code === 404 ? reasonText(r.data?.reason ?? r.data?.detail) : "Angabe nicht gespeichert.";
     }
-    message(r.code === 409 || r.code === 404 ? reasonText(r.data?.reason ?? r.data?.detail) : "Angabe nicht gespeichert.");
-    if (r.code === 409 && r.data?.reason === "anzeige_veraltet") reload = reasonText("anzeige_veraltet");
   } catch {
-    message("Keine Verbindung. Angabe nicht gespeichert.");
-  } finally {
-    ui.gate.bump();  // Ende des Schreibvorgangs
-    ui.busy = false;
-    render();
+    text = "Keine Verbindung. Angabe nicht gespeichert.";
   }
-  if (reload) refresh(reload);  // Anzeige war veraltet: neu laden und den Hinweis stehen lassen
-  return false;
+  // Ende des Schreibvorgangs: Ablehnung oder unbekanntes Ergebnis (der Server kann trotzdem gespeichert haben) und
+  // jede währenddessen beobachtete Spieländerung führen zum Nachladen; der Hinweis bleibt dabei stehen.
+  const owed = ui.sync.writeEnd(ok);
+  const reload = owed || (ok && !busy() && docIsStale(ui.doc, ui.matchId, observedRevision()));
+  if (id === ui.matchId) message(text);
+  render();
+  if (reload) refresh(id === ui.matchId ? text : "");  // lädt immer das jetzt angezeigte Spiel
+  return ok;
 }
 
 /* Anzeige */
@@ -116,7 +136,7 @@ async function send(body) {
 function button(text, onClick, { pressed = null, disabled = false } = {}) {
   const b = el("button", "", text);
   b.type = "button";
-  b.disabled = disabled || ui.busy;
+  b.disabled = disabled || busy();
   if (pressed !== null) b.setAttribute("aria-pressed", String(pressed));
   b.addEventListener("click", onClick);
   return b;
@@ -124,7 +144,7 @@ function button(text, onClick, { pressed = null, disabled = false } = {}) {
 
 function renderMeta(meta) {
   $("confirm-mode").checked = meta.mode;
-  $("confirm-mode").disabled = ui.busy;
+  $("confirm-mode").disabled = busy();
   $("confirm-fields").hidden = !meta.mode;
   $("confirm-throw").value = meta.throwMode;
   if (document.activeElement !== $("confirm-model")) $("confirm-model").value = meta.dartModel;
@@ -262,8 +282,17 @@ function init() {
     post(reportBody(null, note, uuid)).then((ok) => { if (ok) $("confirm-report-note").value = ""; });
   });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && ui.tipFor) { ui.tipFor = null; render(); } });
-  const watch = new MutationObserver(scheduleRefresh);
+  // Zugeklappter Bereich: Der Spitzenmodus endet (sonst fängt er unsichtbar Boardklicks ab). Aufklappen lädt nach,
+  // damit Angaben anderer Geräte sichtbar werden.
+  $("confirm-panel").addEventListener("toggle", () => {
+    if (!$("confirm-panel").open) { if (ui.tipFor) { ui.tipFor = null; render(); } }
+    else if (ui.sync.changed()) refresh();
+  });
+  // Spieländerungen: Revision des Spielbildschirms; zusätzlich die bisherigen Anzeigebereiche als Rückfallebene.
+  new MutationObserver(gameChanged).observe($("game"), { attributes: true, attributeFilter: ["data-revision"] });
+  const watch = new MutationObserver(gameChanged);
   for (const id of ["players", "slots", "removed-darts"]) watch.observe($(id), { childList: true, subtree: true });
+
   refresh();
   setInterval(() => { if (currentMatch() !== ui.matchId) refresh(); }, 1000);
 }

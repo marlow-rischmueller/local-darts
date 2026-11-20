@@ -10,6 +10,8 @@ Wahrheit je Dart (abgeleitet, nicht doppelt gespeichert):
             das aktuelle Feld steht zusätzlich in `current_field`; es entsteht nie eine Wahrheitsklasse `bestaetigt…`
   offen     nichts davon; entfernt: Dart wurde aus dem Spiel genommen
 Die Spitzenposition (`tip_position`) ist davon getrennt: eine Lagemessung bestätigt kein Feld.
+Zählungen (Invariante I-Z, Runde 3): Jede Zahl ist belegt oder ausdrücklich „unbekannt“ mit Spanne bzw. Grund;
+fehlende Angaben werden nie zu 0 oder false. Bezugsgröße der Quote sind die tatsächlichen Darts (DEFINITIONS).
 """
 
 from __future__ import annotations
@@ -27,16 +29,42 @@ from localdarts.storage import Annotation, EventStore, StorageError
 
 from .report import save_report
 
-SCHEMA = "localdarts.pk19a-confirmation/2"
+SCHEMA = "localdarts.pk19a-confirmation/3"  # /3 (Runde 3): tatsächliche Darts, Spannen, Gründe für „unbekannt“
 EXPORT_DIR = "confirmations"
 THROW_MODES = ("wurf", "handplatziert")
 FURTHER_DART = ("ja", "nein", "unklar")
 AMBIGUITY_MARKERS = ("kamera_zuordnung_unklar", "mehrdeutig")
 TIP_RADIUS_MM = 250.0
 DENSE_MM = 15.0  # E-48: dichte Gruppe = Spitzenabstand kleiner als 15 mm
-CAPTURE_REASON_WORKER = "worker_ohne_capture_referenz"  # Nachfolge: PK-19b / Worker-Erweiterung nach PK-16k-Merge
+MAX_DARTS_PER_VISIT = 3  # physische Obergrenze je Durchgang (drei Darts je Spieler und Aufnahme)
+CAPTURE_REASON_WORKER = "worker_ohne_capture_referenz"  # Nachfolge: PK-19c (E-51), Pflicht vor dem nächsten Spieltest
 CAPTURE_REASON_MANUAL = "manuell_ohne_aufnahme"
 UNKNOWN = "unbekannt"
+
+# Invariante I-Z: Jede Zahl ist belegt oder ausdrücklich „unbekannt“ (mit Spanne). Die Definitionen stehen im Export.
+DEFINITIONS = {
+    "darts": "gebuchte, nicht entfernte Darts",
+    "darts_actual": "tatsächliche Darts = gebuchte + bestätigte, nicht gebuchte weitere Darts. min: belegt (Antwort "
+                    "„ja“ und danach im Durchgang kein Dart mehr gebucht; mehrere solche Meldungen eines Durchgangs "
+                    "zählen als ein Dart). max: jede Meldung mit „ja“, „unklar“ oder ohne Antwort kann ein eigener "
+                    "ungebuchter Dart sein, höchstens 3 Darts je Durchgang. value nur bei min = max, sonst „unbekannt“",
+    "ambiguities_per_100_darts": "Fälle / darts_actual * 100; „unbekannt“ mit Spanne, solange darts_actual offen ist",
+    "ambiguities_per_100_booked_darts": "Fälle / darts * 100 (nur gebuchte Darts, zum Vergleich)",
+    "further_dart_booked": "false = belegt nicht gebucht (danach kein Dart im Durchgang gebucht); null = kein "
+                           "weiterer Dart (Antwort nein); „unbekannt“ = später gebuchter Dart kann es gewesen sein "
+                           "oder Antwort offen/unklar",
+    "dense_group": "Spitzenabstand < 15 mm (Einfachverkettung) unter den zum Zeitpunkt steckenden Darts; true nur "
+                   "bei bekanntem dichtem Paar; false nur bei Antwort „nein“ und vollständig bekannten Lagen; sonst "
+                   "„unbekannt“ mit dense_group_reason",
+    "dense_groups": "dichte Gruppen aller Durchgänge im Endstand (gebuchte Darts, Lage = korrigiert, sonst erkannt) "
+                    "als Spanne; Darts ohne Lage und mögliche ungebuchte Darts machen sie offen",
+    "ambiguities_per_dense_group": "Fälle in dichter Gruppe / dense_groups",
+}
+LIMITATIONS = [
+    {"id": "PK-19c", "decision": "E-51",
+     "text": "Mehrdeutigkeiten des Workers haben noch keine Aufnahme-Referenz (capture: null, capture_reason). "
+             "Die Worker-Erweiterung folgt in PK-19c nach dem PK-16k-Merge, Pflicht vor dem nächsten Spieltest."},
+]
 
 REPLAY_CONFIRMED = "bestaetigt"
 REPLAY_FIELD = "bestaetigt_feld_korrigiert"
@@ -95,15 +123,18 @@ def current_meta(annotations) -> dict:
     return {**_DEFAULT_META, **(meta.data if meta else {})}
 
 
-def _meta_for(metas: list[Annotation], record_seq: int) -> dict:
-    """Beschreibung gilt ab dem nächsten Dart; vor der ersten Angabe gilt die erste (Rückwirkung)."""
+def _meta_for(metas: list[Annotation], record_seq: int) -> tuple[dict, str | None]:
+    """Beschreibung gilt ab dem nächsten Dart; vor der ersten Angabe gilt die erste (Rückwirkung).
+
+    Zweiter Wert (I-Z): „angegeben“ (Angabe lag vor dem Dart), „rueckwirkend“ (erst später angegeben, unbelegt
+    übernommen) oder None (keine Angabe)."""
     if not metas:
-        return dict(_DEFAULT_META)
-    chosen = metas[0]
+        return dict(_DEFAULT_META), None
+    chosen, source = metas[0], "rueckwirkend"
     for item in metas:
         if item.event_seq < record_seq:
-            chosen = item
-    return {**_DEFAULT_META, **chosen.data}
+            chosen, source = item, "angegeben"
+    return {**_DEFAULT_META, **chosen.data}, source
 
 
 def _stuck_dart(dart) -> dict:
@@ -118,11 +149,8 @@ def _stuck_dart(dart) -> dict:
             "position_source": source}
 
 
-def _dense_group(stuck: list[dict]) -> tuple[bool | str, list[str]]:
-    """Dichte Gruppe (Abstand < 15 mm, Einfachverkettung) unter bekannten Lagen.
-
-    True mit dem größten Cluster; False nur, wenn alle Lagen bekannt sind; sonst ehrlich „unbekannt“."""
-    known = [(item["dart_id"], item["position_mm"]) for item in stuck if item["position_mm"] is not None]
+def _clusters(known: list[tuple[str, list[float]]]) -> list[list[int]]:
+    """Einfachverkettung (Abstand < 15 mm) über bekannte Lagen; Rückgabe: Indexlisten aller Cluster."""
     parent = list(range(len(known)))
 
     def find(i: int) -> int:
@@ -138,13 +166,56 @@ def _dense_group(stuck: list[dict]) -> tuple[bool | str, list[str]]:
     clusters: dict[int, list[int]] = {}
     for i in range(len(known)):
         clusters.setdefault(find(i), []).append(i)
-    dense = [members for members in clusters.values() if len(members) >= 2]
+    return list(clusters.values())
+
+
+def _dense_group(stuck: list[dict], unknown_reason: str | None) -> tuple[bool | str, list[str], str | None]:
+    """Dichte Gruppe zum Zeitpunkt einer Mehrdeutigkeit (Invariante I-Z: belegt oder ausdrücklich unbekannt).
+
+    True (mit dem größten Cluster) nur bei einem bekannten dichten Paar. False nur, wenn nichts unbekannt ist: alle
+    Lagen der steckenden Darts bekannt und kein möglicher weiterer Dart (`unknown_reason` None, d. h. Antwort
+    „nein“). Sonst „unbekannt“ mit Grund."""
+    known = [(item["dart_id"], item["position_mm"]) for item in stuck if item["position_mm"] is not None]
+    dense = [members for members in _clusters(known) if len(members) >= 2]
     if dense:
         largest = max(dense, key=lambda members: (len(members), -min(members)))
-        return True, [known[i][0] for i in sorted(largest)]
-    if len(known) == len(stuck):
-        return False, []
-    return UNKNOWN, []
+        return True, [known[i][0] for i in sorted(largest)], None
+    if len(known) != len(stuck):
+        return UNKNOWN, [], "lage_fehlt"
+    if unknown_reason is not None:
+        return UNKNOWN, [], unknown_reason
+    return False, [], None
+
+
+def _visit_groups(positions: list[list[float] | None], unknown_darts: int) -> tuple[int, int]:
+    """Anzahl dichter Gruppen eines Durchgangs als belegte Spanne (min, max).
+
+    `positions`: Lagen der gebuchten, nicht entfernten Darts (None = unbekannt); `unknown_darts`: zusätzlich
+    mögliche, nicht gebuchte Darts ohne Lage. Ohne Unbekannte ist die Zahl exakt. Ein Dart ohne Lage kann zwei
+    bekannte Gruppen verbinden (min höchstens 1, wenn eine bekannt ist) oder mit einem Einzeldart bzw. einem
+    anderen Unbekannten eine neue Gruppe bilden (jede neue Gruppe braucht mindestens einen Unbekannten)."""
+    known = [("", p) for p in positions if p is not None]
+    clusters = _clusters(known)
+    groups = sum(1 for members in clusters if len(members) >= 2)
+    singles = sum(1 for members in clusters if len(members) == 1)
+    unknown = unknown_darts + sum(1 for p in positions if p is None)
+    if unknown == 0:
+        return groups, groups
+    return min(groups, 1), groups + min((unknown + singles) // 2, unknown)
+
+
+def _rate(numerator: tuple[int, int], denominator: tuple[int, int], scale: float) -> tuple[float | str | None,
+                                                                                          list[float] | None]:
+    """Quote als Wert oder „unbekannt“ plus Spanne. None, wenn die Bezugsgröße 0 sein kann und sonst nichts bekannt
+    ist (keine Quote ohne Bezugsgröße)."""
+    (n_lo, n_hi), (d_lo, d_hi) = numerator, denominator
+    if d_hi == 0:
+        return None, None
+    if d_lo == 0:
+        return UNKNOWN, None  # Bezugsgröße kann 0 sein: keine obere Schranke der Quote
+    low, high = round(n_lo / d_hi * scale, 2), round(n_hi / d_lo * scale, 2)
+    value = low if (n_lo == n_hi and d_lo == d_hi) else UNKNOWN
+    return value, [low, high]
 
 
 def build_confirmation(events, annotations, *, generated_at: float) -> dict:
@@ -211,7 +282,7 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
     counts = {"richtig": 0, "korrigiert": 0, "unklar": 0, "offen": 0, "entfernt": 0}
     for dart in view.darts:
         record = records.get(dart.dart_id, {"seq": 0, "command_id": None, "at": None})
-        meta = _meta_for(metas, record["seq"])
+        meta, meta_source = _meta_for(metas, record["seq"])
         edit_seq = edits.get(dart.dart_id)
         explicit = verdicts.get(dart.dart_id)
         if explicit is not None and explicit.data.get("verdict") == "richtig" \
@@ -265,6 +336,7 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
             "tip_position_mm": (tip.data.get("position_mm") if tip else None),
             "throw_mode": meta["throw_mode"],
             "dart_model": meta["dart_model"],
+            "meta_source": meta_source,
         })
 
     ambiguities = []
@@ -275,13 +347,35 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
             entries.append(dict(source="manuell", key=item.key, seq=item.event_seq, at=item.at,
                                 visit_id=item.data.get("visit_id"), evidence="", command_id=None,
                                 note=item.data.get("note")))
+    known_visits = set(players)
+    # Gebuchte, nicht entfernte Darts je Durchgang (Endstand) mit Buchungs-Seq: Grundlage der tatsächlichen Darts.
+    final_booked: dict[str, list[tuple[int, object]]] = {}
+    for seq, visit_id, dart_id in booked_at:
+        dart = by_id.get(dart_id)
+        if dart is not None and not dart.removed:
+            final_booked.setdefault(visit_id, []).append((seq, dart))
+    possible = {"ja": "weiterer_dart_ohne_lage", "unklar": "weiterer_dart_unklar", "offen": "weiterer_dart_offen"}
     for entry in entries:
         answer = answers.get(entry["key"])
-        visit_id = entry["visit_id"]
-        stuck_ids = stuck_before(visit_id, entry["seq"]) if visit_id else []
-        before = len(stuck_ids)
-        stuck = [_stuck_dart(by_id[d]) for d in stuck_ids if d in by_id]
-        dense, dense_darts = _dense_group(stuck)
+        further = answer.data.get("further_dart") if answer else "offen"
+        visit_id = entry["visit_id"] if entry["visit_id"] in known_visits else None
+        if visit_id is None:
+            before, stuck = None, []
+            dense, dense_darts, dense_reason = UNKNOWN, [], "durchgang_unbekannt"
+        else:
+            stuck_ids = stuck_before(visit_id, entry["seq"])
+            before = len(stuck_ids)
+            stuck = [_stuck_dart(by_id[d]) for d in stuck_ids if d in by_id]
+            dense, dense_darts, dense_reason = _dense_group(stuck, possible.get(further))
+        # Wurde der weitere Dart gebucht? false nur belegt (danach im Durchgang kein Dart mehr gebucht), null ohne
+        # weiteren Dart (Antwort nein), sonst „unbekannt“.
+        if further == "nein":
+            booked_later = None
+        elif further == "ja" and visit_id is not None \
+                and not any(seq > entry["seq"] for seq, _ in final_booked.get(visit_id, ())):
+            booked_later = False
+        else:
+            booked_later = UNKNOWN
         capture = links.get(entry["command_id"]) if entry["command_id"] else None
         reason = None
         if capture is None:
@@ -290,17 +384,43 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
             "key": entry["key"], "source": entry["source"], "event_seq": entry["seq"],
             "at": entry["at"], "at_iso": _iso(entry["at"]),
             "match_id": view.match_id, "visit_id": visit_id, "visit_no": _visit_no(visit_id),
-            "player": players.get(visit_id), "darts_booked_before": before, "dart_no": before + 1,
+            "player": players.get(visit_id), "darts_booked_before": before,
+            "dart_no": before + 1 if before is not None else None,
             "evidence": entry["evidence"], "note": entry["note"] or (answer.data.get("note") if answer else None),
-            "further_dart": answer.data.get("further_dart") if answer else "offen",
+            "further_dart": further, "further_dart_booked": booked_later,
             "capture": capture, "capture_reason": reason,
             "stuck_darts": stuck, "dense_group": dense, "dense_group_darts": dense_darts,
+            "dense_group_reason": dense_reason,
         })
     ambiguities.sort(key=lambda a: (a["at"], a["key"]))
     total_darts = sum(counts.values()) - counts["entfernt"]
     answer_counts = {name: sum(1 for a in ambiguities if a["further_dart"] == name)
                      for name in (*FURTHER_DART, "offen")}
     meta_now = current_meta(annotations)
+
+    # Tatsächliche Darts (Bezugsgröße der Quote je 100 Darts) und dichte Gruppen je Durchgang, als belegte Spannen.
+    unbooked_min = unbooked_max = 0
+    groups_min = groups_max = visits_unknown = 0
+    for visit_id in players:
+        booked = final_booked.get(visit_id, [])
+        here = [a for a in ambiguities if a["visit_id"] == visit_id]
+        maybe = sum(1 for a in here if a["further_dart"] in possible)
+        proven = 1 if any(a["further_dart_booked"] is False for a in here) else 0
+        extra_max = max(proven, min(MAX_DARTS_PER_VISIT - len(booked), maybe))
+        unbooked_min += proven
+        unbooked_max += extra_max
+        positions = []
+        for _, dart in booked:
+            position = dart.corrected_position if dart.corrected_position is not None else dart.position
+            positions.append([float(position[0]), float(position[1])] if position is not None else None)
+        low, high = _visit_groups(positions, extra_max)
+        groups_min, groups_max = groups_min + low, groups_max + high
+        visits_unknown += low != high
+    unbooked_max += sum(1 for a in ambiguities if a["visit_id"] is None and a["further_dart"] in possible)
+    actual = (total_darts + unbooked_min, total_darts + unbooked_max)
+    cases = (len(ambiguities), len(ambiguities))
+    per_100, per_100_range = _rate(cases, actual, 100.0)
+    per_100_booked, _ = _rate(cases, (total_darts, total_darts), 100.0)
     dense_counts = {"ja": 0, "nein": 0, UNKNOWN: 0}
     groups: dict[tuple, dict] = {}
     for item in ambiguities:
@@ -312,6 +432,8 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
                 "ambiguities": 0, "further_dart": {name: 0 for name in (*FURTHER_DART, "offen")}})
             group["ambiguities"] += 1
             group["further_dart"][item["further_dart"]] += 1
+    in_dense = (dense_counts["ja"], dense_counts["ja"] + dense_counts[UNKNOWN])
+    per_group, per_group_range = _rate(in_dense, (groups_min, groups_max), 1.0)
     return {
         "schema": SCHEMA,
         "generated_at": generated_at,
@@ -323,19 +445,32 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
         "darts": darts,
         "ambiguities": ambiguities,
         "counts": {"darts": total_darts, **counts, "ambiguities": len(ambiguities), "further_dart": answer_counts,
-                   "ambiguities_per_100_darts": round(len(ambiguities) / total_darts * 100, 2) if total_darts else None,
+                   "darts_actual": {"value": actual[0] if actual[0] == actual[1] else UNKNOWN,
+                                    "min": actual[0], "max": actual[1], "booked": total_darts,
+                                    "unbooked_confirmed": unbooked_min,
+                                    "unbooked_possible": unbooked_max - unbooked_min},
+                   "ambiguities_per_100_darts": per_100,
+                   "ambiguities_per_100_darts_range": per_100_range,
+                   "ambiguities_per_100_booked_darts": per_100_booked,
                    "dense_group": dense_counts,
-                   "per_dense_group": sorted(groups.values(), key=lambda g: g["group_id"])},
+                   "dense_groups": {"value": groups_min if groups_min == groups_max else UNKNOWN,
+                                    "min": groups_min, "max": groups_max, "visits_unknown": visits_unknown},
+                   "ambiguities_in_dense_groups": {"min": in_dense[0], "max": in_dense[1]},
+                   "ambiguities_per_dense_group": per_group,
+                   "ambiguities_per_dense_group_range": per_group_range,
+                   "per_dense_group": sorted(groups.values(), key=lambda g: g["group_id"]),
+                   "definitions": DEFINITIONS},
         "notes": ["richtig = ausdrücklich bestätigtes Feld; korrigiert = Nutzerkorrektur laut Spielverlauf; "
                   "unklar = ausdrücklich unklar; offen = keine Angabe (keine Wahrheit).",
                   "tip_position_mm ist eine Lagemessung des Nutzers und bestätigt kein Feld.",
                   "unklar bleibt nach einer späteren Korrektur bestehen; das korrigierte Feld steht in current_field.",
-                  "Mehrdeutigkeiten des Workers haben derzeit keine Capture-Referenz (capture: null, capture_reason); "
-                  "Nachfolgearbeit PK-19b (Ereignisaufnahme aus dem RAM-Ringpuffer) bzw. Worker-Erweiterung nach dem "
-                  "PK-16k-Merge.",
-                  "dense_group: Spitzenabstand < 15 mm unter den steckenden Darts des Besuchs zum Zeitpunkt der "
-                  "Mehrdeutigkeit; Lage = korrigierte Lage, sonst erkannte Lage; fehlt eine Lage und gibt es kein "
-                  "bekanntes dichtes Paar, lautet die Angabe \"unbekannt\"."],
+                  "Mehrdeutigkeiten des Workers haben noch keine Aufnahme-Referenz (capture: null, capture_reason); "
+                  "Nachfolgearbeit PK-19c (E-51), Pflicht vor dem nächsten Spieltest; siehe limitations.",
+                  "darts_actual, dense_group und dense_groups: Zahl nur mit Beleg, sonst \"unbekannt\" mit Spanne bzw. "
+                  "Grund; Definitionen in counts.definitions.",
+                  "meta_source = rueckwirkend: Wurfart/Dartmodell wurden erst nach dem Dart angegeben und sind "
+                  "unbelegt übernommen."],
+        "limitations": LIMITATIONS,
     }
 
 

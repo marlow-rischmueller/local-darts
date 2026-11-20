@@ -46,7 +46,8 @@ def prepared(page, server):
 def test_late_get_response_never_overwrites_a_successful_write(page, server):
     """Befund 9: GET zurückhalten, POST 'Richtig' abschließen, GET freigeben: die Anzeige bleibt 'richtig'."""
     mid = prepared(page, server)
-    page.js("window.delayGet = true; document.getElementById('players').append(document.createElement('span'))")
+    # Runde 3: Nachgeladen wird nur bei veraltetem Stand (höhere angezeigte Spielrevision), nicht bei jedem Rendern.
+    page.js("window.delayGet = true; document.getElementById('game').dataset.revision = '1000000'")
     page.wait("window.getReady === true", "GET zurückgehalten")
     page.js("window.delayGet = false")
     page.click(".confirm-dart [data-action=richtig]")

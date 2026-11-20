@@ -72,8 +72,13 @@ export function summaryText(doc) {
   const c = doc?.counts;
   if (!c) return "";
   const per = c.ambiguities_per_100_darts;
+  const range = c.ambiguities_per_100_darts_range;
+  // „unbekannt“ (Runde 3): die tatsächliche Dartzahl ist offen; dann die belegte Spanne statt einer erfundenen Zahl.
+  const rate = per === "unbekannt"
+    ? (Array.isArray(range) ? ` (${range[0]} bis ${range[1]} je 100 Darts, Antworten offen)` : " (je 100 Darts: unbekannt)")
+    : ` (${per} je 100 Darts)`;
   const ambiguity = `${c.ambiguities} Mehrdeutigkeit${c.ambiguities === 1 ? "" : "en"}`
-    + (per === null || per === undefined ? "" : ` (${per} je 100 Darts)`);
+    + (per === null || per === undefined ? "" : rate);
   return `Darts: ${c.richtig} richtig, ${c.korrigiert} korrigiert, ${c.unklar} unklar, ${c.offen} offen · ${ambiguity}`;
 }
 
@@ -116,6 +121,37 @@ export function createGate() {
     bump: () => { generation += 1; return generation; },
     isCurrent: (ticket) => ticket === generation,
   };
+}
+
+// Abgleich Anzeige <-> Server (Runde 3, Review 2 Befund 3). Invariante I-A: Nach jeder Ruhephase (kein Schreibvorgang
+// läuft) zeigt der Bestätigungsbereich einen Serverstand, der jünger ist als jede beobachtete Spieländerung und jeder
+// eigene Schreibvorgang. Dazu wird nie eine Änderung verworfen, sondern ein Nachladen „geschuldet“ (`owed`):
+//  - changed(): Spieländerung beobachtet. Schuld entsteht immer; true = jetzt nachladen (kein Schreibvorgang läuft).
+//  - ticket()/accept(t): Nachladen beginnt (übernimmt die Schuld) bzw. Antwort prüfen; eine von einem Schreibvorgang
+//    überholte Antwort wird verworfen und die Schuld kehrt zurück.
+//  - failed(): Ergebnis unbekannt (Netzfehler, Ablehnung): Schuld entsteht.
+//  - writeStart()/writeEnd(ok): Schreibvorgang; writeEnd liefert true, wenn jetzt nachgeladen werden muss.
+export function createSync() {
+  let generation = 0;
+  let writing = 0;
+  let owed = false;
+  return {
+    changed: () => { owed = true; return writing === 0; },
+    ticket: () => { owed = false; return generation; },
+    accept: (ticket) => { if (ticket === generation) return true; owed = true; return false; },
+    failed: () => { owed = true; },
+    writeStart: () => { writing += 1; generation += 1; },
+    writeEnd: (ok) => { writing = Math.max(0, writing - 1); generation += 1; if (!ok) owed = true; return writing === 0 && owed; },
+    get busy() { return writing > 0; },
+    get owed() { return owed; },
+  };
+}
+
+// Ist das Dokument älter als der beobachtete Spielstand? (Revision des Spiels, vom Spielbildschirm gemeldet.)
+export function docIsStale(doc, matchId, observedRevision) {
+  if (!doc || doc.match_id !== matchId) return true;
+  const revision = doc.match?.revision;
+  return !Number.isFinite(observedRevision) || !Number.isFinite(revision) || revision < observedRevision;
 }
 
 // Der Spitzenmodus gilt nur, solange der Testmodus an ist und der Dart noch existiert und nicht entfernt ist.

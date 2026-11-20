@@ -136,6 +136,16 @@ Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert.
    (auch `DUPLICATE`) und bei `link_capture` aus dem persistierten Zustand abgeleitet; abgelehnte Anfragen ändern ihn nicht.
 7. **Bekannte Lücke (E-48):** Der Vision-Worker liefert derzeit keine Aufnahme zu Mehrdeutigkeiten (`kamera_zuordnung_unklar`);
    Capture-Referenzen gibt es nur für gebuchte Darts. Der Bridge-Test mit eingespeister Boardreferenz ist ein Vertragstest.
-   Nachfolge: PK-19b (Ereignisaufnahme aus dem RAM-Ringpuffer) bzw. Worker-Erweiterung nach dem PK-16k-Merge.
+   Nachfolge: PK-19c (Worker-Erweiterung nach dem PK-16k-Merge, E-51, Pflicht vor dem nächsten Spieltest; Export: `limitations`).
 8. **Wirkung auf das Spiel:** keine. Annotationen sind Meta-Information; Fehler beim Schreiben der Annotation oder der Exportdatei
    (`<data-dir>/confirmations/<match_id>.json`) verändern weder Spielstand noch Spielbericht. Standard ist ausgeschaltet.
+9. **Runde 3 (Formatversion `localdarts.pk19a-confirmation/3`, additiv gegenüber /2):** `counts.darts_actual`
+   ({value, min, max, booked, unbooked_confirmed, unbooked_possible}), `counts.ambiguities_per_100_darts` bezogen auf
+   tatsächliche Darts (Zahl oder `"unbekannt"`) mit `ambiguities_per_100_darts_range`, `ambiguities_per_100_booked_darts`,
+   `counts.dense_groups` ({value, min, max, visits_unknown}), `ambiguities_in_dense_groups` ({min, max}),
+   `ambiguities_per_dense_group(_range)`; je Mehrdeutigkeit `further_dart_booked` und `dense_group_reason`; je Dart
+   `meta_source`; oben `definitions` und `limitations`. Geänderte Bedeutung: `dense_group` ist ohne Antwort „nein“ oder bei
+   fehlender Lage `"unbekannt"` statt false; bei unbekanntem Besuch sind `visit_id`, `darts_booked_before`, `dart_no` null.
+   Speicher: nur Schemaversion `"1"`/`"2"` (kanonisch), geprüft über eine nur lesende Verbindung vor jeder Änderung; gilt
+   auch für `create_backup`, `verify` und `restore`. Die API-Endpunkte bleiben unverändert. Einzelheiten:
+   `docs/m3/PK-19a-bestaetigungsmodus.md` §5.

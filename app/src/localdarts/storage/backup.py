@@ -25,7 +25,7 @@ from typing import Any
 
 from localdarts.game import Event, Match
 
-from .store import SCHEMA_VERSION, EventStore, RestoreInterruptedError, StorageError
+from .store import SCHEMA_VERSION, EventStore, RestoreInterruptedError, StorageError, check_version, parse_version
 
 FORMAT_VERSION = 1
 DB_NAME = "localdarts.db"
@@ -306,10 +306,11 @@ def _check_db(path: Path, problems: list[str]) -> int | None:
             if row is None:
                 problems.append("Schemaversion fehlt")
                 return None
-            version = int(row[0])
-            if version > SCHEMA_VERSION:
+            version = parse_version(row[0])  # streng: nur kanonische Schreibweise (Review 2, Befund 4)
+            if version is not None and version > SCHEMA_VERSION:
                 problems.append(f"Schemaversion {version} ist neuer als unterstützt ({SCHEMA_VERSION})")
                 return version
+            check_version(row[0])  # nur 1 oder 2
             EventStore._verify_schema(conn)
             expected_fk = [(0, 0, "matches", "match_id", "match_id", "NO ACTION", "NO ACTION", "NONE")]
             if conn.execute("PRAGMA foreign_key_list(events)").fetchall() != expected_fk:
@@ -350,8 +351,17 @@ def verify_backup(path: Path) -> VerifyResult:
 
 # --- Erstellen ---------------------------------------------------------------------------
 def _snapshot(source: Path, dest: Path) -> int:
-    """Online-Backup als genau ein Schritt: Lesesnapshot, endet an einem Commit. Ergebnis ohne WAL."""
+    """Online-Backup als genau ein Schritt: Lesesnapshot, endet an einem Commit. Ergebnis ohne WAL.
+
+    Die Quelle wird nur gelesen; eine nicht unterstützte Schemaversion (nur 1 und 2) bricht vor dem Kopieren ab."""
     with closing(sqlite3.connect(_db_uri(source, "mode=ro"), uri=True, timeout=5.0)) as src:
+        row = src.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
+        if row is None:
+            raise BackupError("Quelle enthält keine Schemaversion")
+        try:
+            check_version(row[0])
+        except StorageError as exc:
+            raise BackupError(f"Quelle nicht sicherbar: {exc}") from exc
         with closing(sqlite3.connect(str(dest), isolation_level=None)) as out:
             src.backup(out)
             if out.execute("PRAGMA journal_mode=DELETE").fetchone()[0].lower() != "delete":
@@ -359,7 +369,7 @@ def _snapshot(source: Path, dest: Path) -> int:
             row = out.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
     if row is None:
         raise BackupError("Quelle enthält keine Schemaversion")
-    return int(row[0])
+    return check_version(row[0])
 
 
 def _copy_extras(extra_files: Sequence[Path], files_dir: Path) -> None:

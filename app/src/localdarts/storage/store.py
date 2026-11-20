@@ -14,6 +14,8 @@ from pathlib import Path
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
 
 SCHEMA_VERSION = 2  # v2 (PK-19a): additive Tabelle `annotations`; v1-Dateien werden beim Öffnen migriert
+# Invariante I-S: Nur diese Versionen werden geöffnet, gesichert und geprüft, und zwar vor jeder Änderung.
+SUPPORTED_VERSIONS = (1, 2)
 
 _SCHEMA_V1 = (
     "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
@@ -162,6 +164,28 @@ def _inside_git_repo(path: Path) -> bool:
     return any(_is_git_dir(parent) for parent in (path.parent, *path.parent.parents))
 
 
+def parse_version(value) -> int | None:
+    """Schemaversion streng lesen: nur die kanonische Dezimalschreibweise einer positiven Zahl ("1", "2", "99").
+
+    Alles andere ("0", "-1", "01", " 1", "+1", "1.0", leer, Zahl statt Text) ist None. `int()` allein war
+    zu nachsichtig (Review 2, Befund 4)."""
+    if type(value) is not str or not value.isascii() or not value.isdigit() or value.startswith("0"):
+        return None
+    return int(value)
+
+
+def check_version(value) -> int:
+    """Liefert 1 oder 2; sonst StorageError (neuere Version) bzw. CorruptDatabaseError (unbekannte Schreibweise)."""
+    version = parse_version(value)
+    if version is None:
+        raise CorruptDatabaseError(f"Schemaversion nicht unterstuetzt: {value!r}")
+    if version > SCHEMA_VERSION:
+        raise StorageError(f"Schemaversion {value} ist neuer als unterstuetzt")
+    if version not in SUPPORTED_VERSIONS:
+        raise CorruptDatabaseError(f"Schemaversion nicht unterstuetzt: {value!r}")
+    return version
+
+
 def _is_corruption(exc: sqlite3.Error, *, schema_error: bool = False) -> bool:
     """Nur Format-, Integritaets- (und beim Oeffnen Schema-)Fehler gelten als Beschaedigung."""
     name = getattr(exc, "sqlite_errorname", None) or ""
@@ -187,6 +211,7 @@ class EventStore:
         self._stale: sqlite3.Connection | None = None
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
+        EventStore._precheck(path)  # nur lesend: abgelehnte Dateien bleiben byte-identisch (auch -wal)
         try:
             conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         except sqlite3.Error as exc:
@@ -205,6 +230,43 @@ class EventStore:
             conn.close()
             raise
         self._conn = conn
+
+    @staticmethod
+    def _precheck(path: Path) -> None:
+        """Prüfung einer vorhandenen Datei über eine Nur-Lese-Verbindung, vor jeder Schreibverbindung.
+
+        Eine Schreibverbindung überträgt beim Schließen ein vorhandenes -wal in die Datei (Checkpoint) und ändert so
+        auch eine abgelehnte Datei. Die Nur-Lese-Verbindung liest das -wal mit, schreibt aber nie; ein dabei neu
+        angelegtes -shm wird bei Ablehnung wieder entfernt."""
+        if not path.is_file() or path.stat().st_size == 0:
+            return
+        shm = Path(f"{path}-shm")
+        had_shm = os.path.lexists(shm)
+        rejected = True
+        try:
+            try:
+                conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, check_same_thread=False)
+            except sqlite3.Error as exc:
+                raise StorageError(f"Datenbank nicht zu öffnen: {exc}") from exc
+            try:
+                result = [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()]
+                if result != ["ok"]:
+                    raise CorruptDatabaseError(f"integrity_check: {result[:3]}")
+                if conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchone()[0]:
+                    EventStore._verify_schema(conn)
+            except sqlite3.Error as exc:
+                if _is_corruption(exc, schema_error=True):
+                    raise CorruptDatabaseError(f"Datenbank beschädigt: {exc}") from exc
+                raise StorageError(f"Datenbank nicht nutzbar: {exc}") from exc
+            finally:
+                conn.close()
+            rejected = False
+        finally:
+            if rejected and not had_shm:
+                try:
+                    shm.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     @staticmethod
     def _initialize(conn: sqlite3.Connection) -> None:
@@ -243,10 +305,7 @@ class EventStore:
     @staticmethod
     def _stored_version(conn: sqlite3.Connection) -> int | None:
         row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
-        try:
-            return int(row[0]) if row else None
-        except (TypeError, ValueError):
-            return None
+        return parse_version(row[0]) if row else None
 
     @staticmethod
     def _migrate(conn: sqlite3.Connection) -> None:
@@ -276,12 +335,7 @@ class EventStore:
         row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
         if row is None:
             raise CorruptDatabaseError("Schemaversion fehlt")
-        try:
-            version = int(row[0])
-        except (TypeError, ValueError) as exc:
-            raise CorruptDatabaseError("Schemaversion unlesbar") from exc
-        if version > SCHEMA_VERSION:
-            raise StorageError(f"Schemaversion {row[0]} ist neuer als unterstuetzt")
+        version = check_version(row[0])  # nur 1 oder 2, streng (Review 2, Befund 4)
         expected_columns = dict(_COLUMNS)
         if version >= 2:
             lacking = {"annotations", "annotations_no_update", "annotations_no_delete", "annotations_no_replace"} - names
@@ -371,7 +425,7 @@ class EventStore:
         rows = self._read("SELECT value FROM schema_meta WHERE key='schema_version'")
         if not rows:
             raise CorruptDatabaseError("Schemaversion fehlt")
-        return int(rows[0][0])
+        return check_version(rows[0][0])
 
     def probe(self) -> None:
         """Probeschreiben in einer zurückgerollten Transaktion; StorageError bei Misserfolg."""

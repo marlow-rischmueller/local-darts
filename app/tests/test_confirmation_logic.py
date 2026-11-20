@@ -43,7 +43,7 @@ def meta(d, **data):
 def test_empty_game_document_shape():
     d = driver()
     document = doc(d, [])
-    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/2"
+    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/3"
     assert document["match_id"] == MID
     assert document["meta"] == {"confirmation_mode": False, "throw_mode": None, "dart_model": None}
     assert document["darts"] == [] and document["ambiguities"] == []
@@ -222,7 +222,10 @@ def test_worker_lock_event_is_listed_with_visit_dart_number_and_time():
     assert item["player"] == "Anna" and item["darts_booked_before"] == 2 and item["dart_no"] == 3
     assert item["further_dart"] == "offen" and item["at_iso"].endswith("Z")
     assert document["counts"]["ambiguities"] == 1 and document["counts"]["further_dart"]["offen"] == 1
-    assert document["counts"]["ambiguities_per_100_darts"] == 50.0  # 1 Fall bei 2 Darts
+    # Runde 3 (I-Z): unbeantwortet kann ein dritter, ungebuchter Dart stecken: 1 Fall bei 2 oder 3 tatsächlichen Darts.
+    assert document["counts"]["ambiguities_per_100_booked_darts"] == 50.0  # 1 Fall bei 2 gebuchten Darts
+    assert document["counts"]["ambiguities_per_100_darts"] == "unbekannt"
+    assert document["counts"]["ambiguities_per_100_darts_range"] == [33.33, 50.0]
 
 
 def test_other_board_evidence_is_not_an_ambiguity():
