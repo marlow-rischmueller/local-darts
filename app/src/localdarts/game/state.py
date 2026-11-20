@@ -4,7 +4,8 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from .commands import Source
-from .config import MatchConfig
+from .checkout_hint import checkout_hint
+from .config import MatchConfig, OutRule
 from .dart import Segment, parse_segment
 from .events import REVISION_EVENTS, Event, EventType
 from .scoring import SLOTS_PER_VISIT, Scoreboard, Visit
@@ -88,6 +89,8 @@ class MatchView:
     warnings: tuple[str, ...]
     conflict_visit_ids: tuple[str, ...] = ()
     visit_phases: dict[str, VisitPhase] = field(default_factory=dict)
+    out_rule: OutRule = OutRule.DOUBLE
+    checkout_hint: tuple[str, ...] | None = None
 
 
 def _position(value) -> tuple[float, ...] | None:
@@ -303,6 +306,15 @@ class GameState:
         )
         return tuple(text for active, text in flagged if active)
 
+    def _checkout_hint(self, visit: Visit, scoreboard: Scoreboard, running: bool) -> tuple[str, ...] | None:
+        """Anzeigehilfe aus dem aktuell angezeigten Rest; nie bei Bust, Checkout oder Konflikt."""
+        if not running or visit.closed or visit.bust or visit.checkout or self.conflicts:
+            return None
+        if not scoreboard.in_open[visit.player]:
+            return None
+        left = SLOTS_PER_VISIT - sum(not dart.removed for dart in visit.darts)
+        return checkout_hint(scoreboard.scores[visit.player], left, self.config.out_rule)
+
     def view(self) -> MatchView:
         visit = self.current
         scoreboard = self.scoreboard
@@ -332,4 +344,6 @@ class GameState:
             warnings=self._warnings(),
             conflict_visit_ids=tuple(self.conflicts),
             visit_phases={each.visit_id: self._visit_phase(each) for each in self.visits},
+            out_rule=self.config.out_rule,
+            checkout_hint=self._checkout_hint(visit, scoreboard, running),
         )

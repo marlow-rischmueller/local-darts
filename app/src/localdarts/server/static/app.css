@@ -93,6 +93,7 @@ h2 { font-size: 1.1em; }
 .rest { grid-row: 1 / span 2; grid-column: 2; font-size: 13vmin; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .card.active .rest { color: var(--accent); }
 .legs { color: var(--dim); font-size: 0.8em; }
+.checkout { grid-column: 1 / -1; color: var(--ok); font-size: 1.6em; font-weight: 800; letter-spacing: 0.04em; }
 
 .visit { display: grid; grid-template-columns: 1fr auto; gap: var(--gap); align-items: center; }
 .slots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gap); }
