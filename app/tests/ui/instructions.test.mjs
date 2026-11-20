@@ -181,7 +181,7 @@ test("unknown board, partial removal and discarded dart explain complete removal
     await ui.message({ type: "state", state: state({ revision: board === "TEILENTNAHME" ? 2 : 3, board, armed: false }) });
     removeDarts(text());
     assert.match(text(), /Board.*prüfen/i);
-    assert.match(text(), /Board leer.*Anzeige bleibt.*Aufnahme mit.*Weiter.*bestätigen/i);
+    assert.match(text(), /Board leer.*Anzeige bleibt.*Aufnahme mit.*Nächster Spieler.*manuell bestätigen.*bestätigen/i);
     assert.doesNotMatch(text(), /Leerbild neu aufnehmen/i, "no unavailable recovery action");
     assert.doesNotMatch(text(), /weiterwerfen|bereit.*dart/i);
   }
