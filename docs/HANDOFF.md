@@ -137,7 +137,8 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   Opus-High-Spezialist** (Ursachenanalyse + Fix, Belege `.local/pk19a-r3/`) fertig: `f0a8af8` (E-53, Schema /3, 98+7 neue Tests rot auf 289ed16, Node 357). **Review 3 läuft** (frischer Sonnet-High-Reviewer, Codex-Kontingent für PK-16k reserviert; Bericht `.local/reviews/pk19a-review-3.md`).
   **Review 3 NACHBESSERN** (3× MITTEL: verlorener Klick durch Neurendern, Zähler/Nenner dichte Gruppe auf
   verschiedener Basis, Mehrdeutigkeit ohne Revisionssprung nicht angezeigt; 3× NIEDRIG). I-S bestätigt. **Runde 4**
-  durch denselben Opus-High-Spezialisten läuft (Belege `.local/pk19a-r4/`).
+  durch denselben Opus-High-Spezialisten fertig: `a47229b` (E-54, Schema /4, 178 neue Tests rot auf f0a8af8, Node 357).
+  **Review 4 läuft** (frischer Sonnet High, Bericht `.local/reviews/pk19a-review-4.md`).
 - **PK-16k Runde 8 fertig** `470a64e` (Codex Session `01a1fa23-8653-7c72-b64a-8bbf1bc63ab7`, `.local/reviews/pk16k-impl-8.md`):
   Review-4-Repro rot auf R7 (64 rot) → grün; SQLite 481/1; 1756 grün, 3 Drift-xfail, 1 Skip; Echtdaten 121/121, 53/53,
   LEER 32/32; Replay 244/244, Feed 180/180. Dichte Verdeckung sperrt 2/20 → 18/20, N4 bleibt aktiv getestetes Restrisiko
