@@ -44,6 +44,12 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
 - **PK-16k Runde 5 fertig** (`8975859`, nur Tests/Doku, `vision/src` hashgleich): 112 grün, 6 strikte xfail (E-44),
   12 neue aktive Archiv-Sicherheitsfälle. Managertests dateiweise laufen (`.local/pk16j/pk16k-r5-manager/summary.txt`),
   danach Review 3 Codex High (Prompt `.local/reviews/pk16k-review-prompt-3.md`).
+- **Managertests PK-16k R5 durch RAM-Schutz von Claude Code abgebrochen** (parallel liefen Edge/App-Suite des
+  PK-18b-Agenten): grün motion 39+6 xfail, empty 65, outage 499, machine 89, live_worker 57, pk16c_entnahme 28+3 xfail,
+  pk16c_review1 14, pk16c_live_replay 2, replay_timing 8, reference_recapture 125. **`test_detection_safety_sweep.py`
+  unvollständig: nach 51 Tests ein `F` (Test 53) direkt vor dem Abbruch** – Ursache ungeklärt (möglich MemoryError
+  unter Speicherdruck; Codex meldete die Datei 94 grün). App-Teil nicht gelaufen. Neustart nur auf Nutzeranweisung
+  (Systemvorgabe nach Speicherabbruch). Lehre: keine Vision-Testreihe parallel zu einem Agenten mit Edge/App-Suite.
 - **PK-16k Runde 4 fertig** (Bericht `.local/reviews/pk16k-impl-4.md`, Worktree-Commit **`ca396eb`**): Rauschen
   (gleiches Bewegungsmaß für Barriere und `_moved`), Doppelbuchung (Freigabe nur mit gemeinsamer Bewegung + Ruhe),
   Replay-Lückenhelfer (Lücke > 1 s ⇒ Ausfall). 1147 grün, **6 rot** (Archiv ohne kontinuierlichen Strom), Matrix 499,
