@@ -343,7 +343,7 @@ def test_real_removals_are_motion(real_scenes) -> None:
     assert missed == [], f"keine Bewegung bei {len(missed)} von {total} Entnahmen: {missed[:10]}"
 
 
-def _cyclic_scene(path, cameras, base, infos, timed=False):
+def _cyclic_scene(path, cameras, base, infos, timed=False, audit=None):
     """Alle Burstbilder zyklisch, echte Maschine und Standardzeiten, frischer Start je Szene."""
     from localdarts_vision.evaluation.automat import FRAME_STEP_S, rest_steps
     from localdarts_vision.evaluation.truth import read_frame, state_dir
@@ -354,21 +354,17 @@ def _cyclic_scene(path, cameras, base, infos, timed=False):
     config = MachineConfig()
     machine = DetectionMachine(base, config)
     machine.set_empty_reference({c: read_frame(state_dir(path, empty.state_id), c, 0) for c in cameras})
-    step = 0
     previous = empty
-    clock = ReplayClock(path, cameras)
+    clock = ReplayClock(path, cameras, audit)
+    clock.reference(empty.state_id)
     for info in infos[infos.index(empty) + 1:]:
         burst = _burst(path, cameras, info.state_id)
         assert burst, f"keine Burstbilder: {info.state_id}"
         events = []
-        if timed:
-            clock.select(info.state_id)
+        clock.select(info.state_id)
         for i in range(len(burst) + rest_steps(config)):
-            at = round(step * FRAME_STEP_S, 6)
             frames = burst[i % len(burst)]
-            events.extend(machine.feed_timed(frames, at, clock.times(at, cyclic=True)) if timed
-                          else machine.feed(frames, at))
-            step += 1
+            events.extend(clock.feed(machine, frames, timed=timed, cyclic=True))
         yield previous, info, events, machine.state
         previous = info
 
