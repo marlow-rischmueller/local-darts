@@ -1,7 +1,7 @@
 # PK-18b: Komfortablere Trefferkorrektur
 
-Stand: 20.11.2026, Runde 3 (Nachbesserung nach Review 2), ohne Eigenfreigabe; unabhängiges Review steht aus.
-Basis: Branch `feature/pk18b-korrektur`, Basis-Commit `644e462`, Runde 1: `9e7bd87`, Runde 2: `13e5e06`.
+Stand: 20.11.2026, Runde 4 (Nachbesserung nach Review 3), ohne Eigenfreigabe; unabhängiges Review steht aus.
+Basis: Branch `feature/pk18b-korrektur`, Basis-Commit `644e462`, Runde 1: `9e7bd87`, Runde 2: `13e5e06`, Runde 3: `774a489`.
 
 ## Ziel
 
@@ -44,11 +44,21 @@ Vorschau und gesendetes Segment werden aus derselben auf 0,01 mm gerundeten Posi
 
 ### Klicksperre nach dem Ziehen
 
-Nach einem echten Ziehen mit der Maus folgt dem `pointerup` ein `click` auf dem Board, das keine zweite Korrektur auslösen darf.
-Dafür gibt es eine ereignisbasierte Sperre (`app.clickGuard`, kein Zeitfenster): Sie wird nur beim Loslassen nach einem Ziehen gesetzt
-(nicht bei Auswahl-Tippen, `tap_outside`, Abbruch), gilt genau für das unmittelbar folgende `click` und wird bei jedem
-folgenden `pointerdown` auf dem Board zurückgesetzt. Touch-Ziehen erzeugt kein `click`; die Sperre bleibt dann bis zum nächsten
-`pointerdown` offen und verschluckt keine spätere Eingabe. Damit gehen auch Klicks unmittelbar nach dem Auswählen oder Ziehen nicht verloren.
+Nach einer Geste, die gezogen hat, folgt dem `pointerup` mit der Maus ein `click` auf dem Board, das keine Korrektur auslösen darf
+(sonst würde ein abgebrochenes Ziehen bei gewähltem Dart über den alten Klickweg doch eine Korrektur auf den Loslasspunkt senden).
+Die Sperre ist ereignisbasiert (`app.clickGuard`, kein Zeitfenster). Die Geste merkt sich selbst, ob sie gezogen hat (`ctx.dragged`, gesetzt
+ab Eintritt in `dragging`) oder abgebrochen wurde (`ctx.aborted`, gesetzt bei Escape während die Geste läuft). Die Sperre wird gesetzt beim Loslassen,
+bei `pointercancel`/`lostpointercapture` und in `abortGesture` (`blur`, `visibilitychange`, Maus ohne Taste), jeweils wenn die Geste gezogen hat oder abgebrochen wurde.
+Sie gilt für genau das folgende `click` und wird bei jedem `pointerdown` auf dem Board zurückgesetzt. Auswahl-Tippen und `tap_outside` setzen sie nicht.
+Touch-Ziehen erzeugt kein `click`; die Sperre bleibt dann bis zum nächsten `pointerdown` offen und verschluckt keine spätere Eingabe.
+
+### Verschiebung des Boards durch den Statustext
+
+Der Statustext über dem Board (`#turn-status`) wechselt je Dart zwischen kurz und lang; gemessen springt das Board dabei um 21 px je Zeile
+(auf dem Telefon bis zu 5 Zeilen). `app.css` reserviert deshalb eine Mindesthöhe: bis 500 px Breite 6,3 em (rund 100 px, vier Zeilen), von 501 bis 1000 px 3,7 em
+(zwei Zeilen), darüber keine. Auf breiten Anzeigen (TV, 1280 px) bleibt ein Sprung nur bei dem seltenen langen Text (Board prüfen/Teilentnahme).
+Zusätzlich liest jedes Neuzeichnen während einer laufenden Geste das Boardrechteck neu (`refreshRect()` am Ende von `renderBoard`), damit
+eine Verschiebung durch Statustext oder Meldung die Zeigerposition nicht verfälscht.
 
 ### Scrollen auf Touchgeräten
 
@@ -116,7 +126,7 @@ Die Lupe ist ein `<use>` der Boardgrafik in einem zweiten `<svg>` mit verschoben
   TV-Größen, keine Neuaufbau-Mutationen beim Ziehen. Regressionen aus Review 1: Enter auf „Abbrechen“ und „Nächster
   Spieler“ sendet keine Korrektur; Tippen 12 mm und 18 mm neben Markern auf Telefonbreite korrigiert über den alten
   Klickweg, Tippen innerhalb 8 mm wählt nur aus; `touch-action` nur mit ziehbaren Markern; Scrollen während des Ziehens;
-  Mausbewegung ohne Taste und `blur` brechen ab; Marker-Fokus bleibt nach `render()`; `aria-live` wird gedrosselt. Regressionen aus Review 2: Klick 100 ms nach dem Auswählen eines Markers und 100 ms nach einem Touch-Ziehen wird nicht verworfen (genau eine Korrektur je Klick); Fokus-Wiederherstellung scrollt die Seite nicht (scrollY unverändert nach Zustandsupdate); die Wartemeldung verschwindet nach Abschluss.
+  Mausbewegung ohne Taste und `blur` brechen ab; Marker-Fokus bleibt nach `render()`; `aria-live` wird gedrosselt. Regressionen aus Review 2: Klick 100 ms nach dem Auswählen eines Markers und 100 ms nach einem Touch-Ziehen wird nicht verworfen (genau eine Korrektur je Klick); Fokus-Wiederherstellung scrollt die Seite nicht (scrollY unverändert nach Zustandsupdate); die Wartemeldung verschwindet nach Abschluss. Regressionen aus Review 3: Escape bzw. `blur` beim Ziehen mit über den Knopf gewähltem Dart und anschließendes Loslassen senden nichts, ebenso Escape im Modus `pressed`; danach korrigiert ein normaler Klick wieder; Verschiebung des Boards mitten in der Geste mit folgendem Neuzeichnen; Wartemeldung verschwindet auch nach einer Korrektur über den alten Klickweg.
 - Angepasst: `app/tests/ui/live-harness.mjs` (neuer Import), `app/tests/ui/instructions.test.mjs`
   (Knopfname statt „Weiter“), `app/tests/test_ui_static.py` (neue Datei in den Prüflisten).
 

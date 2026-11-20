@@ -474,3 +474,93 @@ def test_busy_notice_disappears_after_the_correction_finished(page, server):
     page.wait(f"{IDLE}", "Korrektur abgeschlossen")
     page.wait("!document.getElementById('notice').textContent.includes('noch gespeichert')", "Wartemeldung entfernt")
     assert len(corrections(page)) == 1
+
+
+def select_dart_by_button(page):
+    page.click(".slot[data-slot='0']")
+    page.wait("document.querySelector('.slot.selected') !== null", "Dart über den Knopf gewählt")
+
+
+def assert_normal_click_still_corrects(page, expected_posts):
+    mouse_click(page, client_of(page, [60.0, -134.0]))
+    page.wait(f"window.__posts.length === {expected_posts} && {IDLE}", "normaler Klick korrigiert wieder")
+
+
+def test_escape_during_drag_with_selected_dart_sends_nothing_on_release(page, server):
+    """Review 3 HOCH-1: Escape bricht ab; das Loslassen darf nicht über den alten Klickweg korrigieren."""
+    start(page, server)
+    select_dart_by_button(page)
+    a, b = drag(page, TIP, [60.0, -60.0], release=False)
+    page.wait("!document.getElementById('loupe').hidden", "Ziehen läuft")
+    press_key(page, "Escape")
+    page.wait("document.getElementById('loupe').hidden", "Vorschau verworfen")
+    mouse(page, "mouseReleased", b)
+    time.sleep(0.4)
+    assert posts(page) == []
+    assert_normal_click_still_corrects(page, 1)
+
+
+def test_blur_during_drag_with_selected_dart_sends_nothing_on_release(page, server):
+    """Review 3 HOCH-1: Fokusverlust beim Ziehen, dann Loslassen: keine Korrektur; danach geht der normale Klick."""
+    start(page, server)
+    select_dart_by_button(page)
+    a, b = drag(page, TIP, [60.0, -60.0], release=False)
+    page.wait("!document.getElementById('loupe').hidden")
+    page.js("window.dispatchEvent(new Event('blur'))")
+    page.wait("document.getElementById('loupe').hidden", "Ziehen bei Fokusverlust abgebrochen")
+    mouse(page, "mouseReleased", b)
+    time.sleep(0.4)
+    assert posts(page) == []
+    assert_normal_click_still_corrects(page, 1)
+
+
+def test_escape_while_pressed_before_dragging_sends_nothing_on_release(page, server):
+    """Review 3 HOCH-1 (c): Escape im Modus pressed (Greifzone 8 bis 12 mm neben dem Marker)."""
+    start(page, server)
+    select_dart_by_button(page)
+    a = client_of(page, [0.0, TIP[1] + 10.0])
+    mouse(page, "mouseMoved", a)
+    mouse(page, "mousePressed", a, pressed=True)
+    press_key(page, "Escape")
+    mouse(page, "mouseReleased", a)
+    time.sleep(0.4)
+    assert posts(page) == []
+    select_dart_by_button(page)
+    assert_normal_click_still_corrects(page, 1)
+
+
+def test_layout_shift_during_drag_is_followed_by_a_render(page, server):
+    """Review 3 NIEDRIG-2: Verschiebt sich das Board während der Geste und folgt ein Neuzeichnen, gilt das neue Rechteck."""
+    mid = start(page, server)
+    a, b = drag(page, TIP, [60.0, -60.0], release=False)
+    page.wait("!document.getElementById('loupe').hidden")
+    page.js("""(() => { const s = document.createElement('div'); s.id = 'spacer'; s.innerHTML = '<br><br><br><br><br>';
+      document.getElementById('game').insertAdjacentElement('afterbegin', s); })()""")
+    call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "record_dart", "command_id": "pk18b-shift", "visit_id": state(server, mid)["current_visit_id"],
+        "segment": "S5", "position": [-60.0, 100.0], "source": "MANUELL"})
+    page.wait("document.querySelectorAll('.game-marker[data-dart-id]').length === 2", "Neuzeichnen durch Serverzustand")
+    time.sleep(0.2)
+    mouse(page, "mouseReleased", b)
+    page.wait(f"window.__posts.length === 1 && {IDLE}", "Korrektur gesendet")
+    back = client_of(page, corrections(page)[0]["position"])
+    assert abs(back[0] - b[0]) < 2.5 and abs(back[1] - b[1]) < 2.5, (back, b)
+
+
+def test_busy_notice_is_cleared_after_a_correction_via_the_old_click_path(page, server):
+    """Review 3 NIEDRIG-3: Wartemeldung verschwindet auch nach einer Korrektur per Klick auf das Board."""
+    start(page, server)
+    page.js("""(() => { const f = window.fetch; window.fetch = async (...a) => {
+      const r = await f(...a);
+      if (String(a[1] && a[1].body).includes('correct_dart')) await new Promise((ok) => setTimeout(ok, 800));
+      return r; }; })()""")
+    select_dart_by_button(page)
+    mouse_click(page, client_of(page, [60.0, -134.0]))  # alter Klickweg, Antwort verzögert
+    page.wait("window.__posts.length === 1", "Korrektur gesendet")
+    time.sleep(0.2)  # Serverzustand ist da (Marker an der neuen Position), die Antwort des Browsers noch nicht
+    moved = client_of(page, [60.0, -134.0])
+    mouse(page, "mousePressed", moved, pressed=True)  # Griff während die Korrektur läuft: Wartemeldung
+    mouse(page, "mouseReleased", moved)
+    page.wait("document.getElementById('notice').textContent.includes('noch gespeichert')", "Wartemeldung sichtbar")
+    page.wait(f"{IDLE}", "Korrektur abgeschlossen")
+    page.wait("!document.getElementById('notice').textContent.includes('noch gespeichert')", "Wartemeldung entfernt")

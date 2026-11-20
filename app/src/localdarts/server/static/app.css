@@ -153,6 +153,10 @@ h2 { font-size: 1.1em; }
 /* Live board: same DOM in both orientations, no state loss when rotating. */
 #game { font-size: clamp(14px, 1.8vmin, 42px); grid-template-areas: "turn" "banner" "notice" "live" "players" "board" "visit" "pad" "actions" "details"; grid-template-rows: none; }
 .turn-status { grid-area: turn; margin: 0; padding: .45em .7em; border: .12em solid var(--accent); border-radius: .4em; background: var(--panel); color: var(--fg); font-size: 1.15em; font-weight: 700; overflow-wrap: anywhere; }
+/* Reservierte Zeilen: Der Statustext wechselt je Dart zwischen kurz und lang. Ohne Mindesthöhe springt das Board dabei
+   um Zeilen (gemessen 21 px je Zeile) und verschiebt sich auch mitten in einer Ziehgeste. */
+@media (max-width: 500px) { .turn-status { min-height: 6.3em; } }
+@media (min-width: 501px) and (max-width: 1000px) { .turn-status { min-height: 3.7em; } }
 #board-panel { grid-area: board; min-width: 0; text-align: center; }
 #board-host { line-height: 0; position: relative; width: fit-content; max-width: 100%; margin-inline: auto; }
 .dartboard { display: block; width: min(90vw, 49vh); max-width: 100%; height: auto; margin: auto; }
