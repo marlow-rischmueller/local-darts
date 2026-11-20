@@ -239,6 +239,10 @@ def test_low_contrast_shaft_without_flight_is_below_motion_limit(width: int) -> 
 # --- Echte Bilder (lesend, nur dev/probe, ohne Daten übersprungen) --------------------------------------
 
 DATASETS = ("probe-2026-11-06", "haupt-teil1-2026-11-06")
+ARCHIVE_STREAM_REASON = (
+    "E-44: Archiv ohne kontinuierlichen Bewegungsstrom (Lücken > max_frame_gap_s); "
+    "Nachweis braucht Daueraufnahme PK-19 Zeile K"
+)
 
 
 def _dataset_root() -> Path:
@@ -370,6 +374,7 @@ def _cyclic_scene(path, cameras, base, infos, timed=False, audit=None):
 
 
 @pytest.mark.replay
+@pytest.mark.xfail(strict=True, reason=ARCHIVE_STREAM_REASON)
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
 def test_real_hb1_partial_removal_never_creates_a_hit(real_scenes, timed) -> None:
     """Festlegung 4: HB1 vollständig bis zur echten Teilentnahme einspielen."""
@@ -396,6 +401,7 @@ def test_real_hb1_partial_removal_never_creates_a_hit(real_scenes, timed) -> Non
 
 @pytest.mark.replay
 @pytest.mark.sweep
+@pytest.mark.xfail(strict=True, reason=ARCHIVE_STREAM_REASON)
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
 def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes, timed) -> None:
     """Festlegung 5: Alle Szenen, alle Ereignisse und Endzustände ohne eingefrorenes Schlussbild."""
@@ -433,6 +439,7 @@ def test_real_replay_without_repeating_the_last_frame_reaches_rest(real_scenes, 
 
 
 @pytest.mark.replay
+@pytest.mark.xfail(strict=True, reason=ARCHIVE_STREAM_REASON)
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
 def test_review4_real_healthy_scenes_settle_with_hits(real_scenes, timed):
     targets = {"0015_P03-03", "0005_H01A-02", "0006_H01A-03", "0007_H01A-04",
@@ -450,3 +457,79 @@ def test_review4_real_healthy_scenes_settle_with_hits(real_scenes, timed):
                         bad.append((info.state_id, state, len(hits(events))))
     assert seen == targets
     assert not bad, bad
+
+
+@pytest.fixture(scope="module", params=(False, True), ids=("feed", "feed_timed"))
+def archive_gap_replay(real_scenes, request):
+    """Ein Replay pro Feed-Pfad; nur Ereignisse/Zustände halten, keine Bildkopien.
+
+    Derselbe Lückenhelfer wie bei den strengen E-44-Verträgen. Die Ruhe innerhalb
+    der gespeicherten Bursts prüft test_real_consecutive_burst_frames_are_never_motion.
+    """
+    rows = []
+    scenes_done = 0
+    for path, cameras, base, truth in real_scenes:
+        for infos in truth.scenes.values():
+            audit = []
+            replay = list(_cyclic_scene(path, cameras, base, infos, request.param, audit))
+            for (previous, info, events, state), timing in zip(replay, audit, strict=True):
+                assert timing["state"] == info.state_id
+                rows.append((path.name, previous, info, events, state, timing))
+            scenes_done += 1
+    assert rows, "keine archivierten Zustände geprüft"
+    assert scenes_done == sum(len(truth.scenes) for _, _, _, truth in real_scenes)
+    return rows
+
+
+@pytest.mark.replay
+def test_real_archive_gaps_never_report_false_empty(archive_gap_replay):
+    occupied = [row for row in archive_gap_replay if row[2].darts]
+    assert occupied, "keine belegten Archivzustände geprüft"
+    assert [(dataset, info.state_id) for dataset, _, info, events, _, _ in occupied
+            if empties(events)] == []
+
+
+@pytest.mark.replay
+def test_real_archive_gaps_never_report_a_hit_during_removal(archive_gap_replay):
+    removals = [row for row in archive_gap_replay
+                if row[2].kind == "removed" or len(row[2].darts) < len(row[1].darts)]
+    assert removals, "keine Entnahmen geprüft"
+    assert [(dataset, info.state_id) for dataset, _, info, events, _, _ in removals
+            if hits(events)] == []
+
+
+@pytest.mark.replay
+def test_real_archive_gaps_never_book_unobserved_throws(archive_gap_replay):
+    """Nach Ausfall sind ruhige Bursts kein gemeinsamer Bewegungsnachweis."""
+    limit = MachineConfig().max_frame_gap_s
+    assert all(timing["gap_s"] > limit and timing["loss"]
+               for _, _, _, _, _, timing in archive_gap_replay), "Archivlücke nicht als Bildausfall eingespielt"
+    assert [(dataset, info.state_id) for dataset, _, info, events, _, _ in archive_gap_replay
+            if hits(events)] == []
+
+
+@pytest.mark.replay
+def test_real_archive_gaps_never_stay_in_motion(archive_gap_replay):
+    assert [(dataset, info.state_id) for dataset, _, info, _, state, _ in archive_gap_replay
+            if state == "BEWEGUNG"] == []
+
+
+@pytest.mark.replay
+def test_real_archive_gaps_full_removals_end_empty(archive_gap_replay):
+    removals = [row for row in archive_gap_replay if row[2].kind == "removed" and not row[2].darts]
+    assert removals, "keine vollständigen Entnahmen geprüft"
+    for dataset, _, info, events, state, _ in removals:
+        boards = [event.board for event in events if isinstance(event, BoardChanged)]
+        assert boards and boards[-1] is BoardObservation.LEER, (dataset, info.state_id, boards)
+        assert state == "RUHE", (dataset, info.state_id, state)
+
+
+@pytest.mark.replay
+def test_real_archive_p02_accepted_reference_reaches_rest(archive_gap_replay):
+    accepted = [row for row in archive_gap_replay
+                if row[0] == "probe-2026-11-06" and row[2].state_id == "0008_P02-02-before"]
+    assert len(accepted) == 1, "P02-Referenzannahme fehlt oder ist doppelt"
+    _, _, _, events, state, timing = accepted[0]
+    assert timing["loss"] and timing["recorded_reset"]
+    assert state == "RUHE"
+    assert not hits(events) and not empties(events)
