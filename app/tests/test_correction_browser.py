@@ -43,7 +43,21 @@ def start(page, server, position=TIP, segment="T20", size=(1280, 720), extra=())
     page.goto(f"{server}/?match={mid}")
     page.wait("document.querySelector('.game-marker[data-dart-id]') !== null", "Marker sichtbar")
     page.js("document.querySelector('#board-host svg.dartboard').scrollIntoView({block: 'center'})")
+    settle_layout(page)
     return mid
+
+
+def settle_layout(page, samples=4):
+    """Wartet, bis die Boardposition über mehrere Messungen stabil ist (Layout verschiebt sich unter Last noch kurz)."""
+    last, stable = None, 0
+    for _ in range(100):
+        now = page.js("(() => { const r = document.querySelector('#board-host svg.dartboard').getBoundingClientRect(); return [r.left, r.top, r.width, r.height, scrollY]; })()")
+        stable = stable + 1 if now == last else 0
+        last = now
+        if stable >= samples:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"Layout wird nicht stabil: {last}")
 
 
 def client_of(page, mm):
@@ -270,8 +284,6 @@ def test_enter_on_buttons_keeps_default_and_never_sends_a_correction(page, serve
     press_key(page, "Enter", text="\r")
     page.wait("document.querySelector('.slot.selected') === null", "Abbrechen hat die Auswahl aufgehoben")
     assert corrections(page) == [] and posts(page) == []
-    page.wait("document.getElementById('loupe').hidden", "Vorschau nach Abbrechen weg")
-    time.sleep(0.5)  # Klick-Sperre (300 ms) nach der Geste abwarten, sonst frisst sie den nächsten Klick
     # Nächster Spieler: Enter löst den Knopf aus (manual_next), keine Korrektur
     mouse(page, "mousePressed", a, pressed=True)
     mouse(page, "mouseReleased", a)
@@ -388,3 +400,77 @@ def test_marker_focus_survives_render_and_announcements_are_throttled(page, serv
         "segment": "S5", "position": [-60.0, 100.0], "source": "MANUELL"})
     page.wait("document.querySelectorAll('.game-marker[data-dart-id]').length === 2")
     assert page.js("document.activeElement && document.activeElement.classList.contains('game-marker')")
+
+
+def mouse_click(page, point):
+    mouse(page, "mouseMoved", point)
+    mouse(page, "mousePressed", point, pressed=True)
+    mouse(page, "mouseReleased", point)
+
+
+def test_click_right_after_selecting_a_marker_is_not_swallowed(page, server):
+    """Review 2 MITTEL-2: Klicksperre ist nicht zeitbasiert; Marker antippen, 100 ms später Zielposition klicken."""
+    mid = start(page, server)
+    mouse_click(page, client_of(page, TIP))
+    page.wait("document.querySelector('.slot.selected') !== null", "Treffer ausgewählt")
+    time.sleep(0.1)
+    mouse_click(page, client_of(page, [0.0, -134.0]))  # Single 3
+    page.wait(f"window.__posts.length === 1 && {IDLE}", "genau eine Korrektur")
+    cmd = corrections(page)[0]
+    assert cmd["segment"] == "S3" and abs(cmd["position"][1] + 134) < 1.5, cmd
+    assert len(corrections(page)) == 1
+
+
+def test_click_after_touch_drag_is_not_swallowed(page, server):
+    """Review 2 MITTEL-2: Nach Touch-Ziehen (kein click) darf der nächste Klick nach 100 ms nicht verworfen werden."""
+    mid = start(page, server, size=(390, 844))
+    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
+    a, b = client_of(page, TIP), client_of(page, [0.0, -166.0])
+    page.cdp("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": a[0], "y": a[1], "id": 1}])
+    for i in range(1, 7):
+        page.cdp("Input.dispatchTouchEvent", type="touchMove", touchPoints=[{
+            "x": a[0] + (b[0] - a[0]) * i / 6, "y": a[1] + (b[1] - a[1]) * i / 6, "id": 1}])
+    page.cdp("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+    page.wait(f"window.__posts.length === 1 && {IDLE}", "Korrektur durch das Ziehen")
+    page.js("document.querySelector(\".slot[data-slot='0']\").click()")  # Dart wieder wählen (alter Klickweg)
+    page.wait("document.querySelector('.slot.selected') !== null")
+    time.sleep(0.1)
+    # Hybridgerät: Maus nach Touch. Abseits der gestrichelten Korrekturlinie (die gehört zum Marker und wählt nur aus).
+    mouse_click(page, client_of(page, [60.0, -134.0]))
+    page.wait(f"window.__posts.length === 2 && {IDLE}", "Korrektur durch den Klick")
+    cmds = corrections(page)
+    assert cmds[0]["segment"] == "D3" and cmds[1]["position"][0] > 50, cmds
+
+
+def test_marker_focus_restore_never_scrolls_the_page(page, server):
+    """Review 2 MITTEL-1: render() durch ein Zustandsupdate holt die Seite nicht zum Board zurück."""
+    mid = start(page, server, size=(390, 844))
+    page.js("document.querySelector('.game-marker[data-dart-id]').focus()")
+    press_key(page, "Enter")
+    page.wait("document.querySelector('.slot.selected') !== null")
+    page.js("window.scrollTo(0, document.documentElement.scrollHeight)")
+    before = page.js("window.scrollY")
+    assert before > 0, "Seite muss scrollbar sein"
+    call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "record_dart", "command_id": "pk18b-scroll", "visit_id": state(server, mid)["current_visit_id"],
+        "segment": "S5", "position": [-60.0, 100.0], "source": "MANUELL"})
+    page.wait("document.querySelectorAll('.game-marker[data-dart-id]').length === 2")
+    time.sleep(0.2)
+    assert page.js("window.scrollY") == before
+
+
+def test_busy_notice_disappears_after_the_correction_finished(page, server):
+    """Review 2 NIEDRIG-1: Die Wartemeldung bleibt nach Abschluss der Korrektur nicht stehen."""
+    start(page, server)
+    page.js("""(() => { const f = window.fetch; window.fetch = async (...a) => {
+      const r = await f(...a);
+      if (String(a[1] && a[1].body).includes('correct_dart')) await new Promise((ok) => setTimeout(ok, 800));
+      return r; }; })()""")
+    a, b = drag(page, TIP, [0.0, -60.0])
+    page.wait("window.__posts.length === 1", "Korrektur gesendet, Antwort verzögert")
+    mouse(page, "mousePressed", a, pressed=True)  # zweiter Griff während die erste Korrektur noch läuft
+    mouse(page, "mouseReleased", a)
+    page.wait("document.getElementById('notice').textContent.includes('noch gespeichert')", "Wartemeldung sichtbar")
+    page.wait(f"{IDLE}", "Korrektur abgeschlossen")
+    page.wait("!document.getElementById('notice').textContent.includes('noch gespeichert')", "Wartemeldung entfernt")
+    assert len(corrections(page)) == 1
