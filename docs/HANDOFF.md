@@ -17,6 +17,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
     `.local/reviews/pk19a-review-prompt-5b.md`, Log `pk19a-review-5b.log`, Bericht `pk19a-review-5b.md`.
   - PK-16k **Runde 9** (Regel B): frische Codex High, Session `01a1fdfb-8365-7a31-a025-eddf0e75bafe`, Auftrag
     `.local/prompts/pk16k-impl-9.md`, Log `.local/reviews/pk16k-impl-9.log`, Bericht `pk16k-impl-9.md`, Belege `.local/pk16k-r9/`.
+- **PK-19a Nachprüfung 5b: NACHBESSERN** (`.local/reviews/pk19a-review-5b.md`, 1× MITTEL I-A: `scheduleCheck()` nutzt den
+  Lese-Backoff auch für spielgetriebene Prüfungen → 8,3 s statt ≤ 3,5 s; Rest bestätigt, `_review2` 5× grün). **Runde 6**
+  (frische Codex Medium, Auftrag `.local/prompts/pk19a-impl-6.md`, Log `.local/reviews/pk19a-impl-6.log`, Bericht
+  `pk19a-impl-6.md`): eine Regel „ereignisgetrieben nur gedrosselt, Backoff nur für den Sekundentakt“. Danach frische Nachprüfung.
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
   Review 6 → PK-19c (nach PK-16k-Merge oder auf Hauptlinie bei Rückfall) → PK-19b.
 
