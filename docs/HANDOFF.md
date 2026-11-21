@@ -885,3 +885,8 @@ zuerst die eingefügten Hinweise lesen.
   `.local/prompts/pk18e-quali-1.md`, Log/Bericht `.local/reviews/pk18e-quali-1.*`): erweiterter Prüfraum, Fehlannahmen = 0 an
   allen Live-Test-1-Fällen. Grund für Parallelität: PK-18e-Abnahmetor liegt auf dem kritischen Pfad nach PK-18a.
   Danach `git status` im Hauptverzeichnis prüfen (Session läuft dort mit workspace-write).
+- **21:5x Codex-Nutzungslimit bis 23:03:** PK-18a (Session `01a1ffca-bbaa-7583-833f-6fd26d758aa4`, Worktree pk18a mit
+  **uncommitteten** Änderungen – nicht anfassen) und PK-18e-Vorqualifizierung (Session `01a1ffd7-7418-7740-89bf-80406a2820d1`,
+  Teilergebnisse `.local/pk18e-quali/`) unterbrochen. Hintergrundbefehl `.local/prompts/resume-after-limit-2.sh` wartet bis
+  23:06 und setzt beide fort (Auftrag `.local/prompts/impl-resume-limit.md`, Logs `pk18a-impl-1b.log`, `pk18e-quali-1b.log`,
+  Berichte `pk18a-impl-1.md`, `pk18e-quali-1.md`). **Endet die Manager-Session vorher: Skript von Hand starten.**
