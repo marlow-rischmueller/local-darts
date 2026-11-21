@@ -879,7 +879,7 @@ zuerst die eingefügten Hinweise lesen.
   Prompt `.local/reviews/pk18g-review-prompt-2.md`, Log/Bericht `pk18g-review-2.*`).
 - **PK-18g integriert `b23296f`** (Nachprüfung 2 FREIGABE, `.local/reviews/pk18g-review-2.md`: 245 Testausführungen grün,
   Junction/Handle/Ref-Namen unabhängig reproduziert behoben). Manager-Nachtest integriert: git_metadata + live_start_no_git
-  45 grün/2 begründete Skips; Worker/Capture/Recorder laufen. Der Behelf „PATH ohne Git“ ist damit nicht mehr nötig.
+  45 grün/2 begründete Skips; Worker 57, Shutdown-Capture 21, Recorder 21 grün. Der Behelf „PATH ohne Git“ ist damit nicht mehr nötig.
   Hinweis: PK-18a basiert auf `729aa58` (ohne PK-18g); bei Integration mergen.
 - **PK-18e Vorqualifizierung läuft** (Codex High, nur Analyse, schreibt nur `.local/pk18e-quali/`; Auftrag
   `.local/prompts/pk18e-quali-1.md`, Log/Bericht `.local/reviews/pk18e-quali-1.*`): erweiterter Prüfraum, Fehlannahmen = 0 an
