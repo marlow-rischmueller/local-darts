@@ -162,9 +162,6 @@ function supersede() {
   old?.abort?.();
 }
 
-// Wartezeit bis zur nächsten automatischen Versionsabfrage nach einem Spielereignis: nach Lesefehlern mit Backoff.
-const retryDelay = () => (ui.backoff.failing ? ui.backoff.delay : REFRESH_DELAY_MS);
-
 const stalled = () => !!ui.read && Date.now() - ui.read.since >= STALL_MS;
 
 // Ein abgewiesenes Nachladen wartet höchstens bis die laufende Anfrage STALL_MS alt ist, dann löst es sie ab.
@@ -213,7 +210,8 @@ async function check(fromGame = false) {
 
 function scheduleCheck() {
   if (ui.checkTimer !== null) return;  // gedrosselt wie scheduleRefresh
-  ui.checkTimer = setTimeout(() => { ui.checkTimer = null; check(true); }, retryDelay());
+  // Ein neues Spielereignis wartet nie auf den Lesebackoff; der gilt ausschließlich für den periodischen Takt.
+  ui.checkTimer = setTimeout(() => { ui.checkTimer = null; check(true); }, REFRESH_DELAY_MS);
 }
 
 // Jede beobachtete Änderung führt zu einem Nachladen: sofort geplant oder, während eines Schreibvorgangs, geschuldet

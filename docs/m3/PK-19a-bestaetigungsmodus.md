@@ -229,3 +229,59 @@ fest und prüft sie mit dauerhaften Tests.
 - **Ableitung scheitert nach dem Commit (NIEDRIG):** `POST /confirmation` antwortet 200 mit `confirmation: null`,
   `export_saved: false`, `notice: "gespeichert_anzeige_wird_nachgeladen"` statt 500. Die Oberfläche meldet „Gespeichert, die
   Anzeige wird nachgeladen.“ und lädt nach.
+
+## 9. Runde 6: Spielgetriebene Versionsprüfung ohne Lesebackoff (I-A)
+
+Die Aussage aus §8 galt noch nicht für `gameChanged` ohne Revisionssprung: `scheduleCheck` benutzte weiterhin
+`retryDelay` und verzögerte dadurch auch das Vormerken einer Stillstandsablösung. Die unabhängige Reviewer-Probe
+ist jetzt als `test_game_change_same_revision_hang_after_backoff` in `test_confirmation_browser_review6.py` enthalten.
+
+Verbindliche Regel: Ereignisgetriebene Prüfungen und Nachladen werden höchstens um `REFRESH_DELAY_MS` (300 ms)
+gedrosselt, unabhängig vom Lesebackoff. Eine laufende Leseanfrage wird wie bisher vorgemerkt (`again`/`armStall`)
+und bei Stillstand ab `STALL_MS` (1,5 s) abgelöst; dringendes Nachladen nach Nutzerhandlungen übernimmt sofort.
+Nur der periodische Sekundentakt und Wiederholungen nach Fehlern ohne neues Ereignis nutzen den unveränderten
+Backoff von 1 bis 10 s. `scheduleCheck` verwendet nun ebenfalls 300 ms; die danach unbenutzte Funktion `retryDelay`
+entfällt. Keine zusätzliche Zustandsvariable oder Ausnahme nötig.
+
+Vollständige Einordnung der Aufrufstellen in `confirmation_ui.js` (Funktionsnamen statt verschiebbarer Zeilennummern):
+
+| Aufrufstelle | Einordnung | Zeitsteuerung |
+|---|---|---|
+| `gameChanged` → `refresh` bei erstem Rendern/Spielwechsel | ereignisgetrieben | sofort, sonst Vormerken/Stillstandsablösung |
+| `gameChanged` → `scheduleRefresh` bei neuer Revision, Schuld oder Schreiben | ereignisgetrieben | höchstens 300 ms; beim Schreiben geschuldet |
+| `gameChanged` → `scheduleCheck` → `check(true)` bei gleicher Revision | ereignisgetrieben | höchstens 300 ms; laufendes Lesen vormerken/Stillstandsablösung |
+| `scheduleRefresh` → `refresh` | ereignisgetriebener bzw. nach Versionsabweichung geschuldeter Folgeschritt | höchstens 300 ms |
+| `readEnded` → `scheduleRefresh` bei `again` | vorgemerkter Folgeschritt eines Ereignisses | höchstens 300 ms; kein selbständiger Fehlerretry |
+| `armStall` → `refresh` | vorgemerkter Folgeschritt eines Ereignisses | Stillstandsgrenze, kein Backoff |
+| `check` → `scheduleRefresh` bei Versionsabweichung | Folge einer erfolgreichen Ereignis- oder Taktprüfung | höchstens 300 ms; Erfolg setzt Backoff zurück |
+| `send` → `refresh(..., true)` | ereignisgetrieben: eigener Schreibvorgang, Ablehnung einschließlich `anzeige_veraltet`, Modus an/aus | sofort und laufendes Lesen ablösen; vollständige erfolgreiche POST-Antwort aktualisiert direkt |
+| `init`, Panel-`toggle` → `refresh(..., true)` | ereignisgetrieben: Aufklappen | sofort und laufendes Lesen ablösen; beim Schreiben geschuldet |
+| `init` → erstes `refresh` | Initialereignis | sofort |
+| `init`, `setInterval` → `refresh` bei Spielwechsel | periodisch entdeckter Spielwechsel | Backoff des Takts; beobachtetes Rendern nutzt unabhängig `gameChanged` |
+| `init`, `setInterval` → `check()` | periodisch, einschließlich Wiederholung nach Lesefehler ohne neues Ereignis | Backoff 1–10 s, Takt 1 s |
+| `retryDelay` | entfernt | zuvor ausschließlich im ereignisgetriebenen `scheduleCheck` verwendet |
+
+Die neuen Browserfälle bauen jeweils drei HTTP-500-Lesefehler auf, lassen danach eine Leseanfrage hängen und
+prüfen die Anzeige innerhalb von 3,5 s: Spieländerung ohne/mit Revisionssprung, Ablehnung, eigener Schreibvorgang
+mit Erfolg ohne Dokument, Aufklappen und Modus an. Eine separate Gegenprobe begrenzt den periodischen Takt bei
+dauerhaftem HTTP 500 auf höchstens sechs Leseanfragen in zwölf Sekunden. Bestehende Tests bleiben unverändert.
+
+Aktuell gemessen am 21.11.2026 (simulierte Serverereignisse, echter Edge; keine Hardware):
+
+- Rot auf JS-Stand `6f4b556`: Reviewer-Probe **8,308 s**, Schranke 3,5 s verletzt (`red.txt`). Der erste Lauf hatte
+  zusätzlich einen Vorbereitungsfehler im Modus-an-Test (Mehrdeutigkeitsmeldung bei Modus aus: erwartbares HTTP 409).
+  Nach Umstellung dieser Vorbereitung auf zulässige Metadaten besteht dieser Fall bereits auf dem Ausgangsstand
+  (`red-mode.txt`); kein Bestandstest wurde geändert.
+- Grün: ohne Revisionssprung **1,565 s**, mit Revisionssprung **1,531 s**, Ablehnung **0,056 s**, eigener Schreibvorgang
+  **0,057 s**, Aufklappen **0,057 s**, Modus an **0,055 s**; periodisch **3 Anfragen / 12 s** bei HTTP 500 (`green6.txt`).
+- Browserdateien einzeln grün: Runde 6 **7**, 5b **3**, 5 **2 × 7** hintereinander, 4 **8**, 3 **7**, 2 **3 × 5**
+  hintereinander, Basis **7** = **61 Testausführungen**. Vor jedem Dateistart mindestens **9,02 GB RAM** frei.
+- Node `app/tests/ui/confirmation*.test.mjs`: **30 grün** (`node.txt`). Python einzeln: Review 5b **2**, Review 5 **7**,
+  Review 4 **170**, statische UI **28** = **207 grün**. Alle beauftragten Grünläufe zusammen **298 Testausführungen**.
+
+Rohbelege: `.local/pk19a-r6/` im Hauptprojekt, Browser `green6.txt`, `green5b.txt`, `green5-1.txt`, `green5-2.txt`,
+`green4.txt`, `green3.txt`, `green2-1.txt` bis `green2-3.txt`, `green-base.txt`; Python jeweils `<Testdatei>.txt`.
+Verwendet wurde der Runner der Nachprüfung 5b mit auf diesen Belegordner begrenzter Testdatenstamm-Ausnahme;
+Produkt-Datenstammschutz unverändert. Alle Tests seriell, je Test nur ein eigener Edge-Prozessbaum.
+
+Status: Implementierung, unabhängiges Review ausstehend.
