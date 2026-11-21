@@ -254,5 +254,6 @@ h2 { font-size: 1.1em; }
 .confirm-report { display: flex; flex-wrap: wrap; gap: .4em; }
 .confirm-report input { flex: 1 1 12em; }
 #confirm-download { color: var(--accent); }
+.confirm-panel:not([open]) > .confirm-inner { display: none; }
 .tip-mark { fill: none; stroke: #4bd2ff; stroke-width: 1.2; pointer-events: none; }
 .dartboard.tip-mode { cursor: crosshair; outline: .2em solid #4bd2ff; }
