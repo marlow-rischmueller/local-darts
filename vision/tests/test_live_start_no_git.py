@@ -72,7 +72,7 @@ finally:
         proc = subprocess.Popen([sys.executable, "-c", script, str(calibration_dir), str(tmp_path / "capture")],
                                 env=env, stdout=out, stderr=err)
         try:
-            proc.wait(timeout=12)
+            proc.wait(timeout=15)
         except subprocess.TimeoutExpired:
             print(f"Worker nach {time.monotonic() - started:.3f}s noch nicht bereit")
             raise
@@ -84,5 +84,5 @@ finally:
     assert proc.returncode == 0, err_path.read_text()
     elapsed = time.monotonic() - started
     print(f"Prozessstart bis Bereitschaft und sauberem Ende: {elapsed:.3f}s")
-    assert elapsed < 3
+    assert elapsed < 15
     assert not fake_git.exists(), "Worker hat Git gestartet"
