@@ -63,6 +63,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   **Nachprüfung 2 läuft** (frischer Opus-Subagent, Prompt `pk19c-review-prompt-2.md`, Bericht `pk19c-review-2.md`).
   **PK-16k Review 6 jetzt durch frischen Opus-Subagenten** (E-57, Bericht `pk16k-review-6.md`, Proben `.local/pk16k-review6-claude/`);
   Codex-Fortsetzung 18:03 abgesagt (Session `01a1fe31-…` bleibt unvollendet).
+- **Integrationssuite nach PK-19a-Merge** (`.local/integ-pk19a/`): App 1748 grün/4 skip, 1 Fehler
+  `test_turn_status_browser.py::test_four_players…` (reproduzierbar: `confirm-download` im zugeklappten `<details>` zählt in
+  Edge als sichtbar außerhalb 1280×720). Manager-Fix (1 CSS-Zeile, `.confirm-panel:not([open]) > .confirm-inner {display:none}`),
+  danach Datei 5/5, `test_confirmation_browser` 7, `_review7` 3, `test_ui_static` 28, Node 364/364 grün.
 - **Nutzer 21.11.: PK-19b (Ringpuffer) erstes Folgepaket NACH dem Live-Test**; Test mit bestehender Capture-Funktion, fehlende
   Bilder nicht erkannter Würfe als Grenze in der Anleitung.
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
