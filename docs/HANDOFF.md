@@ -899,3 +899,6 @@ zuerst die eingefügten Hinweise lesen.
   HOCH Stopp schreibt alte Spielauswahl zurück → Wurf im falschen Spiel (reproduziert); MITTEL UI nach Sitzungsende veraltet;
   MITTEL dauerhafte Startfehler ohne Spiel unsichtbar. **Runde 2 läuft** (Resume `01a1ffca…`, Auftrag
   `.local/prompts/pk18a-impl-2.md`, Log/Bericht `pk18a-impl-2.*`, Belege `.local/pk18a/r2/`).
+- **PK-18e-Vorqualifizierung fertig** (`.local/reviews/pk18e-quali-1.md`, Daten/Skripte `.local/pk18e-quali/`): automatische
+  Referenzübernahme **nicht qualifiziert** → **E-63**: Übernahme nur mit Nutzerbestätigung + automatischem Objektveto.
+  PK-18e-Auftrag folgt nach Integration von PK-18a (gemeinsame Dateien).
