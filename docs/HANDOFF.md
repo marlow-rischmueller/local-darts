@@ -863,3 +863,8 @@ zuerst die eingefügten Hinweise lesen.
 - PK-18g **Implementierung fertig `3e3a38d`** (Worktree pk18g; Hänge-Attrappe: Basis > 12 s nicht bereit → `hello` 0,011 s,
   bereit 1,75 s; 328 Tests in 13 Dateien grün; Bericht `.local/reviews/pk18g-impl-1.md`). **Review 1 läuft** (frische Codex
   High read-only, Prompt `.local/reviews/pk18g-review-prompt-1.md`, Log/Bericht `pk18g-review-1.*`). Designanalyse läuft parallel.
+- PK-18g **Review 1: NACHBESSERN** (`.local/reviews/pk18g-review-1.md`): 2× MITTEL (stat/open-Austausch, Ref-Ausbruch über
+  Junction – reproduziert), 1× NIEDRIG (gültige Ref-Namen abgelehnt), Testgrenze 3 s inkl. Interpreterstart riskant.
+  Windows-Job-Zweig unauffällig (Handles stabil, Assign-/Resume-Fehler sauber). **pytest im read-only-Sandbox nicht
+  lauffähig** (kein tmp) → Tests führt künftig der Manager selbst aus bzw. Review mit workspace-write ohne Codeänderung.
+  **Runde 2 läuft** (Resume Session `01a1ffb1…`, Auftrag `.local/prompts/pk18g-impl-2.md`, Log/Bericht `pk18g-impl-2.*`).
