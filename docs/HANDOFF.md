@@ -23,6 +23,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   `pk19a-impl-6.md`): eine Regel „ereignisgetrieben nur gedrosselt, Backoff nur für den Sekundentakt“. Danach frische Nachprüfung.
   **Runde 6 fertig `47674ed`** (Probe 8,3 s → 1,6 s, 298 Testausführungen grün). **Nachprüfung 6 läuft** (frische Codex Medium
   read-only, Prompt `.local/reviews/pk19a-review-prompt-6.md`, Log/Bericht `pk19a-review-6.log`/`.md`).
+  **Nachprüfung 6: NACHBESSERN** (MITTEL: abgebrochene `/version`-Abfragen laufen serverseitig weiter, 40 Threads nach 62 s,
+  `POST /commands` blockiert; Fehlerinjektion; 5b-Befund behoben). **Runde 7** (gleiche Session `01a1fe09-efee-7363-9ecd-10cb93c154ae`,
+  Auftrag `.local/prompts/pk19a-impl-7.md`): Invariante I-B, nicht blockierender Semaphor (2) + Lock-Timeout 1 s → 503 `busy`.
+  Zweite Nachbesserung in Folge: scheitert die nächste Nachprüfung erneut an Last-/Zeitklassen, Ansatz grundsätzlich prüfen (E-45).
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
   Review 6 → PK-19c (nach PK-16k-Merge oder auf Hauptlinie bei Rückfall) → PK-19b.
 
