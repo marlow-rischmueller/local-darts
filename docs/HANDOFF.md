@@ -29,6 +29,11 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   Zweite Nachbesserung in Folge: scheitert die nächste Nachprüfung erneut an Last-/Zeitklassen, Ansatz grundsätzlich prüfen (E-45).
   **Runde 7 fertig `e9987db`** (max. 2 Serverleser, 18/20 → 503 < 0,5 s, Kommando 14 ms; 467 Testausführungen grün).
   **Nachprüfung 7 läuft** (frische Codex Medium read-only, Prompt `.local/reviews/pk19a-review-prompt-7.md`, Log/Bericht `pk19a-review-7.*`).
+- **PK-16k Runde 9 fertig `9feeb01`** (`.local/reviews/pk16k-impl-9.md`, Belege `.local/pk16k-r9/`): Generator 2400 Läufe = G4
+  (Doppelbuchung 120 → 64, Fehlsperren 104 → 80, verloren 120 → 96), N4 invertiert, Raster dicht 2/20, Echtdaten 121/121,
+  53/53, LEER 32/32, Replay 244/244, Feed 180/180, 2039 grün (21 Dateien einzeln), 3 Drift-xfail. `widen-one5-S15` (6,6 px)
+  bleibt Doppelbuchungsgrenze (Auftragsliste unvollständig, sachlich G4). **Review 6 läuft** (frische Codex High read-only,
+  Prompt `.local/reviews/pk16k-review-prompt-6.md`, Log/Bericht `pk16k-review-6.*`). Safety-Sweep danach allein (Manager).
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
   Review 6 → PK-19c (nach PK-16k-Merge oder auf Hauptlinie bei Rückfall) → PK-19b.
 
