@@ -890,3 +890,8 @@ zuerst die eingefügten Hinweise lesen.
   Teilergebnisse `.local/pk18e-quali/`) unterbrochen. Hintergrundbefehl `.local/prompts/resume-after-limit-2.sh` wartet bis
   23:06 und setzt beide fort (Auftrag `.local/prompts/impl-resume-limit.md`, Logs `pk18a-impl-1b.log`, `pk18e-quali-1b.log`,
   Berichte `pk18a-impl-1.md`, `pk18e-quali-1.md`). **Endet die Manager-Session vorher: Skript von Hand starten.**
+- 23:06 Fortsetzung lief planmäßig. **PK-18a fertig `385eafa`** (23:10; Bericht `.local/reviews/pk18a-impl-1.md`,
+  `docs/m3/PK-18a-implementierung.md` im Branch; 302 App-, 81 Vision-, 368 UI-Fälle grün laut Bericht; 125 Vision-Referenztests
+  am Endstand **nicht** wiederholt). Manager-Merge `7d2a487` (mvp-auto-x01 mit PK-18g in PK-18a). **Review 1 läuft** (frische
+  Codex High, keine Codeänderung, Prompt `.local/reviews/pk18a-review-prompt-1.md`, Log/Bericht `pk18a-review-1.*`).
+  PK-18e-Vorqualifizierung läuft weiter (`pk18e-quali-1b.log`).
