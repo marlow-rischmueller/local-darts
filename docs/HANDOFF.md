@@ -21,6 +21,8 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   Lese-Backoff auch für spielgetriebene Prüfungen → 8,3 s statt ≤ 3,5 s; Rest bestätigt, `_review2` 5× grün). **Runde 6**
   (frische Codex Medium, Auftrag `.local/prompts/pk19a-impl-6.md`, Log `.local/reviews/pk19a-impl-6.log`, Bericht
   `pk19a-impl-6.md`): eine Regel „ereignisgetrieben nur gedrosselt, Backoff nur für den Sekundentakt“. Danach frische Nachprüfung.
+  **Runde 6 fertig `47674ed`** (Probe 8,3 s → 1,6 s, 298 Testausführungen grün). **Nachprüfung 6 läuft** (frische Codex Medium
+  read-only, Prompt `.local/reviews/pk19a-review-prompt-6.md`, Log/Bericht `pk19a-review-6.log`/`.md`).
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
   Review 6 → PK-19c (nach PK-16k-Merge oder auf Hauptlinie bei Rückfall) → PK-19b.
 
