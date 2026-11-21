@@ -18,10 +18,25 @@ Der Leser sucht ab dem eigenen Modul (unabhängig vom Arbeitsverzeichnis) das n�
 und absolute Verweise, `commondir` bei Worktrees, losgelöster HEAD, direkte
 Ref-Dateien und `packed-refs`. SHA-1 und SHA-256 werden akzeptiert. Es gibt keine
 Unterprozesse, Wiederholungen, rekursiven symbolischen Referenzen oder Indexscans.
-Jede gelesene Datei muss regulär und höchstens 1 MiB groß sein; tatsächliche
-Leseoperationen sind ebenfalls begrenzt. Fehlende, beschädigte, zu große oder nicht
+Der Dateityp und die Größe (höchstens 1 MiB) werden mit `fstat` am geöffneten Handle
+geprüft; tatsächliche Leseoperationen sind ebenfalls begrenzt. Auf POSIX wird mit
+`O_NONBLOCK` und `O_NOFOLLOW` geöffnet, soweit verfügbar, damit ein Austausch gegen
+eine FIFO oder einen Symlink nicht zu einem blockierenden Öffnen führt. Windows
+nutzt normales Öffnen mit anschließender Handle-Prüfung. Fehlende, beschädigte, zu große oder nicht
 lesbare benötigte Metadaten ergeben `null`. Reftable-Repositories sind nicht
 unterstützt und liefern ohne passende Ref-Dateien ebenfalls `null`.
+
+Git- und Common-Verzeichnis werden jeweils per `realpath` aufgelöst. `gitdir` und
+`commondir` dürfen dabei auf externe Worktree-Verzeichnisse zeigen. Ref-Dateien und
+`packed-refs` werden nur gelesen, wenn ihr aufgelöstes Ziel innerhalb der jeweiligen
+Grenze liegt; Symlinks/Junctions nach außerhalb ergeben `null`. Die Ref-Prüfung
+folgt den Git-Kernregeln statt einer ASCII-Whitelist; Unicode und `+` sind erlaubt.
+Die Pfadprüfung ist keine atomare Absicherung gegen gleichzeitigen Austausch
+übergeordneter Verzeichnisse während des anschließenden Zugriffs.
+
+Der simulierte Starttest verlangt unverändert `hello` und Bereitschaft jeweils
+innerhalb von drei Sekunden ab Workerstart. Die äußere Grenze einschließlich
+Interpreterstart, Imports und Shutdown beträgt 15 Sekunden.
 
 Die übrigen Werkzeuge nutzen weiterhin Git, jetzt mit einer gemeinsamen Frist von
 5 Sekunden für `rev-parse` und `status`. Standardinput ist `DEVNULL`, Fehlerausgabe
