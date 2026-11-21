@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 import numpy as np
@@ -33,6 +33,7 @@ class FusedDart:
     axis_residual_mm: float | None = None   # größter Querabstand aller gültigen Achsen zur Position
     position_uncertainty_mm: float | None = None  # geometrisch fortgepflanztes Fehlerbudget, kein Konfidenzintervall
     review_flags: tuple[str, ...] = ()  # explizite Plausibilitätszweifel; Position bleibt vorläufig buchbar
+    assignment: dict = field(default_factory=dict)  # additive Sichtdiagnose der Buchungsentscheidung (E-48)
 
 
 def _axis(obs: CameraObservation):
@@ -396,15 +397,21 @@ def _extend_reference(group, pos, model, credible, config: DetectionConfig):
         point, direction = _axis(obs)
         normal = np.array([-direction[1], direction[0]])
         budget = _axis_budget(obs, pos, config)
+        try:
+            budget_squared = budget ** 2
+        except OverflowError:
+            continue
+        if not math.isfinite(budget_squared):
+            continue  # Nicht darstellbare Querinformation darf die Referenz nicht verändern.
         variance = float(normal @ covariance @ normal)
         delta = float(normal @ (point - pos))
         if abs(delta) > float(np.abs(normal @ inverse) @ errors) + budget:
             continue
-        if budget ** 2 >= variance and abs(delta) > 1e-9:
+        if budget_squared >= variance and abs(delta) > 1e-9:
             continue
-        gain = covariance @ normal / (variance + budget ** 2)
+        gain = covariance @ normal / (variance + budget_squared)
         shrink = np.eye(2) - np.outer(gain, normal)
-        updated_covariance = shrink @ covariance @ shrink.T + np.outer(gain, gain) * budget ** 2
+        updated_covariance = shrink @ covariance @ shrink.T + np.outer(gain, gain) * budget_squared
         if np.linalg.cond(updated_covariance) * np.finfo(float).eps >= 1:
             continue
         pos = pos + gain * delta
