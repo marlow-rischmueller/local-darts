@@ -860,3 +860,6 @@ zuerst die eingefügten Hinweise lesen.
 - 21:15 E-62: inkrementelle Sicherung freigegeben (nach Phase 1), zweite Codex-Session nur bei Mehrwert. **Parallel gestartet:**
   Designanalyse Codex High read-only (Repo-Hauptverzeichnis), Log/Bericht `.local/reviews/pk18f-design-1.{log,md}`.
   PK-18g-Session `01a1ffb1-2e77-7a72-ae34-f74d0e12012b`.
+- PK-18g **Implementierung fertig `3e3a38d`** (Worktree pk18g; Hänge-Attrappe: Basis > 12 s nicht bereit → `hello` 0,011 s,
+  bereit 1,75 s; 328 Tests in 13 Dateien grün; Bericht `.local/reviews/pk18g-impl-1.md`). **Review 1 läuft** (frische Codex
+  High read-only, Prompt `.local/reviews/pk18g-review-prompt-1.md`, Log/Bericht `pk18g-review-1.*`). Designanalyse läuft parallel.
