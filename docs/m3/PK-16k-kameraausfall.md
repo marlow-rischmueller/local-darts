@@ -1,5 +1,167 @@
 # PK-16k – Kameraausfall im Live-Worker
 
+## Runde 10: Band bei Einzelsicht-K/unsicherer Spitze nicht an `t` verankert (E-59, Review ausstehend)
+
+Letzte gezielte Runde nach Review 6 (Abbruchregel E-56/E-59). Keine Eigenfreigabe.
+Geändert ist nur die Regel-B-Bandprüfung (`_band_coordinates`/`_band_explains`)
+und das Merkmal `_KnownDart.tip_uncertain`, das `_remember` bei der Buchung setzt.
+
+**Review 6 HOCH 1 (Einzelsicht-Vervollständigung bucht doppelt):** Regel B nahm an,
+dass die projizierte K-Spitze `t` die wahre Spitze ist. Bei einem nur in einer
+Kamera gebuchten K ist `t` aber das sichtbare Ende eines Teilstücks (Spitze
+verdeckt) oder bei `tip_ambiguous` womöglich das falsche Ende. Die spätere
+Vervollständigung lag dann längs vor `t` (along −25 bis −47 px < −8 px) und galt
+als UNABH.
+
+Kriterium „unsicher verankert“ (aus vorhandenem Code, keine neue Schwelle):
+
+- **einzige Sicht:** K wurde mit genau einer Achsensicht gebucht oder hat nur eine
+  Achse. Das gleiche Kriterium nutzt Regel B bereits für SPAET
+  (`machine.py`, „Bei einer Einzelsicht sind beide Enden mögliche Spitzen“,
+  `len(known.axes_mm) == 1`).
+- **unsichere Spitze:** Eine gebuchte Sicht hatte `CameraObservation.tip_ambiguous`
+  („Spitzenende unklar“, `observe.py`). Die Fusion behandelt solche Enden bereits
+  als unbestimmt (`fuse._ends`, `_orientations`).
+
+Für solche K erklärt das Band eine Sicht, wenn sie quer ≤ `width` zur K-Geraden
+liegt und **die Vereinigung aus gebuchter und neuer Achse längs in ein Intervall
+der Länge L_max passt**, in beide Richtungen (L_max wie bisher an der Achsenmitte
+der gebuchten Sicht). Die bisherige verankerte Prüfung bleibt hinreichend. Sie
+kann also nur zusätzlich sperren, nie eine Buchung öffnen; die Abweichung um
+höchstens `tip_window_px` an der Spitze erzeugt keine neue Buchung. Für K mit
+≥ 2 Sichten und sicherer Spitze bleibt die Geometrie aus Runde 9 exakt
+unverändert. Folge nach P-B2: Ein echter Folgedart kollinear vor der Spitze
+innerhalb L_max, in nur einer Kamera sichtbar, ist der Zwilling der
+Vervollständigung und sperrt (P1).
+
+**Review 6 NIEDRIG 2 (Fehler öffnet Buchung):** Ist das Band nicht berechenbar
+(`CalibrationError`, nicht endliche Werte, unbestimmte K-Gerade, fehlende
+Kandidatenachse), gilt die Sicht als erklärt, also nicht unabhängig
+(MEHRDEUTIG → P1-Sperre). Im P-B1-Prüfband führt dasselbe zu
+`nahe_gebuchtem_dart`. Die Diagnose zeigt `comparisons[].error`
+(z. B. `kalibrierung`) sowie additiv `booked` und `anchored`.
+
+**Review 6 MITTEL 1 (Bildrand, symmetrische Verbreiterung) bleibt unverändert**
+(Managerentscheidung E-59). Das ist eine dokumentierte Grenze: Eine am Bildrand
+abgeschnittene K-Sicht macht symmetrisches Wachstum einseitig. Review 6 misst
+mit `probe2.py edge` **20/68 Doppelbuchungen in R9** (Spitze bei x = 16/240/246/252
+bzw. y = 2/4/6/10 px), gegenüber 68/68 in R8. Das ist also keine Regression.
+Die Zweitbuchung ist UNSICHER mit `nahe_gebuchtem_dart`.
+
+### Generatorfamilie „Vervollständigung Einzelsicht“ (SIMULIERT)
+
+`pk16k_band_cases.solo_completion_specs()`, Test
+`test_pk16k_band_solo_completion.py` (A-Phase 7/30, beide Feed-Pfade):
+
+- 48 Fälle „derselbe Dart“: K nur in S15, S16 oder S20, Intervall (.25,.75),
+  (.5,1), (.3,1), (.15,1) bzw. Spitzenstück (0,f) mit f = .3–.6. Danach wird
+  dieselbe Kamera voll, mit und ohne späte Sichten. Erwartung aus der Physik:
+  nie eine zweite Buchung.
+- 10 Kontrollen „echter Folgedart“: 40 mm entfernt in allen Kameras,
+  25 px quer zur K-Geraden in einer Kamera, kollinear mit Vereinigung > L_max
+  (S15/S20) → gebucht; kollinear vor der Spitze innerhalb L_max in einer
+  Kamera → P-B2-Sperre.
+- Rot auf R9 `9feeb01`: **80 Doppelbuchungen in 192 Läufen** der 48 Fälle.
+  Das entspricht Review 6: `solo` 48/96 und `shortsolo` 32/96. Dazu kommt die
+  P-B2-Kontrolle S15 (4 Läufe gebucht statt gesperrt).
+- Grün auf R10: 232/232. Die Kontrollen bleiben gebucht.
+- Fehlerpfad: `test_band_error_is_not_independent` erzwingt `CalibrationError`
+  in der Bandprüfung. Auf R9 wird gebucht (4/4 rot), auf R10 wird gesperrt (4/4).
+
+### Geänderte Bestandstests Runde 10
+
+`test_pk16k_band_review.py`:
+
+- `test_pure_band_limits_and_orientation`: Der Prüf-K erhält eine zweite Sicht
+  (S15). Damit gilt die verankerte R9-Geometrie. Alle neun Erwartungen bleiben
+  unverändert. Mit nur einer Sicht wäre der Fall jetzt per Definition
+  unverankert.
+- `test_degenerate_and_missing_axes_are_unexplained` heißt jetzt
+  `…_are_not_independent`. Eine degenerierte K-Achse bzw. eine fehlende
+  Kandidatenachse gilt nach Review 6 NIEDRIG 2 als **erklärt (Sperre)**. Ohne
+  K-Sicht in der Kamera ist das Band weiterhin nicht anwendbar.
+- Neu ist `test_unanchored_band_for_single_view_or_uncertain_tip` mit
+  Grenzwerten der Vereinigung (180 px beidseitig, quer 3 px) sowie dem
+  Gegenfall „zwei Sichten, sichere Spitze → verankert“.
+- Auf R9 schlagen in dieser Datei 10 Fälle fehl, auf R10 laufen alle 50.
+
+### Regression Runde 9 → Runde 10 (Vorgabe band3+solo6, SIMULIERT)
+
+Gleiches Messskript wie in R9 (`.local/pk16k-r9/measure.py`, Kopie in
+`.local/pk16k-r10/`): A-Phase 7/18/30/50 × beide Feed-Pfade, 960 Läufe.
+**0 von 960 Läufen ändern ihr Ergebnis.** Die G4-Familien haben ausschließlich
+mehrsichtig gebuchte K mit sicherer Spitze, deshalb bleibt die Geometrie dort
+unverändert.
+
+| Familie (Läufe) | Doppelt R9 | Doppelt R10 | Fehlsperre R9 | Fehlsperre R10 |
+|---|---:|---:|---:|---:|
+| Ergänzung (120) | 0 | 0 | 0 | 0 |
+| Verbreiterung (96) | 56 | 56 | 0 | 0 |
+| Spät (32) | 0 | 0 | 0 | 0 |
+| Kombination (64) | 8 | 8 | 0 | 0 |
+| Drehung um Spitze (72) | 0 | 0 | 0 | 0 |
+| Nah ≤ 4 mm (144) | 0 | 0 | 48 | 48 |
+| Mittel 6–12 mm (144) | 0 | 0 | 8 | 8 |
+| Andere Neigung (32) | 0 | 0 | 0 | 0 |
+| Fern ≥ 25 mm (48) | 0 | 0 | 0 | 0 |
+| Axiales Ende (48) | 0 | 0 | 24 | 24 |
+| **Neu: Vervollständigung Einzelsicht, derselbe Dart (384)** | **160** | **0** | – | – |
+| Neu: echte Folgedarts (80) | 0 | 0 | 8 | 16 |
+
+Die zusätzlichen 8 Sperren bei echten Folgedarts betreffen
+`solo-follow-axial-front-S15`. Das ist der kollineare Folgedart innerhalb L_max
+vor der Spitze, nur in einer Kamera sichtbar, also der P-B2-Zwilling
+(R9: S15 gebucht, S20 gesperrt; R10: beide gesperrt). Dazu kommen
+`solo-follow-far40`, `-lateral25` und `-axial-beyond`: 64/64 gebucht.
+
+### Tests Runde 10 (SIMULIERT/REPLAY, keine Freigabe)
+
+Die 19 Dateien liefen einzeln und seriell, mit mindestens 5000 MB freiem
+Speicher vor jedem Lauf. Ergebnis: **2150 bestanden, 3 bestehende Drift-XFAIL**
+(`test_pk16c_entnahme.py`), keine Skips.
+
+| Datei | bestanden |
+|---|---:|
+| `test_pk16k_band_safety.py` | 156 |
+| `test_pk16k_band_availability.py` | 208 |
+| `test_pk16k_band_droop.py` | 36 |
+| `test_pk16k_band_twins.py` | 44 |
+| `test_pk16k_band_grid.py` | 8 |
+| `test_pk16k_band_review.py` | 50 |
+| `test_pk16k_band_solo_completion.py` (neu) | 236 |
+| `test_pk16k_partial_views.py` | 152 |
+| `test_pk16k_assignment_invariants.py` | 328 |
+| `test_pk16k_camera_outage.py` | 507 |
+| `test_pk16k_motion_episodes.py` | 39 |
+| `test_pk16k_feed_replay.py` | 8 |
+| `test_detection_machine.py` | 89 |
+| `test_detection_fuse.py` | 92 |
+| `test_live_worker.py` | 57 |
+| `test_pk16c_entnahme.py` | 28 (+ 3 XFAIL) |
+| `test_detection_empty.py` | 65 |
+| `test_pk16c_live_replay.py` (mit Daten) | 2 |
+| `test_detection_motion.py` (Echtdatenvertrag) | 45 |
+
+Der Echtdatenvertrag 121/53/32 und LEER 32/32 ist Teil von
+`test_detection_motion.py` und unverändert grün. Snapshot-Replay: **244/244**,
+Feed-Replay je Pfad **180/180**. Gegenüber den R9-Belegen sind Snapshot und
+beide Feed-Pfade in allen 244 Captures identisch; nur die Diagnosefelder
+`booked`/`anchored` kommen additiv hinzu. Belege: `.local/pk16k-r10/` im
+Hauptprojekt (`runs.jsonl`, `ram.jsonl`, `green-*.txt`, `red-*.txt`,
+`regression-r9-vs-r10.md`, `solo-r9/r10.jsonl`, `replay-summary.json`,
+`replay-vs-r9.json`). Nicht ausgeführt: Safety-Sweep, App-Suite, Hardware.
+
+**Offene Grenzen:**
+
+- MITTEL 1: am Bildrand 20/68 Doppelbuchungen, siehe oben.
+- Die aktiven Zwillingsgrenzen aus G4/E-56 bleiben unverändert: 64
+  Doppelbuchungen bei einseitigem Wachstum.
+- Ein kollinearer echter Folgedart vor der Spitze eines Einzelsicht-K, der nur
+  in einer Kamera sichtbar ist, sperrt nach P-B2. Die Vereinigung mit L_max
+  ≈ 180 px ist dabei großzügig gegenüber einer Dartlänge von etwa 100 px im
+  Harness.
+- Der Harness nutzt für alle Kameras dieselbe Homographie.
+
 ## Runde 9: Regel B – Bandkonsistenz (E-56, Review ausstehend)
 
 Diese Regel ersetzt VERVOLLSTÄNDIGUNG und ANWACHSEN aus Runde 8 vollständig.
