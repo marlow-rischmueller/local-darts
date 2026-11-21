@@ -69,6 +69,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   danach Datei 5/5, `test_confirmation_browser` 7, `_review7` 3, `test_ui_static` 28, Node 364/364 grün.
 - **PK-19c Nachprüfung 2: FREIGABE** (`.local/reviews/pk19c-review-2.md`, `e52009a`; NIEDRIG: Textabweichung Gründe
   PK-01 vs. confirmation.py, N2 offen). Merge erst zusammen mit PK-16k (Basis) nach dessen Review 6; ohne PK-16k entfällt PK-19c.
+- **PK-16k Review 6: NACHBESSERN** (HOCH 1 Vervollständigung Einzelsicht → Doppelbuchung bis in SQLite; MITTEL 1 Bildrand
+  akzeptiert). **E-59: Runde 10 läuft** (frischer Opus-Subagent, Auftrag `.local/prompts/pk16k-impl-10.md`, Bericht
+  `pk16k-impl-10.md`, Belege `.local/pk16k-r10/`, Ziel 17:15). Danach frisches Review 7 + Safety-Sweep; Stichtag 18:45, sonst
+  Test ohne PK-16k/PK-19c.
 - **Nutzer 21.11.: PK-19b (Ringpuffer) erstes Folgepaket NACH dem Live-Test**; Test mit bestehender Capture-Funktion, fehlende
   Bilder nicht erkannter Würfe als Grenze in der Anleitung.
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
