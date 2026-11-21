@@ -102,6 +102,9 @@ class _KnownDart:
     axes_mm: dict[str, Axis]
     masks: dict[str, np.ndarray]
     areas_px: dict[str, int]
+    # R10: Spitze nicht gesichert, wenn bei der Buchung nur eine Sicht vorlag oder
+    # eine gebuchte Sicht `tip_ambiguous` war (Spitzenende unklar, observe/fuse).
+    tip_uncertain: bool = False
 
 
 @dataclass(eq=False)
@@ -742,16 +745,24 @@ class DetectionMachine:
                                      self._deviating_mask(cid)) for cid in self._calibrations}
         return _KnownDart(dart.x_mm, dart.y_mm, {o.camera_id: o.axis_px for o in found},
                           {o.camera_id: o.axis_mm for o in found}, masks,
-                          {cid: cv2.countNonZero(mask) for cid, mask in masks.items()})
+                          {cid: cv2.countNonZero(mask) for cid, mask in masks.items()},
+                          tip_uncertain=len(found) < 2 or any(o.tip_ambiguous for o in found))
 
     def _close_to_known(self, dart: FusedDart) -> bool:
         return any(math.hypot(dart.x_mm - k.x_mm, dart.y_mm - k.y_mm) <= self._config.close_dart_mm for k in self._known)
 
     def _band_coordinates(self, known: _KnownDart, cid: str, observation: CameraObservation) -> dict | None:
-        """G6: reine Geometrie relativ zur projizierten K-Spitze, ohne Zustandseffekt."""
+        """G6: reine Geometrie relativ zur projizierten K-Spitze, ohne Zustandseffekt.
+
+        None: K hat in dieser Kamera keine gebuchte Sicht (Band nicht anwendbar).
+        {"error": …}: Band nicht berechenbar (Kalibrier-/Projektionsfehler); R10:
+        der Aufrufer wertet das als „nicht unabhängig“ (Sperre), nie als Buchung.
+        """
         axis = known.axes_px.get(cid)
-        if axis is None or observation.axis_px is None:
+        if axis is None:
             return None
+        if observation.axis_px is None:
+            return {"error": "kandidatenachse_fehlt"}
         cal = self._calibrations[cid]
         p, q = np.asarray(axis, float)
         try:
@@ -760,34 +771,53 @@ class DetectionMachine:
             vector = far - tip
             length = float(np.linalg.norm(vector))
             if not math.isfinite(length) or length < 1e-6:
-                return None
+                return {"error": "k_gerade_unbestimmt"}
             # Nur die Mitte der gebuchten Sicht invers projizieren. Die
             # extrapolierte Spitze kann außerhalb der inversen Radialdomäne
             # liegen (G4); die Kalibrierung prüft die Domäne der lokalen Punkte.
             limit = _dart_length_px(cal, (p + q) / 2, self._config.detection)
         except CalibrationError:
-            return None
+            return {"error": "kalibrierung"}
         unit = vector / length
         delta = np.asarray(observation.axis_px, float) - tip
         along = delta @ unit
         across = np.abs(unit[0] * delta[:, 1] - unit[1] * delta[:, 0])
-        if not np.isfinite([*along, *across, limit]).all():
-            return None
+        booked = (np.stack([p, q]) - tip) @ unit
+        if not np.isfinite([*along, *across, *booked, limit]).all():
+            return {"error": "nicht_endlich"}
         return {"across": float(across.max()), "along": [float(along.min()), float(along.max())],
-                "limit": float(limit)}
+                "booked": [float(booked.min()), float(booked.max())], "limit": float(limit),
+                "anchored": not known.tip_uncertain and len(known.axes_px) >= 2}
 
     def _band_explains(self, known: _KnownDart, cid: str, observation: CameraObservation,
                        single_view: bool, *, width: float | None = None) -> bool:
-        """Regel B (pur): beide Kandidatenenden liegen im endlichen K-Band."""
+        """Regel B (pur): Kandidatensicht liegt im endlichen K-Band.
+
+        K mit ≥ 2 Sichten und sicherer Spitze: Band an der projizierten Spitze `t`
+        verankert (R9-Geometrie unverändert). Einzelsicht-K oder unsichere Spitze
+        (R10, Review 6 HOCH 1): `t` kann das sichtbare Ende eines Teilstücks oder das
+        falsche Ende sein. Dann erklärt K die Sicht auch, wenn gebuchte und neue Achse
+        zusammen längs in ein Intervall der Länge L_max passen, in beide Richtungen.
+        Die verankerte Prüfung bleibt dabei hinreichend (nur zusätzliche Sperren).
+        Nicht berechenbares Band → erklärt (Sperre statt Buchung).
+        """
         band = self._band_coordinates(known, cid, observation)
         if band is None:
             return False
+        if "error" in band:
+            return True
         if width is None:
             width = (self._config.assignment_band_solo_px if single_view else None)
             if width is None:
                 width = self._config.assignment_band_px
-        return (band["across"] <= width and band["along"][0] >= -self._config.tip_window_px
-                and band["along"][1] <= band["limit"])
+        if band["across"] > width:
+            return False
+        anchored = band["along"][0] >= -self._config.tip_window_px and band["along"][1] <= band["limit"]
+        if anchored or band["anchored"]:
+            return anchored
+        start = min(band["along"][0], band["booked"][0])
+        end = max(band["along"][1], band["booked"][1])
+        return end - start <= band["limit"]
 
     def _assignment_review_flags(self, dart: FusedDart) -> tuple[str, ...]:
         observations = [o for o in dart.observations if o.found and o.axis_px is not None]
