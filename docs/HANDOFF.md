@@ -857,3 +857,6 @@ zuerst die eingefügten Hinweise lesen.
   (Auftrag `.local/prompts/pk18f-design-1.md`, Codex High read-only) → Pakete 1.4 PK-18e, 1.2 PK-18a, 1.3 PK-18f nach
   Designreihenfolge → Phase 2 (PK-18d, PK-18h), 3.2 Replay-Adapter → Bereitschaftsmeldung Live-Test 2.
 - Vorschlag an Nutzer (offen, keine Umsetzung ohne Freigabe): inkrementelle Sicherungsgenerationen.
+- 21:15 E-62: inkrementelle Sicherung freigegeben (nach Phase 1), zweite Codex-Session nur bei Mehrwert. **Parallel gestartet:**
+  Designanalyse Codex High read-only (Repo-Hauptverzeichnis), Log/Bericht `.local/reviews/pk18f-design-1.{log,md}`.
+  PK-18g-Session `01a1ffb1-2e77-7a72-ae34-f74d0e12012b`.
