@@ -52,6 +52,11 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   übrigen Vision-Dateien einzeln grün (u. a. Entnahme 28 + 3 Drift-xfail), App 1217 grün/4 skip; 2 Fehler in
   `test_live501_tools.py` nur durch fehlende `app\.venv`-Junction im Worktree (Backup-Skript ruft Worktree-venv) → Junction
   angelegt, Datei 21/21 grün.
+- **PK-19c Implementierung fertig `384eebc`** (Opus-Subagent, Bericht `.local/reviews/pk19c-impl-1.md`, Belege `.local/pk19c/`):
+  Capture nur bei `kamera_zuordnung_unklar`, eine je Sperrepisode, Grenze 100/Lauf (`--max-ambiguity-captures`), additiv
+  `capture_skipped` in Bridge/`link_capture` (Manager akzeptiert), Grund `worker_capture_limit`; 16 Dateien einzeln grün.
+  Offen: `docs/schnittstellen/PK-08-live.md` ergänzen. **Review 1 läuft** (frischer Opus-Subagent, Codex-Limit, E-57; Prompt
+  `.local/reviews/pk19c-review-prompt-1.md`, Bericht `pk19c-review-1.md`). Codex 18:03 nur noch PK-16k Review 6.
 - **Nutzer 21.11.: PK-19b (Ringpuffer) erstes Folgepaket NACH dem Live-Test**; Test mit bestehender Capture-Funktion, fehlende
   Bilder nicht erkannter Würfe als Grenze in der Anleitung.
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
