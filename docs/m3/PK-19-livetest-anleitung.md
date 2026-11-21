@@ -20,7 +20,7 @@ Je Set vorab notieren: Gesamtlänge in mm (Spitze bis Flightende), Barrelfarbe u
 **Vorbereitung am Board:**
 1. Lichtring und Raumlicht an, Board leer, drei Kameras angeschlossen. Im Chat melden: „Bin am Board, Kameras dran, Licht an.“
    Erst danach starte ich Hardwareprüfungen.
-2. Ich prüfe vor dem Start die Kamerazuordnung und die Kalibrierung und nenne den freigegebenen Softwarestand (Commit **[offen]**).
+2. Ich prüfe vor dem Start die Kamerazuordnung und die Kalibrierung und nenne den freigegebenen Softwarestand (Code-Stand **`01eb114`** auf `feature/mvp-auto-x01`, danach nur Doku; geprüft 21.11.: Vision 4627 grün, App 1791 grün, Node 364 grün).
 3. Start: `powershell -ExecutionPolicy Bypass -File tools\Start-Live501.ps1 -Live`, Browser http://127.0.0.1:8765/.
 4. Spiel anlegen: 501, Straight In, Double Out, 1 Leg. „Spiel starten“. Warten auf **„Automatik bereit“** und
    **„Bereit für Dart 1.“**. Steht dort etwas anderes, den Text notieren und nicht weitermachen.

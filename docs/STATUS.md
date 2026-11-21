@@ -1,5 +1,13 @@
 # Status
 
+## 21.11.2026, 17:40: LIVE-TEST VORBEREITET (SIMULIERT/REPLAY geprüft, Hardwareprüfung ausstehend)
+`feature/mvp-auto-x01` Code-Stand `01eb114`: PK-19a Bestätigungsmodus (`bbd53ec`, E-58), PK-16k Kameraausfall/Zuordnung
+Regel B R10 (`1033cb8`, E-56/E-59/E-60), PK-19c Capture bei unklarer Zuordnung (`303e99d`), Layout-Fix `18568ab`. Alle
+Pakete unabhängig freigegeben. Abschlusslauf seriell (`.local/integ-final/summary.txt`): Vision alle 81 Dateien grün
+(4627, Safety-Sweep 94 + 1 Skip, 4 bekannte xfail), App 1791 grün/4 Skip, Node 364/364. Anleitung
+`docs/m3/PK-19-livetest-anleitung.md`, Aufnahmeplan `docs/m3/PK-19-aufnahmebedarf.md`. Nächstes: Hardwareprüfung nach
+Bereitschaftsmeldung; danach PK-19b, Replay-Adapter.
+
 ## 20.11.2026: Entwicklung wieder aufgenommen (E-43)
 PK-16k Runde 4 läuft (Codex, gleiche Session), PK-18c parallel (Sonnet, nur App). Aufnahmebedarf: `docs/m3/PK-19-aufnahmebedarf.md`. PK-18c Checkout-Vorschläge integriert `644e462` (Review FREIGABE; App 1231 grün, Node 298 grün). Vision-Code unverändert seit `88618a8`. Keine Hardware.
 
