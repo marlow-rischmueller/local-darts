@@ -868,3 +868,9 @@ zuerst die eingefügten Hinweise lesen.
   Windows-Job-Zweig unauffällig (Handles stabil, Assign-/Resume-Fehler sauber). **pytest im read-only-Sandbox nicht
   lauffähig** (kein tmp) → Tests führt künftig der Manager selbst aus bzw. Review mit workspace-write ohne Codeänderung.
   **Runde 2 läuft** (Resume Session `01a1ffb1…`, Auftrag `.local/prompts/pk18g-impl-2.md`, Log/Bericht `pk18g-impl-2.*`).
+- **Designanalyse fertig** → `docs/m3/PK-18f-sperrkonzept-analyse.md` Teil 2 + Manager-Bewertung (`729aa58`). Reihenfolge
+  PK-18a → PK-18e → PK-18f; PK-18e-Tor: erweiterter Prüfraum offline qualifizieren. Zwei Bedienentscheidungen vorläufig vom
+  Manager gesetzt (jeder Browser darf Sitzung beenden; Sitzungsende erhält Spiel, sperrt Automatik) – Nutzer informiert.
+- **PK-18a Implementierung läuft** (Codex High, Worktree `.local/worktrees/pk18a`, Branch `feature/pk18a-live-sitzung`,
+  Basis `729aa58`, venv-Junctions auf Hauptverzeichnis, Auftrag `.local/prompts/pk18a-impl-1.md`, Log/Bericht
+  `.local/reviews/pk18a-impl-1.*`, Belege `.local/pk18a/`). Parallel PK-18g Runde 2 (2 Codex-Sessions, E-62: kritischer Pfad).
