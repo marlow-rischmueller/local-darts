@@ -9,7 +9,7 @@ import pytest
 from test_server_support import CSP, client, clock, external_urls  # noqa: F401
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "localdarts" / "server" / "static"
-REQUIRED = ["index.html", "app.css", "app.js", "logic.js", "board.js", "correction.js"]
+REQUIRED = ["index.html", "app.css", "app.js", "logic.js", "board.js", "correction.js", "confirmation.js", "confirmation_ui.js"]
 
 
 def read(name: str) -> str:
@@ -48,7 +48,7 @@ def test_no_inline_script_and_no_inline_style_attributes():
     assert not re.search(r"javascript:", html, re.I)
 
 
-@pytest.mark.parametrize("name", ["app.js", "logic.js", "correction.js"])
+@pytest.mark.parametrize("name", ["app.js", "logic.js", "correction.js", "confirmation.js", "confirmation_ui.js"])
 def test_no_eval_or_style_injection_in_js(name):
     js = read(name)
     assert not re.search(r"\beval\s*\(", js)
@@ -130,7 +130,7 @@ def test_all_static_files_served_with_types_and_headers(client):
 
 def test_js_relative_imports_resolve_and_are_served(client):
     imports = 0
-    for name in ("app.js", "logic.js", "correction.js"):
+    for name in ("app.js", "logic.js", "correction.js", "confirmation.js", "confirmation_ui.js"):
         for imp in re.findall(r"""(?:from|import)\s*\(?\s*["'](\.{1,2}/[^"']+)["']""", read(name)):
             imports += 1
             target = (STATIC / imp).resolve()
@@ -151,3 +151,23 @@ def test_german_ui_texts_present():
     text = read("index.html") + read("app.js")
     for word in ("Nächster Spieler", "Pause", "Abbrechen", "nicht gespeichert"):
         assert word in text, word
+
+
+def test_confirmation_js_is_dom_free_and_ui_module_is_loaded():
+    js = read("confirmation.js")
+    for dom in ("document.", "window.", "localStorage", "fetch(", "XMLHttpRequest", "setTimeout"):
+        assert dom not in js, dom
+    for fn in ("actionsFor", "visibleRows", "tipFromPointer", "verdictBody", "tipBody", "answerBody", "metaBody"):
+        assert re.search(rf"\bexport\s+(?:function\s+{fn}\b|const\s+{fn}\b)", js), fn
+    assert re.search(r"""from\s+["']\./confirmation\.js["']""", read("confirmation_ui.js"))
+    scripts = re.findall(r"<script\b[^>]*>", read("index.html"), re.I)
+    assert any("confirmation_ui.js" in s and 'type="module"' in s for s in scripts)
+
+
+def test_confirmation_panel_exists_in_game_view_and_ids_are_unique():
+    html = read("index.html")
+    ids = re.findall(r'\sid="([^"]+)"', html)
+    assert len(ids) == len(set(ids))
+    for needed in ("confirm-panel", "confirm-mode", "confirm-throw", "confirm-model", "confirm-darts", "confirm-ambiguities"):
+        assert needed in ids, needed
+    assert html.index('id="confirm-panel"') > html.index('id="game"')

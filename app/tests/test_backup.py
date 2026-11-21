@@ -144,7 +144,7 @@ def test_bkp_001_p_backup_has_manifest_with_checksums_and_schema(tmp_path):
     result = create_backup(db, tmp_path / "b", now=NOW, extra_files=extras(tmp_path))
     gen = result.path
     manifest = json.loads((gen / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["schema_version"] == 1
+    assert manifest["schema_version"] == store_module.SCHEMA_VERSION
     assert datetime.fromisoformat(manifest["created_at"]) == NOW
     assert isinstance(manifest["app_version"], str) and manifest["app_version"]
     assert set(manifest["files"]) == {"localdarts.db", "files/config.json", "files/calibration.json"}
@@ -154,7 +154,7 @@ def test_bkp_001_p_backup_has_manifest_with_checksums_and_schema(tmp_path):
     assert result.manifest == manifest
     verdict = verify_backup(gen)
     assert verdict.ok, verdict.problems
-    assert verdict.schema_version == 1
+    assert verdict.schema_version == store_module.SCHEMA_VERSION
 
 
 def test_bkp_001_p_snapshot_is_self_contained_while_store_open(tmp_path):
@@ -187,7 +187,7 @@ def test_bkp_base_001_p_provisional_darts_corrections_config_calibration_restore
     reopened = EventStore(out.db_path)
     try:
         assert reopened.load_match(MATCH_ID).state() == before_view
-        assert reopened.schema_version() == 1
+        assert reopened.schema_version() == store_module.SCHEMA_VERSION
         assert reopened.list_matches()[0].match_id == MATCH_ID
     finally:
         reopened.close()
@@ -1148,6 +1148,7 @@ def forge_event_fk(gen, *, orphan, missing_fk):
         assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
         assert {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")} == {
             "events_no_update", "events_no_delete", "events_no_replace",
+            "annotations_no_update", "annotations_no_delete", "annotations_no_replace",  # PK-19a
         }
         if missing_fk:
             assert conn.execute("PRAGMA foreign_key_list(events)").fetchall() == []

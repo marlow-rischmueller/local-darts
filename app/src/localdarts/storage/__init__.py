@@ -2,9 +2,10 @@
 
 from .backup import BackupError, RecoveryResult, create_backup, recover_interrupted_restore, restore_backup, verify_backup
 from .session import GameSession
-from .store import CorruptDatabaseError, EventStore, MatchSummary, RestoreInterruptedError, StorageError
+from .store import Annotation, CorruptDatabaseError, EventStore, MatchSummary, RestoreInterruptedError, StorageError
 
 __all__ = [
+    "Annotation",
     "BackupError",
     "CorruptDatabaseError",
     "EventStore",
