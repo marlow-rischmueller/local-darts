@@ -920,3 +920,7 @@ zuerst die eingefügten Hinweise lesen.
 - **PK-18a Runde 3 fertig** `a71c552`, `54c4436` (Bericht `.local/pk18a/r3/BERICHT.txt`; R1–R7 rot→2× grün, Matrix 530
   geprüft/30 unerreichbar ×2 ohne Verletzung, 570 pytest + 371 UI grün laut Bericht). **Nachprüfung 3 läuft** (frische Codex
   High, führt Analyseproben selbst aus; Prompt `.local/reviews/pk18a-review-prompt-3.md`, Log/Bericht `pk18a-review-3.*`).
+- **00:47 Codex-Nutzungslimit bis 04:06** (22.11.): PK-18a Nachprüfung 3 (Session `01a2007e-5677-7f82-924a-57fbe7c71d17`)
+  ohne Bericht unterbrochen. Hintergrundbefehl `.local/prompts/resume-after-limit-3.sh` wartet bis 04:09 und setzt fort
+  (Auftrag `.local/reviews/review-resume-limit-3.md`, Log `pk18a-review-3b.log`, Bericht `pk18a-review-3.md`).
+  **Endet die Manager-Session vorher: Skript von Hand starten.**
