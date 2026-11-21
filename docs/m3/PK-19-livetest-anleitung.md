@@ -87,8 +87,9 @@ Bull vorkommen.
 
 ## Teil E: Zusatzaufnahmen (falls Zeit, etwa 30–40 min)
 
-- **K, ruhende Darts [offen: Werkzeug PK-19b oder Recorder]:** je 3 Darts `S-SCHWARZ` und `S-SILBER` stecken lassen, 10 min
-  niemand vor dem Board. Misst, wie stark sich das Bild eines ruhenden Darts von selbst verändert (Grenze aus E-56).
+- **K, ruhende Darts (Recorder, ganz am Ende nach Teil F Schritt 2, weil der Server die Kameras belegt):** je 3 Darts
+  `S-SCHWARZ` und `S-SILBER` stecken lassen, 10 min niemand vor dem Board. Aufnahme mit dem bestehenden Recorder
+  (`python -m localdarts_vision record`, Befehl nenne ich im Chat), Ringpuffer PK-19b gibt es erst nach dem Test. Misst, wie stark sich das Bild eines ruhenden Darts von selbst verändert (Grenze aus E-56).
   **Startet nur nach deiner ausdrücklichen Freigabe im Chat.**
 - **E, enge Gruppen:** 10 Besuche, Darts absichtlich dicht (< 15 mm) auf T20/T19/Bull, jeden Dart bestätigen, Verdeckung notieren.
 - **G, Lagesprung:** 2–3 Darts stecken, Board leicht anstoßen. Erwartung: kein neuer Treffer. Tritt einer auf, Uhrzeit notieren.
@@ -111,4 +112,7 @@ Bull vorkommen.
 - **[offen, PK-16k]** Ein sehr naher Folgedart, den nur eine Kamera sieht, kann gesperrt werden statt gebucht. Er ist dann von
   Hand nachzutragen.
 - Ein Bildsprung bei steckenden Darts kann einen Zusatztreffer erzeugen (PK-16g, Folgearbeit).
+- **Würfe, die das System gar nicht bemerkt, haben kein Kamerabild.** Captures entstehen nur bei Ereignissen (Treffer,
+  Entnahme, Leerbild, unklare Zuordnung). Den Dart von Hand nachtragen und bestätigen, er wird gezählt. Der Ringpuffer
+  (PK-19b), der auch solche Würfe festhält, folgt nach diesem Test.
 - Die Meldungen nennen den Knopf „Nächster Spieler · manuell bestätigen“ kurz „Weiter“.
