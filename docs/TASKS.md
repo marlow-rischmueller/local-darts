@@ -43,6 +43,9 @@ Ablauf je Paket: Testagent → frischer Implementierungsagent → unabhängiges 
 | PK-18a | Kameras/Worker beim Start des Werkzeugs vorbereiten, Spiel sofort nach „Spiel starten“ bereit | `app`, `vision/.../live.py` | Nutzerwunsch 13.11. | – | OFFEN |
 | FERTIG (gemergt `bc1c886`) (Sonnet High, Worktree `pk18b`) |
 | PK-18c | Checkout-Vorschläge im Checkout-Bereich anzeigen | `app` (Regeln/UI) | Nutzerwunsch 13.11. | – | FERTIG (Review 2 FREIGABE, gemergt `644e462`) |
+| PK-18d | Manueller Nachtrag: leeres Feld Dart 1–3 anklicken, Dart per Klick auf dem virtuellen Board platzieren (wie Korrektur mit Lupe; Feld + Lage) | `app` (UI) | Nutzerwunsch 21.11. (Live-Test B8) | – | OFFEN |
+| PK-18e | Leerbild-Neuaufnahme gegen Kalibrierreferenz plausibilisieren (Hand/Arm im Bild ablehnen) | `vision/.../live.py` | Live-Test 21.11. B5 nicht ok | – | OFFEN |
+| PK-18f | Globale Farb-/Helligkeitsänderung (Kamera-Weißabgleich beim Start) ohne Dauersperre erholen | `vision` | Live-Test 21.11. Start-Sperre S15 | – | OFFEN |
 | PK-16j | a: Replay-Messwerkzeug `vision/tools/pk16j_replay.py` (Vorher-Nachher, Wahrheitsklassen, Kamera-Ablation) und Reparatur `pk16_live_auswertung.py`; b: Worker-Stop beim Serverende im Journal prüfen, Auswertungsdetails | `app`, `vision/tools` | Spieltest 2, E-38 | – | a FERTIG (Runde 2 FREIGABE, gemergt `9184bc1`, Baseline `.local/pk16j/baseline-4a7a2fa`); b OFFEN |
 | PK-17a | Autodarts-Machbarkeit: Version, lesende Schnittstellen, Koordinaten, Parallelbetrieb Kameras (ohne Hardware) | `docs` | Auftrag 11.11. §7–9 | – | FERTIG (Bericht `docs/m3/PK-17a-autodarts-machbarkeit.md`) |
 | PK-17b–d | Lesender Adapter, gemeinsame Trefferanzeige, Referenzdatenerfassung | – | Auftrag 11.11. §13 | PK-17a | zurückgestellt (E-32) |
