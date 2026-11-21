@@ -23,6 +23,25 @@ def xy(dart):
     return dart.x_mm, dart.y_mm
 
 
+def test_review_extreme_finite_third_axis_budget_keeps_reference_and_doubt():
+    # PK-16i-2 Review 1: Richtungen (1,0), (1/2,sqrt(3)/2), (0,1).
+    observations = []
+    for cid, tip, direction, budget, doubt in (
+            ("S15", (0., 130.), (1., 0.), 3., False),
+            ("S16", (0., 130.), (.5, math.sqrt(3) / 2), 3., True),
+            ("S20", (0., 230.), (0., 1.), 1e200, True)):
+        far = tuple(p + 200 * d for p, d in zip(tip, direction))
+        axis = (tip, far)
+        observations.append(CameraObservation(cid, True, "ok", 2000, tip, axis, tip, axis,
+                                              axis_endpoint_error_mm=(budget, budget),
+                                              texture_unknown=doubt))
+    result = fuse(observations)
+    assert xy(result) == pytest.approx((0., 130.), abs=1e-7)
+    assert result.quality is DartQuality.UNSICHER
+    assert result.reason == "endpunkt"
+    assert result.observations == tuple(observations)
+
+
 @pytest.mark.parametrize("pair", list(itertools.combinations(("S15", "S16", "S20"), 2)))
 @pytest.mark.parametrize("angle", (20., 25., 35.))
 def test_flat_intersection_is_bounded_by_good_tip_measurements(pair, angle):

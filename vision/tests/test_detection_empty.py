@@ -454,12 +454,14 @@ def _dataset_root() -> Path:
     return root
 
 
-def _replay_real() -> tuple[list[tuple[str, str, bool, bool, tuple[int, ...], bool]], int]:
+def _replay_real(timed=False) -> tuple[list[tuple[str, str, bool, bool, tuple[int, ...], bool]], int]:
     """(Datensatz, Zustand, Art, erwartet leer, Belegung, LEER gemeldet) je Zustand nach der Leerreferenz."""
     from localdarts_vision.calibration import load_calibration
     from localdarts_vision.dataset.store import open_dataset
     from localdarts_vision.evaluation.automat import replay_scene
     from localdarts_vision.evaluation.truth import SPLITS, load_truth, read_frame, read_frames, state_dir
+    from localdarts_vision.evaluation import automat
+    from replay_timing import ReplayClock
 
     root = _dataset_root()
     rows = []
@@ -488,9 +490,14 @@ def _replay_real() -> tuple[list[tuple[str, str, bool, bool, tuple[int, ...], bo
                 empty_images = {c: read_frame(state_dir(path, empty_id), c, 0) for c in cameras}
                 after = infos[ids.index(empty_id) + 1:]
                 by_id = {info.state_id: info for info in after}
-                replays = replay_scene(base, empty_images, after,
-                                       lambda info, path=path: {c: read_frames(state_dir(path, info.state_id), c)
-                                                                for c in cameras})
+                clock = ReplayClock(path, cameras)
+                clock.reference(empty_id)
+                def load(info):
+                    clock.select(info.state_id)
+                    return {c: read_frames(state_dir(path, info.state_id), c) for c in cameras}
+                with pytest.MonkeyPatch.context() as patch:
+                    patch.setattr(automat, "DetectionMachine", clock.machine_type(timed))
+                    replays = replay_scene(base, empty_images, after, load)
                 scenes_seen += 1
                 for replay in replays:
                     info = by_id[replay.state_id]
@@ -499,9 +506,9 @@ def _replay_real() -> tuple[list[tuple[str, str, bool, bool, tuple[int, ...], bo
     return rows, scenes_seen
 
 
-@pytest.fixture(scope="module")
-def real_replay():
-    rows, scenes = _replay_real()
+@pytest.fixture(scope="module", params=(False, True), ids=("feed", "feed_timed"))
+def real_replay(request):
+    rows, scenes = _replay_real(request.param)
     if not rows:
         pytest.skip("keine auswertbaren Szenen in den Datensätzen")
     return rows
