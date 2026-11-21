@@ -33,3 +33,23 @@ B1–B4, B7–B9 ok; B6 nicht aufgetreten; **B5 nicht ok** (Leerbild mit ruhende
 Plan (Entwurf, Nutzerprüfung offen): Phase 1 Betrieb (Git aus Worker, PK-18a, Sperrkonzept/PK-18f, PK-18e), Phase 2 UX
 (PK-18d, Bouncer), Phase 3 offline (Fehleranalyse, Replay-Adapter, PK-16k-Härtung; PK-19b zurückgestellt), Phase 4
 Live-Test 2 mit Prüfmenge.
+
+## Sicherung und Ground-Truth-Prüfung (21.11., 20:24–21:05, Manager)
+- **Sicherung** `Z:\LocalDartsBackups\CustomDartSoftware\2026-11-21_live501` (Netzwerksicherung vom Nutzer freigegeben),
+  `tools\Backup-Live501.ps1 -Transfer`, Exitcode 0, Log `.local/live501/backup-logs/2026-11-21_live501-ceed1cd9….log`:
+  datasets 2 041, calibration 40, captures 3 358, app_reports 14, database_snapshot 2 Dateien – jeweils
+  „VERIFIED … SHA256 identisch“, Abschluss `COMPLETE: …\manifest.json`. Die Markerdatei `incomplete.txt` enthält per Design
+  den Abschlusstext „COMPLETE: siehe manifest.json“. DB-Schnappschuss `localdarts.db` SHA256 `4caea968…39c3` (450 560 Byte).
+  Nicht enthalten: `app\confirmations\` (aus der DB vollständig ableitbar, siehe unten). Dauer ~31 min für ~3,4 GB
+  (Vollgeneration; neu seit 13.11. nur ~1,1 GB Captures). Vorschlag inkrementelle Generationen: nach Phase 1, nur mit Freigabe.
+- **Ground Truth, nur lesend** (Kopie des gesicherten DB-Schnappschusses im Scratch; App-Code `confirmation.py`,
+  Skript im Sitzungs-Scratchpad):
+  - 105 Würfe, alle `verdict = richtig` (davon 4 nach Feldkorrektur: `replay_truth_class = bestaetigt_feld_korrigiert`),
+    0 `unklar`, 0 ohne Urteil.
+  - Jeder Wurf hat genau einen Capture-Verweis (`run_id/capture_id`), alle 105 verschieden, alle `capture.json` vorhanden.
+  - Neuexport aus der gesicherten DB = Exportdateien vom Abend für Spiel 1, 2, Teil C vollständig identisch (ohne
+    `generated_at`); Spiel 3: alle Würfe identisch, einzig `match.last_event_at` neuer (Ereignis nach dem letzten Export,
+    20:21:48, ohne Wurfänderung).
+  - **Prüfmenge:** keine getrennt. Alle vier Spiele wurden für Fehleranalyse (`PK-19-livetest-1-feldfehler.md`) und
+    Planung gesehen → ausschließlich Entwicklungsdaten. Die eingefrorene Prüfmenge muss in Live-Test 2 vorab festgelegt und
+    nie zur Abstimmung verwendet werden.
