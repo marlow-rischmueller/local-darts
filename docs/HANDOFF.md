@@ -877,3 +877,7 @@ zuerst die eingefügten Hinweise lesen.
 - PK-18g **Runde 2 fertig `201977e`** (fstat am Handle, realpath-Grenzen, Git-Ref-Regeln, äußere Testgrenze 15 s; 290 grün,
   6 begründete Skips). **Nachprüfung 2 läuft** (frische Codex High, workspace-write nur für pytest-tmp, keine Codeänderung;
   Prompt `.local/reviews/pk18g-review-prompt-2.md`, Log/Bericht `pk18g-review-2.*`).
+- **PK-18g integriert `b23296f`** (Nachprüfung 2 FREIGABE, `.local/reviews/pk18g-review-2.md`: 245 Testausführungen grün,
+  Junction/Handle/Ref-Namen unabhängig reproduziert behoben). Manager-Nachtest integriert: git_metadata + live_start_no_git
+  45 grün/2 begründete Skips; Worker/Capture/Recorder laufen. Der Behelf „PATH ohne Git“ ist damit nicht mehr nötig.
+  Hinweis: PK-18a basiert auf `729aa58` (ohne PK-18g); bei Integration mergen.
