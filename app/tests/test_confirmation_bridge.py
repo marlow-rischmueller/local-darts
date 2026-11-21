@@ -1,10 +1,9 @@
 """PK-19a: Die Live-Bridge meldet Aufnahme-Referenzen gebuchter Darts und Boardmeldungen (E-48, Zuordnung zu Bildern).
 
-Ehrlicher Stand (Runde 2, Befund 7): Der Vision-Worker liefert nur für gebuchte Darts eine `capture_ref`. Für Mehrdeutigkeiten
-(`kamera_zuordnung_unklar`, `board=UNBEKANNT`) erzeugt er derzeit keine Aufnahme. Die Tests mit eingespeister Boardreferenz
-sind deshalb VERTRAGSTESTS der Bridge-Schnittstelle (sie gelten, sobald ein Worker die Referenz liefert) und kein Beleg
-für einen echten Worker. Nachfolge: PK-19b (Ereignisaufnahme aus dem RAM-Ringpuffer) bzw. Worker-Erweiterung nach dem
-PK-16k-Merge (`vision/` ändert PK-16k parallel)."""
+Stand PK-19c (E-51): Der Vision-Worker liefert seit PK-19c auch für Mehrdeutigkeiten (`kamera_zuordnung_unklar`,
+`board=UNBEKANNT`) eine `capture_ref` (vision/tests/test_pk19c_ambiguity_capture.py). Die Tests hier bleiben
+VERTRAGSTESTS der Bridge-Schnittstelle mit eingespeister Referenz; der Weg bis in den Export steht in
+app/tests/test_pk19c_ambiguity_capture.py."""
 from __future__ import annotations
 
 import pytest

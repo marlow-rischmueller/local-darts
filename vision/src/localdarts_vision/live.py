@@ -48,6 +48,12 @@ ERROR_BACKOFF_S = 1.0    # Pause nach einem Quellenfehler
 WAIT_STATUS_S = 3.0      # so lange schweigt der Worker vor der ersten Bereitschaft, bevor er den Grund meldet
 HEARTBEAT_S = 5.0        # Statuswiederholung, damit die Bildraten aktuell bleiben
 STOP_GRACE_S = 0.75      # gemeinsame Frist für Vision und Quellenfreigabe
+# PK-19c (E-51): Belege, mit denen detection/machine.py eine unklare Kamerazuordnung sperrt (_ambiguous_assignment →
+# _lock). Bewusst NICHT: keine_referenz, zeitruecksprung, bilder_fehlen, kamera_zeit_ungueltig (Bereitschaft/
+# Kameraausfall), referenz_veraltet (eigene Board-Capture), grosse_abdeckung, unklare_aenderung (Entnahme/Abdeckung).
+AMBIGUITY_EVIDENCES = ("kamera_zuordnung_unklar",)
+DEFAULT_MAX_AMBIGUITY_CAPTURES = 100
+AMBIGUITY_CAPTURE_LIMIT = "ambiguity_capture_limit"
 
 SourceFactory = Callable[[Sequence[int]], Any]
 
@@ -79,6 +85,16 @@ def _positive(text: str) -> float:
     return value
 
 
+def _non_negative_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"Ganzzahl erwartet: {text!r}") from None
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"Wert darf nicht negativ sein: {text!r}")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m localdarts_vision.live",
@@ -91,6 +107,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Erkennungstakt in Bildsätzen je Sekunde (Standard 10)")
     parser.add_argument("--test-data-dir", type=Path,
                         help="Optional: Originalbilder und Diagnose je Dart außerhalb Git speichern")
+    parser.add_argument("--max-ambiguity-captures", type=_non_negative_int, default=DEFAULT_MAX_AMBIGUITY_CAPTURES,
+                        help="Höchstzahl Captures bei unklarer Kamerazuordnung je Worker-Lauf (Standard 100)")
     return parser
 
 
@@ -138,6 +156,8 @@ class _Worker:
         self._compensation: dict = {}
         self._capture_pair: dict = {}
         self._board_had_darts = False
+        self._ambiguity_episode = False         # PK-19c: Capture dieser Sperrepisode schon erzeugt (bis LEER/Reset)
+        self._ambiguity_captures = 0            # PK-19c: Mehrdeutigkeits-Captures dieses Worker-Laufs
         self._base_at: float | None = None
         self._base_metadata: dict = {}
         self._recapture: dict | None = None
@@ -233,6 +253,18 @@ class _Worker:
                 capture_board = (event.board is BoardObservation.TEILENTNAHME
                                  or (event.board is BoardObservation.LEER and self._board_had_darts)
                                  or event.evidence == "referenz_veraltet")
+                capture_skipped = None
+                if event.board is not BoardObservation.UNBEKANNT:
+                    self._ambiguity_episode = False  # LEER/BELEGT/TEILENTNAHME: Sperrepisode beendet
+                elif (self._capture is not None and event.evidence in AMBIGUITY_EVIDENCES
+                      and not self._ambiguity_episode):
+                    self._ambiguity_episode = True   # höchstens eine Capture je Sperrepisode
+                    limit = getattr(self._args, "max_ambiguity_captures", DEFAULT_MAX_AMBIGUITY_CAPTURES)
+                    if self._ambiguity_captures < limit:
+                        self._ambiguity_captures += 1
+                        capture_board = True
+                    else:
+                        capture_skipped = AMBIGUITY_CAPTURE_LIMIT
                 capture_ref = None
                 if self._capture is not None and capture_board:
                     self._seq += 1
@@ -257,6 +289,12 @@ class _Worker:
                     message["debug"] = json_value(debug)
                 if capture_ref is not None:
                     message["capture_ref"] = capture_ref
+                elif capture_skipped is not None:
+                    message["capture_skipped"] = capture_skipped  # PK-19c: additiv, Grund der fehlenden Referenz
+                    self._capture.journal("capture", {"type": AMBIGUITY_CAPTURE_LIMIT, "seq": self._seq,
+                                                       "binding": self._binding, "evidence": str(event.evidence),
+                                                       "limit": getattr(self._args, "max_ambiguity_captures",
+                                                                        DEFAULT_MAX_AMBIGUITY_CAPTURES)})
                 self._emit(message)
                 if event.board is BoardObservation.LEER:
                     self._leer_binding = self._binding
@@ -450,6 +488,7 @@ class _Worker:
                                                      "binding": binding, "context": self._context})
                 if reset:
                     self._untrusted = False
+                    self._ambiguity_episode = False  # PK-19c: reset_visit beendet die Sperrepisode
                     if self._machine is not None:
                         previous = dict(getattr(self._machine, "_base", {}))
                         self._machine.reset_visit()
