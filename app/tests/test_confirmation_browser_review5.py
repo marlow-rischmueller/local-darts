@@ -29,7 +29,10 @@ SPY = """
     window.__reqs.push([kind, Date.now()]);
     window.__live[kind] = (window.__live[kind] || 0) + 1;
     window.__max[kind] = Math.max(window.__max[kind] || 0, window.__live[kind]);
-    const done = () => { window.__live[kind] -= 1; };
+    let finished = false;
+    const done = () => { if (!finished) { finished = true; window.__live[kind] -= 1; } };
+    // Abbrechen gibt die Verbindung sofort frei (so verhält sich ein echtes fetch).
+    if (init && init.signal) init.signal.addEventListener('abort', done);
     let result;
     if (kind !== 'post' && window.__mode === '500') {
       result = Promise.resolve(new Response('{}', {status: 500, headers: {'Content-Type': 'application/json'}}));

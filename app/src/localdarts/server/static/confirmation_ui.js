@@ -11,7 +11,11 @@ import {
 const $ = (id) => document.getElementById(id);
 const REFRESH_DELAY_MS = 300;
 const POLL_MS = 1000;
-const TIMEOUT_MS = 8000;
+const TIMEOUT_MS = 8000;  // Schreibvorgänge
+// Lesen ist billig: nach 3 s gilt eine Anfrage als gescheitert. Ab STALL_MS gilt sie als hängend; ein Ereignis aus dem
+// Spielzustand löst sie dann ab, so dass die Anzeige höchstens etwa STALL_MS + REFRESH_DELAY_MS veraltet bleibt.
+const READ_TIMEOUT_MS = 3000;
+const STALL_MS = 1500;
 const VERSION_HEADER = "X-LocalDarts-Confirmation-Version";
 
 
@@ -19,12 +23,14 @@ const VERSION_HEADER = "X-LocalDarts-Confirmation-Version";
 // (Review 1, Befund 9) und ein geschuldetes Nachladen, das nie verworfen wird (Review 2, Befund 3).
 // `version`: Dokumentversion des Servers zu `doc` (ändert sich mit jedem Event und jeder Angabe, Runde 4, Befund 3).
 // `sticky`: der angezeigte Hinweis stammt aus einer Nutzerhandlung und bleibt bis zur nächsten stehen (Runde 4).
-// `reads`: höchstens eine Leseanfrage (Version oder voller GET) je Tab gleichzeitig; `again`: ein Nachladen wurde
-// abgewiesen, weil eine läuft, und folgt nach deren Ende. `backoff`: Wartezeit nach Lesefehlern, 1 s bis 10 s (Runde 5).
+// `reads`/`read`: höchstens eine Leseanfrage (Version oder voller GET) je Tab gleichzeitig; nutzergetriebenes Nachladen
+// löst eine laufende ab (`supersede`), ihre Antwort wird verworfen. `again`: ein Nachladen wurde abgewiesen, weil eine
+// läuft, und folgt nach deren Ende oder nach ihrem Stillstand (`stallTimer`). `graced`: ein erster Timeout kostet noch
+// keinen Backoff-Aufschlag. `backoff`: Wartezeit nach Lesefehlern, 1 s bis 10 s (Runde 5).
 // `modeWish`: das vom Nutzer gesetzte Kästchen, solange seine Angabe unterwegs ist (kein optisches Zurückspringen).
 const ui = { matchId: null, doc: null, version: null, tipFor: null, all: false, timer: null, checkTimer: null,
   sticky: false, sync: createSync(), reads: createReadGate(), backoff: createBackoff(), again: false,
-  note: "", modeWish: null };
+  note: "", modeWish: null, read: null, stallTimer: null, graced: false };
 const busy = () => ui.sync.busy;
 // Spielstand-Revision, die der Spielbildschirm anzeigt (app.js setzt sie bei jedem Rendern).
 const observedRevision = () => Number($("game")?.dataset.revision);
@@ -42,13 +48,17 @@ function el(tag, cls, text) {
 const currentMatch = () => new URLSearchParams(location.search).get("match");
 const url = (id) => `/api/matches/${encodeURIComponent(id)}/confirmation`;
 
-async function call(method, path, body) {
+// `opts.timeout`: Zeitgrenze; `opts.handle`: bekommt `abort()`, mit dem ein Aufrufer die Anfrage ablösen kann (die
+// Antwort geht dann verloren: der Aufruf endet mit einem Fehler "superseded").
+async function call(method, path, body, opts = {}) {
   const ctl = new AbortController();
-  // Die Zeitüberschreitung gilt auch dann, wenn ein Fetch das Abbrechen nicht beachtet: Das Lesetor (höchstens eine
-  // Leseanfrage je Tab) darf nie dauerhaft belegt bleiben.
-  let expire;
-  const expired = new Promise((_, reject) => { expire = () => { ctl.abort(); reject(new Error("timeout")); }; });
-  const timer = setTimeout(() => expire(), TIMEOUT_MS);
+  // Zeitüberschreitung und Ablösen gelten auch dann, wenn ein Fetch das Abbrechen nicht beachtet: Das Lesetor
+  // (höchstens eine Leseanfrage je Tab) darf nie dauerhaft belegt bleiben.
+  let stop;
+  const stopped = new Promise((_, reject) => { stop = (why) => { ctl.abort(); reject(new Error(why)); }; });
+  stopped.catch(() => {});  // ein Abbruch nach Abschluss bleibt ohne Folgen
+  const timer = setTimeout(() => stop("timeout"), opts.timeout ?? TIMEOUT_MS);
+  if (opts.handle) opts.handle.abort = () => stop("superseded");
   try {
     const init = { method, headers: { "X-LocalDarts": "1" }, signal: ctl.signal };
     if (body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
@@ -58,8 +68,8 @@ async function call(method, path, body) {
       try { data = await r.json(); } catch { data = null; }
       return { code: r.status, data, version: r.headers.get(VERSION_HEADER) };
     })();
-    work.catch(() => {});  // ein nach der Zeitüberschreitung scheiternder Fetch bleibt ohne Folgen
-    return await Promise.race([work, expired]);
+    work.catch(() => {});  // ein nach Zeitüberschreitung oder Ablösen scheiternder Fetch bleibt ohne Folgen
+    return await Promise.race([work, stopped]);
   } finally {
     clearTimeout(timer);
   }
@@ -76,74 +86,134 @@ function message(text, sticky = true) {
 
 /* Laden */
 
-async function refresh(note = "") {
+// `urgent`: nutzergetriebenes Nachladen (eigener Schreibvorgang, Ablehnung, Aufklappen): löst eine laufende Leseanfrage
+// ab und übernimmt das Tor sofort. Sonst wartet es auf deren Ende, bei Stillstand (ab STALL_MS) löst es sie ebenfalls ab.
+async function refresh(note = "", urgent = false) {
   const id = currentMatch();
   if (!id || $("game").hidden) return;
   if (id !== ui.matchId) {
     ui.matchId = id; ui.doc = null; ui.version = null; ui.tipFor = null; ui.all = false; message("");
   }
-  if (!ui.reads.begin()) {  // eine Leseanfrage läuft (evtl. hängend): danach nachladen, nie parallel
-    ui.again = true;
-    if (note) ui.note = note;
-    return;
+  if (ui.read) {
+    if (!urgent && !stalled()) {  // eine Leseanfrage läuft: danach nachladen, nie parallel
+      ui.again = true;
+      if (note) ui.note = note;
+      armStall();
+      return;
+    }
+    supersede();
   }
   clearTimeout(ui.timer);
   ui.timer = null;
   note = note || ui.note;
   ui.note = "";
+  const mine = startRead();
   const ticket = ui.sync.ticket();
   try {
-    const r = await call("GET", url(id));
+    const r = await call("GET", url(id), undefined, { timeout: READ_TIMEOUT_MS, handle: mine });
+    if (ui.read !== mine) return;  // abgelöst: die Antwort gilt nicht mehr, das ablösende Nachladen übernimmt
     if (id !== currentMatch()) { ui.again = true; return; }  // Spielwechsel unterwegs: das neue Spiel laden
     if (!ui.sync.accept(ticket)) { ui.again = true; return; }  // ein Schreibvorgang war schneller: Antwort veraltet
     if (r.code === 200 && r.data?.match_id === id) {
-      ui.backoff.success();
+      readOk();
       ui.doc = r.data;
       ui.version = r.version;
       if (note) message(note); else if (!ui.sticky) message("");
     } else {
       ui.sync.failed();
-      if (r.code !== 404) { ui.backoff.failure(); message("Bestätigungsdaten nicht lesbar.", false); }
+      if (r.code !== 404) { readFailed(); message("Bestätigungsdaten nicht lesbar.", false); }
     }
-  } catch {
+  } catch (error) {
+    if (ui.read !== mine) return;
     ui.sync.failed();
-    ui.backoff.failure();
+    readFailed(error);
     message("Keine Verbindung für die Bestätigung.", false);
   } finally {
-    readEnded();
+    readEnded(mine);
   }
   render();
 }
 
-// Ende einer Leseanfrage: ein währenddessen abgewiesenes Nachladen folgt jetzt (mit Wartezeit nach Fehlern).
-function readEnded() {
+// Leseanfragen: genau eine je Tab (`ui.read`); `startRead` belegt das Tor, `readEnded` gibt es frei und holt ein
+// währenddessen abgewiesenes Nachladen nach, `supersede` löst die laufende Anfrage ab (ihr Ende ist dann folgenlos).
+function startRead() {
+  const mine = { since: Date.now(), abort: null };
+  ui.read = mine;
+  ui.reads.begin();
+  return mine;
+}
+
+function readEnded(mine) {
+  if (ui.read !== mine) return;  // abgelöst: das Tor gehört schon der nächsten Anfrage
+  ui.read = null;
   ui.reads.end();
+  clearTimeout(ui.stallTimer);
+  ui.stallTimer = null;
   if (ui.again) { ui.again = false; scheduleRefresh(); }
 }
 
-// Wartezeit bis zur nächsten automatischen Anfrage: normal gedrosselt, nach Lesefehlern mit Backoff (bis 10 s).
+function supersede() {
+  const old = ui.read;
+  ui.read = null;
+  ui.reads.end();
+  clearTimeout(ui.stallTimer);
+  ui.stallTimer = null;
+  ui.again = false;  // das ablösende Nachladen erledigt, was abgewiesen worden war
+  old?.abort?.();
+}
+
+// Wartezeit bis zur nächsten automatischen Versionsabfrage nach einem Spielereignis: nach Lesefehlern mit Backoff.
 const retryDelay = () => (ui.backoff.failing ? ui.backoff.delay : REFRESH_DELAY_MS);
+
+const stalled = () => !!ui.read && Date.now() - ui.read.since >= STALL_MS;
+
+// Ein abgewiesenes Nachladen wartet höchstens bis die laufende Anfrage STALL_MS alt ist, dann löst es sie ab.
+function armStall() {
+  if (ui.stallTimer !== null || !ui.read) return;
+  ui.stallTimer = setTimeout(() => {
+    ui.stallTimer = null;
+    if (ui.again && stalled()) refresh("", false);
+  }, Math.max(0, STALL_MS - (Date.now() - ui.read.since)) + 20);
+}
+
+// Lesefehler: Backoff; der erste Timeout in Folge kostet noch keinen Aufschlag (das folgende Nachladen startet sofort).
+function readFailed(error) {
+  if (error?.message === "timeout" && !ui.graced) { ui.graced = true; return; }
+  ui.backoff.failure();
+}
+
+function readOk() {
+  ui.backoff.success();
+  ui.graced = false;
+}
 
 // Billige Prüfung, ob sich das Dokument auf dem Server geändert hat (Version aus Events und Angaben). Deckt alles ab,
 // was das Dokument ändert, auch ohne Revisionssprung des Spiels (Runde 4, Befund 3): weitere Sperrmeldung bei schon
 // unbekanntem Board, Angaben anderer Geräte, Aufnahme-Verknüpfungen.
-async function check() {
+async function check(fromGame = false) {
   const id = currentMatch();
   if (!id || id !== ui.matchId || $("game").hidden) return;
   if (busy()) { ui.sync.changed(); return; }  // während des Schreibens: Nachladen danach (geschuldet)
-  if (!ui.reads.begin()) return;  // eine Leseanfrage läuft: keine zweite, auch nicht neben einer hängenden
+  if (ui.read) {  // eine Leseanfrage läuft: keine zweite, auch nicht neben einer hängenden
+    if (fromGame) { ui.again = true; armStall(); }  // Ereignis aus dem Spielzustand: spätestens bei Stillstand nachladen
+    return;
+  }
+  const mine = startRead();
   try {
-    const r = await call("GET", `${url(id)}/version`);
+    const r = await call("GET", `${url(id)}/version`, undefined, { timeout: READ_TIMEOUT_MS, handle: mine });
+    if (ui.read !== mine) return;
     if (r.code === 200) {
-      ui.backoff.success();
+      readOk();
       if (id === ui.matchId && r.data?.version !== ui.version) scheduleRefresh();
-    } else if (r.code !== 404) ui.backoff.failure();
-  } catch { ui.backoff.failure(); /* kein Netz: der nächste Takt prüft erneut */ } finally { readEnded(); }
+    } else if (r.code !== 404) readFailed();
+  } catch (error) {
+    if (ui.read === mine) readFailed(error);  // kein Netz: der nächste Takt prüft erneut
+  } finally { readEnded(mine); }
 }
 
 function scheduleCheck() {
   if (ui.checkTimer !== null) return;  // gedrosselt wie scheduleRefresh
-  ui.checkTimer = setTimeout(() => { ui.checkTimer = null; check(); }, retryDelay());
+  ui.checkTimer = setTimeout(() => { ui.checkTimer = null; check(true); }, retryDelay());
 }
 
 // Jede beobachtete Änderung führt zu einem Nachladen: sofort geplant oder, während eines Schreibvorgangs, geschuldet
@@ -152,7 +222,7 @@ function scheduleCheck() {
 function scheduleRefresh() {
   if (!ui.sync.changed()) return;
   if (ui.timer !== null) return;
-  ui.timer = setTimeout(() => { ui.timer = null; refresh(); }, retryDelay());
+  ui.timer = setTimeout(() => { ui.timer = null; refresh(); }, REFRESH_DELAY_MS);
 }
 
 // Spielbildschirm hat neu gerendert: nachladen, wenn das Dokument älter ist als der angezeigte Spielstand, sonst die
@@ -183,9 +253,14 @@ async function send(id, body) {
   render();
   let ok = false;
   let text = "";
+  let forceReload = false;
   try {
     const r = await call("POST", url(id), body);
-    if (r.code === 200 && r.data?.confirmation?.match_id === id) {
+    if (r.code === 200 && !r.data?.confirmation && ["ACCEPTED", "DUPLICATE"].includes(r.data?.status)) {
+      ok = true;  // gespeichert, die Ableitung des Dokuments scheiterte auf dem Server: Anzeige wird nachgeladen
+      forceReload = true;
+      text = "Gespeichert, die Anzeige wird nachgeladen.";
+    } else if (r.code === 200 && r.data?.confirmation?.match_id === id) {
       ok = true;
       text = r.data.export_saved === false ? "Gespeichert, die Exportdatei konnte aber nicht geschrieben werden." : "";
       if (id === ui.matchId) { ui.doc = r.data.confirmation; ui.version = r.version; }  // nie ein fremdes Spiel
@@ -198,10 +273,10 @@ async function send(id, body) {
   // Ende des Schreibvorgangs: Ablehnung oder unbekanntes Ergebnis (der Server kann trotzdem gespeichert haben) und
   // jede währenddessen beobachtete Spieländerung führen zum Nachladen; der Hinweis bleibt dabei stehen.
   const owed = ui.sync.writeEnd(ok);
-  const reload = owed || (ok && !busy() && docIsStale(ui.doc, ui.matchId, observedRevision()));
+  const reload = owed || forceReload || (ok && !busy() && docIsStale(ui.doc, ui.matchId, observedRevision()));
   if (id === ui.matchId) message(text);
   render();
-  if (reload) refresh(id === ui.matchId ? text : "");  // lädt immer das jetzt angezeigte Spiel
+  if (reload) refresh(id === ui.matchId ? text : "", true);  // nutzergetrieben: löst eine hängende Leseanfrage ab
   return ok;
 }
 
@@ -448,7 +523,7 @@ function init() {
   // damit Angaben anderer Geräte sichtbar werden.
   $("confirm-panel").addEventListener("toggle", () => {
     if (!$("confirm-panel").open) { if (ui.tipFor) { ui.tipFor = null; render(); } }
-    else if (ui.sync.changed()) refresh();
+    else if (ui.sync.changed()) refresh("", true);
   });
   // Spieländerungen: Revision des Spielbildschirms; zusätzlich die bisherigen Anzeigebereiche als Rückfallebene.
   new MutationObserver(gameChanged).observe($("game"), { attributes: true, attributeFilter: ["data-revision"] });

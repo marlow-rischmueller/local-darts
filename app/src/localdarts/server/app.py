@@ -339,6 +339,10 @@ def create_app(
             if exc.not_found:
                 raise HTTPException(404, exc.reason) from None
             return JSONResponse({"status": "REJECTED", "reason": exc.reason}, 409)
+        if document is None:  # gespeichert, Ableitung gescheitert: die Oberfläche lädt nach (kein 500 trotz Speicherung)
+            return JSONResponse({"status": status, "confirmation": None, "export_saved": False,
+                                 "notice": "gespeichert_anzeige_wird_nachgeladen"},
+                                headers={"Cache-Control": "no-store"})
         return JSONResponse({"status": status, "confirmation": document, "export_saved": saved},
                             headers={CONFIRMATION_VERSION: version, "Cache-Control": "no-store"})
 

@@ -214,3 +214,18 @@ fest und prüft sie mit dauerhaften Tests.
 6. **Entfernen bei `darts_actual` (NIEDRIG 6):** `further_dart_booked` ist nur `false`, wenn nach der Meldung im Durchgang nie
    ein Dart gebucht wurde, auch kein später entfernter; sonst `"unbekannt"`. `unbooked_confirmed` zählt den Fall dann nicht,
    `max` weiterhin. Formatversion bleibt `/4` (keine neuen Felder, nur die Definition ist genauer).
+
+## 8. Runde 5b: Nachprüfung (MITTEL I-A, NIEDRIG)
+
+- **Hängende Leseanfrage (MITTEL):** Das Lesetor wies ein Nachladen ab, bis die hängende Anfrage nach 8 s endete (plus
+  Backoff): Die Anzeige blieb bis etwa 10,5 s veraltet, und `test_stale_display_is_rejected_reloaded_and_explained` schlug
+  sporadisch fehl (Ursache: Wartezeit des Tests 10 s gegen Timeout 8 s plus Backoff 2 s). Jetzt:
+  Nutzergetriebenes Nachladen (nach eigenem Schreibvorgang, Ablehnung, `anzeige_veraltet`, Aufklappen) löst die laufende
+  Leseanfrage ab und übernimmt das Tor (`supersede`, die Antwort der abgelösten Anfrage wird verworfen, die Generationslogik
+  bleibt). Ein Ereignis aus dem Spielzustand wartet höchstens bis die laufende Anfrage 1,5 s alt ist und löst sie dann ab
+  (Anzeige also nach etwa 1,6 s aktuell, Schranke im Test 3,5 s). Lese-Timeout 3 s (Schreiben weiter 8 s); der erste
+  Timeout in Folge kostet keinen Backoff-Aufschlag. Nachladen nach Spielereignissen ist nicht mehr durch den Backoff
+  gedrosselt (nur 300 ms), der Backoff gilt für den Sekundentakt.
+- **Ableitung scheitert nach dem Commit (NIEDRIG):** `POST /confirmation` antwortet 200 mit `confirmation: null`,
+  `export_saved: false`, `notice: "gespeichert_anzeige_wird_nachgeladen"` statt 500. Die Oberfläche meldet „Gespeichert, die
+  Anzeige wird nachgeladen.“ und lädt nach.
