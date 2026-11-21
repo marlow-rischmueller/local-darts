@@ -1,7 +1,6 @@
 # Live-Test und Aufnahmetermin 1: Anleitung
 
-Entwurf vom 21.11.2026 (Manager). Die mit **[offen]** markierten Stellen werden bei der Freigabe des Softwarestands
-festgeschrieben. Die Hintergründe zu Mengen und Sets stehen in `PK-19-aufnahmebedarf.md` §3–§5.
+Stand 21.11.2026 (Manager), festgeschrieben für den Softwarestand unten (PK-19a, PK-16k, PK-19c integriert). Die Hintergründe zu Mengen und Sets stehen in `PK-19-aufnahmebedarf.md` §3–§5.
 Dauer: Mindestprogramm etwa 2,5 h, vollständig etwa 3,5 h. Pausen sind jederzeit möglich, weil alles laufend gespeichert wird.
 
 ## Teil A: Mitbringen und vorbereiten
@@ -47,7 +46,6 @@ Je Punkt notieren: ok / nicht ok / unklar, bei Auffälligkeiten mit Uhrzeit.
 
 ## Teil C: Zeit- und Verdeckungsprüfung PK-16k (etwa 15 min, `S-SILBER`, Testmodus an)
 
-**[offen: Dieser Teil entfällt, falls PK-16k nicht freigegeben wird. Dann gilt der bisherige Stand und diese Würfe zählen einfach zu B.]**
 - 5 Besuche je 3 Darts **schnell hintereinander** auf T20, enge Gruppe erwünscht.
 - Nach jedem Besuch kurz prüfen: **genau drei** Buchungen? Doppelbuchung oder fehlender Dart → korrigieren bzw. nachtragen
   und im Testmodus beim betroffenen Dart **Unklar** wählen, falls das Feld nicht sicher ist.
@@ -109,8 +107,12 @@ Bull vorkommen.
 ## Bekannte Grenzen (kein Fehler des Tests)
 
 - Viele Treffer erscheinen als UNSICHER. Das ist gewollt, die Bestätigung im Testmodus liefert die Wahrheit.
-- **[offen, PK-16k]** Ein sehr naher Folgedart, den nur eine Kamera sieht, kann gesperrt werden statt gebucht. Er ist dann von
-  Hand nachzutragen.
+- Ein sehr naher Folgedart, den nur eine Kamera sieht (oder der genau in Verlängerung eines steckenden Darts liegt), wird
+  gesperrt statt gebucht („unklare Kamerazuordnung“). Er ist dann von Hand nachzutragen; im Testmodus erscheint der Fall
+  mit Kamerabild unter **Mehrdeutigkeiten**.
+- Selten kann ein steckender Dart, dessen Bild sich nur auf einer Seite verändert (z. B. Flight wird sichtbar, Dart am
+  Bildrand), als zweiter Dart gebucht werden. Er ist dann in aller Regel als prüfbedürftig markiert (nahe an einem gebuchten Dart). Mit
+  „Falsches Ereignis entfernen“ löschen und die Uhrzeit notieren.
 - Ein Bildsprung bei steckenden Darts kann einen Zusatztreffer erzeugen (PK-16g, Folgearbeit).
 - **Würfe, die das System gar nicht bemerkt, haben kein Kamerabild.** Captures entstehen nur bei Ereignissen (Treffer,
   Entnahme, Leerbild, unklare Zuordnung). Den Dart von Hand nachtragen und bestätigen, er wird gezählt. Der Ringpuffer
