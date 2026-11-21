@@ -2,6 +2,24 @@
 
 Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026: `docs/archiv/HANDOFF-bis-2026-11-07.md`.
 
+## Stand 21.11.2026, Session Opus 5.5 Medium: Ziel Live-Testbereitschaft (E-55, E-56)
+
+- Bestandsaufnahme 21.11.: `feature/mvp-auto-x01` = `e21cb8a` sauber, keine Codex-/Python-Prozesse, ~10 GB frei. Integriert
+  zuletzt PK-18b (`bc1c886`). PK-19a Runde 5b lag fertig, aber uncommittet im Worktree → Manager-Commit **`6f4b556`**
+  (Belege `.local/pk19a-r5b/`). PK-16k: Opus-High-Grundsatzanalyse (Regel B) fertig, Worktree unverändert `470a64e`.
+- Nutzer-GO 21.11. mit erweiterter Autonomie und **bis zu zwei Codex-Sessions parallel** (E-55); P-B1/P-B2 vom Manager
+  entschieden (E-56: band 3 px, Einzelsicht-Band 6 px, Nahe-/Einzelsicht-Buchungen nie SICHER; Abbruchregel → Rückfall
+  ohne PK-16k).
+- Plan: A = PK-19a abschließen, PK-16k R9 (Rückfallebene erlaubt), PK-19c, Testanleitung/Aufnahmeplan; B = Replay-Adapter
+  Bestätigungsexport (neue Datei in `vision/tools`), PK-19b; C = PK-18a, PK-16j-b, PK-16g, 3D-Pose, PK-16e.
+- **Laufend (gestartet 21.11.):**
+  - PK-19a **Nachprüfung 5b**: Codex Medium read-only, Session `01a1fdfb-8365-7b31-8380-cbe827867761`, Prompt
+    `.local/reviews/pk19a-review-prompt-5b.md`, Log `pk19a-review-5b.log`, Bericht `pk19a-review-5b.md`.
+  - PK-16k **Runde 9** (Regel B): frische Codex High, Session `01a1fdfb-8365-7a31-a025-eddf0e75bafe`, Auftrag
+    `.local/prompts/pk16k-impl-9.md`, Log `.local/reviews/pk16k-impl-9.log`, Bericht `pk16k-impl-9.md`, Belege `.local/pk16k-r9/`.
+- Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
+  Review 6 → PK-19c (nach PK-16k-Merge oder auf Hauptlinie bei Rückfall) → PK-19b.
+
 ## Stand 20.11.2026, Sessionstart Opus 5.5 Medium: Pause aufgehoben (E-43)
 
 - Bestandsaufnahme: `feature/mvp-auto-x01` = `305f8c6` (+ Doku), Worktree `pk16k` sauber auf WIP `f542cd4`, keine

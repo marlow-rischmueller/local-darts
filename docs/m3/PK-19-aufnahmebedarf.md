@@ -1,6 +1,6 @@
 # PK-19: Bedarf an neuen realen Testaufnahmen
 
-Stand 20.11.2026, Manager (Opus 5.5). Planungsdokument, keine Messung. Zahlen sind, wo nicht anders begründet,
+Stand 20.11.2026, aktualisiert 21.11.2026 (Dartsets, E-56), Manager (Opus 5.5). Planungsdokument, keine Messung. Zahlen sind, wo nicht anders begründet,
 **vorläufige Planungsschätzungen**. Zählung immer in unabhängigen Darts (ein Dart = ein Wurf bzw. eine
 Platzierung), nie in Bildern oder Bildsätzen.
 
@@ -34,41 +34,72 @@ Platzierungen in 16 Szenen) sind **nicht aufgenommen**.
 8. **Beleuchtung**: alle Daten mit Lichtring an, Raumlicht unverändert; keine Variation.
 9. **Weitere Dartmodelle** (andere Schäfte/Flights) fehlen ganz.
 
-## 3. Aufnahmeplan (priorisiert)
+## 3. Dartsets: was für die Bildverarbeitung zählt (Stand 21.11.2026)
 
-| # | Zweck | Dartmodell | Darts (min / Ziel) | Zielpositionen | Besonderheiten | Bestätigung | Prio | Verwendung |
-|---|---|---|---:|---|---|---|---|---|
-| A | Unabhängige Trefferquote Würfe | Schwarz | 60 / 120 | normales Spiel 501 DO, zusätzlich je Runde ein bewusst gewähltes Ziel (T20, T19, D16, D20, Bull) | keine | **jeden** Dart: richtig / korrigiert / unklar | 1 | 50 % Holdout, 50 % Regression |
-| B | dto. | Silber | 60 / 120 | wie A | keine | wie A | 1 | wie A |
-| C | Holdout handplatziert | Set 1 + Set 2 | 38 / 38 | Plan `haupt-v1-holdout.json` unverändert | an anderem Tag als Entwicklung | Feld + Soll-Lage (Werkzeug PK-11) | 1 | **nur** abschließende Prüfung |
-| D | Lücken Sektoren/Ringe | Schwarz + Silber je Hälfte | 40 / 80 | Sektoren 13, 8, 9, 11, 14: je D, T, S innen/außen; Drahtgrenzen | handplatziert | Feld + Soll-Lage | 2 | Entwicklung |
-| E | Enge Gruppen / Verdeckung | gemischt | 30 / 60 (= 10/20 Aufnahmen à 3) | T20, T19, Bull | Abstand < 15 mm, ein Dart verdeckt einen anderen aus einer Kamera | jeden Dart, Verdeckung notieren | 2 | Entwicklung (PK-16e) |
-| F | PK-16k Prüfpunkt Latenz/Ausfall | beliebig | 15 / 30 Würfe | beliebig | schnelle Würfe hintereinander; 3× Kamera-USB kurz ziehen (nur auf Ansage) | Buchungsanzahl je Aufnahme | 2 | Abnahme E-41 |
-| G | PK-16g Lagesprung | beliebig | 5 / 10 Ereignisse | 2–3 steckende Darts | Board leicht anstoßen | keine neuen Treffer erwartet | 3 | Entwicklung PK-16g |
-| H | Teil 2 Entwicklung | Set 1/2 | 27 / 27 | Plan `haupt-v1-teil2.json` | Umstecken (PK-11g) | Feld + Soll-Lage | 3 | Entwicklung |
-| I | Licht | Silber | 0 / 30 | normales Spiel | Raumlicht an/aus bei Lichtring an | jeden Dart | 4 | Regression |
-| K | PK-16k kontinuierlicher Nachweis (E-44) | beliebig | 3 / 6 Aufnahmen à 1 Spielrunde (≈ 30 / 60 Darts, zählt bei A/B mit) | normales Spiel | **Daueraufnahme aller drei Kameras** mit Aufnahmezeit je Bild (Recorder Format v1) parallel zum Spiel, inkl. Entnahmen | Buchungen je Wurf, Sperren notieren | 1 | Entwicklung + Regression PK-16k |
-| J | Weitere Modelle | anderer Schaft/Flight | 0 / 30 | normales Spiel | – | jeden Dart | 4 | Regression |
+Der Nutzer hat 5–7 verschiedene Sets. Für die Erkennung zählen diese Unterschiede, nach Wirkung geordnet:
 
-Begründung Mengen A/B: Bei ~90 % Feldtreffern ergibt n = 60 ein 95-%-Intervall von etwa ±8 Prozentpunkten, n = 120
-etwa ±5,5 – erst das trennt „gut“ von „inakzeptabel“ belastbar (vorläufige Schätzung, Binomialnäherung).
+| Merkmal | Wirkung in der Erkennung | Beleg im Projekt |
+|---|---|---|
+| Barrelfarbe/-oberfläche (schwarz matt, silber glänzend, farbig) | Kontrast zur Boardfläche, Differenzmaske, Schatten/Reflex; Schwarz war vor PK-16i deutlich schlechter (3/13) | PK-16i, Spieltest 2/3 |
+| Gesamtlänge, Schaftlänge | Achslänge im Bild; PK-16k nimmt höchstens 180 mm Dartlänge an (`L_max`), Achsrichtung aus der Silhouette | E-56, Designanalyse G2 |
+| Schaft- und Flightfarbe/-form | Flight verdeckt Nachbardarts, Silhouette am hinteren Ende, Verwechslung mit Schatten | PK-16e (Gabel-/Schattenmasken) |
+| Barreldicke | Breite der Silhouette, Grenze „einseitige Bildänderung vs. naher Folgedart“ (g_max) | E-56, G5 |
+| Gewicht | nur indirekt (Steckwinkel, Nachsacken) | – |
 
-**Mindestumfang nächster Termin:** A 60 + B 60 + C 38 + F 15 ≈ 175 Darts, geschätzt 2,5–3 h inklusive Bestätigung.
-**Zielumfang:** alle Zeilen Ziel, ≈ 545 Darts, verteilt auf mindestens zwei Termine (Holdout C an einem eigenen Tag).
+**Auswahl für Termin 1: vier Sets, nicht alle.** Mehr Sets mit wenigen Würfen geben keine belastbaren Quoten.
 
-## 4. Reihenfolge am Termin
-1. Vorbereitung: Lichtring an, Kalibrierungsprüfung, Kamerazuordnung (`dataset check`).
-2. F (kurz, prüft PK-16k live) – vor A/B, weil Latenzprobleme dort sonst die Zählung stören.
-3. A und B abwechselnd in Spielen (je Spiel ein Dartmodell), jeden Dart bestätigen.
-4. E und G am Ende der Wurfphase (Board-Zustand wird verändert).
-5. C nur an einem eigenen Tag, nach Einfrieren der Parameter.
+| Set | Auswahl | Zweck | Würfe min / Ziel |
+|---|---|---|---:|
+| **S-SCHWARZ** | bisheriges schwarzes Set | schwächster bekannter Fall; erstmals Quote mit bestätigter Wahrheit | 60 / 120 |
+| **S-SILBER** | bisheriges silbernes Set | Vergleich zu Schwarz, Regression | 60 / 120 |
+| **S-KONTRAST** | das Set, das sich von beiden **am stärksten** unterscheidet: zuerst **Gesamtlänge** (längstes oder kürzestes), dann **Flight/Schaft** (z. B. sehr heller, transparenter oder großflächiger Flight), dann **farbiger Barrel** | prüft die Annahmen 180 mm und Silhouette | 45 / 90 |
+| **S-NEU (Prüfmenge)** | ein weiteres, bisher nie verwendetes Set, nicht extrem (z. B. mittlere Länge, andere Oberfläche) | **reine Generalisierungsprüfung**, wird nie zur Abstimmung genutzt | 30 / 60 |
 
-## 5. Trennung Entwicklung / Prüfung
-- Entwicklung: alle vorhandenen Daten, D, E, G, H.
-- Regression: je Hälfte von A/B (festgelegt nach Aufnahmereihenfolge: ungerade Spiele).
-- Holdout: C und gerade Spiele aus A/B. Nicht ansehen, nicht für Parameter verwenden; Auswertung nur einmal nach
-  Freeze, Ergebnis mit Commit-Hash dokumentieren.
+Begründung: Zwei bekannte Sets messen den Fortschritt, ein bewusst extremes Set deckt Annahmen der Geometrie auf, ein
+unberührtes Set misst ehrlich, ob die Erkennung verallgemeinert. Weitere Sets bringen erst etwas, wenn S-KONTRAST eine
+Schwäche zeigt (dann gezielt ein Set mit derselben Eigenschaft an Termin 2).
+
+**Vor dem Termin vom Nutzer je Set notieren** (2 Minuten, Lineal genügt): Name, Gesamtlänge in mm (Spitze bis Flightende),
+Barrelfarbe/-oberfläche, Schaftlänge (kurz/mittel/lang), Flightform und -farbe. Im Bestätigungsmodus wird der Set-Name als
+„Dartmodell“ eingetragen (z. B. `S-SCHWARZ`, `S-SILBER`, `S-KONTRAST-lang`, `S-NEU-gold`). **Ist ein Set länger als 180 mm,
+bitte ausdrücklich melden** (PK-16k-Annahme).
+
+## 4. Aufnahmeplan (priorisiert)
+
+| # | Zweck | Set | Darts min / Ziel | Ablauf | Bestätigung | Prio | Verwendung |
+|---|---|---|---:|---|---|---|---|
+| P | Prüfpunkte Software (PK-16h 7–9, Entnahme, Korrektur) | beliebig | – | Anleitung `PK-19-livetest-anleitung.md` Teil B | Strichliste | 1 | Abnahme |
+| F | PK-16k Latenz/Verdeckung | S-SILBER | 15 / 30 | schnelle Würfe, enge Gruppen T20 | Buchungen je Wurf | 1 | Abnahme E-41/E-56 |
+| A | Trefferquote Würfe | S-SCHWARZ | 60 / 120 | 501 DO, je Runde ein gewähltes Ziel | **jeden** Dart | 1 | ungerade Spiele Entwicklung/Regression, gerade Spiele Holdout |
+| B | dto. | S-SILBER | 60 / 120 | wie A | jeden Dart | 1 | wie A |
+| X | Kontrast | S-KONTRAST | 45 / 90 | wie A | jeden Dart | 1 | Entwicklung (Annahmen prüfen) |
+| N | Generalisierung | S-NEU | 30 / 60 | wie A | jeden Dart | 2 | **nur Holdout** |
+| K | g_max: ruhende Darts, Selbstveränderung | je 3 Darts S-SCHWARZ und S-SILBER | 2 × 10 min | Darts stecken, niemand im Bild | – | 2 | PK-16k Grenze (E-56) |
+| E | Enge Gruppen / Verdeckung | gemischt | 30 / 60 | T20, T19, Bull, Abstand < 15 mm | jeden Dart, Verdeckung notieren | 3 | Entwicklung PK-16e |
+| G | Lagesprung (PK-16g) | beliebig | 5 / 10 Ereignisse | 2–3 Darts stecken, Board leicht anstoßen | keine neuen Treffer erwartet | 3 | Entwicklung PK-16g |
+| C | Holdout handplatziert | Set 1 + Set 2 | 38 / 38 | Plan `haupt-v1-holdout.json` | Feld + Soll-Lage | **Termin 2** | nur Abschlussprüfung |
+| D/H/I/J | Sektorlücken, Teil 2, Licht, weitere Sets | – | – | – | – | Termin 2+ | Entwicklung/Regression |
+
+**Mindestumfang Termin 1:** P + F 15 + A 60 + B 60 + X 45 = **180 Würfe**, plus N 30 und K, falls Zeit bleibt.
+Zeitbedarf (Schätzung, nicht gemessen): je 501-Spiel mit Bestätigung jedes Darts etwa 20–25 min für 50–60 Darts; A+B+X ≈
+3 Spiele + Rest ≈ 1,5–2 h; P und F ≈ 30 min; N und K ≈ 30–40 min. **Gesamt 2,5–3,5 h.** Termin 2: C (Holdout,
+eigener Tag nach Parameter-Freeze), Zielmengen A/B/X, E, G.
+
+**Unabhängigkeit:** Gezählt wird je Wurf (ein Dart = eine Beobachtung), nie je Bild oder Bildsatz. Darts desselben
+Besuchs sind nicht völlig unabhängig (gleiche Haltung, Gruppierung); deshalb wird die Prüfmenge **spielweise** gebildet
+(gerade Spiele je Set + komplettes S-NEU), nicht dartweise.
+
+## 5. Reihenfolge am Termin und Trennung Entwicklung / Prüfung
+
+Reihenfolge: P (Software-Prüfpunkte, Leerbild, Entnahme, Korrektur) → F → A/B/X abwechselnd spielweise (je Spiel ein Set)
+→ N → K → E/G am Ende (verändern das Board).
+
+- Entwicklung: alle vorhandenen Daten, ungerade Spiele A/B, X, E, G, K.
+- Holdout: gerade Spiele A/B, **gesamtes S-NEU**, später C. Nicht ansehen, nicht für Parameter verwenden; einmalige Auswertung
+  nach Freeze mit Commit-Hash.
 - Bereits verbraucht (kein Holdout mehr): Probe, Teil 1, Live 07.11., Spieltest 2 und 3.
+- Die Zuordnung Spiel → Set → Holdout ergibt sich aus dem Bestätigungsexport (`meta.dart_model`, Spielreihenfolge) und wird
+  nach dem Termin in `docs/m3/` festgeschrieben, **bevor** jemand die Holdout-Ergebnisse ansieht.
 
 ## 6. Vorbereitung der Erfassung (offline möglich)
 **PK-19a Bestätigungsmodus**: Im Spiel bzw. in der Abschlussansicht je Dart „richtig / korrigiert / unklar“
