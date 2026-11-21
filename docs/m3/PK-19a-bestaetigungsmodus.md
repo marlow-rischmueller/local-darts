@@ -76,14 +76,27 @@ Wichtige Felder (Beispiel gekürzt, erzeugt mit `build_confirmation`):
   `counts.per_dense_group` listet die dichten Gruppen des Endstands mit ihren Fällen (Abstand < 15 mm, Einfachverkettung; Basis
   `dense_basis`, §6). Lage = korrigierte Lage, sonst erkannte Lage, sonst unbekannt; fehlt eine Lage und gibt es kein bekanntes
   dichtes Paar, steht ehrlich `"unbekannt"`.
-- **Capture bei Mehrdeutigkeiten (E-48, ehrlicher Stand):** Der Vision-Worker liefert derzeit nur für gebuchte Darts eine
-  `capture_ref`, **nicht** für `kamera_zuordnung_unklar`. Mehrdeutigkeiten haben daher `capture: null` mit
-  `capture_reason: "worker_ohne_capture_referenz"` (manuell gemeldete: `manuell_ohne_aufnahme`). Der Worker wurde bewusst nicht
-  geändert (PK-16k ändert `vision/` parallel). Nachfolgearbeit: **PK-19c** (Worker-Erweiterung nach dem PK-16k-Merge, E-51,
-  Pflicht vor dem nächsten Spieltest; die Datei nennt das unter `limitations`). Der Bridge-Test mit eingespeister Boardreferenz ist ein
-  **Vertragstest** der Schnittstelle, kein Beleg für einen echten Worker.
+- **Capture bei Mehrdeutigkeiten (PK-19c, E-51):** Der Vision-Worker erzeugt seit PK-19c bei einer Zuordnungssperre
+  (`board=UNBEKANNT`, Beleg aus `live.AMBIGUITY_EVIDENCES` = `kamera_zuordnung_unklar`, abgeleitet aus
+  `detection/machine.py::_ambiguous_assignment`) über den bestehenden `_capture_event` eine Capture (Vorher = letzter stabiler
+  Stand, Nachher = aktueller Bildsatz, `detection` = Board-Ereignis mit Beleg und `debug.assignment` je Kamera) und sendet
+  `capture_ref` mit der Board-Zeile; die Bridge verknüpft sie über `command_id`, der Export zeigt `capture.row_id`
+  (`run_id/capture_id`). Andere UNBEKANNT-Belege (`keine_referenz`, `zeitruecksprung`, `bilder_fehlen`,
+  `kamera_zeit_ungueltig`, `grosse_abdeckung`, `unklare_aenderung`) lösen keine Capture aus; `referenz_veraltet` hat
+  weiterhin seine eigene Board-Capture. Begrenzung: höchstens eine Capture je Sperrepisode (bis zu einer Board-Meldung
+  ungleich `UNBEKANNT`, z. B. `LEER`, `reset_visit` oder Leerbild-Austausch `leerbild_neu`, Runde 2) und höchstens `--max-ambiguity-captures` (Vorgabe 100) je Worker-Lauf;
+  danach Board-Zeile ohne `capture_ref`, mit additivem Feld `capture_skipped: "ambiguity_capture_limit"` und
+  Journal-Eintrag `{"type": "ambiguity_capture_limit", ...}`. `discarded` wie bei den übrigen Board-Captures (Marke 0).
+  Schlägt das Speichern der Capture fehl, gilt dasselbe wie für alle Dart- und Board-Captures: Fehler `testdaten`,
+  `status.ready=false`, der Worker wertet in diesem Lauf nicht weiter, die Board-Zeile wird nicht gesendet (nur mit
+  `--test-data-dir`; Schnittstelle `docs/schnittstellen/PK-08-live.md`, `capture_reason`-Werte in `PK-01-game-core.md` Punkt 5).
+  Gründe bei `capture: null`: `worker_capture_limit` (Grenze erreicht), `manuell_ohne_aufnahme` (manuelle Meldung),
+  `worker_ohne_capture_referenz` (nur Altdaten vor PK-19c oder Worker ohne `--test-data-dir`). Exportschema unverändert
+  (`/4`), da keine Felder hinzukommen, nur ein neuer Grundwert. `pk16j_replay.py` ordnet die Capture als
+  `boardzustand_kein_wurf` ein (keine Wahrheit). Grenze: Meldet die Maschine die Sperre nicht (sie ist bereits
+  `UNBEKANNT`, z. B. nach `grosse_abdeckung`), entsteht kein Board-Ereignis und damit keine Capture.
 - `ambiguities` entstehen aus gespeicherten `BOARD_OBSERVED`-Events, deren Beleg `kamera_zuordnung_unklar` oder
-  `mehrdeutig` enthält (PK-16k meldet die Sperre als `board=UNBEKANNT` mit diesem Beleg; **keine Workeränderung nötig**).
+  `mehrdeutig` enthält (PK-16k meldet die Sperre als `board=UNBEKANNT` mit diesem Beleg).
   `dart_no` = bereits gebuchte Darts des Besuchs + 1; bei unbekanntem Besuch sind `visit_id`, `darts_booked_before` und
   `dart_no` `null` (Runde 3). `source` ist `worker` oder `manuell`.
 - `replay_truth_class` folgt den Klassen von `pk16j_replay.py` plus neu `bestaetigt` (ausdrücklich bestätigt, Feld unverändert);
