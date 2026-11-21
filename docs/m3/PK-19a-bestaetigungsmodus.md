@@ -84,9 +84,12 @@ Wichtige Felder (Beispiel gekürzt, erzeugt mit `build_confirmation`):
   (`run_id/capture_id`). Andere UNBEKANNT-Belege (`keine_referenz`, `zeitruecksprung`, `bilder_fehlen`,
   `kamera_zeit_ungueltig`, `grosse_abdeckung`, `unklare_aenderung`) lösen keine Capture aus; `referenz_veraltet` hat
   weiterhin seine eigene Board-Capture. Begrenzung: höchstens eine Capture je Sperrepisode (bis zu einer Board-Meldung
-  ungleich `UNBEKANNT`, z. B. `LEER`, oder `reset_visit`) und höchstens `--max-ambiguity-captures` (Vorgabe 100) je Worker-Lauf;
+  ungleich `UNBEKANNT`, z. B. `LEER`, `reset_visit` oder Leerbild-Austausch `leerbild_neu`, Runde 2) und höchstens `--max-ambiguity-captures` (Vorgabe 100) je Worker-Lauf;
   danach Board-Zeile ohne `capture_ref`, mit additivem Feld `capture_skipped: "ambiguity_capture_limit"` und
   Journal-Eintrag `{"type": "ambiguity_capture_limit", ...}`. `discarded` wie bei den übrigen Board-Captures (Marke 0).
+  Schlägt das Speichern der Capture fehl, gilt dasselbe wie für alle Dart- und Board-Captures: Fehler `testdaten`,
+  `status.ready=false`, der Worker wertet in diesem Lauf nicht weiter, die Board-Zeile wird nicht gesendet (nur mit
+  `--test-data-dir`; Schnittstelle `docs/schnittstellen/PK-08-live.md`, `capture_reason`-Werte in `PK-01-game-core.md` Punkt 5).
   Gründe bei `capture: null`: `worker_capture_limit` (Grenze erreicht), `manuell_ohne_aufnahme` (manuelle Meldung),
   `worker_ohne_capture_referenz` (nur Altdaten vor PK-19c oder Worker ohne `--test-data-dir`). Exportschema unverändert
   (`/4`), da keine Felder hinzukommen, nur ein neuer Grundwert. `pk16j_replay.py` ordnet die Capture als

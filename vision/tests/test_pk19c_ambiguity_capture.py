@@ -275,3 +275,34 @@ def test_replay_tool_classifies_ambiguity_capture_as_board_state_without_truth(m
     result = tool.associate(cap, {})
     assert result["truth_class"] == tool.NC and result["truth_reason"] == "boardzustand_kein_wurf"
     assert result["truth"] is None
+
+
+def test_reference_recapture_ends_episode_and_next_lock_captures_again(make_worker, tmp_path):
+    """Review 1 N1: der Leerbild-Austausch (LEER/leerbild_neu, nicht über _send_events) beendet die Sperrepisode."""
+    from test_live_worker import CAMERAS, DT
+    worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "data")])
+    worker.source.frame_metadata = lambda: {
+        cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
+    worker.arm()
+    worker.wait_ready()
+    worker.bind(1)
+    worker.show(Scene((S20,)), 0.8)
+    worker.settle()
+    _inject(worker, B.UNBEKANNT, LOCK)
+    worker.show(EMPTY, DT)
+    worker.settle()
+    before = len(worker.messages())
+    worker.send(type="reference_recapture", request_id="r1", binding=1, confirmed=True)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    done = wait_until(lambda: [m for m in worker.messages("reference_recapture")
+                               if m["state"] in ("succeeded", "failed")], "Leerbild-Ergebnis", timeout=5)
+    assert done[-1]["state"] == "succeeded"
+    assert [m["evidence"] for m in worker.messages()[before:] if m["type"] == "board"] == ["leerbild_neu"]
+    _inject(worker, B.UNBEKANNT, LOCK, scene=EMPTY)
+    worker.finish()
+    locks = _boards(worker, LOCK)
+    assert len(locks) == 2
+    assert "capture_ref" in locks[0], locks[0]
+    assert "capture_ref" in locks[1], locks[1]
+    assert locks[0]["capture_ref"] != locks[1]["capture_ref"]

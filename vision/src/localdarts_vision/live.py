@@ -897,6 +897,7 @@ class _Worker:
                  self._reference_metadata, self._active_reference,
                  self._reference_version,
                  self._recapture, self._board_had_darts, self._seq, self._leer_binding) = replacement
+                self._ambiguity_episode = False  # PK-19c: neues Leerbild (LEER/leerbild_neu) beendet die Sperrepisode
         except CaptureError as exc:
             self._capture_failed(exc)  # includes rejection; old complete state remains installed
             return
