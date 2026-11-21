@@ -11,13 +11,18 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import cv2
 import numpy as np
+
+from .git_files import detect_git_commit_files
+from .git_process import git_output
 
 FORMAT_NAME = "localdarts-recording"
 FORMAT_VERSION = 1
@@ -197,16 +202,18 @@ def host_info() -> dict[str, str]:
 def detect_git_commit() -> dict[str, Any] | None:
     """Git-Commit des Werkzeugs, falls aus einem Git-Checkout ausgeführt; sonst `None`."""
     here = Path(__file__).resolve().parent
+    deadline = time.monotonic() + 5
 
     def git(*args: str) -> str:
-        result = subprocess.run(
-            ["git", "-C", str(here), *args],
-            capture_output=True, text=True, timeout=5, check=True,
-        )
-        return result.stdout.strip()
+        executable = shutil.which("git")
+        if executable is None:
+            raise FileNotFoundError("git")
+        return git_output([executable, "-C", str(here), *args], deadline)
 
     try:
         commit = git("rev-parse", "HEAD")
+        if not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", commit):
+            return None
         dirty = bool(git("status", "--porcelain"))  # inkl. unversionierter, nicht ignorierter Dateien
     except (OSError, subprocess.SubprocessError):
         return None
