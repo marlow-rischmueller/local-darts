@@ -48,6 +48,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   `.local/prompts/pk19c-impl-1.md`, Bericht `.local/reviews/pk19c-impl-1.md`, Belege `.local/pk19c/`, Ziel 17:15);
   Opus-Subagent PK-19a Nachprüfung 7 (Prompt `pk19a-review-prompt-7.md`, Bericht `pk19a-review-7.md`, Proben
   `.local/pk19a-review7-claude/`, Ziel 16:45). Danach: PK-19a-Merge + App-Suite; 18:03 Codex PK-16k Review 6 + PK-19c-Review.
+- **Manager-Tests PK-16k R9 `9feeb01` fertig** (`.local/pk16k-r9-manager/summary.txt`): Safety-Sweep 94 grün/1 skip, alle 78
+  übrigen Vision-Dateien einzeln grün (u. a. Entnahme 28 + 3 Drift-xfail), App 1217 grün/4 skip; 2 Fehler in
+  `test_live501_tools.py` nur durch fehlende `app\.venv`-Junction im Worktree (Backup-Skript ruft Worktree-venv) → Junction
+  angelegt, Datei 21/21 grün.
 - **Nutzer 21.11.: PK-19b (Ringpuffer) erstes Folgepaket NACH dem Live-Test**; Test mit bestehender Capture-Funktion, fehlende
   Bilder nicht erkannter Würfe als Grenze in der Anleitung.
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
