@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 import numpy as np
@@ -33,6 +33,7 @@ class FusedDart:
     axis_residual_mm: float | None = None   # größter Querabstand aller gültigen Achsen zur Position
     position_uncertainty_mm: float | None = None  # geometrisch fortgepflanztes Fehlerbudget, kein Konfidenzintervall
     review_flags: tuple[str, ...] = ()  # explizite Plausibilitätszweifel; Position bleibt vorläufig buchbar
+    assignment: dict = field(default_factory=dict)  # additive Sichtdiagnose der Buchungsentscheidung (E-48)
 
 
 def _axis(obs: CameraObservation):
