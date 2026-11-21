@@ -91,3 +91,23 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   (z. B. read-only Analyse parallel zu einer Implementierung). Ressourcenintensive Tests bleiben seriell (E-46, E-61).
 - Erste Nutzung: Designanalyse PK-18f/e/a (read-only) parallel zu PK-18g, weil sie Voraussetzung für die Pakete 1.2–1.4 ist
   und keine Dateien von PK-18g berührt.
+
+## E-63 (21.11.2026, Manager im Rahmen E-61): PK-18e-Rückfallebene – Leer-Referenz nur mit Nutzerbestätigung plus Objektveto
+- Grundlage: PK-18e-Vorqualifizierung (`.local/reviews/pk18e-quali-1.md`, `.local/pk18e-quali/BERICHT.txt`; 672 reale
+  Bildsätze, 2 016 Kamerazeilen, 248 synthetische Gegenfälle, Quellen SHA256-unverändert). Kalibrieranker: **0 Fehlannahmen**
+  (alle 105 bestätigten Dartzustände, Hand, Double/MISS abgelehnt), aber **96/282 saubere Leerbilder fälschlich abgelehnt**
+  (größte Restfläche stets 230–350 mm: Zahlenring-/Außenkonturen, Transformationsrand, Parallaxe). Sitzungsanker: 0 reale
+  Fehlannahmen, aber 26/248 synthetische dünne/farbgleiche/Randstrukturen übersehen; auch strengere Schwellen lösen das nicht.
+  Kein automatischer Freigabeschwellensatz qualifiziert.
+- Entscheidung (vorab in der Manager-Bewertung von PK-18f Teil 2 als Rückfall festgelegt): **Keine automatische
+  Referenzübernahme.** Neue Leer-Referenz (Sitzungsstart, Neuaufnahme, nach Sperre) nur nach ausdrücklicher Nutzerbestätigung
+  „Board ist leer“ mit Anzeige der drei frischen Bilder. Zusätzlich automatisches **Objektveto** (Kalibrieranker im
+  qualifizierten Bereich, Hand/Dart/Verdeckung): Veto verhindert die Übernahme und nennt Kamera/Grund; kein pauschales
+  Überstimmen per Klick. Frische, Identität, Ruhe und Bindung weiterhin automatisch geprüft.
+- Automatische LEER-Erkennung nach regulärer Entnahme gegen die **bestätigte** Sitzungsreferenz bleibt (heutiges Verhalten);
+  ob deren automatische Erneuerung bleibt, wird in PK-18e mit Messung entschieden (Vergleich gegen bestätigten Anker statt
+  Kette, Veto zusätzlich).
+- Verworfen: großzügige Kalibrierschwellen (würden alle 105 Dartfälle annehmen); Ausblenden von Außen-/Randbereichen ohne
+  Abdeckungsnachweis; reiner Sitzungsvergleich als alleinige Freigabe.
+- Folge für Bedienung: Bei Sitzungsstart und nach einer Sperre ein Bestätigungsklick (mit Bildern). Nutzer informiert; Einspruch
+  möglich.
