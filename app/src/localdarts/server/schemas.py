@@ -165,3 +165,63 @@ COMMAND = TypeAdapter(
         Field(discriminator="type"),
     ]
 )
+
+
+# --- PK-19a: Bestätigungsmodus (additiv; keine Spielkommandos) ---------------------------------
+AnnotationId = Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class MetaBody(_Body):
+    type: Literal["meta"]
+    annotation_id: AnnotationId
+    confirmation_mode: bool | None = None
+    throw_mode: Literal["wurf", "handplatziert"] | None = None
+    dart_model: Annotated[str, Field(max_length=64)] | None = None
+
+    @field_validator("confirmation_mode")
+    @classmethod
+    def mode_not_null(cls, value):
+        if value is None:
+            raise ValueError("confirmation_mode darf nicht null sein")
+        return value
+
+
+class DartVerdictBody(_Body):
+    type: Literal["dart_verdict"]
+    annotation_id: AnnotationId
+    dart_id: Id
+    verdict: Literal["richtig", "unklar", "offen"]
+    # Anzeigebasis: das angezeigte Feld und die Revision des Darts (`dart_rev` der Zeile). Weicht der Serverstand ab,
+    # lehnt der Server mit `anzeige_veraltet` ab (Review 1, Befund 4).
+    shown_field: Annotated[str, Field(min_length=1, max_length=8)]
+    dart_rev: Annotated[int, Field(ge=0)]
+
+
+class TipPositionBody(_Body):
+    type: Literal["tip_position"]
+    annotation_id: AnnotationId
+    dart_id: Id
+    position: Position | None
+
+
+class AmbiguityReportBody(_Body):
+    type: Literal["ambiguity_report"]
+    annotation_id: AnnotationId
+    visit_id: Id | None = None
+    note: Annotated[str, Field(max_length=200)] | None = None
+
+
+class AmbiguityAnswerBody(_Body):
+    type: Literal["ambiguity_answer"]
+    annotation_id: AnnotationId
+    key: Annotated[str, Field(min_length=1, max_length=200)]
+    further_dart: Literal["ja", "nein", "unklar"]
+    note: Annotated[str, Field(max_length=200)] | None = None
+
+
+ANNOTATION = TypeAdapter(
+    Annotated[
+        Union[MetaBody, DartVerdictBody, TipPositionBody, AmbiguityReportBody, AmbiguityAnswerBody],
+        Field(discriminator="type"),
+    ]
+)

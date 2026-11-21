@@ -93,11 +93,40 @@
       <button type="button" id="end-test" hidden>Test beenden</button>
       <a id="report-download" download>Spielbericht herunterladen</a>
     </section>
+    <div class="details-area">
+    <details id="confirm-panel" class="confirm-panel">
+      <summary>Testmodus / Bestätigung</summary>
+      <div class="confirm-inner">
+      <label class="confirm-switch"><input type="checkbox" id="confirm-mode"> Testmodus aktiv (Bestätigungen für Aufnahmen sammeln)</label>
+      <p id="confirm-msg" class="notice" role="status" hidden></p>
+      <div id="confirm-fields" class="confirm-fields" hidden>
+        <label>Wurfart <select id="confirm-throw"></select></label>
+        <label>Dartmodell <input id="confirm-model" type="text" maxlength="64" list="confirm-model-list" placeholder="z. B. schwarz, silber" autocomplete="off"></label>
+        <datalist id="confirm-model-list"></datalist>
+        <p class="hint">Gilt ab dem nächsten Dart. Bei Wechsel der Wurfart oder des Darts hier umstellen.</p>
+      </div>
+      <div id="confirm-body" hidden>
+        <p id="confirm-summary" class="hint" role="status"></p>
+        <p id="confirm-tip-hint" class="hint" role="status" hidden>Auf die Boardgrafik klicken: setzt die Spitzenposition. Das bestätigt das Feld nicht. Escape bricht ab.</p>
+        <ul id="confirm-darts" class="confirm-list"></ul>
+        <button type="button" id="confirm-more" hidden></button>
+        <h3>Mehrdeutigkeiten</h3>
+        <p id="confirm-ambiguity-empty" class="hint">Keine Sperre wegen unklarer Kamerazuordnung bisher.</p>
+        <ul id="confirm-ambiguities" class="confirm-list"></ul>
+        <div class="confirm-report">
+          <input id="confirm-report-note" type="text" maxlength="200" aria-label="Notiz zur Mehrdeutigkeit" placeholder="Notiz (optional)" autocomplete="off">
+          <button type="button" id="confirm-report">Unklaren Fall melden</button>
+        </div>
+      </div>
+      <a id="confirm-download" download hidden>Bestätigungsdaten herunterladen</a>
+      </div>
+    </details>
     <details id="diagnostics">
       <summary>Details und Diagnose</summary>
       <p>Match-ID = Test-ID. Entnahme und manuelle Bestätigung sind Nutzerakzeptanz, keine unabhängige Ground Truth. Manuell bestätigen liefert keinen Boardleer-Nachweis.</p>
       <pre id="diagnostic-json"></pre>
     </details>
+    </div>
     <dialog id="confirm" class="confirm" aria-label="Spiel abbrechen">
       <p>Spiel wirklich abbrechen?</p>
       <button type="button" id="confirm-yes" class="danger">Ja, abbrechen</button>
@@ -113,5 +142,6 @@
   </main>
 
   <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/static/confirmation_ui.js"></script>
 </body>
 </html>

@@ -13,9 +13,11 @@ from pathlib import Path
 
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # v2 (PK-19a): additive Tabelle `annotations`; v1-Dateien werden beim Öffnen migriert
+# Invariante I-S: Nur diese Versionen werden geöffnet, gesichert und geprüft, und zwar vor jeder Änderung.
+SUPPORTED_VERSIONS = (1, 2)
 
-_SCHEMA = (
+_SCHEMA_V1 = (
     "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS matches (match_id TEXT PRIMARY KEY, config_json TEXT NOT NULL)",
     """CREATE TABLE IF NOT EXISTS events (
@@ -35,6 +37,68 @@ _SCHEMA = (
         BEGIN SELECT RAISE(ABORT, 'events ist append-only'); END""",
 )
 
+# PK-19a: Bestätigungsmodus. Append-only wie `events`; fachlich unabhängig vom Spielkern.
+_SCHEMA_V2 = (
+    """CREATE TABLE IF NOT EXISTS annotations (
+        match_id TEXT NOT NULL REFERENCES matches(match_id),
+        seq INTEGER NOT NULL,
+        annotation_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        key TEXT NOT NULL,
+        at REAL NOT NULL,
+        event_seq INTEGER NOT NULL,
+        data_json TEXT NOT NULL,
+        PRIMARY KEY (match_id, seq),
+        UNIQUE (match_id, annotation_id))""",
+    """CREATE TRIGGER IF NOT EXISTS annotations_no_update BEFORE UPDATE ON annotations
+        BEGIN SELECT RAISE(ABORT, 'annotations ist append-only'); END""",
+    """CREATE TRIGGER IF NOT EXISTS annotations_no_delete BEFORE DELETE ON annotations
+        BEGIN SELECT RAISE(ABORT, 'annotations ist append-only'); END""",
+    # Lehnt jede vorhandene seq UND jede vorhandene annotation_id ab: auch INSERT OR REPLACE / REPLACE / UPSERT
+    # über die UNIQUE-Kollision (Review 1, Befund 2). BEFORE INSERT läuft vor der Konfliktauflösung.
+    """CREATE TRIGGER IF NOT EXISTS annotations_no_replace BEFORE INSERT ON annotations
+        WHEN EXISTS (SELECT 1 FROM annotations WHERE match_id = NEW.match_id
+                     AND (seq = NEW.seq OR annotation_id = NEW.annotation_id))
+        BEGIN SELECT RAISE(ABORT, 'annotations ist append-only'); END""",
+)
+_SCHEMA = (*_SCHEMA_V1, *_SCHEMA_V2)
+
+
+def _catalog(conn: sqlite3.Connection) -> dict:
+    """Alle Schemaobjekte (Typ, Tabelle, normalisierter SQL-Text); `sqlite_stat*`/`sqlite_sequence` zählen nicht."""
+    return {
+        name: (kind, table, " ".join(sql.split()) if sql else None)
+        for kind, name, table, sql in conn.execute("SELECT type, name, tbl_name, sql FROM sqlite_master")
+        if not name.startswith(("sqlite_stat", "sqlite_sequence"))
+    }
+
+
+def _reference_catalog(statements: Sequence[str]) -> dict:
+    conn = sqlite3.connect(":memory:")
+    try:
+        for statement in statements:
+            conn.execute(statement)
+        return _catalog(conn)
+    finally:
+        conn.close()
+
+
+_CATALOG_V1 = _reference_catalog(_SCHEMA_V1)
+_CATALOG_V2 = _reference_catalog(_SCHEMA)
+
+_COLUMNS_V2 = {
+    "annotations": (
+        ("match_id", "TEXT", 1),
+        ("seq", "INTEGER", 2),
+        ("annotation_id", "TEXT", 0),
+        ("kind", "TEXT", 0),
+        ("key", "TEXT", 0),
+        ("at", "REAL", 0),
+        ("event_seq", "INTEGER", 0),
+        ("data_json", "TEXT", 0),
+    ),
+}
+
 _COLUMNS = {
     "schema_meta": (("key", "TEXT", 1), ("value", "TEXT", 0)),
     "matches": (("match_id", "TEXT", 1), ("config_json", "TEXT", 0)),
@@ -48,6 +112,10 @@ _COLUMNS = {
     ),
 }
 
+_INSERT_ANNOTATION = (
+    "INSERT INTO annotations (match_id, seq, annotation_id, kind, key, at, event_seq, data_json) VALUES (?,?,?,?,?,?,?,?)"
+)
+_MAX_ANNOTATION_JSON = 65_536
 _INSERT ="INSERT INTO events (match_id, seq, type, at, command_id, data_json) VALUES (?,?,?,?,?,?)"
 
 
@@ -61,6 +129,20 @@ class CorruptDatabaseError(StorageError):
 
 class RestoreInterruptedError(StorageError):
     """Offenes Restore-Journal; vor dem Öffnen explizit zurückbauen."""
+
+
+@dataclass(frozen=True)
+class Annotation:
+    """Zusatzinformation zu einem Match (PK-19a). `event_seq` = letzte Spielevent-Sequenz beim Schreiben."""
+
+    match_id: str
+    seq: int
+    annotation_id: str
+    kind: str
+    key: str
+    at: float
+    event_seq: int
+    data: dict
 
 
 @dataclass(frozen=True)
@@ -80,6 +162,28 @@ def _is_git_dir(directory: Path) -> bool:
 
 def _inside_git_repo(path: Path) -> bool:
     return any(_is_git_dir(parent) for parent in (path.parent, *path.parent.parents))
+
+
+def parse_version(value) -> int | None:
+    """Schemaversion streng lesen: nur die kanonische Dezimalschreibweise einer positiven Zahl ("1", "2", "99").
+
+    Alles andere ("0", "-1", "01", " 1", "+1", "1.0", leer, Zahl statt Text) ist None. `int()` allein war
+    zu nachsichtig (Review 2, Befund 4)."""
+    if type(value) is not str or not value.isascii() or not value.isdigit() or value.startswith("0"):
+        return None
+    return int(value)
+
+
+def check_version(value) -> int:
+    """Liefert 1 oder 2; sonst StorageError (neuere Version) bzw. CorruptDatabaseError (unbekannte Schreibweise)."""
+    version = parse_version(value)
+    if version is None:
+        raise CorruptDatabaseError(f"Schemaversion nicht unterstuetzt: {value!r}")
+    if version > SCHEMA_VERSION:
+        raise StorageError(f"Schemaversion {value} ist neuer als unterstuetzt")
+    if version not in SUPPORTED_VERSIONS:
+        raise CorruptDatabaseError(f"Schemaversion nicht unterstuetzt: {value!r}")
+    return version
 
 
 def _is_corruption(exc: sqlite3.Error, *, schema_error: bool = False) -> bool:
@@ -107,6 +211,7 @@ class EventStore:
         self._stale: sqlite3.Connection | None = None
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
+        EventStore._precheck(path)  # nur lesend: abgelehnte Dateien bleiben byte-identisch (auch -wal)
         try:
             conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         except sqlite3.Error as exc:
@@ -127,17 +232,59 @@ class EventStore:
         self._conn = conn
 
     @staticmethod
+    def _precheck(path: Path) -> None:
+        """Prüfung einer vorhandenen Datei über eine Nur-Lese-Verbindung, vor jeder Schreibverbindung.
+
+        Eine Schreibverbindung überträgt beim Schließen ein vorhandenes -wal in die Datei (Checkpoint) und ändert so
+        auch eine abgelehnte Datei. Die Nur-Lese-Verbindung liest das -wal mit, schreibt aber nie; ein dabei neu
+        angelegtes -shm wird bei Ablehnung wieder entfernt."""
+        if not path.is_file() or path.stat().st_size == 0:
+            return
+        shm = Path(f"{path}-shm")
+        had_shm = os.path.lexists(shm)
+        rejected = True
+        try:
+            try:
+                conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, check_same_thread=False)
+            except sqlite3.Error as exc:
+                raise StorageError(f"Datenbank nicht zu öffnen: {exc}") from exc
+            try:
+                result = [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()]
+                if result != ["ok"]:
+                    raise CorruptDatabaseError(f"integrity_check: {result[:3]}")
+                if conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchone()[0]:
+                    EventStore._verify_schema(conn)
+            except sqlite3.Error as exc:
+                if _is_corruption(exc, schema_error=True):
+                    raise CorruptDatabaseError(f"Datenbank beschädigt: {exc}") from exc
+                raise StorageError(f"Datenbank nicht nutzbar: {exc}") from exc
+            finally:
+                conn.close()
+            rejected = False
+        finally:
+            if rejected and not had_shm:
+                try:
+                    shm.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    @staticmethod
     def _initialize(conn: sqlite3.Connection) -> None:
         result = [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()]
         if result != ["ok"]:
             raise CorruptDatabaseError(f"integrity_check: {result[:3]}")
+        # Anlegen nur in einer leeren Datei; vorhandene Anwendungsstruktur wird nie still ergaenzt.
+        empty = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchone()[0] == 0
+        if not empty:
+            # Nur lesend und vor jeder Aenderung: eine abgelehnte Datei bleibt byte-identisch.
+            EventStore._verify_schema(conn)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=FULL")
         conn.execute("PRAGMA foreign_keys=ON")
-        # Anlegen nur in einer leeren Datei; vorhandene Anwendungsstruktur wird nie still ergaenzt.
-        empty = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchone()[0] == 0
         if empty:
             EventStore._create_schema(conn)
+        elif EventStore._stored_version(conn) == 1:
+            EventStore._migrate(conn)
         EventStore._verify_schema(conn)
 
     @staticmethod
@@ -156,25 +303,55 @@ class EventStore:
         conn.execute("COMMIT")
 
     @staticmethod
+    def _stored_version(conn: sqlite3.Connection) -> int | None:
+        row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
+        return parse_version(row[0]) if row else None
+
+    @staticmethod
+    def _migrate(conn: sqlite3.Connection) -> None:
+        """v1 -> v2: nur eine exakt bestätigte v1-Datei, additiv, in genau einer Transaktion.
+
+        Das Ergebnis wird vor dem COMMIT gegen die Sollstruktur geprüft; weicht es ab, wird zurückgerollt."""
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if _catalog(conn) != _CATALOG_V1:  # erneut unter Schreibsperre: keine fremden Objekte
+                raise CorruptDatabaseError("Schema weicht vom exakten Format 1 ab; keine Migration")
+            for statement in _SCHEMA_V2:
+                conn.execute(statement)
+            conn.execute("UPDATE schema_meta SET value='2' WHERE key='schema_version'")
+            EventStore._verify_schema(conn)  # tatsächliche Definitionen, noch vor dem Commit
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+
+    @staticmethod
     def _verify_schema(conn: sqlite3.Connection) -> None:
-        """Keine stille Reparatur: fehlende Tabellen oder Trigger gelten als Beschaedigung."""
+        """Keine stille Reparatur: fehlende Tabellen oder Trigger gelten als Beschaedigung. Akzeptiert v1 und v2."""
         names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
         missing = {"schema_meta", "matches", "events", "events_no_update", "events_no_delete", "events_no_replace"} - names
         if missing:
             raise CorruptDatabaseError(f"Schema unvollstaendig, es fehlt: {sorted(missing)}")
-        for table, expected in _COLUMNS.items():
-            found = tuple((r[1], (r[2] or "").upper(), r[5]) for r in conn.execute(f"PRAGMA table_info({table})"))
-            if found != expected:
-                raise CorruptDatabaseError(f"Tabelle {table} weicht vom Schema ab: {found}")
         row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
         if row is None:
             raise CorruptDatabaseError("Schemaversion fehlt")
-        try:
-            version = int(row[0])
-        except (TypeError, ValueError) as exc:
-            raise CorruptDatabaseError("Schemaversion unlesbar") from exc
-        if version > SCHEMA_VERSION:
-            raise StorageError(f"Schemaversion {row[0]} ist neuer als unterstuetzt")
+        version = check_version(row[0])  # nur 1 oder 2, streng (Review 2, Befund 4)
+        expected_columns = dict(_COLUMNS)
+        if version >= 2:
+            lacking = {"annotations", "annotations_no_update", "annotations_no_delete", "annotations_no_replace"} - names
+            if lacking:
+                raise CorruptDatabaseError(f"Schema unvollstaendig, es fehlt: {sorted(lacking)}")
+            expected_columns.update(_COLUMNS_V2)
+        for table, expected in expected_columns.items():
+            found = tuple((r[1], (r[2] or "").upper(), r[5]) for r in conn.execute(f"PRAGMA table_info({table})"))
+            if found != expected:
+                raise CorruptDatabaseError(f"Tabelle {table} weicht vom Schema ab: {found}")
+        # Tatsaechliche Definitionen (Tabellen, Trigger, Indizes, fremde Objekte), nicht nur Namen und Spalten.
+        reference = _CATALOG_V2 if version >= 2 else _CATALOG_V1
+        actual = _catalog(conn)
+        if actual != reference:
+            differing = sorted(name for name in {*actual, *reference} if actual.get(name) != reference.get(name))
+            raise CorruptDatabaseError(f"Schemadefinition weicht vom Soll ab: {differing}")
 
     # --- Verwaltung -----------------------------------------------------------------
     def close(self) -> None:
@@ -248,7 +425,7 @@ class EventStore:
         rows = self._read("SELECT value FROM schema_meta WHERE key='schema_version'")
         if not rows:
             raise CorruptDatabaseError("Schemaversion fehlt")
-        return int(rows[0][0])
+        return check_version(rows[0][0])
 
     def probe(self) -> None:
         """Probeschreiben in einer zurückgerollten Transaktion; StorageError bei Misserfolg."""
@@ -315,6 +492,40 @@ class EventStore:
 
         self._transaction(work)
 
+    def add_annotation(self, match_id: str, *, annotation_id: str, kind: str, key: str, at: float,
+                       data: dict) -> Annotation | None:
+        """Hängt eine Annotation an. `None`: `annotation_id` gibt es bereits (Wiederholung, keine Wirkung).
+
+        `event_seq` wird in derselben Transaktion gelesen: Wer vorher unter `store.lock` das Match geladen hat,
+        sieht genau diesen Stand."""
+        if not isinstance(annotation_id, str) or not 1 <= len(annotation_id) <= 200:
+            raise StorageError("annotation_id ungültig")
+        if not isinstance(kind, str) or not 1 <= len(kind) <= 40 or not isinstance(key, str) or len(key) > 200:
+            raise StorageError("kind oder key ungültig")
+        try:
+            data_json = json.dumps(data, ensure_ascii=False, allow_nan=False, sort_keys=True)
+            float(at)
+        except (TypeError, ValueError) as exc:
+            raise StorageError(f"Annotation nicht speicherbar: {exc}") from exc
+        if len(data_json.encode("utf-8")) > _MAX_ANNOTATION_JSON:
+            raise StorageError("Annotation zu groß")
+        result: list[Annotation | None] = []
+
+        def work(conn):
+            if conn.execute("SELECT 1 FROM matches WHERE match_id=?", (match_id,)).fetchone() is None:
+                raise StorageError(f"Unbekanntes Match: {match_id}")
+            if conn.execute("SELECT 1 FROM annotations WHERE match_id=? AND annotation_id=?",
+                            (match_id, annotation_id)).fetchone() is not None:
+                result.append(None)
+                return
+            seq = (conn.execute("SELECT MAX(seq) FROM annotations WHERE match_id=?", (match_id,)).fetchone()[0] or 0) + 1
+            event_seq = conn.execute("SELECT MAX(seq) FROM events WHERE match_id=?", (match_id,)).fetchone()[0] or 0
+            conn.execute(_INSERT_ANNOTATION, (match_id, seq, annotation_id, kind, key, float(at), event_seq, data_json))
+            result.append(Annotation(match_id, seq, annotation_id, kind, key, float(at), event_seq, json.loads(data_json)))
+
+        self._transaction(work)
+        return result[0]
+
     # --- Lesen ----------------------------------------------------------------------
     def _read(self, sql: str, args: tuple = ()) -> list:
         with self._lock:
@@ -345,6 +556,36 @@ class EventStore:
         if not events:
             raise CorruptDatabaseError(f"Match {match_id} ohne Events")
         return tuple(events)
+
+    def load_annotations(self, match_id: str) -> tuple[Annotation, ...]:
+        with self._lock:
+            if not self._read("SELECT 1 FROM matches WHERE match_id=?", (match_id,)):
+                raise StorageError(f"Unbekanntes Match: {match_id}")
+            rows = self._read(
+                "SELECT seq, annotation_id, kind, key, at, event_seq, data_json FROM annotations "
+                "WHERE match_id=? ORDER BY seq", (match_id,))
+        result = []
+        for index, (seq, annotation_id, kind, key, at, event_seq, data_json) in enumerate(rows):
+            if seq != index + 1:
+                raise CorruptDatabaseError(f"Lücke in Annotationen von {match_id}: erwartet {index + 1}, gefunden {seq}")
+            try:
+                data = json.loads(data_json)
+            except ValueError as exc:
+                raise CorruptDatabaseError(f"Annotation {match_id}/{seq} nicht lesbar") from exc
+            result.append(Annotation(match_id, seq, annotation_id, kind, key, at, event_seq, data))
+        return tuple(result)
+
+    def match_versions(self, match_id: str) -> tuple[int, int]:
+        """(letzte Event-Seq, letzte Annotations-Seq) eines Spiels, ohne die Daten zu laden (PK-19a: Dokumentversion)."""
+        with self._lock:
+            if not self._read("SELECT 1 FROM matches WHERE match_id=?", (match_id,)):
+                raise StorageError(f"Unbekanntes Match: {match_id}")
+            events = self._read("SELECT COALESCE(MAX(seq), 0) FROM events WHERE match_id=?", (match_id,))
+            annotations = self._read("SELECT COALESCE(MAX(seq), 0) FROM annotations WHERE match_id=?", (match_id,))
+        return int(events[0][0]), int(annotations[0][0])
+
+    def annotated_matches(self) -> tuple[str, ...]:
+        return tuple(r[0] for r in self._read("SELECT DISTINCT match_id FROM annotations ORDER BY match_id"))
 
     def load_match(self, match_id: str) -> Match:
         try:

@@ -339,6 +339,8 @@ function render() {
   app.vm = vm;
   $("start").hidden = true;
   $("game").hidden = false;
+  // PK-19a: angezeigte Spielrevision für den Bestätigungsbereich (Abgleich nach Spieländerungen); nur Anzeige.
+  $("game").dataset.revision = String(app.state.revision);
   // Avoid re-announcing unchanged instructions when a duplicate state arrives.
   if ($("turn-status").textContent !== vm.turnStatus) $("turn-status").textContent = vm.turnStatus;
 
