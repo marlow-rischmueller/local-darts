@@ -881,3 +881,7 @@ zuerst die eingefügten Hinweise lesen.
   Junction/Handle/Ref-Namen unabhängig reproduziert behoben). Manager-Nachtest integriert: git_metadata + live_start_no_git
   45 grün/2 begründete Skips; Worker/Capture/Recorder laufen. Der Behelf „PATH ohne Git“ ist damit nicht mehr nötig.
   Hinweis: PK-18a basiert auf `729aa58` (ohne PK-18g); bei Integration mergen.
+- **PK-18e Vorqualifizierung läuft** (Codex High, nur Analyse, schreibt nur `.local/pk18e-quali/`; Auftrag
+  `.local/prompts/pk18e-quali-1.md`, Log/Bericht `.local/reviews/pk18e-quali-1.*`): erweiterter Prüfraum, Fehlannahmen = 0 an
+  allen Live-Test-1-Fällen. Grund für Parallelität: PK-18e-Abnahmetor liegt auf dem kritischen Pfad nach PK-18a.
+  Danach `git status` im Hauptverzeichnis prüfen (Session läuft dort mit workspace-write).
