@@ -581,8 +581,9 @@ class Confirmations:
         return on
 
     # --- Schreiben -----------------------------------------------------------------
-    def apply(self, match_id: str, body) -> tuple[str, dict, bool]:
-        """Prüft und speichert eine Angabe. Rückgabe: (ACCEPTED|DUPLICATE, Dokument, Exportdatei gespeichert)."""
+    def apply(self, match_id: str, body) -> tuple[str, dict | None, bool, str | None]:
+        """Prüft und speichert eine Angabe. Rückgabe: (ACCEPTED|DUPLICATE, Dokument, Exportdatei gespeichert, Version).
+        Dokument und Version sind None, wenn die Angabe gespeichert wurde, die Ableitung danach aber scheiterte."""
         with self.store.lock:
             try:
                 events = self.store.load_events(match_id)
@@ -594,12 +595,20 @@ class Confirmations:
             kind, key, data = self._plan(match_id, body, events, annotations)
             record = self.store.add_annotation(match_id, annotation_id=body.annotation_id, kind=kind, key=key,
                                                at=self.clock(), data=data)
-            annotations = self.store.load_annotations(match_id)
-            self._remember_mode(match_id, annotations)  # auch bei DUPLICATE: persistierter Zustand gilt
-            document = build_confirmation(events, annotations, generated_at=self.clock())
-            version = _version(events, annotations)
+            status = "DUPLICATE" if record is None else "ACCEPTED"
+            try:  # Die Angabe ist gespeichert: ein Fehler der Ableitung danach darf sie nie als „nicht gespeichert“ melden
+                annotations = self.store.load_annotations(match_id)
+                self._remember_mode(match_id, annotations)  # auch bei DUPLICATE: persistierter Zustand gilt
+                document = build_confirmation(events, annotations, generated_at=self.clock())
+                version = _version(events, annotations)
+            except Exception:  # noqa: BLE001
+                _logger.exception("Bestätigung: Ableitung nach gespeicherter Angabe fehlgeschlagen (Spiel %s)", match_id)
+                self._mark(match_id, True)
+                with self._mode_lock:
+                    self._mode.pop(match_id, None)  # Modus-Cache aus dem persistierten Zustand neu ableiten
+                return status, None, False, None
         saved = self.export(match_id)  # schreibt den dann aktuellen Datenbankstand, serialisiert je Spiel
-        return ("DUPLICATE" if record is None else "ACCEPTED"), document, saved, version
+        return status, document, saved, version
 
     def _plan(self, match_id, body, events, annotations) -> tuple[str, str, dict]:
         meta = current_meta(annotations)
