@@ -78,6 +78,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   Replay 244/244, Feed 180/180. Auslegung „verankert ODER in L_max“ (nur zusätzliche Sperren) vom Manager akzeptiert.
   **Review 7 läuft** (frischer Opus-Subagent, Prompt `pk16k-review-prompt-7.md`, Bericht `pk16k-review-7.md`); Manager
   Safety-Sweep + Kerndateien (`.local/pk16k-r10-manager/summary.txt`).
+- **17:40 LIVE-TEST VORBEREITET:** PK-16k Review 7 FREIGABE → Merges `1033cb8` (PK-16k), `303e99d` (PK-19c), Doku-Korrektur
+  Bildrand 8/68. Abschlusslauf Code `01eb114` (`.local/integ-final/summary.txt`): Vision 81 Dateien 4627 grün, App 1791/4 Skip,
+  Node 364. Anleitung festgeschrieben. Keine laufenden Agenten/Codex-Sessions. **Wartet auf Bereitschaftsmeldung des Nutzers**
+  (dann: Kamerazuordnung/Kalibrierung prüfen, Start `tools\Start-Live501.ps1 -Live`, Anleitung Teil B–F).
 - **Nutzer 21.11.: PK-19b (Ringpuffer) erstes Folgepaket NACH dem Live-Test**; Test mit bestehender Capture-Funktion, fehlende
   Bilder nicht erkannter Würfe als Grenze in der Anleitung.
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
