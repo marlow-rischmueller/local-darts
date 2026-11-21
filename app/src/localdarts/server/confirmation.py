@@ -44,8 +44,10 @@ AMBIGUITY_MARKERS = ("kamera_zuordnung_unklar", "mehrdeutig")
 TIP_RADIUS_MM = 250.0
 DENSE_MM = 15.0  # E-48: dichte Gruppe = Spitzenabstand kleiner als 15 mm
 MAX_DARTS_PER_VISIT = 3  # physische Obergrenze je Durchgang (drei Darts je Spieler und Aufnahme)
-CAPTURE_REASON_WORKER = "worker_ohne_capture_referenz"  # Nachfolge: PK-19c (E-51), Pflicht vor dem nächsten Spieltest
+CAPTURE_REASON_WORKER = "worker_ohne_capture_referenz"  # PK-19c: nur Altdaten bzw. Worker ohne Capture-Ablage
+CAPTURE_REASON_LIMIT = "worker_capture_limit"  # PK-19c: Worker-Grenze max_ambiguity_captures erreicht
 CAPTURE_REASON_MANUAL = "manuell_ohne_aufnahme"
+CAPTURE_SKIPPED_LIMIT = "ambiguity_capture_limit"  # Markierung der Bridge (Worker-Zeile `capture_skipped`)
 UNKNOWN = "unbekannt"
 
 # Invariante I-Z: Jede Zahl ist belegt oder ausdrücklich „unbekannt“ (mit Spanne). Die Definitionen stehen im Export.
@@ -81,8 +83,9 @@ DEFINITIONS = {
 }
 LIMITATIONS = [
     {"id": "PK-19c", "decision": "E-51",
-     "text": "Mehrdeutigkeiten des Workers haben noch keine Aufnahme-Referenz (capture: null, capture_reason). "
-             "Die Worker-Erweiterung folgt in PK-19c nach dem PK-16k-Merge, Pflicht vor dem nächsten Spieltest."},
+     "text": "Seit PK-19c erzeugt der Worker bei unklarer Kamerazuordnung eine Aufnahme (capture.row_id). Ohne "
+             "Referenz bleiben nur Altdaten bzw. ein Worker ohne Capture-Ablage (worker_ohne_capture_referenz), die "
+             "Worker-Grenze je Lauf (worker_capture_limit) und manuelle Meldungen (manuell_ohne_aufnahme)."},
 ]
 
 REPLAY_CONFIRMED = "bestaetigt"
@@ -284,11 +287,14 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
     by_id = {dart.dart_id: dart for dart in view.darts}
 
     links: dict[str, dict] = {}
+    skipped: set[str] = set()  # PK-19c: Worker-Grenze erreicht, Boardmeldung ohne Aufnahme
     for item in annotations:
         if item.kind == "capture_link":
             ref = valid_capture_ref(item.data.get("capture_ref"))
             if ref:
                 links[item.key] = ref
+            elif item.data.get("capture_skipped") == CAPTURE_SKIPPED_LIMIT:
+                skipped.add(item.key)
     metas = [a for a in annotations if a.kind == "session_meta"]
     verdicts: dict[str, Annotation] = {}
     tips: dict[str, Annotation] = {}
@@ -404,7 +410,12 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
         capture = links.get(entry["command_id"]) if entry["command_id"] else None
         reason = None
         if capture is None:
-            reason = CAPTURE_REASON_WORKER if entry["source"] == "worker" else CAPTURE_REASON_MANUAL
+            if entry["source"] != "worker":
+                reason = CAPTURE_REASON_MANUAL
+            elif entry["command_id"] in skipped:
+                reason = CAPTURE_REASON_LIMIT
+            else:
+                reason = CAPTURE_REASON_WORKER
         ambiguities.append({
             "key": entry["key"], "source": entry["source"], "event_seq": entry["seq"],
             "at": entry["at"], "at_iso": _iso(entry["at"]),
@@ -513,8 +524,8 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
                   "unklar = ausdrücklich unklar; offen = keine Angabe (keine Wahrheit).",
                   "tip_position_mm ist eine Lagemessung des Nutzers und bestätigt kein Feld.",
                   "unklar bleibt nach einer späteren Korrektur bestehen; das korrigierte Feld steht in current_field.",
-                  "Mehrdeutigkeiten des Workers haben noch keine Aufnahme-Referenz (capture: null, capture_reason); "
-                  "Nachfolgearbeit PK-19c (E-51), Pflicht vor dem nächsten Spieltest; siehe limitations.",
+                  "Mehrdeutigkeiten des Workers tragen seit PK-19c (E-51) eine Aufnahme-Referenz; capture: null "
+                  "nur mit capture_reason (Altdaten, Worker-Grenze, manuelle Meldung); siehe limitations.",
                   "darts_actual, dense_group und dense_groups: Zahl nur mit Beleg, sonst \"unbekannt\" mit Spanne bzw. "
                   "Grund; Definitionen in counts.definitions.",
                   "meta_source = rueckwirkend: Wurfart/Dartmodell wurden erst nach dem Dart angegeben und sind "
@@ -694,15 +705,20 @@ class Confirmations:
 
         Nur bei eingeschaltetem Modus; jeder Fehler bleibt wirkungslos für das Spiel (False)."""
         clean = valid_capture_ref(ref)
-        if clean is None or not isinstance(command_id, str) or not command_id:
+        if clean is not None:
+            data = {"capture_ref": {k: v for k, v in clean.items() if k != "row_id"}}
+        elif isinstance(ref, dict) and ref == {"capture_skipped": CAPTURE_SKIPPED_LIMIT}:
+            data = {"capture_skipped": CAPTURE_SKIPPED_LIMIT}  # PK-19c: Grund statt Referenz
+        else:
+            return False
+        if not isinstance(command_id, str) or not command_id:
             return False
         try:
             with self.store.lock:
                 if not self._remember_mode(match_id, self.store.load_annotations(match_id)):
                     return False  # Entscheidung aus dem persistierten Zustand
                 self.store.add_annotation(match_id, annotation_id=f"cap:{command_id}"[:200], kind="capture_link",
-                                          key=command_id[:200], at=self.clock(),
-                                          data={"capture_ref": {k: v for k, v in clean.items() if k != "row_id"}})
+                                          key=command_id[:200], at=self.clock(), data=data)
         except Exception:  # noqa: BLE001 - die Bestätigung darf das Spiel nie stören
             return False
         self.export(match_id)  # die Exportdatei muss die Verknüpfung enthalten

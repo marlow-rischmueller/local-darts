@@ -39,6 +39,7 @@ _BOARDS = {
     "UNBEKANNT": BoardState.UNBEKANNT,
 }
 _OUTBOX_SIZE = 8
+CAPTURE_SKIPPED_LIMIT = "ambiguity_capture_limit"  # PK-19c: Worker-Zeile `capture_skipped` (additiv)
 _STOP_DELIVERY_SECONDS = 1.0
 _TERMINATE_SECONDS = 2.0
 _POLL_SECONDS = 0.01
@@ -871,7 +872,11 @@ class LiveBridge:
                 command = ObserveBoard(self._command_id(run, seq), self._clock(), state,
                                        evidence=evidence, visit_id=run.sent_visit)
                 if self._forward(match_id, session, command).status == "ACCEPTED":
-                    self._report_capture(match_id, command.command_id, message.get("capture_ref"))
+                    capture_ref = message.get("capture_ref")
+                    if capture_ref is None and message.get("capture_skipped") == CAPTURE_SKIPPED_LIMIT:
+                        # PK-19c (additiv): Worker-Grenze erreicht; die Bestätigung nennt den Grund statt „Altdaten“.
+                        capture_ref = {"capture_skipped": CAPTURE_SKIPPED_LIMIT}
+                    self._report_capture(match_id, command.command_id, capture_ref)
 
     def _on_dart(self, run: _Run, message: dict) -> None:
         if self._reference_in_progress():

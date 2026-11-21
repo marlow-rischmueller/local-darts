@@ -23,6 +23,22 @@ Bei aktivierter Testdatenerfassung werden `TEILENTNAHME`, `LEER` nach Darts und
 ist optional. Speicherung, PNG-Rückprüfung, Kollisions-/Stopp-Schutz, Fehlerpfad
 und Journal entsprechen Dartcaptures; keine Änderung der Protokollversion.
 
+**PK-19c (E-51), additiv, Protokollversion bleibt 1:** Zusätzlich speichert der Worker bei
+aktivierter Testdatenerfassung eine Capture für `board=UNBEKANNT` mit `evidence`
+`kamera_zuordnung_unklar` (Zuordnungssperre; Liste `live.AMBIGUITY_EVIDENCES`). Andere
+UNBEKANNT-Belege (`keine_referenz`, `zeitruecksprung`, `bilder_fehlen`,
+`kamera_zeit_ungueltig`, `grosse_abdeckung`, `unklare_aenderung`) lösen keine Capture aus.
+`detection` enthält das Board-Ereignis mit `debug` einschließlich `debug.assignment`.
+Höchstens eine Capture je Sperrepisode (Ende: Board-Meldung ungleich `UNBEKANNT`,
+`reset_visit` oder Leerbild-Austausch) und höchstens `--max-ambiguity-captures` je
+Worker-Lauf (Ganzzahl ≥ 0, Standard 100). Ist die Grenze erreicht, trägt die Board-Zeile
+statt `capture_ref` das optionale Feld `capture_skipped: "ambiguity_capture_limit"`, und das
+Journal erhält (Richtung `capture`) `{"type": "ambiguity_capture_limit", "seq", "binding",
+"evidence", "limit"}`. Vor der ersten Marke (Marke 0) wird die Capture `discarded`
+gespeichert und keine Board-Zeile gesendet. Ein Speicherfehler dieser Capture wirkt wie
+bei allen Captures: Fehler `testdaten`, `status.ready=false`, der Worker wertet in diesem
+Lauf nicht weiter (Exitcode 1); die betroffene Board-Zeile wird nicht gesendet.
+
 Server an Worker:
 | `type` | Felder | Wirkung |
 |---|---|---|
@@ -30,7 +46,7 @@ Server an Worker:
 | `stop` | – | sauber beenden, Kameras freigeben |
 
 ## Worker (Teil b): `python -m localdarts_vision.live`
-Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erkennungstakt, Standard 10, Kamera-FPS ≠ Erkennungs-FPS). Ablauf: Rig starten, Identität per Bild prüfen (E-03), Kalibrierung laden und mit `compensate` gegen die Referenz prüfen, Leer-Referenz setzen, Takt: `feed` → Ausgaben als JSON. Nicht bereit: `status.ready=false` und Grund, keine Darts. Die Bildquelle ist injizierbar, damit Replay die Kameras ersetzt.
+Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erkennungstakt, Standard 10, Kamera-FPS ≠ Erkennungs-FPS), optional `--test-data-dir` (Testdatenerfassung) und `--max-ambiguity-captures` (PK-19c, Standard 100). Ablauf: Rig starten, Identität per Bild prüfen (E-03), Kalibrierung laden und mit `compensate` gegen die Referenz prüfen, Leer-Referenz setzen, Takt: `feed` → Ausgaben als JSON. Nicht bereit: `status.ready=false` und Grund, keine Darts. Die Bildquelle ist injizierbar, damit Replay die Kameras ersetzt.
 
 ## Bridge (Teil a): `localdarts.live`
 - `LiveBridge(session_lookup, clock, spawn, on_change)`: startet den Worker über eine injizierte Funktion (Fake in Tests), liest in eigenem Thread, sendet Kommandos über `GameSession.handle`.

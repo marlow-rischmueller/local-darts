@@ -119,12 +119,21 @@ Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert.
    `bestaetigung_aus`, `dart_unbekannt`, `dart_entfernt`, `anzeige_veraltet`, `position_ausserhalb`, `durchgang_unbekannt`, `mehrdeutigkeit_unbekannt`;
    422 bei ungültigem Körper. Dieselben Sicherheitsregeln wie die übrigen POST-Endpunkte (Header, Content-Type, Größenlimit).
 4. **Live-Bridge:** optionaler Rückruf `LiveBridge(..., on_capture=fn(match_id, command_id, capture_ref))` nach angenommenem
-   Dart- oder Boardkommando, wenn die Workermeldung `capture_ref` enthält. Fehler im Rückruf stören das Spiel nie. Ohne Rückruf ändert sich nichts.
+   Dart- oder Boardkommando, wenn die Workermeldung `capture_ref` enthält. **Seit PK-19c (E-51)** zusätzlich nach angenommenem
+   Boardkommando mit genau `{"capture_skipped": "ambiguity_capture_limit"}` als drittem Argument, wenn die Board-Zeile keine
+   `capture_ref`, aber `capture_skipped: "ambiguity_capture_limit"` trägt (Worker-Grenze `--max-ambiguity-captures` erreicht);
+   eine vorhandene `capture_ref` hat Vorrang, andere `capture_skipped`-Werte werden ignoriert. Empfänger müssen beide Formen
+   unterscheiden (`Confirmations.link_capture` speichert die Markierung als `capture_link` ohne Referenz).
+   Fehler im Rückruf stören das Spiel nie. Ohne Rückruf ändert sich nichts.
 5. **Formatversion `localdarts.pk19a-confirmation/2`** (historisch, aktuell `/4`, Punkte 9 und 10; gegenüber /1: Zusätze und die Pflichtfelder von `dart_verdict`):
    Zeile je Dart zusätzlich `dart_rev` (Event-Seq der letzten Buchung/Bearbeitung des Darts), `current_field`, `verdict_field`.
    „unklar“ bleibt nach einer späteren Korrektur `unklar` (E-50), `current_field` zeigt das korrigierte Feld, es entsteht keine
    Klasse `bestaetigt…`; nur „richtig“ wird durch spätere Bearbeitung ungültig. Mehrdeutigkeit zusätzlich `capture_reason`
-   (`worker_ohne_capture_referenz` | `manuell_ohne_aufnahme`, sonst null), `stuck_darts` (`dart_id`, `position_mm`,
+   (`worker_ohne_capture_referenz` | `worker_capture_limit` | `manuell_ohne_aufnahme`, sonst null; **Werteliste seit PK-19c
+   erweitert um `worker_capture_limit`, Formatversion bleibt `/4`**, da kein Feld hinzukommt und der Grund nur bei
+   `capture: null` gesetzt ist. Bedeutung: `worker_capture_limit` = Workermeldung ohne Aufnahme, weil die Worker-Grenze je Lauf
+   erreicht war; `worker_ohne_capture_referenz` = Workermeldung ohne Referenz und ohne Grenzmarkierung, d. h. Altdaten vor PK-19c,
+   Worker ohne `--test-data-dir` oder Bestätigungsmodus beim Eintreffen aus; `manuell_ohne_aufnahme` = manuelle Meldung), `stuck_darts` (`dart_id`, `position_mm`,
    `position_source` korrigiert|erkannt|null), `dense_group` (true | false | `"unbekannt"`) und `dense_group_darts`.
    `counts.dense_group` ({ja, nein, unbekannt}) und `counts.per_dense_group` (je dichter Gruppe: `group_id`, `visit_id`, `darts`,
    `ambiguities`, `further_dart`). Dichte Gruppe = Spitzenabstand < 15 mm (Einfachverkettung) unter den zum Zeitpunkt der
