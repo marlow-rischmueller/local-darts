@@ -57,6 +57,12 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   `capture_skipped` in Bridge/`link_capture` (Manager akzeptiert), Grund `worker_capture_limit`; 16 Dateien einzeln grün.
   Offen: `docs/schnittstellen/PK-08-live.md` ergänzen. **Review 1 läuft** (frischer Opus-Subagent, Codex-Limit, E-57; Prompt
   `.local/reviews/pk19c-review-prompt-1.md`, Bericht `pk19c-review-1.md`). Codex 18:03 nur noch PK-16k Review 6.
+- **15:20 Stand:** PK-19a Review 7 **FREIGABE** (Opus-Subagent, `.local/reviews/pk19a-review-7.md`, 2× NIEDRIG → E-58) →
+  **gemergt `bbd53ec`**; App-Suite + Node auf dem Merge läuft (`.local/integ-pk19a/summary.txt`). PK-19c Review 1 NACHBESSERN
+  (MITTEL Schnittstellendoku, NIEDRIG Episodenende bei Leerbild-Austausch) → Runde 2 **`e52009a`** (gleicher Implementierer);
+  **Nachprüfung 2 läuft** (frischer Opus-Subagent, Prompt `pk19c-review-prompt-2.md`, Bericht `pk19c-review-2.md`).
+  **PK-16k Review 6 jetzt durch frischen Opus-Subagenten** (E-57, Bericht `pk16k-review-6.md`, Proben `.local/pk16k-review6-claude/`);
+  Codex-Fortsetzung 18:03 abgesagt (Session `01a1fe31-…` bleibt unvollendet).
 - **Nutzer 21.11.: PK-19b (Ringpuffer) erstes Folgepaket NACH dem Live-Test**; Test mit bestehender Capture-Funktion, fehlende
   Bilder nicht erkannter Würfe als Grenze in der Anleitung.
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
