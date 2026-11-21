@@ -82,6 +82,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   Bildrand 8/68. Abschlusslauf Code `01eb114` (`.local/integ-final/summary.txt`): Vision 81 Dateien 4627 grün, App 1791/4 Skip,
   Node 364. Anleitung festgeschrieben. Keine laufenden Agenten/Codex-Sessions. **Wartet auf Bereitschaftsmeldung des Nutzers**
   (dann: Kamerazuordnung/Kalibrierung prüfen, Start `tools\Start-Live501.ps1 -Live`, Anleitung Teil B–F).
+- **21.11. abends, Bewertung PK-19b/Replay-Adapter vor Aufnahme (Nutzerfrage, keine Implementierung):** Offline-Kette
+  verifiziert (`.local/pk19-e2e/`, SIMULIERT): echter Worker → 3 Darts mit Capture → Bridge → Korrektur/richtig/unklar →
+  Export `/4` → jede `capture.row_id` auf `capture.json` + PNG-Hashes aufgelöst, Feld = Detektion. Empfehlung E (Pilot
+  20–30 Würfe, dann entscheiden; Replay-Adapter erst nach dem Pilot auf Echtdaten).
 - **Nutzer 21.11.: PK-19b (Ringpuffer) erstes Folgepaket NACH dem Live-Test**; Test mit bestehender Capture-Funktion, fehlende
   Bilder nicht erkannter Würfe als Grenze in der Anleitung.
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
