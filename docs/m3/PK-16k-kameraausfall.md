@@ -45,7 +45,8 @@ Kandidatenachse), gilt die Sicht als erklärt, also nicht unabhängig
 (Managerentscheidung E-59). Das ist eine dokumentierte Grenze: Eine am Bildrand
 abgeschnittene K-Sicht macht symmetrisches Wachstum einseitig. Review 6 misst
 mit `probe2.py edge` **20/68 Doppelbuchungen in R9** (Spitze bei x = 16/240/246/252
-bzw. y = 2/4/6/10 px), gegenüber 68/68 in R8. Das ist also keine Regression.
+bzw. y = 2/4/6/10 px), gegenüber 68/68 in R8; Review 7 misst mit R10 **8/68** (Spitze bei x = 16/240/252).
+Das ist also keine Regression.
 Die Zweitbuchung ist UNSICHER mit `nahe_gebuchtem_dart`.
 
 ### Generatorfamilie „Vervollständigung Einzelsicht“ (SIMULIERT)
@@ -153,7 +154,7 @@ Hauptprojekt (`runs.jsonl`, `ram.jsonl`, `green-*.txt`, `red-*.txt`,
 
 **Offene Grenzen:**
 
-- MITTEL 1: am Bildrand 20/68 Doppelbuchungen, siehe oben.
+- MITTEL 1: am Bildrand 8/68 Doppelbuchungen (R10, Review 7; R9 20/68), siehe oben.
 - Die aktiven Zwillingsgrenzen aus G4/E-56 bleiben unverändert: 64
   Doppelbuchungen bei einseitigem Wachstum.
 - Ein kollinearer echter Folgedart vor der Spitze eines Einzelsicht-K, der nur
