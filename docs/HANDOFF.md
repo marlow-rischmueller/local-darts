@@ -906,3 +906,8 @@ zuerst die eingefügten Hinweise lesen.
   `KAMERA_AUSFALL`; Bericht `.local/reviews/pk18a-impl-2.md`). **Nachprüfung 2 läuft** (frische Codex High, Prompt
   `.local/reviews/pk18a-review-prompt-2.md`, Log/Bericht `pk18a-review-2.*`). Zweite Nachbesserung in Folge bei NACHBESSERN →
   E-45/E-61: Design-Analyse statt Patch.
+- **PK-18a Nachprüfung 2: NACHBESSERN** (`.local/reviews/pk18a-review-2.md`): 3 Befunde aus Review 1 behoben; neuer MITTEL:
+  unterwegs befindliche Meldung aus Spiel A ruft nach Spielwechsel `_sync_binding()` mit altem Kontext vor der Markenprüfung
+  (reproduziert, B-Würfe verworfen). Gleiche Klasse wie Review-1-HOCH (veralteter Kontext mit Seiteneffekt). Zweites negatives
+  Review → **Opus-High-Ursachen-/Designanalyse läuft** (Claude-Subagent, read-only, Probeskripte `.local/pk18a/design/`).
+  Danach eine Implementierungsrunde nach Invariantenmodell, dann frische Nachprüfung.
