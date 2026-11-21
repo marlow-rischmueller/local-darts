@@ -841,3 +841,19 @@ zuerst die eingefügten Hinweise lesen.
 - `test_live.py::test_user_interrupt_during_api_recording_closes_cleanly` ist sporadisch rot (11.11. einmal), Ursache offen.
 
 **Offen beim Nutzer:** Bereitschaft und Licht für den nächsten Spieltest; Kalibrierung produktiv ja/nein (E-19).
+
+## Stand 21.11., 21:10 – E-61 umgesetzt ab Phase 1 (Manager Opus Medium)
+- Nutzerentscheidungen nach Live-Test 1 als **E-61** (`docs/DECISIONS.md`). Hardware bleibt vorbehalten; höchstens **eine**
+  Codex-Session zugleich; ressourcenintensive Tests seriell; keine Sonnet-Subagenten; Netzwerksicherung nur nach Freigabe.
+- **Sicherung `Z:\…\2026-11-21_live501` vollständig und SHA256-geprüft**, Ground Truth 105/105 bestätigt, eindeutig
+  zugeordnet, aus gesicherter DB identisch reproduzierbar; keine getrennte Prüfmenge (alles Entwicklung). Details:
+  `docs/m3/PK-19-livetest-1-ergebnis.md` Abschnitt „Sicherung und Ground-Truth-Prüfung“. Commit `ff5caa0`.
+- Ursachen Sperren 18:38/19:06: `docs/m3/PK-18f-sperrkonzept-analyse.md` (Teil 1). Feldfehleranalyse (nur Analyse):
+  `docs/m3/PK-19-livetest-1-feldfehler.md` (keiner SICHER, alle drahtnah, `spread_mm` irreführend).
+- **Laufend:** PK-18g Implementierung (Phase 1.1), Codex Medium, Worktree `.local/worktrees/pk18g`, Branch
+  `feature/pk18g-worker-ohne-git` (Basis `ff5caa0`), Auftrag `.local/prompts/pk18g-impl-1.md`, Log/Bericht
+  `.local/reviews/pk18g-impl-1.{log,md}`, Belege `.local/pk18g/`.
+- **Als Nächstes (seriell, je 1 Codex):** PK-18g Review (frisch, read-only) → Designanalyse Sperr-/Referenz-/Sitzungskonzept
+  (Auftrag `.local/prompts/pk18f-design-1.md`, Codex High read-only) → Pakete 1.4 PK-18e, 1.2 PK-18a, 1.3 PK-18f nach
+  Designreihenfolge → Phase 2 (PK-18d, PK-18h), 3.2 Replay-Adapter → Bereitschaftsmeldung Live-Test 2.
+- Vorschlag an Nutzer (offen, keine Umsetzung ohne Freigabe): inkrementelle Sicherungsgenerationen.
