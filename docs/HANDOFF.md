@@ -902,3 +902,7 @@ zuerst die eingefügten Hinweise lesen.
 - **PK-18e-Vorqualifizierung fertig** (`.local/reviews/pk18e-quali-1.md`, Daten/Skripte `.local/pk18e-quali/`): automatische
   Referenzübernahme **nicht qualifiziert** → **E-63**: Übernahme nur mit Nutzerbestätigung + automatischem Objektveto.
   PK-18e-Auftrag folgt nach Integration von PK-18a (gemeinsame Dateien).
+- **PK-18a Runde 2 fertig `89d7dbb`** (3 Befunde behoben; Startfehler sofort sichtbar, nach 30 s ohne Bereitschaft
+  `KAMERA_AUSFALL`; Bericht `.local/reviews/pk18a-impl-2.md`). **Nachprüfung 2 läuft** (frische Codex High, Prompt
+  `.local/reviews/pk18a-review-prompt-2.md`, Log/Bericht `pk18a-review-2.*`). Zweite Nachbesserung in Folge bei NACHBESSERN →
+  E-45/E-61: Design-Analyse statt Patch.
