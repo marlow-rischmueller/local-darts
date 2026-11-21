@@ -1,5 +1,166 @@
 # PK-16k – Kameraausfall im Live-Worker
 
+## Runde 9: Regel B – Bandkonsistenz (E-56, Review ausstehend)
+
+Diese Regel ersetzt VERVOLLSTÄNDIGUNG und ANWACHSEN aus Runde 8 vollständig.
+Die folgenden Runden dokumentieren historische Zwischenstände. Verbindliche
+Spezifikation: `.local/reviews/pk16k-design-analyse.md`, G1–G9, insbesondere G2/G6;
+Produktentscheidungen P-B1/P-B2 gemäß E-56. Keine Eigenfreigabe.
+
+Für jede Kandidatensicht und jeden gebuchten Dart K gilt in dieser Reihenfolge:
+
+1. **SPAET:** Kamera bei K ungebucht und R7/R8-Verträglichkeit erfüllt.
+2. **WACKELN:** K verliert ausschließlich in dieser Kamera Fläche und `_matches` gilt.
+3. **BAND:** Beide Achsenenden liegen im endlichen Bildband von K.
+4. **UNABH:** Keine Erklärung durch irgendeinen K. Bereits eine solche Sicht
+   öffnet den normalen Buchungspfad.
+
+Das Band beginnt an der projizierten K-Spitze `t`. Seine Richtung zeigt von `t`
+zum weiter entfernten Ende der gebuchten K-Achse. Quer gilt `across ≤ width`,
+längs `−tip_window_px ≤ along ≤ L_max`. **L_max wird an der Achsenmitte der
+gebuchten Sicht** mit `_dart_length_px` bestimmt (physische Höchstlänge 180 mm),
+niemals invers an der extrapolierten Spitze. Die Kalibrierung prüft ihre
+Projektionsdomäne; ungültige Geometrie liefert keine BAND-Erklärung.
+Die Prüfung ist pur, ohne Bewegungs- oder Ergänzungshistorie. Zeitvalidierung,
+Ruhebarriere, Entnahme und Feldbestimmung bleiben wie zuvor.
+
+Sind sämtliche Kandidatensichten erklärt, bleibt **P1** unverändert:
+`GESPERRT/UNBEKANNT`, Grund `kamera_zuordnung_unklar`, bis LEER/Reset/manuell.
+Damit sperren insbesondere Review 5 HOCH 1 (beidseitige Ergänzung), HOCH 2
+(Einzelsicht-K plus spätere Sichten und symmetrisches Wachstum) sowie N4
+**symmetrisch**. Die zusätzlichen dichten Verdeckungssperren aus Runde 8 entfallen:
+Regel B erwartet wieder **2/20** statt 18/20 pro Rasterzeile.
+
+### Konfiguration und Sicherheitsinvariante P-B1
+
+Die bestehende Konfigurationsklasse heißt im Code `MachineConfig`.
+
+| Parameter | Vorgabe | Bedeutung |
+|---|---:|---|
+| `assignment_band_px` | 3.0 px | Grundband: Leertoleranz 2 + Achsfehler 1 px |
+| `assignment_band_solo_px` | 6.0 px | Breite bei genau einer gefundenen Kandidatensicht mit Pixelachse |
+| `assignment_band_review_px` | 6.0 px | Unabhängiges Prüfband für P-B1 |
+
+Alle Breiten müssen endlich und > 0 sein; nur `assignment_band_solo_px` erlaubt
+`None` (dann gilt das Grundband, Vergleichsvariante „band3“).
+
+**Ein gebuchter Kandidat mit genau einer Achsensicht oder mit irgendeiner Sicht
+im Prüfband eines gebuchten K wird nie SICHER.** Die Maschine stuft unmittelbar
+vor Meldung/Speicherung an genau einer Stelle auf höchstens `UNSICHER` ab und
+ergänzt `FusedDart.review_flags`: `einzelsicht` bzw. `nahe_gebuchtem_dart`.
+Vorhandene Gründe/Flags und E-40a bleiben erhalten; Spitze, Feld, verwendete
+Kameras und Fehlerbudgets werden dafür nicht geändert. Der Worker reicht die
+Entscheidung weiter, ohne zweite Qualitätslogik.
+
+### Additive Diagnose und Zwillingsgrenze
+
+Worker-Protokoll unverändert, nur additive Diagnose:
+
+- Treffer: `debug.assignment` und vorhandenes `debug.review_flags`.
+- P1-Sperre: `debug.assignment` neben dem unveränderten `evidence`.
+- `assignment.views[camera_id]` enthält `class` (SPAET/WACKELN/BAND/UNABH) und
+  `comparisons` mit K-Index, Klasse, maximalem `across`, Intervall `along` und
+  `limit`. Bei ungebuchter/ungültiger Achse sind Abstände `null`.
+
+Das ermöglicht E-48-Zählung je Kamera. Die App-Schnittstelle braucht keine
+Umstellung. Es wird keine reale Sperrquote aus Simulationen abgeleitet.
+
+**Ehrliche Grenze nach G5:** Einseitige Erscheinungsänderung kann dieselbe
+Bildinformation liefern wie ein paralleler Folgedart. Bei 6 px Dartbreite liegen
+die neuen Achsen im Harness bei etwa 4,5/5,3/6,6 px Querabstand für Wachstum
+um 2/3/5 px. Das 6-px-Einzelsichtband sperrt die ersten beiden Fälle und ebenso
+deren echte Einzelsicht-Folgedarts. `widen-one5-S15` liegt weiterhin außerhalb;
+es bleibt zusätzlich zu Mehrsicht-`widen-one*` und `combo-complete+widen-one`
+eine **aktive Doppelbuchungsgrenze**. P-B1 kennzeichnet die gebuchte Einzelsicht
+immer als prüfbedürftig. Auch Mehrsicht-Wachstum bleibt bei Grundbreite 3 px
+teilweise ununterscheidbar von echten nahen Folgedarts; ein Review-Flag beweist
+keine physische Dartanzahl.
+
+Umgekehrt sperren echte Folgedarts axial am Schaftende in nur einer Kamera
+(Review 5 MITTEL, Zwilling „verkürzte Sicht wird voll“). Mit solo=6 kommen die
+in G4 benannten nahen Einzelsicht-Fälle bis etwa 6 mm hinzu. Bei verschmolzenen
+2-mm-x-Folgedarts entsteht teilweise gar kein Kandidat; diese Detektionsgrenze
+bleibt gesondert ausgewiesen. Andere Neigung und ferne Folgedarts bleiben
+verfügbar. Die Harness-Kameras teilen dieselbe Homographie; die geometrische
+Argumentation für verschiedene reale Kameraposen ist kein Hardwarebeleg.
+
+Die festen Generatoren liegen in `vision/tests/pk16k_band_cases.py`; aktive
+parametrisierte Tests prüfen jede Spezifikation bei A-Phase 7/30 über beide
+Feed-Pfade. Alle verbleibenden Wachstumsausnahmen haben unabhängig gezeichnete
+parallele Zwillingspartner; zusätzlich wird das axiale Paar aus `probe_twins.py`
+geprüft. N4 symmetrisch ist invertiert; I13 `second_solo` bleibt gesperrt.
+P-B1-Tests erzwingen auch einen SICHER-Eingang aus der Fusion und prüfen die
+Abstufung im echten Worker-Ausgang samt unveränderter Feldbestimmung.
+
+Hardware-Prüfpunkt PK-19 K, erst nach Bereitschaft: g_max und Fläche einseitiger
+Silhouettenänderungen bei ruhenden Darts je Kamera über zehn Minuten messen,
+symmetrische/einseitige Änderungen ≥ `min_area_px` zählen und halbe Schaft-/
+Barrelbreite erfassen; gegebenenfalls feste Belichtung prüfen. Jede P1-Sperre
+weiter nach E-48 zählen und belegen. 3D-Pose bleibt ein eigenes Folgepaket.
+
+### Tests Runde 9 (SIMULIERT/REPLAY, keine Freigabe)
+
+21 Dateien einzeln geprüft: **2039 bestanden, 3 bestehende Drift-XFAIL**,
+keine verbleibenden Skips. Die 493 neuen Tests umfassen Generatoren (A-Phase
+7/30, beide Pfade), Zwillinge, P-B1/Geometrie/Diagnose und das dichte Raster.
+Jede neue Testdatei läuft unter zwei Minuten (längste: Verfügbarkeit 63,94 s).
+N4 symmetrisch ist die einzige geänderte bestehende Erwartung (8 Fälle);
+I13 `second_solo` und alle anderen Bestandsassertions bleiben erhalten.
+
+Gültige Rotbelege auf `470a64e`: Sicherheit 36 rot/120 grün, Verfügbarkeit
+20/188, P-B1/Geometrie 32/0, N4 8/0, Zwillinge 4/40. Das neue Raster scheitert
+zusätzlich 8/8 auf dem unveränderten R8-Git-Blob, unter Regel B 8/8 grün:
+jeweils 2/20 gesperrt und 18/20 gebucht, beide Pfade und 0/0,2 s Versatz.
+Ein Fehler in der neuen Mittellücken-Sperrerwartung wurde vor der Implementierung
+gemäß G4 korrigiert; beide Rotprotokolle bleiben erhalten.
+
+Alter Dauerstromvertrag je Pfad: **121/121 RUHE, 32/32 Erstwürfe,
+53/53 Folgeplatzierungen mit genau einem Treffer, LEER 32/32**. Die bisherigen
+Invarianten, Ausfallmatrix, Bewegung, Entnahme, Leerprüfung, Worker und E-40a
+sind unverändert grün. Belege: `.local/pk16k-r9/` im Hauptprojekt,
+insbesondere `runs.jsonl`, `ram.jsonl`, `red-proof.json`, `test-summary.json`.
+Keine volle Vision-Suite und kein Safety-Sweep; keine Hardware/Holdouts.
+
+Snapshot-Replay: **244/244** Captures aus sieben Sitzungen stimmen in allen
+bisherigen Erkennungsfeldern überein; neue Sichtdiagnose und je zweimal
+`einzelsicht`/`nahe_gebuchtem_dart` sind separat ausgewiesen. Keine
+Qualitätsabstufung auf diesen Daten (bereits UNSICHER); kein Verlust von SICHER.
+Feed-Replay je Pfad: 244 Captures, **180/180 After-Treffer**, keine Before-
+Treffer, Mehrfachmeldungen, Sperren, fehlenden Einzelzeiten oder Feld-/Positions-/
+Qualitätsabweichungen zum Snapshot. Quellen und Kalibrierprüfungen unverändert.
+Beleg: `replay-summary.json`. Dies ist weiterhin Modellreplay gepaarter Captures,
+kein Nachweis echter Einschlagdynamik oder Kamera-/Treiberlatenz.
+
+### Regressionstabelle Runde 9
+
+Neu gemessen: je Spezifikation A-Phase 7/18/30/50 × beide Feed-Pfade.
+R8 aus dem unveränderten Git-Blob `470a64e`, Bandvarianten aus `vision/src`.
+Alle **2400 Einzelläufe** (einschließlich Nachsacken) stimmen in Trefferanzahl
+und Ergebnis mit den G4-Belegen überein: **0 Abweichungen**. Keine Erwartung
+an Messwerte angepasst. `regression-summary.json`, `measure-*.jsonl`.
+
+| Familie / Metrik (Läufe) | R8 | band3, solo=None | band3+solo6, Vorgabe |
+|---|---:|---:|---:|
+| Ergänzung / Doppelbuchungen (120) | 16 | 0 | 0 |
+| Verbreiterung / Doppelbuchungen (96) | 64 | 72 | 56 |
+| Spät / Doppelbuchungen (32) | 0 | 0 | 0 |
+| Kombination / Doppelbuchungen (64) | 40 | 8 | 8 |
+| **Doppelbuchungen gesamt (312)** | **120** | **80** | **64** |
+| Nah ≤4 mm / Fehlsperren (144) | 40 | 0 | 48 |
+| Mittel 6–12 mm / Fehlsperren (144) | 40 | 0 | 8 |
+| Andere Neigung / Fehlsperren (32) | 0 | 0 | 0 |
+| Fern ≥25 mm / Fehlsperren (48) | 0 | 0 | 0 |
+| Axiales Ende, inkl. Kontrollen / Fehlsperren (48) | 24 | 24 | 24 |
+| **Fehlsperren gesamt (416)** | **104** | **24** | **80** |
+| Zusätzlich ohne Kandidaten verpasst (in „nah“ enthalten) | 16 | 16 | 16 |
+
+Verlorene echte Folgewürfe einschließlich Fehlsperren: 120/40/96 von 416.
+Nachsacken (72 je Variante): stets 0 Doppelbuchungen, 56 ok und 16 Sperren.
+Bei Vorgabe stammen die 64 Doppelbuchungen aus Mehrsicht-`widen-one*` (48),
+`combo-complete+widen-one` (8) und `widen-one5-S15` (8). Letzteres ergänzt die
+verkürzte Ausnahmenliste im Auftrag, folgt aber unverändert aus G4/E-56 und
+der vorgegebenen 6-px-Schwelle; kein zusätzlicher Schwellenumbau.
+
 ## Runde 8: Teilsicht-Vervollständigung (Review 4, N1–N5)
 
 **Offene Verfügbarkeitsregression:** Die vorgeschriebene N2-Regel erhöht im

@@ -1,7 +1,4 @@
-"""Review 4 / N5: I11–I14, echte Worker-Schritte, beide Feed-Pfade.
-
-Das aktive N4-Grenzverhalten ist ausdrücklich keine Sicherheitsgarantie.
-"""
+"""Review 4 / N5 und Regel B: I11–I14, echte Worker-Schritte, beide Feed-Pfade."""
 from pathlib import Path
 
 import cv2
@@ -85,13 +82,12 @@ def test_i12_single_camera_growth_never_books_twice(monkeypatch, timed, ticks):
 
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))
 @pytest.mark.parametrize("ticks", (7, 18, 30, 50))
-def test_n4_active_limit_two_camera_growth_currently_books_twice(monkeypatch, timed, ticks):
-    # Dokumentierte Grenze: dieselbe Achsenevidenz wie ein naher verdeckter
-    # Folgedart. Hardware-Prüfpunkt: Belichtungs-/Lichtdrift in >=2 Kameras.
+def test_n4_symmetric_two_camera_growth_is_band_consistent(monkeypatch, timed, ticks):
+    # G2/G3: symmetrisches Wachstum liegt im Band, auch in mehreren Kameras.
     worker, machine, _ = run_pair(monkeypatch, timed, ticks, "full", "wide", ("S15", "S20"))
-    assert len(worker.messages("dart")) == 2
-    assert machine.state == "RUHE"
-    assert worker.messages("dart")[-1]["quality"] == "UNSICHER"
+    assert len(worker.messages("dart")) == 1
+    assert machine.state == "GESPERRT"
+    assert machine._board_evidence == "kamera_zuordnung_unklar"
 
 
 @pytest.mark.parametrize("timed", (False, True), ids=("feed", "feed_timed"))

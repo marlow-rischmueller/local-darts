@@ -19,10 +19,10 @@ from enum import Enum
 import cv2
 import numpy as np
 
-from ..calibration import segment_at, wire_distance_mm
+from ..calibration import CalibrationError, segment_at, wire_distance_mm
 from .config import DetectionConfig
 from .fuse import DartQuality, FusedDart, fuse
-from .observe import CameraObservation, observe_camera
+from .observe import CameraObservation, _dart_length_px, observe_camera
 
 Frames = dict[str, np.ndarray]
 Axis = tuple[tuple[float, float], tuple[float, float]]
@@ -66,7 +66,18 @@ class MachineConfig:
     wobble_min_vanished_px: int = 30     # so viele Pixel müssen im Band verschwinden, sonst steht der Altdart unverändert
     wobble_min_cameras: int = 2          # in so vielen Kameras
     close_dart_mm: float = 15.0          # neuer Dart so nah an einem alten: höchstens UNSICHER
+    assignment_band_px: float = 3.0     # empty_tolerance_px 2 + axis_pixel_error_px 1 (G2)
+    assignment_band_solo_px: float | None = 6.0  # E-56: breiter bei genau einer Kandidatensicht; None = Grundband
+    assignment_band_review_px: float = 6.0      # P-B1: nahe Band-Sichten immer prüfbedürftig
     detection: DetectionConfig = field(default_factory=DetectionConfig)
+
+    def __post_init__(self) -> None:
+        for name in ("assignment_band_px", "assignment_band_solo_px", "assignment_band_review_px"):
+            value = getattr(self, name)
+            if value is None and name == "assignment_band_solo_px":
+                continue
+            if value is None or not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} muss endlich und > 0 sein")
 
 
 @dataclass(frozen=True)
@@ -154,6 +165,7 @@ class DetectionMachine:
         self._input_times: dict[str, float] | None = None
         self._previous_times: dict[str, float] = {}
         self._timing_clear = False
+        self._assignment_debug: dict = {}
 
     @property
     def state(self) -> str:
@@ -542,6 +554,7 @@ class DetectionMachine:
 
     def _evaluate(self, at: float, events: list) -> None:
         config = self._config
+        self._assignment_debug = {}
         detection = config.detection
         # Nur Diagnose und Zustand "unerklärt" (§6 L). Kein Schalter vor der Trefferauswertung: Die tolerante Maske
         # sieht dünne Folgedarts neben einem Altdart nicht (§8, K′ nach Review Runde 2 verworfen).
@@ -649,8 +662,14 @@ class DetectionMachine:
             if self._assignment_ambiguous(dart, vanished, added):
                 events.extend(self._ambiguous_assignment(at))
                 return
-            if forced_unsure or multi_cameras >= config.multi_structure_cameras or self._close_to_known(dart):
-                dart = dataclasses.replace(dart, quality=DartQuality.UNSICHER)
+            review_flags = self._assignment_review_flags(dart)
+            unsure = (forced_unsure or multi_cameras >= config.multi_structure_cameras
+                      or self._close_to_known(dart) or bool(review_flags))
+            # Einzige P-B1-Abstufung: nach Fusion/Zuordnung, vor Meldung und
+            # Speicherung. Feld/Position und bestehende E-40a-Zweifel bleiben.
+            dart = dataclasses.replace(dart, quality=DartQuality.UNSICHER if unsure else dart.quality,
+                                       review_flags=tuple(dict.fromkeys((*dart.review_flags, *review_flags))),
+                                       assignment=self._assignment_debug)
             events.append(DartDetected(at, dart))
             self._known.append(self._remember(dart, cleaned))
             self._settle_on_current()
@@ -728,55 +747,74 @@ class DetectionMachine:
     def _close_to_known(self, dart: FusedDart) -> bool:
         return any(math.hypot(dart.x_mm - k.x_mm, dart.y_mm - k.y_mm) <= self._config.close_dart_mm for k in self._known)
 
-    def _explained_growth(self, known: _KnownDart, cid: str, observation: CameraObservation, added: dict) -> bool:
-        """N2: axiale Vervollständigung oder Anwachsen ausschließlich dieser K-Sicht."""
+    def _band_coordinates(self, known: _KnownDart, cid: str, observation: CameraObservation) -> dict | None:
+        """G6: reine Geometrie relativ zur projizierten K-Spitze, ohne Zustandseffekt."""
         axis = known.axes_px.get(cid)
         if axis is None or observation.axis_px is None:
-            return False
-        start, end = np.asarray(axis[0], float), np.asarray(axis[1], float)
-        length = float(np.linalg.norm(end - start))
-        if length == 0.:
-            return False
-        unit = (end - start) / length
-        delta = np.asarray(observation.axis_px, float) - start
+            return None
+        cal = self._calibrations[cid]
+        p, q = np.asarray(axis, float)
+        try:
+            tip = np.asarray(cal.to_image([(known.x_mm, known.y_mm)])[0], float)
+            far = q if np.linalg.norm(q - tip) >= np.linalg.norm(p - tip) else p
+            vector = far - tip
+            length = float(np.linalg.norm(vector))
+            if not math.isfinite(length) or length < 1e-6:
+                return None
+            # Nur die Mitte der gebuchten Sicht invers projizieren. Die
+            # extrapolierte Spitze kann außerhalb der inversen Radialdomäne
+            # liegen (G4); die Kalibrierung prüft die Domäne der lokalen Punkte.
+            limit = _dart_length_px(cal, (p + q) / 2, self._config.detection)
+        except CalibrationError:
+            return None
+        unit = vector / length
+        delta = np.asarray(observation.axis_px, float) - tip
         along = delta @ unit
         across = np.abs(unit[0] * delta[:, 1] - unit[1] * delta[:, 0])
-        lo, hi = float(along.min()), float(along.max())
-        tol = self._config.wobble_corridor_px
-        gap = max(0., lo - length, -hi)
-        if float(across.max()) > tol or gap > tol:
+        if not np.isfinite([*along, *across, limit]).all():
+            return None
+        return {"across": float(across.max()), "along": [float(along.min()), float(along.max())],
+                "limit": float(limit)}
+
+    def _band_explains(self, known: _KnownDart, cid: str, observation: CameraObservation,
+                       single_view: bool, *, width: float | None = None) -> bool:
+        """Regel B (pur): beide Kandidatenenden liegen im endlichen K-Band."""
+        band = self._band_coordinates(known, cid, observation)
+        if band is None:
             return False
-        overlap = max(0., min(hi, length) - max(lo, 0.))
-        if overlap <= tol:  # VERVOLLSTÄNDIGUNG, an beiden Enden zulässig
-            return True
-        if len(known.axes_px) < 2:  # ANWACHSEN braucht eine weitere gebuchte Sicht
-            return False
-        silhouettes = self._silhouettes([known])
-        for other in known.axes_px:
-            if other == cid:
-                continue
-            near = silhouettes[other]
-            corridor = self._corridor(known, other)
-            if corridor is not None:
-                near = cv2.bitwise_or(near, cv2.dilate(corridor, np.ones((3, 3), np.uint8)))
-            mask = cv2.bitwise_and(added[other], near)
-            n, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
-            if n > 1 and stats[1:, cv2.CC_STAT_AREA].max() >= self._config.detection.noise_area_px:
-                return False
-        return True
+        if width is None:
+            width = (self._config.assignment_band_solo_px if single_view else None)
+            if width is None:
+                width = self._config.assignment_band_px
+        return (band["across"] <= width and band["along"][0] >= -self._config.tip_window_px
+                and band["along"][1] <= band["limit"])
+
+    def _assignment_review_flags(self, dart: FusedDart) -> tuple[str, ...]:
+        observations = [o for o in dart.observations if o.found and o.axis_px is not None]
+        single_view = len(observations) == 1
+        flags = ["einzelsicht"] if single_view else []
+        if any(self._band_explains(known, o.camera_id, o, single_view,
+                                   width=self._config.assignment_band_review_px)
+               for o in observations for known in self._known):
+            flags.append("nahe_gebuchtem_dart")
+        return tuple(flags)
 
     def _assignment_ambiguous(self, dart: FusedDart, vanished: dict, added: dict) -> bool:
-        """Regel E: jede Kandidatensicht muss durch einen gebuchten Dart erklärbar sein.
+        """Regel B: jede Kandidatensicht muss durch einen gebuchten Dart erklärbar sein.
 
         SPÄTE_SICHT: geometrisch kompatibel, aber bei K noch nicht gebucht.
         SPÄTES_EINZELWACKELN: passt zu K und nur diese Kamera verliert K-Fläche.
-        VERVOLLSTÄNDIGUNG / ANWACHSEN: passende Fortsetzung bzw. einseitiges Wachstum (N2).
+        BAND: beide Achsenenden innerhalb des endlichen Bildbands (G2/G6).
         Sonst UNABHÄNGIG: schon eine solche Sicht öffnet den normalen Buchungspfad.
         Ausschließlich Basis-/Endbild und gebuchte Darts, keine Bewegungshistorie.
         """
         config = self._config
         observations = {o.camera_id: o for o in dart.observations if o.found and o.axis_mm is not None}
+        single_view = sum(o.found and o.axis_px is not None for o in dart.observations) == 1
+        self._assignment_debug = {"views": {}, "single_view": single_view}
         if not observations or not self._known:
+            self._assignment_debug["views"] = {cid: {"class": "UNABH", "comparisons": []}
+                                                for cid in observations}
             return False
         point = (dart.x_mm, dart.y_mm)
         lost_in = {}
@@ -787,9 +825,16 @@ class DetectionMachine:
                 if (corridor is not None and cv2.countNonZero(cv2.bitwise_and(mask, corridor))
                         >= config.wobble_min_vanished_px):
                     lost_in[known].add(cid)
+        ambiguous = True
         for cid, observation in observations.items():
             explained = False
-            for known in self._known:
+            comparisons = []
+            classification = "UNABH"
+            for index, known in enumerate(self._known):
+                band = self._band_coordinates(known, cid, observation)
+                comparison = {"known": index, "class": "UNABH", "across": None, "along": None}
+                if band is not None:
+                    comparison.update(band)
                 old_point = (known.x_mm, known.y_mm)
                 if cid not in known.axes_mm:
                     # Bei einer Einzelsicht sind beide Enden mögliche Spitzen.
@@ -802,18 +847,29 @@ class DetectionMachine:
                         or _line_distance(old_point, observation.axis_mm) <= config.wobble_tip_mm
                         or (bool(known.axes_mm) and all(_line_distance(point, axis) <= config.wobble_tip_mm
                                                        for axis in known.axes_mm.values())))
+                    if explained:
+                        comparison["class"] = "SPAET"
                 else:
-                    explained = self._matches(known, cid, observation) and (
-                        lost_in[known] == {cid} or self._explained_growth(known, cid, observation, added))
+                    if lost_in[known] == {cid} and self._matches(known, cid, observation):
+                        explained = True
+                        comparison["class"] = "WACKELN"
+                    elif self._band_explains(known, cid, observation, single_view):
+                        explained = True
+                        comparison["class"] = "BAND"
+                comparisons.append(comparison)
                 if explained:
+                    classification = comparison["class"]
                     break
+            self._assignment_debug["views"][cid] = {"class": classification, "comparisons": comparisons}
             if not explained:
-                return False
-        return True
+                ambiguous = False
+        return ambiguous
 
     def _ambiguous_assignment(self, at: float) -> list[BoardChanged]:
         """MEHRDEUTIG → P1: sichtbare Sperre bis LEER/Reset (P2 separat zu entscheiden)."""
-        return self._lock(at, "kamera_zuordnung_unklar")
+        events = self._lock(at, "kamera_zuordnung_unklar")
+        self._board_debug = {**(self._board_debug or {}), "assignment": self._assignment_debug}
+        return events
 
     def _missing_cameras(self, dart: _KnownDart, occupied: dict[str, np.ndarray]) -> int:
         """Kameras, in denen die gespeicherte Projektion dieses Darts weitgehend verschwunden ist."""
