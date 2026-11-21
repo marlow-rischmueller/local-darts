@@ -27,6 +27,8 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   `POST /commands` blockiert; Fehlerinjektion; 5b-Befund behoben). **Runde 7** (gleiche Session `01a1fe09-efee-7363-9ecd-10cb93c154ae`,
   Auftrag `.local/prompts/pk19a-impl-7.md`): Invariante I-B, nicht blockierender Semaphor (2) + Lock-Timeout 1 s → 503 `busy`.
   Zweite Nachbesserung in Folge: scheitert die nächste Nachprüfung erneut an Last-/Zeitklassen, Ansatz grundsätzlich prüfen (E-45).
+  **Runde 7 fertig `e9987db`** (max. 2 Serverleser, 18/20 → 503 < 0,5 s, Kommando 14 ms; 467 Testausführungen grün).
+  **Nachprüfung 7 läuft** (frische Codex Medium read-only, Prompt `.local/reviews/pk19a-review-prompt-7.md`, Log/Bericht `pk19a-review-7.*`).
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
   Review 6 → PK-19c (nach PK-16k-Merge oder auf Hauptlinie bei Rückfall) → PK-19b.
 
