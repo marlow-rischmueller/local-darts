@@ -91,6 +91,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
     (Prüfung nur frische Kameras + 1 s Ruhe + Lagekompensation, kein Abgleich mit `board_reference`), danach Phantom S11
     (`binding-12-seq-54`, Einzelsicht S20) und `grosse_abdeckung`. Zweites Leerbild (`binding-13-seq-56`) sauber.
     Folgearbeit: Leerbild gegen Kalibrierreferenz plausibilisieren, große Abweichung ablehnen.
+  - B7 ok (Ziehen mit Lupe, Pfeiltasten/Enter, Escape). B8: von Hand gesteckter Dart S5 wurde automatisch erkannt →
+    Nachtrag selbst noch nicht geprüft; Ersatzweg: gebuchten Dart entfernen (B9) und von Hand nachtragen.
+  - Das Spiel mit B1–B9 ist **Softwaretest, nicht Datensatz**. Pilot = Spiel 1 `S-SCHWARZ` + Spiel 2 `S-SILBER`, je 5
+    Besuche; Ablauf und Kriterien in `.local/livetest-2026-11-21/livetest.html`.
 - **21.11. abends, Bewertung PK-19b/Replay-Adapter vor Aufnahme (Nutzerfrage, keine Implementierung):** Offline-Kette
   verifiziert (`.local/pk19-e2e/`, SIMULIERT): echter Worker → 3 Darts mit Capture → Bridge → Korrektur/richtig/unklar →
   Export `/4` → jede `capture.row_id` auf `capture.json` + PNG-Hashes aufgelöst, Feld = Detektion. Empfehlung E (Pilot
