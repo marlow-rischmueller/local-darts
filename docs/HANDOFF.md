@@ -917,3 +917,6 @@ zuerst die eingefügten Hinweise lesen.
   Sitzung → erster Dart ohne Boardnachweis gebucht). Manager: Variante A (Generation + Compare-and-Set + zentrale Sync).
   **Runde 3 läuft** (frische Codex High, Auftrag `.local/prompts/pk18a-impl-3.md`, Log/Bericht `pk18a-impl-3.*`, Belege
   `.local/pk18a/r3/`), danach frische Nachprüfung 3.
+- **PK-18a Runde 3 fertig** `a71c552`, `54c4436` (Bericht `.local/pk18a/r3/BERICHT.txt`; R1–R7 rot→2× grün, Matrix 530
+  geprüft/30 unerreichbar ×2 ohne Verletzung, 570 pytest + 371 UI grün laut Bericht). **Nachprüfung 3 läuft** (frische Codex
+  High, führt Analyseproben selbst aus; Prompt `.local/reviews/pk18a-review-prompt-3.md`, Log/Bericht `pk18a-review-3.*`).
