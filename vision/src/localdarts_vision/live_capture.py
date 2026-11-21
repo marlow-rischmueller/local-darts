@@ -21,7 +21,7 @@ import numpy as np
 
 from . import __version__
 from .cli import find_git_root
-from .recording.format import decode_png, detect_git_commit, encode_png, format_utc, utc_now
+from .recording.format import decode_png, detect_git_commit_files, encode_png, format_utc, utc_now
 
 
 class CaptureError(RuntimeError):
@@ -91,7 +91,7 @@ class CaptureStore:
                     hashes[target.relative_to(self.run_dir).as_posix()] = hashlib.sha256(raw).hexdigest()
         _write_new(self.run_dir / "run.json", _json({
             "schema": "localdarts.live-test-run/1", "run_id": self.run_id,
-            "created_at": format_utc(utc_now()), "worker": __version__, "git": detect_git_commit(),
+            "created_at": format_utc(utc_now()), "worker": __version__, "git": detect_git_commit_files(),
             "ground_truth": None, "warning": "Unbewertete Live-Testdaten; Erkennung ist keine Ground Truth.",
             "camera_ids": self.camera_ids, "calibration_files": hashes,
             "config": config,
