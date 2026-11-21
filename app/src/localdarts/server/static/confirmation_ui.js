@@ -121,7 +121,11 @@ async function refresh(note = "", urgent = false) {
       if (note) message(note); else if (!ui.sticky) message("");
     } else {
       ui.sync.failed();
-      if (r.code !== 404) { readFailed(); message("Bestätigungsdaten nicht lesbar.", false); }
+      if (r.code !== 404) {
+        readFailed();
+        // Vorübergehend belegte Server-Leseplätze: Backoff wie bei Lesefehlern, ohne irreführende Fehlermeldung.
+        if (r.code !== 503 || r.data?.status !== "busy") message("Bestätigungsdaten nicht lesbar.", false);
+      }
     }
   } catch (error) {
     if (ui.read !== mine) return;
