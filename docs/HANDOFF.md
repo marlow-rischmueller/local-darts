@@ -93,6 +93,8 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
     Folgearbeit: Leerbild gegen Kalibrierreferenz plausibilisieren, große Abweichung ablehnen.
   - B7 ok (Ziehen mit Lupe, Pfeiltasten/Enter, Escape). B8: von Hand gesteckter Dart S5 wurde automatisch erkannt →
     Nachtrag selbst noch nicht geprüft; Ersatzweg: gebuchten Dart entfernen (B9) und von Hand nachtragen.
+  - B9 ok. B8: Anleitung war falsch (leere Slots sind bewusst deaktiviert; Nachtrag über das Eingabefeld) →
+    Anleitung korrigiert, B8 im Pilot prüfen.
   - Das Spiel mit B1–B9 ist **Softwaretest, nicht Datensatz**. Pilot = Spiel 1 `S-SCHWARZ` + Spiel 2 `S-SILBER`, je 5
     Besuche; Ablauf und Kriterien in `.local/livetest-2026-11-21/livetest.html`.
 - **21.11. abends, Bewertung PK-19b/Replay-Adapter vor Aufnahme (Nutzerfrage, keine Implementierung):** Offline-Kette
