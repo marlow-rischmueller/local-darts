@@ -895,3 +895,7 @@ zuerst die eingefügten Hinweise lesen.
   am Endstand **nicht** wiederholt). Manager-Merge `7d2a487` (mvp-auto-x01 mit PK-18g in PK-18a). **Review 1 läuft** (frische
   Codex High, keine Codeänderung, Prompt `.local/reviews/pk18a-review-prompt-1.md`, Log/Bericht `pk18a-review-1.*`).
   PK-18e-Vorqualifizierung läuft weiter (`pk18e-quali-1b.log`).
+- **PK-18a Review 1: NACHBESSERN** (`.local/reviews/pk18a-review-1.md`; 531 pytest + 368 Node grün, Spawn-Freiheit bestätigt):
+  HOCH Stopp schreibt alte Spielauswahl zurück → Wurf im falschen Spiel (reproduziert); MITTEL UI nach Sitzungsende veraltet;
+  MITTEL dauerhafte Startfehler ohne Spiel unsichtbar. **Runde 2 läuft** (Resume `01a1ffca…`, Auftrag
+  `.local/prompts/pk18a-impl-2.md`, Log/Bericht `pk18a-impl-2.*`, Belege `.local/pk18a/r2/`).
