@@ -911,3 +911,9 @@ zuerst die eingefügten Hinweise lesen.
   (reproduziert, B-Würfe verworfen). Gleiche Klasse wie Review-1-HOCH (veralteter Kontext mit Seiteneffekt). Zweites negatives
   Review → **Opus-High-Ursachen-/Designanalyse läuft** (Claude-Subagent, read-only, Probeskripte `.local/pk18a/design/`).
   Danach eine Implementierungsrunde nach Invariantenmodell, dann frische Nachprüfung.
+- **Opus-High-Analyse PK-18a fertig** (`.local/pk18a/design/ANALYSE.md` + Proben): Ursache Klasse M1–M4 (Lesen→Lock frei→
+  handeln; Prüfung mit Seiteneffekt; Nachweis ohne Generation; Status aus Teilfeldern). 6 weitere Fälle reproduziert, davon
+  **P1b HOCH** (Fremdmeldung hebt Recapture-Schutz auf → automatischer Durchgangsabschluss) und **P2 HOCH** (`armed` aus alter
+  Sitzung → erster Dart ohne Boardnachweis gebucht). Manager: Variante A (Generation + Compare-and-Set + zentrale Sync).
+  **Runde 3 läuft** (frische Codex High, Auftrag `.local/prompts/pk18a-impl-3.md`, Log/Bericht `pk18a-impl-3.*`, Belege
+  `.local/pk18a/r3/`), danach frische Nachprüfung 3.
