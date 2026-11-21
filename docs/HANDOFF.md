@@ -34,6 +34,14 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   53/53, LEER 32/32, Replay 244/244, Feed 180/180, 2039 grün (21 Dateien einzeln), 3 Drift-xfail. `widen-one5-S15` (6,6 px)
   bleibt Doppelbuchungsgrenze (Auftragsliste unvollständig, sachlich G4). **Review 6 läuft** (frische Codex High read-only,
   Prompt `.local/reviews/pk16k-review-prompt-6.md`, Log/Bericht `pk16k-review-6.*`). Safety-Sweep danach allein (Manager).
+- **14:0x Codex-Nutzungslimit bis 18:01** (zwei parallele Sessions): PK-19a Nachprüfung 7 (Session `01a1fe2d-6ad9-7c03-aacb-48bb82b0fc3c`)
+  und PK-16k Review 6 (Session `01a1fe31-a2af-7a42-8704-50c19f4f3942`) unterbrochen, kein Bericht. Hintergrundbefehl
+  `.local/prompts/resume-after-limit.sh` wartet bis 18:03 und setzt beide Sessions fort (Auftrag
+  `.local/prompts/review-resume-limit.md`, Logs `pk19a-review-7b.log`, `pk16k-review-6b.log`, Berichte `pk19a-review-7.md`,
+  `pk16k-review-6.md`). **Endet die Manager-Session vorher: Skript von Hand starten.**
+- Bis dahin Manager-Tests ohne Codex: PK-16k R9 Safety-Sweep + alle Vision-Dateien einzeln + App-Suite des Branches
+  (`.local/pk16k-r9-manager/all.sh`, Ergebnis `summary.txt`). Auftrag PK-19c vorbereitet (`.local/prompts/pk19c-impl-1.md`,
+  Platzhalter BASIS = integrierter Stand nach PK-19a/PK-16k); Replay-Adapter-Auftrag `.local/prompts/pk19-replay-adapter-1.md`.
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
   Review 6 → PK-19c (nach PK-16k-Merge oder auf Hauptlinie bei Rückfall) → PK-19b.
 
