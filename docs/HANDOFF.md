@@ -82,6 +82,15 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   Bildrand 8/68. Abschlusslauf Code `01eb114` (`.local/integ-final/summary.txt`): Vision 81 Dateien 4627 grün, App 1791/4 Skip,
   Node 364. Anleitung festgeschrieben. Keine laufenden Agenten/Codex-Sessions. **Wartet auf Bereitschaftsmeldung des Nutzers**
   (dann: Kamerazuordnung/Kalibrierung prüfen, Start `tools\Start-Live501.ps1 -Live`, Anleitung Teil B–F).
+- **Live-Test 21.11. ab ca. 18:38 (Nutzerbereitschaft gemeldet), Lauf `2026-11-21T173819-673872Z-9df2c982…`:**
+  - Start: S15-Weißabgleich in den ersten ~6 s rosa → `grosse_abdeckung` → Sperre vor dem ersten Wurf; mit
+    Leerbild neu (B4 ok) behoben. Kamerazuordnung per Bildinhalt korrekt. Folgearbeit: PK-18a vorziehen + globale
+    Farb-/Helligkeitsänderung selbst erholen lassen.
+  - B1 ok (7 Aufnahmen, 21/21 Felder richtig, 0 übersehen, 0 Phantom), B2 ok, B3 ok.
+  - **B5 NICHT OK (Defekt, reproduziert):** Leerbild-Neuaufnahme mit ruhig auf dem Board liegender Hand angenommen
+    (Prüfung nur frische Kameras + 1 s Ruhe + Lagekompensation, kein Abgleich mit `board_reference`), danach Phantom S11
+    (`binding-12-seq-54`, Einzelsicht S20) und `grosse_abdeckung`. Zweites Leerbild (`binding-13-seq-56`) sauber.
+    Folgearbeit: Leerbild gegen Kalibrierreferenz plausibilisieren, große Abweichung ablehnen.
 - **21.11. abends, Bewertung PK-19b/Replay-Adapter vor Aufnahme (Nutzerfrage, keine Implementierung):** Offline-Kette
   verifiziert (`.local/pk19-e2e/`, SIMULIERT): echter Worker → 3 Darts mit Capture → Bridge → Korrektur/richtig/unklar →
   Export `/4` → jede `capture.row_id` auf `capture.json` + PNG-Hashes aufgelöst, Feld = Detektion. Empfehlung E (Pilot
