@@ -82,6 +82,10 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
   Bildrand 8/68. Abschlusslauf Code `01eb114` (`.local/integ-final/summary.txt`): Vision 81 Dateien 4627 grün, App 1791/4 Skip,
   Node 364. Anleitung festgeschrieben. Keine laufenden Agenten/Codex-Sessions. **Wartet auf Bereitschaftsmeldung des Nutzers**
   (dann: Kamerazuordnung/Kalibrierung prüfen, Start `tools\Start-Live501.ps1 -Live`, Anleitung Teil B–F).
+- **Live-Test 1 beendet 20:25 (Nutzer unterbricht), Ergebnis `docs/m3/PK-19-livetest-1-ergebnis.md`:** 105 Würfe, 101 Feld
+  richtig, 0 übersehen, 0 Phantom; Betriebsbefunde (Git-Hänger Worker, Dauersperre, B5). Sicherung `Z:`
+  `2026-11-21_live501` (Nutzerfreigabe). Bericht + Plan zur Nutzerprüfung: `.local/livetest-2026-11-21/bericht-und-plan.html`.
+  **Nächster Schritt: Nutzerentscheidungen zum Plan abwarten** (Sperr-Grundsatz, Reihenfolge, Kameras ab Serverstart).
 - **Live-Test 21.11. ab ca. 18:38 (Nutzerbereitschaft gemeldet), Lauf `2026-11-21T173819-673872Z-9df2c982…`:**
   - Start: S15-Weißabgleich in den ersten ~6 s rosa → `grosse_abdeckung` → Sperre vor dem ersten Wurf; mit
     Leerbild neu (B4 ok) behoben. Kamerazuordnung per Bildinhalt korrekt. Folgearbeit: PK-18a vorziehen + globale
