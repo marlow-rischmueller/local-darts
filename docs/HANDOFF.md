@@ -42,6 +42,12 @@ Nur der Manager ändert diese Datei (E-08, E-15). Ältere Stände bis 07.11.2026
 - Bis dahin Manager-Tests ohne Codex: PK-16k R9 Safety-Sweep + alle Vision-Dateien einzeln + App-Suite des Branches
   (`.local/pk16k-r9-manager/all.sh`, Ergebnis `summary.txt`). Auftrag PK-19c vorbereitet (`.local/prompts/pk19c-impl-1.md`,
   Platzhalter BASIS = integrierter Stand nach PK-19a/PK-16k); Replay-Adapter-Auftrag `.local/prompts/pk19-replay-adapter-1.md`.
+- **~14:55 Nutzer (E-57): Opus-Subagenten erlaubt, Ziel Testbeginn 20:00 (spätestens 20:30).** Resume-Skript neu (nur PK-16k
+  Review 6 um 18:03, Hintergrund `b9d73m6wk`). Worktree **`pk19c`** (Branch `feature/pk19c-mehrdeutig-capture`, `a2dfa83` =
+  `e9987db` + Merge `9feeb01`, `app\.venv` Junction). Laufend: Opus-Subagent PK-19c-Implementierung (Auftrag
+  `.local/prompts/pk19c-impl-1.md`, Bericht `.local/reviews/pk19c-impl-1.md`, Belege `.local/pk19c/`, Ziel 17:15);
+  Opus-Subagent PK-19a Nachprüfung 7 (Prompt `pk19a-review-prompt-7.md`, Bericht `pk19a-review-7.md`, Proben
+  `.local/pk19a-review7-claude/`, Ziel 16:45). Danach: PK-19a-Merge + App-Suite; 18:03 Codex PK-16k Review 6 + PK-19c-Review.
 - Danach: PK-19a Merge + App-Suite allein → Replay-Adapter (Codex Medium, parallel zu PK-16k) → PK-16k Managertests +
   Review 6 → PK-19c (nach PK-16k-Merge oder auf Hauptlinie bei Rückfall) → PK-19b.
 
