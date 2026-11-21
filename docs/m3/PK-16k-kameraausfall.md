@@ -58,6 +58,8 @@ Worker-Protokoll unverändert, nur additive Diagnose:
 
 - Treffer: `debug.assignment` und vorhandenes `debug.review_flags`.
 - P1-Sperre: `debug.assignment` neben dem unveränderten `evidence`.
+  Seit PK-19c (E-51) archiviert der Worker diese Diagnose zusätzlich in einer Capture (`detection.debug.assignment`,
+  höchstens eine je Sperrepisode, höchstens 100 je Lauf); Details `PK-19a-bestaetigungsmodus.md` §2.
 - `assignment.views[camera_id]` enthält `class` (SPAET/WACKELN/BAND/UNABH) und
   `comparisons` mit K-Index, Klasse, maximalem `across`, Intervall `along` und
   `limit`. Bei ungebuchter/ungültiger Achse sind Abstände `null`.
