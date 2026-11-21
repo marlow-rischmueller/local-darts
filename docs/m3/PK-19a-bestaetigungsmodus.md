@@ -285,3 +285,72 @@ Verwendet wurde der Runner der Nachprüfung 5b mit auf diesen Belegordner begren
 Produkt-Datenstammschutz unverändert. Alle Tests seriell, je Test nur ein eigener Edge-Prozessbaum.
 
 Status: Implementierung, unabhängiges Review ausstehend.
+
+## 10. Runde 7: Begrenzte serverseitige Leserouten (I-B)
+
+**Invariante I-B:** Bestätigungs-Lesepfade belegen serverseitig höchstens `MAX_CONFIRMATION_READS = 2`
+Worker-Threads gleichzeitig und warten nie unbegrenzt auf Zulassung oder den Store-Lock. Ein Browserabbruch beendet
+eine bereits laufende synchrone Serverfunktion nicht. In Nachprüfung 6 erschöpfte eine kontrolliert hängende
+`Confirmations.version` deshalb nach rund 62 s die 40 Arbeitsplätze des allgemeinen Threadpools; Spielkommandos
+liefen anschließend in den Timeout. Das ist eine Fehlerinjektion, kein beobachteter Hänger im Normalbetrieb.
+
+Ein gemeinsames `threading.BoundedSemaphore(2)` je `Confirmations`-Instanz begrenzt beide HTTP-Leserouten über
+`read_slot`, unabhängig von Spiel und Browser. Erwerb ausschließlich mit `acquire(blocking=False)`, vor dem Aufruf
+von `version` bzw. `versioned`. Ohne Platz antwortet die Route sofort und ohne Datenbankzugriff mit HTTP 503,
+`{"status":"busy"}`, `Retry-After: 1` und `Cache-Control: no-store`. Einmal erworbene Plätze werden in `finally`
+freigegeben, auch bei Fehlern; bei einer tatsächlich hängenden Methode bleibt nur deren eigener Platz belegt.
+Interne Exporte und Schreibpfade erwerben keine Leseplätze und warten deshalb nie auf dieses Semaphor.
+
+Beide Lesemethoden erwerben den vorhandenen RLock über den gemeinsamen Kontext `_read_lock` mit
+`acquire(timeout=READ_LOCK_TIMEOUT_S = 1.0)`. Ablauf der Frist ergibt dieselbe 503-Antwort; ein erworbener Lock wird
+in `finally` freigegeben. SQL-Abfragen, Schreibsperren, Spielkommandos und der globale Threadpool bleiben unverändert.
+Die UI zählt 503 `busy` als Lesefehler für den periodischen Backoff, zeigt dafür aber nicht „Bestätigungsdaten nicht
+lesbar.“. Versionsabfragen behandelten 503 bereits ohne Meldung. Ereignisgetriebene Prüfungen bleiben unabhängig
+vom Backoff auf höchstens 300 ms gedrosselt (Runde 6); bestehende Nutzerhinweise bleiben erhalten.
+
+**Grenze:** Eine beliebig hängende Python-Funktion wird damit nicht beendet; höchstens zwei solche HTTP-Leser
+bleiben belegt. Hängt eine Funktion **innerhalb** des Store-Locks, warten auch Spielkommandos auf diesen Lock.
+Dieser gemeinsame Lock bestand vor PK-19a; die Auflösung eines solchen Hängers ist nicht Gegenstand dieser Runde.
+Die Ein-Sekunden-Frist begrenzt den Erwerb des Locks, nicht die Laufzeit einer Funktion nach erfolgreichem Erwerb.
+
+Neue Regressionen: `test_confirmation_review7.py` prüft 20 parallele Leser über beide Routen und verschiedene
+Spiele (höchstens zwei aktive, 18 schnelle 503 unter 0,5 s), Spielansicht und Kommando unter 1 s, Rückkehr zu 200,
+Lock-Timeouts und Freigabe nach Fehlern. `test_confirmation_browser_review7.py` übernimmt die echte
+Review-6-Serverdruckprobe mit zwölf Sekunden häufigem Neuzeichnen gleicher Revision statt 60 Sekunden und prüft
+zusätzlich stille Erholung nach 503 für Versions- und Dokumentabruf. Beide Dateien werden vor der Implementierung
+gegen `47674ed` rot ausgeführt; Bestandstests bleiben unverändert.
+
+Aktuell gemessen am 21.11.2026 (simulierte Hänger und Serverereignisse, echter Edge; keine Hardware):
+
+- Rot auf `47674ed`: Python **4 fehlgeschlagen, 2 bestanden** (`red-python.txt`); beide Lastfälle erreichten
+  **20 gleichzeitig aktive Leser**, kein schneller 503. Beide Lock-Fälle warteten **3,012/3,014 s** bis zur
+  Testfreigabe und antworteten 200. Browser **2 fehlgeschlagen, 1 bestanden** (`red-browser.txt`): nach zwölf Sekunden
+  **8 aktive Serverleser**, außerdem unerwünschte Meldung „nicht lesbar“ beim Dokumentabruf mit 503 `busy`.
+- Grün neue Python-Datei **6** (`green-python.txt`): beide Lastfälle höchstens **2 aktive Leser**, jeweils **18
+  schnelle 503 unter 0,5 s**, Spielansicht **3,0/3,1 ms**, Kommandos **10,5/8,2 ms**; Lock-Timeouts nach
+  **1,005/1,011 s** mit 503 und anschließender Rückkehr zu 200. Fehlerfälle verlieren keine Leseplätze.
+- Grün neue Browserdatei **3** (`green-browser.txt`): zwölf Sekunden Druck mit höchstens **2 Serverlesern**,
+  **30 busy-Antworten**, browserseitig höchstens ein Leser; Spielansicht **2,7 ms**, Kommando **14,3 ms**.
+  Beide 503-Erholungsfälle ohne „nicht lesbar“-Meldung bestanden.
+- Browser-Bestand einzeln: Runde 6 **7**, 5b **3**, 5 **7**, 2 **2 × 5** hintereinander, Basis **7**.
+  Runde-6-Probe ohne Revisionssprung **1,552 s**, mit Revisionssprung **1,516 s**, beide unter 3,5 s.
+  Zusammen mit der neuen Datei **37 grüne Browser-Testausführungen**; vor allen Browserdateistarts mindestens
+  **9,10 GB RAM** frei (`green6.txt`, `green5b.txt`, `green5.txt`, `green2-1.txt`, `green2-2.txt`, `green-base.txt`).
+- Node `confirmation*.test.mjs` **30 grün** (`node.txt`). Python-Bestand einzeln: Confirmation-API **17**, Review 5b
+  **2**, Review 5 **7**, Review 4 **170**, Server-API **86**, Security **84**, statische UI **28**; einschließlich neuer
+  Python-Datei **400 grün** (jeweils `<Testdatei>.txt`). Alle angeforderten Grünläufe zusammen **467 Testausführungen**.
+
+Belege unter `.local/pk19a-r7/` im Hauptprojekt. Runner der Nachprüfung 6 mit ausschließlich auf diesen Belegordner
+begrenzter Testdatenstamm-Ausnahme; Produkt-Datenstammschutz unverändert. Tests seriell, höchstens ein eigener
+Edge-Prozessbaum gleichzeitig. Keine Vision-, Hardware- oder Gesamtsuite.
+
+**DECISIONS-Vorschlag für den Manager:** I-B verbindlich aufnehmen: gemeinsame, nicht blockierende Zulassung von
+höchstens zwei HTTP-Bestätigungslesern je `Confirmations`-Instanz; Erwerb des Store-Locks höchstens eine Sekunde;
+Überlast/Lock-Timeout als 503 `busy` mit Wiederholungs- und Cache-Headern; UI mit periodischem Backoff und weiterhin
+zeitnahen Ereignisprüfungen. Grund: Browserabbrüche beenden synchrone Serverarbeit nicht und dürfen den allgemeinen
+Threadpool nicht erschöpfen. Verworfen: nur Browser-Backoff erhöhen (verletzt I-A), unbegrenztes Warten auf einen
+Leseplatz, Änderung des globalen Threadpools oder Abbruch beliebiger Python-Threads. Reversibel auf Feature-Branch;
+Grenze: Hänger innerhalb des gemeinsamen Store-Locks bleiben außerhalb des Umfangs. `docs/DECISIONS.md` wird
+ausschließlich vom Manager gepflegt und wurde hier nicht geändert.
+
+Status: Implementierung, unabhängiges Review ausstehend.

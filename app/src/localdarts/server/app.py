@@ -24,7 +24,7 @@ from localdarts.live import LiveBridge
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
 
 from .hub import Hub, Subscription
-from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationError
+from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
 from .report import build_report, report_filename, save_report
 from .schemas import ANNOTATION, COMMAND, NewMatch, ReferenceRecaptureRequest
 from .security import SecurityMiddleware
@@ -308,10 +308,16 @@ def create_app(
         report = matches.report(match_id)
         return JSONResponse(report, headers={"Content-Disposition": f'attachment; filename="{report_filename(report["match_id"])}"'})
 
+    def confirmation_busy() -> JSONResponse:
+        return JSONResponse({"status": "busy"}, 503, headers={"Retry-After": "1", "Cache-Control": "no-store"})
+
     @app.get("/api/matches/{match_id}/confirmation")
     def get_confirmation(match_id: str) -> JSONResponse:
         try:
-            document, version = confirmations.versioned(match_id)
+            with confirmations.read_slot():
+                document, version = confirmations.versioned(match_id)
+        except ConfirmationBusy:
+            return confirmation_busy()
         except ConfirmationError as exc:
             raise HTTPException(404 if exc.not_found else 409, exc.reason) from None
         filename = report_filename(match_id).replace(".json", "-bestaetigung.json")
@@ -322,7 +328,10 @@ def create_app(
     def get_confirmation_version(match_id: str) -> JSONResponse:
         """PK-19a, Runde 4: billige Abfrage, ob sich das Bestätigungsdokument geändert hat (Invariante I-A)."""
         try:
-            version = confirmations.version(match_id)
+            with confirmations.read_slot():
+                version = confirmations.version(match_id)
+        except ConfirmationBusy:
+            return confirmation_busy()
         except ConfirmationError as exc:
             raise HTTPException(404 if exc.not_found else 409, exc.reason) from None
         return JSONResponse({"version": version}, headers={"Cache-Control": "no-store"})

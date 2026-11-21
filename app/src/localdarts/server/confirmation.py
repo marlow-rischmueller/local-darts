@@ -21,6 +21,7 @@ import math
 import re
 import threading
 from collections.abc import Callable
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,6 +36,8 @@ _logger = logging.getLogger("localdarts.server")
 SCHEMA = "localdarts.pk19a-confirmation/4"  # /4 (Runde 4): eine Basis für dichte Gruppen, Obergrenze 3 Darts
 EXPORT_DIR = "confirmations"
 CONFIRMATION_VERSION = "X-LocalDarts-Confirmation-Version"  # Antwortkopf: Version des gelieferten Dokuments
+MAX_CONFIRMATION_READS = 2
+READ_LOCK_TIMEOUT_S = 1.0
 THROW_MODES = ("wurf", "handplatziert")
 FURTHER_DART = ("ja", "nein", "unklar")
 AMBIGUITY_MARKERS = ("kamera_zuordnung_unklar", "mehrdeutig")
@@ -90,6 +93,10 @@ REPLAY_NC = "nicht_vergleichbar"
 _EDITS = (EventType.DART_CORRECTED, EventType.DART_CORRECTION_RESET, EventType.DART_REMOVED, EventType.DART_RESTORED)
 _CAPTURE_ID = re.compile(r"^[A-Za-z0-9._:\-]{1,200}$")
 _DEFAULT_META = {"confirmation_mode": False, "throw_mode": None, "dart_model": None}
+
+
+class ConfirmationBusy(Exception):
+    """Lesekapazität oder Store-Lock gerade nicht verfügbar; der Aufrufer kann später erneut lesen."""
 
 
 class ConfirmationError(Exception):
@@ -532,14 +539,39 @@ class Confirmations:
         self._mode_lock = threading.Lock()
         self._export_locks: dict[str, threading.Lock] = {}
         self._stale: set[str] = set()  # Exportdatei hinter der Datenbank (letzter Schreibversuch scheiterte)
+        self._read_slots = threading.BoundedSemaphore(MAX_CONFIRMATION_READS)
 
     # --- Lesen ---------------------------------------------------------------------
+    @contextmanager
+    def read_slot(self):
+        """I-B: gemeinsames, nicht wartendes Tor für beide HTTP-Leserouten, auch bei Browserabbruch.
+
+        Vor dem Aufruf der Lesemethode betreten: Selbst eine dort hängende Funktion belegt höchstens zwei Threads.
+        Interne Exporte und Schreibpfade erwerben keinen Leseplatz und warten damit nie auf dieses Tor.
+        """
+        if not self._read_slots.acquire(blocking=False):
+            raise ConfirmationBusy()
+        try:
+            yield
+        finally:
+            self._read_slots.release()
+
+    @contextmanager
+    def _read_lock(self):
+        """Lesen wartet höchstens eine Sekunde auf den Store-Lock; Schreibsperren bleiben unverändert."""
+        if not self.store.lock.acquire(timeout=READ_LOCK_TIMEOUT_S):
+            raise ConfirmationBusy()
+        try:
+            yield
+        finally:
+            self.store.lock.release()
+
     def document(self, match_id: str) -> dict:
         return self.versioned(match_id)[0]
 
     def versioned(self, match_id: str) -> tuple[dict, str]:
         """Dokument und seine Version (aus demselben, unter der Sperre gelesenen Stand)."""
-        with self.store.lock:
+        with self._read_lock():
             try:
                 events = self.store.load_events(match_id)
             except StorageError as exc:
@@ -553,7 +585,8 @@ class Confirmations:
         """Version des Dokuments ohne es zu erzeugen (Invariante I-A: Anzeige erkennt jede Änderung des Dokuments,
         auch ohne Revisionssprung des Spiels, z. B. eine weitere Sperrmeldung oder eine Angabe eines anderen Geräts)."""
         try:
-            events, annotations = self.store.match_versions(match_id)
+            with self._read_lock():
+                events, annotations = self.store.match_versions(match_id)
         except StorageError as exc:
             if "Unbekanntes Match" in str(exc):
                 raise ConfirmationError("match_not_found", not_found=True) from exc
