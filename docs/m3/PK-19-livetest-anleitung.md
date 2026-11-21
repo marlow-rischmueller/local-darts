@@ -41,7 +41,7 @@ Je Punkt notieren: ok / nicht ok / unklar, bei Auffälligkeiten mit Uhrzeit.
 | B5 (PK-16h 8) | Dasselbe, während die Hand vor dem Board ist | Abgelehnt mit Begründung, nichts ändert sich, Knopf wieder bedienbar |
 | B6 (PK-16h 9) | Nur falls „Board nicht als leer erkannt …“ von selbst erscheint: alle Darts ziehen, Leerbild neu aufnehmen | Treffer der Aufnahme bleiben, Bestätigung mit „Nächster Spieler · manuell bestätigen“, danach normal weiter. Uhrzeit notieren |
 | B7 | Einen gebuchten Dart korrigieren: **ziehen** (Marker auf das richtige Feld schieben); einen zweiten per **Pfeiltasten** und **Enter**; einen dritten anwählen und mit **Escape** abbrechen | Lupe beim Ziehen, Korrektur bleibt nach der Entnahme; nach Escape keine Änderung |
-| B8 | Ein Dart, der **nicht** gebucht wurde (fehlt in der Anzeige): von Hand nachtragen (Dart-Feld anklicken, dann aufs Board) | Nachtrag zählt, Spielstand stimmt |
+| B8 | Ein Dart, der **nicht** gebucht wurde (fehlt in der Anzeige): von Hand nachtragen über das Eingabefeld „Dart eingeben“ (Single/Double/Triple, dann Zahl; die Felder Dart 1–3 sind nur für gebuchte Darts anklickbar) | Nachtrag zählt, Spielstand stimmt |
 | B9 | Einen Phantomtreffer (falls einer auftritt) mit „Falsches Ereignis entfernen“ löschen | Spielstand stimmt wieder |
 
 ## Teil C: Zeit- und Verdeckungsprüfung PK-16k (etwa 15 min, `S-SILBER`, Testmodus an)
