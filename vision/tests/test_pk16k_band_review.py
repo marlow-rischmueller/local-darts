@@ -73,9 +73,11 @@ def test_review_invariant_reaches_worker_without_changing_field(monkeypatch, tim
     (((128., 70.), (128., 250.01)), False, False),
 ))
 def test_pure_band_limits_and_orientation(axis, solo, expected):
+    # R10: verankerte R9-Geometrie gilt für K mit ≥ 2 Sichten und sicherer Spitze;
+    # die zweite Sicht (S15) ist für die S16-Prüfung ohne Einfluss.
     machine = Harness().worker._machine
     known_axis = ((128., 170.), (128., 70.))  # umgekehrte Enden
-    known = M._KnownDart(0., 130., {"S16": known_axis}, {}, {}, {})
+    known = M._KnownDart(0., 130., {"S16": known_axis, "S15": ((128., 70.), (48., 120.))}, {}, {}, {})
     obs = CameraObservation("S16", True, "ok", 200, axis[0], axis, None, None)
     before = dict(machine.__dict__)
     assert machine._band_explains(known, "S16", obs, solo) is expected
@@ -96,13 +98,41 @@ def test_length_scale_uses_booked_midpoint_and_never_extrapolated_tip(monkeypatc
     assert centres == [(128., 120.)]
 
 
-def test_degenerate_and_missing_axes_are_unexplained():
+def test_degenerate_and_missing_axes_are_not_independent():
+    # R10 (Review 6 NIEDRIG 2): nicht berechenbares Band → erklärt (Sperre), nie Buchung.
+    # Ohne gebuchte K-Sicht in der Kamera ist das Band nicht anwendbar (SPAET-Pfad).
     machine = Harness().worker._machine
     known = M._KnownDart(0., 130., {"S16": ((128., 70.), (128., 70.))}, {}, {}, {})
     obs = CameraObservation("S16", True, "ok", 200, (128., 70.), ((128., 70.), (128., 170.)), None, None)
-    assert not machine._band_explains(known, "S16", obs, False)
+    assert machine._band_explains(known, "S16", obs, False)
+    assert machine._band_coordinates(known, "S16", obs) == {"error": "k_gerade_unbestimmt"}
     assert not machine._band_explains(known, "S15", obs, False)
-    assert not machine._band_explains(known, "S16", replace(obs, axis_px=None), False)
+    assert machine._band_coordinates(known, "S15", obs) is None
+    assert machine._band_explains(known, "S16", replace(obs, axis_px=None), False)
+
+
+@pytest.mark.parametrize("axis,tip_uncertain,two_views,expected", (
+    # Einzelsicht-K: Vereinigung aus gebuchter (70..170) und neuer Achse ≤ L_max (180), beidseitig.
+    (((128., 61.99), (128., 170.)), False, False, True),
+    (((128., 20.), (128., 100.)), False, False, True),
+    (((128., -10.), (128., 60.)), False, False, True),
+    (((128., -10.01), (128., 60.)), False, False, False),
+    (((128., 100.), (128., 250.)), False, False, True),
+    (((128., 100.), (128., 250.01)), False, False, False),
+    (((131.01, 20.), (131.01, 100.)), False, False, False),
+    # Zwei Sichten, aber unsichere Spitze: ebenfalls nicht verankert.
+    (((128., 20.), (128., 100.)), True, True, True),
+    # Zwei Sichten, sichere Spitze: R9 verankert, vor der Spitze nicht erklärt.
+    (((128., 20.), (128., 100.)), False, True, False),
+))
+def test_unanchored_band_for_single_view_or_uncertain_tip(axis, tip_uncertain, two_views, expected):
+    machine = Harness().worker._machine
+    axes = {"S16": ((128., 170.), (128., 70.))}
+    if two_views:
+        axes["S15"] = ((128., 70.), (48., 120.))
+    known = M._KnownDart(0., 130., axes, {}, {}, {}, tip_uncertain=tip_uncertain)
+    obs = CameraObservation("S16", True, "ok", 200, axis[0], axis, None, None)
+    assert machine._band_explains(known, "S16", obs, False) is expected
 
 
 @paths

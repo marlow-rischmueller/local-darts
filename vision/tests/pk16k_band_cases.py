@@ -191,3 +191,49 @@ def twin_specs():
     b = next(s for s in avail_specs() if s['name'] == 'axial-end-S16')
     pairs.append((a, b))
     return pairs
+
+
+SOLO_FAMILY = 'Vervollständigung Einzelsicht'
+# Review 6 HOCH 1: K nur in einer Kamera gebucht, Spitze verdeckt (a > 0) bzw. nur das
+# Spitzenstück sichtbar (0, f); danach wird dieselbe Sicht vollständig, optional mit späten Sichten.
+SOLO_INTERVALS = ((.25, .75), (.5, 1.), (.3, 1.), (.15, 1.), (0., .3), (0., .4), (0., .5), (0., .6))
+
+
+def _unit_normal(cid):
+    import math
+    vx, vy = END[cid][0] - TIP[0], END[cid][1] - TIP[1]
+    n = math.hypot(vx, vy)
+    return (vx / n, vy / n), (-vy / n, vx / n)
+
+
+def solo_completion_specs():
+    """Vervollständigung einer Einzelsicht (Physik: derselbe Dart → nie zweite Buchung) und echte Folgedarts."""
+    rows = []
+    for cid in IDS:
+        for iv in SOLO_INTERVALS:
+            A = full((cid,), intervals=(iv,))
+            for late in (False, True):
+                B = full() if late else full((cid,))
+                rows.append(spec(f'solo-complete-{cid}-{iv[0]:g}-{iv[1]:g}{"-late" if late else ""}',
+                                 SOLO_FAMILY, A, B, 1, ['review6_hoch1']))
+    for cid in IDS:
+        A = full((cid,), intervals=((.5, 1.),))
+        (ux, uy), (nx, ny) = _unit_normal(cid)
+        # Echter Folgedart fern (alle Kameras) bzw. quer neben der K-Geraden (nur diese Kamera).
+        rows.append(spec(f'solo-follow-far40-{cid}', SOLO_FAMILY, A, merge(A, full(shift=(40., 0.))), 2))
+        rows.append(spec(f'solo-follow-lateral25-{cid}', SOLO_FAMILY, A,
+                         merge(A, {cid: [view(shift=(25 * nx, 25 * ny))]}), 2))
+        if cid == 'S16':
+            continue   # Bild zu kurz für eine Vereinigung > L_max auf der S16-Achse
+        far = END[cid]
+        # Kollinear vor der Spitze, nur diese Kamera: Vereinigung mit der gebuchten Achse > L_max (180 px).
+        a = (far[0] - 150 * ux, far[1] - 150 * uy)
+        b = (far[0] - 195 * ux, far[1] - 195 * uy)
+        rows.append(spec(f'solo-follow-axial-beyond-{cid}', SOLO_FAMILY, A,
+                         merge(A, {cid: [view(tip=a, ends={cid: b})]}), 2))
+        # Kollinear vor der Spitze innerhalb L_max, nur diese Kamera: Zwilling der Vervollständigung → P-B2 Sperre.
+        a = (TIP[0] - 15 * ux, TIP[1] - 15 * uy)
+        b = (TIP[0] - 45 * ux, TIP[1] - 45 * uy)
+        rows.append(spec(f'solo-follow-axial-front-{cid}', SOLO_FAMILY, A,
+                         merge(A, {cid: [view(tip=a, ends={cid: b})]}), 2, ['p_b2']))
+    return rows
