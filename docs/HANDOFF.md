@@ -874,3 +874,6 @@ zuerst die eingefügten Hinweise lesen.
 - **PK-18a Implementierung läuft** (Codex High, Worktree `.local/worktrees/pk18a`, Branch `feature/pk18a-live-sitzung`,
   Basis `729aa58`, venv-Junctions auf Hauptverzeichnis, Auftrag `.local/prompts/pk18a-impl-1.md`, Log/Bericht
   `.local/reviews/pk18a-impl-1.*`, Belege `.local/pk18a/`). Parallel PK-18g Runde 2 (2 Codex-Sessions, E-62: kritischer Pfad).
+- PK-18g **Runde 2 fertig `201977e`** (fstat am Handle, realpath-Grenzen, Git-Ref-Regeln, äußere Testgrenze 15 s; 290 grün,
+  6 begründete Skips). **Nachprüfung 2 läuft** (frische Codex High, workspace-write nur für pytest-tmp, keine Codeänderung;
+  Prompt `.local/reviews/pk18g-review-prompt-2.md`, Log/Bericht `pk18g-review-2.*`).
