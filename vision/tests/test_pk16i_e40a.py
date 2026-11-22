@@ -6,10 +6,10 @@ import pytest
 
 from helpers import raw_difference_labels, observe_with_raw_sources
 from localdarts_vision.detection import DetectionConfig, DartQuality
-from test_pk16i_review1 import baseline, double_dart, feed_pair, review_calibrations
-from test_pk16i_review2 import narrow_pair
-from test_pk16i_review3 import review_pair
-from test_pk16i_review4 import closing_pair
+from test_detection_dart_pieces import baseline, double_dart, feed_pair, review_calibrations
+from test_detection_dart_pieces import narrow_pair
+from test_detection_dart_pieces import review_pair
+from test_detection_dart_pieces import closing_pair
 from test_pk16i_segmente import pair
 
 
