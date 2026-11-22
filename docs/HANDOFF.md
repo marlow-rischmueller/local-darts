@@ -17,7 +17,11 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **I1 auf Hauptlinie bestätigt** (Worker-Reproduktion rot, `.local/p14/test_i1_restart_leer.py`, Kopie in
   `docs/pakete/`). E-69: Reihenfolge P1.4 → P1.2a → P1.1 → P1.2b → P1.3; Spezifikationen `docs/pakete/P1.*.md` fertig.
 - B0.3 fertig (siehe STATUS): alles grün bis auf seltenen Fehlschlag D1 im Aufnahmewerkzeug.
-- **Laufend:** –
+- **Laufend:**
+  - B0.4 Replay-Referenz: `pk16j_replay.py run` über alle Captures, Kalibrierung aus Datenstamm →
+    `.local/baseline-2026-11-22/replay-178929a/` (Hintergrund, Log `replay.log`).
+  - B2.4 Testzusammenführung (nicht-Browser): Sonnet-Subagent im Worktree `.local/worktrees/b24` (Branch `chore/b24-tests`,
+    venv-Junctions), Belege `.local/b24/`; danach Manager-Diff + Vergleich der Testlisten.
 - **Als Nächstes:** Codex-Aufträge P1.4/P1.2a/P1.1 aus den Spezifikationen → B0.4 Replay-Referenz (`vision/tools/pk16j_replay.py replay|compare`
   über alle Sitzungen in `%USERPROFILE%\LocalDartsData\live501\captures`) → B2.2 Rest/B2.4 → Codex-Aufträge P1.1–P1.4
   (ab 27.11. 12:21).
