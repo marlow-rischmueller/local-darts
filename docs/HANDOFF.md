@@ -946,3 +946,6 @@ zuerst die eingefügten Hinweise lesen.
   (opaker Kontext, Prüfung `Match._refusal`, `stale_evidence`), Widerruf nicht mehr sicherheitstragend. Neuer Fund I1 (LEER nach
   Absturz schließt Durchgang) → PK-18f. **Runde 5 läuft** (frische Codex High, Auftrag `.local/prompts/pk18a-impl-5.md`,
   Log/Bericht `pk18a-impl-5.*`, Belege `.local/pk18a/r5/`).
+- **~06:00 Codex-Limit bis 09:09:** PK-18a Runde 5 (Session `01a20180-e21f-7cf0-a37d-a6e02b9cf191`) hat `f97e151` committet und
+  `.local/pk18a/r5/BERICHT.txt` angelegt, aber keinen Abschlussbericht. `.local/prompts/resume-after-limit-5.sh` setzt ab 09:12
+  fort (Log `pk18a-impl-5b.log`, Bericht `pk18a-impl-5.md`). **Endet die Manager-Session vorher: Skript von Hand starten.**
