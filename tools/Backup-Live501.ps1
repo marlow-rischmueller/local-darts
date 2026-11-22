@@ -30,7 +30,7 @@ function Assert-NoReparseAncestors([string]$Path) {
 }
 if ($Generation -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$') { throw 'Ungueltiger Generationsname.' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-if (-not $CalibrationDir) { $CalibrationDir = Join-Path $projectRoot '.local\kalibrierung\2026-11-06_abend' }
+if (-not $CalibrationDir) { $CalibrationDir = Join-Path $env:USERPROFILE 'LocalDartsData\calibration\2026-11-06_abend' }
 $sources = [ordered]@{ datasets = (Join-Path $DataRoot 'datasets'); calibration = $CalibrationDir }
 foreach ($optionalSource in @('captures', 'app\reports')) {
     $optionalPath = Join-Path $DataRoot "live501\$optionalSource"

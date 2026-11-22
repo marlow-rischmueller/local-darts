@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-if (-not $CalibrationDir) { $CalibrationDir = Join-Path $projectRoot '.local\kalibrierung\2026-11-06_abend' }
+if (-not $CalibrationDir) { $CalibrationDir = Join-Path $env:USERPROFILE 'LocalDartsData\calibration\2026-11-06_abend' }
 $appPython = Join-Path $projectRoot 'app\.venv\Scripts\python.exe'
 $visionPython = Join-Path $projectRoot 'vision\.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $appPython -PathType Leaf)) { throw 'App-venv fehlt.' }
