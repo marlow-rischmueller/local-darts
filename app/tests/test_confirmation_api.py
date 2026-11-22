@@ -14,7 +14,12 @@ from helpers import GameDriver, config
 from localdarts.game import BoardState, ObserveBoard, ResetDartCorrection
 from localdarts.server.confirmation import REPLAY_NC, build_confirmation
 from localdarts.server.schemas import ANNOTATION
-from test_confirmation_logic import MID, ann, dart_row, doc, driver, last_seq, meta
+from test_confirmation_logic import MID, ann, answer, dart_row, doc, driver, last_seq, meta, r3_lock
+import localdarts.server.confirmation as conf
+import logging
+from localdarts.game import RemoveDart
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
 
 
 def post(client, mid, body, **fields):
@@ -623,3 +628,317 @@ def test_document_is_still_plain_json_with_the_new_fields():
     d.record("T20", position=(0.0, 100.0))
     r2_lock(d)
     json.dumps(doc(d, []), allow_nan=False)
+
+
+# ==== aus test_confirmation_review5.py (Review-Runde 5, PK-19a) ====================
+# PK-19a Runde 5 (Review 4, NIEDRIG 3 und 6): Export darf nie ein Spielkommando stören; Definition „danach kein Dart gebucht“.
+
+def _boom(*args, **kwargs):
+    raise ZeroDivisionError("injizierter Fehler im Export")
+
+
+@pytest.fixture
+def published(monkeypatch):
+    """Hub-Veröffentlichungen mitschneiden (jede Nachricht der Spiel-Hub)."""
+    from localdarts.server.hub import Hub
+
+    seen: list = []
+    original = Hub.publish
+    monkeypatch.setattr(Hub, "publish", lambda self, mid, msg: (seen.append((mid, msg)), original(self, mid, msg))[1])
+    return seen
+
+
+@pytest.mark.parametrize("target", ["build_confirmation", "save_report"])
+def test_export_error_never_fails_a_game_command_nor_the_publication(tmp_path, monkeypatch, published, target):
+    """NIEDRIG 3 (blockprobe4.py): jede Ausnahme im Export: Kommando 200, Veröffentlichung kommt an, Stand korrekt."""
+    client = make(tmp_path)
+    mid = new_match(client)["match_id"]
+    enable(client, mid)
+    before = get_state(client, mid)["revision"]
+    published.clear()
+    monkeypatch.setattr(conf, target, _boom)
+    r = dart(client, mid, "T20")
+    assert r.status_code == 200, r.text
+    answer_state = ok(r)
+    assert any(m["type"] == "state" for _, m in published), "Hub-Veröffentlichung muss trotz Exportfehler erfolgen"
+    state = get_state(client, mid)
+    assert state["revision"] > before
+    assert state["revision"] == answer_state["revision"]
+
+
+def test_failed_export_is_logged_marked_stale_and_retried_at_the_next_occasion(tmp_path, monkeypatch, caplog):
+    client = make(tmp_path)
+    mid = new_match(client)["match_id"]
+    enable(client, mid)
+    confirmations = client.app.state.confirmations
+    assert confirmations.stale(mid) is False
+    monkeypatch.setattr(conf, "save_report", _boom)
+    with caplog.at_level(logging.ERROR):
+        ok(dart(client, mid, "T20"))
+    assert confirmations.stale(mid) is True
+    assert any("export" in rec.getMessage().lower() for rec in caplog.records), "Fehler muss protokolliert werden"
+    monkeypatch.undo()
+    ok(dart(client, mid, "S5"))  # nächster Anlass: Export erneut versucht
+    assert confirmations.stale(mid) is False
+    assert export_file(tmp_path, mid).exists()
+    exported = export_file(tmp_path, mid).read_text(encoding="utf-8")
+    assert "S5" in exported and '"T20"' in exported
+
+
+def test_export_error_after_an_annotation_still_answers_ok_with_export_saved_false(tmp_path, monkeypatch):
+    """Gleiche Klasse im Aufrufer `apply` (POST /confirmation): die Angabe ist gespeichert, Export nur markiert."""
+    client = make(tmp_path)
+    mid = new_match(client)["match_id"]
+    monkeypatch.setattr(conf, "save_report", _boom)
+    r = post(client, mid, {"type": "meta", "confirmation_mode": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["export_saved"] is False
+    assert r.json()["confirmation"]["meta"]["confirmation_mode"] is True
+    assert client.app.state.confirmations.stale(mid) is True
+
+
+def test_other_export_callers_swallow_everything(tmp_path, monkeypatch):
+    """`link_capture` (Bridge) und `rebuild_all` (Start) werfen nie, auch nicht bei unerwarteten Fehlern."""
+    client = make(tmp_path)
+    mid = new_match(client)["match_id"]
+    enable(client, mid)
+    confirmations = client.app.state.confirmations
+    monkeypatch.setattr(conf, "save_report", _boom)
+    ref = {"binding": 1, "capture_id": "c1", "run_id": "r", "seq": 2, "path": "x"}
+    confirmations.link_capture(mid, "cmd-1", ref)  # wirft nicht
+    confirmations.rebuild_all()  # wirft nicht
+    monkeypatch.setattr(conf, "build_confirmation", _boom)
+    confirmations.link_capture(mid, "cmd-2", ref)
+    assert confirmations.rebuild_all() == 0
+    assert confirmations.save(mid) is False
+
+
+# === NIEDRIG 6: „Antwort ja, danach ein Dart gebucht und wieder entfernt“ (zprobe4.py Z1) =========================
+def test_answer_yes_then_a_dart_booked_and_removed_is_unknown_not_proven():
+    d = driver()
+    d.record("T20", position=(0.0, 103.0))
+    r3_lock(d)
+    a = answer(d, doc(d, []), "ja")
+    d.record("S5", position=(5.0, 103.0))
+    d.send(RemoveDart(d.new_id("rm"), 120.0, "v0001-d2", d.view.revision))
+    document = doc(d, [a])
+    item = document["ambiguities"][0]
+    assert item["further_dart_booked"] == conf.UNKNOWN, "ein später gebuchter Dart existierte: nicht belegbar"
+    counts = document["counts"]
+    assert counts["darts_actual"]["unbooked_confirmed"] == 0
+    assert counts["darts_actual"]["value"] == conf.UNKNOWN
+    assert counts["ambiguities_per_100_darts"] == conf.UNKNOWN
+    assert counts["darts_actual"]["min"] == 1 and counts["darts_actual"]["max"] == 2
+
+
+def test_answer_yes_with_no_later_booking_at_all_stays_proven():
+    d = driver()
+    d.record("T20", position=(0.0, 103.0))
+    r3_lock(d)
+    a = answer(d, doc(d, []), "ja")
+    item = doc(d, [a])["ambiguities"][0]
+    assert item["further_dart_booked"] is False
+
+
+# ==== aus test_confirmation_review5b.py (Review-Runde 5b, PK-19a) ====================
+# PK-19a Runde 5b (Nachprüfung Runde 5, NIEDRIG): Fehler in der Ableitung NACH dem Commit der Angabe.
+
+def _boom_after_commit(*args, **kwargs):
+    raise ZeroDivisionError("injizierter Fehler in der Ableitung")
+
+
+def test_derivation_error_after_the_commit_reports_the_saved_entry_not_a_500(tmp_path, monkeypatch):
+    client = make(tmp_path)
+    mid = new_match(client)["match_id"]
+    monkeypatch.setattr(conf, "build_confirmation", _boom_after_commit)
+    r = post(client, mid, {"type": "meta", "confirmation_mode": True})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "ACCEPTED"
+    assert body["export_saved"] is False
+    assert body["confirmation"] is None
+    assert body["notice"] == "gespeichert_anzeige_wird_nachgeladen"
+    monkeypatch.undo()
+    assert client.get(f"/api/matches/{mid}/confirmation").json()["meta"]["confirmation_mode"] is True
+
+
+def test_normal_answers_do_not_carry_a_notice(tmp_path):
+    client = make(tmp_path)
+    mid = new_match(client)["match_id"]
+    body = enable(client, mid)
+    assert body["confirmation"]["match_id"] == mid and "notice" not in body
+
+
+# ==== aus test_confirmation_review7.py (Review 7, I-B) ====================
+# I-B: gemeinsames Leselimit, sofortiges busy und begrenztes Warten auf den Store-Lock.
+
+def assert_busy(response):
+    assert response.status_code == 503, response.text
+    assert response.json() == {"status": "busy"}
+    assert response.headers["Retry-After"] == "1"
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("first", ["version", "versioned"])
+def test_twenty_reads_share_two_slots_and_leave_game_routes_free(client, monkeypatch, first):
+    mid = new_match(client)["match_id"]
+    other = new_match(client)["match_id"]
+    service = client.app.state.confirmations
+    release, entered = threading.Event(), threading.Event()
+    guard = threading.Lock()
+    counts = {"active": 0, "max": 0, "starts": 0}
+    originals = {name: getattr(service, name) for name in ("version", "versioned")}
+
+    def hang(name):
+        def read(match_id):
+            with guard:
+                counts["starts"] += 1
+                counts["active"] += 1
+                counts["max"] = max(counts["max"], counts["active"])
+                if counts["active"] >= 2:
+                    entered.set()
+            try:
+                assert release.wait(5), "Test hat hängende Leser nicht freigegeben"
+                return originals[name](match_id)
+            finally:
+                with guard:
+                    counts["active"] -= 1
+        return read
+
+    for name in originals:
+        monkeypatch.setattr(service, name, hang(name))
+
+    def request(name, match_id):
+        suffix = "/version" if name == "version" else ""
+        started = time.monotonic()
+        response = client.get(f"/api/matches/{match_id}/confirmation{suffix}")
+        return response, time.monotonic() - started
+
+    with ThreadPoolExecutor(max_workers=22) as pool:
+        held = [pool.submit(request, first, mid) for _ in range(2)]
+        try:
+            assert entered.wait(1)
+            # Beide Routen und verschiedene Spiele teilen dieselbe Grenze.
+            remaining = [pool.submit(request, "version" if n % 2 else "versioned", other)
+                         for n in range(18)]
+            done, pending = wait(remaining, timeout=0.45)
+            started = time.monotonic()
+            view = client.get(f"/api/matches/{mid}")
+            view_time = time.monotonic() - started
+            started = time.monotonic()
+            result = command(client, mid, "record_dart", visit_id=view.json()["current_visit_id"],
+                             segment="S1", source="MANUELL")
+            command_time = time.monotonic() - started
+            with guard:
+                measured = dict(counts)
+            print(first, measured, "busy replies", len(done), "view/command seconds", view_time, command_time,
+                  flush=True)
+            assert view.status_code == 200 and view_time < 1
+            assert result.status_code == 200 and result.json()["status"] == "ACCEPTED" and command_time < 1
+            assert measured["max"] <= 2
+            assert not pending, "Überzählige Leser müssen sofort busy erhalten"
+            for future in done:
+                response, elapsed = future.result()
+                assert_busy(response)
+                assert elapsed < 0.5, elapsed
+        finally:
+            release.set()
+        assert all(f.result()[0].status_code == 200 for f in held)
+    monkeypatch.undo()
+    assert request("version", mid)[0].status_code == 200
+    assert request("versioned", mid)[0].status_code == 200
+
+
+@pytest.mark.parametrize("suffix", ["", "/version"])
+def test_store_lock_wait_is_bounded_and_read_slot_is_released(client, suffix):
+    mid = new_match(client)["match_id"]
+    release, entered = threading.Event(), threading.Event()
+
+    def hold():
+        with client.app.state.matches.store.lock:
+            entered.set()
+            release.wait(3)  # Auch der rote Lauf endet ohne zurückgelassene Threads.
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    try:
+        assert entered.wait(1)
+        started = time.monotonic()
+        response = client.get(f"/api/matches/{mid}/confirmation{suffix}")
+        elapsed = time.monotonic() - started
+        print("Store-Lock", suffix or "document", response.status_code, elapsed, flush=True)
+        assert_busy(response)
+        assert 0.85 <= elapsed < 1.5, elapsed
+    finally:
+        release.set()
+        thread.join(4)
+    # Wiederholte Timeouts dürfen weder Slots noch den Lock verlieren.
+    for _ in range(3):
+        assert client.get(f"/api/matches/{mid}/confirmation{suffix}").status_code == 200
+
+
+@pytest.mark.parametrize("failure", ["not_found", "exception"])
+def test_read_slots_are_released_after_errors(client, monkeypatch, failure):
+    mid = new_match(client)["match_id"]
+    if failure == "exception":
+        def broken(_):
+            raise RuntimeError("review7 injected")
+        monkeypatch.setattr(client.app.state.confirmations, "version", broken)
+    for _ in range(3):
+        target = "missing" if failure == "not_found" else mid
+        response = client.get(f"/api/matches/{target}/confirmation/version")
+        assert response.status_code == (404 if failure == "not_found" else 500)
+    monkeypatch.undo()
+    assert client.get(f"/api/matches/{mid}/confirmation/version").status_code == 200
+
+
+# === Befund 3: Dokumentversion vom Server (I-A: jede Änderung des Dokuments ist erkennbar; aus test_confirmation_review4.py) ===========================
+
+VERSION = "x-localdarts-confirmation-version"
+
+
+def version(client, mid):
+    r = client.get(f"/api/matches/{mid}/confirmation/version")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    return r.json()["version"]
+
+
+def test_document_version_changes_with_every_event_and_every_annotation(client):
+    mid = new_match(client)["match_id"]
+    ok(dart(client, mid, "T20"))
+    first = version(client, mid)
+    got = client.get(f"/api/matches/{mid}/confirmation")
+    assert got.headers[VERSION] == first and got.headers["cache-control"] == "no-store"
+    enable(client, mid)
+    second = version(client, mid)
+    assert second != first  # Angabe ohne Spieländerung
+    r = post(client, mid, {"type": "ambiguity_report", "note": None})
+    assert r.status_code == 200 and r.headers[VERSION] == version(client, mid) != second
+    third = version(client, mid)
+    ok(dart(client, mid, "S5"))
+    assert version(client, mid) != third
+    assert client.get(f"/api/matches/{mid}/confirmation").headers[VERSION] == version(client, mid)
+
+
+def test_board_observation_without_revision_change_changes_the_version(tmp_path):
+    """Reviewer (test_second_ambiguity_without_board_change_is_listed): zweite Sperrmeldung ohne Revisionssprung."""
+    from localdarts.game import BoardState, ObserveBoard
+    from test_server_support import FakeClock, make_app, make_client
+    app = make_app(tmp_path, FakeClock())
+    c = make_client(app)
+    mid = new_match(c)["match_id"]
+    ok(dart(c, mid, "T20"))
+    matches = app.state.matches
+    vid = c.get(f"/api/matches/{mid}").json()["current_visit_id"]
+    seen = []
+    for n in (1, 2):
+        out = matches.live_session(mid).handle(ObserveBoard(
+            f"obs-{n}", 2000.0 + n, BoardState.UNBEKANNT, evidence="kamera_zuordnung_unklar", visit_id=vid))
+        assert out.status == "ACCEPTED"
+        seen.append((c.get(f"/api/matches/{mid}").json()["revision"], version(c, mid)))
+    assert seen[0][0] == seen[1][0], "Voraussetzung: Spielrevision bleibt gleich"
+    assert seen[0][1] != seen[1][1]
+
+
+def test_version_of_unknown_match_is_404(client):
+    assert client.get("/api/matches/unbekannt/confirmation/version").status_code == 404
