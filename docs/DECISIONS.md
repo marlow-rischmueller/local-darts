@@ -180,3 +180,16 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   befunde liefert.
 - E-61 „normaler Serverstart löst nie Kamerazugriff aus“ ist durch E-66 ersetzt: Start der Software im Live-Modus
   aktiviert die Kameras; Offline-/Teststart weiterhin ohne Kamerazugriff.
+
+## E-69 (22.11.2026, Manager im Rahmen E-66): PK-18e/18f vereinfacht auf P1.2/P1.3/P1.4
+- Befund: Der PK-18e-Auftrag (`.local/prompts/pk18e-impl-1.md`) setzt das geparkte PK-18a-Sitzungsmodell voraus und bündelt
+  Prüfer, Bilderanzeige, Nachweisidentität und Veto in einem Schritt. I1 auf der Hauptlinie bestätigt (Worker-Test rot,
+  `docs/pakete/P1.4-i1-neustart-leer.md`): Neustart mit steckendem Dart → LEER → Durchgang wird als Entnahme geschlossen.
+- Entscheidung: (1) **P1.4** zuerst: vorhandenen Durchgangsschutz `_reference_visit_guards` bei jedem Binden eines Laufs an
+  einen Durchgang mit aktiven Darts setzen. (2) **P1.2a**: Referenz nach `_arm` unbestätigt, Bestätigung über den
+  vorhandenen, geprüften Ablauf „Leerbild neu aufnehmen“ plus Einregelzeit; Erstbindungsausnahme entfällt. (3) **P1.2b**
+  Objektveto getrennt, messbasiert. (4) **P1.3** nach P1.2 neu bewerten.
+- Abweichung von E-63: Die drei frischen Bilder werden zunächst **nicht** in der App angezeigt; der Nutzer bestätigt am Board.
+  Grund: Bildübertragung Worker→App ist neue Schnittstelle und für die Sicherheit nicht tragend (Bestätigung + automatische
+  Frische/Ruhe/Identität). Einfach nachrüstbar mit F3.5 (Kameradiagnose), die ohnehin Bilder braucht.
+- Verworfen: PK-18e-Auftrag unverändert (Abhängigkeit PK-18a, Größe); automatische Referenzübernahme (E-63, nicht qualifiziert).
