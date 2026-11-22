@@ -129,3 +129,10 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
 - Verworfen: weitere Widerrufspunkte (zweimal gescheitert); Prüfung nur in der Bridge (zwei Wahrheitsquellen).
 - Offen für PK-18f: I1 – erstes LEER nach Worker-Absturz schließt den Durchgang über alten Belegungsnachweis (widerspricht
   PK-18f §4A „Wiederherstellungs-LEER schließt keinen Durchgang“).
+
+## E-65 (22.11.2026, Nutzer): Einmalige Ausnahme – Nachprüfung 5 PK-18a durch Opus
+- Anlass: Codex-Wochenlimit bis 27.11.2026 12:21; Nachprüfung 5 von PK-18a (`f97e151`) ohne Ergebnis abgebrochen.
+- Nutzerentscheidung: „Ich erlaube eine einmalige Ausnahme: führe die Review jetzt einmalig mit Opus durch und halte die
+  Ergebnisse fest. Nach dieser Prüfung erstellst du einen vollständigen Bericht und wartest dann auf weitere Instruktionen von mir.“
+- Folge: frische Opus-High-Session als unabhängiger Reviewer (nur lesen/testen), Auftrag wie `.local/reviews/pk18a-review-prompt-5.md`.
+  Keine weitere Implementierung, keine Integration ohne neue Anweisung. E-30/Codex-Limit-Regel gilt danach unverändert weiter.
