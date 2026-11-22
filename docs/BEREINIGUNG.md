@@ -25,3 +25,6 @@ Entfernt (1 135 Zeilen), zuletzt vorhanden in `5cc30e0` (`git show 5cc30e0:visio
 `docs/m3/PK-10-linsenmodell-analyse.md`), `pk11_segment_fixture.py`, `pk11_ui_mock.mjs` (einmalige PK-11-Hilfen).
 Prüfung: keine Referenz aus `app/`, `vision/src`, `vision/tests`, `tools/`, `.claude/` (grep auf Datei- und Funktionsnamen);
 nur historische Doku verweist darauf. Kein Produkt- oder Testverhalten betroffen.
+
+## 23.11.2026 – Paket-Worktree F3.3
+`feature/f33-statistik` (`20a094f`) per `--no-ff` in `84bb004` integriert, danach `git branch -d` und Worktree `.local/worktrees/f33` entfernt (venv-Junctions vorher mit `rmdir` gelöst).
