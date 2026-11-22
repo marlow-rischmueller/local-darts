@@ -933,3 +933,6 @@ zuerst die eingefügten Hinweise lesen.
   Fortsetzen ≠ Binden, Matrix-Erweiterung mit Mutationsnachweis). **Runde 4 läuft** (Resume Session
   `01a2005f-c1da-7bf1-9a2a-20178160ed59`, Auftrag `.local/prompts/pk18a-impl-4.md`, Log/Bericht `pk18a-impl-4.*`, Belege
   `.local/pk18a/r4/`). Scheitert die nächste Nachprüfung erneut an Entwertung/Kontext: Ansatz grundsätzlich prüfen (E-45).
+- **PK-18a Runde 4 fertig `c056a3c`** (Bericht `.local/pk18a/r4/BERICHT.txt`; laut Bericht 4 Gegenproben rot→2× grün, Matrix
+  erweitert, beide Mutationen erkannt, 692 pytest + 371 UI grün). **Nachprüfung 4 läuft** (frische Codex High, Prompt
+  `.local/reviews/pk18a-review-prompt-4.md`, Log/Bericht `pk18a-review-4.*`).
