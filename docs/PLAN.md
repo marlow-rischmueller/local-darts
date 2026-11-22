@@ -53,10 +53,24 @@ Anforderungen v0.2 – nicht möglichst viel neuer Code.
 | B2.6 | Doku vereinheitlichen: `CLAUDE.md`, `STATUS`, `TASKS`, `HANDOFF` kompakt; Architektur-Ist-Stand; überholte Pläne ins Archiv | Doku | FERTIG (Basis; laufend pflegen) |
 
 ## Phase 3 – Fertigstellung
-Funktionsumfang aus der Anforderungsabdeckung (`docs/ANFORDERUNGEN-ABDECKUNG.md`, folgt). Reihenfolge: zuerst was den
-Spielbetrieb vervollständigt (PK-18d Nachtrag per Board, PK-18h, Schnellstart, Profile/Statistik), dann Betrieb
-(Kamera-/Kalibrierdiagnose im UI, Autostart, Update/Rollback), dann Teams und weitere Modi. Offene Detailentscheidungen
-löst der Manager mit einfach änderbaren Vorgaben und dokumentiert sie.
+Grundlage: `docs/ANFORDERUNGEN-ABDECKUNG.md` (136 MUSS: 47 umgesetzt, 39 teilweise, 16 fehlen, 6 unklar – Sichtung,
+kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Details löst der Manager mit einfach
+änderbaren Vorgaben (in `DECISIONS.md`).
+| ID | Inhalt (Anforderungen) | Klasse | Stand |
+|---|---|---|---|
+| F3.1 | Korrektur-Rest: Nachtrag per virtuellem Board (ex PK-18d), Testmodus-Zähler (ex PK-18h), Knopftexte | Normal/Buchung kritisch | OFFEN |
+| F3.2 | Profile und Gäste, Spielerauswahl, Schnellstart, Teams (GAME-014, PROF-001, RULE-003, DATA-001) | Kritisch (Datenmodell) | OFFEN |
+| F3.3 | Statistik: Average, First-9, Checkout-Quote, Verlauf; Export CSV/JSON (STAT-001/002, GAME-015, DATA-004..006) | Normal (aus Ereignissen berechnet) | OFFEN |
+| F3.4 | Backup im Server verdrahtet, inkrementell, Wiederherstellung im UI; Aufbewahrung/Löschung (BKP-001, PRIV-002/003) – zusammen mit B2.5 | Kritisch | OFFEN |
+| F3.5 | Kamera-Diagnose und -Zuordnung im UI (CAM-003/004/006, DET-008, PERF-003) | Normal | OFFEN |
+| F3.6 | Kalibrierung im UI geführt, Versionierung, Kalibrierversion im Match (CAL-001..010, DATA-BASE-002) | Kritisch (Erkennung) | OFFEN |
+| F3.7 | Betrieb: Autostart, Update/Rollback lokal, Pause/Unterbrechung, Regelhilfe (OPS-001/002/003/005, GAME-012/013, RULE-002) | Normal | OFFEN |
+| F3.8 | UI: TV/Mobil-Feinschliff, S/D/T-Kürzel, Barrierefreiheit (UI-001/002/005/007/008/011/014) | Normal | OFFEN |
+| F3.9 | Bots (BOT-001) | Normal | OFFEN |
+| F3.10 | SOLL/KANN-Modi (Cricket, Around the Clock u. a.) und weitere Statistiken – nach MVP-Abnahme | Normal | ZURÜCKGESTELLT |
+
+Hardwareabhängige MUSS-Nachweise (Latenz, Dauerbetrieb, Offline am Dell; PERF-001/004/005, REL-001, NFR-001, OFF-002)
+werden in Phase 4 gemessen.
 
 ## Phase 4 – Abnahme
 Live-Test 2 nach Bereitschaftsmeldung des Nutzers mit vorab eingefrorener Prüfmenge; Kern-Akzeptanzfälle ausführen;
