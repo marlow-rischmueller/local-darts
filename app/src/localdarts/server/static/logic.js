@@ -209,3 +209,70 @@ export function statsBlock(stats) {
     };
   });
 }
+
+/* F3.8a: Tastatureingabe für Würfe. Reiner Zustandsautomat ohne Timer und ohne DOM; die Zeit wird übergeben.
+   Zustand: {multiplier 1..3, digit: "1"|"2"|null (wartende erste Ziffer), since: ms}.
+   Aktionen: multiplier{value}, submit{segment}, pending, clear, reject, none; optional `then` = Folgeaktion
+   (erst die wartende Zahl absenden, dann die neue Taste auswerten). Absenden setzt den Multiplikator zurück. */
+export const KEY_ENTRY_WAIT_MS = 600;
+export const keyEntryInit = () => ({ multiplier: 1, digit: null, since: 0 });
+
+const NONE = { type: "none" };
+const fresh = (state) => ({ ...state, multiplier: 1, digit: null, since: 0 });
+const submit = (state, segment) => ({ state: fresh(state), action: { type: "submit", segment } });
+
+function chain(first, second) {
+  let tail = first.action;
+  const copy = { ...tail };
+  let node = copy;
+  while (tail.then) { node.then = { ...tail.then }; node = node.then; tail = tail.then; }
+  node.then = second.action;
+  return { state: second.state, action: copy };
+}
+
+function flush(state) {
+  return submit(state, segmentFromInput(state.multiplier, Number(state.digit)));
+}
+
+function fresh_key(state, k, nowMs) {
+  if (k === "S" || k === "D" || k === "T") {
+    return { state: { ...state, multiplier: { S: 1, D: 2, T: 3 }[k] }, action: { type: "multiplier", value: { S: 1, D: 2, T: 3 }[k] } };
+  }
+  if (k === "M" || k === "0") return submit(state, "MISS");
+  if (k === "B") {
+    return state.multiplier === 3 ? { state, action: { type: "reject" } } : submit(state, segmentFromInput(state.multiplier, 25));
+  }
+  if (/^[1-9]$/.test(k)) {
+    if (k === "1" || k === "2") return { state: { ...state, digit: k, since: nowMs }, action: { type: "pending" } };
+    return submit(state, segmentFromInput(state.multiplier, Number(k)));
+  }
+  return { state, action: NONE };
+}
+
+export function keyEntry(state, key, nowMs, mods = {}) {
+  if (mods && (mods.ctrlKey || mods.altKey || mods.metaKey)) return { state, action: NONE };
+  const k = String(key).length === 1 ? String(key).toUpperCase() : String(key);
+  if (state.digit === null) return fresh_key(state, k, nowMs);
+  if (nowMs - state.since >= KEY_ENTRY_WAIT_MS) return chain(flush(state), fresh_key(fresh(state), k, nowMs));
+  if (k === "Backspace") return { state: { ...state, digit: null, since: 0 }, action: { type: "clear" } };
+  if (/^[0-9]$/.test(k)) {
+    if (state.digit === "1" || k === "0") return submit(state, segmentFromInput(state.multiplier, Number(state.digit + k)));
+    const done = flush(state);  // 2 + (1..9): erst S2/D2/T2, dann neue Eingabe
+    return chain(done, fresh_key(done.state, k, nowMs));
+  }
+  if (k === "S" || k === "D" || k === "T" || k === "M" || k === "B") {
+    const done = flush(state);
+    return chain(done, fresh_key(done.state, k, nowMs));
+  }
+  return { state, action: NONE };
+}
+
+export function keyEntryTimeout(state, nowMs) {
+  if (state.digit === null || nowMs - state.since < KEY_ENTRY_WAIT_MS) return { state, action: NONE };
+  return flush(state);
+}
+
+export function keyEntryText(state) {
+  if (state.digit !== null) return `Eingabe: ${MODIFIER[state.multiplier]}${state.digit}…`;
+  return state.multiplier !== 1 ? `Eingabe: ${MODIFIER[state.multiplier]}…` : "";
+}
