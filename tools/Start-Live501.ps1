@@ -3,11 +3,18 @@ param(
     [switch]$Live,
     [int]$Port = 8765,
     [string]$DataRoot = (Join-Path $env:USERPROFILE 'LocalDartsData\live501'),
-    [string]$CalibrationDir = ''
+    [string]$CalibrationDir = '',
+    [switch]$OpenBrowser,
+    [string]$LogDir = '',
+    [switch]$PlanOnly
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if (-not $CalibrationDir) { $CalibrationDir = Join-Path $env:USERPROFILE 'LocalDartsData\calibration\2026-11-06_abend' }
+. (Join-Path $PSScriptRoot 'LocalDarts.Common.ps1')
+if (-not $LogDir) { $LogDir = Join-Path $DataRoot 'logs' }
+$startPlan = Get-StartPlan -Port $Port -OpenBrowser ([bool]$OpenBrowser) -LogDir $(if ($OpenBrowser -or $PSBoundParameters.ContainsKey('LogDir')) { $LogDir } else { '' }) -Stamp (Get-Date -Format 'yyyyMMdd-HHmmss')
+if ($PlanOnly) { $startPlan | ConvertTo-Json -Compress; exit 0 }
 $appPython = Join-Path $projectRoot 'app\.venv\Scripts\python.exe'
 $visionPython = Join-Path $projectRoot 'vision\.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $appPython -PathType Leaf)) { throw 'App-venv fehlt.' }
@@ -33,12 +40,43 @@ if ($Live) {
 Write-Host "Browser: http://127.0.0.1:$Port/"
 Write-Host "Testdaten: $DataRoot"
 Write-Host 'Beenden: erst Test beenden im Browser, dann hier Strg+C.'
+if (-not $startPlan.startServer) {
+    Write-Host "Server laeuft bereits auf Port $Port; es wird kein zweiter gestartet."
+    if ($OpenBrowser) { Wait-ServerThenOpenBrowser -Port $Port -TimeoutSec 5 }
+    exit 0
+}
+$browserJob = $null
+if ($OpenBrowser) {
+    $browserJob = Start-Job -ArgumentList $PSScriptRoot, $Port -ScriptBlock {
+        param($toolsDir, $jobPort)
+        . (Join-Path $toolsDir 'LocalDarts.Common.ps1')
+        Wait-ServerThenOpenBrowser -Port $jobPort -TimeoutSec 60
+    }
+}
 $previousPythonPath = $env:PYTHONPATH
 try {
     $env:PYTHONPATH = (Join-Path $projectRoot 'app\src') + [IO.Path]::PathSeparator + (Join-Path $projectRoot 'vision\src')
-    & $appPython @arguments
-    $serverExit = $LASTEXITCODE
+    if ($startPlan.logFile) {
+        New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+        Remove-OldServerLogs -LogDir $LogDir -Keep 9
+        # stderr wird nicht als Fehler behandelt; $LASTEXITCODE bleibt der Exitcode des Servers.
+        $ErrorActionPreference = 'Continue'
+        # Pipe-Ausgabe als UTF-8 und ungepuffert, damit Umlaute und letzte Zeilen vor einem Absturz im Log landen.
+        $env:PYTHONIOENCODING = 'utf-8'; $env:PYTHONUNBUFFERED = '1'
+        [Console]::OutputEncoding = [Text.Encoding]::UTF8
+        & $appPython @arguments 2>&1 | ForEach-Object {
+            $line = "$_"
+            Write-Host $line
+            Add-Content -LiteralPath $startPlan.logFile -Value $line -Encoding UTF8
+        }
+        $serverExit = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+    } else {
+        & $appPython @arguments
+        $serverExit = $LASTEXITCODE
+    }
 } finally {
+    if ($browserJob) { Stop-Job $browserJob; Remove-Job $browserJob -Force }
     $env:PYTHONPATH = $previousPythonPath
 }
 exit $serverExit
