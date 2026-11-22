@@ -29,6 +29,9 @@ const app = {
   matchId: new URLSearchParams(location.search).get("match"),
   state: null,
   previousState: null,
+  stats: null,
+  statsRevision: null,
+  statsBusy: false,
   vm: null,
   live: null,
   report: null,
@@ -159,11 +162,31 @@ function setConn(ok, text) {
   c.classList.toggle("bad", !ok);
 }
 
+/* F3.3: Statistik nachladen, wenn sich die Revision geändert hat; Fehler lassen die Anzeige unverändert. */
+async function refreshStats() {
+  const state = app.state;
+  if (!state || app.statsBusy || app.statsRevision === `${state.match_id}:${state.revision}`) return;
+  app.statsBusy = true;
+  const key = `${state.match_id}:${state.revision}`;
+  try {
+    const res = await api("GET", `/api/matches/${encodeURIComponent(state.match_id)}/stats`);
+    if (res.code === 200 && res.data && app.matchId === state.match_id) {
+      app.stats = res.data;
+      app.statsRevision = key;
+      render();
+    }
+  } catch { /* Anzeige bleibt ohne Statistik */ } finally {
+    app.statsBusy = false;
+  }
+  if (app.state && app.statsRevision !== `${app.state.match_id}:${app.state.revision}` && app.statsRevision !== key) refreshStats();
+}
+
 function applyState(state) {
   if (!state || state.match_id !== app.matchId) return;
   if (app.state && state.revision < app.state.revision) return;
   if (app.state && state.revision > app.state.revision) app.previousState = app.state;
   app.state = state;
+  refreshStats();
   if (app.inputVisit && app.inputVisit !== state.current_visit_id) {
     app.correcting = null;
     app.multiplier = 1;
@@ -335,7 +358,7 @@ function render() {
   renderLive(); // Update control availability before computing the status instruction.
   const canRecaptureEmpty = [...document.querySelectorAll('[data-action="recapture-empty"]')]
     .some((node) => node.tagName.toLowerCase() === "button" && !node.hidden && !node.disabled);
-  const vm = viewModel(app.state, app.previousState, app.live, { canRecaptureEmpty });
+  const vm = viewModel(app.state, app.previousState, app.live, { canRecaptureEmpty, stats: app.stats });
   app.vm = vm;
   $("start").hidden = true;
   $("game").hidden = false;
@@ -358,7 +381,7 @@ function render() {
     const head = el("div", "name", p.name);
     if (p.active) head.append(el("span", "turn", " am Wurf"));
     card.append(head, el("div", "rest", String(p.rest)));
-    card.append(el("div", "legs", `Legs ${p.legs} · Sets ${p.sets}`));
+    card.append(el("div", "legs", `Legs ${p.legs} · Sets ${p.sets}${p.average ? ` · ${p.average}` : ""}`));
     if (p.active && vm.checkout) {
       const hint = el("div", "checkout", `Checkout: ${vm.checkout.text}`);
       hint.dataset.checkout = vm.checkout.segments.join(" ");
@@ -439,8 +462,32 @@ function render() {
   $("new-501").hidden = !ended;
   $("end-test").hidden = false;
   $("report-download").href = `/api/matches/${encodeURIComponent(app.matchId)}/report`;
+  $("stats-csv").href = `/api/matches/${encodeURIComponent(app.matchId)}/stats.csv`;
+  renderStats(ended, vm.statsRows);
   renderDiagnostics();
   if (ended && $("confirm").open) $("confirm").close();
+}
+
+const STATS_COLUMNS = [["Spieler", "name"], ["Average", "average"], ["First 9", "first9"], ["Darts", "darts"],
+  ["Höchster Besuch", "highestVisit"], ["100+", "c100"], ["140+", "c140"], ["180", "c180"],
+  ["Legs", "legsWon"], ["Höchstes Finish", "highestFinish"], ["Checkout-Quote", "checkout"]];
+
+/* F3.3: Statistikblock am Spielende (nur Anzeige). */
+function renderStats(ended, statsRows) {
+  const box = $("stats-block");
+  const rows = ended ? statsRows : [];
+  box.hidden = rows.length === 0;
+  const table = $("stats-table");
+  table.replaceChildren();
+  if (!rows.length) return;
+  const head = el("tr");
+  for (const [label] of STATS_COLUMNS) head.append(el("th", "", label));
+  table.append(head);
+  for (const row of rows) {
+    const tr = el("tr");
+    for (const [, key] of STATS_COLUMNS) tr.append(el("td", "", String(row[key])));
+    table.append(tr);
+  }
 }
 
 function submitSegment(segment, position) {
@@ -902,6 +949,8 @@ function returnToStart() {
   if (socket) socket.close();
   app.state = null;
   app.previousState = null;
+  app.stats = null;
+  app.statsRevision = null;
   app.vm = null;
   app.live = null;
   app.matchId = null;
@@ -1058,6 +1107,8 @@ function enterMatch(id) {
   app.matchId = id;
   app.state = null;
   app.previousState = null;
+  app.stats = null;
+  app.statsRevision = null;
   app.report = null;
   history.replaceState(null, "", `?match=${encodeURIComponent(id)}`);
   loadState().catch(() => {}).then(() => { if (app.matchId === id) connect(); });
