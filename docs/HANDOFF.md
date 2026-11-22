@@ -956,3 +956,8 @@ zuerst die eingefügten Hinweise lesen.
   High, Prompt `.local/reviews/pk18a-review-prompt-5.md`, Log/Bericht `pk18a-review-5.*`; prüft auch Herkunft der Browserfehler).
 - Manager-Gegenprobe Browserdateien auf `feature/mvp-auto-x01` (`8b7ea57`, ohne PK-18a): review5 7/7, review6 7/7,
   turn_status 5/5 grün → die 5 Fehler stammen vermutlich aus PK-18a (Layout 740 px eher UI-Änderung als Timing); Review 5 klärt.
+- **BLOCKER 22.11. ~09:29: Codex-Limit bis 27.11.2026 12:21** (Wochenlimit). PK-18a Nachprüfung 5 (Session
+  `01a20254-7def-74d0-946a-c45e1f8e871f`) ohne Bericht unterbrochen; Worktree unverändert. Der Reviewer hat einen temporären
+  Worktree `%TEMP%\pk18a-review5-baseline-729aa58` (detached `729aa58`) angelegt, noch registriert – nach Abschluss des Reviews
+  per `git worktree remove` entfernen (eigener Temp-Worktree, nicht löschen ohne Bedarf). Fortsetzung: `codex exec resume
+  01a20254-… ` mit `.local/reviews/review-resume-limit-3.md`-analogem Auftrag. Nutzerentscheidung zum Vorgehen angefragt.
