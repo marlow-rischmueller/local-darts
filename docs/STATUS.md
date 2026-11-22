@@ -15,7 +15,7 @@ Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`
   allen Captures (07./12./13./21.11.); bestätigt Feld 19/25 + 17/18 + 35/35 richtig, **0 falsch SICHER**; 314 Abweichungen
   zum Live-Ergebnis (bekannte Grenze des Standbild-Replays, `docs/m3/PK-16j-replay-werkzeug.md`). Vergleich künftiger
   Stände: `pk16j_replay.py compare <referenz> <neu>`; maßgeblich ist Gleichheit je Dart, nicht die Live-Trefferquote.
-- **Bekannte Defekte:** Aufnahmewerkzeug: Strg+C kann `frames.csv` eine Zeile mehr als `session.json` hinterlassen (D1, selten); Leerbild mit Hand angenommen (B5 → P1.2), Start-Sperre durch Weißabgleich (P1.3), Kamera-Neustart
+- **Bekannte Defekte:** Leerbild mit Hand angenommen (B5 → P1.2), Start-Sperre durch Weißabgleich (P1.3), Kamera-Neustart
   bei Spielwechsel (P1.1), I1 (P1.4, aus Analyse, noch nicht auf Hauptlinie reproduziert).
 - **Blocker:** Codex-Wochenlimit bis 27.11.2026 12:21; Hardwaretests nur nach Bereitschaftsmeldung.
 
