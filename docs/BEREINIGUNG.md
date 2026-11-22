@@ -18,3 +18,10 @@ Nachweis aller Entfernungen im Rahmen von E-66. Je Eintrag: was, warum, wie gepr
   Ignorierte Arbeitsdaten der Worktrees (`.local`, Belege/Proben, 67 PNG-Diagnosebilder aus pk16i1, keine DB, keine
   Rohaufnahmen) **verschoben** nach `.local/archiv/worktree-local/<worktree>/`. Verbliebene Reste (Kopien versionierter
   Dateien, durch die Codex-Sandbox gesperrte `.pytest_cache`) verschoben nach `.local/archiv/worktree-reste/`.
+
+## 22.11.2026 – Einmalige Analysewerkzeuge entfernt (B2.2, Teil 1)
+Entfernt (1 135 Zeilen), zuletzt vorhanden in `5cc30e0` (`git show 5cc30e0:vision/tools/<datei>`):
+`vision/tools/pk10_analyse.py`, `pk10_diagnostics.py`, `pk10_tables.py` (einmalige Linsenmodell-Analyse PK-10, Ergebnis in
+`docs/m3/PK-10-linsenmodell-analyse.md`), `pk11_segment_fixture.py`, `pk11_ui_mock.mjs` (einmalige PK-11-Hilfen).
+Prüfung: keine Referenz aus `app/`, `vision/src`, `vision/tests`, `tools/`, `.claude/` (grep auf Datei- und Funktionsnamen);
+nur historische Doku verweist darauf. Kein Produkt- oder Testverhalten betroffen.
