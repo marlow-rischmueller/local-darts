@@ -161,3 +161,22 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
 - Original in `.local` bleibt vorerst unverändert (Testdaten `LOCALDARTS_TEST_DATA=<Repo>\.local` verweisen darauf).
 - Grund: produktive Daten gehören nicht in den Scratch-Bereich (Projektregel), Risiko beim Aufräumen. Verworfen: Verschieben
   ohne Kopie (bricht Echtdatentests), Kalibrierung ins Repo (Maschinenkonfiguration gehört nicht nach Git).
+
+## E-68 (22.11.2026, Manager im Rahmen E-66): Dauerhafter Kamerabetrieb ohne Sitzungsmodell und ohne Bridge-Neubau
+- Befund (Code `feature/mvp-auto-x01`): Der Server startet den Worker bereits beim Start im Live-Modus (`lifespan` →
+  `bridge.start()`), ohne `--live` nie (Offline-Tests ohne Hardware). Kameras werden nur neu geöffnet, weil
+  `LiveBridge.attach()` bei Spielwechsel den Lauf beendet (`_retire`) und „Test beenden“ `bridge.stop()` aufruft. Der Worker
+  hat mit `_machine = None` → `_arm()` bereits einen vollständigen Anlaufpfad ohne Kamerazugriff.
+- Entscheidung: **P1.1** – Spielwechsel = neue Marke + `rearm` im Worker (Automat und alle sitzungsbezogenen Worker-Felder
+  wie bei Prozessstart, Bildquelle bleibt offen); „Test beenden“/`detach` = `standby` (Kameras bleiben offen, keine
+  Auswertung, geringe CPU-Last); Server-Ende gibt Kameras wie bisher frei. Nachweis der Gleichwertigkeit: Differenztest
+  „rearm im laufenden Worker“ ≙ „frischer Worker“ auf derselben Bildfolge; bestehende Bindungsprüfung der Bridge
+  verwirft Altmeldungen. Gegenproben aus PK-18a (A→B→A, Stop/Start, Meldungen unterwegs, Ausfall) als Abnahmetests übernehmen,
+  soweit sie auf das neue Verhalten passen.
+- Verworfen: (a) PK-18a-Sitzungsmodell mit Nachweisherkunft (E-64): +3 948 Zeilen, fünf negative Reviews derselben
+  Fehlerklasse, Ursache sind neue nebenläufige Zustände; bleibt geparkt auf `feature/pk18a-live-sitzung`. (b) Neubau der
+  Bridge als Ein-Thread-Ereignisschleife: würde die Fehlerklasse strukturell ausschließen, ist aber für P1.1 nicht nötig,
+  weil der integrierte, mehrfach geprüfte Sperrablauf unverändert bleibt; wieder prüfen, falls P1.x erneut Nebenläufigkeits-
+  befunde liefert.
+- E-61 „normaler Serverstart löst nie Kamerazugriff aus“ ist durch E-66 ersetzt: Start der Software im Live-Modus
+  aktiviert die Kameras; Offline-/Teststart weiterhin ohne Kamerazugriff.
