@@ -31,3 +31,9 @@ nur historische Doku verweist darauf. Kein Produkt- oder Testverhalten betroffen
 
 ## 23.11.2026 – Paket-Worktree F3.7a
 `feature/f37a-autostart` (`8a5b9d1`) per `--no-ff` in `db2a78b` integriert, danach `git branch -d` und Worktree `.local/worktrees/f37a` entfernt (Junction vorher gelöst).
+
+## 23.11.2026 – B2.4 Teil 1 und Paket-Worktrees b24/f38a
+- 19 nach Review-Runden benannte Testdateien in verhaltensbezogene Dateien verschoben (`23d1826`); Abbildung alt→neu in
+  `.local/b24/mapping.md`. Gleichheitsnachweis: Node-IDs 1843 = 1843, Zahl `def test_` 2157 = 2157, `assert` 6232 = 6232,
+  `pytest.raises` 272 = 272, `parametrize` 637 = 637; Fixtures 76 → 75 (doppelte, zeichengleiche `rig`).
+- Branches `chore/b24-tests`, `feature/f38a-tastatur` nach Merge mit `git branch -d` gelöscht, Worktrees entfernt.

@@ -48,7 +48,7 @@ Anforderungen v0.2 – nicht möglichst viel neuer Code.
 | B2.1 | Ungenutzte Erkennungsoptionen entfernen (`axis_method=hough`, `position_method=end_supported`) mit Replay-Gleichheit | Kritisch (1 Review) | OFFEN |
 | B2.2 | Werkzeuge: ein Replay-/Auswertungswerkzeug statt vier; einmalige Analysewerkzeuge (`pk10_*`) entfernen | Normal | OFFEN |
 | B2.3 | Entwicklungsmodule (`dataset`, `evaluation`) vom Live-Pfad trennen, Abhängigkeiten prüfen | Normal | ENTFÄLLT (nicht im Live-Pfad geladen) |
-| B2.4 | Teststruktur: Dateien nach Verhalten statt Review-Runde, Marker (`realdata`, `sweep`, `browser`), schnelle Kernsuite; keine Assertion entfällt (Testliste-Vergleich) | Normal | OFFEN |
+| B2.4 | Teststruktur: Dateien nach Verhalten statt Review-Runde, Marker (`realdata`, `sweep`, `browser`), schnelle Kernsuite; keine Assertion entfällt (Testliste-Vergleich) | Normal | TEIL FERTIG `23d1826` (Browser-Runden offen) |
 | B2.5 | Ein Backup-Weg (DB, Kalibrierung, Captures, inkrementell nach Hash; E-62) | Kritisch | OFFEN |
 | B2.6 | Doku vereinheitlichen: `CLAUDE.md`, `STATUS`, `TASKS`, `HANDOFF` kompakt; Architektur-Ist-Stand; überholte Pläne ins Archiv | Doku | FERTIG (Basis; laufend pflegen) |
 
@@ -65,7 +65,7 @@ kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Detail
 | F3.5 | Kamera-Diagnose und -Zuordnung im UI (CAM-003/004/006, DET-008, PERF-003) | Normal | OFFEN |
 | F3.6 | Kalibrierung im UI geführt, Versionierung, Kalibrierversion im Match (CAL-001..010, DATA-BASE-002) | Kritisch (Erkennung) | OFFEN |
 | F3.7 | Betrieb: Autostart, Update/Rollback lokal, Pause/Unterbrechung, Regelhilfe (OPS-001/002/003/005, GAME-012/013, RULE-002) | Normal | F3.7a Autostart FERTIG `db2a78b` (Einrichten nach Bereitschaftsmeldung); F3.7b Update/Rollback/Installation OFFEN |
-| F3.8 | UI: TV/Mobil-Feinschliff, S/D/T-Kürzel, Barrierefreiheit (UI-001/002/005/007/008/011/014) | Normal | IMPL F3.8a Tastatur (`docs/pakete/F3.8a-tastatureingabe.md`) |
+| F3.8 | UI: TV/Mobil-Feinschliff, S/D/T-Kürzel, Barrierefreiheit (UI-001/002/005/007/008/011/014) | Normal | F3.8a Tastatur FERTIG `234158c`; Rest OFFEN |
 | F3.9 | Bots (BOT-001) | Normal | OFFEN |
 | F3.10 | SOLL/KANN-Modi (Cricket, Around the Clock u. a.) und weitere Statistiken – nach MVP-Abnahme | Normal | ZURÜCKGESTELLT |
 
