@@ -111,3 +111,21 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   Abdeckungsnachweis; reiner Sitzungsvergleich als alleinige Freigabe.
 - Folge für Bedienung: Bei Sitzungsstart und nach einer Sperre ein Bestätigungsklick (mit Bildern). Nutzer informiert; Einspruch
   möglich.
+
+## E-64 (22.11.2026, Manager im Rahmen E-61/E-45): Boardnachweis trägt Herkunft statt imperativem Widerruf
+- Anlass: PK-18a Review 3 und 4 fanden wiederholt dieselbe Restklasse – ein alter Boardnachweis (`armed`/`may_resume`) blieb
+  nach Generations-/Markengrenzen spielwirksam, weil der Widerruf an jeder Grenze ausgelöst werden muss (vergessene Grenze =
+  fail-open). Zweite Opus-High-Analyse: `.local/pk18a/design2/ANALYSE.md` (Proben: Herkunfts-Variante schließt alle Fälle auch
+  bei abgeschaltetem Widerruf).
+- Entscheidung: Jeder Nachweis (LEER-Freigabe, EVT-10-Rückkehrberechtigung) speichert einen **opaken Nachweiskontext**
+  (Boot, Lauf, Herkunftslinie, Automatik-Aktivierung), den die Bridge bildet; die Spiel-Engine vergleicht ihn nur auf
+  Gleichheit (`Match._refusal`, neuer Ablehnungsgrund `stale_evidence`), kennt aber keine Vision-Begriffe. Neue Linie bei jeder
+  Marke außer eng begrenzter Vererbung (gleicher Lauf/Spiel, ohne Bereitschaftsverlust, Automatik aktiv, keine Recapture/
+  ausstehende Entwertung). Compare-and-Set bei Revisionsübernahme. Widerruf bleibt für Anzeige/Persistenz, trägt die Sicherheit
+  nicht mehr. Additive, optionale Event-Felder; Altlogs replayen unverändert, altes `armed` passt nie zu Live-Kontext.
+- Bewusste fail-closed-Folgen (keine neue Produktentscheidung, Richtung E-61 „im Zweifel gesperrt“): Korrektur/Entfernen/
+  Moduswechsel während Erkennungsausfall verlangt danach frisches LEER; nach Leerbild-Neuaufnahme keine automatischen Darts im
+  geschützten Durchgang bis „Weiter“; Fortsetzen nach Speicherfehler sendet neue Marke.
+- Verworfen: weitere Widerrufspunkte (zweimal gescheitert); Prüfung nur in der Bridge (zwei Wahrheitsquellen).
+- Offen für PK-18f: I1 – erstes LEER nach Worker-Absturz schließt den Durchgang über alten Belegungsnachweis (widerspricht
+  PK-18f §4A „Wiederherstellungs-LEER schließt keinen Durchgang“).
