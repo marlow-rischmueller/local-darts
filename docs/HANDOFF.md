@@ -936,3 +936,9 @@ zuerst die eingefügten Hinweise lesen.
 - **PK-18a Runde 4 fertig `c056a3c`** (Bericht `.local/pk18a/r4/BERICHT.txt`; laut Bericht 4 Gegenproben rot→2× grün, Matrix
   erweitert, beide Mutationen erkannt, 692 pytest + 371 UI grün). **Nachprüfung 4 läuft** (frische Codex High, Prompt
   `.local/reviews/pk18a-review-prompt-4.md`, Log/Bericht `pk18a-review-4.*`).
+- **PK-18a Nachprüfung 4: NACHBESSERN** (`.local/reviews/pk18a-review-4.md`): Review-3-Befunde behoben, Altlog-Replay ok,
+  1053 pytest + 371 Node grün. Neu 2× HOCH derselben Restklasse „alter Nachweis überlebt Grenze“: (1) Widerrufskennung aus
+  unveränderter Generation → `DUPLICATE` gilt als Erfolg → T20 ohne LEER gebucht; (2) EVT-10 `may_resume` überlebt neue
+  Bindungsmarke aus Revisionssync (Korrektur bei `ready=false`), Barrierenvariante sogar ohne Markenwechsel.
+  Zweites negatives Review nach dem Umbau → **E-45: zweite Opus-High-Analyse läuft** (Herkunft des Nachweises statt
+  imperativer Widerruf; Probeskripte `.local/pk18a/design2/`). Kein Patch vor Analyse.
