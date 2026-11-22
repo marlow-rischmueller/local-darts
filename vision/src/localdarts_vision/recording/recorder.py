@@ -73,10 +73,24 @@ class _CameraState:
     index_rel: str
     index_file: IO[str]
     writer: Any
+    done: _Done | None = None   # gebuchter Stand; wird je Frame mit genau einer Zuweisung ersetzt (D1)
+
+    @property
+    def next_index(self) -> int:
+        return self.done.next_index
+
+    @property
+    def last_t_ns(self) -> int | None:
+        return self.done.last_t_ns
+
+
+@dataclass(frozen=True)
+class _Done:
     next_index: int = 0
     missing: int = 0
-    last_t_ns: int | None = None
     first_t_ns: int | None = None
+    last_t_ns: int | None = None
+    digest: Any = None
 
 
 class Recorder:
@@ -120,6 +134,7 @@ class Recorder:
         self._t0_ns = 0
         self._digest = SequenceDigest(ids) if sequence_digest else None
         self._capture: dict[str, Any] | None = None
+        self._pending: tuple | None = None  # angefangener Frame in write() (D1)
 
     @property
     def session_dir(self) -> Path:
@@ -145,7 +160,9 @@ class Recorder:
             writer = csv.writer(fh, lineterminator="\n")
             writer.writerow(INDEX_COLUMNS)
             fh.flush()
-            self._cams[info.camera_id] = _CameraState(info, dir_rel, index_rel, fh, writer)
+            self._cams[info.camera_id] = _CameraState(
+                info, dir_rel, index_rel, fh, writer,
+                _Done(digest=None if self._digest is None else self._digest.current(info.camera_id)))
             cameras_meta.append(_camera_meta(info, dir_rel, index_rel, self._png_compression))
 
         self._meta = {
@@ -191,22 +208,50 @@ class Recorder:
         if frame.status == STATUS_OK:
             _check_image(frame.image, cam.info)
             file_rel = relative_path(cam.dir_rel, frame_file_name(frame.index))
+        elif frame.image is not None:
+            raise ValueError("Fehlender Frame darf kein Bild enthalten")
+        # D1: Ab hier kann ein Abbruch (Strg+C) jederzeit eintreffen. close() schließt den angefangenen
+        # Frame ab, sodass Bild, Indexzeile, Zähler und Prüfsumme in session.json zusammenpassen.
+        self._pending = (cam, frame, file_rel)
+        if file_rel:
             write_bytes_atomic(resolve_relative_path(self._session_dir, file_rel),
                                encode_png(frame.image, self._png_compression))
-        else:
-            if frame.image is not None:
-                raise ValueError("Fehlender Frame darf kein Bild enthalten")
-            cam.missing += 1
+        self._write_row(cam, frame, file_rel)
+        self._book(cam, frame)
+        self._pending = None
 
+    def _write_row(self, cam: _CameraState, frame: Frame, file_rel: str) -> None:
         cam.writer.writerow([frame.index, frame.status, frame.t_mono_ns,
                              frame.t_mono_ns - self._t0_ns, file_rel])
         cam.index_file.flush()
-        cam.next_index += 1
-        cam.last_t_ns = frame.t_mono_ns
-        if cam.first_t_ns is None:
-            cam.first_t_ns = frame.t_mono_ns
-        if self._digest is not None:
-            self._digest.update(frame)
+
+    def _book(self, cam: _CameraState, frame: Frame) -> None:
+        old = cam.done
+        new = _Done(
+            next_index=old.next_index + 1,
+            missing=old.missing + (frame.status != STATUS_OK),
+            first_t_ns=frame.t_mono_ns if old.first_t_ns is None else old.first_t_ns,
+            last_t_ns=frame.t_mono_ns,
+            digest=None if old.digest is None else SequenceDigest.advanced(old.digest, frame),
+        )
+        cam.done = new  # einzige Zuweisung: gebucht oder nicht
+
+    def _finish_pending(self) -> None:
+        """Nach Abbruch mitten in write(): angefangenen Frame genau einmal und nur vollständig abschließen."""
+        pending, self._pending = self._pending, None
+        if pending is None:
+            return
+        cam, frame, file_rel = pending
+        if frame.index < cam.next_index:
+            return  # bereits gebucht
+        cam.index_file.flush()
+        with open(resolve_relative_path(self._session_dir, cam.index_rel), encoding="utf-8", newline="") as fh:
+            rows = sum(1 for _ in fh) - 1  # ohne Kopfzeile
+        if rows == cam.next_index:  # Zeile fehlt
+            if file_rel and not resolve_relative_path(self._session_dir, file_rel).exists():
+                return  # Bild nie vollständig geschrieben: Frame gilt als nicht aufgenommen
+            self._write_row(cam, frame, file_rel)
+        self._book(cam, frame)
 
     def set_capture(self, summary: Mapping[str, Any] | None) -> None:
         """Merkt die Erfassungsstatistik der Quelle vor; sie wird beim Schließen gespeichert."""
@@ -215,18 +260,21 @@ class Recorder:
     def close(self, *, aborted: bool = False) -> None:
         if self._state != "open":
             return
+        self._finish_pending()
         for cam_meta in self._meta["cameras"]:
             cam = self._cams[cam_meta["id"]]
             cam.index_file.flush()
             os.fsync(cam.index_file.fileno())
             cam.index_file.close()
             cam_meta["frames"] = {
-                "total": cam.next_index,
-                "missing": cam.missing,
-                "t_rel_first_ns": None if cam.first_t_ns is None else cam.first_t_ns - self._t0_ns,
-                "t_rel_last_ns": None if cam.last_t_ns is None else cam.last_t_ns - self._t0_ns,
+                "total": cam.done.next_index,
+                "missing": cam.done.missing,
+                "t_rel_first_ns": None if cam.done.first_t_ns is None else cam.done.first_t_ns - self._t0_ns,
+                "t_rel_last_ns": None if cam.done.last_t_ns is None else cam.done.last_t_ns - self._t0_ns,
             }
         if self._digest is not None:
+            for cam_id, cam in self._cams.items():
+                self._digest.set_hash(cam_id, cam.done.digest)
             self._meta["sequence_digest"] = self._digest.to_meta()
         if self._capture is not None:
             self._meta["capture"] = self._capture
