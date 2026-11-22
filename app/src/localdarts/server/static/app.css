@@ -257,3 +257,9 @@ h2 { font-size: 1.1em; }
 .confirm-panel:not([open]) > .confirm-inner { display: none; }
 .tip-mark { fill: none; stroke: #4bd2ff; stroke-width: 1.2; pointer-events: none; }
 .dartboard.tip-mode { cursor: crosshair; outline: .2em solid #4bd2ff; }
+
+.stats-block { margin: 0.5em 0; overflow-x: auto; }
+.stats-block h2 { font-size: 1em; margin: 0 0 0.3em; }
+.stats-block table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.stats-block th, .stats-block td { padding: 0.2em 0.6em; text-align: right; border-bottom: 1px solid var(--dim); }
+.stats-block th:first-child, .stats-block td:first-child { text-align: left; }
