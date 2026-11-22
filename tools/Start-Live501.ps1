@@ -61,6 +61,9 @@ try {
         Remove-OldServerLogs -LogDir $LogDir -Keep 9
         # stderr wird nicht als Fehler behandelt; $LASTEXITCODE bleibt der Exitcode des Servers.
         $ErrorActionPreference = 'Continue'
+        # Pipe-Ausgabe als UTF-8 und ungepuffert, damit Umlaute und letzte Zeilen vor einem Absturz im Log landen.
+        $env:PYTHONIOENCODING = 'utf-8'; $env:PYTHONUNBUFFERED = '1'
+        [Console]::OutputEncoding = [Text.Encoding]::UTF8
         & $appPython @arguments 2>&1 | ForEach-Object {
             $line = "$_"
             Write-Host $line
