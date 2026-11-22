@@ -942,3 +942,7 @@ zuerst die eingefügten Hinweise lesen.
   Bindungsmarke aus Revisionssync (Korrektur bei `ready=false`), Barrierenvariante sogar ohne Markenwechsel.
   Zweites negatives Review nach dem Umbau → **E-45: zweite Opus-High-Analyse läuft** (Herkunft des Nachweises statt
   imperativer Widerruf; Probeskripte `.local/pk18a/design2/`). Kein Patch vor Analyse.
+- **Zweite Opus-High-Analyse fertig** (`.local/pk18a/design2/ANALYSE.md`, Proben ebd.) → **E-64**: Nachweis trägt Herkunft
+  (opaker Kontext, Prüfung `Match._refusal`, `stale_evidence`), Widerruf nicht mehr sicherheitstragend. Neuer Fund I1 (LEER nach
+  Absturz schließt Durchgang) → PK-18f. **Runde 5 läuft** (frische Codex High, Auftrag `.local/prompts/pk18a-impl-5.md`,
+  Log/Bericht `pk18a-impl-5.*`, Belege `.local/pk18a/r5/`).
