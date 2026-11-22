@@ -17,7 +17,7 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 | B2.1 | Ungenutzte Erkennungsoptionen entfernen | Kritisch | B0.4 | OFFEN |
 | B2.2 | Ein Replay-/Auswertungswerkzeug; `pk10_*` entfernen | Normal | B0.4 | OFFEN |
 | B2.3 | `dataset`/`evaluation` vom Live-Pfad trennen | Normal | B2.2 | OFFEN |
-| B2.4 | Teststruktur nach Verhalten, Marker, schnelle Kernsuite | Normal | B0.3 | OFFEN |
+| B2.4 | Teststruktur nach Verhalten: 26 Runden-Dateien zusammenführen (App: `confirmation_browser_review2–7`→`test_confirmation_browser.py`, `confirmation_review2–7`→`test_confirmation_logic.py`, `storage_review1/2`, `server_review1`, `backup_review_2`, `annotations_review2`, `pk01_nachbesserung`; Vision: `pk16i_review1–4`, `pk16c_review1`, `detection_review1`, 7× `pk16k_band_*`); Nachweis: gleiche Testfunktionen (Namensabbildung) und gleiche Anzahl bestanden vor/nach; Marker `realdata` | Normal | B0.3 | OFFEN |
 | B2.5 | Ein Backup-Weg, inkrementell (E-62) | Kritisch | – | OFFEN |
 
 ## Übernommen in Phase 3 (Fertigstellung)
