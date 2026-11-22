@@ -132,12 +132,14 @@ export function viewModel(state, previousState = null, live = null, capabilities
   const legs = s.legs || {};
   const sets = s.sets || {};
   const running = s.status !== "BEENDET" && s.status !== "ABGEBROCHEN";
+  const stats = capabilities.stats || null; // F3.3: optional, nur Anzeige
   const players = Object.keys(scores).map((name) => ({
     name,
     rest: scores[name],
     legs: legs[name] ?? 0,
     sets: sets[name] ?? 0,
     active: running && name === s.current_player,
+    ...(averageLabel(stats, name) ? { average: averageLabel(stats, name) } : {}),
   }));
   const mine = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id);
   const slots = [1, 2, 3].map((n) => {
@@ -175,5 +177,35 @@ export function viewModel(state, previousState = null, live = null, capabilities
     status: s.status ?? null,
     mode: s.mode ?? null,
     turnStatus: turnStatusFor(s, previousState, live, capabilities),
+    statsRows: statsBlock(stats),
   };
+}
+
+/* F3.3: Anzeige der Basisstatistik (Daten kommen fertig berechnet von /api/matches/{id}/stats). */
+const DASH = "–";
+const decimal = (value) => (Number.isFinite(value) ? value.toFixed(2).replace(".", ",") : DASH);
+
+export function averageLabel(stats, name) {
+  const row = stats && stats.match ? stats.match[name] : null;
+  return row ? `Ø ${decimal(row.average)}` : "";
+}
+
+export function statsBlock(stats) {
+  if (!stats || !stats.match || !Array.isArray(stats.players)) return [];
+  return stats.players.filter((name) => stats.match[name]).map((name) => {
+    const m = stats.match[name];
+    return {
+      name,
+      average: decimal(m.average),
+      first9: decimal(m.first9_average),
+      darts: m.darts,
+      highestVisit: m.highest_visit,
+      c100: m.count_100,
+      c140: m.count_140,
+      c180: m.count_180,
+      legsWon: m.legs_won,
+      highestFinish: m.highest_finish ?? DASH,
+      checkout: Number.isFinite(m.checkout_rate) ? `${Math.round(m.checkout_rate * 100)} %` : DASH,
+    };
+  });
 }

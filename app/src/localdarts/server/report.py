@@ -1,5 +1,7 @@
 """Local derived reports. SQLite events remain the authoritative audit log."""
 
+import csv
+import io
 import json
 import hashlib
 import os
@@ -9,8 +11,16 @@ from uuid import uuid4
 
 from localdarts.game import MatchConfig, EventType
 from localdarts.game.state import GameState
+from localdarts.game.stats import match_statistics
 
 from .serialize import state_json
+
+
+def statistics_from_events(events) -> dict:
+    game = GameState(MatchConfig.from_data(events[0].data))
+    for event in events:
+        game.apply(event)
+    return match_statistics(game)
 
 
 def build_report(events) -> dict:
@@ -38,10 +48,41 @@ def build_report(events) -> dict:
             "started_at": events[0].at,
             "ended_at": ended_at,
             "last_event_at": events[-1].at, "rules": events[0].to_dict()["data"],
-            "result": final, "events": [event.to_dict() for event in events],
+            "result": final, "statistics": match_statistics(game), "events": [event.to_dict() for event in events],
             "score_timeline": timeline, "acceptances": acceptances,
             "position_contract": {"position": "raw_board_mm", "corrected_position": "user_board_click_mm_or_null",
                                   "corrections_are_independent_ground_truth": False}}
+
+
+STATS_CSV_COLUMNS = ("average", "first9_average", "darts", "points", "visits", "highest_visit", "count_100",
+                     "count_140", "count_180", "legs_won", "highest_finish", "best_leg_darts",
+                     "checkout_chances", "checkout_rate")
+
+
+_FORMULA_START = ("=", "+", "-", "@", chr(9), chr(13))
+
+
+def _cell(value) -> str:
+    if value is None:
+        return ""
+    text = str(value)
+    return "'" + text if text[:1] in _FORMULA_START else text  # CSV-Formelinjektion
+
+
+def statistics_csv(stats: dict) -> str:
+    """Eine Zeile je Spieler und Leg, danach je Spieler die Match-Summe."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\r\n")
+    writer.writerow(("scope", "leg", "set", "player") + STATS_CSV_COLUMNS)
+    for leg in stats["legs"]:
+        for name in stats["players"]:
+            row = leg["players"][name]
+            writer.writerow([_cell(v) for v in ("leg", leg["leg"], leg["set"], name)]
+                            + [_cell(row[key]) for key in STATS_CSV_COLUMNS])
+    for name in stats["players"]:
+        row = stats["match"][name]
+        writer.writerow([_cell(v) for v in ("match", "", "", name)] + [_cell(row[key]) for key in STATS_CSV_COLUMNS])
+    return out.getvalue()
 
 
 def report_filename(match_id: str) -> str:

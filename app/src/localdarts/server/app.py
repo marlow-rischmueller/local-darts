@@ -15,7 +15,7 @@ import anyio
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
@@ -25,7 +25,7 @@ from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, St
 
 from .hub import Hub, Subscription
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
-from .report import build_report, report_filename, save_report
+from .report import build_report, report_filename, save_report, statistics_csv, statistics_from_events
 from .schemas import ANNOTATION, COMMAND, NewMatch, ReferenceRecaptureRequest
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
@@ -108,6 +108,11 @@ class Matches:
         with self._lock:
             self.view(match_id)  # Unknown match returns 404, never an empty report.
             return build_report(self.store.load_events(match_id))
+
+    def statistics(self, match_id: str) -> dict:
+        with self._lock:
+            self.view(match_id)  # Unknown match returns 404.
+            return statistics_from_events(self.store.load_events(match_id))
 
     def _stored(self, match_id: str) -> MatchView | None:
         try:
@@ -307,6 +312,17 @@ def create_app(
     def match_report(match_id: str) -> JSONResponse:
         report = matches.report(match_id)
         return JSONResponse(report, headers={"Content-Disposition": f'attachment; filename="{report_filename(report["match_id"])}"'})
+
+    @app.get("/api/matches/{match_id}/stats")
+    def match_stats(match_id: str) -> dict:
+        return matches.statistics(match_id)
+
+    @app.get("/api/matches/{match_id}/stats.csv")
+    def match_stats_csv(match_id: str) -> Response:
+        stats = matches.statistics(match_id)
+        name = report_filename(stats["match_id"]).replace(".json", "-statistik.csv")
+        return Response(statistics_csv(stats), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     def confirmation_busy() -> JSONResponse:
         return JSONResponse({"status": "busy"}, 503, headers={"Retry-After": "1", "Cache-Control": "no-store"})
