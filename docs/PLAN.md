@@ -34,7 +34,7 @@ Anforderungen v0.2 – nicht möglichst viel neuer Code.
 | B0.3 | Ausgangswerte: volle Suiten mit Testliste (JUnit) `.local/baseline-2026-11-22/` | Normal | LÄUFT |
 | B0.4 | Replay-Referenz je Bildsatz über alle Captures (07./13./21.11.) und Datensätze, als Vergleichsdatei | Normal | OFFEN |
 
-## Phase 1 – Betriebssicherheit (kritisch, Codex ab 27.11.)
+## Phase 1 – Betriebssicherheit (kritisch, Codex ab 27.11.; Reihenfolge P1.4 → P1.2a → P1.1 → P1.2b → P1.3, E-69)
 | ID | Inhalt | Stand |
 |---|---|---|
 | P1.1 | Dauerhafter Kamerabetrieb (E-68): Worker bleibt über Spielwechsel und Testende aktiv; Spielwechsel = neue Marke + Neuanlauf des Automaten (wie Prozessstart ohne Kamera-Neustart); ohne Spiel Bereitschaftsmodus ohne Auswertung | OFFEN |
