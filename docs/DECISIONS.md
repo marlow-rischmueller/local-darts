@@ -193,3 +193,9 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   Grund: Bildübertragung Worker→App ist neue Schnittstelle und für die Sicherheit nicht tragend (Bestätigung + automatische
   Frische/Ruhe/Identität). Einfach nachrüstbar mit F3.5 (Kameradiagnose), die ohnehin Bilder braucht.
 - Verworfen: PK-18e-Auftrag unverändert (Abhängigkeit PK-18a, Größe); automatische Referenzübernahme (E-63, nicht qualifiziert).
+
+## E-70 (23.11.2026, Manager im Rahmen E-66): Statistik-Definitionen (F3.3)
+- 3-Dart-Average = 3 × Punkte / Darts; Bust-Darts zählen mit 0 Punkten; Punkte vor Double-In 0; nach Checkout/Bust entwertete
+  Darts zählen nicht. First 9 = erste drei Visits je Spieler und Leg. 100+/140+ kumulativ, 180 genau. Checkout-Quote =
+  gewonnene Legs / Visits mit Rest ≤ 170, die laut `checkout_hint` mit drei Darts lösbar sind. Einfach änderbar in
+  `app/src/localdarts/game/stats.py` (`stats_version`). Verworfen: Doppelversuche je Dart (SOLL STAT-006, braucht Zielerkennung).
