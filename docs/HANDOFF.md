@@ -924,3 +924,12 @@ zuerst die eingefügten Hinweise lesen.
   ohne Bericht unterbrochen. Hintergrundbefehl `.local/prompts/resume-after-limit-3.sh` wartet bis 04:09 und setzt fort
   (Auftrag `.local/reviews/review-resume-limit-3.md`, Log `pk18a-review-3b.log`, Bericht `pk18a-review-3.md`).
   **Endet die Manager-Session vorher: Skript von Hand starten.**
+- **PK-18a Nachprüfung 3: NACHBESSERN** (`.local/reviews/pk18a-review-3.md`): P1a–P7/P9 auf HEAD behoben (selbst geprüft),
+  443 pytest + 371 Node grün. Neu: HOCH 1 Entwertung per `ObserveBoard(UNBEKANNT)` behält `may_resume` → BELEGT gibt alten
+  Nachweis nach A→B→A bzw. Stop/Start wieder frei (441→381); HOCH 2 Speicherfehler bei Entwertung wird übergangen;
+  MITTEL 3 `/resume` für `HISTORISCH_KONFLIKT` → 409 (Regression); MITTEL 4 Matrix deckt P1b nicht ab.
+  **Manager-Bewertung:** Lücke in der I5-Spezifikation der Analyse (UNBEKANNT ≠ Entwertung), kein Ansatzfehler → keine neue
+  Designanalyse; präzise Vorgaben V1–V4 (eigenes Ereignis `RevokeBoardEvidence`-artig, fail-closed mit Vormerkung,
+  Fortsetzen ≠ Binden, Matrix-Erweiterung mit Mutationsnachweis). **Runde 4 läuft** (Resume Session
+  `01a2005f-c1da-7bf1-9a2a-20178160ed59`, Auftrag `.local/prompts/pk18a-impl-4.md`, Log/Bericht `pk18a-impl-4.*`, Belege
+  `.local/pk18a/r4/`). Scheitert die nächste Nachprüfung erneut an Entwertung/Kontext: Ansatz grundsätzlich prüfen (E-45).
