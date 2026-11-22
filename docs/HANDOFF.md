@@ -22,6 +22,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **Laufend:**
   - B2.4 Testzusammenführung (nicht-Browser): Sonnet-Subagent im Worktree `.local/worktrees/b24` (Branch `chore/b24-tests`,
     venv-Junctions), Belege `.local/b24/`; danach Manager-Diff + Vergleich der Testlisten.
+  - F3.3 Statistik (Spez. `docs/pakete/F3.3-statistik.md`): Sonnet-Subagent im Worktree `.local/worktrees/f33`
+    (Branch `feature/f33-statistik`); danach Manager-Diff + Tests.
+- B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
 - **Als Nächstes:** Codex-Aufträge P1.4/P1.2a/P1.1 aus den Spezifikationen → B0.4 Replay-Referenz (`vision/tools/pk16j_replay.py replay|compare`
   über alle Sitzungen in `%USERPROFILE%\LocalDartsData\live501\captures`) → B2.2 Rest/B2.4 → Codex-Aufträge P1.1–P1.4
   (ab 27.11. 12:21).
