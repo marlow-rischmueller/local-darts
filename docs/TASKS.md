@@ -6,7 +6,8 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 ## Aktiv
 | ID | Ziel | Klasse | Abhängig | Status |
 |---|---|---|---|---|
-| B0.3 | Ausgangswerte volle Suiten + Testliste | Normal | – | IMPL (läuft) |
+| B0.3 | Ausgangswerte volle Suiten + Testliste | Normal | – | FERTIG (`.local/baseline-2026-11-22/`) |
+| D1 | Aufnahme (`record`): Abbruch per Strg+C zwischen Bildzeile und Sitzungszähler → `verify` meldet unvollständig; selten (1 von 12 Läufen) | Normal (Datensatzwerkzeug) | – | OFFEN |
 | B0.4 | Replay-Referenz je Bildsatz (Captures 07./13./21.11., Datensätze), Vergleichswerkzeug; ersetzt „Replay-Adapter Bestätigungsexport“ | Normal | – | OFFEN |
 | B2.6 | Doku vereinheitlichen | Doku | – | IMPL |
 | Abdeckung | Anforderungen v0.2/Pflichtenheft gegen Code → `docs/ANFORDERUNGEN-ABDECKUNG.md`, Phase-3-Pakete | Doku | – | IMPL |
