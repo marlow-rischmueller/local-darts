@@ -22,11 +22,12 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **Laufend:**
   - B2.4 Testzusammenführung (nicht-Browser): Sonnet-Subagent im Worktree `.local/worktrees/b24` (Branch `chore/b24-tests`,
     venv-Junctions), Belege `.local/b24/`; danach Manager-Diff + Vergleich der Testlisten.
-  - F3.7a Autostart (Spez. `docs/pakete/F3.7a-autostart.md`): Sonnet-Subagent im Worktree `.local/worktrees/f37a`
-    (Branch `feature/f37a-autostart`, app-venv-Junction); Einrichten auf dem Dell erst nach Bereitschaftsmeldung.
 - F3.3 integriert (`84bb004`, Sonnet-Subagent, Manager-Diff): `game/stats.py`, `/api/matches/{id}/stats(.csv)`, Bericht,
   UI (Ø in Spielerzeile, Block bei Spielende). Festlegungen: 100+/140+ kumulativ, Finish-Möglichkeit = Rest ≤ 170 und laut
   `checkout_hint` lösbar. Edge-Browsertests nach B2.4 allein laufen lassen. Worktree/Branch entfernt.
+- F3.7a integriert (`db2a78b`, Sonnet + Manager-Fix UTF-8/ungepuffert): `tools\Install-Autostart.ps1`, `LocalDarts.Common.ps1`,
+  `Start-Live501.ps1 -OpenBrowser/-LogDir/-PlanOnly`; 31 Werkzeugtests grün. Echtlauf (Server+Browser) und Einrichten auf dem
+  Dell offen → nach Bereitschaftsmeldung. F3.7b (Update/Rollback, Installationsskript) offen.
 - B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
 - **Als Nächstes:** Codex-Aufträge P1.4/P1.2a/P1.1 aus den Spezifikationen → B0.4 Replay-Referenz (`vision/tools/pk16j_replay.py replay|compare`
   über alle Sitzungen in `%USERPROFILE%\LocalDartsData\live501\captures`) → B2.2 Rest/B2.4 → Codex-Aufträge P1.1–P1.4

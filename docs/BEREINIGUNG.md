@@ -28,3 +28,6 @@ nur historische Doku verweist darauf. Kein Produkt- oder Testverhalten betroffen
 
 ## 23.11.2026 – Paket-Worktree F3.3
 `feature/f33-statistik` (`20a094f`) per `--no-ff` in `84bb004` integriert, danach `git branch -d` und Worktree `.local/worktrees/f33` entfernt (venv-Junctions vorher mit `rmdir` gelöst).
+
+## 23.11.2026 – Paket-Worktree F3.7a
+`feature/f37a-autostart` (`8a5b9d1`) per `--no-ff` in `db2a78b` integriert, danach `git branch -d` und Worktree `.local/worktrees/f37a` entfernt (Junction vorher gelöst).

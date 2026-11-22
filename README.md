@@ -19,3 +19,6 @@ mit Korrektur, Ereignisspeicher, Wiederherstellung und Browser-Oberfläche für 
 ## Start (Dell)
 `tools\Start-Live501.ps1` (ohne Kameras) bzw. `tools\Start-Live501.ps1 -Live` (mit Kameras), Browser
 `http://127.0.0.1:8765/`. Daten liegen im Datenstamm `%USERPROFILE%\LocalDartsData`, nie im Repository.
+
+Autostart nach Windows-Login: `tools\Install-Autostart.ps1` (Entfernen mit `-Remove`); Serverlogs unter
+`%USERPROFILE%\LocalDartsData\live501\logs` (die neuesten 10).
