@@ -971,3 +971,6 @@ zuerst die eingefügten Hinweise lesen.
   Codex-Limit bis 27.11. 12:21. Temp-Worktree `%TEMP%\pk18a-review5-baseline-729aa58` noch registriert (sauber).
   Vorschlag Runde 6 (nach Freigabe): M1 Epoche bei frischem LEER erneuern, M2 Widerrufsprüfung auf gefalteten Zustand,
   M3 `renderSession()` wiederherstellen + Aside-Layout, N1 Matrix-Orakel gegen unabhängigen Kontext, N2 fail-closed.
+- **22.11.: Entwicklung unterbrochen (Nutzer, unabhängige Gesamtüberprüfung).** Git-Sicherung: `docs/SICHERUNG-2026-11-22.md`,
+  Tags `sicherung-2026-11-22-vor-gesamtpruefung` (Integrationsbranch) und `sicherung-2026-11-22-pk18a-r5` (`f97e151`).
+  Nutzer erstellt ZIP-Sicherung selbst. Keine weitere Arbeit ohne neue Anweisung.
