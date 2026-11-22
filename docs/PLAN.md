@@ -1,6 +1,6 @@
 # Plan: Bereinigung, Vereinfachung, Fertigstellung (ab 22.11.2026, E-66)
 
-Einziger gültiger Arbeitsplan. Ältere Pläne (`docs/04-entwicklungsplan.md`, PK-Listen in `TASKS.md` vor dem 22.11.) sind
+Einziger gültiger Arbeitsplan. Ältere Pläne (`docs/archiv/04-entwicklungsplan-historisch.md`, `docs/archiv/TASKS-bis-2026-11-22.md`) sind
 historisch. Stand der Pakete: `docs/TASKS.md`; laufende Arbeit: `docs/HANDOFF.md`.
 
 ## Ziel
@@ -50,7 +50,7 @@ Anforderungen v0.2 – nicht möglichst viel neuer Code.
 | B2.3 | Entwicklungsmodule (`dataset`, `evaluation`) vom Live-Pfad trennen, Abhängigkeiten prüfen | Normal | OFFEN |
 | B2.4 | Teststruktur: Dateien nach Verhalten statt Review-Runde, Marker (`realdata`, `sweep`, `browser`), schnelle Kernsuite; keine Assertion entfällt (Testliste-Vergleich) | Normal | OFFEN |
 | B2.5 | Ein Backup-Weg (DB, Kalibrierung, Captures, inkrementell nach Hash; E-62) | Kritisch | OFFEN |
-| B2.6 | Doku vereinheitlichen: `CLAUDE.md`, `STATUS`, `TASKS`, `HANDOFF` kompakt; Architektur-Ist-Stand; überholte Pläne ins Archiv | Doku | LÄUFT |
+| B2.6 | Doku vereinheitlichen: `CLAUDE.md`, `STATUS`, `TASKS`, `HANDOFF` kompakt; Architektur-Ist-Stand; überholte Pläne ins Archiv | Doku | FERTIG (Basis; laufend pflegen) |
 
 ## Phase 3 – Fertigstellung
 Funktionsumfang aus der Anforderungsabdeckung (`docs/ANFORDERUNGEN-ABDECKUNG.md`, folgt). Reihenfolge: zuerst was den
