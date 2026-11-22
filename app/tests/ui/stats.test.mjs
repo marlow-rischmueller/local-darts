@@ -37,3 +37,18 @@ test("Checkout-Quote wird als Prozent angezeigt", () => {
   assert.equal(rows[0].checkout, "25 %");
   assert.equal(rows[0].highestFinish, 40);
 });
+
+test("viewModel liefert Average je Spieler und Statistikzeilen nur mit Statistik", async () => {
+  const { viewModel } = await import("../../src/localdarts/server/static/logic.js");
+  const state = {
+    match_id: "m1", status: "BEENDET", revision: 3, current_player: "Anna", current_visit_id: "v1",
+    scores: { Anna: 0, Ben: 120 }, legs: { Anna: 1, Ben: 0 }, sets: { Anna: 1, Ben: 0 }, darts: [], warnings: [],
+  };
+  const withStats = viewModel(state, null, null, { stats });
+  assert.equal(withStats.players[0].average, "Ø 150,50");
+  assert.equal(withStats.players[1].average, "Ø –");
+  assert.equal(withStats.statsRows.length, 2);
+  const without = viewModel(state, null, null, {});
+  assert.equal("average" in without.players[0], false);
+  assert.deepEqual(without.statsRows, []);
+});
