@@ -961,3 +961,13 @@ zuerst die eingefügten Hinweise lesen.
   Worktree `%TEMP%\pk18a-review5-baseline-729aa58` (detached `729aa58`) angelegt, noch registriert – nach Abschluss des Reviews
   per `git worktree remove` entfernen (eigener Temp-Worktree, nicht löschen ohne Bedarf). Fortsetzung: `codex exec resume
   01a20254-… ` mit `.local/reviews/review-resume-limit-3.md`-analogem Auftrag. Nutzerentscheidung zum Vorgehen angefragt.
+- **PK-18a Nachprüfung 5 (Opus, E-65): NACHBESSERN** (`.local/reviews/pk18a-review-5-opus.md`, Proben
+  `%TEMP%\pk18a-review5-opus\`). Sicherheit hält (keine Umgehung des Nachweiskontexts, Review-4-HOCH behoben, Mutationen
+  erkannt). Befunde: **M1** L2-Regression nach früherem Ausfall (`mark_ready_epoch` nicht erneuert → Auto-Darts `stale_evidence`,
+  fail-closed, Dart ohne Nachtrag verloren); **M2** Widerrufsprüfung `Match.replay` unter globalem Lock O(Visits²) (5 004 Ereignisse
+  31,9 s, typ. Spiel ≈ 1 s); **M3** Browser-Regressionen aus PK-18a (`89d7dbb` `app.js:222` render statt renderSession → Polling
+  umgeht Backoff; `385eafa` Aside → 740 px); N1 Matrix erkennt Kernmutationen nicht; N2 `_set_ready` ohne Sitzung.
+  **Stand: Manager wartet laut Nutzer (E-65) auf weitere Instruktionen.** Keine laufenden Agenten/Codex-Sessions.
+  Codex-Limit bis 27.11. 12:21. Temp-Worktree `%TEMP%\pk18a-review5-baseline-729aa58` noch registriert (sauber).
+  Vorschlag Runde 6 (nach Freigabe): M1 Epoche bei frischem LEER erneuern, M2 Widerrufsprüfung auf gefalteten Zustand,
+  M3 `renderSession()` wiederherstellen + Aside-Layout, N1 Matrix-Orakel gegen unabhängigen Kontext, N2 fail-closed.
