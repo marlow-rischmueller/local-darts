@@ -11,6 +11,10 @@ Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`
   Vision 83 Dateien 4 671 bestanden, 3 Skip, 4 erwartete `xfail`, **1 Fehlschlag** (`test_live.py::
   test_user_interrupt_during_api_recording_closes_cleanly`, danach 10/10 + Datei grün → nicht deterministisch); Safety-Sweep
   94 + 1 Skip (10:42 min); App 1 791 bestanden/4 Skip (12:13 min); Node 364/364. JUnit je Datei als Testliste.
+- **Replay-Referenz B0.4** (23.11., Code `04184c7`, REPLAY, `.local/baseline-2026-11-22/replay-178929a/`): 443 Darts aus
+  allen Captures (07./12./13./21.11.); bestätigt Feld 19/25 + 17/18 + 35/35 richtig, **0 falsch SICHER**; 314 Abweichungen
+  zum Live-Ergebnis (bekannte Grenze des Standbild-Replays, `docs/m3/PK-16j-replay-werkzeug.md`). Vergleich künftiger
+  Stände: `pk16j_replay.py compare <referenz> <neu>`; maßgeblich ist Gleichheit je Dart, nicht die Live-Trefferquote.
 - **Bekannte Defekte:** Aufnahmewerkzeug: Strg+C kann `frames.csv` eine Zeile mehr als `session.json` hinterlassen (D1, selten); Leerbild mit Hand angenommen (B5 → P1.2), Start-Sperre durch Weißabgleich (P1.3), Kamera-Neustart
   bei Spielwechsel (P1.1), I1 (P1.4, aus Analyse, noch nicht auf Hauptlinie reproduziert).
 - **Blocker:** Codex-Wochenlimit bis 27.11.2026 12:21; Hardwaretests nur nach Bereitschaftsmeldung.
