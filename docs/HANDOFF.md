@@ -954,3 +954,5 @@ zuerst die eingefügten Hinweise lesen.
   **5 Browser-Bestandsfehler** (`test_confirmation_browser_review5/6.py` Backoff, `test_turn_status_browser.py` Layout 740>720 px)
   angeblich auch auf `c056a3c`. Manager prüft dieselben Dateien auf `feature/mvp-auto-x01`. **Nachprüfung 5 läuft** (frische Codex
   High, Prompt `.local/reviews/pk18a-review-prompt-5.md`, Log/Bericht `pk18a-review-5.*`; prüft auch Herkunft der Browserfehler).
+- Manager-Gegenprobe Browserdateien auf `feature/mvp-auto-x01` (`8b7ea57`, ohne PK-18a): review5 7/7, review6 7/7,
+  turn_status 5/5 grün → die 5 Fehler stammen vermutlich aus PK-18a (Layout 740 px eher UI-Änderung als Timing); Review 5 klärt.
