@@ -10,6 +10,14 @@ from localdarts_vision.detection.observe import CameraObservation
 from pk16k_band_cases import avail_specs, safety_specs, droop_specs, full, spec
 from pk16k_band_helpers import run_spec, paths
 from test_pk16k_camera_outage import Harness, no_hardware
+from pk16k_band_helpers import check_spec, phases
+import cv2
+import test_pk16k_camera_outage as outage
+from test_pk16k_assignment_invariants import use_feed
+from pk16k_band_cases import solo_completion_specs
+from pk16k_band_helpers import outcome
+from pk16k_band_cases import render, twin_specs
+from pk16k_band_helpers import DOUBLE
 
 
 @pytest.mark.parametrize("field", ("assignment_band_px", "assignment_band_solo_px", "assignment_band_review_px"))
@@ -168,3 +176,158 @@ def test_solo_none_uses_basic_band_and_review_width_is_independent():
     obs = CameraObservation("S16", True, "ok", 200, axis[0], axis, None, None)
     assert not machine._band_explains(known, "S16", obs, True)
     assert machine._band_explains(known, "S16", obs, True, width=6.)
+
+
+# ==== aus test_pk16k_band_availability.py (PK-16k Band) ====================
+# G4: Folgewürfe mit fest benannten Fehlsperren und Detektionsgrenzen.
+
+@pytest.mark.parametrize("sp", avail_specs(), ids=lambda s: s["name"])
+@paths
+@phases
+def test_availability_spec(monkeypatch, sp, timed, ticks):
+    check_spec(monkeypatch, sp, timed, ticks)
+
+
+# ==== aus test_pk16k_band_droop.py (PK-16k Band) ====================
+# G4: Nachsacken bleibt im vorhandenen Wackelpfad.
+
+@pytest.mark.parametrize("sp", droop_specs(), ids=lambda s: s["name"])
+@paths
+@phases
+def test_droop_spec(monkeypatch, sp, timed, ticks):
+    check_spec(monkeypatch, sp, timed, ticks)
+
+
+# ==== aus test_pk16k_band_grid.py (PK-16k Band) ====================
+# G4: die beiden dichten Verdeckungsraster wieder 2/20, beide Pfade/Versätze.
+
+def occluded(original, offset, scene, index):
+    frames = original("empty", index)
+    for k, cid in enumerate(outage.IDS):
+        dx, dy = ((-80, 50), (0, 100), (80, 50))[k]
+        if scene in ("first", "second", "throw", "tail") and cid in ("S15", "S16"):
+            cv2.line(frames[cid], (128, 97), (128 + dx, 97 + dy), (210, 210, 210), 6)
+        if scene in ("second", "throw", "tail") and cid in ("S15", "S20"):
+            tip = (128 + offset[0], 97 - offset[1])
+            cv2.line(frames[cid], tip, (tip[0] + dx, tip[1] + dy), (210, 210, 210), 6)
+        if scene == "throw" and cid in ("S15", "S20"):
+            cv2.rectangle(frames[cid], (100, 20), (160, 40), (150, 150, 150), -1)
+        if scene == "tail" and cid == "S20":
+            x = 15 if index % 2 else 100
+            cv2.rectangle(frames[cid], (x, 20), (x + 60, 40), (150, 150, 150), -1)
+    return frames
+
+
+@paths
+@pytest.mark.parametrize("delay", (0, 2))
+@pytest.mark.parametrize("tail", (False, True), ids=("common", "later-single"))
+def test_dense_occlusion_grid(monkeypatch, timed, delay, tail):
+    original = outage.images
+    blocked, booked = [], []
+    for offset in outage.DENSE_GRID:
+        with monkeypatch.context() as patch:
+            patch.setattr(outage, "images", lambda scene, index:
+                          occluded(original, offset, scene, index))
+            worker = outage.Harness({"S20": delay} if delay else None)
+            machine = use_feed(worker, timed, patch)
+            worker.hold("first", 18)
+            assert len(worker.messages("dart")) == 1
+            worker.step("throw")
+            if tail:
+                worker.hold("tail", 5)
+            worker.hold("second", 18)
+            darts = worker.messages("dart")
+            assert len(darts) <= 2
+            assert all(d["quality"] != "SICHER" for d in darts[1:])
+            if machine._board_evidence == "kamera_zuordnung_unklar":
+                assert len(darts) == 1
+                blocked.append(offset)
+            else:
+                assert len(darts) == 2 and machine.state == "RUHE"
+                booked.append(offset)
+    assert set(blocked) == {(-4, -3), (4, 3)}
+    assert len(booked) == 18
+
+
+# ==== aus test_pk16k_band_safety.py (PK-16k Band) ====================
+# G4: jede Selbstveränderung, einschließlich aktiver Zwillingsgrenzen.
+
+@pytest.mark.parametrize("sp", safety_specs(), ids=lambda s: s["name"])
+@paths
+@phases
+def test_safety_spec(monkeypatch, sp, timed, ticks):
+    check_spec(monkeypatch, sp, timed, ticks)
+
+
+# ==== aus test_pk16k_band_solo_completion.py (PK-16k Band) ====================
+# Review 6 HOCH 1: Vervollständigung eines nur in einer Kamera gebuchten Darts.
+#
+# Erwartung aus der Physik, nicht aus dem Code: Wird dieselbe Sicht nur vollständiger
+# (optional mit späten Sichten), ist das derselbe ruhende Dart → nie eine zweite Buchung
+# (Sperre zulässig). Echte Folgedarts außerhalb der K-Geraden bzw. weiter als L_max
+# werden gebucht; der kollineare Folgedart vor der Spitze in nur einer Kamera ist der
+# Zwilling der Vervollständigung und fällt unter P-B2 (Sperre, E-56).
+
+@pytest.mark.parametrize("sp", solo_completion_specs(), ids=lambda s: s["name"])
+@paths
+@phases
+def test_solo_completion(monkeypatch, sp, timed, ticks):
+    worker, machine = run_spec(monkeypatch, sp, timed, ticks)
+    hits, locked = outcome(worker, machine)
+    if sp["expect"] == 1:
+        assert hits == 1, sp["name"]
+    elif "p_b2" in sp["tags"]:
+        assert (hits, locked) == (1, True), sp["name"]
+    else:
+        assert (hits, locked) == (2, False), sp["name"]
+
+
+@pytest.mark.parametrize("name", ("solo-follow-axial-beyond-S15", "solo-follow-lateral25-S20"))
+@paths
+def test_band_error_is_not_independent(monkeypatch, name, timed):
+    """Review 6 NIEDRIG 2: Kalibrierfehler in der Bandprüfung → Sperre, nie Buchung."""
+    from localdarts_vision.detection import machine as module
+    from localdarts_vision.calibration import CalibrationError
+    import test_pk16k_camera_outage as outage
+    from test_pk16k_assignment_invariants import use_feed
+    from pk16k_band_cases import render
+
+    sp = next(s for s in solo_completion_specs() if s["name"] == name)
+    original = outage.images
+    monkeypatch.setattr(outage, "images", lambda scene, index:
+                        render(sp[scene], index, original) if scene in ("A", "B") else original(scene, index))
+    worker = outage.Harness()
+    machine = use_feed(worker, timed, monkeypatch)
+    worker.hold("A", 7)
+    assert len(worker.messages("dart")) == 1
+
+    def broken(*args, **kwargs):
+        raise CalibrationError("Testfehler")
+
+    monkeypatch.setattr(module, "_dart_length_px", broken)
+    worker.hold("B", 18)
+    assert outcome(worker, machine) == (1, True)
+    views = machine.board_debug["assignment"]["views"]
+    assert views and all(v["comparisons"][0].get("error") == "kalibrierung" for v in views.values())
+
+
+# ==== aus test_pk16k_band_twins.py (PK-16k Band) ====================
+# G3/G5: aktive Zwillingspartner statt xfail oder vorgetäuschter Trennbarkeit.
+
+@pytest.mark.parametrize("pair", twin_specs(), ids=lambda pair: pair[0]["name"])
+@paths
+@phases
+def test_twins_are_decided_equally(monkeypatch, pair, timed, ticks):
+    original = outage.images
+    a, b = pair
+    for cid in outage.IDS:
+        left = render(a['B'], 0, original)[cid]
+        right = render(b['B'], 0, original)[cid]
+        assert np.count_nonzero(np.any(left != right, axis=2)) < 120
+    results = []
+    for sp in pair:
+        with monkeypatch.context() as patch:
+            worker, machine = run_spec(patch, sp, timed, ticks)
+            results.append(outcome(worker, machine))
+    assert results[0] == results[1]
+    assert results[0] == ((2, False) if a['name'] in DOUBLE else (1, True))

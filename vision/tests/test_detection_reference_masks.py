@@ -4,6 +4,7 @@ Feste Reviewbilder: Seed 3 / Index 0. Keine Hardware, Daten oder privaten
 Maschinenattribute; ein zweiter Wurf bzw. das ursprüngliche Leerbild weist
 beobachtbar nach, dass eine Struktur nicht zur Leerreferenz geworden ist.
 """
+# ==== aus test_pk16c_review1.py (Review 1, PK-16c; Datei umbenannt) ====
 import math
 
 import cv2
