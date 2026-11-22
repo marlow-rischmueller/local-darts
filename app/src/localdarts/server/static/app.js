@@ -1,4 +1,4 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
@@ -36,6 +36,8 @@ const app = {
   live: null,
   report: null,
   multiplier: 1,
+  keys: keyEntryInit(),  // F3.8a: Tastatureingabe (logic.js keyEntry)
+  keyTimer: null,
   correcting: null,
   inputVisit: null,
   inputGen: 0,
@@ -440,7 +442,8 @@ function render() {
   const ended = vm.status === "BEENDET" || vm.status === "ABGEBROCHEN";
   const idx = app.correcting ? vm.visit.slots.findIndex((s) => s.dartId === app.correcting) : -1;
   if (app.correcting && idx < 0) app.correcting = null;
-  $("pad-hint").textContent = idx >= 0 ? `Dart ${idx + 1} korrigieren: neues Feld wählen` : "Dart eingeben";
+  const keyText = keyEntryText({ ...app.keys, multiplier: app.multiplier });
+  $("pad-hint").textContent = (idx >= 0 ? `Dart ${idx + 1} korrigieren: neues Feld wählen` : "Dart eingeben") + (keyText ? ` · ${keyText}` : "");
   $("cancel-correct").hidden = idx < 0;
   const lock = ended;
   for (const b of document.querySelectorAll("#mult button")) {
@@ -851,7 +854,57 @@ function onKeyDown(ev) {
     return;
   }
   const result = dispatchCorrection({ type: "key", key: ev.key, shift: ev.shiftKey });
-  if (result.handled) { ev.preventDefault(); ev.stopPropagation(); }
+  if (result.handled) { ev.preventDefault(); ev.stopPropagation(); return; }
+  if (keyEntryAllowed(ev)) {
+    const r = keyEntry({ ...app.keys, multiplier: app.multiplier }, ev.key, Date.now(), ev);
+    if (r.action.type !== "none") { ev.preventDefault(); ev.stopPropagation(); }
+    applyKeyEntry(r);
+  }
+}
+
+/* F3.8a: Tastatureingabe endet in denselben Funktionen wie die Knöpfe (submitSegment, Multiplikator).
+   Vorrang haben Spielende, laufende Korrekturgeste und laufende Korrektur. */
+function keyEntryAllowed(ev) {
+  if (ev.repeat || !app.state) return false;
+  if (["BEENDET", "ABGEBROCHEN"].includes(app.state.status)) return false;
+  if (app.gesture.mode !== "idle" && app.gesture.mode !== "selected") return false;
+  return !correctionBusy();
+}
+
+function clearKeyTimer() {
+  if (app.keyTimer !== null) { clearTimeout(app.keyTimer); app.keyTimer = null; }
+}
+
+function runKeyAction(action) {
+  for (let a = action; a; a = a.then) {
+    if (a.type === "multiplier") {
+      app.multiplier = a.value;
+      app.inputGen++;
+      if (app.multiplier !== 1 && app.state) app.inputVisit = app.state.current_visit_id;
+    } else if (a.type === "submit") {
+      if (!app.correcting && app.inflight.has("dart")) { show($("notice"), "Vorige Eingabe wird noch gespeichert. Bitte erneut eingeben."); continue; }
+      submitSegment(a.segment);
+    } else if (a.type === "reject") {
+      show($("notice"), "Triple Bull gibt es nicht.");
+    }
+  }
+}
+
+function applyKeyEntry(r) {
+  clearKeyTimer();
+  app.keys = r.state;
+  runKeyAction(r.action);
+  if (app.keys.digit !== null) {
+    app.keyTimer = setTimeout(() => {
+      app.keyTimer = null;
+      if (!keyEntryAllowed({})) { app.keys = keyEntryInit(); render(); return; }
+      const t = keyEntryTimeout({ ...app.keys, multiplier: app.multiplier }, Date.now());
+      app.keys = t.state;
+      runKeyAction(t.action);
+      render();
+    }, KEY_ENTRY_WAIT_MS);
+  }
+  render();
 }
 
 function renderDiagnostics() {
