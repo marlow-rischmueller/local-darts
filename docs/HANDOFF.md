@@ -14,13 +14,12 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Weiter erledigt: Anforderungsabdeckung `docs/ANFORDERUNGEN-ABDECKUNG.md` (Sonnet-Subagent `a81e5bed22628bdd8`, nur
   lesend; Manager korrigierte veraltete Messangabe 14/90 → Live-Test 1), Phase-3-Pakete F3.1–F3.10 in `PLAN.md`,
   P1.1-Spezifikation `docs/pakete/P1.1-dauerbetrieb.md`, B2.2 Teil 1 (fünf Einmalwerkzeuge entfernt, `da5e787`).
-- P1.4/I1: Fund stammt aus PK-18a-Analyse (`.local/pk18a/design2/ANALYSE.md`). Mögliche Hauptlinien-Abschwächung:
-  `_resend_leer` unterdrückt das erste LEER eines neuen Prozesses bei erster Marke; LEER über `feed` nach Neustart
-  (Referenz = belegtes Board) aber denkbar, `Match._closes` prüft nur `occupied`. → Reproduktionstest (App+Worker-Fake)
-  nach Ende der Ausgangsmessung schreiben.
+- **I1 auf Hauptlinie bestätigt** (Worker-Reproduktion rot, `.local/p14/test_i1_restart_leer.py`, Kopie in
+  `docs/pakete/`). E-69: Reihenfolge P1.4 → P1.2a → P1.1 → P1.2b → P1.3; Spezifikationen `docs/pakete/P1.*.md` fertig.
+- B0.3 Zwischenstand: Safety-Sweep 94 + 1 Skip grün (10:42 min).
 - **Laufend:** B0.3 Ausgangsmessung `.local/baseline-2026-11-22/run.sh` (Hintergrund, Start 23:20, auf Arbeitsverzeichnis
   → bis Ende keinen getesteten Code ändern).
-- **Als Nächstes:** B0.3 auswerten → I1-Reproduktion → B0.4 Replay-Referenz (`vision/tools/pk16j_replay.py replay|compare`
+- **Als Nächstes:** B0.3 auswerten → Codex-Aufträge P1.4/P1.2a/P1.1 aus den Spezifikationen → B0.4 Replay-Referenz (`vision/tools/pk16j_replay.py replay|compare`
   über alle Sitzungen in `%USERPROFILE%\LocalDartsData\live501\captures`) → B2.2 Rest/B2.4 → Codex-Aufträge P1.1–P1.4
   (ab 27.11. 12:21).
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
