@@ -65,7 +65,7 @@ kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Detail
 | F3.5 | Kamera-Diagnose und -Zuordnung im UI (CAM-003/004/006, DET-008, PERF-003) | Normal | OFFEN |
 | F3.6 | Kalibrierung im UI geführt, Versionierung, Kalibrierversion im Match (CAL-001..010, DATA-BASE-002) | Kritisch (Erkennung) | OFFEN |
 | F3.7 | Betrieb: Autostart, Update/Rollback lokal, Pause/Unterbrechung, Regelhilfe (OPS-001/002/003/005, GAME-012/013, RULE-002) | Normal | F3.7a Autostart FERTIG `db2a78b` (Einrichten nach Bereitschaftsmeldung); F3.7b Update/Rollback/Installation OFFEN |
-| F3.8 | UI: TV/Mobil-Feinschliff, S/D/T-Kürzel, Barrierefreiheit (UI-001/002/005/007/008/011/014) | Normal | OFFEN |
+| F3.8 | UI: TV/Mobil-Feinschliff, S/D/T-Kürzel, Barrierefreiheit (UI-001/002/005/007/008/011/014) | Normal | IMPL F3.8a Tastatur (`docs/pakete/F3.8a-tastatureingabe.md`) |
 | F3.9 | Bots (BOT-001) | Normal | OFFEN |
 | F3.10 | SOLL/KANN-Modi (Cricket, Around the Clock u. a.) und weitere Statistiken – nach MVP-Abnahme | Normal | ZURÜCKGESTELLT |
 

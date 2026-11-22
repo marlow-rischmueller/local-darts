@@ -22,6 +22,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **Laufend:**
   - B2.4 Testzusammenführung (nicht-Browser): Sonnet-Subagent im Worktree `.local/worktrees/b24` (Branch `chore/b24-tests`,
     venv-Junctions), Belege `.local/b24/`; danach Manager-Diff + Vergleich der Testlisten.
+  - F3.8a Tastatureingabe (Spez. `docs/pakete/F3.8a-tastatureingabe.md`): Sonnet-Subagent im Worktree
+    `.local/worktrees/f38a` (Branch `feature/f38a-tastatur`); Browsertests danach allein durch den Manager.
 - F3.3 integriert (`84bb004`, Sonnet-Subagent, Manager-Diff): `game/stats.py`, `/api/matches/{id}/stats(.csv)`, Bericht,
   UI (Ø in Spielerzeile, Block bei Spielende). Festlegungen: 100+/140+ kumulativ, Finish-Möglichkeit = Rest ≤ 170 und laut
   `checkout_hint` lösbar. Edge-Browsertests nach B2.4 allein laufen lassen. Worktree/Branch entfernt.
