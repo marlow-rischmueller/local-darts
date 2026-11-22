@@ -949,3 +949,8 @@ zuerst die eingefügten Hinweise lesen.
 - **~06:00 Codex-Limit bis 09:09:** PK-18a Runde 5 (Session `01a20180-e21f-7cf0-a37d-a6e02b9cf191`) hat `f97e151` committet und
   `.local/pk18a/r5/BERICHT.txt` angelegt, aber keinen Abschlussbericht. `.local/prompts/resume-after-limit-5.sh` setzt ab 09:12
   fort (Log `pk18a-impl-5b.log`, Bericht `pk18a-impl-5.md`). **Endet die Manager-Session vorher: Skript von Hand starten.**
+- **PK-18a Runde 5 fertig `f97e151`** (Bericht `.local/reviews/pk18a-impl-5.md`, Belege `.local/pk18a/r5/`): Herkunftskontext
+  umgesetzt; laut Bericht neue Tests rot→2× grün, Matrix 5140 Zellen inkl. ohne Widerruf, 4 Mutationen rot, 2355 Tests grün;
+  **5 Browser-Bestandsfehler** (`test_confirmation_browser_review5/6.py` Backoff, `test_turn_status_browser.py` Layout 740>720 px)
+  angeblich auch auf `c056a3c`. Manager prüft dieselben Dateien auf `feature/mvp-auto-x01`. **Nachprüfung 5 läuft** (frische Codex
+  High, Prompt `.local/reviews/pk18a-review-prompt-5.md`, Log/Bericht `pk18a-review-5.*`; prüft auch Herkunft der Browserfehler).
