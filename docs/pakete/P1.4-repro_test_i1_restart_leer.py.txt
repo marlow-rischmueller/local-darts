@@ -1,0 +1,40 @@
+"""P1.4/I1 Reproduktion (Hauptlinie): Ein neu gestarteter Worker nimmt ein belegtes Board als Leer-Referenz
+und meldet ab der zweiten Marke LEER. Erwartet (Sicherheitsregel): kein LEER, solange die Darts stecken."""
+from __future__ import annotations
+
+import io, json, sys
+from pathlib import Path
+from types import SimpleNamespace
+
+_V = Path(__file__).resolve().parents[2] / "vision"
+sys.path[:0] = [str(_V / "src"), str(_V / "tests")]
+from localdarts_vision.detection import DetectionMachine  # noqa: E402
+from machine_helpers import DT, S20, Scene, make_calibrations, render_all  # noqa: E402
+
+SEED = 3
+
+
+def _messages(worker, kind):
+    return [m for line in worker._stdout.getvalue().splitlines() if (m := json.loads(line))["type"] == kind]
+
+
+def test_restarted_worker_does_not_report_leer_while_darts_remain():
+    from localdarts_vision import live
+
+    occupied = render_all(Scene((S20,)), SEED, 0)
+    worker = live._Worker(SimpleNamespace(fps=10), io.StringIO(), io.StringIO(), io.StringIO(),
+                          None, lambda: 0.0, lambda _s: None)
+    worker._calibrations = make_calibrations()
+    # wie _arm() nach Neustart: aktueller (belegter) Bildsatz wird Leer-Referenz
+    worker._machine = DetectionMachine(worker._calibrations)
+    worker._machine.set_empty_reference(occupied)
+    worker._handle_line(json.dumps({"type": "reset_visit", "visit_id": "v1", "binding": 1}))  # Bridge nach Start
+    tick = 0
+    for _ in range(40):
+        worker._step(occupied, tick * DT, worker._rebinds); tick += 1
+    # z. B. Korrektur im UI -> neue Revision -> bind
+    worker._handle_line(json.dumps({"type": "bind", "binding": 2}))
+    for _ in range(10):
+        worker._step(occupied, tick * DT, worker._rebinds); tick += 1
+    leer = [m for m in _messages(worker, "board") if m["board"] == "LEER"]
+    assert leer == [], f"LEER trotz steckendem Dart: {leer}"

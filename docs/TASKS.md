@@ -13,7 +13,7 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 | P1.1 | Dauerhafter Kamerabetrieb (E-68) | Kritisch | B0.3 | VORBEREITEN; Umsetzung BLOCKIERT (Codex bis 27.11.) |
 | P1.2 | Leer-Referenz nur mit Nutzerbestätigung + Objektveto (ex PK-18e, E-63) | Kritisch | P1.1 | OFFEN |
 | P1.3 | Erholung bei globaler Helligkeits-/Farbänderung, Ursache Sperre 19:06 (ex PK-18f) | Kritisch | P1.1 | OFFEN |
-| P1.4 | I1: LEER nach Worker-Ausfall schließt keinen Durchgang | Kritisch | – | OFFEN (zuerst Reproduktion auf Hauptlinie) |
+| P1.4 | I1: LEER nach Worker-Neustart schließt keinen Durchgang (`docs/pakete/P1.4-i1-neustart-leer.md`) | Kritisch | – | VORBEREITET (Worker reproduziert, Spielseite per Code); vor P1.1 |
 | B2.1 | Ungenutzte Erkennungsoptionen entfernen | Kritisch | B0.4 | OFFEN |
 | B2.2 | Ein Replay-/Auswertungswerkzeug; `pk10_*` entfernen | Normal | B0.4 | OFFEN |
 | B2.3 | `dataset`/`evaluation` vom Live-Pfad trennen | Normal | B2.2 | OFFEN |
