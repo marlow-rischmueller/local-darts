@@ -124,7 +124,7 @@ def test_correction_changes_statistics():
     assert stats_of(game)["match"]["A"]["count_180"] == 1
     assert game.correct(darts[2].dart_id, "S20").status == ACCEPTED
     a = stats_of(game)["match"]["A"]
-    assert (a["points"], a["average"], a["count_180"], a["count_100"]) == (100, 100.0, 0, 1)
+    assert (a["points"], a["average"], a["count_180"], a["count_140"], a["count_100"]) == (140, 140.0, 0, 1, 1)
 
 
 def test_removed_dart_does_not_count():

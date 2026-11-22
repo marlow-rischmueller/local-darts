@@ -78,6 +78,7 @@ def test_stats_identical_after_restart(tmp_path, clock):
         mid = new_match(first)["match_id"]
         play(first, mid)
         before = first.get(f"/api/matches/{mid}/stats").json()
+        assert before["stats_version"] == 1
         before_csv = first.get(f"/api/matches/{mid}/stats.csv").text
     with make_client(make_app(tmp_path, clock)) as second:
         assert second.get(f"/api/matches/{mid}/stats").json() == before

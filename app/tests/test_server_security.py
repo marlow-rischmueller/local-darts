@@ -196,7 +196,8 @@ def test_declared_oversize_is_refused_before_reading(tmp_path, clock):
 
 # --- Antwort-Header -------------------------------------------------------
 
-@pytest.mark.parametrize("path", ["/api/health", "/api/matches", "/api/matches/nope"])
+@pytest.mark.parametrize("path", ["/api/health", "/api/matches", "/api/matches/nope", "/api/matches/nope/stats",
+                                  "/api/matches/nope/stats.csv"])
 def test_api_security_headers(client, path):
     r = client.get(path)
     assert r.headers["x-content-type-options"] == "nosniff"
