@@ -254,7 +254,7 @@ def test_view_removed_and_restored_darts():
 
 
 def test_view_no_hint_after_game_end_and_in_conflict():
-    from test_pk01_nachbesserung import conflict_game
+    from test_corrections import conflict_game
 
     game = driver(("A",))
     game.win_leg("A")
