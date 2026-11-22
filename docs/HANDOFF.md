@@ -17,6 +17,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **I1 auf Hauptlinie bestätigt** (Worker-Reproduktion rot, `.local/p14/test_i1_restart_leer.py`, Kopie in
   `docs/pakete/`). E-69: Reihenfolge P1.4 → P1.2a → P1.1 → P1.2b → P1.3; Spezifikationen `docs/pakete/P1.*.md` fertig.
 - B0.3 und B0.4 fertig (siehe STATUS): alles grün bis auf seltenen Fehlschlag D1 im Aufnahmewerkzeug.
+- D1 behoben (`c51af92`): Recorder bucht je Kamera atomar, `close()` schließt angefangenen Frame genau einmal ab; 5 neue
+  Tests (Abbruch an jeder Stelle), Aufnahme-Testdateien 240 grün, `test_live.py` 5× grün. Codex-Review ab 27.11. nachholen.
 - **Laufend:**
   - B2.4 Testzusammenführung (nicht-Browser): Sonnet-Subagent im Worktree `.local/worktrees/b24` (Branch `chore/b24-tests`,
     venv-Junctions), Belege `.local/b24/`; danach Manager-Diff + Vergleich der Testlisten.
