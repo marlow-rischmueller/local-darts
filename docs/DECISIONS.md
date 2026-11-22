@@ -136,3 +136,28 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   Ergebnisse fest. Nach dieser Prüfung erstellst du einen vollständigen Bericht und wartest dann auf weitere Instruktionen von mir.“
 - Folge: frische Opus-High-Session als unabhängiger Reviewer (nur lesen/testen), Auftrag wie `.local/reviews/pk18a-review-prompt-5.md`.
   Keine weitere Implementierung, keine Integration ohne neue Anweisung. E-30/Codex-Limit-Regel gilt danach unverändert weiter.
+
+## E-66 (22.11.2026, Nutzer): Bereinigung, Vereinfachung und Fertigstellung – Entwicklungsfreigabe
+- Grundlage: unabhängige Gesamtanalyse vom 22.11.2026 (Kernbefund: Erkennung im Live-Test 1 bei 101/105, Hauptproblem ist
+  Komplexität aus verteilter Buchungsfreigabe, Prozessaufwand und vermischten Entwicklungswerkzeugen). Plan: `docs/PLAN.md`.
+- Ziel: einfache, zuverlässige, wartbare Software mit allen Funktionen aus Pflichtenheft und Produktarchitektur.
+- Manager arbeitet eigenständig, entscheidet technisch selbst und dokumentiert; keine Genehmigung je Paket.
+- **PK-18a geparkt** (Branch und Tag `sicherung-2026-11-22-pk18a-r5` bleiben). Architektur unabhängig prüfen; einfachste
+  nachweisbar zuverlässige Lösung, keine unnötigen Komplettumbauten.
+- Kameras starten mit der Software und bleiben über Spielwechsel bereit; Erkennung/Buchung davon getrennt, nur bei gültigem
+  Spiel- und Boardzustand. Offline-Tests ohne Hardware; Ressourcen des Dell beachten.
+- **Prüfaufwand nach Risiko (ersetzt die Pauschalregel aus E-30):** unabhängiges Review für Erkennung, Kameraverwaltung,
+  Spielzustand/Buchung und Datenintegrität; leichtere Prüfung (Tests + Manager-Diff) für UI, Werkzeuge, Doku, verhaltensneutrale
+  Bereinigung. Testanforderungen nie zur Freigabe abschwächen. Bei wiederholtem Scheitern Ansatz grundsätzlich prüfen (E-45 bleibt).
+- Git-Bereinigung freigegeben nach Prüfung: integrierte Branches/Worktrees, temporäre Artefakte. Verboten: erzwungene Löschungen,
+  Änderungen an Sicherungstags, Löschen von Rohaufnahmen, bestätigter Ground Truth, benötigter Kalibrierung; kein Push, kein
+  Merge nach `main`, keine Netzwerktransfers. Echte Kameratests nur nach Bereitschaftsmeldung.
+- Codex für Implementierung und Reviews, sobald das Limit es erlaubt (frei ab 27.11.2026 12:21); bis dahin Analyse, Doku und
+  risikoarme Verbesserungen durch den Manager.
+
+## E-67 (22.11.2026, Manager): Produktive Kalibrierung im Datenstamm
+- Kopie `.local/kalibrierung/2026-11-06_abend` → `%USERPROFILE%\LocalDartsData\calibration\2026-11-06_abend` (40 Dateien,
+  SHA256 identisch, Liste `…\calibration\2026-11-06_abend.sha256`). `Start-Live501.ps1`/`Backup-Live501.ps1` nutzen sie als Vorgabe.
+- Original in `.local` bleibt vorerst unverändert (Testdaten `LOCALDARTS_TEST_DATA=<Repo>\.local` verweisen darauf).
+- Grund: produktive Daten gehören nicht in den Scratch-Bereich (Projektregel), Risiko beim Aufräumen. Verworfen: Verschieben
+  ohne Kopie (bricht Echtdatentests), Kalibrierung ins Repo (Maschinenkonfiguration gehört nicht nach Git).
