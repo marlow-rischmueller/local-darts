@@ -121,3 +121,66 @@ def test_perf_counter_clock_is_monotonic():
     a, b = clock.now_ns(), clock.now_ns()
     assert b >= a
     assert clock.describe()["monotonic"] is True
+
+
+# D1 (23.11.2026): Ein Abbruch (Strg+C) an jeder Stelle von write() hinterlässt eine prüfbare Sitzung:
+# Bild, Indexzeile, Zähler und Prüfsumme in session.json passen zusammen; kein Frame doppelt oder halb.
+@pytest.mark.parametrize("where,expected_total", [
+    ("before_image", 1), ("after_image", 2), ("after_row", 2), ("in_booking", 2), ("after_booking", 2),
+])
+def test_interrupt_anywhere_in_write_leaves_consistent_session(data_root, monkeypatch, where, expected_total):
+    from localdarts_vision.recording import recorder as recorder_module
+    from localdarts_vision.recording import verify_session
+    from localdarts_vision.recording.format import SequenceDigest
+
+    armed = {"on": False}
+
+    def trip():
+        if armed["on"]:
+            armed["on"] = False
+            raise KeyboardInterrupt
+
+    original_atomic = recorder_module.write_bytes_atomic
+    original_row = Recorder._write_row
+    original_book = Recorder._book
+    original_advanced = SequenceDigest.advanced.__func__
+
+    def atomic(path, data):
+        if where == "before_image":
+            trip()
+        original_atomic(path, data)
+        if where == "after_image":
+            trip()
+
+    def row(self, cam, frame, file_rel):
+        original_row(self, cam, frame, file_rel)
+        if where == "after_row":
+            trip()
+
+    def advanced(cls, h, frame):
+        if where == "in_booking":
+            trip()
+        return original_advanced(cls, h, frame)
+
+    def book(self, cam, frame):
+        original_book(self, cam, frame)
+        if where == "after_booking":
+            trip()
+
+    monkeypatch.setattr(recorder_module, "write_bytes_atomic", atomic)
+    monkeypatch.setattr(Recorder, "_write_row", row)
+    monkeypatch.setattr(SequenceDigest, "advanced", classmethod(advanced))
+    monkeypatch.setattr(Recorder, "_book", book)
+
+    with pytest.raises(KeyboardInterrupt):
+        with Recorder(data_root, CAMS, SimulatedClock(0), session_id="d1", wall_clock=fixed_wall_clock,
+                      sequence_digest=True) as rec:
+            rec.write(Frame("cam_a", 0, 10, _image(1)))
+            rec.write(Frame("cam_b", 0, 11, None, "missing"))
+            armed["on"] = True
+            rec.write(Frame("cam_a", 1, 20, _image(2)))
+    meta = read_json(rec.session_dir / "session.json")
+    assert meta["status"] == "aborted"
+    assert meta["cameras"][0]["frames"]["total"] == expected_total
+    report = verify_session(rec.session_dir)
+    assert report.ok, report.errors

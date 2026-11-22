@@ -169,7 +169,23 @@ class SequenceDigest:
         self._hashes = {cam: hashlib.sha256() for cam in camera_ids}
 
     def update(self, frame: Any) -> None:
-        h = self._hashes[frame.camera_id]
+        self._feed(self._hashes[frame.camera_id], frame)
+
+    @classmethod
+    def advanced(cls, h: Any, frame: Any) -> Any:
+        """Kopie von `h` nach `frame`; `h` selbst bleibt unverändert (Recorder, D1)."""
+        h = h.copy()
+        cls._feed(h, frame)
+        return h
+
+    def set_hash(self, camera_id: str, h: Any) -> None:
+        self._hashes[camera_id] = h
+
+    def current(self, camera_id: str) -> Any:
+        return self._hashes[camera_id]
+
+    @staticmethod
+    def _feed(h: Any, frame: Any) -> None:
         image = frame.image
         if image is None:
             h.update(f"{frame.index},{frame.status},{frame.t_mono_ns}\n".encode("ascii"))
