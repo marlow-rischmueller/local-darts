@@ -41,6 +41,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **Laufend:** F3.1a Nachtrag per Board (Spez. `docs/pakete/F3.1a-nachtrag-board.md`): Sonnet-Subagent im Worktree
   `.local/worktrees/f31a` (Branch `feature/f31a-nachtrag`); Browsertests seriell durch den Agenten → keine weiteren Tests.
 - B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
-- **Als Nächstes:** F3.1a prüfen/integrieren; Spezifikationen F3.7b, F3.5, F3.1b (PK-18h). Ab 27.11. 12:21 Codex: P1.4 →
+- Spezifikationen F3.7b (Installation/Update/Rollback) und F3.5 (Kamera-Diagnose a/b) fertig. Codex-Aufträge vorbereitet:
+  `.local/prompts/p14-impl-1.md`, `p12a-impl-1.md`, `p11-impl-1.md`, `d1-review-1.md`.
+- **Als Nächstes:** F3.1a prüfen/integrieren → F3.5a (Sonnet) → F3.1b (PK-18h). Ab 27.11. 12:21 Codex: P1.4 →
   P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
