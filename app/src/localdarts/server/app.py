@@ -114,6 +114,11 @@ class Matches:
             self.view(match_id)  # Unknown match returns 404.
             return statistics_from_events(self.store.load_events(match_id))
 
+    def config(self, match_id: str) -> dict:
+        with self._lock:
+            self.view(match_id)  # Unknown match returns 404.
+            return dict(self.store.load_events(match_id)[0].data)
+
     def _stored(self, match_id: str) -> MatchView | None:
         try:
             return self.store.load_match(match_id).state()
@@ -307,6 +312,10 @@ def create_app(
     @app.get("/api/matches/{match_id}")
     def get_match(match_id: str) -> dict:
         return state_json(matches.view(match_id))
+
+    @app.get("/api/matches/{match_id}/config")
+    def match_config(match_id: str) -> dict:
+        return matches.config(match_id)
 
     @app.get("/api/matches/{match_id}/report")
     def match_report(match_id: str) -> JSONResponse:

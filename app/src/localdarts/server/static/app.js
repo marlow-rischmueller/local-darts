@@ -1,4 +1,4 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, rulesHelp, rememberConfig, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
@@ -1246,7 +1246,6 @@ function enterMatch(id) {
 
 /* F3.8b: Anzeigeoptionen und Regelhilfe. Speicher je Gerät, jeder Zugriff geschützt; ohne Speicher gelten Standardwerte. */
 const DISPLAY_KEY = "localdarts.display.v1";
-const CONFIG_KEY = "localdarts.matchconfigs.v1";
 function storageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
 function storageSet(key, value) { try { localStorage.setItem(key, value); } catch { /* ohne Speicher: nur für diese Sitzung */ } }
 let displayOptions = { ...DISPLAY_DEFAULTS };
@@ -1260,12 +1259,15 @@ function applyDisplay() {
   compactSticky = false;
 }
 
-function readConfigs() {
-  try { return JSON.parse(storageGet(CONFIG_KEY) || "{}") || {}; } catch { return {}; }
-}
-
-function storeConfig(id, config) {
-  storageSet(CONFIG_KEY, JSON.stringify(rememberConfig(readConfigs(), id, config)));
+/* F3.8c: Konfiguration laufender Spiele vom Server, je matchId einmal im Seitenspeicher; Fehler werden nicht gemerkt. */
+const serverConfigs = new Map();
+async function matchConfig(id) {
+  if (serverConfigs.has(id)) return serverConfigs.get(id);
+  try {
+    const r = await api("GET", `/api/matches/${encodeURIComponent(id)}/config`);
+    if (r.code === 200 && r.data && typeof r.data === "object") { serverConfigs.set(id, r.data); return r.data; }
+  } catch { /* kein Netz: Hilfe zeigt alle Varianten */ }
+  return undefined;
 }
 
 function formConfig() {
@@ -1276,8 +1278,9 @@ function formConfig() {
   };
 }
 
-function openRules() {
-  const config = app.matchId ? readConfigs()[app.matchId] : formConfig();
+async function openRules() {
+  const id = app.matchId;
+  const config = id ? await matchConfig(id) : formConfig();
   const help = rulesHelp(config);
   $("rules-title").textContent = help.title;
   show($("rules-note"), help.note);
@@ -1337,7 +1340,7 @@ async function startMatch(ev) {
   };
   try {
     const r = await api("POST", "/api/matches", body);
-    if (r.code === 201) { show($("start-msg"), ""); storeConfig(r.data.match_id, body); enterMatch(r.data.match_id); }
+    if (r.code === 201) { show($("start-msg"), ""); enterMatch(r.data.match_id); }
     else if (r.code === 503) show($("start-msg"), "Spiel nicht gespeichert. Bitte erneut versuchen.");
     else show($("start-msg"), "Spiel konnte nicht angelegt werden.");
   } catch {
