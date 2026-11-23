@@ -375,3 +375,135 @@ export function cameraOverall(live) {
   if (live.ready) return `Erkennung bereit${calibration}`;
   return `Erkennung gesperrt: ${live.reason || "Grund unbekannt"}${calibration}`;
 }
+
+/* F3.8b: Regelhilfe X01 (RULE-002). Reine Texterzeugung aus der Konfiguration, keine Spiellogik. */
+export const START_SCORES = [301, 501, 701];
+export const IN_RULES = { STRAIGHT: "Straight In", DOUBLE: "Double In", MASTER: "Master In" };
+export const OUT_RULES = { STRAIGHT: "Straight Out", DOUBLE: "Double Out", MASTER: "Master Out" };
+
+const IN_TEXT = {
+  STRAIGHT: "Jedes Feld zählt sofort, auch ein einfaches.",
+  DOUBLE: "Erst ein Treffer im Double-Ring öffnet das Spiel. Darts davor zählen nicht.",
+  MASTER: "Erst ein Treffer im Double- oder Triple-Ring öffnet das Spiel. Darts davor zählen nicht.",
+};
+const OUT_TEXT = {
+  STRAIGHT: "Das Leg endet mit jedem Treffer, der den Rest genau auf 0 bringt.",
+  DOUBLE: "Das Leg endet nur mit einem Double, das den Rest genau auf 0 bringt (das Bullseye zählt als Double).",
+  MASTER: "Das Leg endet nur mit einem Double oder Triple, das den Rest genau auf 0 bringt.",
+};
+
+function validConfig(config) {
+  if (!config || typeof config !== "object") return null;
+  const start = Number(config.start_score);
+  if (!START_SCORES.includes(start) || !(config.in_rule in IN_RULES) || !(config.out_rule in OUT_RULES)) return null;
+  const count = (v) => (Number.isInteger(Number(v)) && Number(v) >= 1 ? Number(v) : 1);
+  return {
+    start_score: start, in_rule: config.in_rule, out_rule: config.out_rule,
+    legs_to_win_set: count(config.legs_to_win_set), sets_to_win_match: count(config.sets_to_win_match),
+  };
+}
+
+const CORRECTION_TEXT = "Ein falscher Dart wird angetippt und dann mit Multiplikator und Zahl neu eingegeben oder auf dem Board verschoben. "
+  + "Falsches Ereignis entfernen nimmt einen Dart zurück, Korrektur rückgängig stellt die Eingabe davor wieder her. "
+  + "Der Spielstand wird nach jeder Korrektur komplett neu berechnet.";
+
+function exampleLines(c) {
+  const open = c.in_rule === "DOUBLE";
+  const after = c.start_score - (open ? 160 : 180);
+  const first = open
+    ? `Aufnahme D20, T20, T20 = 160 Punkte (das Double öffnet): ${c.start_score} - 160 = ${after}.`
+    : `Aufnahme T20, T20, T20 = 180 Punkte: ${c.start_score} - 180 = ${after}.`;
+  const finish = { STRAIGHT: "Checkout: Bei Rest 20 beendet S20 das Leg.",
+    DOUBLE: "Checkout: Bei Rest 40 beendet D20 das Leg.",
+    MASTER: "Checkout: Bei Rest 60 beendet T20 das Leg." }[c.out_rule];
+  const bust = { STRAIGHT: "Überworfen: Bei Rest 20 ergibt T20 minus 40, die Aufnahme zählt nicht.",
+    DOUBLE: "Überworfen: Bei Rest 20 ergibt S20 genau 0 ohne Double, die Aufnahme zählt nicht.",
+    MASTER: "Überworfen: Bei Rest 20 ergibt S20 genau 0 ohne Double oder Triple, die Aufnahme zählt nicht." }[c.out_rule];
+  return [first, finish, bust];
+}
+
+export function rulesHelp(config) {
+  const c = validConfig(config);
+  const section = (heading, text) => ({ heading, text });
+  if (!c) {
+    const list = (labels) => Object.values(labels).join(", ");
+    return {
+      known: false,
+      title: "Regeln X01 (allgemein)",
+      sections: [
+        section("Ziel", `Wer den Rest von ${START_SCORES.join(", ")} (je nach Spiel) als Erster genau auf 0 bringt, gewinnt das Leg.`),
+        section("Eingang", `Wählbar: ${list(IN_RULES)}. Bei Straight In zählt jedes Feld, bei Double In erst ein Double, bei Master In erst ein Double oder Triple.`),
+        section("Ausgang", `Wählbar: ${list(OUT_RULES)}. Der letzte Dart muss den Rest genau auf 0 bringen und zur Ausgangsregel passen.`),
+        section("Überwerfen", "Unter 0, auf 0 mit falschem Feld oder (bei Double und Master Out) auf Rest 1 zählt die Aufnahme nicht; der Rest bleibt wie zu Beginn der Aufnahme."),
+        section("Legs und Sets", "Die Anzahl der Legs je Set und der Sets wird beim Start festgelegt."),
+        section("Korrektur", CORRECTION_TEXT),
+      ],
+      example: exampleLines({ start_score: 501, in_rule: "STRAIGHT", out_rule: "DOUBLE" }),
+      note: "Die Konfiguration dieses Spiels ist auf diesem Gerät nicht bekannt. Gezeigt werden alle Varianten.",
+    };
+  }
+  const bustOne = c.out_rule === "STRAIGHT"
+    ? "Die Aufnahme zählt nicht (Bust), wenn der Rest unter 0 fällt. Der Rest bleibt wie zu Beginn der Aufnahme."
+    : `Die Aufnahme zählt nicht (Bust), wenn der Rest unter 0 fällt, auf 0 mit einem Feld ohne ${OUT_RULES[c.out_rule]} oder auf Rest 1 steht. Der Rest bleibt wie zu Beginn der Aufnahme.`;
+  const format = c.legs_to_win_set === 1 && c.sets_to_win_match === 1
+    ? "Ein Leg entscheidet das Spiel."
+    : `Ein Set gewinnt, wer ${c.legs_to_win_set} Leg(s) gewinnt. Das Spiel gewinnt, wer ${c.sets_to_win_match} Set(s) gewinnt.`;
+  return {
+    known: true,
+    title: `Regeln ${c.start_score} · ${IN_RULES[c.in_rule]} · ${OUT_RULES[c.out_rule]}`,
+    sections: [
+      section("Ziel", `Jeder Spieler startet bei ${c.start_score}. Wer den Rest als Erster genau auf 0 bringt, gewinnt das Leg.`),
+      section("Eingang", `${IN_RULES[c.in_rule]}: ${IN_TEXT[c.in_rule]}`),
+      section("Ausgang", `${OUT_RULES[c.out_rule]}: ${OUT_TEXT[c.out_rule]}`),
+      section("Überwerfen", bustOne),
+      section("Legs und Sets", format),
+      section("Korrektur", CORRECTION_TEXT),
+    ],
+    example: exampleLines(c),
+    note: "",
+  };
+}
+
+/* Merkt die Konfiguration je Spiel (nur Anzeigehilfe, höchstens 20 Einträge, Eingabe bleibt unverändert). */
+export function rememberConfig(map, id, config) {
+  const next = { ...(map && typeof map === "object" ? map : {}) };
+  const c = validConfig(config);
+  if (!c || typeof id !== "string" || !id) return next;
+  delete next[id];
+  next[id] = c;
+  for (const key of Object.keys(next).slice(0, Math.max(0, Object.keys(next).length - 20))) delete next[key];
+  return next;
+}
+
+/* F3.8b: Anzeigeoptionen (UI-011). Speicherzugriff liegt in app.js; hier nur Normalisierung und Plan. */
+export const DISPLAY_DEFAULTS = Object.freeze({ fontPercent: 100, highContrast: false, reducedMotion: null });
+const FONT_PERCENTS = [100, 125, 150];
+
+export function parseDisplayOptions(raw) {
+  let data = null;
+  try { data = typeof raw === "string" ? JSON.parse(raw) : null; } catch { data = null; }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { ...DISPLAY_DEFAULTS };
+  return {
+    fontPercent: FONT_PERCENTS.includes(data.fontPercent) ? data.fontPercent : DISPLAY_DEFAULTS.fontPercent,
+    highContrast: data.highContrast === true,
+    reducedMotion: typeof data.reducedMotion === "boolean" ? data.reducedMotion : null,
+  };
+}
+
+export function displayPlan(options, systemReducedMotion) {
+  const o = { ...DISPLAY_DEFAULTS, ...(options || {}) };
+  const classes = [];
+  if (o.fontPercent === 125 || o.fontPercent === 150) classes.push(`fs-${o.fontPercent}`);
+  if (o.highContrast) classes.push("hc");
+  if (o.reducedMotion === null ? Boolean(systemReducedMotion) : o.reducedMotion) classes.push("rm");
+  return { classes, scale: FONT_PERCENTS.includes(o.fontPercent) ? o.fontPercent / 100 : 1 };
+}
+
+/* F3.8b: Kompakte Spielerkarten (UI-005) ab 5 Spielern oder wenn die Karten nicht passen. */
+export const COMPACT_MIN_PLAYERS = 5;
+export const COMPACT_MAX_HEIGHT_RATIO = 0.6;
+export function useCompactCards(count, metrics = {}) {
+  if (count >= COMPACT_MIN_PLAYERS) return true;
+  const m = metrics || {};
+  return m.overflowX === true || (Number.isFinite(m.heightRatio) && m.heightRatio > COMPACT_MAX_HEIGHT_RATIO);
+}
