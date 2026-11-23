@@ -391,6 +391,10 @@ def armed(make_worker):
     # darf ein Dart einer Einspeisung gelten (ein schon unterwegs befindlicher Bildsatz wird verworfen).
     worker.show(EMPTY, 2 * DT)
     worker.settle()
+    # P1.2a: Die Erstbindungsausnahme entfällt. Eine bestätigte, ungestörte Leer-Referenz wird unter jeder neuen
+    # Marke als LEER gemeldet, auch unter der ersten (früher unterdrückt; Startsperre 19:06).
+    leer = wait_until(lambda: [m for m in worker.messages("board") if m["board"] == "LEER"], "LEER unter Marke 1")
+    assert [(m["seq"], m["binding"], m["evidence"]) for m in leer] == [(1, 1, "referenz_bestaetigt")]
     return worker
 
 
@@ -441,7 +445,7 @@ def test_sure_dart_carries_binding_and_measurements(armed) -> None:
     found = wait_until(lambda: darts(armed), "Dart gemeldet")
     assert len(found) == 1
     dart = found[0]
-    assert dart["seq"] == 1 and dart["binding"] == 1
+    assert dart["seq"] == 2 and dart["binding"] == 1  # P1.2a: seq 1 ist das LEER der ersten Marke (armed)
     assert dart["quality"] == "SICHER" and dart["segment"] == "S20"
     assert abs(dart["x_mm"] - S20.x) <= 10.0 and abs(dart["y_mm"] - S20.y) <= 10.0
     assert isinstance(dart["spread_mm"], (int, float)) and isinstance(dart["wire_distance_mm"], (int, float))
@@ -455,7 +459,7 @@ def test_unsure_dart_is_reported_as_unsicher(armed) -> None:
     armed.show(Scene((S20, Dart(3.0, 130.0))), SETTLE_WAIT)
     found = wait_until(lambda: len(darts(armed)) >= 2 and darts(armed), "zwei Darts")
     assert [d["quality"] for d in found] == ["SICHER", "UNSICHER"]
-    assert [d["seq"] for d in found] == [1, 2]
+    assert [d["seq"] for d in found] == [2, 3]  # P1.2a: seq 1 ist das LEER der ersten Marke (armed)
     armed.finish()
 
 
@@ -503,7 +507,8 @@ def test_missing_frames_give_not_ready_unknown_board_and_no_dart(armed) -> None:
     armed.show(EMPTY, 2.0, none=True)
     status = wait_until(lambda: [m for m in armed.messages("status") if m["ready"] is False], "ready=false")
     assert status[-1]["reason"] and status[-1]["cameras"]["S16"]["status"] == "AUSGEFALLEN"
-    board = wait_until(lambda: armed.messages("board"), "Board gemeldet")
+    # P1.2a: seq 1 ist das LEER der ersten Marke (armed); geprüft wird alles ab dem Ausfall.
+    board = wait_until(lambda: [m for m in armed.messages("board") if m["seq"] > 1], "Board gemeldet")
     assert all(m["board"] == "UNBEKANNT" for m in board)
     assert darts(armed) == []
     armed.finish()

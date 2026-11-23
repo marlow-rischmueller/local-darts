@@ -96,6 +96,10 @@ class Harness:
         self.worker = live._Worker(args, io.StringIO(), self.out, io.StringIO(),
                                    None, lambda: self.now, lambda s: None)
         self.worker._source = self.source
+        # P1.2a: Diese Tests prüfen Ausfälle im Betrieb NACH der Nutzerbestätigung des Leerbilds; die Bestätigung
+        # selbst prüft test_p12a_confirmed_reference.py. Kameras gelten als vor der Einregelzeit geöffnet (_run fehlt).
+        self.worker._reference_confirmed = True
+        self.worker._opened_at = start_at - live.REFERENCE_SETTLE_S
         h = np.array([[1., 0., 128.], [0., -1., 200.], [0., 0., 1.]])
         self.worker._calibrations = {
             cid: CameraCalibration(cid, h.copy(), (256, 256), "synthetisch", 0., "synthetisch")
