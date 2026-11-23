@@ -159,3 +159,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **Laufend:** P1.2b Objektveto Opus (Worktree `.local/worktrees/p12b`, Branch `feature/p12b-objektveto`): erst reine
   Funktion `detection/object_veto.py` + Messwerkzeug `vision/tools/veto_measure.py` + Bericht `.local/p12b-veto/`;
   Anbindung an Recapture nach P1.2a-Merge. P1.2a-Nachbesserung 1 läuft.
+- **P1.2a integriert `4f0d67f`** (Nachbesserung `3c2af12`, Manager-Diff nach Reviewer-Empfehlung), E-79; gezielte Tests
+  grün (`.local/verify-4f0d67f/targeted.txt`). Worktrees p14/p12a entfernt. Offen: volle Vision-/App-Suite + Safety-Sweep
+  seriell, sobald P1.2b-Messung fertig.

@@ -45,3 +45,7 @@ Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`
 ## Phase 1 Fortschritt
 - P1.4 integriert (`e47b794`, E-78, drei Opus-Reviews, drittes Freigabe): geschützter Durchgang nach Worker-Neustart oder
   Leerbild mit Treffern ist vollständig manuell bis „Weiter“; Hinweis im Status.
+- P1.2a integriert (`4f0d67f`, Opus-Review + Nachbesserung 1, Manager-Diff): Leer-Referenz nach Start/Neustart erst nach
+  Nutzerbestätigung („Leerbild neu aufnehmen“), Einregelzeit 8 s ab erstem Bildsatz (E-79). Nach Merge einzeln grün:
+  Vision p12a 13, live_worker 57, reference_recapture 125, pk19c 18, live 69; App confirm 2, restart_guard 13, live_bridge
+  70, reference_recapture 73, server_api 111, pk16k 36; Node 437. Volle Suiten + Safety-Sweep: ausstehend (seriell).

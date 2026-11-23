@@ -95,3 +95,5 @@ PowerShell `(Get-Item -Force <pfad>).Delete()` nach `LinkType -eq 'Junction'`-Pr
 14,44 GB, 0 fehlend, 0 abweichend (`.local/z-verify-2026-11-23/`). Damit wären die Kandidaten r3..r6 (10,77 GB) löschbar;
 bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 23.11.2026: Worktree `.local/worktrees/flake-cam` / Branch `fix/flake-camera-layout` (`5f99c3a`) nach Merge entfernt.
+- 23.11.2026: Worktrees/Branches `feature/p14-neustart-leer` (`c4d6a64`) und `feature/p12a-leerreferenz` (`3c2af12`) nach
+  Merge (`e47b794`, `4f0d67f`) entfernt.
