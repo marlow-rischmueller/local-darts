@@ -95,3 +95,14 @@ def test_resize_during_leg_keeps_game_state(page, server):
     after = call(server, "GET", f"/api/matches/{mid}")
     assert after == before
     assert not page.js("document.getElementById('game').hidden")
+
+
+@pytest.mark.parametrize("name,width,height,factor,mobile", [VIEWPORTS[0], VIEWPORTS[-1]], ids=["1280x720", "390x844"])
+def test_largest_font_and_contrast_still_fit(page, server, name, width, height, factor, mobile):
+    mid = start_four(server)
+    viewport(page, width, height, factor, mobile)
+    page.goto(f"{server}/?match={mid}")
+    page.js("localStorage.setItem('localdarts.display.v1', JSON.stringify({fontPercent: 150, highContrast: true, reducedMotion: true}))")
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.documentElement.classList.contains('fs-150') && document.querySelectorAll('.card').length === 4")
+    assert json.loads(page.js(CHECK)) == [], name

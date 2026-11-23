@@ -1,4 +1,4 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, rulesHelp, rememberConfig, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
@@ -358,6 +358,24 @@ function renderLive() {
   show($("live-status"), parts.join(" "));
 }
 
+/* F3.8b: Kompaktansicht der Spielerkarten (nur Klasse, kein Eingriff in den Spielzustand). Einmal kompakt bleibt
+   kompakt bis zur Größenänderung, damit die Karten im laufenden Spiel nicht hin- und herspringen. */
+let compactSticky = false;
+function applyCompact(count) {
+  const box = $("players");
+  let compact = new URLSearchParams(location.search).get("cards") === "compact" || useCompactCards(count);
+  if (!compact && compactSticky) compact = true;
+  if (!compact && typeof innerHeight === "number" && document.documentElement && box.getBoundingClientRect) {
+    const root = document.documentElement;
+    compact = useCompactCards(count, {
+      overflowX: root.scrollWidth > root.clientWidth + 1,
+      heightRatio: box.getBoundingClientRect().height / innerHeight,
+    });
+  }
+  compactSticky = compact;
+  box.classList.toggle("compact", compact);
+}
+
 function render() {
   if (!app.state) return;
   renderLive(); // Update control availability before computing the status instruction.
@@ -394,6 +412,7 @@ function render() {
     }
     box.append(card);
   }
+  applyCompact(vm.players.length);
 
   const slots = $("slots");
   const focusedSlot = document.activeElement && document.activeElement.dataset
@@ -1221,6 +1240,83 @@ function enterMatch(id) {
   loadState().catch(() => {}).then(() => { if (app.matchId === id) connect(); });
 }
 
+/* F3.8b: Anzeigeoptionen und Regelhilfe. Speicher je Gerät, jeder Zugriff geschützt; ohne Speicher gelten Standardwerte. */
+const DISPLAY_KEY = "localdarts.display.v1";
+const CONFIG_KEY = "localdarts.matchconfigs.v1";
+function storageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function storageSet(key, value) { try { localStorage.setItem(key, value); } catch { /* ohne Speicher: nur für diese Sitzung */ } }
+let displayOptions = { ...DISPLAY_DEFAULTS };
+
+function applyDisplay() {
+  const root = document.documentElement;
+  if (!root || !root.classList) return;
+  const system = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const plan = displayPlan(displayOptions, system);
+  for (const name of ["fs-125", "fs-150", "hc", "rm"]) root.classList.toggle(name, plan.classes.includes(name));
+  compactSticky = false;
+}
+
+function readConfigs() {
+  try { return JSON.parse(storageGet(CONFIG_KEY) || "{}") || {}; } catch { return {}; }
+}
+
+function storeConfig(id, config) {
+  storageSet(CONFIG_KEY, JSON.stringify(rememberConfig(readConfigs(), id, config)));
+}
+
+function formConfig() {
+  const f = new FormData($("new"));
+  return {
+    start_score: Number(f.get("start_score")), in_rule: f.get("in_rule"), out_rule: f.get("out_rule"),
+    legs_to_win_set: Number(f.get("legs_to_win_set")), sets_to_win_match: Number(f.get("sets_to_win_match")),
+  };
+}
+
+function openRules() {
+  const config = app.matchId ? readConfigs()[app.matchId] : formConfig();
+  const help = rulesHelp(config);
+  $("rules-title").textContent = help.title;
+  show($("rules-note"), help.note);
+  const body = $("rules-body");
+  body.replaceChildren();
+  for (const sec of help.sections) body.append(el("h3", "", sec.heading), el("p", "", sec.text));
+  body.append(el("h3", "", "Rechenbeispiel"));
+  const list = el("ul");
+  for (const line of help.example) list.append(el("li", "", line));
+  body.append(list);
+  $("rules-dialog").showModal();
+}
+
+function openDisplay() {
+  $("opt-font").value = String(displayOptions.fontPercent);
+  $("opt-contrast").checked = displayOptions.highContrast;
+  $("opt-motion").value = displayOptions.reducedMotion === null ? "auto" : displayOptions.reducedMotion ? "on" : "off";
+  $("display-dialog").showModal();
+}
+
+function changeDisplay() {
+  const motion = $("opt-motion").value;
+  displayOptions = parseDisplayOptions(JSON.stringify({
+    fontPercent: Number($("opt-font").value), highContrast: $("opt-contrast").checked,
+    reducedMotion: motion === "auto" ? null : motion === "on",
+  }));
+  storageSet(DISPLAY_KEY, JSON.stringify(displayOptions));
+  applyDisplay();
+}
+
+function setupHelpAndDisplay() {
+  displayOptions = parseDisplayOptions(storageGet(DISPLAY_KEY));
+  applyDisplay();
+  $("rules-open").addEventListener("click", openRules);
+  $("rules-close").addEventListener("click", () => $("rules-dialog").close());
+  $("display-open").addEventListener("click", openDisplay);
+  $("display-close").addEventListener("click", () => $("display-dialog").close());
+  for (const id of ["opt-font", "opt-contrast", "opt-motion"]) $(id).addEventListener("change", changeDisplay);
+  if (typeof addEventListener === "function") {
+    addEventListener("resize", () => { compactSticky = false; if (app.vm) applyCompact(app.vm.players.length); });
+  }
+}
+
 async function startMatch(ev) {
   ev.preventDefault();
   const f = new FormData($("new"));
@@ -1237,7 +1333,7 @@ async function startMatch(ev) {
   };
   try {
     const r = await api("POST", "/api/matches", body);
-    if (r.code === 201) { show($("start-msg"), ""); enterMatch(r.data.match_id); }
+    if (r.code === 201) { show($("start-msg"), ""); storeConfig(r.data.match_id, body); enterMatch(r.data.match_id); }
     else if (r.code === 503) show($("start-msg"), "Spiel nicht gespeichert. Bitte erneut versuchen.");
     else show($("start-msg"), "Spiel konnte nicht angelegt werden.");
   } catch {
@@ -1269,6 +1365,7 @@ async function loadResumable() {
 }
 
 async function main() {
+  setupHelpAndDisplay();
   buildPad();
   $("new").addEventListener("submit", startMatch);
   if (app.matchId) {
