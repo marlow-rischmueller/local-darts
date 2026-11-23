@@ -142,3 +142,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   E-78-Nachtrag). Merge nach `feature/mvp-auto-x01` erst nach Ende des Basislaufs (läuft im Hauptverzeichnis).
 - **Laufend:** P1.2a Opus-Implementierer, Worktree `.local/worktrees/p12a` (Branch `feature/p12a-leerreferenz` auf
   P1.4-Branch `c4d6a64`; nach P1.4-Merge zusammenführen).
+- Basislauf `bfebe23`: **Vision 4677 bestanden/3 Skip/4 xfail** (55 min, = Verifikation a247132); App läuft (1 F bei 11 %).
+- P1.2a implementiert (`f4fa27d` Tests, `335da53` Umsetzung, `1097cab` Bestandstests; Opus): unbestätigte Referenz nach
+  `_arm`, `REFERENCE_SETTLE_S=8`, Recapture auch bei `_untrusted` wenn unbestätigt; Testhelfer `confirmed=True` für
+  ~650 Betriebstests. Offene Frage: ohne Capture-Archiv keine Bestätigung (Startweg prüfen). **Laufend:** Opus-Review.
