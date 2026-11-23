@@ -49,3 +49,26 @@ nur historische Doku verweist darauf. Kein Produkt- oder Testverhalten betroffen
 
 ## 23.11.2026 – Paket-Worktree F3.5a
 `feature/f35a-kameras` (`0f77c40`) per `--no-ff` integriert, `git branch -d`, Worktree entfernt.
+
+## 23.11.2026 – Speicherplatz Projektordner (Nutzerauftrag)
+Messung `du -sb` (Git Bash), Projektordner gesamt inkl. `.local`/`.git`:
+- **Vorher 30,41 GB** (`.local` 30,13 GB; `.git` 23 MB; `vision` 202 MB inkl. venv; `app` 58 MB).
+- **Gelöscht:** 501 temporäre Testverzeichnisse der abgeschlossenen PK-19a-Reviewrunden (`.local/pk19a-*/`
+  `tmp-*`, `br-test_*`, `r2-test_*`, `edge-profile`, `browser-data*`, Edge-`Importer_0_4*`/`msedge_*`) = **11,79 GB**.
+  Inhalt: pytest-Basetemps mit testerzeugten Datenbanken und Edge-Profilen; keine Aufnahmen, keine Ground Truth, keine
+  Kalibrierung (geprüft); jederzeit durch erneuten Testlauf erzeugbar. Berichte/Skripte der Runden (Dateien auf oberster
+  Ebene) bleiben. Liste: `.local/cleanup-delete-2026-11-23.txt`.
+- **Nachher 18,62 GB.**
+- Sicherung Z: (`\192.168.178.41\DevShare`) war zum Zeitpunkt nicht verbunden → nicht prüfbar; deshalb nur
+  Neuerzeugbares gelöscht.
+
+Nicht gelöscht (Kandidaten, erst nach geprüfter Z:-Sicherung):
+| Pfad | Größe | Bewertung |
+|---|---|---|
+| `.local/pk16j/*-r3..r6-*audit-inputs` | 10,77 GB | Audit-Eingaben überholter Runden PK-16i1 (abgeschlossen); abgeleitet aus Rohaufnahmen per `vision/tools/pk16j_replay.py`, aber mit altem Codestand erzeugt |
+| `.local/pk16j/*-r7-*audit-inputs` | 3,57 GB | letzte Runde; behalten als Stand der Abnahme |
+| `.local/oss_sandbox/{venv,dartscore_venv,node}` | 0,82 GB | Laufzeitumgebungen Fremdsoftware; Neuaufbau bräuchte Netz → behalten |
+| `.local/oss_sandbox/ThrowVision_run` | 0,89 GB | Fremdcode-Arbeitskopie (Vergleichsläufe); unklar → behalten |
+| `.local/archiv/worktree-*`, `.local/m1b/snapshots` | 0,80 GB | bewusst archiviert (B0.2) bzw. M1b-Belege → behalten |
+Unverzichtbar: `oss_sandbox/dartscore_home/data` (Rohaufnahmen, Kalibrierung, Tests), `start_2026-11-05/leerbilder`,
+`kalibrierung`, `quellen_2026-11-03`, `live501`, `worktrees` (aktiv/geparkt).
