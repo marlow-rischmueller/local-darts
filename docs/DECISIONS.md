@@ -290,3 +290,12 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   LEER und schärft den nächsten Durchgang, obwohl Darts stecken (Basis schloss sogar sofort). Behebung durch P1.2a
   (Referenz erst nach Nutzerbestätigung). G1 (Hinweis bleibt bei „Weiter“ ohne laufenden Worker bis zum nächsten Lauf
   sichtbar, nur Anzeige) → mit P1.1 erledigen.
+## E-79 (23.11.2026, Manager, P1.2a): Leerbild-Bestätigung – Einregelzeit und Startweg
+- Einregelzeit `REFERENCE_SETTLE_S = 8 s` zählt ab dem ersten vollständigen Bildsatz und beginnt bei jedem
+  Generationswechsel einer Kamera (Wiederverbindung) neu; unlesbare Metadaten → Neubeginn (fail-closed). Grund: Kameras
+  öffnen nach `source.start()` asynchron (real 3,9–4,9 s nach Rechnerstart); ab Startbefehl wäre ein Farbstich-Leerbild
+  wieder möglich (Review W1). Folge: nach Wiederverbindung 8 s keine Bestätigung – akzeptiert.
+- Unbestätigt gehen keine Board-Zeilen außer dem Hinweis hinaus; Ausfälle nur über `status ready=false`.
+- Bestätigung braucht das Capture-Archiv (`--test-data-dir`); produktiver Start `Start-Live501.ps1 -Live` und Autostart
+  setzen es. Knopf bleibt „Leerbild neu aufnehmen“ (einheitlich mit bestehenden Hinweisen).
+- Verworfen: Einregelzeit ab `source.start()` (s. o.); Bestätigung ohne Archiv (Leerbild nicht nachvollziehbar gesichert).
