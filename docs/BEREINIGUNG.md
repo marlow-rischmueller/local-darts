@@ -37,3 +37,9 @@ nur historische Doku verweist darauf. Kein Produkt- oder Testverhalten betroffen
   `.local/b24/mapping.md`. Gleichheitsnachweis: Node-IDs 1843 = 1843, Zahl `def test_` 2157 = 2157, `assert` 6232 = 6232,
   `pytest.raises` 272 = 272, `parametrize` 637 = 637; Fixtures 76 → 75 (doppelte, zeichengleiche `rig`).
 - Branches `chore/b24-tests`, `feature/f38a-tastatur` nach Merge mit `git branch -d` gelöscht, Worktrees entfernt.
+
+## 23.11.2026 – B2.4b
+- `app/tests/test_confirmation_browser_review{2,3,4,5,5b,6,7}.py` → `test_confirmation_browser.py`,
+  `vision/tests/test_calibration_review.py` → `test_calibration_validate.py` (Abbildung `.local/b24b/mapping.md`).
+  Nachweis: Node-IDs App 1831 = 1831, Vision 4684 = 4684; `def test_` 2190, `assert` 6354, `raises` 273, `parametrize` 639,
+  Fixtures 75 jeweils gleich; Edge 47 = 47. Branch `chore/b24b-browser` mit `git branch -d` gelöscht, Worktree entfernt.
