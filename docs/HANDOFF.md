@@ -94,5 +94,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   500 Matches à 155 Events → `list_matches` 52,8 s, à 23 Events 1,6 s; echte DB-Kopie (14 Matches) 159 ms. Betrifft auch
   `load_match`, `resume` (doppelt), Backup-Prüfung. Spezifikation `docs/pakete/S1-replay-linear.md`, E-76, Codex-Auftrag
   `.local/prompts/s1-impl-1.md` (kritisch, nach P1.1).
+- Regelblatt-Vorschlag Training `docs/regeln/training.md` (F3.10b: 8 Modi, 4 offene Punkte für Nutzerfreigabe; Liste
+  unlösbarer Reste mit `checkout_hint` geprüft).
 - **Als Nächstes:** ab 27.11. 12:21 Codex P1.4 → P1.2a → P1.1 (+ D1-Review), dann S1, F3.4, F3.9, F3.2. Bis dahin nur
-  risikoarme Arbeit (z. B. Regelblatt-Vorschläge F3.10b).
+  risikoarme Arbeit (weitere Regelblatt-Vorschläge F3.10d/e).
