@@ -206,3 +206,98 @@ def test_reattach_same_run_keeps_existing_behaviour(env):
     env.board(4, "LEER")                        # reguläre Entnahme gegen die Ausgangsreferenz
     assert env.view().current_visit_id == "v0002"
     assert env.live_ids()[0].startswith(f"live:{BOOT_ID}:1:")
+
+
+# ------------------------------------------------- Nachbesserung Runde 1 (Review W1/W2)
+
+def test_remove_restore_without_intermediate_leer_keeps_visit_open(env):
+    """W1: Entfernen + Wiederherstellen darf den Schutz nicht aufheben."""
+    from localdarts.game.commands import RemoveDart, RestoreDart
+    _darts_then_occupied(env)
+    darts = _active(env.view())
+    finalized = len(_finalized(env.session))
+    _crash_and_restart(env)
+    env.board(1, "LEER")
+    _assert_visit_protected(env, darts, finalized)
+    _new_mark(env, RemoveDart("rm", 99.0, "v0001-d1", env.view().revision))
+    _new_mark(env, RestoreDart("rs", 99.5, "v0001-d1", env.view().revision))
+    env.board(2, "LEER")                       # _resend_leer nach neuer Marke
+    _assert_visit_protected(env, darts, finalized)
+
+
+def test_remove_restore_with_intermediate_leer_keeps_visit_open(env):
+    """W1: ohne aktive Darts ist LEER normal; nach Wiederherstellen greift der Schutz wieder."""
+    from localdarts.game.commands import RemoveDart, RestoreDart
+    _darts_then_occupied(env)
+    darts = _active(env.view())
+    finalized = len(_finalized(env.session))
+    _crash_and_restart(env)
+    _new_mark(env, RemoveDart("rm", 99.0, "v0001-d1", env.view().revision))
+    env.board(1, "LEER")                       # keine aktiven Darts: normal weitergegeben
+    assert env.view().board is BoardState.LEER_VERIFIZIERT
+    _new_mark(env, RestoreDart("rs", 99.5, "v0001-d1", env.view().revision))
+    env.board(2, "LEER")
+    view = env.view()                          # Board war schon LEER; entscheidend: nicht geschlossen
+    assert view.current_visit_id == "v0001" and _active(view) == darts
+    assert len(_finalized(env.session)) == finalized
+
+
+def test_match_switch_to_match_with_darts_keeps_its_visit_open(tmp_path):
+    from localdarts.game import ObserveBoard, RecordDart, Source
+    from test_live_bridge import cfg
+    e = Env(tmp_path)
+    try:
+        other = e.add_match(cfg("m2"))
+        assert other.handle(ObserveBoard("o1", 2.0, BoardState.LEER_VERIFIZIERT)).status == "ACCEPTED"
+        assert other.handle(ObserveBoard("o2", 2.5, BoardState.BELEGT_VERIFIZIERT)).status == "ACCEPTED"
+        assert other.handle(RecordDart("d1", 3.0, "v0001", parse_segment("T20"), Source.MANUELL)).status == "ACCEPTED"
+        e.start()
+        e.ready()
+        e.board(1, "LEER")
+        runs = len(e.spawner.procs)
+        assert e.bridge.attach("m2") is True
+        e.mid = "m2"
+        wait_for(lambda: len(e.spawner.procs) == runs + 1, what="neuer Lauf")
+        e.proc.binding()
+        e.ready()
+        e.board(1, "LEER")
+        assert other.state().current_visit_id == "v0001"
+        assert len(_finalized(other)) == 0
+    finally:
+        e.close()
+
+
+def test_third_dart_after_restart_is_rejected_and_guard_notice_is_visible(env):
+    """W2: Zustand sichtbar; automatischer Dart ohne Schärfung abgelehnt; nach „Weiter“ Hinweis weg."""
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2, "T20")
+    env.board(3, "BELEGT")
+    env.dart(4, "S5")
+    assert env.bridge.status()["visit_guard"] is None
+    _crash_and_restart(env)
+    notice = env.bridge.status()["visit_guard"]
+    assert notice and "Kamera neu gestartet" in notice and "Weiter" in notice
+    env.board(1, "LEER")
+    rejected = env.counters["rejected"]
+    env.dart(2, "S1")                          # Board nicht geschärft: not_armed
+    env.board(3, "LEER")
+    view = env.view()
+    assert view.current_visit_id == "v0001"
+    assert [c for _, c in _active(view)] == ["T20", "S5"]
+    assert env.counters["rejected"] == rejected + 1
+    assert env.bridge.status()["visit_guard"] == notice
+
+    assert env.session.handle(ManualNext("weiter-1", 99.0, "v0001")).status == "ACCEPTED"
+    env.bridge.notify_changed(env.mid)
+    wait_for(lambda: env.proc.resets()[-1:] == ["v0002"], what="Reset nach Weiter")
+    assert env.bridge.status()["visit_guard"] is None
+
+
+def test_restart_without_active_darts_shows_no_guard_notice(env):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    _crash_and_restart(env)
+    assert env.bridge.status()["visit_guard"] is None
