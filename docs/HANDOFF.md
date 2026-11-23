@@ -154,3 +154,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   und W2 (2 Bestandstests in `test_live_worker.py` prüfen nach Fixture-LEER nichts mehr). G2 → P1.2b: Leerbild mit
   steckenden Darts bestätigt → nach „Weiter“ schärft LEER gegen Referenz mit Darts; erst Objektveto hilft. Startweg ok
   (`Start-Live501.ps1 -Live`/Autostart setzen `--test-data-dir`). Nachbesserung 1 an Implementierer.
+- Flake Kamerastatus-Layout behoben (Sonnet, Testrace: Server-`live`-Frame beim Verbinden überschrieb simulierte
+  Meldung; Produkt unverändert), gemergt, Manager 5/5 grün; Worktree/Branch entfernt.
