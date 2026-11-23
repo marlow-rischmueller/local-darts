@@ -140,3 +140,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   `visit_guard` aus Schutz abgeleitet; 5 Bestandstests strenger umgestellt (im Bericht begründet). **Laufend:** Review 3.
 - P1.4-Review 3 (Opus): **Freigabe ja** (G1 Anzeige ohne Worker → P1.1; G2 Knopfname → `c4d6a64`; Restrisiko → P1.2a,
   E-78-Nachtrag). Merge nach `feature/mvp-auto-x01` erst nach Ende des Basislaufs (läuft im Hauptverzeichnis).
+- **Laufend:** P1.2a Opus-Implementierer, Worktree `.local/worktrees/p12a` (Branch `feature/p12a-leerreferenz` auf
+  P1.4-Branch `c4d6a64`; nach P1.4-Merge zusammenführen).
