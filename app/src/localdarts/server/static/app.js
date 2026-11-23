@@ -507,12 +507,19 @@ function renderStats(ended, vm) {
 function renderHeatmaps(heatmaps) {
   const host = $("stats-heatmaps");
   heatmaps.forEach((heat, index) => {
-    const dots = heat.dots.map((d) => `<circle class="heat-dot" cx="${Number(d.x)}" cy="${Number(d.y)}" r="5"/>`).join("");
-    const board = boardMarkup({ id: `heatmap-${index}` }).replace(/<text class="board-number"[^>]*>.*?<\/text>/g, "")
-      .replace('<g data-layer="markers"></g>', `<g data-layer="markers">${dots}</g>`);
     const note = `${heat.dots.length} mit Lage` + (heat.withoutPosition ? `, ${heat.withoutPosition} ohne Lage` : "");
-    host.insertAdjacentHTML("beforeend",
-      `<div class="heatmap"><h3>${escapeHTML(heat.name)}</h3>${board}<p class="hint">${escapeHTML(note)}</p></div>`);
+    host.insertAdjacentHTML("beforeend", `<div class="heatmap"><h3>${escapeHTML(heat.name)}</h3>`
+      + `${boardMarkup({ id: `heatmap-${index}` })}<p class="hint">${escapeHTML(note)}</p></div>`);
+    // Punkte per DOM in die Markerebene (kein Textersatz im Board-Markup); Randzahlen blendet CSS aus.
+    const layer = host.lastElementChild.querySelector('[data-layer="markers"]');
+    for (const d of heat.dots) {
+      const dot = document.createElementNS(layer.namespaceURI, "circle");
+      dot.setAttribute("class", "heat-dot");
+      dot.setAttribute("cx", String(Number(d.x)));
+      dot.setAttribute("cy", String(Number(d.y)));
+      dot.setAttribute("r", "5");
+      layer.append(dot);
+    }
   });
 }
 
