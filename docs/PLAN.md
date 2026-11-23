@@ -65,7 +65,7 @@ kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Detail
 | F3.5 | Kamera-Diagnose und -Zuordnung im UI (CAM-003/004/006, DET-008, PERF-003) | Normal (a) / Kritisch (b) | SPEZ `docs/pakete/F3.5-kameradiagnose.md`; a FERTIG `a247132`, b nach P1.1 |
 | F3.6 | Kalibrierung im UI geführt, Versionierung, Kalibrierversion im Match (CAL-001..010, DATA-BASE-002) | Kritisch (Erkennung) | SPEZ `docs/pakete/F3.6-kalibrierung.md` (a/b, nach P1.1/P1.2a) |
 | F3.7 | Betrieb: Autostart, Update/Rollback lokal, Pause/Unterbrechung, Regelhilfe (OPS-001/002/003/005, GAME-012/013, RULE-002) | Normal | F3.7a Autostart FERTIG `db2a78b` (Einrichten nach Bereitschaftsmeldung); F3.7b SPEZ `docs/pakete/F3.7b-installation-update.md` (nach F3.4); F3.7c Diagnose-Export FERTIG `2f06eca` |
-| F3.8 | UI: TV/Mobil-Feinschliff, S/D/T-Kürzel, Barrierefreiheit (UI-001/002/005/007/008/011/014) | Normal | F3.8a Tastatur FERTIG `234158c`; F3.8b IMPL `docs/pakete/F3.8b-hilfe-anzeige.md` |
+| F3.8 | UI: TV/Mobil-Feinschliff, S/D/T-Kürzel, Barrierefreiheit (UI-001/002/005/007/008/011/014) | Normal | F3.8a Tastatur FERTIG `234158c`; F3.8b FERTIG (Hilfe, Anzeigeoptionen, kompakte Karten, Viewport-Matrix, E-75); offen: Touch-Ziele Kopfzeile, Spielkonfiguration in MatchView (Hilfe für fremde Geräte) |
 | F3.9 | Bots (BOT-001) | Kritisch (Buchung) | SPEZ `docs/pakete/F3.9-bots.md` (Codex nach P1.1) |
 | F3.10 | SOLL/KANN-Modi (Cricket, Around the Clock u. a.) und weitere Statistiken – nach MVP-Abnahme, Pflicht bis zur endgültigen Fertigstellung (E-73) | Kritisch (Spielzustand) | SPEZ `docs/pakete/F3.10-spielmodi.md`; nach MVP |
 
