@@ -1,0 +1,121 @@
+"""F3.8b: Regelhilfe, Anzeigeoptionen und Kompaktansicht im echten Browser (Edge headless)."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from test_ui_flows import call, edge, page, server  # noqa: F401
+
+pytestmark = pytest.mark.browser
+
+LAYOUT = """JSON.stringify(['#board-host', '#players', '#slots', '#numbers', '#next', '#turn-status'].map((s) => {
+  const r = document.querySelector(s).getBoundingClientRect();
+  return [s, Math.round(r.left), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)];
+}))"""
+
+
+def game(server, players=("Anna", "Ben"), **cfg):
+    st = call(server, "POST", "/api/matches", {"players": list(players), **cfg})
+    return st["match_id"]
+
+
+def test_rules_dialog_on_start_screen_follows_form(page, server):
+    page.goto(f"{server}/")
+    page.js("""(() => { const f = document.getElementById('new'); f.start_score.value = '301'; f.in_rule.value = 'DOUBLE';
+      f.out_rule.value = 'MASTER'; f.legs_to_win_set.value = '3'; })()""")
+    page.click("#rules-open")
+    page.wait("document.getElementById('rules-dialog').open")
+    body = page.js("document.getElementById('rules-body').textContent")
+    assert "301" in body and "Double In" in body and "Master Out" in body and "141" in body
+    page.click("#rules-close")
+    page.wait("!document.getElementById('rules-dialog').open")
+
+
+def test_rules_dialog_in_game_has_no_layout_shift(page, server):
+    mid = game(server, start_score=301, in_rule="DOUBLE", out_rule="DOUBLE")
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    before = page.js(LAYOUT)
+    page.click("#rules-open")
+    page.wait("document.getElementById('rules-dialog').open")
+    assert page.js(LAYOUT) == before
+    assert "Regeln" in page.js("document.getElementById('rules-body').textContent")
+    page.click("#rules-close")
+    page.wait("!document.getElementById('rules-dialog').open")
+    assert page.js(LAYOUT) == before
+
+
+def test_rules_in_game_use_config_remembered_from_start_form(page, server):
+    page.goto(f"{server}/")
+    page.js("""(() => { const f = document.getElementById('new'); f.p1.value = 'Anna'; f.p2.value = 'Ben';
+      f.start_score.value = '701'; f.in_rule.value = 'MASTER'; })()""")
+    page.click("#new button[type=submit]")
+    page.wait("!document.getElementById('game').hidden")
+    page.click("#rules-open")
+    page.wait("document.getElementById('rules-dialog').open")
+    body = page.js("document.getElementById('rules-body').textContent")
+    assert "701" in body and "Master In" in body and "521" in body
+
+
+def test_display_options_apply_and_survive_reload(page, server):
+    mid = game(server)
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    base = page.js("parseFloat(getComputedStyle(document.querySelector('.name')).fontSize)")
+    before_state = call(server, "GET", f"/api/matches/{mid}")
+    page.click("#display-open")
+    page.wait("document.getElementById('display-dialog').open")
+    page.js("""(() => { const s = document.getElementById('opt-font'); s.value = '150'; s.dispatchEvent(new Event('change', {bubbles: true}));
+      const c = document.getElementById('opt-contrast'); c.checked = true; c.dispatchEvent(new Event('change', {bubbles: true}));
+      const m = document.getElementById('opt-motion'); m.value = 'on'; m.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+    classes = "[...document.documentElement.classList].sort().join(' ')"
+    page.wait(f"{classes} === 'fs-150 hc rm'")
+    assert page.js("parseFloat(getComputedStyle(document.querySelector('.name')).fontSize)") > base * 1.4
+    page.click("#display-close")
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    assert page.js(classes) == "fs-150 hc rm"
+    page.click("#display-open")
+    assert page.js("document.getElementById('opt-font').value") == "150"
+    assert page.js("document.getElementById('opt-contrast').checked") is True
+    assert page.js("document.getElementById('opt-motion').value") == "on"
+    assert call(server, "GET", f"/api/matches/{mid}") == before_state  # Optionen ändern keinen Spielstand
+
+
+def test_default_options_without_storage(page, server):
+    mid = game(server)
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    assert page.js("document.documentElement.className") in ("", "rm")  # rm nur bei Systemvorgabe
+    assert page.js("localStorage.clear(), 1") == 1
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    assert not page.js("document.documentElement.classList.contains('hc')")
+
+
+def test_corrupt_storage_falls_back_to_defaults(page, server):
+    mid = game(server)
+    page.goto(f"{server}/?match={mid}")
+    page.js("localStorage.setItem('localdarts.display.v1', '{kaputt')")
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    assert not page.js("document.documentElement.classList.contains('hc') || document.documentElement.classList.contains('fs-150')")
+
+
+def test_compact_cards_are_one_row_and_keep_active_highlight(page, server):
+    mid = game(server, players=("Anna", "Ben", "Cleo", "Dirk"))
+    page.goto(f"{server}/?match={mid}&cards=compact")
+    page.wait("document.querySelectorAll('.card').length === 4")
+    assert page.js("document.getElementById('players').classList.contains('compact')")
+    assert page.js("document.querySelector('.card.active .name').textContent.includes('Anna')")
+    rows = json.loads(page.js("""JSON.stringify([...document.querySelectorAll('.card')].map((c) => {
+      const n = c.querySelector('.name').getBoundingClientRect(), r = c.querySelector('.rest').getBoundingClientRect(),
+        l = c.querySelector('.legs').getBoundingClientRect();
+      return [Math.abs(n.top + n.height / 2 - (r.top + r.height / 2)) < n.height, Math.abs(l.top + l.height / 2 - (r.top + r.height / 2)) < r.height,
+        c.getBoundingClientRect().right <= innerWidth];
+    }))"""))
+    assert all(all(row) for row in rows)
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 4")
+    assert not page.js("document.getElementById('players').classList.contains('compact')")
