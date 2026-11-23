@@ -66,7 +66,17 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Viewport-Matrix 390x844…4K. Node 427, static/security 114, Browser seriell grün (Agent alle 11 Dateien; Manager
   viewport 19, help 7, turn_status 5, correction 56). Offen: kleine Kopfzeilenknöpfe (Touch, Phase 4), Konfiguration
   nur je Gerät gemerkt – besser `config` in MatchView (kleine Backend-Erweiterung, später).
-- **Als Nächstes:** Regelblatt X01 als Vorlage `docs/regeln/` (F3.10); ab 27.11. 12:21 Codex (P1.4 → P1.2a → P1.1, D1-Review).
+
+## Session 23.11.2026 (Manager Opus 5.5, Nutzerauftrag „Fertigstellung fortsetzen“)
+- Codex-Probe 23.11.: Limit weiter bis 27.11. 12:21 (Session `01a20951…`, nur „OK“-Probe).
+- Z: wieder verbunden (Nutzerregel: **nur lesen/neu anlegen, nie ändern/löschen/umbenennen**). Projektsicherung
+  `Z:\LocalDartsBackups\CustomDartSoftware\Projekt-Sicherungen\CustomDartSoftware_2026-11-22_181709` vollständig laut
+  Kopier-/Prüfbericht (260 675 Dateien, 0 Abweichungen; 22 Fehler nur pytest-Caches). Hashvergleich `.local/pk16j`
+  läuft (`.local/z-verify-2026-11-23/`). C: 75 GB frei → Löschen pk16j nicht dringend.
+- Regelblatt X01 `docs/regeln/x01.md` (`d287f48`, Beispiele mit echtem Wertungscode nachgerechnet).
+- **Laufend (Sonnet):** F3.3c erweiterte Statistik (Worktree `.local/worktrees/f33c`, Spez `docs/pakete/F3.3c-…`);
+  F3.8c Konfig-Endpunkt für Regelhilfe (Worktree `.local/worktrees/f38c`, Spez `docs/pakete/F3.8c-…`).
+- **Als Nächstes:** beide prüfen/integrieren (Browserdateien seriell); ab 27.11. 12:21 Codex (P1.4 → P1.2a → P1.1, D1-Review).
 - **Kontext:** Manager-Session groß → Sessionwechsel per `/handoff` empfohlen. Ab 27.11. 12:21 Codex: P1.4 →
   P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
