@@ -32,3 +32,16 @@ Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`
   Datei danach 15/15. Node 413/413. Vision allein mit Echtdaten: 4677 bestanden, 3 Skip, 4 xfail, 0 rot.
 - Neu seit B0.3: F3.3 Statistik, F3.7a Autostart (Werkzeug), F3.8a Tastatur, F3.1a Nachtrag, F3.5a Kameraanzeige,
   B2.4 Testzusammenführung, D1. Erkennung unverändert (Replay-Vergleich nicht nötig).
+
+## Vergleichspunkt 23.11.2026 (E-77, Code `bfebe23` = `2b500da`, SIMULIERT/REPLAY, `.local/verify-bfebe23/`)
+- Vision allein mit Echtdaten: **4677 bestanden, 3 Skip, 4 xfail, 0 rot** (55 min; JUnit `vision.xml`).
+- App allein: **1915 bestanden, 4 Skip, 1 rot** = Flake `test_camera_status_browser.py::test_collapsed_camera_panel_
+  does_not_shift_layout_when_cameras_change` (Einzelläufe ~1/4–1/2 rot; erste Karte kompakt 37 px vs. normal 58 px,
+  F3.8b-Kompaktansicht zeitabhängig) → in Bearbeitung. Skips: 4 × DB-Symlink unter Windows (`test_backup.py`).
+- Node: **433/433**.
+- Bekannte xfail (4, Vision): bestehende dokumentierte Erkennungsgrenzen (u. a. Lagesprung ≥ 0,7 px, PK-16g).
+- D1: `test_recorder.py` 26/26, früherer Fehlfall in `test_live.py` 5/5 grün.
+
+## Phase 1 Fortschritt
+- P1.4 integriert (`e47b794`, E-78, drei Opus-Reviews, drittes Freigabe): geschützter Durchgang nach Worker-Neustart oder
+  Leerbild mit Treffern ist vollständig manuell bis „Weiter“; Hinweis im Status.
