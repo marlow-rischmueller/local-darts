@@ -18,6 +18,7 @@ from machine_helpers import Sim
 from test_detection_empty import empties, hits
 
 CAMS = ("S15", "S16", "S20")
+pytestmark = pytest.mark.replay
 
 
 @pytest.fixture(scope="module")
