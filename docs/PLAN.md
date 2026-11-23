@@ -58,7 +58,7 @@ kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Detail
 änderbaren Vorgaben (in `DECISIONS.md`).
 | ID | Inhalt (Anforderungen) | Klasse | Stand |
 |---|---|---|---|
-| F3.1 | Korrektur-Rest: Nachtrag per virtuellem Board (ex PK-18d), Testmodus-Zähler (ex PK-18h), Knopftexte | Normal/Buchung kritisch | F3.1a Nachtrag FERTIG `321fbce`; PK-18h offen |
+| F3.1 | Korrektur-Rest: Nachtrag per virtuellem Board (ex PK-18d), Testmodus-Zähler (ex PK-18h), Knopftexte | Normal/Buchung kritisch | F3.1a Nachtrag FERTIG `321fbce`; F3.1b SPEZ `docs/pakete/F3.1b-testmodus-bouncer.md` (kritisch, Codex) |
 | F3.2 | Profile und Gäste, Spielerauswahl, Schnellstart, Teams (GAME-014, PROF-001, RULE-003, DATA-001) | Kritisch (Datenmodell) | SPEZ `docs/pakete/F3.2-profile.md` (Codex); Teams warten auf Nutzer-Regelblatt |
 | F3.3 | Statistik: Average, First-9, Checkout-Quote, Verlauf; Export CSV/JSON (STAT-001/002, GAME-015, DATA-004..006) | Normal (aus Ereignissen berechnet) | FERTIG Basis `84bb004` (Heatmap STAT-002, Dauer DATA-004 offen) |
 | F3.4 | Backup im Server verdrahtet, inkrementell, Wiederherstellung im UI; Aufbewahrung/Löschung (BKP-001, PRIV-002/003) – zusammen mit B2.5 | Kritisch | SPEZ `docs/pakete/F3.4-backup.md` (Codex) |
