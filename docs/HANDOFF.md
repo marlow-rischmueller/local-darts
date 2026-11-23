@@ -27,8 +27,10 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   `Start-Live501.ps1 -OpenBrowser/-LogDir/-PlanOnly`; 31 Werkzeugtests grün. Echtlauf (Server+Browser) und Einrichten auf dem
   Dell offen → nach Bereitschaftsmeldung. F3.7b (Update/Rollback, Installationsskript) offen.
 - B2.4 Teil 1 integriert (`23d1826`, Sonnet `a217a1ea9dd3c75c1`, Manager-Zählvergleich). F3.8a integriert (`234158c`,
-  Sonnet; Tastatur T/D/S+Zahl, B, M/0; Edge-Test `test_keyboard_entry_browser.py` noch nicht gelaufen). Worktrees/Branches
-  b24, f38a entfernt. Verifikation läuft: volle App-Suite → `.local/verify-234158c/`.
+  Sonnet; Tastatur T/D/S+Zahl, B, M/0; Edge 7/7). Worktrees/Branches b24, f38a entfernt.
+- Verifikation `234158c`: App-Suite 1825 bestanden/4 Skip/2 Browser-rot → Ursache F3.3 (CSV-Link immer sichtbar, Ø-Zeile
+  Umbruch → Layoutsprung unter Boardklick), behoben `5568e98`; danach alle 25 Browserdateien allein 123/123,
+  Node 400/400 (`.local/verify-234158c/`).
 - B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
 - **Als Nächstes:** Codex-Aufträge P1.4/P1.2a/P1.1 aus den Spezifikationen → B0.4 Replay-Referenz (`vision/tools/pk16j_replay.py replay|compare`
   über alle Sitzungen in `%USERPROFILE%\LocalDartsData\live501\captures`) → B2.2 Rest/B2.4 → Codex-Aufträge P1.1–P1.4
