@@ -146,3 +146,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - P1.2a implementiert (`f4fa27d` Tests, `335da53` Umsetzung, `1097cab` Bestandstests; Opus): unbestätigte Referenz nach
   `_arm`, `REFERENCE_SETTLE_S=8`, Recapture auch bei `_untrusted` wenn unbestätigt; Testhelfer `confirmed=True` für
   ~650 Betriebstests. Offene Frage: ohne Capture-Archiv keine Bestätigung (Startweg prüfen). **Laufend:** Opus-Review.
+- Basislauf fertig (STATUS „Vergleichspunkt“): Vision 4677/3/4xf, App 1915/4 Skip/1 Flake (Kamerastatus-Layout), Node 433.
+- **P1.4 integriert `e47b794`**; nach Merge grün: restart_guard 13, live_bridge 70, reference_recapture 73, server_api 111.
+  D1 Tests: recorder 26, test_live-Fehlfall 5/5. Worktree p14 bleibt bis P1.2a-Merge (p12a basiert darauf).
+- **Laufend:** Sonnet Flake-Fix Kamerastatus-Layout (Worktree `.local/worktrees/flake-cam`); P1.2a-Review (Opus).
