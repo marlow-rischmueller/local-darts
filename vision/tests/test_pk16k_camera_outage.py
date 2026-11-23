@@ -97,9 +97,8 @@ class Harness:
                                    None, lambda: self.now, lambda s: None)
         self.worker._source = self.source
         # P1.2a: Diese Tests prüfen Ausfälle im Betrieb NACH der Nutzerbestätigung des Leerbilds; die Bestätigung
-        # selbst prüft test_p12a_confirmed_reference.py. Kameras gelten als vor der Einregelzeit geöffnet (_run fehlt).
+        # selbst prüft test_p12a_confirmed_reference.py.
         self.worker._reference_confirmed = True
-        self.worker._opened_at = start_at - live.REFERENCE_SETTLE_S
         h = np.array([[1., 0., 128.], [0., -1., 200.], [0., 0., 1.]])
         self.worker._calibrations = {
             cid: CameraCalibration(cid, h.copy(), (256, 256), "synthetisch", 0., "synthetisch")
@@ -109,6 +108,9 @@ class Harness:
         for _ in range(18):
             self.step()
         assert self.worker._machine.confirmed_empty
+        # P1.2a: Kameras liefern schon länger als die Einregelzeit (Generationswechsel beginnen sie weiterhin neu).
+        assert self.worker._settle_since is not None
+        self.worker._settle_since -= live.REFERENCE_SETTLE_S
 
     def messages(self, kind=None):
         rows = [json.loads(s) for s in self.out.getvalue().splitlines()]
@@ -238,6 +240,14 @@ def test_outage_during_archive_keeps_reference_then_recaptures(drop, fault):
     assert not h.messages("dart")
     h.hold()
     assert machine.confirmed_empty and not h.worker._untrusted
+    if fault == "read":
+        # P1.2a/W1: ein Lesefehler erhöht die Kamerageneration; die Einregelzeit beginnt neu.
+        h.worker._start_recapture({"type": "reference_recapture", "request_id": "early", "binding": 1,
+                                   "confirmed": True})
+        assert h.worker._recapture is None
+        early = h.messages("reference_recapture")[-1]
+        assert early["state"] == "failed" and "Kameras regeln noch ein" in early["message"], early
+        h.hold(count=round(live.REFERENCE_SETTLE_S / .1) + 1)
     h.recapture("r2")
     h.hold()
     assert h.messages("reference_recapture")[-1]["state"] == "succeeded"
