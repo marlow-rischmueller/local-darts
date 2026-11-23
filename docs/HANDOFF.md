@@ -133,3 +133,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   (reproduziert; Lücke auch im bestehenden Recapture-Schutz); W2 Zustand nicht sichtbar. G1: Bestandstest-Anpassung ist
   keine Abschwächung. Nachbesserung 1 an Implementierer (Schutz bis Durchgangswechsel, Prüfung beim Gebrauch; Hinweis im
   Status). Danach frisches Review.
+- P1.4-Review 2 (Opus): **nein** – B1 Fehlbuchung (Schutz verwirft nur LEER, Board schärft → Folgespieler in altem
+  Durchgang; Regression auch beim Recapture-Schutz), W3 Recapture-Schutz unsichtbar, W4 Bestandstestname. E-45 →
+  Ansatz geändert: **E-78** geschützter Durchgang = nur manuell. Neuer Opus-Implementierer (frisch, high).
