@@ -129,3 +129,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - P1.4 implementiert (`0da65e9` auf `feature/p14-neustart-leer`, Opus): Schutz in `_sync_binding` beim ersten Binden,
   6 neue Tests (4 rot gegen Basis), 1 Bestandstest um „Weiter“ ergänzt (erwartete I1). **Laufend:** Opus-Review.
   P1.1-Spezifikation um `rearm`-Schutz ergänzt.
+- P1.4-Review 1 (Opus): **nein** – W1 Schutz geht über RemoveDart→RestoreDart verloren, wiederholtes LEER schließt
+  (reproduziert; Lücke auch im bestehenden Recapture-Schutz); W2 Zustand nicht sichtbar. G1: Bestandstest-Anpassung ist
+  keine Abschwächung. Nachbesserung 1 an Implementierer (Schutz bis Durchgangswechsel, Prüfung beim Gebrauch; Hinweis im
+  Status). Danach frisches Review.
