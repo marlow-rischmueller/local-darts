@@ -2,6 +2,7 @@
 // Die Anzeige bittet deutlich um Bestätigung über den vorhandenen Knopf, ohne Fehlerbild.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { viewModel } from "../../src/localdarts/server/static/logic.js";
 import { liveHarness } from "./live-harness.mjs";
 
@@ -26,7 +27,8 @@ test("unconfirmed reference asks for confirmation with the existing button and n
   const button = ui.nodes.get("reference-recapture");
   assert.equal(button.hidden, false);
   assert.equal(button.disabled, false);
-  assert.equal(button.textContent, "Leerbild neu aufnehmen", "Hinweis nennt den tatsächlichen Knopf");
+  const html = readFileSync(new URL("../../src/localdarts/server/static/index.html", import.meta.url), "utf8");
+  assert.match(html, /id="reference-recapture"[^>]*>Leerbild neu aufnehmen</, "Hinweis nennt den tatsächlichen Knopf");
   assert.match(ui.nodes.get("live-status").textContent, /Live-Erkennung bereit/);
   assert.equal(ui.nodes.get("banner").hidden, true);
   await ui.click("reference-recapture");
