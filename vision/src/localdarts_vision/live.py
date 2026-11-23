@@ -11,6 +11,12 @@ Automaten zurück und vergibt eine neue Marke, `bind` ändert nur die Marke. Ein
 Festlegungen aus den Abnahmetests (Abweichungen vom Wortlaut des Vertrags, in PK-08-live.md zu klären):
 - Der Worker ist bereit, sobald Kompensation und Leer-Referenz stehen, auch ohne Marke (Marke 0). Darts vor der
   ersten Marke tragen `binding` 0; die Bridge vergibt ab 1 und verwirft sie als `stale`.
+- P1.2a (E-63/E-69): Die Leer-Referenz aus `_arm` gilt als unbestätigt. Bis zu einer erfolgreichen
+  `reference_recapture` (Nutzerbestätigung „Board ist leer“) gehen weder `dart` noch irgendeine Board-Zeile des
+  Automaten hinaus (auch kein `UNBEKANNT` wie `bilder_fehlen`, PK-19c-Mehrdeutigkeit oder `referenz_veraltet`),
+  sondern nur je Marke einmal `board UNBEKANNT` mit `evidence: "leerbild_bestaetigen"`. Die Aufnahme ist frühestens
+  `REFERENCE_SETTLE_S` nach dem ersten vollständigen Bildsatz möglich; ein Generationswechsel einer Kamera
+  (Wiederverbindung) beginnt die Einregelzeit neu.
 - Board-Zeilen gibt es erst ab der ersten Marke. `BELEGT` zusammen mit einem Dart wird nicht gesondert gemeldet.
 - Nach Ausfall der Bilder oder der Quelle wertet der Worker erst nach dem nächsten `reset_visit` wieder
   (nur `UNBEKANNT` und `LEER` gehen vorher hinaus; `LEER` hebt die Sperre auf, siehe Nachtrag Runde 1).
@@ -48,6 +54,11 @@ ERROR_BACKOFF_S = 1.0    # Pause nach einem Quellenfehler
 WAIT_STATUS_S = 3.0      # so lange schweigt der Worker vor der ersten Bereitschaft, bevor er den Grund meldet
 HEARTBEAT_S = 5.0        # Statuswiederholung, damit die Bildraten aktuell bleiben
 STOP_GRACE_S = 0.75      # gemeinsame Frist für Vision und Quellenfreigabe
+# P1.2a: Bestätigung des Leerbilds frühestens so lange nach dem ersten vollständigen Bildsatz bzw. dem letzten
+# Generationswechsel einer Kamera (Zeit von `clock`). `source.start()` kehrt vor dem Öffnen der Kameras zurück.
+# Live-Test 1: Farbstich S15 nach ~6 s abgeklungen; eine früher übernommene Referenz sperrte dauerhaft.
+REFERENCE_SETTLE_S = 8.0
+CONFIRM_EVIDENCE = "leerbild_bestaetigen"  # board UNBEKANNT: Leer-Referenz noch nicht vom Nutzer bestätigt
 # PK-19c (E-51): Belege, mit denen detection/machine.py eine unklare Kamerazuordnung sperrt (_ambiguous_assignment →
 # _lock). Bewusst NICHT: keine_referenz, zeitruecksprung, bilder_fehlen, kamera_zeit_ungueltig (Bereitschaft/
 # Kameraausfall), referenz_veraltet (eigene Board-Capture), grosse_abdeckung, unklare_aenderung (Entnahme/Abdeckung).
@@ -176,6 +187,10 @@ class _Worker:
         self._calibrations: dict = {}
         self._references: dict = {}
         self._untrusted = False                 # nach Ausfall: keine Wertung bis zum nächsten reset_visit
+        self._reference_confirmed = False       # P1.2a: Prozessstart immer unbestätigt; nur recapture bestätigt
+        self._confirm_hint_binding: int | None = None  # Marke mit gesendetem Hinweis leerbild_bestaetigen
+        self._settle_since: float | None = None  # erster vollständiger Bildsatz seit letztem Generationswechsel
+        self._settle_generations: dict = {}     # Kamera -> Generation beim Beginn der Einregelzeit
         self._calibration_text = "nicht geladen"
         self._next_arm: float | None = None
         self._last_error: str | None = None
@@ -236,11 +251,11 @@ class _Worker:
         for event in events:
             if isinstance(event, DartDetected):
                 self._board_had_darts = True
-                if drop_darts or self._untrusted:
+                if drop_darts or self._untrusted or not self._reference_confirmed:
                     if self._capture is not None:
                         self._seq += 1
                         self._capture_dart(event, self._seq, disposition="discarded")
-                    self._note("Dart verworfen (Rebinding oder Ausfall)")
+                    self._note("Dart verworfen (Rebinding, Ausfall oder Leerbild unbestätigt)")
                     continue
                 self._send_dart(event)
             elif isinstance(event, BoardChanged):
@@ -257,7 +272,8 @@ class _Worker:
                 if event.board is not BoardObservation.UNBEKANNT:
                     self._ambiguity_episode = False  # LEER/BELEGT/TEILENTNAHME: Sperrepisode beendet
                 elif (self._capture is not None and event.evidence in AMBIGUITY_EVIDENCES
-                      and not self._ambiguity_episode):
+                      and not self._ambiguity_episode and self._reference_confirmed):
+                    # P1.2a: unbestätigt geht die Sperre nicht hinaus; sie verbraucht weder Capture noch Kontingent.
                     self._ambiguity_episode = True   # höchstens eine Capture je Sperrepisode
                     limit = getattr(self._args, "max_ambiguity_captures", DEFAULT_MAX_AMBIGUITY_CAPTURES)
                     if self._ambiguity_captures < limit:
@@ -269,9 +285,14 @@ class _Worker:
                 if self._capture is not None and capture_board:
                     self._seq += 1
                     discarded = ((self._untrusted and event.board not in
-                                  (BoardObservation.LEER, BoardObservation.UNBEKANNT)) or self._binding == 0)
+                                  (BoardObservation.LEER, BoardObservation.UNBEKANNT)) or self._binding == 0
+                                 or not self._reference_confirmed)
                     capture_ref = self._capture_event(event, self._seq, diagnosis,
                                                       disposition="discarded" if discarded else "emitted")
+                if not self._reference_confirmed:
+                    if event.board is BoardObservation.LEER:
+                        self._board_had_darts = False  # wie beim gesendeten LEER: nächste Entnahme-Capture neu
+                    continue  # P1.2a: statt Board-Zeilen nur der Bestätigungshinweis (_resend_leer)
                 if self._untrusted:
                     if event.board is BoardObservation.LEER:
                         self._untrusted = False  # LEER beruht nur auf der Leerreferenz, nicht auf bekannten Darts
@@ -687,6 +708,8 @@ class _Worker:
     def _step(self, frames: Any, at: float, gen: int) -> None:
         if self._shutting_down.is_set() or self._capture_broken:
             return
+        if self._complete(frames):
+            self._track_settle(at)
         if (self._recapture is not None or self._reference_pending_input) and not self._complete(frames):
             # Loss is safety relevant even before the control thread starts
             # checking, and for sets already in flight at request time.
@@ -742,7 +765,18 @@ class _Worker:
             self._track_reference(at, {})  # no renewal without a complete image set
             self._send_events(events, drop_darts=True)
             self._untrusted = True
+            self._confirm_hint_binding = None  # Bridge verwirft board_evidence bei Ausfall: Hinweis erneut senden
             self._status(False, self._missing_reason())
+
+    def _track_settle(self, at: float) -> None:
+        """P1.2a: Einregelzeit ab dem ersten vollständigen Bildsatz; neue Generation einer Kamera beginnt sie neu."""
+        try:
+            generations = {str(cid): info.get("generation") for cid, info in self._source_metadata().items()
+                           if isinstance(info, dict)}
+        except Exception:  # noqa: BLE001 - ohne lesbare Generationen konservativ: Einregelzeit beginnt neu
+            generations = None
+        if self._settle_since is None or generations is None or generations != self._settle_generations:
+            self._settle_since, self._settle_generations = at, generations
 
     def _source_metadata(self) -> dict:
         provider = getattr(self._source, "frame_metadata", None)
@@ -773,10 +807,16 @@ class _Worker:
             reason = "Ausdrückliche Bestätigung des leeren Boards erforderlich."
         elif type(binding) is not int or binding != self._binding or binding == 0:
             reason = "Spielbindung veraltet; Leerbild abgebrochen."
-        elif self._machine is None or self._untrusted or self._capture_broken:
+        elif (self._machine is None or self._capture_broken
+              or (self._untrusted and self._reference_confirmed)):
+            # P1.2a: Unbestätigt hebt kein LEER die Ausfallsperre auf; die Bestätigung selbst prüft drei frische
+            # Kameras und Ruhe. Sonst bliebe nach einem Aussetzer beim Start nur „Weiter“ als Ausweg.
             reason = "Live-Erkennung nicht bereit; Leerbild abgebrochen."
         elif self._capture is None:
             reason = "Capture-Archiv nicht aktiviert; Leerbild kann nicht sicher gesichert werden."
+        elif self._settle_since is None or self._clock() - self._settle_since < REFERENCE_SETTLE_S:
+            reason = (f"Kameras regeln noch ein; Leerbild frühestens {REFERENCE_SETTLE_S:g} s nach dem "
+                      "Kamerastart übernehmen.")
         self._recapture_seen.add(request_id)
         if reason is not None:
             self._reference_event(request_id, binding, "failed", reason)
@@ -898,6 +938,8 @@ class _Worker:
                  self._reference_version,
                  self._recapture, self._board_had_darts, self._seq, self._leer_binding) = replacement
                 self._ambiguity_episode = False  # PK-19c: neues Leerbild (LEER/leerbild_neu) beendet die Sperrepisode
+                # P1.2a: Nutzerbestätigung plus geprüfte Aufnahme; LEER/leerbild_neu hebt wie jedes LEER die Sperre auf.
+                self._reference_confirmed, self._untrusted, self._confirm_hint_binding = True, False, None
         except CaptureError as exc:
             self._capture_failed(exc)  # includes rejection; old complete state remains installed
             return
@@ -933,13 +975,23 @@ class _Worker:
             self._reference_at, self._reference_metadata, self._reference_version = at, metadata, version
 
     def _resend_leer(self) -> None:
-        """Bestätigtes, seitdem ungestörtes LEER einmal je Bindung wiederholen."""
+        """Bestätigtes, seitdem ungestörtes LEER einmal je Bindung wiederholen.
+
+        P1.2a: Solange die Leer-Referenz unbestätigt ist, stattdessen einmal je Marke den Hinweis
+        `board UNBEKANNT`/`leerbild_bestaetigen`. Die frühere Erstbindungsausnahme entfällt: Bestätigt ist die
+        Referenz nur durch den Nutzer, also wird ein ungestörtes LEER unter jeder neuen Marke gemeldet.
+        """
         machine = self._machine
-        if machine is None or not machine.confirmed_empty:
+        if machine is None:
             return
-        # Vor der ersten Marke unterdrücktes LEER wird beim ersten Binden nicht
-        # nachgeliefert. Nach Ausfall gilt auch hier die Wiederanlaufregel.
-        if not self._untrusted and self._leer_binding is None and self._rebinds <= 1:
+        if not self._reference_confirmed:
+            if self._binding != 0 and self._confirm_hint_binding != self._binding:
+                self._seq += 1
+                self._emit({"type": "board", "seq": self._seq, "binding": self._binding,
+                            "board": BoardObservation.UNBEKANNT.name, "evidence": CONFIRM_EVIDENCE})
+                self._confirm_hint_binding = self._binding
+            return
+        if not machine.confirmed_empty:
             return
         self._untrusted = False
         if self._binding != 0 and self._leer_binding != self._binding:
@@ -1019,6 +1071,7 @@ class _Worker:
         finally:
             if self._machine is not None:
                 self._untrusted = True
+                self._confirm_hint_binding = None  # nach Wiederkehr Hinweis erneut (Bridge verwirft ihn bei Ausfall)
 
 
 def default_source_factory(calibration_dir: str | Path) -> SourceFactory:

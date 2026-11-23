@@ -12,6 +12,8 @@ from test_live_worker import (
     make_worker, wait_until,
 )
 from localdarts_vision.reference_recapture import RecaptureRejected, ReferenceRecapture
+from localdarts_vision.live import REFERENCE_SETTLE_S
+
 
 
 def changed_frames(worker, seconds=1.6):
@@ -164,6 +166,9 @@ def prepared(make_worker, tmp_path):
         cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True}
         for cid in CAMERAS}
     worker.arm()
+    # P1.2a: Leerbild erst REFERENCE_SETTLE_S nach dem ersten vollständigen Bildsatz. Ruhiger Vorlauf, damit diese
+    # Tests weiterhin die Aufnahme selbst prüfen; die Einregelzeit prüft test_p12a_confirmed_reference.py.
+    worker.idle(REFERENCE_SETTLE_S)
     worker.bind(1)
     worker.show(EMPTY, 2 * DT)
     worker.settle()
@@ -951,6 +956,7 @@ def test_startup_contents_do_not_add_an_old_reference_acceptance_limit(make_work
     worker.source.frame_metadata = lambda: {
         cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
     worker.show(Scene((S20,)), 1.6)
+    worker.idle(REFERENCE_SETTLE_S, Scene((S20,)))  # P1.2a: Einregelzeit ab dem ersten Bildsatz (siehe prepared)
     worker.settle()
     worker.bind(1)
     worker.show(Scene((S20,)), 2 * DT)
