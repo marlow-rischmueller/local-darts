@@ -251,3 +251,25 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   P1.4 → P1.2a → P1.1 (heute ohne Nutzerwirkung).
 - Verworfen: Zusammenfassung in DB cachen (Schemaänderung, Invalidierung, hilft `load_match`/Backup nicht), In-Memory-Cache
   (nur warm), lazy Neuberechnung bei `view()` (Ablehnungsprüfung liest Zustand mitten im Replay).
+## E-77 (23.11.2026, Nutzerauftrag): Fertigstellung mit Claude-Subagenten während Codex-Limit
+Quelle: `docs/quellen/Nutzerauftrag_2026-11-23_Fertigstellung.md` (wörtlich). Ergänzt E-66; ersetzt für die Dauer des
+Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `codex-limit-warten`).
+- Manager: Claude Opus (Medium). Solange Codex gesperrt ist (Wochenlimit bis 27.11.2026 12:21), setzt der Manager
+  Claude-Subagenten für die Umsetzung ein: **Sonnet** für überschaubare Implementierung, UI, Werkzeuge, Tests;
+  **Opus** für Architektur, schwierige Ursachenanalyse, Zustandsmaschinen und anspruchsvolle sicherheitskritische Pakete.
+- Unabhängige Reviews immer in getrennter, frischer Session (anderer Subagent als der Implementierer; kritisch → Opus-Review).
+  Sobald Codex verfügbar ist: Codex (Sol) bevorzugt für Implementierung und Reviews; laufende Claude-Pakete werden
+  fertiggestellt, nicht abgebrochen.
+- Reihenfolge: (1) verifizierter Stand mit Vergleichspunkt (volle Suiten, bekannte Fehler/Skip/xfail nachvollziehbar),
+  (2) Betriebssicherheit P1.4 → P1.2a → P1.1 → P1.2b/P1.2c → P1.3, danach gezielten Hardwaretest vorbereiten
+  (Durchführung nur nach Bereitschaftsmeldung), (3) Produktgrundlagen (F3.2 Profile/Gäste/Teams, F3.4 Backup/Aufbewahrung,
+  F3.5/F3.6 Diagnose/Kalibrierung, F3.7b Installation/Update/Rollback, Rest Bedienung/Statistik), (4) Spielmodi/Funktionen
+  (F3.10 Cricket, Training, F3.9 Bots …), (5) Systemabnahme. Reihenfolge nach technischen Abhängigkeiten anpassbar.
+- PK-18a: Erkenntnisse und Regressionstests nutzen, Architektur nicht ungeprüft übernehmen.
+- Performance (S1): nur bei nachgewiesenem Bedarf; S1 ist gemessen (E-76), heute ohne Nutzerwirkung → nach Phase 1.
+- Ressourcen: höchstens zwei Implementierungen parallel, Tests nach E-46 seriell; Berichte an den Nutzer bei
+  Meilensteinen, ohne die Arbeit anzuhalten.
+- Grenzen unverändert: keine Hardware ohne Bereitschaftsmeldung, Rohaufnahmen/Ground Truth unverändert, kein Push/`main`,
+  keine destruktiven Git-Aktionen, `Z:` nur lesen/neu anlegen, keine eigenständige Einlösung kostenfreier Codex-Resets,
+  nur der Nutzer löst `/handoff` aus.
+- Verworfen: auf Codex warten (verliert 3,5 Tage bei klarer Reihenfolge); Codex-Reset selbst einlösen (Nutzerverbot).

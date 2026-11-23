@@ -96,5 +96,23 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   `.local/prompts/s1-impl-1.md` (kritisch, nach P1.1).
 - Regelblatt-Vorschlag Training `docs/regeln/training.md` (F3.10b: 8 Modi, 4 offene Punkte für Nutzerfreigabe; Liste
   unlösbarer Reste mit `checkout_hint` geprüft).
-- **Als Nächstes:** ab 27.11. 12:21 Codex P1.4 → P1.2a → P1.1 (+ D1-Review), dann S1, F3.4, F3.9, F3.2. Bis dahin nur
-  risikoarme Arbeit (weitere Regelblatt-Vorschläge F3.10d/e).
+- **Neuer Nutzerauftrag 23.11. abends → E-77** (`docs/quellen/Nutzerauftrag_2026-11-23_Fertigstellung.md`): eigenständig
+  fertigstellen; während Codex-Limit **Claude-Subagenten** (Sonnet normal, Opus komplex/sicherheitskritisch), Reviews in
+  frischer getrennter Session, ab Codex-Verfügbarkeit Codex (Sol) bevorzugt. Kein erneutes GO je Abschnitt nötig;
+  Meilensteinberichte an den Nutzer ohne Arbeitsstopp. Grenzen siehe unten.
+- Stand gesichert: Arbeitsbaum sauber (nur untracked Nutzerdateien), keine laufenden Agenten/Hintergrundbefehle.
+
+## Nächste Schritte (neue Manager-Session, E-77)
+1. **Vergleichspunkt:** Vision-Suite (mit Echtdaten), App-Suite, Node-Suite auf HEAD allein/seriell (E-46), Ergebnisse
+   nach `.local/verify-<HEAD>/`; Skip/xfail/bekannte Fehler auflisten (Basis: B0.3, Verifikation `d340e7c`; App nach
+   `2b500da` nicht erneut gelaufen). In STATUS als Vergleichspunkt festhalten.
+2. **D1-Review** (Recorder `c51af92`) per frischem Opus-Subagent (Auftrag `.local/prompts/d1-review-1.md` sinngemäß).
+3. **Phase 1** nacheinander, je Paket: Opus-Implementierer im Worktree `.local/worktrees/<paket>` (Tests zuerst,
+   Spezifikation `docs/pakete/P1.*.md`, Aufträge `.local/prompts/p14-impl-1.md`, `p12a-impl-1.md`, `p11-impl-1.md` –
+   von Codex- auf Subagent-Form umstellen), dann frischer Opus-Reviewer, Manager integriert:
+   P1.4 → P1.2a → P1.1 → P1.2b/P1.2c → P1.3. PK-18a (`.local/worktrees/pk18a`, geparkt) nur als Quelle für Erkenntnisse
+   und Regressionstests, Architektur nicht übernehmen. Danach Hardwaretest vorbereiten (Durchführung nur nach Bereitschaft).
+4. **Produktgrundlagen:** F3.2 Profile/Gäste/Teams, F3.4 Backup/Aufbewahrung (+B2.5), F3.5b/F3.6 Diagnose/Kalibrierung
+   (nach P1.1/P1.2a), F3.7b Installation/Update/Rollback (nach F3.4), F3.1b Testmodus; S1 Replay linear (E-76).
+5. **Spielmodi/Funktionen:** F3.10 (Cricket, Training – Regelblätter als Vorschlag, Nutzerfreigabe offen), F3.9 Bots, Rest.
+6. Systemabnahme (Phase 4) nach Bereitschaftsmeldung.
