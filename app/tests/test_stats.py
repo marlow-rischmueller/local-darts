@@ -1,6 +1,6 @@
 """F3.3: Basisstatistik als reine Funktion des Spielzustands (Tabelle bekannter Spiele)."""
 
-from helpers import ACCEPTED, driver, solo_at_rest
+from helpers import ACCEPTED, REJECTED, driver, solo_at_rest
 from localdarts.game.commands import RemoveDart
 from localdarts.game.config import InRule, MatchConfig
 from localdarts.game.state import GameState
@@ -30,7 +30,7 @@ def test_metric_shape_and_structure():
     game = driver(("A", "B"))
     game.throws("T20", "T20", "T20")
     stats = stats_of(game)
-    assert stats["stats_version"] == 1
+    assert stats["stats_version"] == 2
     assert stats["match_id"] == "m-1"
     assert stats["players"] == ["A", "B"]
     assert set(stats["match"]) == {"A", "B"}
@@ -168,3 +168,190 @@ def test_statistics_are_pure_and_deterministic():
     assert match_statistics(state) == match_statistics(state)
     assert state.view() == before
     assert stats_of(game) == stats_of(game)
+
+
+# --- F3.3b: Spieldauer und Heatmap -------------------------------------------------------------
+
+def timing_of(game):
+    from localdarts.game.stats import match_timing
+
+    return match_timing(game.match.events)
+
+
+def jump(game, to):
+    """Setzt die Testuhr; das nächste Kommando trägt `to + 1`."""
+    game._clock = to
+
+
+def test_timing_event_timestamps_are_float_seconds():
+    game = driver(("A",))
+    assert isinstance(game.match.events[0].at, float)
+
+
+def test_timing_shape_and_match_without_events_beyond_start():
+    timing = timing_of(driver(("A",)))
+    assert set(timing) == {"started_at", "ended_at", "duration_s", "paused_s", "active_s", "legs"}
+    assert timing["started_at"] == 1.0 and timing["ended_at"] is None
+    assert (timing["duration_s"], timing["paused_s"], timing["active_s"]) == (0.0, 0.0, 0.0)
+    assert timing["legs"] == []
+
+
+def test_timing_without_pause_and_without_end_uses_last_event():
+    game = driver(("A",))
+    jump(game, 59)
+    game.throws("T20", "S20")           # at 60, 61
+    timing = timing_of(game)
+    assert timing["started_at"] == 1.0 and timing["ended_at"] is None
+    assert timing["duration_s"] == 60.0 and timing["paused_s"] == 0.0 and timing["active_s"] == 60.0
+
+
+def test_timing_closed_pause_is_subtracted():
+    from localdarts.game.state import OperatingMode
+
+    game = driver(("A",))
+    jump(game, 99)
+    assert game.set_mode(OperatingMode.PAUSE).status == ACCEPTED           # at 100
+    jump(game, 399)
+    assert game.set_mode(OperatingMode.MANUELL).status == ACCEPTED         # at 400
+    game.play("T20")                                                       # at 401
+    timing = timing_of(game)
+    assert (timing["duration_s"], timing["paused_s"], timing["active_s"]) == (400.0, 300.0, 100.0)
+    assert timing["ended_at"] is None
+
+
+def test_timing_open_pause_runs_to_last_event():
+    from localdarts.game.state import OperatingMode
+
+    game = driver(("A",))
+    jump(game, 99)
+    assert game.set_mode(OperatingMode.PAUSE).status == ACCEPTED           # at 100
+    jump(game, 299)
+    assert game.record("T20").status == REJECTED                           # Audit-Event at 300
+    timing = timing_of(game)
+    assert timing["ended_at"] is None
+    assert (timing["duration_s"], timing["paused_s"], timing["active_s"]) == (299.0, 200.0, 99.0)
+
+
+def test_timing_aborted_match_ends_at_abort_and_closes_open_pause():
+    from localdarts.game.state import OperatingMode
+
+    game = driver(("A",))
+    jump(game, 99)
+    game.set_mode(OperatingMode.PAUSE)                                     # at 100
+    jump(game, 399)
+    assert game.abort().status == ACCEPTED                                 # at 400
+    timing = timing_of(game)
+    assert timing["ended_at"] == 400.0
+    assert (timing["duration_s"], timing["paused_s"], timing["active_s"]) == (399.0, 300.0, 99.0)
+
+
+def test_timing_finished_match_ended_at_is_first_end_event():
+    game = driver(("A",))
+    game.win_leg("A")
+    assert game.view.status.name == "BEENDET"
+    timing = timing_of(game)
+    assert timing["ended_at"] == game.match.events[-1].at
+    assert timing["duration_s"] == timing["ended_at"] - timing["started_at"]
+    assert len(timing["legs"]) == 1 and timing["legs"][0]["active_s"] == timing["active_s"]
+
+
+def test_timing_legs_split_at_won_visits_with_pause_inside_leg():
+    from localdarts.game.state import OperatingMode
+
+    game = driver(("A", "B"), legs_to_win_set=2, sets_to_win_match=1)
+    jump(game, 9)
+    game.throws("MISS")                                                    # at 10
+    jump(game, 99)
+    game.set_mode(OperatingMode.PAUSE)                                     # at 100
+    jump(game, 199)
+    game.set_mode(OperatingMode.MANUELL)                                   # at 200
+    game.throws("MISS", "MISS"); game.advance()
+    game.win_leg("A")
+    leg1_end = game.match.events[-1].at
+    jump(game, 999)
+    game.win_leg("A")
+    timing = timing_of(game)
+    assert game.view.status.name == "BEENDET"
+    assert [(item["leg"], item["set"]) for item in timing["legs"]] == [(1, 1), (2, 1)]
+    assert timing["legs"][0]["active_s"] == leg1_end - 1.0 - 100.0
+    assert timing["legs"][1]["active_s"] == timing["ended_at"] - leg1_end
+    assert timing["paused_s"] == 100.0
+    assert sum(item["active_s"] for item in timing["legs"]) == timing["active_s"]
+
+
+def test_timing_is_pure():
+    game = driver(("A",))
+    game.throws("T20")
+    assert timing_of(game) == timing_of(game)
+
+
+def point(x, y, leg, segment):
+    return {"x": x, "y": y, "leg": leg, "segment": segment}
+
+
+def heat(game):
+    return stats_of(game)["heatmap"]
+
+
+def test_heatmap_shape_for_all_players():
+    stats = stats_of(driver(("A", "B")))
+    assert stats["heatmap"] == {"A": {"points": [], "without_position": 0},
+                                "B": {"points": [], "without_position": 0}}
+
+
+def test_heatmap_points_and_without_position():
+    game = driver(("A", "B"))
+    game.play("T20", position=(1.5, 2.5))
+    game.play("S5")
+    game.play("D20", position=(-3.0, 4.0))
+    game.advance()
+    game.play("S1", position=(7.0, 8.0))
+    heatmap = heat(game)
+    assert heatmap["A"] == {"points": [point(1.5, 2.5, 1, "T20"), point(-3.0, 4.0, 1, "D20")],
+                            "without_position": 1}
+    assert heatmap["B"] == {"points": [point(7.0, 8.0, 1, "S1")], "without_position": 0}
+
+
+def test_heatmap_corrected_position_replaces_raw_position():
+    game = driver(("A",))
+    darts = game.throws("T20", "T20")
+    first = game.play("S5", position=(10.0, 10.0))
+    assert game.correct(first.dart_id, "S20", position=(20.0, 30.0)).status == ACCEPTED
+    points = heat(game)["A"]["points"]
+    assert points == [point(20.0, 30.0, 1, "S20")]
+    assert heat(game)["A"]["without_position"] == 2 and len(darts) == 2
+
+
+def test_heatmap_correction_without_new_position_keeps_raw_position():
+    game = driver(("A",))
+    dart = game.play("S5", position=(10.0, 10.0))
+    assert game.correct(dart.dart_id, "S20").status == ACCEPTED
+    assert heat(game)["A"]["points"] == [point(10.0, 10.0, 1, "S20")]
+
+
+def test_heatmap_removed_dart_is_missing():
+    game = driver(("A",))
+    game.play("T20", position=(1.0, 1.0))
+    removed = game.play("S5", position=(2.0, 2.0))
+    outcome = game.send(RemoveDart(command_id=game.new_id("rem"), at=99.0, dart_id=removed.dart_id,
+                                   base_revision=game.view.revision))
+    assert outcome.status == ACCEPTED
+    assert heat(game)["A"] == {"points": [point(1.0, 1.0, 1, "T20")], "without_position": 0}
+
+
+def test_heatmap_leg_number_and_open_visit():
+    game = driver(("A", "B"), legs_to_win_set=2, sets_to_win_match=1)
+    game.win_leg("A")
+    game.play("T20", position=(5.0, 6.0))
+    heatmap = heat(game)
+    assert sum((heatmap[name]["points"] for name in ("A", "B")), []) == [point(5.0, 6.0, 2, "T20")]
+
+
+def test_heatmap_is_json_serialisable_and_pure():
+    import json
+
+    game = driver(("A",))
+    game.play("T20", position=(1.0, 2.0))
+    stats = stats_of(game)
+    json.dumps(stats, allow_nan=False)
+    assert stats == stats_of(game)
