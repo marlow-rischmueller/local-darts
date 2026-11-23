@@ -22,3 +22,5 @@ mit Korrektur, Ereignisspeicher, Wiederherstellung und Browser-Oberfläche für 
 
 Autostart nach Windows-Login: `tools\Install-Autostart.ps1` (Entfernen mit `-Remove`); Serverlogs unter
 `%USERPROFILE%\LocalDartsData\live501\logs` (die neuesten 10).
+Diagnose-Export fuer Support: `tools\Export-Diagnose.ps1` (`-Runs 5`, `-WhatIf`) erzeugt ein ZIP auf dem Desktop (nur Logs,
+Lauf-Textdateien, Versionen, Kalibrier-Hashes; keine Bilder/Datenbank).
