@@ -355,8 +355,10 @@ def test_visit_protection_survives_worker_restart_and_reconnect(env, reconnect):
     assert env.view().armed
 
 
-def test_removing_all_darts_releases_protection_without_another_recapture(env):
+def test_removing_all_darts_keeps_visit_manual_until_weiter(env):
+    """E-78 (vorher: Entfernen aller Darts hob den Schutz auf): Dartanzahl beendet den Schutz nicht."""
     from localdarts.game import RemoveDart
+    from test_live_restart_guard import GUARD_TEXT
     env.start()
     env.ready()
     env.board(1, "LEER")
@@ -367,9 +369,12 @@ def test_removing_all_darts_releases_protection_without_another_recapture(env):
     assert env.session.handle(RemoveDart("remove", 99.0, view.darts[0].dart_id, view.revision)).status == "ACCEPTED"
     env.bridge.notify_changed(env.mid)
     wait_for(lambda: env.binding() > binding)
+    events, discarded = env.session.events, env.counters["discarded"]
     env.board(4, "UNBEKANNT")
     env.board(5, "LEER")
-    assert env.view().armed and env.view().current_visit_id == view.current_visit_id
+    assert env.session.events == events and env.counters["discarded"] == discarded + 2
+    assert env.view().current_visit_id == view.current_visit_id
+    assert GUARD_TEXT in env.bridge.status()["visit_guard"]
 
 
 @pytest.mark.parametrize("failure", ["exit", "error", "timeout"])
@@ -444,8 +449,11 @@ def test_validated_board_evidence_reaches_live_status_and_is_cleared(env):
     assert env.bridge.status()["board_evidence"] is None
 
 
-def test_second_recapture_without_active_darts_releases_previous_visit_guard(env):
-    from localdarts.game import RemoveDart
+def test_second_recapture_without_active_darts_keeps_previous_visit_guard(env):
+    """E-78 (vorher: zweite Neuaufnahme ohne aktive Darts hob den Schutz auf): nur Durchgangswechsel
+    oder Spielende beenden ihn; danach ist die Automatik wieder normal."""
+    from localdarts.game import ManualNext, RemoveDart
+    from test_live_restart_guard import GUARD_TEXT
     env.start()
     env.ready()
     env.board(1, "LEER")
@@ -458,10 +466,17 @@ def test_second_recapture_without_active_darts_releases_previous_visit_guard(env
     env.bridge.notify_changed(env.mid)
     wait_for(lambda: env.binding() > old_binding)
     env.board(4, "UNBEKANNT", evidence="referenz_veraltet")
-    assert not env.view().armed
     succeed(env)
+    events = env.session.events
     env.board(5, "LEER", evidence="leerbild_neu")
-    assert env.view().armed and env.view().current_visit_id == view.current_visit_id
+    assert env.session.events == events and env.view().current_visit_id == view.current_visit_id
+    assert GUARD_TEXT in env.bridge.status()["visit_guard"]
+    assert env.session.handle(ManualNext("weiter", 99.0, view.current_visit_id)).status == "ACCEPTED"
+    env.bridge.notify_changed(env.mid)
+    wait_for(lambda: env.proc.resets()[-1] == env.view().current_visit_id)
+    assert env.bridge.status()["visit_guard"] is None
+    env.board(6, "LEER", evidence="referenz_bestaetigt")
+    assert env.view().armed
 
 
 @pytest.mark.parametrize("hits", [1, 3])
@@ -838,3 +853,58 @@ def test_request_start_racing_with_game_line_is_atomic(env, monkeypatch, kind):
     else:
         env.dart(3)
     assert env.view() == before and env.session.events == events
+
+
+# ------------------------------------------------- E-78: geschützter Durchgang = nur manuell
+
+def test_e78_recapture_with_hits_remove_all_keeps_visit_manual_until_weiter(env):
+    """Review A/G: nach Leerbild mit Treffern und Entfernen aller Darts kein automatisches Schärfen,
+    Buchen oder Schließen; Darts des nächsten Spielers landen nie im alten Durchgang."""
+    from localdarts.game import RemoveDart
+    from test_live_restart_guard import GUARD_TEXT, _codes, _finalized, _manual_then_weiter_then_normal
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    succeed(env)
+    env.board(3, "LEER", evidence="leerbild_neu")
+    view, binding = env.view(), env.binding()
+    visit = view.current_visit_id
+    assert env.session.handle(RemoveDart("remove", 99.0, view.darts[0].dart_id, view.revision)).status == "ACCEPTED"
+    env.bridge.notify_changed(env.mid)
+    wait_for(lambda: env.binding() > binding)
+    finalized, discarded = len(_finalized(env.session)), env.counters["discarded"]
+    env.board(4, "UNBEKANNT")
+    env.board(5, "LEER")
+    env.dart(6, "S5")
+    env.board(7, "BELEGT")
+    env.board(8, "LEER")                       # vermeintliche Entnahme
+    env.dart(9, "S19")                         # nächster Spieler
+    env.dart(10, "S18")
+    after = env.view()
+    assert after.current_visit_id == visit and _codes(after, visit) == []
+    assert len(_finalized(env.session)) == finalized
+    assert env.counters["discarded"] == discarded + 7
+    assert GUARD_TEXT in env.bridge.status()["visit_guard"]
+    _manual_then_weiter_then_normal(env, visit, 11)
+
+
+def test_e78_recapture_with_hits_on_armed_board_discards_automatic_darts(env):
+    """Review I (Basis): Board war geschärft; nach Leerbild mit Treffern keine automatischen Darts mehr."""
+    from test_live_restart_guard import GUARD_TEXT, _codes, _finalized, _manual_then_weiter_then_normal
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2, "T20")
+    assert env.view().armed
+    succeed(env)
+    assert GUARD_TEXT in env.bridge.status()["visit_guard"]
+    env.board(3, "LEER", evidence="leerbild_neu")
+    env.dart(4, "S19")
+    env.dart(5, "S18")
+    env.board(6, "BELEGT")
+    env.board(7, "LEER")
+    view = env.view()
+    assert _codes(view, view.current_visit_id) == ["T20"] and view.current_visit_id == "v0001"
+    assert len(_finalized(env.session)) == 0
+    _manual_then_weiter_then_normal(env, "v0001", 8)

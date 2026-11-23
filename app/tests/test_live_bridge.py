@@ -590,7 +590,11 @@ def test_worker_restart_with_same_seq_gets_new_run_number(env):
     env.ready()
     assert env.bridge.status()["run"] == 2
     assert env.counters["restarts"] == 1
-    env.board(1, "BELEGT")            # gleiche seq wie in Lauf 1, Lauf 2 hat eigene Zaehlung
+    # E-78: der Durchgang mit aktivem Dart ist nach dem Neustart manuell; „Weiter“ beendet das.
+    assert env.session.handle(ManualNext("weiter", 99.0, "v0001")).status == "ACCEPTED"
+    env.bridge.notify_changed(env.mid)
+    wait_for(lambda: env.proc.resets()[-1:] == ["v0002"], what="Reset nach Weiter")
+    env.board(1, "LEER")              # gleiche seq wie in Lauf 1, Lauf 2 hat eigene Zaehlung
     env.dart(2, "S20")
     assert len(env.view().darts) == 2
     ids = env.live_ids()
@@ -1059,6 +1063,8 @@ def test_server_restart_resume_uses_new_boot_for_seq_lost_and_end(tmp_path, boot
     second = Env(tmp_path, boot_id=boots[1], resume=True)
     try:
         assert second.session.handle(SetMode("manual-resume", 99, OperatingMode.AUTOMATIK_FREI)).status == "ACCEPTED"
+        # P1.4: LEER of the new run cannot close v0001 (active dart); the user confirms with Weiter.
+        assert second.session.handle(ManualNext("manual-next", 99.5, "v0001")).status == "ACCEPTED"
         second.start()
         second.ready()
         assert second.bridge.status()["run"] == 1  # Beide Server haben gleiche Laufnummern.
