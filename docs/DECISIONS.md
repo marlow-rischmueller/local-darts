@@ -285,3 +285,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   danach Automatik normal. Strenger als vorher, fail-closed, einfache Invariante.
 - Verworfen: LEER-only-Schutz mit Dartprüfung beim Setzen (W1) oder Gebrauch (B1); Abschärfen per `ObserveBoard`
   (Spiellogik koppelt an Bridge-Zustand, mehr Übergänge).
+- Nachtrag Review 3 (Freigabe ja): Einschränkung der Folge „danach Automatik normal“ beim Neustart-Fall – die unbestätigte
+  Leer-Referenz des neuen Laufs enthält die steckenden Darts; der Worker meldet nach „Weiter“ je Marke erneut ungestörtes
+  LEER und schärft den nächsten Durchgang, obwohl Darts stecken (Basis schloss sogar sofort). Behebung durch P1.2a
+  (Referenz erst nach Nutzerbestätigung). G1 (Hinweis bleibt bei „Weiter“ ohne laufenden Worker bis zum nächsten Lauf
+  sichtbar, nur Anzeige) → mit P1.1 erledigen.
