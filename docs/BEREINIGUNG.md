@@ -83,3 +83,9 @@ zuerst mit `rmdir` gelöst, venvs danach geprüft) entfernt.
 
 ## 23.11.2026 – Paket-Worktree F3.8b
 `feature/f38b-hilfe-anzeige` (`2304965`) per `--no-ff` integriert, `git branch -d`, Worktree entfernt (Junction gelöst).
+
+## 23.11.2026 – Paket-Worktrees F3.3c, F3.8c
+`feature/f33c-statistik` (`66ccc5b`) und `feature/f38c-config-api` (`368122f`) per `--no-ff` integriert (`70fdaa2`,
+`d340e7c`), `git branch -d`, Worktrees entfernt. venv-Junctions danach einzeln als Junction gelöscht (Ziel `app\.venv`
+geprüft intakt), leere Verzeichnisreste entfernt. Hinweis: `cmd rmdir` aus Git-Bash fand den Pfad nicht; künftig
+PowerShell `(Get-Item -Force <pfad>).Delete()` nach `LinkType -eq 'Junction'`-Prüfung.
