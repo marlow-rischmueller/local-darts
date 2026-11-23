@@ -52,6 +52,10 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
 - Spezifikationen F3.7b (Installation/Update/Rollback) und F3.5 (Kamera-Diagnose a/b) fertig. Codex-Aufträge vorbereitet:
   `.local/prompts/p14-impl-1.md`, `p12a-impl-1.md`, `p11-impl-1.md`, `d1-review-1.md`.
-- **Als Nächstes:** Verifikation auswerten → F3.1b (PK-18h). Ab 27.11. 12:21 Codex: P1.4 →
+- 23.11. Nutzer: Bericht (Claude Docs), E-73 (Teams nach Vorschlag, Leerbild-Bestätigung mit drei Kamerabildern =
+  P1.2c, Objektveto Pflicht, MVP nur Zwischenziel – F3.10 Pflicht bis Fertigstellung). Weiter autonom ohne Rückfragen.
+- B2.4 Rest erledigt (`replay`-Marker an 2 Echtdatentests, Vision 4684 = 4684, 123 replay).
+- **Laufend:** F3.3b Dauer/Heatmap – Sonnet-Subagent, Worktree `.local/worktrees/f33b` (Branch `feature/f33b-dauer-heatmap`).
+- **Als Nächstes:** F3.10-Spezifikation; F3.8b (TV/Mobil, Barrierefreiheit). Ab 27.11. 12:21 Codex: P1.4 →
   P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
