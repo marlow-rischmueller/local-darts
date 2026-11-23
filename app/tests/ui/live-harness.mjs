@@ -58,10 +58,10 @@ class Element {
 }
 
 export async function liveHarness(matchState, live, { initialLive = false, postResponse = null, requestTimeoutMs = null,
-  randomUUID = () => "test-command" } = {}) {
+  randomUUID = () => "test-command", configResponse = null } = {}) {
   const html = readFileSync(new URL("../../src/localdarts/server/static/index.html", import.meta.url), "utf8");
   const nodes = new Map();
-  for (const match of html.matchAll(/<([a-z]+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
+  for (const match of html.matchAll(/<([a-z][a-z0-9]*)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
     const node = new Element(match[1]);
     node.hidden = /\bhidden\b/.test(match[2]);
     for (const attr of match[2].matchAll(/(data-[\w-]+)="([^"]*)"/g)) node.setAttribute(attr[1], attr[2]);
@@ -97,7 +97,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   // Nur den ESM-Import ersetzen; der komplette Anwendungscode einschließlich
   // main(), connect(), ws.onmessage und render() läuft unverändert.
   source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/logic\.js["'];?/m,
-    "const { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, rulesHelp, rememberConfig, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } = logic;");
+    "const { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } = logic;");
   source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/board\.js["'];?/m,
     "const { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } = board;");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/correction\.js["'];?/m, "const $1 = correction;");
@@ -113,6 +113,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url, init) => {
       requests.push({ url, init });
+      if (configResponse && String(url).endsWith("/config")) return configResponse(url, init);
       if (init.method === "POST" && postResponse) return postResponse(url, init);
       const data = url === "/api/live" ? live
         : init.method === "POST" ? { status: "ACCEPTED", state: matchState } : matchState;
