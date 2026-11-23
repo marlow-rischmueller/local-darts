@@ -237,6 +237,8 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
 - Regelhilfe und Anzeigeoptionen als Dialoge, Knöpfe in der Kopfzeile (kein Layoutsprung im Spiel). Die Konfiguration
   eines Spiels steht nicht im Spielzustand (MatchView-Vertrag unverändert); sie wird beim Start je Gerät gemerkt
   (`localStorage`, höchstens 20 Spiele). Für unbekannte Konfiguration zeigt die Hilfe alle Varianten mit Hinweis.
+  **Geändert 23.11. (F3.8c):** Konfiguration kommt per `GET /api/matches/{id}/config` vom Server (alle Geräte gleich);
+  Gerätespeicherung der Konfiguration entfallen. MatchView-Vertrag weiter unverändert.
 - Kopfzeilenknöpfe bewusst niedrig (Kopfzeilenhöhe unverändert): höhere Knöpfe ließen die Seite bei 1280x720 über die
   Viewporthöhe wachsen, der Scrollbalken verschob das Board (test_r5_19 rot).
 - Verworfen: Config im Spielzustand (Backend-/Vertragsänderung), Hilfe als `<details>` im Spiel (verschiebt Layout).
