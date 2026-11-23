@@ -26,3 +26,9 @@ Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`
 | Unabhängig geprüft | alle integrierten Pakete bis PK-18g (Reviews `docs/reviews/`, `.local/reviews/`) |
 | Am Board nachgewiesen | Live-Test 1 (21.11.): vollständige Spiele mit automatischer Erkennung, Entnahme, Korrektur |
 | Nicht nachgewiesen | Kern-Akzeptanzfälle (NOT_RUN), Funktionen der Phase 3, Dauerbetrieb über Spielwechsel |
+
+## Verifikation 23.11.2026 (Stand `a247132`/`6cc5c0f`, `.local/verify-a247132/`)
+- App-Suite allein: 1835 bestanden, 4 Skip, 2 rot (`test_ui_flows.py`, Testproxy nach F3.1a) → korrigiert `6cc5c0f`,
+  Datei danach 15/15. Node 413/413. Vision allein mit Echtdaten: 4677 bestanden, 3 Skip, 4 xfail, 0 rot.
+- Neu seit B0.3: F3.3 Statistik, F3.7a Autostart (Werkzeug), F3.8a Tastatur, F3.1a Nachtrag, F3.5a Kameraanzeige,
+  B2.4 Testzusammenführung, D1. Erkennung unverändert (Replay-Vergleich nicht nötig).

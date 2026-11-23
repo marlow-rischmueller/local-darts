@@ -46,7 +46,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   wählbar; Tests nutzten „nicht deaktiviert“ als Ersatz für „gebucht“). Korrigiert `6cc5c0f`: direkte Zählung gebuchter
   Felder (strenger; dritte Stelle wäre sonst sofort wahr). `test_ui_flows.py` 15/15. Lehre: bei UI-Paketen immer alle
   Browserdateien laufen lassen.
-- **Laufend:** Vision-Suite allein (Echtdaten) → `.local/verify-a247132/vision.txt`.
+- Vision `a247132` allein mit Echtdaten: 4677 bestanden, 3 Skip, 4 xfail (B0.3: 4671 + 1 rot D1; Differenz = D1 behoben
+  + 5 neue D1-Tests). Damit Stand `6cc5c0f` vollständig grün (App 1837 inkl. Korrektur, Node 413, Vision 4677).
 - F3.1b spezifiziert (kritisch, Codex): `docs/pakete/F3.1b-testmodus-bouncer.md`.
 - B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
 - Spezifikationen F3.7b (Installation/Update/Rollback) und F3.5 (Kamera-Diagnose a/b) fertig. Codex-Aufträge vorbereitet:
