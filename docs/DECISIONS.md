@@ -272,4 +272,16 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Grenzen unverändert: keine Hardware ohne Bereitschaftsmeldung, Rohaufnahmen/Ground Truth unverändert, kein Push/`main`,
   keine destruktiven Git-Aktionen, `Z:` nur lesen/neu anlegen, keine eigenständige Einlösung kostenfreier Codex-Resets,
   nur der Nutzer löst `/handoff` aus.
-- Verworfen: auf Codex warten (verliert 3,5 Tage bei klarer Reihenfolge); Codex-Reset selbst einlösen (Nutzerverbot).
+- Verworfen: auf Codex warten (verliert 3,5 Tage bei klarer Reihenfolge); Codex-Reset selbst einlösen (Nutzerverbot).## E-78 (23.11.2026, Manager, E-45 nach zwei negativen Reviews P1.4): Geschützter Durchgang = nur manuell
+- Ursache der Review-Befunde (W1, B1, W3, Szenario I auf Basis): Der Durchgangsschutz verwarf nur LEER, während das Board
+  schärfen und automatische Darts buchen durfte. Mischzustand „geschärft, Entnahme wirkungslos“ → Darts des nächsten
+  Spielers im alten Durchgang (Fehlbuchung). Jede Einzelkorrektur (Dartanzahl beim Setzen/Gebrauch) erzeugte neue Lücken.
+- Entscheidung: Ein geschützter Durchgang ist **vollständig manuell**. Solange `_reference_visit_guards[match]` dem
+  aktuellen Durchgang entspricht, verwirft die Bridge alle automatischen Board- und Dart-Ereignisse dieses Durchgangs
+  (gezählt, kein Buchen, kein Schärfen). Schutz endet nur bei Durchgangswechsel („Weiter“/manueller Abschluss) oder
+  Spielende; Dartanzahl spielt dafür keine Rolle. Gilt für Neustart-Schutz (P1.4) und Leerbild-Neuaufnahme mit Treffern.
+  Jeder aktive Schutz ist im Status mit einem Klartext sichtbar.
+- Folge: nach Absturz/Leerbild mit Treffern trägt der Nutzer den Rest des Durchgangs manuell ein und drückt „Weiter“;
+  danach Automatik normal. Strenger als vorher, fail-closed, einfache Invariante.
+- Verworfen: LEER-only-Schutz mit Dartprüfung beim Setzen (W1) oder Gebrauch (B1); Abschärfen per `ObserveBoard`
+  (Spiellogik koppelt an Bridge-Zustand, mehr Übergänge).
