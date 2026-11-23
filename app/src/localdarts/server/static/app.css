@@ -273,3 +273,35 @@ h2 { font-size: 1.1em; }
 .heatmap .hint { margin: 0.2em 0 0; }
 
 .heatmap .board-number { display: none; }
+
+/* F3.8b: Kopfzeilen-Knöpfe, Dialoge (Regeln, Anzeige), Anzeigeoptionen, kompakte Spielerkarten */
+#bar { flex-wrap: wrap; gap: calc(var(--gap) / 2) var(--gap); }
+.bar-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); min-width: 0; }
+.bar-btn { font-size: 1em; min-height: 0; line-height: 1.15; padding: 0 0.6em; border-width: 0.08em; }
+.sheet { border: 0.15em solid var(--accent); border-radius: 0.6em; background: var(--panel); color: var(--fg); max-width: min(40em, 94vw); max-height: 90vh; overflow: auto; font-size: var(--fs); }
+.sheet::backdrop { background: rgba(0, 0, 0, 0.8); }
+.sheet h2 { margin-top: 0; }
+.rules-body h3 { margin: 0.6em 0 0.1em; font-size: 1em; color: var(--accent); }
+.rules-body p { margin: 0 0 0.3em; overflow-wrap: anywhere; }
+.rules-body ul { margin: 0.2em 0; padding-left: 1.2em; }
+.opt-row { display: flex; justify-content: space-between; align-items: center; gap: var(--gap); margin-bottom: var(--gap); }
+.opt-row input[type="checkbox"] { inline-size: 1.4em; block-size: 1.4em; }
+
+:root { --scale: 1; }
+body { font-size: calc(var(--fs) * var(--scale)); }
+#game { font-size: calc(clamp(14px, 1.8vmin, 42px) * var(--scale)); }
+:root.fs-125 { --scale: 1.25; }
+:root.fs-150 { --scale: 1.5; }
+:root.hc { --bg: #000; --panel: #000; --panel2: #101010; --fg: #fff; --dim: #fff; --accent: #ffee00; --ok: #3dff8a; --bad: #ff8a80; --warn: #ffc266; }
+:root.hc button, :root.hc select, :root.hc input { border-color: #fff; border-width: 0.18em; }
+:root.hc .card { border-color: #fff; opacity: 1; }
+:root.hc .card.active { border-color: var(--accent); background: #000; }
+:root.rm *, :root.rm *::before, :root.rm *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+
+/* Kompakt: gleiche DOM-Struktur, eine Zeile je Spieler (Name, Rest, Legs). */
+#game .players.compact { grid-template-columns: minmax(0, 1fr); gap: calc(var(--gap) / 2); }
+#game .players.compact .card { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.2fr); justify-items: stretch; text-align: left; padding: 0.1em 0.5em; column-gap: var(--gap); }
+#game .players.compact .name { font-size: 1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#game .players.compact .rest { grid-row: auto; grid-column: auto; font-size: 1.6em; line-height: 1.2; }
+#game .players.compact .legs { grid-row: auto; text-align: right; }
+#game .players.compact .checkout { grid-column: 1 / -1; font-size: 1em; }

@@ -36,11 +36,19 @@ def test_rules_dialog_in_game_has_no_layout_shift(page, server):
     mid = game(server, start_score=301, in_rule="DOUBLE", out_rule="DOUBLE")
     page.goto(f"{server}/?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
+    # Spiel ohne bekannte Konfiguration (z. B. per API angelegt): allgemeine Hilfe mit Hinweis.
+    page.click("#rules-open")
+    page.wait("document.getElementById('rules-dialog').open")
+    assert "nicht bekannt" in page.js("document.getElementById('rules-note').textContent")
+    page.click("#rules-close")
+    page.js("localStorage.setItem('localdarts.matchconfigs.v1', JSON.stringify(%s))" % json.dumps(
+        {mid: {"start_score": 301, "in_rule": "DOUBLE", "out_rule": "DOUBLE", "legs_to_win_set": 1, "sets_to_win_match": 1}}))
     before = page.js(LAYOUT)
     page.click("#rules-open")
     page.wait("document.getElementById('rules-dialog').open")
     assert page.js(LAYOUT) == before
-    assert "Regeln" in page.js("document.getElementById('rules-body').textContent")
+    body = page.js("document.getElementById('rules-body').textContent")
+    assert "301" in body and "Double In" in body and "141" in body
     page.click("#rules-close")
     page.wait("!document.getElementById('rules-dialog').open")
     assert page.js(LAYOUT) == before
