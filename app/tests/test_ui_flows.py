@@ -217,7 +217,7 @@ def test_three_quick_identical_darts_all_count(page, server):
     page.wait("document.querySelectorAll('.card').length === 2")
     for n in range(1, 4):
         page.click_text("#numbers button", "20")
-        page.wait(f"document.querySelectorAll('.slot:not(:disabled)').length === {n} && {IDLE}", f"Dart {n}")
+        page.wait(f"[...document.querySelectorAll('.slot .slot-v')].filter((x) => x.textContent !== '-').length === {n} && {IDLE}", f"Dart {n}")
     s = state(server, st["match_id"])
     assert [d["segment"] for d in s["darts"]] == ["S20", "S20", "S20"] and s["scores"]["Anna"] == 441
 
@@ -357,7 +357,7 @@ def test_no_second_dart_while_first_response_pending_after_push(page, server):
     assert len(state(server, st["match_id"])["darts"]) == 1
     page.click_text("#numbers button", "20")  # danach sofort wieder frei
     release(page)
-    page.wait("document.querySelectorAll('.slot:not(:disabled)').length === 2", "zweiter Dart")
+    page.wait("[...document.querySelectorAll('.slot .slot-v')].filter((x) => x.textContent !== '-').length === 2", "zweiter Dart")
     assert len(state(server, st["match_id"])["darts"]) == 2
 
 
@@ -414,7 +414,7 @@ def test_hanging_request_times_out_retries_and_releases_lock(page, server, mode)
     assert len(ids) == 3 and len(set(ids)) == 1, ids
     page.js("window.__hang = false")
     page.click_text("#numbers button", "5")  # Sperre ist gelöst
-    page.wait("document.querySelectorAll('.slot:not(:disabled)').length >= 1 && "
+    page.wait("[...document.querySelectorAll('.slot .slot-v')].filter((x) => x.textContent !== '-').length >= 1 && "
               "document.getElementById('game').getAttribute('aria-busy') === 'false'", "Antwort")
     time.sleep(0.5)
     darts = [d["segment"] for d in state(server, mid)["darts"]]
