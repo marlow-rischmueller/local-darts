@@ -122,3 +122,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **Laufend:** Vergleichspunkt Vision→App→Node seriell (`.local/verify-bfebe23/`, Skript `run.sh`).
 - **Laufend:** P1.4 Opus-Implementierer, Worktree `.local/worktrees/p14` (Branch `feature/p14-neustart-leer`), nur
   Einzeltestdateien; D1-Review Opus (nur Code, Tests danach durch Manager).
+- **D1-Review (Opus, nur Code): Freigabe ja**, 0 blockierend/0 wichtig; gering G1 (Abbruch in `close()` nicht
+  nachholbar, vorbestehend), G2 (I/O-Fehler beim Nachholen, vorbestehend), G3 (halbe letzte Zeile), G4 (veralteter
+  `_pending`, unschädlich); Testlücken (missing-Frame, writerow/flush, .tmp, digest aus). Nicht nachgebessert (kein Risiko-
+  zuwachs). Offen: `test_recorder.py`/`test_live.py` je Datei durch Manager nach Basislauf, `test_live`-Fall wiederholt.
