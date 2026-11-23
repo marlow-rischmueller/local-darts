@@ -13,12 +13,22 @@ Definitionen:
 - count_100 / count_140 zählen kumulativ (Visit >= 100 bzw. >= 140), count_180 genau 180.
 - Finish-Möglichkeit: Visit mit Startrest <= 170, der laut `checkout_hint` mit drei Darts
   lösbar ist (oder tatsächlich zum Leg-Sieg führte); Checkout-Quote = gewonnene Legs / Möglichkeiten.
+
+F3.3b (Version 2): Heatmap und Spieldauer.
+- Heatmap je Spieler: Board-Lage (mm) jedes gezählten Darts, korrigierte Lage vor erkannter; Darts ohne
+  Lage zählen in `without_position`.
+- `match_timing(events)`: Dauer aus `Event.at` (Sekunden als float). Keine Uhr: ohne Spielende zählt das
+  letzte Event. Pause = Intervall zwischen MODE_CHANGED nach PAUSE und dem nächsten Moduswechsel (offene
+  Pause läuft bis Ende bzw. letztem Event). Leg-Grenze = Event, das einen Visit mit Sieg schließt;
+  nur abgeschlossene Legs werden aufgeführt.
 """
 
 from .checkout_hint import checkout_hint
+from .config import MatchConfig
 from .scoring import SLOTS_PER_VISIT
+from .state import GameState, MatchStatus, OperatingMode
 
-STATS_VERSION = 1
+STATS_VERSION = 2
 _MAX_FINISH = 170
 _FIRST_NINE_VISITS = 3
 
@@ -85,9 +95,12 @@ def match_statistics(state) -> dict:
     leg, set_number, leg_in_set = 1, 1, 1
     set_legs = dict.fromkeys(players, 0)
     entries: list[dict] = []
+    heatmap = {name: {"points": [], "without_position": 0} for name in players}
     leg_info: dict[int, dict] = {}
     for visit in state.visits:
         counted = _counted(visit)
+        for dart in counted:
+            _heat_dart(heatmap[visit.player], dart, leg)
         if counted:
             info = leg_info.setdefault(leg, {"leg": leg, "set": set_number, "leg_in_set": leg_in_set,
                                              "winner": None})
@@ -123,4 +136,70 @@ def match_statistics(state) -> dict:
             {**info, "players": scope([e for e in entries if e["leg"] == info["leg"]])}
             for info in sorted(leg_info.values(), key=lambda item: item["leg"])
         ],
+        "heatmap": heatmap,
     }
+
+
+def _heat_dart(entry: dict, dart, leg: int) -> None:
+    position = dart.corrected_position if dart.corrected_position is not None else dart.position
+    if position is None or len(position) < 2:
+        entry["without_position"] += 1
+    else:
+        entry["points"].append({"x": float(position[0]), "y": float(position[1]), "leg": leg,
+                                "segment": dart.segment.code})
+
+
+def _overlap(start: float, end: float, intervals: list[tuple[float, float]]) -> float:
+    return sum(max(0.0, min(end, b) - max(start, a)) for a, b in intervals)
+
+
+def match_timing(events) -> dict:
+    """Spieldauer, Pause und aktive Zeit je Match und Leg aus den Events (`Event.at`, Sekunden)."""
+    events = list(events)
+    state = GameState(MatchConfig.from_data(events[0].data))
+    started_at = events[0].at
+    ended_at = None
+    pauses: list[tuple[float, float | None]] = []
+    open_since = None
+    leg_ends: list[float] = []
+    won_count = 0
+    for event in events:
+        state.apply(event)
+        if state.mode is OperatingMode.PAUSE:
+            if open_since is None:
+                open_since = event.at
+        elif open_since is not None:
+            pauses.append((open_since, event.at))
+            open_since = None
+        status = state.view().status
+        if status in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN):
+            if ended_at is None:
+                ended_at = event.at
+        else:
+            ended_at = None
+        wins = sum(1 for visit in state.visits if visit.closed and visit.won)
+        if wins > won_count:
+            leg_ends.append(event.at)
+            won_count = wins
+    end = ended_at if ended_at is not None else events[-1].at
+    if open_since is not None:
+        pauses.append((open_since, end))
+    clipped = [(min(a, end), min(b, end)) for a, b in pauses]
+    paused = _overlap(started_at, end, clipped)
+    duration = end - started_at
+    legs = []
+    previous = started_at
+    set_number = 1
+    set_legs: dict[str, int] = {}
+    won_visits = [visit for visit in state.visits if visit.closed and visit.won]
+    for index, leg_end in enumerate(leg_ends):
+        winner = won_visits[index].player
+        legs.append({"leg": index + 1, "set": set_number,
+                     "active_s": (leg_end - previous) - _overlap(previous, leg_end, clipped)})
+        previous = leg_end
+        set_legs[winner] = set_legs.get(winner, 0) + 1
+        if set_legs[winner] >= state.config.legs_to_win_set:
+            set_legs = {}
+            set_number += 1
+    return {"started_at": started_at, "ended_at": ended_at, "duration_s": duration,
+            "paused_s": paused, "active_s": duration - paused, "legs": legs}
