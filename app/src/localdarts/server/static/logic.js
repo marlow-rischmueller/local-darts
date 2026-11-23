@@ -276,3 +276,15 @@ export function keyEntryText(state) {
   if (state.digit !== null) return `Eingabe: ${MODIFIER[state.multiplier]}${state.digit}…`;
   return state.multiplier !== 1 ? `Eingabe: ${MODIFIER[state.multiplier]}…` : "";
 }
+
+// F3.1a: manueller Nachtrag per Board. Nur das nächste freie Feld ist wählbar (Darts werden der Reihe nach gebucht).
+export function manualAddHint(index) {
+  return `Dart ${index + 1} nachtragen: Feld wählen oder auf das Board klicken`;
+}
+
+export function manualAddInfo(slots, allowed, selected) {
+  const first = allowed ? slots.findIndex((s) => s.empty) : -1;
+  const selectable = slots.map((_, i) => i === first);
+  const chosen = Number.isInteger(selected) && selectable[selected] ? selected : null;
+  return { selectable, selected: chosen, hint: chosen === null ? null : manualAddHint(chosen) };
+}
