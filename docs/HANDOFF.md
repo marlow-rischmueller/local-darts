@@ -38,11 +38,12 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   P1.1) `docs/pakete/F3.9-bots.md`, F3.4/B2.5 Sicherung `docs/pakete/F3.4-backup.md`.
 - Spezifikationen F3.2 Profile (Teams: Regelblatt-Entwurf, Nutzerfrage gestellt 23.11.), F3.6 Kalibrierung (a/b). B2.1
   entfällt (E-72).
-- **Laufend:** F3.1a Nachtrag per Board (Spez. `docs/pakete/F3.1a-nachtrag-board.md`): Sonnet-Subagent im Worktree
-  `.local/worktrees/f31a` (Branch `feature/f31a-nachtrag`); Browsertests seriell durch den Agenten → keine weiteren Tests.
+- F3.1a integriert (`321fbce` + Hinweistext-Fix `907ff55`; Sonnet, Manager-Diff): leeres Dartfeld wählen → Boardklick
+  bucht `record_dart` mit Position. Browser seriell: manual_add 8, correction 56, keyboard 7, ui 6, turn_status 5; Node 405.
+- **Laufend:** F3.5a Kamera-Anzeige: Sonnet-Subagent im Worktree `.local/worktrees/f35a` (Branch `feature/f35a-kameras`).
 - B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
 - Spezifikationen F3.7b (Installation/Update/Rollback) und F3.5 (Kamera-Diagnose a/b) fertig. Codex-Aufträge vorbereitet:
   `.local/prompts/p14-impl-1.md`, `p12a-impl-1.md`, `p11-impl-1.md`, `d1-review-1.md`.
-- **Als Nächstes:** F3.1a prüfen/integrieren → F3.5a (Sonnet) → F3.1b (PK-18h). Ab 27.11. 12:21 Codex: P1.4 →
+- **Als Nächstes:** F3.5a prüfen/integrieren → F3.1b (PK-18h) → volle Suiten (App, Vision) allein. Ab 27.11. 12:21 Codex: P1.4 →
   P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
