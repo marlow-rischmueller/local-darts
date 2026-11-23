@@ -207,6 +207,7 @@ def test_stats_block_shows_timing_and_heatmap_only_at_end(page, server):
     page.wait("document.getElementById('stats-timing').textContent.startsWith('Spielzeit')", "Spielzeit")
     page.wait("document.querySelectorAll('#stats-heatmaps .heatmap').length === 2", "zwei Heatmaps")
     assert page.js("document.querySelectorAll('#stats-heatmaps .heat-dot').length") == 1
+    assert page.js("[...document.querySelectorAll('#stats-heatmaps .board-number')].every((t) => getComputedStyle(t).display === 'none')") is True
 
 
 IDLE = "document.getElementById('game').getAttribute('aria-busy') === 'false'"
