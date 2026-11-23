@@ -162,3 +162,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **P1.2a integriert `4f0d67f`** (Nachbesserung `3c2af12`, Manager-Diff nach Reviewer-Empfehlung), E-79; gezielte Tests
   grün (`.local/verify-4f0d67f/targeted.txt`). Worktrees p14/p12a entfernt. Offen: volle Vision-/App-Suite + Safety-Sweep
   seriell, sobald P1.2b-Messung fertig.
+- **Laufend:** P1.1 Opus high, Worktree `.local/worktrees/p11` (Branch `feature/p11-dauerbetrieb`, Basis `c47e82a`).
+  Manager-Festlegungen: `rearm` behält bestätigte Referenz nur ohne Generationswechsel/Ausfall (sonst unbestätigt),
+  E-78-Schutz via `sent_visit=None`, P1.4-G1 (Hinweis ohne Worker), Standby „kein Spiel“ kein Fehlerbild.
