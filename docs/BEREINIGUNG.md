@@ -77,3 +77,6 @@ Unverzichtbar: `oss_sandbox/dartscore_home/data` (Rohaufnahmen, Kalibrierung, Te
 `feature/f37c-diagnose` (`2bdbc27`) per `--no-ff` integriert (`2f06eca`), `git branch -d`, Worktree entfernt. Leere
 Verzeichnisreste `.local/worktrees/{bisect-1021e8d,bisect-23d1826,bisect-84bb004,f37a,f37c}` (0 Dateien; venv-Junctions
 zuerst mit `rmdir` gelöst, venvs danach geprüft) entfernt.
+
+## 23.11.2026 – Paket-Worktree F3.3b
+`feature/f33b-dauer-heatmap` (`895b58c`) per `--no-ff` integriert, `git branch -d`, Worktree entfernt (Junction gelöst).
