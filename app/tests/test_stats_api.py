@@ -9,6 +9,9 @@ CSV_HEADER = [
     "scope", "leg", "set", "player", "average", "first9_average", "darts", "points", "visits",
     "highest_visit", "count_100", "count_140", "count_180", "legs_won", "highest_finish",
     "best_leg_darts", "checkout_chances", "checkout_rate", "active_s",
+    # F3.3c (am Ende ergänzt)
+    "first12_average", "first15_average", "single_dart_average", "checkout_attempts", "checkout_hits",
+    "checkout_dart_rate", "checkout_targets", "segment_counts",
 ]
 
 
@@ -28,7 +31,7 @@ def test_stats_json_shape(client):
     assert r.headers["content-type"].startswith("application/json")
     assert r.headers["cache-control"] == "no-store"
     stats = r.json()
-    assert stats["stats_version"] == 2 and stats["match_id"] == mid
+    assert stats["stats_version"] == 3 and stats["match_id"] == mid
     assert stats["players"] == ["Anna", "Ben"]
     assert stats["match"]["Anna"]["darts"] == 3 and stats["match"]["Anna"]["points"] == 121
     assert stats["match"]["Ben"]["points"] == 25
@@ -78,7 +81,7 @@ def test_stats_identical_after_restart(tmp_path, clock):
         mid = new_match(first)["match_id"]
         play(first, mid)
         before = first.get(f"/api/matches/{mid}/stats").json()
-        assert before["stats_version"] == 2
+        assert before["stats_version"] == 3
         before_csv = first.get(f"/api/matches/{mid}/stats.csv").text
     with make_client(make_app(tmp_path, clock)) as second:
         assert second.get(f"/api/matches/{mid}/stats").json() == before
@@ -116,3 +119,32 @@ def test_report_statistics_contain_timing_and_heatmap(client):
     report = client.get(f"/api/matches/{mid}/report").json()
     assert report["statistics"]["heatmap"]["Anna"]["points"][0]["segment"] == "T20"
     assert report["statistics"]["timing"]["started_at"] == report["started_at"]
+
+
+NEW_CSV_COLUMNS = [
+    "first12_average", "first15_average", "single_dart_average", "checkout_attempts", "checkout_hits",
+    "checkout_dart_rate", "checkout_targets", "segment_counts",
+]
+
+
+def test_extended_stats_in_json_csv_and_after_restart(tmp_path, clock):
+    import json
+
+    with make_client(make_app(tmp_path, clock)) as first:
+        mid = new_match(first)["match_id"]
+        play(first, mid)
+        stats = first.get(f"/api/matches/{mid}/stats").json()
+        assert stats["stats_version"] == 3
+        anna = stats["match"]["Anna"]
+        assert anna["segment_counts"] == {"S1": 1, "T20": 2}
+        assert anna["single_dart_average"] == round(121 / 3, 2)
+        assert (anna["checkout_attempts"], anna["checkout_hits"], anna["checkout_dart_rate"]) == (0, 0, None)
+        rows = list(csv.reader(io.StringIO(first.get(f"/api/matches/{mid}/stats.csv").text)))
+        assert rows[0][-len(NEW_CSV_COLUMNS):] == NEW_CSV_COLUMNS
+        row = dict(zip(rows[0], rows[-2]))
+        assert json.loads(row["segment_counts"]) == {"S1": 1, "T20": 2}
+        assert json.loads(row["checkout_targets"]) == {}
+        before_csv = first.get(f"/api/matches/{mid}/stats.csv").text
+    with make_client(make_app(tmp_path, clock)) as second:
+        assert second.get(f"/api/matches/{mid}/stats").json() == stats
+        assert second.get(f"/api/matches/{mid}/stats.csv").text == before_csv
