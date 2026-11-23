@@ -150,3 +150,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **P1.4 integriert `e47b794`**; nach Merge grün: restart_guard 13, live_bridge 70, reference_recapture 73, server_api 111.
   D1 Tests: recorder 26, test_live-Fehlfall 5/5. Worktree p14 bleibt bis P1.2a-Merge (p12a basiert darauf).
 - **Laufend:** Sonnet Flake-Fix Kamerastatus-Layout (Worktree `.local/worktrees/flake-cam`); P1.2a-Review (Opus).
+- P1.2a-Review 1 (Opus): Sicherheitskern ok, **nein** wegen W1 (Einregelzeit ab `source.start()` statt erstem Bildsatz)
+  und W2 (2 Bestandstests in `test_live_worker.py` prüfen nach Fixture-LEER nichts mehr). G2 → P1.2b: Leerbild mit
+  steckenden Darts bestätigt → nach „Weiter“ schärft LEER gegen Referenz mit Darts; erst Objektveto hilft. Startweg ok
+  (`Start-Live501.ps1 -Live`/Autostart setzen `--test-data-dir`). Nachbesserung 1 an Implementierer.
