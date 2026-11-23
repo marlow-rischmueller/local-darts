@@ -257,14 +257,33 @@ def isolated(monkeypatch, tmp_path):
     SpyMachine.hold_dart = None
 
 
+def preconfirmed_worker_class(live):
+    """P1.2a: Nach `_arm` gilt die Leer-Referenz als unbestätigt (nur Hinweis `leerbild_bestaetigen`).
+
+    Die Bestandstests prüfen Darts, Board-Zeilen, Bindung und Ausfälle im Betrieb NACH der Bestätigung. Diese
+    Testattrappe setzt den bestätigten Zustand direkt nach `_arm`, statt jedes Mal die echte Bestätigung über
+    `reference_recapture` (Capture-Archiv, Kamera-Metadaten, Einregelzeit) durchzuspielen. Den echten Weg zur
+    Bestätigung prüft test_p12a_confirmed_reference.py (`confirmed=False`).
+    """
+    class PreconfirmedWorker(live._Worker):
+        def _arm(self, frames, at):
+            super()._arm(frames, at)
+            if self._machine is not None:
+                self._reference_confirmed = True
+
+    return PreconfirmedWorker
+
+
 class Worker:
     def __init__(self, monkeypatch, calibration_dir, *, compensate=stub_compensate, extra_args=(),
-                 real_sleep=False) -> None:
+                 real_sleep=False, confirmed=True) -> None:
         from localdarts_vision import live
 
         if compensate is not None:
             monkeypatch.setattr(live, "compensate", compensate)
         monkeypatch.setattr(live, "DetectionMachine", SpyMachine)
+        if confirmed:
+            monkeypatch.setattr(live, "_Worker", preconfirmed_worker_class(live))
         self.live = live
         self.source = FakeSource()
         self.stdin, self.out, self.err = PipeIn(), PipeOut(), io.StringIO()
@@ -734,15 +753,21 @@ MISS = FusedDart(DartQuality.KEIN_TREFFER, None, None, None, (), None, None, (),
 
 # --------------------------------------------------------------------------- Codex-Runde 3 (PK-08b)
 
-def _synchronous_worker():
-    """Echter Worker/Automat, aber Schritte und Quellzeit vollständig vom Test gesteuert."""
+def _synchronous_worker(*, confirmed=True, reference=EMPTY):
+    """Echter Worker/Automat, aber Schritte und Quellzeit vollständig vom Test gesteuert.
+
+    `confirmed=True` (Bestandstests): Leer-Referenz gilt als vom Nutzer bestätigt (P1.2a, siehe
+    `preconfirmed_worker_class`). `confirmed=False`: Zustand wie direkt nach `_arm` (Prozessstart).
+    """
     from localdarts_vision import live
 
     worker = live._Worker(SimpleNamespace(fps=10), io.StringIO(), io.StringIO(), io.StringIO(),
                           None, lambda: 0.0, lambda _s: None)
     worker._calibrations = make_calibrations()
     worker._machine = DetectionMachine(worker._calibrations)
-    worker._machine.set_empty_reference(render_all(EMPTY, SEED, 0))
+    worker._machine.set_empty_reference(render_all(reference, SEED, 0))
+    if confirmed:
+        worker._reference_confirmed = True
     worker._handle_line(json.dumps({"type": "reset_visit", "visit_id": "v1", "binding": 1}))
     return worker
 
