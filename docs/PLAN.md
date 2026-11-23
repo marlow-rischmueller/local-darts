@@ -64,7 +64,7 @@ kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Detail
 | F3.4 | Backup im Server verdrahtet, inkrementell, Wiederherstellung im UI; Aufbewahrung/Löschung (BKP-001, PRIV-002/003) – zusammen mit B2.5 | Kritisch | SPEZ `docs/pakete/F3.4-backup.md` (Codex) |
 | F3.5 | Kamera-Diagnose und -Zuordnung im UI (CAM-003/004/006, DET-008, PERF-003) | Normal | OFFEN |
 | F3.6 | Kalibrierung im UI geführt, Versionierung, Kalibrierversion im Match (CAL-001..010, DATA-BASE-002) | Kritisch (Erkennung) | SPEZ `docs/pakete/F3.6-kalibrierung.md` (a/b, nach P1.1/P1.2a) |
-| F3.7 | Betrieb: Autostart, Update/Rollback lokal, Pause/Unterbrechung, Regelhilfe (OPS-001/002/003/005, GAME-012/013, RULE-002) | Normal | F3.7a Autostart FERTIG `db2a78b` (Einrichten nach Bereitschaftsmeldung); F3.7b Update/Rollback/Installation OFFEN |
+| F3.7 | Betrieb: Autostart, Update/Rollback lokal, Pause/Unterbrechung, Regelhilfe (OPS-001/002/003/005, GAME-012/013, RULE-002) | Normal | F3.7a Autostart FERTIG `db2a78b` (Einrichten nach Bereitschaftsmeldung); F3.7b SPEZ `docs/pakete/F3.7b-installation-update.md` (nach F3.4) |
 | F3.8 | UI: TV/Mobil-Feinschliff, S/D/T-Kürzel, Barrierefreiheit (UI-001/002/005/007/008/011/014) | Normal | F3.8a Tastatur FERTIG `234158c`; Rest OFFEN |
 | F3.9 | Bots (BOT-001) | Kritisch (Buchung) | SPEZ `docs/pakete/F3.9-bots.md` (Codex nach P1.1) |
 | F3.10 | SOLL/KANN-Modi (Cricket, Around the Clock u. a.) und weitere Statistiken – nach MVP-Abnahme | Normal | ZURÜCKGESTELLT |
