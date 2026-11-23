@@ -138,3 +138,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Ansatz geändert: **E-78** geschützter Durchgang = nur manuell. Neuer Opus-Implementierer (frisch, high).
 - P1.4 nach E-78 implementiert (`b2119aa` Tests, `24241a5` Umsetzung; Opus high): eine Prüfung in `_valid_binding`,
   `visit_guard` aus Schutz abgeleitet; 5 Bestandstests strenger umgestellt (im Bericht begründet). **Laufend:** Review 3.
+- P1.4-Review 3 (Opus): **Freigabe ja** (G1 Anzeige ohne Worker → P1.1; G2 Knopfname → `c4d6a64`; Restrisiko → P1.2a,
+  E-78-Nachtrag). Merge nach `feature/mvp-auto-x01` erst nach Ende des Basislaufs (läuft im Hauptverzeichnis).
