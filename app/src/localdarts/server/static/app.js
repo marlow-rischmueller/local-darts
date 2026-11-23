@@ -473,7 +473,7 @@ function render() {
   $("report-download").href = `/api/matches/${encodeURIComponent(app.matchId)}/report`;
   $("stats-csv").href = `/api/matches/${encodeURIComponent(app.matchId)}/stats.csv`;
   $("stats-csv").hidden = !ended;
-  renderStats(ended, vm.statsRows);
+  renderStats(ended, vm);
   renderDiagnostics();
   if (ended && $("confirm").open) $("confirm").close();
 }
@@ -483,12 +483,14 @@ const STATS_COLUMNS = [["Spieler", "name"], ["Average", "average"], ["First 9", 
   ["Legs", "legsWon"], ["Höchstes Finish", "highestFinish"], ["Checkout-Quote", "checkout"]];
 
 /* F3.3: Statistikblock am Spielende (nur Anzeige). */
-function renderStats(ended, statsRows) {
+function renderStats(ended, vm) {
   const box = $("stats-block");
-  const rows = ended ? statsRows : [];
+  const rows = ended ? vm.statsRows : [];
   box.hidden = rows.length === 0;
   const table = $("stats-table");
   table.replaceChildren();
+  $("stats-timing").textContent = rows.length ? vm.statsTiming : "";
+  $("stats-heatmaps").replaceChildren();
   if (!rows.length) return;
   const head = el("tr");
   for (const [label] of STATS_COLUMNS) head.append(el("th", "", label));
@@ -498,6 +500,36 @@ function renderStats(ended, statsRows) {
     for (const [, key] of STATS_COLUMNS) tr.append(el("td", "", String(row[key])));
     table.append(tr);
   }
+  renderHeatmaps(vm.statsHeatmaps);
+}
+
+/* F3.3b: je Spieler eine kleine Board-Skizze mit den Treffern (nur lesend). */
+function renderHeatmaps(heatmaps) {
+  const host = $("stats-heatmaps");
+  heatmaps.forEach((heat, index) => {
+    const box = el("div", "heatmap");
+    box.append(el("h3", "", heat.name));
+    const holder = el("div");
+    holder.innerHTML = boardMarkup({ id: `heatmap-${index}` });
+    const svg = holder.querySelector("svg");
+    svg.querySelectorAll(".board-number").forEach((n) => n.remove());
+    const layer = svg.querySelector('[data-layer="markers"]');
+    for (const dot of heat.dots) {
+      const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      c.setAttribute("cx", dot.x);
+      c.setAttribute("cy", dot.y);
+      c.setAttribute("r", "5");
+      c.setAttribute("class", "heat-dot");
+      c.setAttribute("fill", "#f2c230");
+      c.setAttribute("stroke", "#111518");
+      c.setAttribute("stroke-width", "1.5");
+      c.setAttribute("fill-opacity", "0.8");
+      layer.append(c);
+    }
+    box.append(holder);
+    box.append(el("p", "hint", `${heat.dots.length} mit Lage` + (heat.withoutPosition ? `, ${heat.withoutPosition} ohne Lage` : "")));
+    host.append(box);
+  });
 }
 
 function submitSegment(segment, position) {
