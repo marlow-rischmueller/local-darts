@@ -80,3 +80,6 @@ zuerst mit `rmdir` gelöst, venvs danach geprüft) entfernt.
 
 ## 23.11.2026 – Paket-Worktree F3.3b
 `feature/f33b-dauer-heatmap` (`895b58c`) per `--no-ff` integriert, `git branch -d`, Worktree entfernt (Junction gelöst).
+
+## 23.11.2026 – Paket-Worktree F3.8b
+`feature/f38b-hilfe-anzeige` (`2304965`) per `--no-ff` integriert, `git branch -d`, Worktree entfernt (Junction gelöst).
