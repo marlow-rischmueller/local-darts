@@ -215,3 +215,12 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   aufbaut. Nur der Konfigurationswert `position_method="end_supported"` wird produktiv nicht gewählt.
 - Entscheidung: nichts entfernen. Gewinn (wenige Zeilen) steht in keinem Verhältnis zu Eingriff in Erkennung, Sweep und
   Replay-Vergleich. Produktiv bleiben `pca` und `supported_pair` (Standardwerte in `detection/config.py`).
+
+## E-73 (23.11.2026, Nutzerentscheidung): Teams und Leerbild-Bestätigung, MVP als Zwischenziel
+- Teams (F3.2b, RULE-003): vorgeschlagener Regelumfang gilt – 2–4 Teams mit je 1–2 Spielern, gemeinsamer Teamrest,
+  Reihenfolge A1, B1, A2, B2, Bust setzt den Teamrest auf den Stand vor dem Visit, Statistik je Spieler und Team.
+  Umsetzung möglichst einfach und erweiterbar (Team als Gruppe über Spielern; Regeln in der Faltung, kein Sonderpfad).
+- Leerbild-Bestätigung (P1.2b): die Bilder aller drei Kameras werden angezeigt (ersetzt die Abweichung aus E-69).
+  Das automatische Objektveto bleibt unabhängig davon verpflichtend; Anzeige ersetzt keine Prüfung.
+- MVP-Abnahme ist Zwischenziel; alle vorgesehenen Produktfunktionen (auch F3.10 SOLL/KANN) bleiben bis zur endgültigen
+  Fertigstellung im Plan.
