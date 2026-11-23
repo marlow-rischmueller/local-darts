@@ -3,7 +3,8 @@
 Spezifikation: docs/pakete/P1.4-i1-neustart-leer.md. Ein neu gestarteter Worker bildet seine
 Leer-Referenz ohne Nutzerbestätigung aus dem aktuellen Bildsatz; steckt ein Dart, meldet er LEER.
 Die Bridge setzt deshalb beim ersten Binden eines Laufs an einen Durchgang mit aktiven Darts den
-bestehenden Durchgangsschutz (`_reference_visit_guards`). LEER bleibt bis „Weiter“ wirkungslos.
+bestehenden Durchgangsschutz (`_reference_visit_guards`). E-78: Der geschützte Durchgang ist bis
+„Weiter“/Spielende vollständig manuell; alle automatischen Board- und Dart-Ereignisse werden verworfen.
 
 Fake-Worker und Hilfen aus test_live_bridge (injizierte spawn-Funktion, keine Hardware).
 """
@@ -22,6 +23,8 @@ from localdarts.game import (
 from localdarts.game.events import EventType
 from localdarts.game.commands import ResetDartCorrection
 from test_live_bridge import BOOT_ID, Env, wait_for
+
+GUARD_TEXT = "Automatik für diesen Durchgang pausiert"
 
 
 @pytest.fixture
@@ -225,21 +228,21 @@ def test_remove_restore_without_intermediate_leer_keeps_visit_open(env):
     _assert_visit_protected(env, darts, finalized)
 
 
-def test_remove_restore_with_intermediate_leer_keeps_visit_open(env):
-    """W1: ohne aktive Darts ist LEER normal; nach Wiederherstellen greift der Schutz wieder."""
+def test_remove_restore_with_intermediate_leer_keeps_visit_manual_and_open(env):
+    """W1/E-78: auch ohne aktive Darts bleibt der Durchgang manuell; LEER wird nie weitergegeben."""
     from localdarts.game.commands import RemoveDart, RestoreDart
     _darts_then_occupied(env)
     darts = _active(env.view())
     finalized = len(_finalized(env.session))
     _crash_and_restart(env)
     _new_mark(env, RemoveDart("rm", 99.0, "v0001-d1", env.view().revision))
-    env.board(1, "LEER")                       # keine aktiven Darts: normal weitergegeben
-    assert env.view().board is BoardState.LEER_VERIFIZIERT
+    discarded = env.counters["discarded"]
+    env.board(1, "LEER")                       # keine aktiven Darts: trotzdem verworfen (E-78)
+    assert env.view().board is BoardState.UNBEKANNT and not env.view().armed
+    assert env.counters["discarded"] == discarded + 1
     _new_mark(env, RestoreDart("rs", 99.5, "v0001-d1", env.view().revision))
     env.board(2, "LEER")
-    view = env.view()                          # Board war schon LEER; entscheidend: nicht geschlossen
-    assert view.current_visit_id == "v0001" and _active(view) == darts
-    assert len(_finalized(env.session)) == finalized
+    _assert_visit_protected(env, darts, finalized)
 
 
 def test_match_switch_to_match_with_darts_keeps_its_visit_open(tmp_path):
@@ -267,8 +270,8 @@ def test_match_switch_to_match_with_darts_keeps_its_visit_open(tmp_path):
         e.close()
 
 
-def test_third_dart_after_restart_is_rejected_and_guard_notice_is_visible(env):
-    """W2: Zustand sichtbar; automatischer Dart ohne Schärfung abgelehnt; nach „Weiter“ Hinweis weg."""
+def test_third_dart_after_restart_is_discarded_and_guard_notice_is_visible(env):
+    """W2/E-78: Zustand sichtbar; automatischer Dart in der Bridge verworfen; nach „Weiter“ Hinweis weg."""
     env.start()
     env.ready()
     env.board(1, "LEER")
@@ -278,15 +281,17 @@ def test_third_dart_after_restart_is_rejected_and_guard_notice_is_visible(env):
     assert env.bridge.status()["visit_guard"] is None
     _crash_and_restart(env)
     notice = env.bridge.status()["visit_guard"]
-    assert notice and "Kamera neu gestartet" in notice and "Weiter" in notice
+    assert notice and GUARD_TEXT in notice and "Weiter" in notice
     env.board(1, "LEER")
-    rejected = env.counters["rejected"]
-    env.dart(2, "S1")                          # Board nicht geschärft: not_armed
+    rejected, discarded = env.counters["rejected"], env.counters["discarded"]
+    env.dart(2, "S1")                          # E-78: gar nicht erst an das Spiel weitergegeben
     env.board(3, "LEER")
     view = env.view()
     assert view.current_visit_id == "v0001"
     assert [c for _, c in _active(view)] == ["T20", "S5"]
-    assert env.counters["rejected"] == rejected + 1
+    assert env.counters["rejected"] == rejected
+    assert env.counters["discarded"] == discarded + 2
+    assert env.bridge.status()["notice"] == "dart_verworfen"
     assert env.bridge.status()["visit_guard"] == notice
 
     assert env.session.handle(ManualNext("weiter-1", 99.0, "v0001")).status == "ACCEPTED"
@@ -301,3 +306,75 @@ def test_restart_without_active_darts_shows_no_guard_notice(env):
     env.board(1, "LEER")
     _crash_and_restart(env)
     assert env.bridge.status()["visit_guard"] is None
+
+
+# ------------------------------------------------- E-78: geschützter Durchgang = nur manuell
+
+
+def _codes(view, visit_id) -> list:
+    return [d.raw_segment.code for d in view.darts if d.visit_id == visit_id and not d.removed]
+
+
+def _manual_then_weiter_then_normal(e: Env, visit_id: str, seq: int) -> None:
+    """Nutzer trägt den Rest manuell ein und drückt „Weiter“; danach Automatik für den nächsten Spieler."""
+    from localdarts.game import RecordDart, Source
+    player = e.view().current_player
+    assert e.session.handle(RecordDart("manual-1", 98.0, visit_id, parse_segment("S7"),
+                                       Source.MANUELL)).status == "ACCEPTED"
+    assert e.session.handle(ManualNext("weiter-e78", 99.0, visit_id)).status == "ACCEPTED"
+    e.bridge.notify_changed(e.mid)
+    following = e.view().current_visit_id
+    assert following != visit_id
+    wait_for(lambda: e.proc.resets()[-1:] == [following], what="Reset nach Weiter")
+    assert e.bridge.status()["visit_guard"] is None
+    next_player = e.view().current_player
+    assert next_player != player
+    finalized = len(_finalized(e.session))
+    e.board(seq, "LEER")                       # schärft den neuen Durchgang
+    assert e.view().armed
+    e.dart(seq + 1, "S19")
+    e.board(seq + 2, "BELEGT")
+    e.board(seq + 3, "LEER")                   # reguläre Entnahme schließt
+    view = e.view()
+    assert [(d.raw_segment.code, d.player) for d in view.darts if d.visit_id == following] == [("S19", next_player)]
+    assert view.current_visit_id not in (visit_id, following)
+    assert len(_finalized(e.session)) == finalized + 1
+
+
+def test_e78_restart_remove_all_automatic_events_never_book_into_guarded_visit(env):
+    """Review B1/H: nach Neustart und Entfernen aller Darts darf die Automatik den Durchgang nicht
+    wieder schärfen; sonst landen Darts des nächsten Spielers im alten Durchgang."""
+    from localdarts.game.commands import RemoveDart
+    _darts_then_occupied(env)
+    finalized = len(_finalized(env.session))
+    _crash_and_restart(env)
+    _new_mark(env, RemoveDart("rm", 99.0, "v0001-d1", env.view().revision))
+    discarded = env.counters["discarded"]
+    env.board(1, "LEER")
+    env.dart(2, "S1")
+    env.board(3, "BELEGT")
+    env.board(4, "LEER")
+    env.dart(5, "S19")                         # nächster Spieler wirft bereits
+    env.dart(6, "S18")
+    view = env.view()
+    assert view.current_visit_id == "v0001" and _codes(view, "v0001") == []
+    assert len(_finalized(env.session)) == finalized
+    assert not any(d.source.name == "AUTOMATISCH" and d.dart_id != "v0001-d1" for d in view.darts)
+    assert env.counters["discarded"] == discarded + 6
+    assert GUARD_TEXT in (env.bridge.status()["visit_guard"] or "")
+    _manual_then_weiter_then_normal(env, "v0001", 7)
+
+
+def test_e78_restart_then_recapture_keeps_guard_visible_and_manual(env):
+    """Review W3/C: Leerbild-Neuaufnahme während eines Neustart-Schutzes lässt den Hinweis sichtbar."""
+    from test_reference_recapture import succeed
+    _darts_then_occupied(env)
+    _crash_and_restart(env)
+    assert GUARD_TEXT in env.bridge.status()["visit_guard"]
+    succeed(env)
+    env.board(1, "LEER", evidence="leerbild_neu")
+    env.dart(2, "S1")
+    view = env.view()
+    assert view.current_visit_id == "v0001" and _codes(view, "v0001") == ["T20"]
+    assert GUARD_TEXT in env.bridge.status()["visit_guard"]
+    _manual_then_weiter_then_normal(env, "v0001", 3)

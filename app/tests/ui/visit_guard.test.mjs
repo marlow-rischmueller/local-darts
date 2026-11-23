@@ -1,4 +1,4 @@
-// P1.4 W2: the restart guard hint from /api/live reaches the live status line and disappears again.
+// P1.4 W2 / E-78: the visit guard hint from /api/live reaches the live status line and disappears again.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { liveHarness } from "./live-harness.mjs";
@@ -14,15 +14,15 @@ const state = {
 };
 const live = { enabled: true, running: true, ready: true, automation: "aktiv", notice: null,
   attached_match: "m1", visit_guard: null };
-const hint = "Kamera neu gestartet: Treffer dieses Durchgangs bleiben erhalten. Weitere Darts manuell eintragen, dann „Weiter“.";
+const hint = "Automatik für diesen Durchgang pausiert: Treffer bleiben erhalten. Weitere Darts manuell eintragen, dann „Weiter“.";
 
 test("visit guard hint is shown in the live status and cleared after Weiter", async () => {
   const ui = await liveHarness(state, live, { initialLive: true });
   const text = () => ui.nodes.get("live-status").textContent;
-  assert.doesNotMatch(text(), /Kamera neu gestartet/);
+  assert.doesNotMatch(text(), /Automatik für diesen Durchgang pausiert/);
   await ui.message({ type: "live", live: { ...live, visit_guard: hint } });
   assert.ok(text().includes(hint), text());
   await ui.message({ type: "live", live: { ...live, visit_guard: null } });
-  assert.doesNotMatch(text(), /Kamera neu gestartet/);
+  assert.doesNotMatch(text(), /Automatik für diesen Durchgang pausiert/);
   assert.deepEqual(ui.failures, []);
 });
