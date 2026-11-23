@@ -527,6 +527,13 @@ class LiveBridge:
             if changed_visit:
                 self._publish_status(board_evidence=None)
             self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
+            if run.sent_visit is None and any(
+                    d.visit_id == view.current_visit_id and not d.removed for d in view.darts):
+                # P1.4: A newly bound run formed its empty reference without user
+                # confirmation (start, crash restart, resume). Its LEER must not
+                # close a visit that already had darts; same guard as recapture.
+                with self._lock:
+                    self._reference_visit_guards[run.match_id] = view.current_visit_id
             self._reference_guarded(run.match_id, view)
             run.binding += 1
             run.revision = view.revision
