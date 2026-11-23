@@ -999,7 +999,7 @@ function renderBoard() {
   const draggable = grabbableMarkers().length > 0;
   svg.classList.toggle("has-markers", draggable);
   const scrollTip = draggable ? " Zum Scrollen am Telefon am Rand neben dem Board wischen." : "";
-  $("board-hint").textContent = (app.manualAdd !== null ? `${manualAddHint(app.manualAdd)}. Die Rohposition bleibt gespeichert. Escape bricht ab.`
+  $("board-hint").textContent = (app.manualAdd !== null ? `${manualAddHint(app.manualAdd)}. Escape bricht ab.`
     : app.correcting
     ? "Position korrigieren: Treffer ziehen, mit den Pfeiltasten verschieben (Umschalt: grob; Enter bestätigt, Escape bricht ab) oder auf das Board klicken. Die Rohposition bleibt gespeichert."
     : "Treffer auf dem Board ziehen oder Dart 1–3 auswählen und auf das Board klicken. Die Rohposition bleibt gespeichert.") + scrollTip;
