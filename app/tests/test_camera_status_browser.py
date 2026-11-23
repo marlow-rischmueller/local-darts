@@ -16,12 +16,20 @@ def _open(page, server, players=2):
     page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
       const NativeSocket = WebSocket;
       window.WebSocket = class extends NativeSocket {
-        constructor(...args) { super(...args); window.testSocket = this; }
+        constructor(...args) {
+          super(...args);
+          window.testSocket = this;
+          // Der Server sendet beim Verbinden einen eigenen live-Frame (enabled:false). Kommt er nach einer
+          // simulierten Meldung an, überschreibt er sie (Race); daher vor dem Einspielen abwarten.
+          this.addEventListener('message', (ev) => {
+            try { if (JSON.parse(ev.data).type === 'live' && !window.serverLiveSeen) window.serverLiveSeen = true; } catch {}
+          });
+        }
       };
     """)
     st = call(server, "POST", "/api/matches", {"players": [f"Spieler {i}" for i in range(1, players + 1)]})
     page.goto(f"{server}/?match={st['match_id']}")
-    page.wait("window.testSocket?.readyState === 1 && document.querySelectorAll('.card').length === %d" % players)
+    page.wait("window.testSocket?.readyState === 1 && window.serverLiveSeen === true && document.querySelectorAll('.card').length === %d" % players)
     return st
 
 
