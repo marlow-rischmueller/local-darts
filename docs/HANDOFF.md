@@ -34,8 +34,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - B2.4b integriert (Sonnet `a65b41efb113970e7`): 7 `confirmation_browser_review*` → `test_confirmation_browser.py`
   (Edge 47 = 47, vorher 1 Timing-Flake einzeln grün), `test_calibration_review` → `test_calibration_validate`; Zählungen
   gleich (Manager). Keine Runden-Testdateien mehr. Worktree/Branch entfernt.
+- B2.2 abgeschlossen (E-71: Replay-Werkzeuge bleiben getrennt). Spezifikationen für Codex: F3.9 Bots (kritisch, nach
+  P1.1) `docs/pakete/F3.9-bots.md`, F3.4/B2.5 Sicherung `docs/pakete/F3.4-backup.md`.
 - B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
-- **Als Nächstes:** Codex-Aufträge P1.4/P1.2a/P1.1 aus den Spezifikationen → B0.4 Replay-Referenz (`vision/tools/pk16j_replay.py replay|compare`
-  über alle Sitzungen in `%USERPROFILE%\LocalDartsData\live501\captures`) → B2.2 Rest/B2.4 → Codex-Aufträge P1.1–P1.4
-  (ab 27.11. 12:21).
+- **Als Nächstes:** Spezifikationen F3.2 Profile, F3.6 Kalibrierung, B2.1, F3.1, F3.7b. Ab 27.11. 12:21 Codex: P1.4 →
+  P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
