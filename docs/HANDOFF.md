@@ -56,6 +56,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   P1.2c, Objektveto Pflicht, MVP nur Zwischenziel – F3.10 Pflicht bis Fertigstellung). Weiter autonom ohne Rückfragen.
 - B2.4 Rest erledigt (`replay`-Marker an 2 Echtdatentests, Vision 4684 = 4684, 123 replay).
 - **Laufend:** F3.3b Dauer/Heatmap – Sonnet-Subagent, Worktree `.local/worktrees/f33b` (Branch `feature/f33b-dauer-heatmap`).
-- **Als Nächstes:** F3.10-Spezifikation; F3.8b (TV/Mobil, Barrierefreiheit). Ab 27.11. 12:21 Codex: P1.4 →
+- F3.10, F3.8b, F3.7c spezifiziert. F3.7c integriert (`2f06eca`, Sonnet, Manager-Diff + Echtdatenlauf ins Scratchpad:
+  140 Einträge, 477 KB, nur Text). Speicherbereinigung 30,41 → 18,62 GB (BEREINIGUNG; Rest-Kandidaten pk16j 10,8 GB
+  erst nach geprüfter Z:-Sicherung).
+- **Als Nächstes:** F3.3b prüfen/integrieren → F3.8b. Ab 27.11. 12:21 Codex: P1.4 →
   P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
