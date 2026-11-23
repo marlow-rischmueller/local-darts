@@ -199,3 +199,12 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   Darts zählen nicht. First 9 = erste drei Visits je Spieler und Leg. 100+/140+ kumulativ, 180 genau. Checkout-Quote =
   gewonnene Legs / Visits mit Rest ≤ 170, die laut `checkout_hint` mit drei Darts lösbar sind. Einfach änderbar in
   `app/src/localdarts/game/stats.py` (`stats_version`). Verworfen: Doppelversuche je Dart (SOLL STAT-006, braucht Zielerkennung).
+
+## E-71 (23.11.2026, Manager im Rahmen E-66): B2.2 Rest – Replay-Werkzeuge bleiben getrennt
+- Geprüft: `pk16j_replay.py` (Standbild-Replay + `compare`, Basis der Replay-Referenz B0.4), `pk16k_feed_replay.py`
+  (Feed-Replay, nutzt `pk16j_replay`), `pk16_live_auswertung.py` (lesendes Audit von Captures/Journalen/SQLite für
+  Live-Tests), dazu `bench_png.py`, `fake_record.py` (von `tests/ctrl_c_probe.py` genutzt), `pk11_make_plans.py` (von
+  `test_dataset_pk11d.py` genutzt). Alle haben einen eigenen, dokumentierten Zweck und eigene Tests bzw. Nutzer.
+- Entscheidung: keine Zusammenführung zu einem Werkzeug. Ein gemeinsamer Einstieg spart kaum Code, verändert aber das
+  Vergleichswerkzeug der Replay-Referenz und alle Verweise in `docs/m3/`. Die Einmalwerkzeuge sind bereits entfernt (`da5e787`).
+- Verworfen: Umbenennen in sprechende Namen (nur Verweisänderungen, kein Gewinn an Zuverlässigkeit).
