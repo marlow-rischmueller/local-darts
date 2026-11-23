@@ -94,3 +94,4 @@ PowerShell `(Get-Item -Force <pfad>).Delete()` nach `LinkType -eq 'Junction'`-Pr
 `.local/pk16j` gegen `Z:\…\Projekt-Sicherungen\CustomDartSoftware_2026-11-22_181709\.local\pk16j` per SHA256: 12 640 Dateien,
 14,44 GB, 0 fehlend, 0 abweichend (`.local/z-verify-2026-11-23/`). Damit wären die Kandidaten r3..r6 (10,77 GB) löschbar;
 bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
+- 23.11.2026: Worktree `.local/worktrees/flake-cam` / Branch `fix/flake-camera-layout` (`5f99c3a`) nach Merge entfernt.
