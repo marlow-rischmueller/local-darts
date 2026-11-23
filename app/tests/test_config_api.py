@@ -34,7 +34,8 @@ def test_config_identical_after_restart(tmp_path, clock):
         ok(dart(first, mid, "T20"))
         before = first.get(f"/api/matches/{mid}/config").json()
     with make_client(make_app(tmp_path, clock)) as second:
-        assert second.get(f"/api/matches/{mid}/config").json() == before
+        again = second.get(f"/api/matches/{mid}/config")
+        assert again.status_code == 200 and again.json() == before and before["start_score"] == 301
 
 
 def test_config_does_not_change_state(client):
