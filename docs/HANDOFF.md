@@ -40,10 +40,12 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   entfällt (E-72).
 - F3.1a integriert (`321fbce` + Hinweistext-Fix `907ff55`; Sonnet, Manager-Diff): leeres Dartfeld wählen → Boardklick
   bucht `record_dart` mit Position. Browser seriell: manual_add 8, correction 56, keyboard 7, ui 6, turn_status 5; Node 405.
-- **Laufend:** F3.5a Kamera-Anzeige: Sonnet-Subagent im Worktree `.local/worktrees/f35a` (Branch `feature/f35a-kameras`).
+- F3.5a integriert (Merge + Manager-Fix `a247132`: Klartext `IDENTITAET_UNBESTAETIGT`): eigenes `<details>` „Kameras“,
+  nur lesend; Node 413, Browser seriell grün. Worktree/Branch entfernt.
+- **Laufend:** Meilenstein-Verifikation `a247132`: volle App-Suite, danach Vision-Suite, seriell → `.local/verify-a247132/`.
 - B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
 - Spezifikationen F3.7b (Installation/Update/Rollback) und F3.5 (Kamera-Diagnose a/b) fertig. Codex-Aufträge vorbereitet:
   `.local/prompts/p14-impl-1.md`, `p12a-impl-1.md`, `p11-impl-1.md`, `d1-review-1.md`.
-- **Als Nächstes:** F3.5a prüfen/integrieren → F3.1b (PK-18h) → volle Suiten (App, Vision) allein. Ab 27.11. 12:21 Codex: P1.4 →
+- **Als Nächstes:** Verifikation auswerten → F3.1b (PK-18h). Ab 27.11. 12:21 Codex: P1.4 →
   P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.

@@ -46,3 +46,6 @@ nur historische Doku verweist darauf. Kein Produkt- oder Testverhalten betroffen
 
 ## 23.11.2026 – Paket-Worktree F3.1a
 `feature/f31a-nachtrag` (`0755771`) per `--no-ff` in `321fbce` integriert, `git branch -d`, Worktree entfernt.
+
+## 23.11.2026 – Paket-Worktree F3.5a
+`feature/f35a-kameras` (`0f77c40`) per `--no-ff` integriert, `git branch -d`, Worktree entfernt.
