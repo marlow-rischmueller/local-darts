@@ -42,7 +42,12 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   bucht `record_dart` mit Position. Browser seriell: manual_add 8, correction 56, keyboard 7, ui 6, turn_status 5; Node 405.
 - F3.5a integriert (Merge + Manager-Fix `a247132`: Klartext `IDENTITAET_UNBESTAETIGT`): eigenes `<details>` „Kameras“,
   nur lesend; Node 413, Browser seriell grün. Worktree/Branch entfernt.
-- **Laufend:** Meilenstein-Verifikation `a247132`: volle App-Suite, danach Vision-Suite, seriell → `.local/verify-a247132/`.
+- Verifikation `a247132` App: 1835 bestanden/4 Skip/2 rot in `test_ui_flows.py` – Ursache F3.1a (erstes leeres Feld jetzt
+  wählbar; Tests nutzten „nicht deaktiviert“ als Ersatz für „gebucht“). Korrigiert `6cc5c0f`: direkte Zählung gebuchter
+  Felder (strenger; dritte Stelle wäre sonst sofort wahr). `test_ui_flows.py` 15/15. Lehre: bei UI-Paketen immer alle
+  Browserdateien laufen lassen.
+- **Laufend:** Vision-Suite allein (Echtdaten) → `.local/verify-a247132/vision.txt`.
+- F3.1b spezifiziert (kritisch, Codex): `docs/pakete/F3.1b-testmodus-bouncer.md`.
 - B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
 - Spezifikationen F3.7b (Installation/Update/Rollback) und F3.5 (Kamera-Diagnose a/b) fertig. Codex-Aufträge vorbereitet:
   `.local/prompts/p14-impl-1.md`, `p12a-impl-1.md`, `p11-impl-1.md`, `d1-review-1.md`.
