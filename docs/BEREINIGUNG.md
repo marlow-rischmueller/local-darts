@@ -89,3 +89,8 @@ zuerst mit `rmdir` gelöst, venvs danach geprüft) entfernt.
 `d340e7c`), `git branch -d`, Worktrees entfernt. venv-Junctions danach einzeln als Junction gelöscht (Ziel `app\.venv`
 geprüft intakt), leere Verzeichnisreste entfernt. Hinweis: `cmd rmdir` aus Git-Bash fand den Pfad nicht; künftig
 PowerShell `(Get-Item -Force <pfad>).Delete()` nach `LinkType -eq 'Junction'`-Prüfung.
+
+## 23.11.2026 – Prüfung Z:-Sicherung (nur lesend)
+`.local/pk16j` gegen `Z:\…\Projekt-Sicherungen\CustomDartSoftware_2026-11-22_181709\.local\pk16j` per SHA256: 12 640 Dateien,
+14,44 GB, 0 fehlend, 0 abweichend (`.local/z-verify-2026-11-23/`). Damit wären die Kandidaten r3..r6 (10,77 GB) löschbar;
+bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
