@@ -193,6 +193,22 @@ def test_correction_replaces_dart(page, server):
     assert len(s["darts"]) == 1 and s["darts"][0]["segment"] == "D10" and s["scores"]["Anna"] == 481
 
 
+def test_stats_block_shows_timing_and_heatmap_only_at_end(page, server):
+    st = new_match(server)
+    mid = st["match_id"]
+    call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "record_dart", "command_id": "hm-1", "visit_id": st["current_visit_id"],
+        "segment": "T20", "source": "MANUELL", "position": [3.0, 50.0]})
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelectorAll('.card').length === 2")
+    assert page.js("document.getElementById('stats-block').hidden") is True
+    call(server, "POST", f"/api/matches/{mid}/commands", {"type": "abort", "command_id": "hm-2"})
+    page.wait("!document.getElementById('stats-block').hidden", "Statistikblock am Ende")
+    page.wait("document.getElementById('stats-timing').textContent.startsWith('Spielzeit')", "Spielzeit")
+    page.wait("document.querySelectorAll('#stats-heatmaps .heatmap').length === 2", "zwei Heatmaps")
+    assert page.js("document.querySelectorAll('#stats-heatmaps .heat-dot').length") == 1
+
+
 IDLE = "document.getElementById('game').getAttribute('aria-busy') === 'false'"
 
 
