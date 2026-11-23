@@ -36,7 +36,11 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   gleich (Manager). Keine Runden-Testdateien mehr. Worktree/Branch entfernt.
 - B2.2 abgeschlossen (E-71: Replay-Werkzeuge bleiben getrennt). Spezifikationen für Codex: F3.9 Bots (kritisch, nach
   P1.1) `docs/pakete/F3.9-bots.md`, F3.4/B2.5 Sicherung `docs/pakete/F3.4-backup.md`.
+- Spezifikationen F3.2 Profile (Teams: Regelblatt-Entwurf, Nutzerfrage gestellt 23.11.), F3.6 Kalibrierung (a/b). B2.1
+  entfällt (E-72).
+- **Laufend:** F3.1a Nachtrag per Board (Spez. `docs/pakete/F3.1a-nachtrag-board.md`): Sonnet-Subagent im Worktree
+  `.local/worktrees/f31a` (Branch `feature/f31a-nachtrag`); Browsertests seriell durch den Agenten → keine weiteren Tests.
 - B2.3 entfällt (Live-Worker lädt `dataset`/`evaluation` nicht).
-- **Als Nächstes:** Spezifikationen F3.2 Profile, F3.6 Kalibrierung, B2.1, F3.1, F3.7b. Ab 27.11. 12:21 Codex: P1.4 →
+- **Als Nächstes:** F3.1a prüfen/integrieren; Spezifikationen F3.7b, F3.5, F3.1b (PK-18h). Ab 27.11. 12:21 Codex: P1.4 →
   P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
