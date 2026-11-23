@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import queue
 import subprocess
 import sys
@@ -257,14 +258,33 @@ def isolated(monkeypatch, tmp_path):
     SpyMachine.hold_dart = None
 
 
+def preconfirmed_worker_class(live):
+    """P1.2a: Nach `_arm` gilt die Leer-Referenz als unbestätigt (nur Hinweis `leerbild_bestaetigen`).
+
+    Die Bestandstests prüfen Darts, Board-Zeilen, Bindung und Ausfälle im Betrieb NACH der Bestätigung. Diese
+    Testattrappe setzt den bestätigten Zustand direkt nach `_arm`, statt jedes Mal die echte Bestätigung über
+    `reference_recapture` (Capture-Archiv, Kamera-Metadaten, Einregelzeit) durchzuspielen. Den echten Weg zur
+    Bestätigung prüft test_p12a_confirmed_reference.py (`confirmed=False`).
+    """
+    class PreconfirmedWorker(live._Worker):
+        def _arm(self, frames, at):
+            super()._arm(frames, at)
+            if self._machine is not None:
+                self._reference_confirmed = True
+
+    return PreconfirmedWorker
+
+
 class Worker:
     def __init__(self, monkeypatch, calibration_dir, *, compensate=stub_compensate, extra_args=(),
-                 real_sleep=False) -> None:
+                 real_sleep=False, confirmed=True) -> None:
         from localdarts_vision import live
 
         if compensate is not None:
             monkeypatch.setattr(live, "compensate", compensate)
         monkeypatch.setattr(live, "DetectionMachine", SpyMachine)
+        if confirmed:
+            monkeypatch.setattr(live, "_Worker", preconfirmed_worker_class(live))
         self.live = live
         self.source = FakeSource()
         self.stdin, self.out, self.err = PipeIn(), PipeOut(), io.StringIO()
@@ -302,6 +322,15 @@ class Worker:
         self.show(EMPTY, DT)
         self.show(EMPTY, EMPTY_WAIT)
         self.settle()
+
+    def idle(self, seconds: float, scene: Scene = EMPTY, step: float = 0.5) -> None:
+        """Ruhige Bildsätze im Abstand `step` (unter max_frame_gap_s), einmal gerendert: schnelle Vorlaufzeit,
+        z. B. für die Einregelzeit vor einer Leerbild-Bestätigung (P1.2a)."""
+        frames = render_all(scene, SEED, self.index)
+        jump = round(step / DT)
+        for _ in range(math.ceil(seconds / step)):
+            self.source.push(self.index * DT, {cid: image.copy() for cid, image in frames.items()})
+            self.index += jump
 
     def settle(self) -> None:
         wait_until(lambda: self.source.idle(), "Quelle leer gelesen")
@@ -372,6 +401,10 @@ def armed(make_worker):
     # darf ein Dart einer Einspeisung gelten (ein schon unterwegs befindlicher Bildsatz wird verworfen).
     worker.show(EMPTY, 2 * DT)
     worker.settle()
+    # P1.2a: Die Erstbindungsausnahme entfällt. Eine bestätigte, ungestörte Leer-Referenz wird unter jeder neuen
+    # Marke als LEER gemeldet, auch unter der ersten (früher unterdrückt; Startsperre 19:06).
+    leer = wait_until(lambda: [m for m in worker.messages("board") if m["board"] == "LEER"], "LEER unter Marke 1")
+    assert [(m["seq"], m["binding"], m["evidence"]) for m in leer] == [(1, 1, "referenz_bestaetigt")]
     return worker
 
 
@@ -422,7 +455,7 @@ def test_sure_dart_carries_binding_and_measurements(armed) -> None:
     found = wait_until(lambda: darts(armed), "Dart gemeldet")
     assert len(found) == 1
     dart = found[0]
-    assert dart["seq"] == 1 and dart["binding"] == 1
+    assert dart["seq"] == 2 and dart["binding"] == 1  # P1.2a: seq 1 ist das LEER der ersten Marke (armed)
     assert dart["quality"] == "SICHER" and dart["segment"] == "S20"
     assert abs(dart["x_mm"] - S20.x) <= 10.0 and abs(dart["y_mm"] - S20.y) <= 10.0
     assert isinstance(dart["spread_mm"], (int, float)) and isinstance(dart["wire_distance_mm"], (int, float))
@@ -436,7 +469,7 @@ def test_unsure_dart_is_reported_as_unsicher(armed) -> None:
     armed.show(Scene((S20, Dart(3.0, 130.0))), SETTLE_WAIT)
     found = wait_until(lambda: len(darts(armed)) >= 2 and darts(armed), "zwei Darts")
     assert [d["quality"] for d in found] == ["SICHER", "UNSICHER"]
-    assert [d["seq"] for d in found] == [1, 2]
+    assert [d["seq"] for d in found] == [2, 3]  # P1.2a: seq 1 ist das LEER der ersten Marke (armed)
     armed.finish()
 
 
@@ -451,27 +484,37 @@ def test_no_hit_has_null_segment_and_valid_json(armed) -> None:
 
 
 def test_seq_is_shared_by_dart_and_board_and_strictly_rising(armed) -> None:
+    before = len(armed.messages())  # P1.2a: seq 1 ist das LEER der ersten Marke aus `armed`
     armed.show(Scene((S20,)), SETTLE_WAIT)
     armed.show(Scene((S20, S6)), SETTLE_WAIT)
     armed.show(Scene((S20, S6), hand=True), 0.8)
     armed.show(EMPTY, 4.0)
     messages = wait_until(
-        lambda: (ms := [m for m in armed.messages() if m["type"] in ("dart", "board")])
+        lambda: (ms := [m for m in armed.messages()[before:] if m["type"] in ("dart", "board")])
         and any(m["type"] == "board" and m["board"] == "LEER" for m in ms) and ms,
         "Leer erkannt")
+    armed.settle()
+    messages = [m for m in armed.messages() if m["type"] in ("dart", "board")]
     assert [m["seq"] for m in messages] == list(range(1, len(messages) + 1))
+    assert [m["type"] for m in messages[1:3]] == ["dart", "dart"]
+    assert messages[-1]["type"] == "board" and messages[-1]["board"] == "LEER"
     armed.finish()
 
 
 # --------------------------------------------------------------------------- board
 
 def test_board_line_after_removal_carries_binding_and_evidence(armed) -> None:
+    before = len(armed.messages())  # P1.2a: nur das Entnahme-LEER, nicht das LEER der ersten Marke aus `armed`
     armed.show(Scene((S20,)), SETTLE_WAIT)
     wait_until(lambda: darts(armed), "Dart")
     armed.show(Scene((S20,), hand=True), 0.8)
     armed.show(EMPTY, 4.0)
-    empty = wait_until(lambda: [m for m in armed.messages("board") if m["board"] == "LEER"], "LEER")
+    empty = wait_until(lambda: [m for m in armed.messages()[before:] if m["type"] == "board"
+                                and m["board"] == "LEER"], "LEER")
+    armed.settle()
+    empty = [m for m in armed.messages()[before:] if m["type"] == "board" and m["board"] == "LEER"]
     assert len(empty) == 1 and empty[0]["binding"] == 1
+    assert empty[0]["seq"] > darts(armed)[0]["seq"]  # Entnahme-LEER nach dem Dart, nicht seq 1 aus `armed`
     assert isinstance(empty[0]["evidence"], str) and isinstance(empty[0]["seq"], int)
     assert {m["board"] for m in armed.messages("board")} <= {"LEER", "BELEGT", "TEILENTNAHME", "UNBEKANNT"}
     armed.finish()
@@ -484,7 +527,8 @@ def test_missing_frames_give_not_ready_unknown_board_and_no_dart(armed) -> None:
     armed.show(EMPTY, 2.0, none=True)
     status = wait_until(lambda: [m for m in armed.messages("status") if m["ready"] is False], "ready=false")
     assert status[-1]["reason"] and status[-1]["cameras"]["S16"]["status"] == "AUSGEFALLEN"
-    board = wait_until(lambda: armed.messages("board"), "Board gemeldet")
+    # P1.2a: seq 1 ist das LEER der ersten Marke (armed); geprüft wird alles ab dem Ausfall.
+    board = wait_until(lambda: [m for m in armed.messages("board") if m["seq"] > 1], "Board gemeldet")
     assert all(m["board"] == "UNBEKANNT" for m in board)
     assert darts(armed) == []
     armed.finish()
@@ -734,15 +778,21 @@ MISS = FusedDart(DartQuality.KEIN_TREFFER, None, None, None, (), None, None, (),
 
 # --------------------------------------------------------------------------- Codex-Runde 3 (PK-08b)
 
-def _synchronous_worker():
-    """Echter Worker/Automat, aber Schritte und Quellzeit vollständig vom Test gesteuert."""
+def _synchronous_worker(*, confirmed=True, reference=EMPTY):
+    """Echter Worker/Automat, aber Schritte und Quellzeit vollständig vom Test gesteuert.
+
+    `confirmed=True` (Bestandstests): Leer-Referenz gilt als vom Nutzer bestätigt (P1.2a, siehe
+    `preconfirmed_worker_class`). `confirmed=False`: Zustand wie direkt nach `_arm` (Prozessstart).
+    """
     from localdarts_vision import live
 
     worker = live._Worker(SimpleNamespace(fps=10), io.StringIO(), io.StringIO(), io.StringIO(),
                           None, lambda: 0.0, lambda _s: None)
     worker._calibrations = make_calibrations()
     worker._machine = DetectionMachine(worker._calibrations)
-    worker._machine.set_empty_reference(render_all(EMPTY, SEED, 0))
+    worker._machine.set_empty_reference(render_all(reference, SEED, 0))
+    if confirmed:
+        worker._reference_confirmed = True
     worker._handle_line(json.dumps({"type": "reset_visit", "visit_id": "v1", "binding": 1}))
     return worker
 

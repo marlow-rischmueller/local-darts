@@ -76,6 +76,10 @@ function turnStatusFor(s, previous, live, capabilities) {
       && capabilities.canRecaptureEmpty) {
     return `${heading}. Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen`;
   }
+  // P1.2a: Nach Worker-Start ist die Leer-Referenz unbestätigt. Bitte, kein Fehler; der Text nennt den echten Knopf.
+  if (!manual && live?.board_evidence === "leerbild_bestaetigen" && capabilities.canRecaptureEmpty) {
+    return `${heading}. Board leer? Darts entfernen, Hand weg, dann „Leerbild neu aufnehmen“.`;
+  }
   const recovery = capabilities.canRecaptureEmpty
     ? 'Leerbild neu aufnehmen oder Aufnahme mit „Nächster Spieler · manuell bestätigen“ bestätigen.'
     : 'Aufnahme mit „Nächster Spieler · manuell bestätigen“ bestätigen.';
