@@ -178,6 +178,8 @@ export function viewModel(state, previousState = null, live = null, capabilities
     mode: s.mode ?? null,
     turnStatus: turnStatusFor(s, previousState, live, capabilities),
     statsRows: statsBlock(stats),
+    statsTiming: timingLabel(stats),
+    statsHeatmaps: statsHeatmaps(stats),
   };
 }
 
@@ -208,6 +210,29 @@ export function statsBlock(stats) {
       checkout: Number.isFinite(m.checkout_rate) ? `${Math.round(m.checkout_rate * 100)} %` : DASH,
     };
   });
+}
+
+/* F3.3b: Spielzeit (aktive Zeit, Pause in Klammern) und Heatmap-Punkte; Board-mm, y wird für SVG gespiegelt. */
+export function timingLabel(stats) {
+  const t = stats && stats.timing;
+  if (!t || !Number.isFinite(t.active_s)) return "";
+  const minutes = (seconds) => Math.round(seconds / 60);
+  const active = t.active_s > 0 && minutes(t.active_s) === 0 ? "< 1 min" : `${minutes(t.active_s)} min`;
+  const pause = Number.isFinite(t.paused_s) && minutes(t.paused_s) > 0 ? ` (Pause ${minutes(t.paused_s)} min)` : "";
+  return `Spielzeit ${active}${pause}`;
+}
+
+export function heatmapDots(stats, name) {
+  const entry = stats && stats.heatmap ? stats.heatmap[name] : null;
+  if (!entry) return { dots: [], withoutPosition: 0 };
+  const dots = (entry.points || []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+    .map((p) => ({ x: p.x, y: -p.y, leg: p.leg, segment: p.segment }));
+  return { dots, withoutPosition: entry.without_position || 0 };
+}
+
+export function statsHeatmaps(stats) {
+  if (!stats || !stats.heatmap || !Array.isArray(stats.players)) return [];
+  return stats.players.filter((name) => stats.heatmap[name]).map((name) => ({ name, ...heatmapDots(stats, name) }));
 }
 
 /* F3.8a: Tastatureingabe für Würfe. Reiner Zustandsautomat ohne Timer und ohne DOM; die Zeit wird übergeben.

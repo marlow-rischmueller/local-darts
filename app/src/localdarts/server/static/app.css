@@ -265,3 +265,8 @@ h2 { font-size: 1.1em; }
 .stats-block table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .stats-block th, .stats-block td { padding: 0.2em 0.6em; text-align: right; border-bottom: 1px solid var(--dim); }
 .stats-block th:first-child, .stats-block td:first-child { text-align: left; }
+.heatmaps { display: flex; flex-wrap: wrap; gap: 0.8em; margin-top: 0.5em; }
+.heatmap { width: 14em; }
+.heatmap h3 { font-size: 0.9em; margin: 0 0 0.2em; }
+.heatmap svg { width: 100%; height: auto; display: block; }
+.heatmap .hint { margin: 0.2em 0 0; }
