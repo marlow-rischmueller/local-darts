@@ -464,17 +464,6 @@ export function rulesHelp(config) {
   };
 }
 
-/* Merkt die Konfiguration je Spiel (nur Anzeigehilfe, höchstens 20 Einträge, Eingabe bleibt unverändert). */
-export function rememberConfig(map, id, config) {
-  const next = { ...(map && typeof map === "object" ? map : {}) };
-  const c = validConfig(config);
-  if (!c || typeof id !== "string" || !id) return next;
-  delete next[id];
-  next[id] = c;
-  for (const key of Object.keys(next).slice(0, Math.max(0, Object.keys(next).length - 20))) delete next[key];
-  return next;
-}
-
 /* F3.8b: Anzeigeoptionen (UI-011). Speicherzugriff liegt in app.js; hier nur Normalisierung und Plan. */
 export const DISPLAY_DEFAULTS = Object.freeze({ fontPercent: 100, highContrast: false, reducedMotion: null });
 const FONT_PERCENTS = [100, 125, 150];
