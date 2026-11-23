@@ -126,3 +126,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   nachholbar, vorbestehend), G2 (I/O-Fehler beim Nachholen, vorbestehend), G3 (halbe letzte Zeile), G4 (veralteter
   `_pending`, unschädlich); Testlücken (missing-Frame, writerow/flush, .tmp, digest aus). Nicht nachgebessert (kein Risiko-
   zuwachs). Offen: `test_recorder.py`/`test_live.py` je Datei durch Manager nach Basislauf, `test_live`-Fall wiederholt.
+- P1.4 implementiert (`0da65e9` auf `feature/p14-neustart-leer`, Opus): Schutz in `_sync_binding` beim ersten Binden,
+  6 neue Tests (4 rot gegen Basis), 1 Bestandstest um „Weiter“ ergänzt (erwartete I1). **Laufend:** Opus-Review.
+  P1.1-Spezifikation um `rearm`-Schutz ergänzt.
