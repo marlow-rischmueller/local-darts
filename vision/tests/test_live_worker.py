@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import queue
 import subprocess
 import sys
@@ -322,6 +323,15 @@ class Worker:
         self.show(EMPTY, EMPTY_WAIT)
         self.settle()
 
+    def idle(self, seconds: float, scene: Scene = EMPTY, step: float = 0.5) -> None:
+        """Ruhige Bildsätze im Abstand `step` (unter max_frame_gap_s), einmal gerendert: schnelle Vorlaufzeit,
+        z. B. für die Einregelzeit vor einer Leerbild-Bestätigung (P1.2a)."""
+        frames = render_all(scene, SEED, self.index)
+        jump = round(step / DT)
+        for _ in range(math.ceil(seconds / step)):
+            self.source.push(self.index * DT, {cid: image.copy() for cid, image in frames.items()})
+            self.index += jump
+
     def settle(self) -> None:
         wait_until(lambda: self.source.idle(), "Quelle leer gelesen")
 
@@ -474,27 +484,37 @@ def test_no_hit_has_null_segment_and_valid_json(armed) -> None:
 
 
 def test_seq_is_shared_by_dart_and_board_and_strictly_rising(armed) -> None:
+    before = len(armed.messages())  # P1.2a: seq 1 ist das LEER der ersten Marke aus `armed`
     armed.show(Scene((S20,)), SETTLE_WAIT)
     armed.show(Scene((S20, S6)), SETTLE_WAIT)
     armed.show(Scene((S20, S6), hand=True), 0.8)
     armed.show(EMPTY, 4.0)
     messages = wait_until(
-        lambda: (ms := [m for m in armed.messages() if m["type"] in ("dart", "board")])
+        lambda: (ms := [m for m in armed.messages()[before:] if m["type"] in ("dart", "board")])
         and any(m["type"] == "board" and m["board"] == "LEER" for m in ms) and ms,
         "Leer erkannt")
+    armed.settle()
+    messages = [m for m in armed.messages() if m["type"] in ("dart", "board")]
     assert [m["seq"] for m in messages] == list(range(1, len(messages) + 1))
+    assert [m["type"] for m in messages[1:3]] == ["dart", "dart"]
+    assert messages[-1]["type"] == "board" and messages[-1]["board"] == "LEER"
     armed.finish()
 
 
 # --------------------------------------------------------------------------- board
 
 def test_board_line_after_removal_carries_binding_and_evidence(armed) -> None:
+    before = len(armed.messages())  # P1.2a: nur das Entnahme-LEER, nicht das LEER der ersten Marke aus `armed`
     armed.show(Scene((S20,)), SETTLE_WAIT)
     wait_until(lambda: darts(armed), "Dart")
     armed.show(Scene((S20,), hand=True), 0.8)
     armed.show(EMPTY, 4.0)
-    empty = wait_until(lambda: [m for m in armed.messages("board") if m["board"] == "LEER"], "LEER")
+    empty = wait_until(lambda: [m for m in armed.messages()[before:] if m["type"] == "board"
+                                and m["board"] == "LEER"], "LEER")
+    armed.settle()
+    empty = [m for m in armed.messages()[before:] if m["type"] == "board" and m["board"] == "LEER"]
     assert len(empty) == 1 and empty[0]["binding"] == 1
+    assert empty[0]["seq"] > darts(armed)[0]["seq"]  # Entnahme-LEER nach dem Dart, nicht seq 1 aus `armed`
     assert isinstance(empty[0]["evidence"], str) and isinstance(empty[0]["seq"], int)
     assert {m["board"] for m in armed.messages("board")} <= {"LEER", "BELEGT", "TEILENTNAHME", "UNBEKANNT"}
     armed.finish()

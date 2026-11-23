@@ -2,7 +2,8 @@
 
 Nach `_arm` gilt die Referenz als unbestätigt: keine LEER/BELEGT/TEILENTNAHME/dart-Zeilen, je Marke genau einmal
 `board UNBEKANNT` mit `evidence: "leerbild_bestaetigen"`. Bestätigt wird über den vorhandenen Ablauf
-`reference_recapture` (frühestens `REFERENCE_SETTLE_S` nach dem Öffnen der Kameras). Danach meldet der Worker ein
+`reference_recapture` (frühestens `REFERENCE_SETTLE_S` nach dem ersten vollständigen Bildsatz bzw. dem
+letzten Generationswechsel einer Kamera). Danach meldet der Worker ein
 weiterhin bestätigtes, ungestörtes LEER unter jeder neuen Marke (keine Erstbindungsausnahme mehr).
 
 Echter Worker (in-process) mit Attrappen-Quelle und echter DetectionMachine; keine Hardware. `confirmed=False`
@@ -23,7 +24,6 @@ from test_live_worker import (  # noqa: F401 - Fixtures
 )
 
 SETTLE_S = 8.0                       # Vorgabe der Spezifikation (REFERENCE_SETTLE_S)
-SETTLE_FRAMES = round(SETTLE_S / DT)
 HINT = "leerbild_bestaetigen"
 DARTS = Scene((S20,))
 
@@ -33,12 +33,12 @@ def _metadata(worker):
         cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
 
 
-def start(make_worker, tmp_path, scene=EMPTY, *, late=True, bind=True, cast=False):
-    """Prozessstart: Kameras öffnen bei Quellzeit 0; `late` = erster Bildsatz erst nach der Einregelzeit."""
+def start(make_worker, tmp_path, scene=EMPTY, *, settled=True, bind=True, cast=False, first_at=0.0):
+    """Prozessstart: `source.start()` bei Quellzeit 0, erster vollständiger Bildsatz bei `first_at` (CameraRig öffnet
+    im Hintergrund). `settled`: danach Bildsätze, bis die Einregelzeit ab dem ersten Bildsatz abgelaufen ist."""
     worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "captures")], confirmed=False)
     _metadata(worker)
-    if late:
-        worker.index = SETTLE_FRAMES
+    worker.index = round(first_at / DT)
     if cast:
         cast_frames(worker, DT + EMPTY_WAIT)
     else:
@@ -50,6 +50,11 @@ def start(make_worker, tmp_path, scene=EMPTY, *, late=True, bind=True, cast=Fals
         worker.bind(1)
         worker.show(scene, 2 * DT)
         worker.settle()
+    if settled:
+        worker.idle(first_at + SETTLE_S - worker.source.at, scene)
+        worker.show(scene, 2 * DT)
+        worker.settle()
+        assert worker.source.at >= first_at + SETTLE_S
     return worker
 
 
@@ -130,7 +135,7 @@ def test_confirmation_makes_detection_work_and_leer_follows_every_new_mark(make_
 # --------------------------------------------------------------------------- Einregelzeit
 
 def test_colour_cast_start_rejects_confirmation_before_settle_time_then_allows_it(make_worker, tmp_path):
-    worker = start(make_worker, tmp_path, late=False, cast=True)
+    worker = start(make_worker, tmp_path, settled=False, cast=True)
     worker.show(EMPTY, 0.5)  # Farbstich ist weg, Referenz enthält ihn noch
     worker.settle()
     assert worker.source.at < SETTLE_S
@@ -146,6 +151,41 @@ def test_colour_cast_start_rejects_confirmation_before_settle_time_then_allows_i
     worker.show(DARTS, SETTLE_WAIT)
     worker.settle()
     assert [m["segment"] for m in worker.messages("dart")] == ["S20"], "keine Dauersperre nach Farbstich"
+
+
+def test_settle_counted_from_first_complete_frames_not_from_start_call(make_worker, tmp_path):
+    """Review W1: CameraRig.start() kehrt sofort zurück und öffnet im Hintergrund (real 4-5 s nach Rechnerstart).
+    Erste Bilder bei 7,0 s: Bestätigung bei ~8 s ist zu früh, erst 8 s nach dem ersten Bildsatz möglich."""
+    worker = start(make_worker, tmp_path, settled=False, first_at=7.0)
+    worker.idle(8.05 - worker.source.at)
+    worker.settle()
+    early = confirm(worker, "fast")
+    assert early["state"] == "failed" and "Kameras regeln noch ein" in early["message"], early
+    worker.idle(7.0 + SETTLE_S - worker.source.at)
+    worker.show(EMPTY, 2 * DT)
+    worker.settle()
+    done = confirm(worker, "late")
+    assert done["state"] == "succeeded", done
+    assert done["at"] - 7.0 >= SETTLE_S
+
+
+def test_camera_generation_change_restarts_settle_time(make_worker, tmp_path):
+    """Wiederverbundene Kamera (neue Generation) regelt neu ein: Einregelzeit beginnt erneut."""
+    worker = start(make_worker, tmp_path)
+    generation = {cid: 1 for cid in CAMERAS}
+    worker.source.frame_metadata = lambda: {
+        cid: {"source_t": worker.source.at, "generation": generation[cid], "identity_valid": True} for cid in CAMERAS}
+    generation["S16"] = 2
+    worker.show(EMPTY, 2 * DT)
+    worker.settle()
+    changed_at = worker.source.at - DT
+    early = confirm(worker, "after-reconnect")
+    assert early["state"] == "failed" and "Kameras regeln noch ein" in early["message"], early
+    worker.idle(changed_at + SETTLE_S - worker.source.at)
+    worker.show(EMPTY, 2 * DT)
+    worker.settle()
+    done = confirm(worker, "settled-again")
+    assert done["state"] == "succeeded", done
 
 
 def test_settle_time_is_a_named_constant_of_eight_seconds():
@@ -210,8 +250,8 @@ def test_confirmation_keeps_all_other_preconditions(make_worker, tmp_path):
 
 def test_confirmation_without_archive_stays_impossible(make_worker):
     worker = make_worker(confirmed=False)
-    worker.index = SETTLE_FRAMES
     worker.arm()
+    worker.idle(SETTLE_S)
     worker.bind(1)
     worker.show(EMPTY, 2 * DT)
     worker.settle()

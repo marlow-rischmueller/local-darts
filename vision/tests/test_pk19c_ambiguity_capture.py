@@ -284,8 +284,8 @@ def test_reference_recapture_ends_episode_and_next_lock_captures_again(make_work
     worker.source.frame_metadata = lambda: {
         cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
     from localdarts_vision.live import REFERENCE_SETTLE_S
-    worker.index = round(REFERENCE_SETTLE_S / DT)  # P1.2a: erster Bildsatz nach der Einregelzeit der Kameras
     worker.arm()
+    worker.idle(REFERENCE_SETTLE_S)  # P1.2a: Einregelzeit ab dem ersten vollständigen Bildsatz
     worker.wait_ready()
     worker.bind(1)
     worker.show(Scene((S20,)), 0.8)
@@ -308,3 +308,33 @@ def test_reference_recapture_ends_episode_and_next_lock_captures_again(make_work
     assert "capture_ref" in locks[0], locks[0]
     assert "capture_ref" in locks[1], locks[1]
     assert locks[0]["capture_ref"] != locks[1]["capture_ref"]
+
+
+def test_unconfirmed_lock_uses_neither_capture_nor_quota(make_worker, tmp_path):
+    """P1.2a/G1: vor der Leerbild-Bestätigung geht keine Sperre hinaus; sie verbraucht weder Capture noch Kontingent."""
+    from test_live_worker import CAMERAS, DT
+    from localdarts_vision.live import REFERENCE_SETTLE_S
+    worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "data"), "--max-ambiguity-captures", "1"],
+                         confirmed=False)
+    worker.source.frame_metadata = lambda: {
+        cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
+    worker.arm()
+    worker.wait_ready()
+    worker.bind(1)
+    worker.show(EMPTY, 2 * DT)
+    worker.settle()
+    _inject(worker, B.UNBEKANNT, LOCK, scene=EMPTY)
+    assert _boards(worker, LOCK) == []
+    assert not any(c["detection"].get("evidence") == LOCK for c in _captures(tmp_path))
+    worker.idle(REFERENCE_SETTLE_S)
+    worker.show(EMPTY, 2 * DT)
+    worker.settle()
+    worker.send(type="reference_recapture", request_id="r1", binding=1, confirmed=True)
+    worker.show(EMPTY, 1.6)
+    worker.settle()
+    done = wait_until(lambda: [m for m in worker.messages("reference_recapture")
+                               if m["state"] in ("succeeded", "failed")], "Leerbild-Ergebnis", timeout=5)
+    assert done[-1]["state"] == "succeeded", done[-1]
+    _inject(worker, B.UNBEKANNT, LOCK, scene=EMPTY)
+    locks = _boards(worker, LOCK)
+    assert len(locks) == 1 and "capture_ref" in locks[0], locks

@@ -12,9 +12,11 @@ Festlegungen aus den Abnahmetests (Abweichungen vom Wortlaut des Vertrags, in PK
 - Der Worker ist bereit, sobald Kompensation und Leer-Referenz stehen, auch ohne Marke (Marke 0). Darts vor der
   ersten Marke tragen `binding` 0; die Bridge vergibt ab 1 und verwirft sie als `stale`.
 - P1.2a (E-63/E-69): Die Leer-Referenz aus `_arm` gilt als unbestätigt. Bis zu einer erfolgreichen
-  `reference_recapture` (Nutzerbestätigung „Board ist leer“) gehen weder `dart` noch `LEER`/`BELEGT`/`TEILENTNAHME`
-  hinaus, sondern je Marke einmal `board UNBEKANNT` mit `evidence: "leerbild_bestaetigen"`. Die Aufnahme ist
-  frühestens `REFERENCE_SETTLE_S` nach dem Öffnen der Kameras möglich.
+  `reference_recapture` (Nutzerbestätigung „Board ist leer“) gehen weder `dart` noch irgendeine Board-Zeile des
+  Automaten hinaus (auch kein `UNBEKANNT` wie `bilder_fehlen`, PK-19c-Mehrdeutigkeit oder `referenz_veraltet`),
+  sondern nur je Marke einmal `board UNBEKANNT` mit `evidence: "leerbild_bestaetigen"`. Die Aufnahme ist frühestens
+  `REFERENCE_SETTLE_S` nach dem ersten vollständigen Bildsatz möglich; ein Generationswechsel einer Kamera
+  (Wiederverbindung) beginnt die Einregelzeit neu.
 - Board-Zeilen gibt es erst ab der ersten Marke. `BELEGT` zusammen mit einem Dart wird nicht gesondert gemeldet.
 - Nach Ausfall der Bilder oder der Quelle wertet der Worker erst nach dem nächsten `reset_visit` wieder
   (nur `UNBEKANNT` und `LEER` gehen vorher hinaus; `LEER` hebt die Sperre auf, siehe Nachtrag Runde 1).
@@ -52,8 +54,9 @@ ERROR_BACKOFF_S = 1.0    # Pause nach einem Quellenfehler
 WAIT_STATUS_S = 3.0      # so lange schweigt der Worker vor der ersten Bereitschaft, bevor er den Grund meldet
 HEARTBEAT_S = 5.0        # Statuswiederholung, damit die Bildraten aktuell bleiben
 STOP_GRACE_S = 0.75      # gemeinsame Frist für Vision und Quellenfreigabe
-# P1.2a: Bestätigung des Leerbilds frühestens so lange nach dem Öffnen der Kameras (Zeit von `clock`). Live-Test 1:
-# Farbstich S15 nach ~6 s abgeklungen; eine früher übernommene Referenz sperrte dauerhaft.
+# P1.2a: Bestätigung des Leerbilds frühestens so lange nach dem ersten vollständigen Bildsatz bzw. dem letzten
+# Generationswechsel einer Kamera (Zeit von `clock`). `source.start()` kehrt vor dem Öffnen der Kameras zurück.
+# Live-Test 1: Farbstich S15 nach ~6 s abgeklungen; eine früher übernommene Referenz sperrte dauerhaft.
 REFERENCE_SETTLE_S = 8.0
 CONFIRM_EVIDENCE = "leerbild_bestaetigen"  # board UNBEKANNT: Leer-Referenz noch nicht vom Nutzer bestätigt
 # PK-19c (E-51): Belege, mit denen detection/machine.py eine unklare Kamerazuordnung sperrt (_ambiguous_assignment →
@@ -186,7 +189,8 @@ class _Worker:
         self._untrusted = False                 # nach Ausfall: keine Wertung bis zum nächsten reset_visit
         self._reference_confirmed = False       # P1.2a: Prozessstart immer unbestätigt; nur recapture bestätigt
         self._confirm_hint_binding: int | None = None  # Marke mit gesendetem Hinweis leerbild_bestaetigen
-        self._opened_at: float | None = None    # Zeit (clock) nach source.start(); Basis der Einregelzeit
+        self._settle_since: float | None = None  # erster vollständiger Bildsatz seit letztem Generationswechsel
+        self._settle_generations: dict = {}     # Kamera -> Generation beim Beginn der Einregelzeit
         self._calibration_text = "nicht geladen"
         self._next_arm: float | None = None
         self._last_error: str | None = None
@@ -268,7 +272,8 @@ class _Worker:
                 if event.board is not BoardObservation.UNBEKANNT:
                     self._ambiguity_episode = False  # LEER/BELEGT/TEILENTNAHME: Sperrepisode beendet
                 elif (self._capture is not None and event.evidence in AMBIGUITY_EVIDENCES
-                      and not self._ambiguity_episode):
+                      and not self._ambiguity_episode and self._reference_confirmed):
+                    # P1.2a: unbestätigt geht die Sperre nicht hinaus; sie verbraucht weder Capture noch Kontingent.
                     self._ambiguity_episode = True   # höchstens eine Capture je Sperrepisode
                     limit = getattr(self._args, "max_ambiguity_captures", DEFAULT_MAX_AMBIGUITY_CAPTURES)
                     if self._ambiguity_captures < limit:
@@ -285,6 +290,8 @@ class _Worker:
                     capture_ref = self._capture_event(event, self._seq, diagnosis,
                                                       disposition="discarded" if discarded else "emitted")
                 if not self._reference_confirmed:
+                    if event.board is BoardObservation.LEER:
+                        self._board_had_darts = False  # wie beim gesendeten LEER: nächste Entnahme-Capture neu
                     continue  # P1.2a: statt Board-Zeilen nur der Bestätigungshinweis (_resend_leer)
                 if self._untrusted:
                     if event.board is BoardObservation.LEER:
@@ -638,7 +645,6 @@ class _Worker:
                 self._halt_source()
                 return
             source.start()
-            self._opened_at = self._clock()
         except Exception as exc:  # noqa: BLE001
             self._error("quelle_start", repr(exc))
             self._status(False, f"Bildquelle nicht startbar: {exc}")
@@ -702,6 +708,8 @@ class _Worker:
     def _step(self, frames: Any, at: float, gen: int) -> None:
         if self._shutting_down.is_set() or self._capture_broken:
             return
+        if self._complete(frames):
+            self._track_settle(at)
         if (self._recapture is not None or self._reference_pending_input) and not self._complete(frames):
             # Loss is safety relevant even before the control thread starts
             # checking, and for sets already in flight at request time.
@@ -760,6 +768,16 @@ class _Worker:
             self._confirm_hint_binding = None  # Bridge verwirft board_evidence bei Ausfall: Hinweis erneut senden
             self._status(False, self._missing_reason())
 
+    def _track_settle(self, at: float) -> None:
+        """P1.2a: Einregelzeit ab dem ersten vollständigen Bildsatz; neue Generation einer Kamera beginnt sie neu."""
+        try:
+            generations = {str(cid): info.get("generation") for cid, info in self._source_metadata().items()
+                           if isinstance(info, dict)}
+        except Exception:  # noqa: BLE001 - ohne lesbare Generationen konservativ: Einregelzeit beginnt neu
+            generations = None
+        if self._settle_since is None or generations is None or generations != self._settle_generations:
+            self._settle_since, self._settle_generations = at, generations
+
     def _source_metadata(self) -> dict:
         provider = getattr(self._source, "frame_metadata", None)
         return json_value(provider()) if callable(provider) else {}
@@ -796,7 +814,7 @@ class _Worker:
             reason = "Live-Erkennung nicht bereit; Leerbild abgebrochen."
         elif self._capture is None:
             reason = "Capture-Archiv nicht aktiviert; Leerbild kann nicht sicher gesichert werden."
-        elif self._opened_at is None or self._clock() - self._opened_at < REFERENCE_SETTLE_S:
+        elif self._settle_since is None or self._clock() - self._settle_since < REFERENCE_SETTLE_S:
             reason = (f"Kameras regeln noch ein; Leerbild frühestens {REFERENCE_SETTLE_S:g} s nach dem "
                       "Kamerastart übernehmen.")
         self._recapture_seen.add(request_id)

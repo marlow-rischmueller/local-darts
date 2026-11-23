@@ -235,7 +235,10 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 Additive Protokolländerung (Protokollversion bleibt 1; neue `evidence`, keine neuen Felder).
 - **Unbestätigt nach `_arm`:** Die beim Start gebildete Leer-Referenz gilt als unbestätigt; Prozessstart ist
   immer unbestätigt (auch Neustart nach Absturz). Der Worker meldet `ready=true`, sendet aber weder `dart` noch
-  `board` mit `LEER`/`BELEGT`/`TEILENTNAHME` (Captures solcher Ereignisse tragen `disposition="discarded"`).
+  irgendeine Board-Zeile des Automaten: weder `LEER`/`BELEGT`/`TEILENTNAHME` noch `UNBEKANNT` (auch nicht
+  `bilder_fehlen`, PK-19c-Mehrdeutigkeit `kamera_zuordnung_unklar` oder `referenz_veraltet`); der Ausfall ist über
+  `status ready=false` sichtbar. Captures von Entnahme-/Darts-Ereignissen tragen `disposition="discarded"`;
+  PK-19c-Mehrdeutigkeiten erzeugen unbestätigt keine Capture und verbrauchen nicht `max_ambiguity_captures`.
   Stattdessen genau einmal je Marke (ab Marke 1, nach vollständigem Bildsatz):
   `{type:"board", seq, binding, board:"UNBEKANNT", evidence:"leerbild_bestaetigen"}`. Nach Ausfall und
   Wiederkehr (`ready=false` → `true`) wird der Hinweis unter derselben Marke erneut gesendet, weil die Bridge
@@ -244,8 +247,9 @@ Additive Protokolländerung (Protokollversion bleibt 1; neue `evidence`, keine n
   Anfrage auch während der Ausfallsperre (`_untrusted`) erlaubt; alle übrigen Vorbedingungen bleiben (gültige
   Kennung, `confirmed:true`, aktuelle Marke ≠ 0, Automat vorhanden, Capture-Archiv `--test-data-dir` aktiv und
   intakt, drei frische Kameras, 1 s Ruhe, Kompensation). Zusätzlich gilt für jede Aufnahme die Einregelzeit
-  `REFERENCE_SETTLE_S = 8.0` s ab `source.start()` (Zeitbasis `clock`); vorher `state:"failed"` mit
-  „Kameras regeln noch ein; …“. Erfolg (`succeeded` + `LEER`/`leerbild_neu`) setzt den Zustand „bestätigt“ und
+  `REFERENCE_SETTLE_S = 8.0` s ab dem ersten vollständigen Bildsatz (Zeitbasis `clock`; `source.start()` kehrt
+  zurück, bevor die Kameras geöffnet sind). Wechselt die `generation` einer Kamera in den Bildmetadaten
+  (Wiederverbindung), beginnt die Einregelzeit neu. Vorher `state:"failed"` mit „Kameras regeln noch ein; …“. Erfolg (`succeeded` + `LEER`/`leerbild_neu`) setzt den Zustand „bestätigt“ und
   hebt die Ausfallsperre auf. Ohne Capture-Archiv ist keine Bestätigung möglich (Automatik bleibt aus, fail-closed).
 - **Bestätigt:** Verhalten wie bisher. Die Erstbindungsausnahme in `_resend_leer` entfällt: ein bestätigtes, seither
   ungestörtes `LEER` wird unter jeder neuen Marke (`bind`, `reset_visit`) mit `evidence:"referenz_bestaetigt"`
