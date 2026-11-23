@@ -1,4 +1,4 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
@@ -919,6 +919,25 @@ function applyKeyEntry(r) {
 function renderDiagnostics() {
   const node = $("diagnostic-json");
   if (node) node.textContent = JSON.stringify({ match: app.state, live: app.live, report: app.report }, null, 2);
+  renderCameras();
+}
+
+// F3.5a: nur lesende Kameraanzeige aus app.live; ändert keinen Ablauf.
+let cameraSeen = {};
+function renderCameras() {
+  const list = $("camera-list");
+  const overall = $("camera-overall");
+  if (!list || !overall) return;
+  const now = Date.now();
+  cameraSeen = trackCameras(cameraSeen, app.live, now);
+  overall.textContent = cameraOverall(app.live);
+  list.replaceChildren(...cameraRows(app.live, cameraSeen, now).map((row) => {
+    const item = document.createElement("li");
+    item.dataset.camera = row.id;
+    item.dataset.ok = row.ok ? "1" : "0";
+    item.textContent = `${row.id}: ${row.text} · ${row.fps} FPS · ${row.since}`;
+    return item;
+  }));
 }
 
 function selectDart(id) {

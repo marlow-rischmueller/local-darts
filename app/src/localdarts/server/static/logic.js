@@ -288,3 +288,64 @@ export function manualAddInfo(slots, allowed, selected) {
   const chosen = Number.isInteger(selected) && selectable[selected] ? selected : null;
   return { selectable, selected: chosen, hint: chosen === null ? null : manualAddHint(chosen) };
 }
+
+// F3.5a: Kameraanzeige (nur lesend). Status aus dem Worker, unbekannte Werte nie als OK.
+const CAMERA_TEXT = {
+  FRISCH: ["OK (frisches Bild)", true],
+  NICHT_FRISCH: ["Kein aktuelles Bild", false],
+  SCHWARZ: ["Schwarzes Bild", false],
+  BESCHAEDIGT: ["Bild beschädigt", false],
+  AUSGEFALLEN: ["Kamera ausgefallen", false],
+};
+
+function cameraMap(live) {
+  const c = live && live.cameras;
+  return c && typeof c === "object" && !Array.isArray(c) ? c : {};
+}
+
+function cameraStatus(entry) {
+  return entry && typeof entry.status === "string" ? entry.status : "";
+}
+
+// Merkt je Kamera, seit wann der aktuelle Status gilt: {id: {status, at}}.
+export function trackCameras(prev, live, nowMs) {
+  const next = {};
+  for (const [id, entry] of Object.entries(cameraMap(live))) {
+    const status = cameraStatus(entry);
+    const old = prev && prev[id];
+    next[id] = old && old.status === status ? old : { status, at: nowMs };
+  }
+  return next;
+}
+
+function sinceText(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 2) return "gerade eben";
+  if (s < 60) return `seit ${s} s`;
+  return `seit ${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+export function cameraRows(live, tracked, nowMs) {
+  return Object.keys(cameraMap(live)).sort().map((id) => {
+    const entry = cameraMap(live)[id];
+    const status = cameraStatus(entry);
+    const known = CAMERA_TEXT[status];
+    const fps = entry && typeof entry.fps === "number" && Number.isFinite(entry.fps) && entry.fps >= 0
+      ? entry.fps.toFixed(1) : "–";
+    const seen = tracked && tracked[id];
+    return {
+      id,
+      text: known ? known[0] : `Unbekannt: ${status || "(kein Status)"}`,
+      ok: known ? known[1] : false,
+      fps,
+      since: seen && seen.status === status ? sinceText(nowMs - seen.at) : "–",
+    };
+  });
+}
+
+export function cameraOverall(live) {
+  if (!live || !live.enabled) return "Keine Live-Erkennung aktiv.";
+  const calibration = live.calibration ? ` · Kalibrierung: ${live.calibration}` : "";
+  if (live.ready) return `Erkennung bereit${calibration}`;
+  return `Erkennung gesperrt: ${live.reason || "Grund unbekannt"}${calibration}`;
+}
