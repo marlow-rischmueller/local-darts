@@ -62,6 +62,15 @@ STATS_CSV_COLUMNS = ("average", "first9_average", "darts", "points", "visits", "
                      "count_140", "count_180", "legs_won", "highest_finish", "best_leg_darts",
                      "checkout_chances", "checkout_rate")
 MATCH_ONLY_CSV_COLUMNS = ("active_s",)
+# F3.3c: nur am Ende ergänzt; Objekte (Zielfelder, Feldhäufigkeit) als JSON-Text.
+EXTENDED_CSV_COLUMNS = ("first12_average", "first15_average", "single_dart_average", "checkout_attempts",
+                        "checkout_hits", "checkout_dart_rate", "checkout_targets", "segment_counts")
+_JSON_CSV_COLUMNS = ("checkout_targets", "segment_counts")
+
+
+def _extended_cells(row: dict) -> list[str]:
+    return [json.dumps(row[key], ensure_ascii=False, sort_keys=True) if key in _JSON_CSV_COLUMNS
+            else _cell(row[key]) for key in EXTENDED_CSV_COLUMNS]
 
 
 _FORMULA_START = ("=", "+", "-", "@", chr(9), chr(13))
@@ -78,18 +87,18 @@ def statistics_csv(stats: dict) -> str:
     """Eine Zeile je Spieler und Leg, danach je Spieler die Match-Summe."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
-    writer.writerow(("scope", "leg", "set", "player") + STATS_CSV_COLUMNS + MATCH_ONLY_CSV_COLUMNS)
+    writer.writerow(("scope", "leg", "set", "player") + STATS_CSV_COLUMNS + MATCH_ONLY_CSV_COLUMNS + EXTENDED_CSV_COLUMNS)
     for leg in stats["legs"]:
         for name in stats["players"]:
             row = leg["players"][name]
             writer.writerow([_cell(v) for v in ("leg", leg["leg"], leg["set"], name)]
                             + [_cell(row[key]) for key in STATS_CSV_COLUMNS]
-                            + [""] * len(MATCH_ONLY_CSV_COLUMNS))
+                            + [""] * len(MATCH_ONLY_CSV_COLUMNS) + _extended_cells(row))
     active = stats.get("timing", {}).get("active_s")
     for name in stats["players"]:
         row = stats["match"][name]
         writer.writerow([_cell(v) for v in ("match", "", "", name)] + [_cell(row[key]) for key in STATS_CSV_COLUMNS]
-                        + [_cell(active)])
+                        + [_cell(active)] + _extended_cells(row))
     return out.getvalue()
 
 

@@ -179,6 +179,7 @@ export function viewModel(state, previousState = null, live = null, capabilities
     turnStatus: turnStatusFor(s, previousState, live, capabilities),
     statsRows: statsBlock(stats),
     statsTiming: timingLabel(stats),
+    statsExtras: statsExtras(stats),
     statsHeatmaps: statsHeatmaps(stats),
   };
 }
@@ -209,6 +210,22 @@ export function statsBlock(stats) {
       highestFinish: m.highest_finish ?? DASH,
       checkout: Number.isFinite(m.checkout_rate) ? `${Math.round(m.checkout_rate * 100)} %` : DASH,
     };
+  });
+}
+
+/* F3.3c: Doppelquote und häufigstes Feld je Spieler (Ausgabe ergänzt statsBlock, ändert es nicht). */
+export function statsExtras(stats) {
+  if (!stats || !stats.match || !Array.isArray(stats.players)) return [];
+  return stats.players.filter((name) => stats.match[name]).map((name) => {
+    const m = stats.match[name];
+    const attempts = m.checkout_attempts;
+    const doubles = attempts > 0
+      ? `Doppel: ${m.checkout_hits}/${attempts} · ${Math.round(m.checkout_dart_rate * 100)} %` : "Doppel: –";
+    let best = null;
+    for (const [code, count] of Object.entries(m.segment_counts || {})) {
+      if (best === null || count > best[1] || (count === best[1] && code < best[0])) best = [code, count];
+    }
+    return { name, doubles, favorite: best ? `Häufigstes Feld: ${best[0]} (${best[1]}×)` : "" };
   });
 }
 
