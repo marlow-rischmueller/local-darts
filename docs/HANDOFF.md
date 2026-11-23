@@ -59,6 +59,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.10, F3.8b, F3.7c spezifiziert. F3.7c integriert (`2f06eca`, Sonnet, Manager-Diff + Echtdatenlauf ins Scratchpad:
   140 Einträge, 477 KB, nur Text). Speicherbereinigung 30,41 → 18,62 GB (BEREINIGUNG; Rest-Kandidaten pk16j 10,8 GB
   erst nach geprüfter Z:-Sicherung).
-- **Als Nächstes:** F3.3b prüfen/integrieren → F3.8b. Ab 27.11. 12:21 Codex: P1.4 →
+- F3.3b integriert (Merge + Manager-Fix `1fe8570`, E-74): `match_timing`, Heatmap, UI. Agent meldete 1 Flake
+  `test_mobile_width_has_no_horizontal_overflow` (einzeln/Wiederholung grün). Laufend: alle Browserdateien seriell →
+  `.local/verify-1fe8570/browser.txt`.
+- **Als Nächstes:** F3.8b (Hilfe, Anzeigeoptionen, Viewport-Matrix). Ab 27.11. 12:21 Codex: P1.4 →
   P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.

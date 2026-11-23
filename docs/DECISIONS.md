@@ -224,3 +224,9 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   Das automatische Objektveto bleibt unabhängig davon verpflichtend; Anzeige ersetzt keine Prüfung.
 - MVP-Abnahme ist Zwischenziel; alle vorgesehenen Produktfunktionen (auch F3.10 SOLL/KANN) bleiben bis zur endgültigen
   Fertigstellung im Plan.
+
+## E-74 (23.11.2026, Manager): F3.3b Anzeige Spielzeit und Heatmap
+- „Spielzeit“ = aktive Zeit ohne Pause; Pause in Klammern ab 1 min (gerundet); < 1 min als „< 1 min“. `timing.legs`
+  nur abgeschlossene Legs. Heatmap-Punkte per DOM in die Markerebene des wiederverwendeten Boards, Randzahlen per CSS
+  ausgeblendet (statt Textersatz im Board-Markup: bricht nicht bei Änderungen an `board.js`).
+- Verworfen: Spielzeit inkl. Pause (widerspricht STAT-004-Akzeptanzidee „Menüpause zählt nicht“).
