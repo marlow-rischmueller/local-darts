@@ -355,6 +355,8 @@ function renderLive() {
     abgelehnt: "Automatisches Kommando abgelehnt. Bitte Stand prüfen.",
   };
   if (notices[live.notice]) parts.push(notices[live.notice]);
+  // E-78: protected visit is manual only (server text, shown as is).
+  if (typeof live.visit_guard === "string" && live.visit_guard) parts.push(live.visit_guard);
   show($("live-status"), parts.join(" "));
 }
 
