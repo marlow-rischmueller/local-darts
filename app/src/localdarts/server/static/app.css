@@ -269,4 +269,5 @@ h2 { font-size: 1.1em; }
 .heatmap { width: 14em; }
 .heatmap h3 { font-size: 0.9em; margin: 0 0 0.2em; }
 .heatmap svg { width: 100%; height: auto; display: block; }
+.heat-dot { fill: #f2c230; fill-opacity: 0.8; stroke: #111518; stroke-width: 1.5; }
 .heatmap .hint { margin: 0.2em 0 0; }

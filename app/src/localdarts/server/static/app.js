@@ -507,28 +507,12 @@ function renderStats(ended, vm) {
 function renderHeatmaps(heatmaps) {
   const host = $("stats-heatmaps");
   heatmaps.forEach((heat, index) => {
-    const box = el("div", "heatmap");
-    box.append(el("h3", "", heat.name));
-    const holder = el("div");
-    holder.innerHTML = boardMarkup({ id: `heatmap-${index}` });
-    const svg = holder.querySelector("svg");
-    svg.querySelectorAll(".board-number").forEach((n) => n.remove());
-    const layer = svg.querySelector('[data-layer="markers"]');
-    for (const dot of heat.dots) {
-      const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      c.setAttribute("cx", dot.x);
-      c.setAttribute("cy", dot.y);
-      c.setAttribute("r", "5");
-      c.setAttribute("class", "heat-dot");
-      c.setAttribute("fill", "#f2c230");
-      c.setAttribute("stroke", "#111518");
-      c.setAttribute("stroke-width", "1.5");
-      c.setAttribute("fill-opacity", "0.8");
-      layer.append(c);
-    }
-    box.append(holder);
-    box.append(el("p", "hint", `${heat.dots.length} mit Lage` + (heat.withoutPosition ? `, ${heat.withoutPosition} ohne Lage` : "")));
-    host.append(box);
+    const dots = heat.dots.map((d) => `<circle class="heat-dot" cx="${Number(d.x)}" cy="${Number(d.y)}" r="5"/>`).join("");
+    const board = boardMarkup({ id: `heatmap-${index}` }).replace(/<text class="board-number"[^>]*>.*?<\/text>/g, "")
+      .replace('<g data-layer="markers"></g>', `<g data-layer="markers">${dots}</g>`);
+    const note = `${heat.dots.length} mit Lage` + (heat.withoutPosition ? `, ${heat.withoutPosition} ohne Lage` : "");
+    host.insertAdjacentHTML("beforeend",
+      `<div class="heatmap"><h3>${escapeHTML(heat.name)}</h3>${board}<p class="hint">${escapeHTML(note)}</p></div>`);
   });
 }
 
