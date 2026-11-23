@@ -1059,6 +1059,8 @@ def test_server_restart_resume_uses_new_boot_for_seq_lost_and_end(tmp_path, boot
     second = Env(tmp_path, boot_id=boots[1], resume=True)
     try:
         assert second.session.handle(SetMode("manual-resume", 99, OperatingMode.AUTOMATIK_FREI)).status == "ACCEPTED"
+        # P1.4: LEER of the new run cannot close v0001 (active dart); the user confirms with Weiter.
+        assert second.session.handle(ManualNext("manual-next", 99.5, "v0001")).status == "ACCEPTED"
         second.start()
         second.ready()
         assert second.bridge.status()["run"] == 1  # Beide Server haben gleiche Laufnummern.
