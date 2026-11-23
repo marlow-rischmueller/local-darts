@@ -208,3 +208,10 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
 - Entscheidung: keine Zusammenführung zu einem Werkzeug. Ein gemeinsamer Einstieg spart kaum Code, verändert aber das
   Vergleichswerkzeug der Replay-Referenz und alle Verweise in `docs/m3/`. Die Einmalwerkzeuge sind bereits entfernt (`da5e787`).
 - Verworfen: Umbenennen in sprechende Namen (nur Verweisänderungen, kein Gewinn an Zuverlässigkeit).
+
+## E-72 (23.11.2026, Manager im Rahmen E-66): B2.1 entfällt – Optionen sind nicht tot
+- Geprüft: `axis_method="hough"` wird von `evaluation/locator.py` (Auswertungs-Lokator) genutzt und in
+  `test_detection_axis_safety.py`/Safety-Sweep abgesichert; `_fuse_end_supported` ist der Kern, auf dem `supported_pair`
+  aufbaut. Nur der Konfigurationswert `position_method="end_supported"` wird produktiv nicht gewählt.
+- Entscheidung: nichts entfernen. Gewinn (wenige Zeilen) steht in keinem Verhältnis zu Eingriff in Erkennung, Sweep und
+  Replay-Vergleich. Produktiv bleiben `pca` und `supported_pair` (Standardwerte in `detection/config.py`).
