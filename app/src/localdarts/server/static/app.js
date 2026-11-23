@@ -383,7 +383,7 @@ function render() {
     const head = el("div", "name", p.name);
     if (p.active) head.append(el("span", "turn", " am Wurf"));
     card.append(head, el("div", "rest", String(p.rest)));
-    card.append(el("div", "legs", `Legs ${p.legs} · Sets ${p.sets}${p.average ? ` · ${p.average}` : ""}`));
+    card.append(el("div", "legs", `Legs ${p.legs} · Sets ${p.sets} · ${p.average || "Ø –"}`)); // Platz von Anfang an reserviert (kein Layoutsprung)
     if (p.active && vm.checkout) {
       const hint = el("div", "checkout", `Checkout: ${vm.checkout.text}`);
       hint.dataset.checkout = vm.checkout.segments.join(" ");
@@ -466,6 +466,7 @@ function render() {
   $("end-test").hidden = false;
   $("report-download").href = `/api/matches/${encodeURIComponent(app.matchId)}/report`;
   $("stats-csv").href = `/api/matches/${encodeURIComponent(app.matchId)}/stats.csv`;
+  $("stats-csv").hidden = !ended;
   renderStats(ended, vm.statsRows);
   renderDiagnostics();
   if (ended && $("confirm").open) $("confirm").close();
