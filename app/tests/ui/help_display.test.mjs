@@ -6,7 +6,7 @@ import * as logic from "../../src/localdarts/server/static/logic.js";
 
 const {
   rulesHelp, START_SCORES, IN_RULES, OUT_RULES, DISPLAY_DEFAULTS, parseDisplayOptions, displayPlan,
-  useCompactCards, rememberConfig,
+  useCompactCards,
 } = logic;
 
 const html = readFileSync(new URL("../../src/localdarts/server/static/index.html", import.meta.url), "utf8");
@@ -122,12 +122,18 @@ test("Kompaktentscheidung: ab 5 Spielern oder wenn Karten nicht passen", () => {
   assert.equal(useCompactCards(3, { overflowX: false, heightRatio: 0.3 }), false);
 });
 
-test("rememberConfig behält die letzten Konfigurationen, verändert die Eingabe nicht", () => {
-  const first = Object.freeze({});
-  let map = rememberConfig(first, "a", cfg(501, "STRAIGHT", "DOUBLE"));
-  assert.deepEqual(Object.keys(first), []);
-  for (let i = 0; i < 30; i++) map = rememberConfig(map, `m${i}`, cfg(301, "DOUBLE", "MASTER"));
-  assert.ok(Object.keys(map).length <= 20);
-  assert.ok("m29" in map && !("a" in map));
-  assert.deepEqual(rememberConfig(null, "x", null), {});
+test("rulesHelp akzeptiert die Serverkonfiguration (zusätzliche Felder) und kennt die Variante", () => {
+  const server = { match_id: "m1", players: ["A", "B"], rules_version: 1, ...cfg(301, "DOUBLE", "MASTER", 3, 2) };
+  const help = rulesHelp(server);
+  assert.equal(help.known, true);
+  assert.match(help.title, /301/);
+  assert.match(help.sections.find((s) => s.heading === "Eingang").text, /Double In/);
+});
+
+test("rulesHelp fällt ohne Serverkonfiguration auf alle Varianten mit Hinweis zurück", () => {
+  for (const bad of [undefined, null, {}, { start_score: 999 }]) {
+    const help = rulesHelp(bad);
+    assert.equal(help.known, false);
+    assert.match(help.note, /nicht bekannt/);
+  }
 });
