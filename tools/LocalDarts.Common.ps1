@@ -51,3 +51,115 @@ function Wait-ServerThenOpenBrowser {
     }
     Write-Host "Server antwortet nach $TimeoutSec s nicht; Browser wird nicht geoeffnet."
 }
+
+# --- Diagnose-Export (F3.7c) -------------------------------------------------
+
+function ConvertTo-Utf8Bytes {
+    param([string]$Text)
+    (New-Object System.Text.UTF8Encoding($false)).GetBytes($Text)
+}
+
+function Get-BytesSha256 {
+    param([byte[]]$Bytes)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { ([BitConverter]::ToString($sha.ComputeHash($Bytes)) -replace '-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+
+function Get-GitInfo {
+    param([string]$Repo)
+    # Nur fuer Tests: LOCALDARTS_TEST_GIT=missing simuliert fehlendes git.
+    if ($env:LOCALDARTS_TEST_GIT -eq 'missing') { return 'git: nicht verfuegbar' }
+    try {
+        $lines = foreach ($gitArgs in @('rev-parse HEAD', 'rev-parse --abbrev-ref HEAD')) {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = 'git'
+            $psi.Arguments = "-C `"$Repo`" $gitArgs"
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $psi.CreateNoWindow = $true
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            if (-not $proc.WaitForExit(5000)) { try { $proc.Kill() } catch {}; throw 'Zeitgrenze' }
+            if ($proc.ExitCode -ne 0) { throw 'git Fehler' }
+            $proc.StandardOutput.ReadToEnd().Trim()
+        }
+        return "git commit: $($lines[0])`r`ngit branch: $($lines[1])"
+    } catch {
+        return 'git: nicht verfuegbar'
+    }
+}
+
+function Get-PythonVersionText {
+    param([string]$Label, [string]$PythonExe)
+    if (-not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) { return "Python ($Label): nicht vorhanden" }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $PythonExe
+        $psi.Arguments = '--version'
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        if (-not $proc.WaitForExit(10000)) { try { $proc.Kill() } catch {}; return "Python ($Label): Zeitgrenze" }
+        return "Python ($Label): " + (($proc.StandardOutput.ReadToEnd() + $proc.StandardError.ReadToEnd()).Trim())
+    } catch {
+        return "Python ($Label): nicht ermittelbar"
+    }
+}
+
+function New-DiagnoseEntries {
+    # Liefert die Liste @{Name; Bytes}. Liest nur; fehlende Ordner werden gemeldet, nicht als Fehler behandelt.
+    param([string]$ProjectRoot, [string]$DataRoot, [string]$CalibrationDir, [int]$Runs)
+    $list = New-Object System.Collections.ArrayList
+    $add = { param($n, $b) [void]$list.Add([pscustomobject]@{ Name = $n; Bytes = $b }) }
+
+    # logs: hoechstens die 10 neuesten server-*.log
+    $logDir = Join-Path $DataRoot 'logs'
+    if (Test-Path -LiteralPath $logDir -PathType Container) {
+        $logs = @(Get-ChildItem -LiteralPath $logDir -File -Filter 'server-*.log' | Sort-Object Name -Descending | Select-Object -First 10)
+        foreach ($f in ($logs | Sort-Object Name)) { & $add "logs/$($f.Name)" ([System.IO.File]::ReadAllBytes($f.FullName)) }
+    } else { Write-Host "Hinweis: Logordner nicht vorhanden: $logDir" }
+
+    # runs: nur Textdateien, keine Bilder
+    $capDir = Join-Path $DataRoot 'captures'
+    if (Test-Path -LiteralPath $capDir -PathType Container) {
+        $runDirs = @(Get-ChildItem -LiteralPath $capDir -Directory | Sort-Object Name -Descending | Select-Object -First $Runs)
+        foreach ($run in ($runDirs | Sort-Object Name)) {
+            $files = @()
+            foreach ($n in 'run.json', 'events.jsonl') {
+                $p = Join-Path $run.FullName $n
+                if (Test-Path -LiteralPath $p -PathType Leaf) { $files += Get-Item -LiteralPath $p }
+            }
+            $files += @(Get-ChildItem -LiteralPath $run.FullName -Recurse -File -Filter 'capture.json' | Sort-Object FullName)
+            foreach ($f in $files) {
+                $rel = $f.FullName.Substring($run.FullName.Length).TrimStart([char[]]'\/').Replace('\', '/')
+                & $add "runs/$($run.Name)/$rel" ([System.IO.File]::ReadAllBytes($f.FullName))
+            }
+        }
+    } else { Write-Host "Hinweis: Aufnahmeordner nicht vorhanden: $capDir" }
+
+    # versions.txt
+    $os = [Environment]::OSVersion.VersionString
+    $versions = @(
+        (Get-GitInfo -Repo $ProjectRoot),
+        (Get-PythonVersionText 'app' (Join-Path $ProjectRoot 'app\.venv\Scripts\python.exe')),
+        (Get-PythonVersionText 'vision' (Join-Path $ProjectRoot 'vision\.venv\Scripts\python.exe')),
+        "Windows: $os"
+    ) -join "`r`n"
+    & $add 'versions.txt' (ConvertTo-Utf8Bytes ($versions + "`r`n"))
+
+    # calibration.txt: nur Name und SHA256-Liste
+    $calName = Split-Path -Leaf $CalibrationDir.TrimEnd('\', '/')
+    $calText = "Kalibrierung: $calName`r`n"
+    $shaFile = $CalibrationDir.TrimEnd('\', '/') + '.sha256'
+    if (Test-Path -LiteralPath $shaFile -PathType Leaf) {
+        $calText += "SHA256-Liste:`r`n" + [System.IO.File]::ReadAllText($shaFile)
+    } else {
+        Write-Host "Hinweis: SHA256-Liste nicht vorhanden: $shaFile"
+        $calText += "SHA256-Liste: nicht vorhanden`r`n"
+    }
+    & $add 'calibration.txt' (ConvertTo-Utf8Bytes $calText)
+    return , @($list)
+}
