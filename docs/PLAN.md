@@ -48,7 +48,7 @@ Anforderungen v0.2 – nicht möglichst viel neuer Code.
 | B2.1 | Ungenutzte Erkennungsoptionen entfernen (`axis_method=hough`, `position_method=end_supported`) mit Replay-Gleichheit | Kritisch (1 Review) | ENTFÄLLT (E-72: nicht tot) |
 | B2.2 | Werkzeuge: ein Replay-/Auswertungswerkzeug statt vier; einmalige Analysewerkzeuge (`pk10_*`) entfernen | Normal | FERTIG: Einmalwerkzeuge entfernt `da5e787`; Replay-Werkzeuge bleiben getrennt (E-71) |
 | B2.3 | Entwicklungsmodule (`dataset`, `evaluation`) vom Live-Pfad trennen, Abhängigkeiten prüfen | Normal | ENTFÄLLT (nicht im Live-Pfad geladen) |
-| B2.4 | Teststruktur: Dateien nach Verhalten statt Review-Runde, Marker (`realdata`, `sweep`, `browser`), schnelle Kernsuite; keine Assertion entfällt (Testliste-Vergleich) | Normal | FERTIG `23d1826` + B2.4b (Marker `realdata` offen) |
+| B2.4 | Teststruktur: Dateien nach Verhalten statt Review-Runde, Marker (`realdata`, `sweep`, `browser`), schnelle Kernsuite; keine Assertion entfällt (Testliste-Vergleich) | Normal | FERTIG `23d1826` + B2.4b; Echtdaten-Marker = vorhandener `replay` (alle 123 Echtdatentests markiert) |
 | B2.5 | Ein Backup-Weg (DB, Kalibrierung, Captures, inkrementell nach Hash; E-62) | Kritisch | SPEZ mit F3.4 |
 | B2.6 | Doku vereinheitlichen: `CLAUDE.md`, `STATUS`, `TASKS`, `HANDOFF` kompakt; Architektur-Ist-Stand; überholte Pläne ins Archiv | Doku | FERTIG (Basis; laufend pflegen) |
 
