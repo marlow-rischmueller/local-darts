@@ -14,7 +14,7 @@ const state = {
 };
 const live = { enabled: true, running: true, ready: true, automation: "aktiv", notice: null,
   attached_match: "m1", visit_guard: null };
-const hint = "Automatik für diesen Durchgang pausiert: Treffer bleiben erhalten. Weitere Darts manuell eintragen, dann „Weiter“.";
+const hint = "Automatik für diesen Durchgang pausiert: Treffer bleiben erhalten. Weitere Darts manuell eintragen, dann „Nächster Spieler · manuell bestätigen“.";
 
 test("visit guard hint is shown in the live status and cleared after Weiter", async () => {
   const ui = await liveHarness(state, live, { initialLive: true });

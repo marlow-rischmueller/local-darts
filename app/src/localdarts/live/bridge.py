@@ -100,7 +100,7 @@ def _text(message: dict, key: str) -> str:
 
 # E-78: one visible text for every protected (manual-only) visit.
 _VISIT_GUARD_NOTICE = ("Automatik für diesen Durchgang pausiert: Treffer bleiben erhalten. "
-                       "Weitere Darts manuell eintragen, dann „Weiter“.")
+                       "Weitere Darts manuell eintragen, dann „Nächster Spieler · manuell bestätigen“.")
 
 
 class _Run:
