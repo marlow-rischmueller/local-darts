@@ -1,0 +1,67 @@
+// F3.5a: reine Anzeigelogik des Kamerastatus.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cameraRows, trackCameras, cameraOverall } from "../../src/localdarts/server/static/logic.js";
+
+test("bekannte Status in Klartext, FPS formatiert", () => {
+  const live = { cameras: { cam2: { status: "FRISCH", fps: 29.96 }, cam1: { status: "SCHWARZ", fps: 0 } } };
+  const rows = cameraRows(live, trackCameras({}, live, 1000), 1000);
+  assert.deepEqual(rows.map((r) => r.id), ["cam1", "cam2"]);
+  assert.equal(rows[1].text, "OK (frisches Bild)");
+  assert.equal(rows[1].ok, true);
+  assert.equal(rows[1].fps, "30.0");
+  assert.equal(rows[0].text, "Schwarzes Bild");
+  assert.equal(rows[0].ok, false);
+  assert.equal(rows[0].fps, "0.0");
+});
+
+test("weitere Klartexte", () => {
+  const live = { cameras: { a: { status: "NICHT_FRISCH" }, b: { status: "BESCHAEDIGT" }, c: { status: "AUSGEFALLEN" } } };
+  const rows = cameraRows(live, {}, 0);
+  assert.equal(rows[0].text, "Kein aktuelles Bild");
+  assert.equal(rows[1].text, "Bild beschädigt");
+  assert.equal(rows[2].text, "Kamera ausgefallen");
+  assert.ok(rows.every((r) => !r.ok));
+});
+
+test("unbekannter Status wird wörtlich gezeigt, nie als OK", () => {
+  const rows = cameraRows({ cameras: { a: { status: "OK" }, b: { status: "Wunder" }, c: {}, d: null } }, {}, 0);
+  assert.equal(rows[0].text, "Unbekannt: OK");
+  assert.equal(rows[1].text, "Unbekannt: Wunder");
+  assert.equal(rows[2].text, "Unbekannt: (kein Status)");
+  assert.equal(rows[3].text, "Unbekannt: (kein Status)");
+  assert.ok(rows.every((r) => r.ok === false));
+});
+
+test("FPS fehlend oder ungültig ergibt Strich", () => {
+  const rows = cameraRows({ cameras: { a: { status: "FRISCH" }, b: { status: "FRISCH", fps: "x" }, c: { status: "FRISCH", fps: -1 } } }, {}, 0);
+  assert.deepEqual(rows.map((r) => r.fps), ["–", "–", "–"]);
+});
+
+test("Zeit seit letzter Statusänderung", () => {
+  let since = trackCameras({}, { cameras: { a: { status: "FRISCH" } } }, 1000);
+  assert.equal(cameraRows({ cameras: { a: { status: "FRISCH" } } }, since, 1000)[0].since, "gerade eben");
+  since = trackCameras(since, { cameras: { a: { status: "FRISCH" } } }, 8000);
+  assert.equal(since.a.at, 1000);
+  assert.equal(cameraRows({ cameras: { a: { status: "FRISCH" } } }, since, 8000)[0].since, "seit 7 s");
+  assert.equal(cameraRows({ cameras: { a: { status: "FRISCH" } } }, since, 1000 + 125000)[0].since, "seit 2 min 5 s");
+  since = trackCameras(since, { cameras: { a: { status: "SCHWARZ" } } }, 9000);
+  assert.equal(since.a.at, 9000);
+  assert.deepEqual(trackCameras(since, { cameras: {} }, 10000), {});
+  assert.deepEqual(trackCameras(since, null, 10000), {});
+});
+
+test("ohne live oder cameras keine Zeilen", () => {
+  assert.deepEqual(cameraRows(null, {}, 0), []);
+  assert.deepEqual(cameraRows({}, {}, 0), []);
+  assert.deepEqual(cameraRows({ cameras: [1] }, {}, 0), []);
+});
+
+test("Gesamtzustand", () => {
+  assert.equal(cameraOverall(null), "Keine Live-Erkennung aktiv.");
+  assert.equal(cameraOverall({ enabled: false }), "Keine Live-Erkennung aktiv.");
+  assert.equal(cameraOverall({ enabled: true, ready: true }), "Erkennung bereit");
+  assert.equal(cameraOverall({ enabled: true, ready: false, reason: "Kamera 2 fehlt" }), "Erkennung gesperrt: Kamera 2 fehlt");
+  assert.equal(cameraOverall({ enabled: true, ready: false }), "Erkennung gesperrt: Grund unbekannt");
+  assert.equal(cameraOverall({ enabled: true, ready: true, calibration: "ok-2026" }), "Erkennung bereit · Kalibrierung: ok-2026");
+});
