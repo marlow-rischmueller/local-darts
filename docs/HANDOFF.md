@@ -82,7 +82,11 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Regelhilfe (1 von 4 Läufen, Statuszeile setzt sich) → `2b500da` misst erst nach stabilem Layout, danach 5×8 grün.
 - Z:-Hashprüfung `.local/pk16j`: 12 640 Dateien/14,4 GB identisch; Löschung bleibt zurückgestellt (C: 75 GB frei).
 - Cricket-Regelblatt-Vorschlag `docs/regeln/cricket.md` (`66a7bc1`, Nutzerfreigabe vor Produktivfreigabe offen).
-- **Als Nächstes:** ab 27.11. 12:21 Codex (P1.4 → P1.2a → P1.1, D1-Review). Bis dahin nur risikoarme Arbeit.
+- Befund (nicht gemessen): `Store.list_matches` lädt bei jedem Aufruf jedes Match vollständig (Replay) → Startseite
+  wird mit vielen Matches langsam. Als TASKS `S1` aufgenommen; erst messen (synthetisch, z. B. 500 Matches).
+- Keine laufenden Agenten/Hintergrundbefehle; einziger Worktree `pk18a` (geparkt).
+- **Als Nächstes:** ab 27.11. 12:21 Codex (P1.4 → P1.2a → P1.1, D1-Review; Aufträge `.local/prompts/p14-impl-1.md` usw.).
+  Bis dahin nur risikoarme Arbeit (z. B. S1 messen, weitere Regelblätter F3.10b als Vorschlag).
 - **Kontext:** Manager-Session groß → Sessionwechsel per `/handoff` empfohlen. Ab 27.11. 12:21 Codex: P1.4 →
   P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
