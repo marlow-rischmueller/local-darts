@@ -9,7 +9,11 @@
 <body>
   <header id="bar">
     <span class="brand">Local Darts</span>
-    <span id="conn" class="conn" role="status">Verbinde ...</span>
+    <span class="bar-tools">
+      <button type="button" id="rules-open" class="bar-btn">Regeln</button>
+      <button type="button" id="display-open" class="bar-btn">Anzeige</button>
+      <span id="conn" class="conn" role="status">Verbinde ...</span>
+    </span>
   </header>
 
   <main id="start">
@@ -152,6 +156,27 @@
       <button type="button" id="reference-no">Abbrechen</button>
     </dialog>
   </main>
+
+  <dialog id="rules-dialog" class="sheet" aria-labelledby="rules-title">
+    <h2 id="rules-title">Regeln</h2>
+    <p id="rules-note" class="hint" hidden></p>
+    <div id="rules-body" class="rules-body"></div>
+    <button type="button" id="rules-close">Schließen</button>
+  </dialog>
+  <dialog id="display-dialog" class="sheet" aria-labelledby="display-title">
+    <h2 id="display-title">Anzeige</h2>
+    <label class="opt-row">Schriftgröße
+      <select id="opt-font"><option value="100">100 %</option><option value="125">125 %</option><option value="150">150 %</option></select>
+    </label>
+    <label class="opt-row"><span>Hoher Kontrast</span>
+      <input type="checkbox" id="opt-contrast">
+    </label>
+    <label class="opt-row">Reduzierte Animationen
+      <select id="opt-motion"><option value="auto">Automatisch (System)</option><option value="on">An</option><option value="off">Aus</option></select>
+    </label>
+    <p class="hint">Gilt nur für dieses Gerät und ändert keinen Spielstand.</p>
+    <button type="button" id="display-close">Schließen</button>
+  </dialog>
 
   <script type="module" src="/static/app.js"></script>
   <script type="module" src="/static/confirmation_ui.js"></script>

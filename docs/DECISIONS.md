@@ -230,3 +230,13 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   nur abgeschlossene Legs. Heatmap-Punkte per DOM in die Markerebene des wiederverwendeten Boards, Randzahlen per CSS
   ausgeblendet (statt Textersatz im Board-Markup: bricht nicht bei Änderungen an `board.js`).
 - Verworfen: Spielzeit inkl. Pause (widerspricht STAT-004-Akzeptanzidee „Menüpause zählt nicht“).
+
+## E-75 (23.11.2026, F3.8b): Kleinster garantierter Viewport, Regelhilfe, Anzeigeoptionen
+- Kleinster garantierter Viewport: 390x844 (CSS-Pixel, Hochformat Mobil). Matrix 1280x720, 1920x1080, 3840x2160 (Faktor
+  1/1,75/2, CSS = physisch/Faktor), 960x1080, 1080x1920, 390x844 als Browsertest; 55-Zoll-Abnahme bleibt Phase 4 (Hardware).
+- Regelhilfe und Anzeigeoptionen als Dialoge, Knöpfe in der Kopfzeile (kein Layoutsprung im Spiel). Die Konfiguration
+  eines Spiels steht nicht im Spielzustand (MatchView-Vertrag unverändert); sie wird beim Start je Gerät gemerkt
+  (`localStorage`, höchstens 20 Spiele). Für unbekannte Konfiguration zeigt die Hilfe alle Varianten mit Hinweis.
+- Kopfzeilenknöpfe bewusst niedrig (Kopfzeilenhöhe unverändert): höhere Knöpfe ließen die Seite bei 1280x720 über die
+  Viewporthöhe wachsen, der Scrollbalken verschob das Board (test_r5_19 rot).
+- Verworfen: Config im Spielzustand (Backend-/Vertragsänderung), Hilfe als `<details>` im Spiel (verschiebt Layout).
