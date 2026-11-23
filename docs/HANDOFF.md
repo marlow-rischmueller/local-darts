@@ -136,3 +136,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - P1.4-Review 2 (Opus): **nein** – B1 Fehlbuchung (Schutz verwirft nur LEER, Board schärft → Folgespieler in altem
   Durchgang; Regression auch beim Recapture-Schutz), W3 Recapture-Schutz unsichtbar, W4 Bestandstestname. E-45 →
   Ansatz geändert: **E-78** geschützter Durchgang = nur manuell. Neuer Opus-Implementierer (frisch, high).
+- P1.4 nach E-78 implementiert (`b2119aa` Tests, `24241a5` Umsetzung; Opus high): eine Prüfung in `_valid_binding`,
+  `visit_guard` aus Schutz abgeleitet; 5 Bestandstests strenger umgestellt (im Bericht begründet). **Laufend:** Review 3.
