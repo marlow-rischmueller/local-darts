@@ -97,7 +97,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   // Nur den ESM-Import ersetzen; der komplette Anwendungscode einschließlich
   // main(), connect(), ws.onmessage und render() läuft unverändert.
   source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/logic\.js["'];?/m,
-    "const { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint } = logic;");
+    "const { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall } = logic;");
   source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/board\.js["'];?/m,
     "const { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } = board;");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/correction\.js["'];?/m, "const $1 = correction;");
