@@ -43,3 +43,6 @@ nur historische Doku verweist darauf. Kein Produkt- oder Testverhalten betroffen
   `vision/tests/test_calibration_review.py` → `test_calibration_validate.py` (Abbildung `.local/b24b/mapping.md`).
   Nachweis: Node-IDs App 1831 = 1831, Vision 4684 = 4684; `def test_` 2190, `assert` 6354, `raises` 273, `parametrize` 639,
   Fixtures 75 jeweils gleich; Edge 47 = 47. Branch `chore/b24b-browser` mit `git branch -d` gelöscht, Worktree entfernt.
+
+## 23.11.2026 – Paket-Worktree F3.1a
+`feature/f31a-nachtrag` (`0755771`) per `--no-ff` in `321fbce` integriert, `git branch -d`, Worktree entfernt.
