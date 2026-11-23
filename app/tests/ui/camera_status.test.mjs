@@ -65,3 +65,10 @@ test("Gesamtzustand", () => {
   assert.equal(cameraOverall({ enabled: true, ready: false }), "Erkennung gesperrt: Grund unbekannt");
   assert.equal(cameraOverall({ enabled: true, ready: true, calibration: "ok-2026" }), "Erkennung bereit · Kalibrierung: ok-2026");
 });
+
+test("unbestätigte Kamerazuordnung (Quelle meldet IDENTITAET_UNBESTAETIGT) ist nie OK", () => {
+  const live = { cameras: { S15: { status: "IDENTITAET_UNBESTAETIGT", fps: 30 } } };
+  const [row] = cameraRows(live, trackCameras({}, live, 0), 0);
+  assert.equal(row.text, "Kamerazuordnung nicht bestätigt");
+  assert.equal(row.ok, false);
+});

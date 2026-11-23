@@ -296,6 +296,7 @@ const CAMERA_TEXT = {
   SCHWARZ: ["Schwarzes Bild", false],
   BESCHAEDIGT: ["Bild beschädigt", false],
   AUSGEFALLEN: ["Kamera ausgefallen", false],
+  IDENTITAET_UNBESTAETIGT: ["Kamerazuordnung nicht bestätigt", false],  // cameras/source.py UNCONFIRMED
 };
 
 function cameraMap(live) {
