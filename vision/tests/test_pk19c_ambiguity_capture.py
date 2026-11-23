@@ -283,6 +283,8 @@ def test_reference_recapture_ends_episode_and_next_lock_captures_again(make_work
     worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "data")])
     worker.source.frame_metadata = lambda: {
         cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
+    from localdarts_vision.live import REFERENCE_SETTLE_S
+    worker.index = round(REFERENCE_SETTLE_S / DT)  # P1.2a: erster Bildsatz nach der Einregelzeit der Kameras
     worker.arm()
     worker.wait_ready()
     worker.bind(1)
