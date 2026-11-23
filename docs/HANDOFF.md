@@ -74,9 +74,15 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Kopier-/Prüfbericht (260 675 Dateien, 0 Abweichungen; 22 Fehler nur pytest-Caches). Hashvergleich `.local/pk16j`
   läuft (`.local/z-verify-2026-11-23/`). C: 75 GB frei → Löschen pk16j nicht dringend.
 - Regelblatt X01 `docs/regeln/x01.md` (`d287f48`, Beispiele mit echtem Wertungscode nachgerechnet).
-- **Laufend (Sonnet):** F3.3c erweiterte Statistik (Worktree `.local/worktrees/f33c`, Spez `docs/pakete/F3.3c-…`);
-  F3.8c Konfig-Endpunkt für Regelhilfe (Worktree `.local/worktrees/f38c`, Spez `docs/pakete/F3.8c-…`).
-- **Als Nächstes:** beide prüfen/integrieren (Browserdateien seriell); ab 27.11. 12:21 Codex (P1.4 → P1.2a → P1.1, D1-Review).
+- F3.3c integriert (`70fdaa2`, Sonnet, Manager-Diff): First 12/15, Single-Dart-Ø, Doppelversuche je Zielfeld,
+  Trefferhäufigkeit; CSV-Spalten am Ende; STATS_VERSION 3.
+- F3.8c integriert (`d340e7c`): `GET /api/matches/{id}/config`, Regelhilfe auf allen Geräten richtig, Gerätespeicherung
+  entfallen (E-75 ergänzt). Worktrees/Branches f33c, f38c entfernt.
+- Verifikation `d340e7c` (`.local/verify-d340e7c/`): Node 431/431; App 1915 bestanden/4 Skip/1 rot = Flake Layoutmessung
+  Regelhilfe (1 von 4 Läufen, Statuszeile setzt sich) → `2b500da` misst erst nach stabilem Layout, danach 5×8 grün.
+- Z:-Hashprüfung `.local/pk16j`: 12 640 Dateien/14,4 GB identisch; Löschung bleibt zurückgestellt (C: 75 GB frei).
+- Cricket-Regelblatt-Vorschlag `docs/regeln/cricket.md` (`66a7bc1`, Nutzerfreigabe vor Produktivfreigabe offen).
+- **Als Nächstes:** ab 27.11. 12:21 Codex (P1.4 → P1.2a → P1.1, D1-Review). Bis dahin nur risikoarme Arbeit.
 - **Kontext:** Manager-Session groß → Sessionwechsel per `/handoff` empfohlen. Ab 27.11. 12:21 Codex: P1.4 →
   P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
