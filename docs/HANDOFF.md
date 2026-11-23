@@ -116,3 +116,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
    (nach P1.1/P1.2a), F3.7b Installation/Update/Rollback (nach F3.4), F3.1b Testmodus; S1 Replay linear (E-76).
 5. **Spielmodi/Funktionen:** F3.10 (Cricket, Training – Regelblätter als Vorschlag, Nutzerfreigabe offen), F3.9 Bots, Rest.
 6. Systemabnahme (Phase 4) nach Bereitschaftsmeldung.
+
+## Session 23.11.2026 spät (Manager Opus 5.5, E-77-Auftrag erneut übergeben)
+- Bestandsaufnahme: HEAD `bfebe23`, seit `2b500da` nur Doku; Branches mvp/pk-05d/pk18a/main; Worktree `pk18a` geparkt.
+- **Laufend:** Vergleichspunkt Vision→App→Node seriell (`.local/verify-bfebe23/`, Skript `run.sh`).
+- **Laufend:** P1.4 Opus-Implementierer, Worktree `.local/worktrees/p14` (Branch `feature/p14-neustart-leer`), nur
+  Einzeltestdateien; D1-Review Opus (nur Code, Tests danach durch Manager).
