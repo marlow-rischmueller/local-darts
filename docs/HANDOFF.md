@@ -87,6 +87,12 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Keine laufenden Agenten/Hintergrundbefehle; einziger Worktree `pk18a` (geparkt).
 - **Als Nächstes:** ab 27.11. 12:21 Codex (P1.4 → P1.2a → P1.1, D1-Review; Aufträge `.local/prompts/p14-impl-1.md` usw.).
   Bis dahin nur risikoarme Arbeit (z. B. S1 messen, weitere Regelblätter F3.10b als Vorschlag).
-- **Kontext:** Manager-Session groß → Sessionwechsel per `/handoff` empfohlen. Ab 27.11. 12:21 Codex: P1.4 →
-  P1.2a → P1.1 (+ D1-Review), dann F3.4, F3.9 und weitere kritische Pakete.
 - **Blocker:** Codex bis 27.11.2026 12:21. Hardware nur nach Bereitschaftsmeldung.
+
+## Session 23.11.2026 abends (neue Manager-Session nach /handoff, Opus 5.5)
+- S1 gemessen (SIMULIERT, `.local/s1/`): Replay quadratisch (`GameState._rescore` je Event über alle Visits);
+  500 Matches à 155 Events → `list_matches` 52,8 s, à 23 Events 1,6 s; echte DB-Kopie (14 Matches) 159 ms. Betrifft auch
+  `load_match`, `resume` (doppelt), Backup-Prüfung. Spezifikation `docs/pakete/S1-replay-linear.md`, E-76, Codex-Auftrag
+  `.local/prompts/s1-impl-1.md` (kritisch, nach P1.1).
+- **Als Nächstes:** ab 27.11. 12:21 Codex P1.4 → P1.2a → P1.1 (+ D1-Review), dann S1, F3.4, F3.9, F3.2. Bis dahin nur
+  risikoarme Arbeit (z. B. Regelblatt-Vorschläge F3.10b).

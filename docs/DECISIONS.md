@@ -242,3 +242,12 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
 - Kopfzeilenknöpfe bewusst niedrig (Kopfzeilenhöhe unverändert): höhere Knöpfe ließen die Seite bei 1280x720 über die
   Viewporthöhe wachsen, der Scrollbalken verschob das Board (test_r5_19 rot).
 - Verworfen: Config im Spielzustand (Backend-/Vertragsänderung), Hilfe als `<details>` im Spiel (verschiebt Layout).
+
+## E-76 (23.11.2026, Manager): S1 – Replay linear statt Zusammenfassungs-Cache
+- Messung (SIMULIERT, `.local/s1/`): Replay ist quadratisch, weil `GameState._rescore` bei jedem Dart-/Visit-Event alle
+  Visits seit Matchbeginn neu wertet; 500 Matches à 155 Events → `list_matches` 52,8 s, echte DB (14 Matches) 159 ms.
+- Entscheidung: Ursache beheben – Neuberechnung nur des aktuellen Visits ab Zwischenstand, Korrekturen weiter vollständig.
+  Kritisch (Spielzustand) → Codex, Gleichheitsorakel gegen die heutige Neuberechnung, unabhängiges Review. Reihenfolge nach
+  P1.4 → P1.2a → P1.1 (heute ohne Nutzerwirkung).
+- Verworfen: Zusammenfassung in DB cachen (Schemaänderung, Invalidierung, hilft `load_match`/Backup nicht), In-Memory-Cache
+  (nur warm), lazy Neuberechnung bei `view()` (Ablehnungsprüfung liest Zustand mitten im Replay).
