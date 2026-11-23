@@ -98,6 +98,10 @@ def _text(message: dict, key: str) -> str:
     return value[:_MAX_TEXT]
 
 
+_RESTART_GUARD_NOTICE = ("Kamera neu gestartet: Treffer dieses Durchgangs bleiben erhalten. "
+                         "Weitere Darts manuell eintragen, dann „Weiter“.")
+
+
 class _Run:
     """Ein Worker-Lauf: Prozess, Ausgangspuffer und Zustand der Zeilen."""
 
@@ -252,6 +256,7 @@ class LiveBridge:
         self._reference_timer: threading.Timer | None = None
         self._board_evidence: str | None = None
         self._reference_visit_guards: dict[str, str] = {}  # match -> visit, independent of worker runs
+        self._guard_notices: dict[str, str] = {}  # P1.4: match -> visible hint for a restart guard
 
     # ------------------------------------------------------------ öffentlich
 
@@ -274,6 +279,7 @@ class LiveBridge:
                 "last_detection": copy.deepcopy(self._last_detection),
                 "reference_recapture": copy.deepcopy(self._reference_recapture),
                 "board_evidence": self._board_evidence,
+                "visit_guard": self._guard_notices.get(self._attached),
             }
 
     def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int,
@@ -404,6 +410,7 @@ class LiveBridge:
             # reference. Protect the bound visit until the user resolves it.
             if current.get("protect_visit"):
                 self._reference_visit_guards[current["match_id"]] = current["visit_id"]
+                self._guard_notices.pop(current["match_id"], None)
                 message += " Übernahme unklar; vorhandene Treffer bleiben bis „Nächster Spieler · manuell bestätigen“ geschützt."
             self._reference_recapture = {**current, "state": "failed", "message": message, "outcome": "unknown"}
         self._emit("live", self._attached)
@@ -534,6 +541,8 @@ class LiveBridge:
                 # close a visit that already had darts; same guard as recapture.
                 with self._lock:
                     self._reference_visit_guards[run.match_id] = view.current_visit_id
+                    self._guard_notices[run.match_id] = _RESTART_GUARD_NOTICE
+                self._emit("live", run.match_id)
             self._reference_guarded(run.match_id, view)
             run.binding += 1
             run.revision = view.revision
@@ -547,17 +556,23 @@ class LiveBridge:
         return changed
 
     def _reference_guarded(self, match_id: str, view) -> bool:
-        """Only a visit change, game end or no active darts releases protection."""
+        """Only a visit change or game end releases protection. It blocks LEER
+        only while the protected visit has active darts, so removing and
+        restoring darts cannot drop it (P1.4 W1)."""
         with self._lock:
             visit_id = self._reference_visit_guards.get(match_id)
             if visit_id is None:
                 return False
-            active = any(d.visit_id == visit_id and not d.removed for d in view.darts)
-            if (view.current_visit_id != visit_id or getattr(view.status, "name", "") in ("BEENDET", "ABGEBROCHEN")
-                    or not active):
+            if view.current_visit_id != visit_id or getattr(view.status, "name", "") in ("BEENDET", "ABGEBROCHEN"):
                 self._reference_visit_guards.pop(match_id, None)
-                return False
-            return True
+                notice = self._guard_notices.pop(match_id, None)
+                active = False
+            else:
+                notice = None
+                active = any(d.visit_id == visit_id and not d.removed for d in view.darts)
+        if notice is not None:
+            self._emit("live", match_id)
+        return active
 
     def _valid_binding(self, run: _Run, session, message: dict) -> bool:
         with self._lock:
@@ -838,6 +853,7 @@ class LiveBridge:
                 view = session.state()
                 active_darts = any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts)
                 with self._lock:
+                    self._guard_notices.pop(match_id, None)
                     if active_darts:
                         self._reference_visit_guards[match_id] = view.current_visit_id
                     else:
