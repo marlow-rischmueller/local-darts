@@ -49,7 +49,7 @@ Anforderungen v0.2 – nicht möglichst viel neuer Code.
 | B2.2 | Werkzeuge: ein Replay-/Auswertungswerkzeug statt vier; einmalige Analysewerkzeuge (`pk10_*`) entfernen | Normal | FERTIG: Einmalwerkzeuge entfernt `da5e787`; Replay-Werkzeuge bleiben getrennt (E-71) |
 | B2.3 | Entwicklungsmodule (`dataset`, `evaluation`) vom Live-Pfad trennen, Abhängigkeiten prüfen | Normal | ENTFÄLLT (nicht im Live-Pfad geladen) |
 | B2.4 | Teststruktur: Dateien nach Verhalten statt Review-Runde, Marker (`realdata`, `sweep`, `browser`), schnelle Kernsuite; keine Assertion entfällt (Testliste-Vergleich) | Normal | FERTIG `23d1826` + B2.4b (Marker `realdata` offen) |
-| B2.5 | Ein Backup-Weg (DB, Kalibrierung, Captures, inkrementell nach Hash; E-62) | Kritisch | OFFEN |
+| B2.5 | Ein Backup-Weg (DB, Kalibrierung, Captures, inkrementell nach Hash; E-62) | Kritisch | SPEZ mit F3.4 |
 | B2.6 | Doku vereinheitlichen: `CLAUDE.md`, `STATUS`, `TASKS`, `HANDOFF` kompakt; Architektur-Ist-Stand; überholte Pläne ins Archiv | Doku | FERTIG (Basis; laufend pflegen) |
 
 ## Phase 3 – Fertigstellung
@@ -61,7 +61,7 @@ kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Detail
 | F3.1 | Korrektur-Rest: Nachtrag per virtuellem Board (ex PK-18d), Testmodus-Zähler (ex PK-18h), Knopftexte | Normal/Buchung kritisch | OFFEN |
 | F3.2 | Profile und Gäste, Spielerauswahl, Schnellstart, Teams (GAME-014, PROF-001, RULE-003, DATA-001) | Kritisch (Datenmodell) | OFFEN |
 | F3.3 | Statistik: Average, First-9, Checkout-Quote, Verlauf; Export CSV/JSON (STAT-001/002, GAME-015, DATA-004..006) | Normal (aus Ereignissen berechnet) | FERTIG Basis `84bb004` (Heatmap STAT-002, Dauer DATA-004 offen) |
-| F3.4 | Backup im Server verdrahtet, inkrementell, Wiederherstellung im UI; Aufbewahrung/Löschung (BKP-001, PRIV-002/003) – zusammen mit B2.5 | Kritisch | OFFEN |
+| F3.4 | Backup im Server verdrahtet, inkrementell, Wiederherstellung im UI; Aufbewahrung/Löschung (BKP-001, PRIV-002/003) – zusammen mit B2.5 | Kritisch | SPEZ `docs/pakete/F3.4-backup.md` (Codex) |
 | F3.5 | Kamera-Diagnose und -Zuordnung im UI (CAM-003/004/006, DET-008, PERF-003) | Normal | OFFEN |
 | F3.6 | Kalibrierung im UI geführt, Versionierung, Kalibrierversion im Match (CAL-001..010, DATA-BASE-002) | Kritisch (Erkennung) | OFFEN |
 | F3.7 | Betrieb: Autostart, Update/Rollback lokal, Pause/Unterbrechung, Regelhilfe (OPS-001/002/003/005, GAME-012/013, RULE-002) | Normal | F3.7a Autostart FERTIG `db2a78b` (Einrichten nach Bereitschaftsmeldung); F3.7b Update/Rollback/Installation OFFEN |
