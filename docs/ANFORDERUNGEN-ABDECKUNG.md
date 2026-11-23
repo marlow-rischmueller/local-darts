@@ -22,6 +22,9 @@ Quelle: 172 Anforderungen v0.2; Bewertung konservativ per Code-/Doku-Sichtung (k
 | UNKLAR | 6 | 9 |
 | Summe | 136 | 172 |
 
+Prüfsumme MUSS: 47 + 39 + 16 + 28 + 6 = 136 (NICHT_PRODUKT = Governance-/Prozessvorgaben, z. B. GOV-001..005, PRD-001,
+OPS-ENV-001; sie werden durch Arbeitsweise erfüllt, nicht durch Code). Stand Sichtung 22.11., seither umgesetzt: siehe `PLAN.md`.
+
 ## Matrix
 | ID | Prio | Phase | Kurztitel | Status | Beleg/Lücke |
 |---|---|---|---|---|---|
