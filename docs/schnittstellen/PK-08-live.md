@@ -229,3 +229,32 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
   Erkennung und Wiederanlaufregel bleiben aktiv.
   Neue Referenzen gelten für den aktuellen Worker-Lauf; Neustart lädt weiterhin
   die Originalkalibrierung. Kein Hardware-/Qualitätsnachweis durch Simulation.
+
+## P1.2a: Leer-Referenz erst nach Nutzerbestätigung (23.11.2026, E-63/E-69/E-78)
+
+Additive Protokolländerung (Protokollversion bleibt 1; neue `evidence`, keine neuen Felder).
+- **Unbestätigt nach `_arm`:** Die beim Start gebildete Leer-Referenz gilt als unbestätigt; Prozessstart ist
+  immer unbestätigt (auch Neustart nach Absturz). Der Worker meldet `ready=true`, sendet aber weder `dart` noch
+  `board` mit `LEER`/`BELEGT`/`TEILENTNAHME` (Captures solcher Ereignisse tragen `disposition="discarded"`).
+  Stattdessen genau einmal je Marke (ab Marke 1, nach vollständigem Bildsatz):
+  `{type:"board", seq, binding, board:"UNBEKANNT", evidence:"leerbild_bestaetigen"}`. Nach Ausfall und
+  Wiederkehr (`ready=false` → `true`) wird der Hinweis unter derselben Marke erneut gesendet, weil die Bridge
+  `board_evidence` bei Ausfall löscht. Ein LEER hebt im unbestätigten Zustand die Ausfallsperre nicht auf.
+- **Bestätigung:** über den unveränderten Ablauf `reference_recapture` (PK-16b). Im unbestätigten Zustand ist die
+  Anfrage auch während der Ausfallsperre (`_untrusted`) erlaubt; alle übrigen Vorbedingungen bleiben (gültige
+  Kennung, `confirmed:true`, aktuelle Marke ≠ 0, Automat vorhanden, Capture-Archiv `--test-data-dir` aktiv und
+  intakt, drei frische Kameras, 1 s Ruhe, Kompensation). Zusätzlich gilt für jede Aufnahme die Einregelzeit
+  `REFERENCE_SETTLE_S = 8.0` s ab `source.start()` (Zeitbasis `clock`); vorher `state:"failed"` mit
+  „Kameras regeln noch ein; …“. Erfolg (`succeeded` + `LEER`/`leerbild_neu`) setzt den Zustand „bestätigt“ und
+  hebt die Ausfallsperre auf. Ohne Capture-Archiv ist keine Bestätigung möglich (Automatik bleibt aus, fail-closed).
+- **Bestätigt:** Verhalten wie bisher. Die Erstbindungsausnahme in `_resend_leer` entfällt: ein bestätigtes, seither
+  ungestörtes `LEER` wird unter jeder neuen Marke (`bind`, `reset_visit`) mit `evidence:"referenz_bestaetigt"`
+  wiederholt, auch unter der ersten.
+- **Bridge:** unverändert. `leerbild_bestaetigen` läuft als `ObserveBoard(UNBEKANNT)` und erscheint als
+  `board_evidence`. Der E-78-Durchgangsschutz verwirft auch diese Zeile; die Regel „Leerbild nach Neuaufnahme
+  schließt keinen Durchgang mit Darts“ bleibt. Folge für den Neustart mit steckenden Darts: Der geschützte
+  Durchgang bleibt manuell; nach „Weiter“ ohne Entnahme meldet der Worker nur den Hinweis, kein `LEER`, bis der
+  Nutzer das Leerbild bestätigt.
+- **UI:** Bei `board_evidence="leerbild_bestaetigen"`, nicht manuellem Betrieb und bedienbarem Knopf
+  (`data-action="recapture-empty"`) lautet die Aufnahmezeile „… Board leer? Darts entfernen, Hand weg, dann
+  „Leerbild neu aufnehmen“.“ (kein Fehlerhinweis). Der Text nennt die vorhandene Knopfbeschriftung.
