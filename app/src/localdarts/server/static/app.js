@@ -510,6 +510,7 @@ function renderStats(ended, vm) {
   table.replaceChildren();
   $("stats-timing").textContent = rows.length ? vm.statsTiming : "";
   $("stats-heatmaps").replaceChildren();
+  $("stats-extras").replaceChildren();
   if (!rows.length) return;
   const head = el("tr");
   for (const [label] of STATS_COLUMNS) head.append(el("th", "", label));
@@ -518,6 +519,9 @@ function renderStats(ended, vm) {
     const tr = el("tr");
     for (const [, key] of STATS_COLUMNS) tr.append(el("td", "", String(row[key])));
     table.append(tr);
+  }
+  for (const extra of vm.statsExtras) {
+    $("stats-extras").append(el("li", "", [extra.name, extra.doubles, extra.favorite].filter(Boolean).join(" · ")));
   }
   renderHeatmaps(vm.statsHeatmaps);
 }
