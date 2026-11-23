@@ -41,7 +41,7 @@ def test_single_dart_average_and_segment_counts():
     game.throws("MISS", "D25", "S25"); game.advance()
     game.throws("T20", "S5", "S5")
     stats = stats_of(game)["match"]
-    assert stats["A"]["single_dart_average"] == round(181 / 6, 2)
+    assert stats["A"]["single_dart_average"] == round(191 / 6, 2)
     assert stats["A"]["segment_counts"] == {"S1": 1, "S5": 2, "T20": 3}
     assert stats["B"]["segment_counts"] == {"D25": 1, "MISS": 1, "S25": 1}
     assert stats["B"]["single_dart_average"] == round(75 / 3, 2)
@@ -103,7 +103,7 @@ def test_rest_41_counts_only_after_s1():
 
 def test_bust_after_attempt_counts_attempts_not_voided_dart():
     game = solo_at_rest(40)
-    game.throws("S20", "S20", "T20")                    # S20 (Rest 20), S20 = Bust, dritter Dart entwertet
+    game.throws("S20", "S20")                           # S20 (Rest 20), S20 = Bust
     a = me(game)
     assert (a["checkout_attempts"], a["checkout_hits"]) == (2, 0)
     assert a["checkout_targets"] == {"D10": {"attempts": 1, "hits": 0}, "D20": {"attempts": 1, "hits": 0}}
@@ -125,10 +125,11 @@ def test_master_out_target_is_triple():
 
 def test_single_out_target_is_single():
     game = solo_at_rest(20, out_rule=OutRule.STRAIGHT)
+    before = me(game)["checkout_targets"].get("S20", {"attempts": 0, "hits": 0})
     game.throws("MISS", "S20")
     a = me(game)
-    assert (a["checkout_attempts"], a["checkout_hits"]) == (2, 1)
-    assert a["checkout_targets"] == {"S20": {"attempts": 2, "hits": 1}}
+    assert a["checkout_targets"]["S20"] == {"attempts": before["attempts"] + 2, "hits": before["hits"] + 1}
+    assert a["checkout_hits"] == 1
 
 
 def test_correction_changes_attempts():

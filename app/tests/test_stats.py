@@ -9,6 +9,9 @@ METRIC_KEYS = {
     "average", "first9_average", "darts", "points", "visits", "highest_visit",
     "count_100", "count_140", "count_180", "legs_won", "highest_finish",
     "best_leg_darts", "checkout_chances", "checkout_rate",
+    # F3.3c (additiv)
+    "first12_average", "first15_average", "single_dart_average", "checkout_attempts", "checkout_hits",
+    "checkout_dart_rate", "checkout_targets", "segment_counts",
 }
 
 
@@ -30,7 +33,7 @@ def test_metric_shape_and_structure():
     game = driver(("A", "B"))
     game.throws("T20", "T20", "T20")
     stats = stats_of(game)
-    assert stats["stats_version"] == 2
+    assert stats["stats_version"] == 3
     assert stats["match_id"] == "m-1"
     assert stats["players"] == ["A", "B"]
     assert set(stats["match"]) == {"A", "B"}

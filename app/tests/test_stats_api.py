@@ -9,6 +9,9 @@ CSV_HEADER = [
     "scope", "leg", "set", "player", "average", "first9_average", "darts", "points", "visits",
     "highest_visit", "count_100", "count_140", "count_180", "legs_won", "highest_finish",
     "best_leg_darts", "checkout_chances", "checkout_rate", "active_s",
+    # F3.3c (am Ende ergänzt)
+    "first12_average", "first15_average", "single_dart_average", "checkout_attempts", "checkout_hits",
+    "checkout_dart_rate", "checkout_targets", "segment_counts",
 ]
 
 
@@ -28,7 +31,7 @@ def test_stats_json_shape(client):
     assert r.headers["content-type"].startswith("application/json")
     assert r.headers["cache-control"] == "no-store"
     stats = r.json()
-    assert stats["stats_version"] == 2 and stats["match_id"] == mid
+    assert stats["stats_version"] == 3 and stats["match_id"] == mid
     assert stats["players"] == ["Anna", "Ben"]
     assert stats["match"]["Anna"]["darts"] == 3 and stats["match"]["Anna"]["points"] == 121
     assert stats["match"]["Ben"]["points"] == 25
@@ -78,7 +81,7 @@ def test_stats_identical_after_restart(tmp_path, clock):
         mid = new_match(first)["match_id"]
         play(first, mid)
         before = first.get(f"/api/matches/{mid}/stats").json()
-        assert before["stats_version"] == 2
+        assert before["stats_version"] == 3
         before_csv = first.get(f"/api/matches/{mid}/stats.csv").text
     with make_client(make_app(tmp_path, clock)) as second:
         assert second.get(f"/api/matches/{mid}/stats").json() == before

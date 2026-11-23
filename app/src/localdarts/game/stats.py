@@ -14,6 +14,12 @@ Definitionen:
 - Finish-Möglichkeit: Visit mit Startrest <= 170, der laut `checkout_hint` mit drei Darts
   lösbar ist (oder tatsächlich zum Leg-Sieg führte); Checkout-Quote = gewonnene Legs / Möglichkeiten.
 
+F3.3c (Version 3): erweiterte Kennzahlen je Spieler.
+- First 12 / First 15: wie First 9 mit den ersten 4 bzw. 5 Visits je Leg; Single-Dart-Average = Punkte / Darts.
+- Checkout-Versuch: gezählter Dart, vor dem der Rest mit genau einem Dart beendbar ist
+  (`checkout_hint(rest, 1, out_rule)`); Treffer = Dart, der das Leg gewinnt; Quote = Treffer / Versuche.
+- `checkout_targets`: {Zielfeld: {"attempts", "hits"}}; `segment_counts`: gezählte Darts je Feldcode.
+
 F3.3b (Version 2): Heatmap und Spieldauer.
 - Heatmap je Spieler: Board-Lage (mm) jedes gezählten Darts, korrigierte Lage vor erkannter; Darts ohne
   Lage zählen in `without_position`.
@@ -28,9 +34,11 @@ from .config import MatchConfig
 from .scoring import SLOTS_PER_VISIT
 from .state import GameState, MatchStatus, OperatingMode
 
-STATS_VERSION = 2
+STATS_VERSION = 3
 _MAX_FINISH = 170
 _FIRST_NINE_VISITS = 3
+_FIRST_TWELVE_VISITS = 4
+_FIRST_FIFTEEN_VISITS = 5
 
 
 def _counted(visit) -> list:
@@ -43,6 +51,49 @@ def _visit_points(visit, counted: list) -> int:
 
 def _average(points: int, darts: int) -> float | None:
     return round(3 * points / darts, 2) if darts else None
+
+
+def _extended(entries: list[dict]) -> dict:
+    darts = sum(entry["darts"] for entry in entries)
+    points = sum(entry["points"] for entry in entries)
+    targets: dict[str, dict] = {}
+    counts: dict[str, int] = {}
+    for entry in entries:
+        for code in entry["segments"]:
+            counts[code] = counts.get(code, 0) + 1
+        for target, hit in entry["attempts"]:
+            item = targets.setdefault(target, {"attempts": 0, "hits": 0})
+            item["attempts"] += 1
+            item["hits"] += int(hit)
+    attempts = sum(item["attempts"] for item in targets.values())
+    hits = sum(item["hits"] for item in targets.values())
+    return {
+        "first12_average": _first_average(entries, _FIRST_TWELVE_VISITS),
+        "first15_average": _first_average(entries, _FIRST_FIFTEEN_VISITS),
+        "single_dart_average": round(points / darts, 2) if darts else None,
+        "checkout_attempts": attempts,
+        "checkout_hits": hits,
+        "checkout_dart_rate": round(hits / attempts, 4) if attempts else None,
+        "checkout_targets": dict(sorted(targets.items())),
+        "segment_counts": dict(sorted(counts.items())),
+    }
+
+
+def _first_average(entries: list[dict], visits: int) -> float | None:
+    chosen = entries_first_visits(entries, visits)
+    return _average(sum(e["points"] for e in chosen), sum(e["darts"] for e in chosen))
+
+
+def _dart_facts(visit, counted: list, out_rule) -> tuple[list[str], list[tuple[str, bool]]]:
+    """Feldcodes der gezählten Darts und Ein-Dart-Checkout-Versuche (Zielfeld, Treffer)."""
+    attempts = []
+    rest = visit.start_score
+    for dart in counted:
+        hint = checkout_hint(rest, 1, out_rule)
+        if hint is not None:
+            attempts.append((hint[0], bool(dart.checkout)))
+        rest = dart.score_after
+    return [dart.segment.code for dart in counted], attempts
 
 
 def _metrics(entries: list[dict], out_rule) -> dict:
@@ -74,16 +125,22 @@ def _metrics(entries: list[dict], out_rule) -> dict:
         "best_leg_darts": min((leg_darts[entry["leg"]] for entry in won), default=None),
         "checkout_chances": chances,
         "checkout_rate": round(len(won) / chances, 4) if chances else None,
+        **_extended(entries),
     }
 
 
 def entries_first_nine(entries: list[dict]) -> list[dict]:
     """Die ersten drei Visits je Leg (Einträge eines Spielers, Wurfreihenfolge)."""
+    return entries_first_visits(entries, _FIRST_NINE_VISITS)
+
+
+def entries_first_visits(entries: list[dict], visits: int) -> list[dict]:
+    """Die ersten `visits` Visits je Leg (Einträge eines Spielers, Wurfreihenfolge)."""
     seen: dict[int, int] = {}
     chosen = []
     for entry in entries:
         seen[entry["leg"]] = seen.get(entry["leg"], 0) + 1
-        if seen[entry["leg"]] <= _FIRST_NINE_VISITS:
+        if seen[entry["leg"]] <= visits:
             chosen.append(entry)
     return chosen
 
@@ -104,7 +161,9 @@ def match_statistics(state) -> dict:
         if counted:
             info = leg_info.setdefault(leg, {"leg": leg, "set": set_number, "leg_in_set": leg_in_set,
                                              "winner": None})
+            segments, attempts = _dart_facts(visit, counted, config.out_rule)
             entries.append({
+                "segments": segments, "attempts": attempts,
                 "player": visit.player, "leg": leg, "start": visit.start_score,
                 "darts": len(counted), "points": _visit_points(visit, counted),
                 "won": visit.closed and visit.won,
