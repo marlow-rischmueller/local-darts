@@ -156,3 +156,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   (`Start-Live501.ps1 -Live`/Autostart setzen `--test-data-dir`). Nachbesserung 1 an Implementierer.
 - Flake Kamerastatus-Layout behoben (Sonnet, Testrace: Server-`live`-Frame beim Verbinden überschrieb simulierte
   Meldung; Produkt unverändert), gemergt, Manager 5/5 grün; Worktree/Branch entfernt.
+- **Laufend:** P1.2b Objektveto Opus (Worktree `.local/worktrees/p12b`, Branch `feature/p12b-objektveto`): erst reine
+  Funktion `detection/object_veto.py` + Messwerkzeug `vision/tools/veto_measure.py` + Bericht `.local/p12b-veto/`;
+  Anbindung an Recapture nach P1.2a-Merge. P1.2a-Nachbesserung 1 läuft.
