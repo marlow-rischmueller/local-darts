@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
@@ -13,6 +14,20 @@ LAYOUT = """JSON.stringify(['#board-host', '#players', '#slots', '#numbers', '#n
   const r = document.querySelector(s).getBoundingClientRect();
   return [s, Math.round(r.left), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)];
 }))"""
+
+
+def stable_layout(page, reads: int = 4, timeout: float = 10.0) -> str:
+    """Layout erst messen, wenn es sich über mehrere Lesungen nicht mehr ändert (Statuszeile setzt sich nach dem Laden)."""
+    end = time.time() + timeout
+    last, same = None, 0
+    while time.time() < end:
+        now = page.js(LAYOUT)
+        same = same + 1 if now == last else 0
+        if same >= reads - 1:
+            return now
+        last = now
+        time.sleep(0.15)
+    pytest.fail("Layout wird nicht stabil")
 
 
 def game(server, players=("Anna", "Ben"), **cfg):
@@ -36,7 +51,7 @@ def test_rules_dialog_in_game_has_no_layout_shift(page, server):
     mid = game(server, start_score=301, in_rule="DOUBLE", out_rule="DOUBLE")
     page.goto(f"{server}/?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
-    before = page.js(LAYOUT)
+    before = stable_layout(page)
     page.click("#rules-open")
     page.wait("document.getElementById('rules-dialog').open")
     assert page.js(LAYOUT) == before
