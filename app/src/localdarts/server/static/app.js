@@ -1,4 +1,4 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
@@ -39,6 +39,7 @@ const app = {
   keys: keyEntryInit(),  // F3.8a: Tastatureingabe (logic.js keyEntry)
   keyTimer: null,
   correcting: null,
+  manualAdd: null,   // F3.1a: Index (0-2) des Dartfelds, das per Board nachgetragen wird
   inputVisit: null,
   inputGen: 0,
   inflight: new Set(),
@@ -191,6 +192,7 @@ function applyState(state) {
   refreshStats();
   if (app.inputVisit && app.inputVisit !== state.current_visit_id) {
     app.correcting = null;
+    app.manualAdd = null;
     app.multiplier = 1;
     app.inputVisit = null;
     show($("notice"), "Der Besuch hat gewechselt. Eingabe verworfen, bitte neu wählen.");
@@ -309,6 +311,7 @@ async function send(build, lockKey, cooldownMs = 0) {
     setConn(true, "Verbunden");
     if (app.inputGen === gen) {  /* nur Eingabe zurücksetzen, die zu dieser Aktion gehört */
       app.correcting = null;
+      app.manualAdd = null;
       app.multiplier = 1;
       app.inputVisit = null;
     }
@@ -396,12 +399,14 @@ function render() {
   const focusedSlot = document.activeElement && document.activeElement.dataset
     ? document.activeElement.dataset.slot : undefined;
   slots.replaceChildren();
+  const addInfo = manualAddInfo(vm.visit.slots, correctionAllowed() && !app.correcting, app.manualAdd);
+  app.manualAdd = addInfo.selected;
   vm.visit.slots.forEach((s, i) => {
     const li = el("li");
     const b = el("button", "slot");
     b.type = "button";
     b.dataset.slot = String(i);
-    b.disabled = s.empty;
+    b.disabled = s.empty && !addInfo.selectable[i];
     b.append(el("span", "slot-n", `Dart ${i + 1}`));
     b.append(el("span", "slot-v", s.empty ? "-" : s.segment));
     const marks = [];
@@ -413,10 +418,11 @@ function render() {
     if (marks.length) b.append(el("span", "slot-m", marks.join(", ")));
     if (s.uncertain) b.classList.add("uncertain");
     if (s.corrected) b.classList.add("corrected");
-    if (!s.empty && app.correcting === s.dartId) b.classList.add("selected");
+    if ((!s.empty && app.correcting === s.dartId) || (s.empty && app.manualAdd === i)) b.classList.add("selected");
     if (!s.empty) b.setAttribute("aria-label", `Dart ${i + 1} korrigieren, aktuell ${s.segment}`);
     b.addEventListener("click", () => {
-      app.correcting = s.dartId;
+      app.manualAdd = s.empty ? i : null;
+      app.correcting = s.empty ? null : s.dartId;
       app.inputGen++;
       app.inputVisit = app.state.current_visit_id;
       render();
@@ -443,8 +449,8 @@ function render() {
   const idx = app.correcting ? vm.visit.slots.findIndex((s) => s.dartId === app.correcting) : -1;
   if (app.correcting && idx < 0) app.correcting = null;
   const keyText = keyEntryText({ ...app.keys, multiplier: app.multiplier });
-  $("pad-hint").textContent = (idx >= 0 ? `Dart ${idx + 1} korrigieren: neues Feld wählen` : "Dart eingeben") + (keyText ? ` · ${keyText}` : "");
-  $("cancel-correct").hidden = idx < 0;
+  $("pad-hint").textContent = (idx >= 0 ? `Dart ${idx + 1} korrigieren: neues Feld wählen` : app.manualAdd !== null ? manualAddHint(app.manualAdd) : "Dart eingeben") + (keyText ? ` · ${keyText}` : "");
+  $("cancel-correct").hidden = idx < 0 && app.manualAdd === null;
   const lock = ended;
   for (const b of document.querySelectorAll("#mult button")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.m) === app.multiplier));
@@ -505,7 +511,8 @@ function submitSegment(segment, position) {
       `correct:${id}`);
   }
   const visit = st.current_visit_id;
-  return send((cid) => newCommand("record_dart", { visit_id: visit, segment, source: "MANUELL" }, () => cid),
+  // F3.1a: Position nur beim Nachtrag per Board (Pad und Tastatur übergeben keine).
+  return send((cid) => newCommand("record_dart", { visit_id: visit, segment, source: "MANUELL", ...(position ? { position } : {}) }, () => cid),
     "dart");
 }
 
@@ -581,6 +588,7 @@ function commitCorrection(effect) {
   if (!editableDart(effect.dartId)) { app.preview = null; clearPreviewDom(); return; }
   if (app.preview) app.preview.pending = true;  // Vorschau bleibt bis zur Antwort, damit nichts zurückspringt
   app.correcting = effect.dartId;
+  app.manualAdd = null;
   app.inputGen++;
   app.inputVisit = app.state.current_visit_id;
   const mine = app.preview;
@@ -818,7 +826,7 @@ function endPointer(ev, kind) {
 // Korrektur der gewählten Dart auf einen Boardpunkt (alter Klickweg), aus click oder aus dem pointerup eines Tippens.
 function correctAt(clientX, clientY) {
   const svg = boardSvg();
-  if (!svg || !app.correcting || !app.state || app.state.mode === "PAUSE"
+  if (!svg || (!app.correcting && app.manualAdd === null) || !app.state || app.state.mode === "PAUSE"
     || ["BEENDET", "ABGEBROCHEN"].includes(app.state.status)
     || app.state.phase === "FINAL") return;
   const p = clickToBoard(clientX, clientY, svg.getBoundingClientRect(), svg.getAttribute("viewBox"));
@@ -915,6 +923,7 @@ function renderDiagnostics() {
 
 function selectDart(id) {
   app.correcting = id;
+  app.manualAdd = null;
   app.inputGen++;
   app.inputVisit = app.state.current_visit_id;
   render();
@@ -990,7 +999,8 @@ function renderBoard() {
   const draggable = grabbableMarkers().length > 0;
   svg.classList.toggle("has-markers", draggable);
   const scrollTip = draggable ? " Zum Scrollen am Telefon am Rand neben dem Board wischen." : "";
-  $("board-hint").textContent = (app.correcting
+  $("board-hint").textContent = (app.manualAdd !== null ? `${manualAddHint(app.manualAdd)}. Die Rohposition bleibt gespeichert. Escape bricht ab.`
+    : app.correcting
     ? "Position korrigieren: Treffer ziehen, mit den Pfeiltasten verschieben (Umschalt: grob; Enter bestätigt, Escape bricht ab) oder auf das Board klicken. Die Rohposition bleibt gespeichert."
     : "Treffer auf dem Board ziehen oder Dart 1–3 auswählen und auf das Board klicken. Die Rohposition bleibt gespeichert.") + scrollTip;
   reconcileCorrection();
@@ -1002,6 +1012,7 @@ function returnToStart() {
   app.socket = null;
   if (socket) socket.close();
   app.state = null;
+  app.manualAdd = null;
   app.previousState = null;
   app.stats = null;
   app.statsRevision = null;
@@ -1136,11 +1147,11 @@ function buildPad() {
       }
     }
   });
-  $("cancel-correct").addEventListener("click", () => { app.correcting = null; app.inputGen++; render(); });
+  $("cancel-correct").addEventListener("click", () => { app.correcting = null; app.manualAdd = null; app.inputGen++; render(); });
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !$("confirm").open) {
-      if (app.correcting) { app.correcting = null; app.inputGen++; render(); }
+      if (app.correcting || app.manualAdd !== null) { app.correcting = null; app.manualAdd = null; app.inputGen++; render(); }
     }
   });
 }
