@@ -20,7 +20,10 @@ Anforderungen v0.2 – nicht möglichst viel neuer Code.
   schlechter, Safety-Sweep grün, kein falsches `SICHER`.
 - **Prüfaufwand nach Risiko (E-66):**
   - *Kritisch* (Erkennung, Kameraverwaltung, Spielzustand/Buchung, Datenintegrität): Tests zuerst, Implementierung,
-    unabhängiges Codex-Review in eigener Session.
+    unabhängiges Review in eigener frischer Session (Codex; während Codex-Limit Claude-Subagent, kritisch Opus – E-77).
+- **Arbeitsauftrag 23.11. (E-77, `docs/quellen/Nutzerauftrag_2026-11-23_Fertigstellung.md`):** eigenständig in der
+  Reihenfolge verifizierter Stand → Phase 1 → Produktgrundlagen → Spielmodi/Funktionen → Systemabnahme; während des
+  Codex-Limits Claude-Subagenten (Sonnet normal, Opus komplex/sicherheitskritisch); danach Codex bevorzugt.
   - *Normal* (UI, Werkzeuge, verhaltensneutrale Bereinigung mit Gleichheitsnachweis): Tests + Manager-Diffprüfung.
   - *Doku*: Manager.
   - Höchstens zwei Nachbesserungsrunden, danach Ansatz grundsätzlich prüfen (E-45).
@@ -34,7 +37,9 @@ Anforderungen v0.2 – nicht möglichst viel neuer Code.
 | B0.3 | Ausgangswerte: volle Suiten mit Testliste (JUnit) `.local/baseline-2026-11-22/` | Normal | FERTIG |
 | B0.4 | Replay-Referenz je Bildsatz über alle Captures (07./13./21.11.) und Datensätze, als Vergleichsdatei | Normal | FERTIG (Captures; Datensätze über `test_dataset_regressions.py`) |
 
-## Phase 1 – Betriebssicherheit (kritisch, Codex ab 27.11.; Reihenfolge P1.4 → P1.2a → P1.1 → P1.2b → P1.3, E-69)
+## Phase 1 – Betriebssicherheit (kritisch; Reihenfolge P1.4 → P1.2a → P1.1 → P1.2b/P1.2c → P1.3, E-69/E-73; sofort mit Claude-Subagenten, E-77)
+Vorher: Vergleichspunkt (volle Vision-/App-/Node-Suite auf aktuellem HEAD, bekannte Fehler/Skip/xfail aufgelistet).
+Danach: gezielten Hardwaretest vorbereiten (Ablauf, Prüfmenge, Abbruchkriterien); Durchführung nur nach Bereitschaftsmeldung.
 | ID | Inhalt | Stand |
 |---|---|---|
 | P1.1 | Dauerhafter Kamerabetrieb (E-68): Worker bleibt über Spielwechsel und Testende aktiv; Spielwechsel = neue Marke + Neuanlauf des Automaten (wie Prozessstart ohne Kamera-Neustart); ohne Spiel Bereitschaftsmodus ohne Auswertung | OFFEN |
@@ -77,5 +82,5 @@ Live-Test 2 nach Bereitschaftsmeldung des Nutzers mit vorab eingefrorener Prüfm
 MVP-Abnahme (Zwischenziel, E-73); danach F3.10 und Restfunktionen bis zur endgültigen Fertigstellung; Merge nach `main` nur auf Nutzerfreigabe.
 
 ## Blocker
-- Codex-Wochenlimit bis 27.11.2026 12:21 → Phase 1, B2.1, B2.5 bis dahin nur vorbereitet (Spezifikation, Tests, Aufträge).
+- Codex-Wochenlimit bis 27.11.2026 12:21 → kein Blocker mehr: Umsetzung mit Claude-Subagenten (E-77).
 - Hardware: echte Kameratests nur nach Bereitschaftsmeldung.
