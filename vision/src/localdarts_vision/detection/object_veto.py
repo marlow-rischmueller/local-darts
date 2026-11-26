@@ -43,7 +43,9 @@ COLOR_DIAG_RANGE = (0.6, 1.4)
 COLOR_OFFDIAG_MAX = 0.35
 COLOR_OFFSET_MAX = 64.0
 # Entscheidungsschwelle: größte zusammenhängende Restkomponente im Prüfraum (Pixel, 8er-Nachbarschaft).
-# Gewählt auf Live 21.11. (leer max. L=4, belegt min. L=578), geprüft auf Datensätzen 06.11. (Bericht P1.2b).
+# Gewählt aus einem Zwischenstand auf Live 21.11. (leer max. L=4, belegt min. L=578; sqrt(4*578)~48 -> 50). Abschluss-
+# lauf run1 (alle Fälle inkl. Farbstich Capture 2): Live leer max. L=6 (Capture 2), belegt min. L=576; Datensätze
+# 06.11. leer max. L=6, belegt min. L=595 -> Abstand ~8x/~11x (Messbericht `.local/p12b-veto/BERICHT.md`).
 VETO_MIN_COMPONENT_PX = 50
 
 ZONES = ("inner", "rim", "board", "ring170_230")  # board = inner ∪ rim = Prüfraum
