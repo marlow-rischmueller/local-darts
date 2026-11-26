@@ -189,7 +189,7 @@ def summarize(cases: list[dict], out: Path) -> dict:
     live_obj = min((board_l(c) for c in groups[("live", "OBJEKT")]), default=None)
     ds_empty = max((board_l(c) for c in groups[("dataset", "LEER")]), default=None)
     ds_obj = min((board_l(c) for c in groups[("dataset", "OBJEKT")]), default=None)
-    tuning = dict(rule="geometrisches Mittel aus max. L leer und min. L belegt (Live), gerundet",
+    tuning = dict(rule="Schwelle fest (VETO_MIN_COMPONENT_PX); Kennzahlen: max. L leer / min. L belegt / geometrisches Mittel (Live)",
                   live_empty_max_L=live_empty, live_object_min_L=live_obj,
                   geometric_mean=(math.sqrt(max(live_empty, 1) * live_obj) if live_empty is not None and live_obj else None),
                   threshold=thr, dataset_empty_max_L=ds_empty, dataset_object_min_L=ds_obj)
