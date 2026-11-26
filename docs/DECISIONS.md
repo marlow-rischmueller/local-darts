@@ -299,3 +299,12 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Bestätigung braucht das Capture-Archiv (`--test-data-dir`); produktiver Start `Start-Live501.ps1 -Live` und Autostart
   setzen es. Knopf bleibt „Leerbild neu aufnehmen“ (einheitlich mit bestehenden Hinweisen).
 - Verworfen: Einregelzeit ab `source.start()` (s. o.); Bestätigung ohne Archiv (Leerbild nicht nachvollziehbar gesichert).
+## E-80 (26.11.2026, Manager, P1.2b Schritt 1): Objektveto nur im Board ≤ 170 mm
+- Veto, wenn in einer Kamera die größte Restkomponente gegen die Kalibrierreferenz K im steckbaren Board (≤ 170 mm)
+  L ≥ 50 px beträgt; unprüfbar → Veto; Veto gibt nie frei. Messung REPLAY (`.local/p12b-veto/BERICHT.md`): 0 von 282
+  Leer-Bildsätzen abgelehnt, 356 von 356 belegten abgelehnt (Abstand ~8×/~11×).
+- Band 170–230 mm nur Kennzahl (abweichend vom Pakettext „≤ 170 / 170–230“): reale Leerbilder zeigen dort L bis 2848.
+- Pflicht für Schritt 2 (Live-Anbindung): Vergleich gegen K; jede Ausnahme und jeder fehlende Kamerakontext → Veto (keine
+  „2 von 3“-Regel; 38 belegte Fälle nur von einer Kamera erkannt); Prüfung (~2,2 s) nicht blockierend in der
+  JSONL-Schleife; Abnahmetest „bestätigtes Leerbild mit steckenden Darts → Veto“. Lichtwechsel vor Robustheitsaussage messen.
+- Verworfen: Veto auch im Band 170–230 mm (alle realen Leerbilder abgelehnt); Sitzungsanker statt K (kein unabhängiger Vergleich).

@@ -165,3 +165,15 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **Laufend:** P1.1 Opus high, Worktree `.local/worktrees/p11` (Branch `feature/p11-dauerbetrieb`, Basis `c47e82a`).
   Manager-Festlegungen: `rearm` behält bestätigte Referenz nur ohne Generationswechsel/Ausfall (sonst unbestätigt),
   E-78-Schutz via `sent_visit=None`, P1.4-G1 (Hinweis ohne Worker), Standby „kein Spiel“ kein Fehlerbild.
+- **26.11. Wiederaufnahme nach Wochenlimit:** P1.1-Agent nicht fortsetzbar und ohne gespeicherten Stand (Worktree p11
+  unverändert) → frischer Opus-Implementierer gestartet, auf Nutzerhinweis wieder gestoppt (Neustart = neues Paket,
+  Auftrag 26.11.: nur Begonnenes abschließen). P1.1 offen, Auftrag `.local/prompts/p11-impl-1.md` + Festlegungen.
+  P1.2b Schritt 1: Messlauf war fertig (672/672), Bericht vom Manager `.local/p12b-veto/BERICHT.md`; Review Opus
+  **Freigabe ja** (Auflage W1 Herleitungstext → `072eb24`, 13/13 grün); E-80. Merge nach Gesamtsuite.
+  Gesamtsuite auf `42a7d6b` läuft (`.local/verify-42a7d6b/`).
+- **26.11. Gesamtsuite `42a7d6b` abgebrochen** (Claude Code beendete den Hintergrundlauf wegen Speichermangel, nicht
+  wegen eines Testfehlers): Vision bis 64 % ohne Fehlschlag, App/Node/Safety-Sweep NOT_RUN (`.local/verify-42a7d6b/`).
+  Nicht eigenständig neu gestartet. **P1.2b-Merge zurückgestellt** bis zu einem grünen Gesamtlauf: Branch
+  `feature/p12b-objektveto` `072eb24` (nur 3 neue Dateien, Review Freigabe ja), Worktree `.local/worktrees/p12b` bleibt.
+- **Nächste Schritte (nach Nutzeranweisung):** Gesamtsuite seriell bei ausreichend freiem Speicher → P1.2b mergen →
+  P1.1 neu umsetzen (Opus, Auftrag `.local/prompts/p11-impl-1.md`) → P1.2b Schritt 2 (Live-Anbindung, Pflichten E-80).
