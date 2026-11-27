@@ -57,6 +57,7 @@ Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`
   REPLAY, dateiweise, `.local/verify-9e177fe/`): Vision 4719/3 Skip/4 xfail, App 1942/4 Skip, Node 440, 0 rot.
   Hardware-/Langzeitnachweis NOT_RUN.
 - P1.2b Schritt 2 integriert (`e94d116`, Codex Sol high, 4 Reviews, E-83/E-84): jede Leerbildaufnahme wird per Objektveto
+- P1.2c integriert (`af29822`, Codex Sol high, 4 Reviews + Nachreview FREIGABE, E-85): Leerbild-Bestätigung zeigt bis zu drei Kamerabilder (320 px, nur Speicher, `GET /api/live/snapshot`, 2-s-Polling), `standby` als Feld, Kameraausfall im Standby in der Statuszeile; Worker-Ausgabe über einen Schreib-Thread (begrenzte Warteschlange, fail-closed Exitcode 4). Snapshot ~66 KB JSONL SIMULIERT. Hardware NOT_RUN. Offen: T2 Bridge-Wächter (vorbestehend).
   gegen K geprüft (Hilfsthread, fail-closed), Austausch nur über ein Schlusstor (autorisierender Satz nach Veto/Archiv,
   Kamerabilder ≤ `max_frame_gap_s` alt, Vollbild leer); G3: nach Worker-Neustart wartet die Bridge auf neues LEER.
   Gemessen (SIMULIERT) Aufnahme bis Erfolg 7,1–7,5 s, REPLAY 4,2 s; Frist 12 s. Lichtwechsel-Robustheit NOT_RUN.
