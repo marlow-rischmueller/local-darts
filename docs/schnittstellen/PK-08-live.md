@@ -303,3 +303,38 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
   erneut geöffnet werden. Fehlende, `null` oder veraltete Kennungen beantwortet der Server mit
   `409` und „Ansicht veraltet – bitte Leerbild erneut bestätigen.“ Die Ablehnung erzeugt keinen
   Workerauftrag. Das gilt für unbestätigte und bereits bestätigte Leer-Referenzen.
+
+## P1.2b Schritt 2 – Objektveto bei der Leerbildaufnahme (E-80)
+
+- Für jede Leerbildaufnahme prüft der Worker den Bildsatz des vorbereiteten Automaten gegen
+  die Kalibrierreferenz K. Die Prüfkontexte werden einmal je Kalibrierung aufgebaut und bei
+  `rearm` und `standby` weiterverwendet. Eine widersprechende Kamera, ein fehlender Prüfkontext
+  oder ein Prüffehler genügt zur Ablehnung. Die ausdrückliche Nutzerbestätigung und alle
+  bisherigen Vorbedingungen bleiben erforderlich.
+- Während der Objektprüfung meldet `reference_recapture` weiterhin `state="checking"`, jetzt mit
+  `message="Objektprüfung läuft"`. Ein Hilfsthread prüft den aufgenommenen Bildsatz, während
+  der Worker Kommandos und neue Bildsätze verarbeitet. Neue Sätze sichern die Kamerafrische
+  und die ununterbrochene Ruhe bis zur Archivierung. Die bisherige Referenz bleibt bis zum
+  atomaren Austausch installiert. Die Objektprüfung zählt zur Worker-Frist von jetzt 12 s.
+  Die Bridge wartet bis zu 15 s auf die Antwort.
+- Nach erfolgreichem Veto prüft der Worker den aktuellen Satz mit der strengen Vollbildregel
+  des Automaten gegen die vorbereitete Leer-Referenz. Am Schlusstor nach E-83 unter
+  `_rebind_lock` autorisiert nur ein nach Veto, Archivierung und Journal gelesener,
+  vollständiger und kamerafrischer Satz den Austausch und `LEER`. Er muss gegen die neue
+  Referenz im Vollbild leer sein. Das Alter seiner Kamerabilder zum Entscheidungszeitpunkt (`clock() - min(source_t)`, E-84)
+  darf `max_frame_gap_s` nicht überschreiten. Das Veto muss für alle Kameras `ok` sein.
+  Bindung, Stop und Worker-Frist werden am selben Tor geprüft.
+- Eine Ablehnung erscheint als `reference_recapture` mit `state="failed"` und verständlichem
+  Grund. Ein vorliegendes Veto-Ergebnis steht in `measurements.object_veto` und im Journal.
+  Eine angenommene Prüfung wird im bestehenden Capture unter `detection.object_veto`
+  archiviert. `decision` enthält das Gesamtergebnis und `cameras` die Kennzahlen je Kamera,
+  darunter `zones` mit `n` und `l`, `drift_px` und `reason`. Archiviert werden weiterhin die
+  bisherigen Vorher-/Nachher-Bilder.
+- `bind`, `rearm` und `standby` brechen die laufende Aufnahme ab. Kameraausfall oder
+  Generationswechsel während der Prüfung führen zu `failed`. Ein abgebrochener Prüflauf
+  kann die Referenz nicht mehr übernehmen. Bei Stop endet die Aufnahme ohne Ergebniszeile.
+  Hängt der Prüflauf dauerhaft, wird der Live-Server über seinen normalen Startweg neu gestartet
+  (`Start-Live501.ps1 -Live`).
+- Nach einem Worker-Neustart wartet die Bridge wie nach `rearm` auf ein unter der aktuellen
+  Bindung angenommenes `LEER`. Bis dahin filtert sie `BELEGT` und Dartmeldungen. Das gilt
+  auch, wenn eine manuelle Buchung einen Durchgang mit zuvor geschärfter Automatik ergänzt.

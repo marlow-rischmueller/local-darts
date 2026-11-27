@@ -35,12 +35,14 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, TextIO
 
 from . import __version__
 from .calibration import CalibrationError, compensate, load_calibrations
 from .detection import BoardChanged, BoardObservation, DartDetected, DartQuality, DetectionMachine
+from .detection import object_veto
 from .recording.format import decode_png
 from .live_capture import CaptureError, CaptureStore, json_value
 from .reference_recapture import ReferenceRecapture, RecaptureRejected
@@ -74,6 +76,17 @@ class _ReferenceOutputError(CaptureError):
     def __init__(self, cause, result):
         super().__init__(str(cause))
         self.reference_result = result
+
+
+@dataclasses.dataclass
+class _ReferenceCandidate:
+    machine: DetectionMachine
+    compensation: dict
+    drift: float
+    frames: dict
+    at: float
+    metadata: dict
+    veto: Future[object_veto.ObjectVetoResult]
 
 
 def _parse_devices(text: str) -> list[int]:
@@ -172,6 +185,9 @@ class _Worker:
         self._seq = 0
         self._calibrations: dict = {}
         self._references: dict = {}
+        self._veto_contexts: dict[str, object_veto.VetoContext] = {}
+        self._veto_context_errors: dict[str, str] = {}
+        self._veto_thread: threading.Thread | None = None
         self._settle_since: float | None = None  # erster vollständiger Bildsatz seit letztem Generationswechsel
         self._settle_generations: dict = {}     # Kamera -> Generation beim Beginn der Einregelzeit
         self._calibration_text = "nicht geladen"
@@ -693,11 +709,20 @@ class _Worker:
             try:
                 image = decode_png(path.read_bytes())
             except OSError as exc:
-                raise CalibrationError(f"Referenzbild nicht lesbar: {path}: {exc}") from exc
+                raise CalibrationError(f"Objektprüfung nicht möglich (Kamera {cid}: "
+                                       f"Referenzbild nicht lesbar: {path}: {exc})") from exc
             if image is None:
-                raise CalibrationError(f"Referenzbild nicht dekodierbar: {path}")
+                raise CalibrationError(f"Objektprüfung nicht möglich (Kamera {cid}: "
+                                       f"Referenzbild nicht dekodierbar: {path})")
             references[cid] = image
         self._calibrations, self._references = calibrations, references
+        # Ein fehlerhafter Kontext sperrt die Aufnahme. Andere Kamerakontexte
+        # lassen sich trotzdem vorbereiten und bleiben über rearm/standby gültig.
+        for cid, calibration in calibrations.items():
+            try:
+                self._veto_contexts.update(object_veto.prepare_contexts({cid: calibration}, references))
+            except Exception as exc:
+                self._veto_context_errors[cid] = str(exc)
 
     def _loop(self, source: Any) -> None:
         while not self._stop.is_set():
@@ -878,7 +903,7 @@ class _Worker:
             return
         try:
             if state == "failed":
-                message += " Aktuelle Aufnahme bei Bedarf manuell bestätigen."
+                message += " Laufenden Durchgang bei Bedarf manuell bestätigen."
             event = {"type": "reference_recapture", "request_id": pending["request_id"],
                      "binding": pending["binding"], "state": state, "message": message,
                      "at": self._clock(), "measurements": pending["check"].measurements, **extra}
@@ -892,95 +917,208 @@ class _Worker:
                 self._recapture = None
 
     def _recapture_timeout(self):
-        if self._recapture and time.monotonic() - self._recapture["check"].started >= ReferenceRecapture.TIMEOUT_S:
-            self._end_recapture("failed", "Zeitüberschreitung: Bewegung oder keine frischen Bilder aller Kameras; mindestens 1 s Ruhe erforderlich.")
+        pending = self._recapture
+        if pending and time.monotonic() - pending["check"].started >= ReferenceRecapture.TIMEOUT_S:
+            if "archive" in pending:
+                message = "Zeitüberschreitung nach Archivierung. Kein frischer Bildsatz zur abschließenden Leerbildprüfung."
+            elif "candidate" in pending:
+                message = "Zeitüberschreitung während Objektprüfung. Leerbild abgebrochen."
+            else:
+                message = "Zeitüberschreitung: Bewegung oder keine frischen Bilder aller Kameras; mindestens 1 s Ruhe erforderlich."
+            self._end_recapture("failed", message)
+
+    def _start_object_veto(self, frames: dict) -> Future[object_veto.ObjectVetoResult]:
+        for cid in self._calibrations:
+            if cid not in self._veto_contexts:
+                detail = self._veto_context_errors.get(cid, "Prüfkontext fehlt")
+                raise RecaptureRejected(f"Objektprüfung nicht möglich (Kamera {cid}: {detail}).")
+        if self._veto_thread is not None and self._veto_thread.is_alive():
+            raise RecaptureRejected("Vorherige Objektprüfung läuft noch. Falls sie hängen bleibt, den Live-Server "
+                                   "beenden und mit Start-Live501.ps1 -Live erneut starten.")
+        contexts = self._veto_contexts
+        result = Future()
+
+        def evaluate():
+            try:
+                result.set_result(object_veto.evaluate_object_veto(frames, contexts))
+            except Exception as exc:
+                result.set_exception(exc)
+
+        thread = threading.Thread(target=evaluate, name="live-object-veto", daemon=True)
+        thread.start()
+        self._veto_thread = thread
+        return result
+
+    def _object_veto_rejection(self, result: object_veto.ObjectVetoResult) -> str | None:
+        # Fail closed even if an incomplete result would otherwise say ok.
+        missing = self._calibrations.keys() - result.cameras.keys()
+        if result.decision == "ok" and not missing and not result.vetoed_cameras:
+            return None
+        rejected = [result.cameras[cid] for cid in result.vetoed_cameras]
+        objects = [camera.camera_id for camera in rejected if camera.reason == "objekt_im_board"]
+        if objects:
+            return f"Objekt im Board erkannt (Kamera {', '.join(objects)}): Darts/Hand entfernen und erneut aufnehmen."
+        details = [f"Kamera {camera.camera_id}: {camera.detail or camera.reason}" for camera in rejected]
+        details.extend(f"Kamera {cid}: Prüfergebnis fehlt" for cid in sorted(missing))
+        return f"Objektprüfung nicht möglich ({'; '.join(details) or 'ungültiges Prüfergebnis'})."
 
     def _recapture_step(self, frames, at):
         self._recapture_timeout()
         pending = self._recapture
         if pending is None:
             return
-        machine = self._machine
+        check = pending["check"]
         try:
             metadata = self._source_metadata()
-            if not pending["check"].feed(frames, metadata, at):
+            prepared = pending.get("candidate")
+            if "archive" in pending:
+                stamps = check.observe_freshness(metadata, at, processing_s=pending["processing_s"])
+                oldest_source_t = min(stamp for _, stamp in stamps.values())
+                self._install_recapture(pending, prepared, frames, at, oldest_source_t)
                 return
-            candidate, compensation, drift = self._prepare_machine(frames)
-            # The complete quiet interval has already been measured with the
-            # machine's motion rule. Prime the rebuilt machine against its new
-            # reference so LEER can also be repeated immediately after Weiter.
-            for quiet_at in pending["check"].quiet_times:
-                candidate.feed(frames, quiet_at)
-            if not candidate.confirmed_empty:
-                raise RecaptureRejected("Keine bestätigte Ruhe über mindestens 1 s.")
+            if prepared is None:
+                if not check.feed(frames, metadata, at):
+                    return
+                # Use one snapshot for the candidate, object veto and original images in the archive.
+                candidate, compensation, drift = self._prepare_machine(check.current)
+                # Prime the new machine so its confirmed LEER can also be repeated after Weiter.
+                for quiet_at in check.quiet_times:
+                    candidate.feed(check.current, quiet_at)
+                if not candidate.confirmed_empty:
+                    raise RecaptureRejected("Keine bestätigte Ruhe über mindestens 1 s.")
+                with self._rebind_lock:
+                    if self._pending_rebinds:
+                        raise RecaptureRejected("Spielbindung geändert; Leerbild abgebrochen.")
+                if self._stop.is_set() or self._shutting_down.is_set():
+                    return
+                prepared = _ReferenceCandidate(candidate, compensation, drift, check.current, at, metadata,
+                                               self._start_object_veto(check.current))
+                pending["candidate"] = prepared
+                self._reference_event(pending["request_id"], pending["binding"], "checking", "Objektprüfung läuft")
+                pending["processing_s"] = max(0.0, self._clock() - at)
+            else:
+                check.observe_freshness(metadata, at, processing_s=pending.pop("processing_s", 0.0))
+                if prepared.machine._moved(check.current, frames):
+                    raise RecaptureRejected("Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen.")
+                check.current = frames
+            if not prepared.veto.done():
+                return
+            try:
+                veto = prepared.veto.result()
+            except Exception as exc:
+                raise RecaptureRejected(f"Objektprüfung nicht möglich ({exc}).") from exc
             with self._rebind_lock:
                 if self._pending_rebinds:
                     raise RecaptureRejected("Spielbindung geändert; Leerbild abgebrochen.")
-            self._seq += 1
-            ref = self._capture.publish(
-                binding=self._binding, seq=self._seq, before=machine._empty, after=frames,
-                detection={"kind": "reference_recapture", "request_id": pending["request_id"],
-                           "previous_reference": self._active_reference,
-                           "measurements": pending["check"].measurements},
-                context=dict(self._context), before_at=self._reference_at, after_at=at,
-                before_metadata=self._reference_metadata, after_metadata=metadata,
-                cameras=self._camera_status(), compensation=compensation,
-                cancelled=self._shutting_down.is_set)
             if self._stop.is_set() or self._shutting_down.is_set():
                 return
-            success = {"type": "reference_recapture", "request_id": pending["request_id"],
-                       "binding": pending["binding"], "state": "succeeded", "at": at,
-                       "message": "Leerbild übernommen und gesichert. Vorhandene Treffer bleiben offen; mit Weiter bestätigen.",
-                       "measurements": pending["check"].measurements, "capture_ref": ref}
-            board_seq = self._seq + 1
-            board = {"type": "board", "seq": board_seq, "binding": self._binding,
-                     "board": "LEER", "evidence": "leerbild_neu", "debug": json_value(candidate.board_debug)}
-            # Serialization and both journal writes may fail: finish them while
-            # every installed reference component still belongs to the old machine.
-            lines = []
-            with self._out_lock:
-                for message in (success, board):
-                    lines.append(json.dumps(message, ensure_ascii=True, allow_nan=False,
-                                            separators=(",", ":")) + "\n")
-                    self._capture.journal("prepared_output", message)
-            calibration_text = f"3 Kameras, Drift höchstens {drift:.1f} px"
-            reference_version = candidate.reference_version
-            replacement = (candidate, compensation, calibration_text, at, metadata, at,
-                           metadata, ref, reference_version, None, False, board_seq, self._binding)
-            if self._shutting_down.is_set():
+            self._recapture_timeout()
+            if self._recapture is not pending:
                 return
-            cameras = self._camera_status()
-            if any(cameras.get(cid, {}).get("status") not in ("OK", "FRISCH") for cid in self._calibrations):
-                self._end_recapture("failed", "Kamera während Archivierung nicht mehr frisch; Leerbild abgebrochen.")
-                self._lose(self._clock())
-                self._status(False, self._missing_reason())
+            veto_measurements = dataclasses.asdict(veto)
+            rejection = self._object_veto_rejection(veto)
+            if rejection is None and not prepared.machine.refresh_confirmed_empty(frames, at):
+                rejection = "Leerbild nicht übernommen: Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen."
+            if rejection is not None:
+                self._end_recapture("failed", rejection,
+                                    measurements={**check.measurements, "object_veto": veto_measurements})
                 return
-            if time.monotonic() - pending["check"].started >= ReferenceRecapture.TIMEOUT_S:
-                raise RecaptureRejected("Zeitüberschreitung während Archivierung; Leerbild abgebrochen.")
-            pending["check"].ensure_unchanged(self._source_metadata())
-            with self._rebind_lock:
-                if self._pending_rebinds:
-                    raise RecaptureRejected("Spielbindung während Archivierung geändert; Leerbild abgebrochen.")
-                if self._stop.is_set() or self._shutting_down.is_set():
-                    return
-                if self._capture_broken:
-                    raise RecaptureRejected("Capture vor dem Austausch ausgefallen; Leerbild abgebrochen.")
-                # No allocations, callbacks or I/O inside the exchange. Readers
-                # hold _lock; the rebind announcement is excluded as well.
-                (self._machine, self._compensation, self._calibration_text,
-                 self._base_at, self._base_metadata, self._reference_at,
-                 self._reference_metadata, self._active_reference,
-                 self._reference_version,
-                 self._recapture, self._board_had_darts, self._seq, self._leer_binding) = replacement
-                self._ambiguity_episode = False  # PK-19c: neues Leerbild (LEER/leerbild_neu) beendet die Sperrepisode
-                # P1.2a: Nutzerbestätigung plus geprüfte Aufnahme; LEER/leerbild_neu hebt wie jedes LEER die Sperre auf.
-                self._reference_confirmed, self._untrusted, self._confirm_hint_binding = True, False, None
+            self._archive_recapture(pending, prepared, at, veto_measurements)
         except CaptureError as exc:
             self._capture_failed(exc)  # includes rejection; old complete state remains installed
             return
         except Exception as exc:  # preparation never mutates the installed machine
             self._end_recapture("failed", f"Leerbild nicht übernommen: {exc}")
             return
+
+    def _archive_recapture(self, pending, prepared, received_at, veto_measurements):
+        check = pending["check"]
+        candidate, compensation = prepared.machine, prepared.compensation
+        at, metadata = prepared.at, prepared.metadata
+        self._seq += 1
+        ref = self._capture.publish(
+            binding=self._binding, seq=self._seq, before=self._machine._empty, after=prepared.frames,
+            detection={"kind": "reference_recapture", "request_id": pending["request_id"],
+                       "previous_reference": self._active_reference,
+                       "measurements": check.measurements, "object_veto": veto_measurements},
+            context=dict(self._context), before_at=self._reference_at, after_at=at,
+            before_metadata=self._reference_metadata, after_metadata=metadata,
+            cameras=self._camera_status(), compensation=compensation,
+            cancelled=self._shutting_down.is_set)
+        if self._stop.is_set() or self._shutting_down.is_set():
+            return
+        success = {"type": "reference_recapture", "request_id": pending["request_id"],
+                   "binding": pending["binding"], "state": "succeeded", "at": at,
+                   "message": "Leerbild übernommen und gesichert. Vorhandene Treffer bleiben offen; mit Weiter bestätigen.",
+                   "measurements": check.measurements, "capture_ref": ref}
+        board_seq = self._seq + 1
+        board = {"type": "board", "seq": board_seq, "binding": self._binding,
+                 "board": "LEER", "evidence": "leerbild_neu", "debug": json_value(candidate.board_debug)}
+        # Complete blocking I/O before reading the frame that will authorize LEER.
+        lines = []
+        with self._out_lock:
+            for message in (success, board):
+                lines.append(json.dumps(message, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n")
+                self._capture.journal("prepared_output", message)
+        if not self._recapture_cameras_unchanged(check):
+            return
+        with self._rebind_lock:
+            if not self._recapture_install_allowed(check):
+                return
+        calibration_text = f"3 Kameras, Drift höchstens {prepared.drift:.1f} px"
+        replacement = (candidate, compensation, calibration_text, at, metadata, at, metadata,
+                       ref, candidate.reference_version, None, False, board_seq, self._binding)
+        pending["archive"] = (replacement, success, lines)
+        pending["processing_s"] = max(0.0, self._clock() - received_at)
+
+    def _recapture_cameras_unchanged(self, check):
+        if self._stop.is_set() or self._shutting_down.is_set():
+            return False
+        metadata = self._source_metadata()
+        cameras = self._camera_status()
+        if any(cameras.get(cid, {}).get("status") not in ("OK", "FRISCH") for cid in self._calibrations):
+            self._end_recapture("failed", "Kamera während Archivierung nicht mehr frisch. Leerbild abgebrochen.")
+            self._lose(self._clock())
+            self._status(False, self._missing_reason())
+            return False
+        check.ensure_unchanged(metadata)
+        return True
+
+    def _recapture_install_allowed(self, check):
+        """Validate the exchange while holding _rebind_lock, after all callbacks."""
+        if self._stop.is_set() or self._shutting_down.is_set():
+            return False
+        if self._pending_rebinds:
+            raise RecaptureRejected("Spielbindung während Archivierung geändert. Leerbild abgebrochen.")
+        if self._capture_broken:
+            raise RecaptureRejected("Capture vor dem Austausch ausgefallen. Leerbild abgebrochen.")
+        if time.monotonic() - check.started >= ReferenceRecapture.TIMEOUT_S:
+            raise RecaptureRejected("Zeitüberschreitung während Archivierung. Leerbild abgebrochen.")
+        return True
+
+    def _install_recapture(self, pending, prepared, frames, at, oldest_source_t):
+        check = pending["check"]
+        if not prepared.machine.refresh_confirmed_empty(frames, at):
+            raise RecaptureRejected("Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen.")
+        replacement, success, lines = pending["archive"]
+        if not self._recapture_cameras_unchanged(check):
+            return
+        with self._rebind_lock:
+            # E-83: The archive stage records the all-camera veto and completes
+            # the journal before _loop reads this set. _lock keeps that set and
+            # its checked camera metadata paired through the final decision.
+            age = self._clock() - oldest_source_t  # E-84: age of the actual camera images
+            if age > prepared.machine._config.max_frame_gap_s:
+                raise RecaptureRejected(f"Bildsatz zu alt ({age:.2f} s). Bitte erneut aufnehmen.")
+            if not self._recapture_install_allowed(check):
+                return
+            # Readers hold _lock. The rebind announcement is excluded as well.
+            (self._machine, self._compensation, self._calibration_text,
+             self._base_at, self._base_metadata, self._reference_at,
+             self._reference_metadata, self._active_reference,
+             self._reference_version, self._recapture, self._board_had_darts, self._seq, self._leer_binding) = replacement
+            self._ambiguity_episode = False
+            self._reference_confirmed, self._untrusted, self._confirm_hint_binding = True, False, None
 
         # A delivery failure cannot turn an installed reference into a rejection.
         try:
