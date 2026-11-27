@@ -166,6 +166,20 @@ class FakeProc:
         return sum(1 for m in self.sent if m.get("type") == "stop")
 
 
+def changed_binding(proc, match_id, after):
+    wait_for(lambda: any(m["type"] == "reset_visit" and m["binding"] > after
+                         and m["context"]["match_id"] == match_id for m in proc.sent),
+             timeout=2, what=f"neue Bindung für {match_id} im selben Prozess")
+    reset = next(m for m in proc.sent if m["type"] == "reset_visit" and m["binding"] > after
+                 and m["context"]["match_id"] == match_id)
+    rearm = next((m for m in proc.sent if m["type"] == "rearm" and m["binding"] == reset["binding"] - 1), None)
+    assert rearm is not None, "rearm muss dem reset_visit des neuen Spiels vorausgehen"
+    assert proc.sent.index(rearm) < proc.sent.index(reset)
+    assert type(rearm["binding"]) is int and type(reset["binding"]) is int
+    assert rearm["binding"] > after and rearm["context"]["match_id"] == match_id
+    return reset["binding"]
+
+
 class Spawner:
     def __init__(self):
         self.calls: list[list[str]] = []
@@ -854,28 +868,37 @@ def test_lines_without_attach_are_discarded_and_not_replayed(env):
     assert env.view().darts == ()              # nichts nachträglich zugeordnet
 
 
-def test_match_switch_restarts_worker_and_isolates_matches(env):
-    env.add_match(cfg("m2"))
+def test_match_switch_rearms_worker_and_isolates_matches(env):
+    other = env.add_match(cfg("m2"))
     env.start()
     env.ready()
     env.board(1, "LEER")
-    first = env.proc
+    proc = env.proc
+    old_binding = proc.binding()
     a_events = len(env.session.events)
+    b_before = other.state()
     assert env.bridge.attach("m2") is True
     assert env.bridge.status()["attached_match"] == "m2"
-    wait_for(lambda: len(env.spawner.procs) == 2, what="Neuer Lauf für neues Match")
-    assert first.stops() == 1 and first.returncode is not None
-    assert env.bridge.status()["run"] == 2
-    first.feed({"type": "dart", "seq": 99, "quality": "SICHER", "segment": "T20",
-                "x_mm": 0, "y_mm": 0, "spread_mm": 0, "wire_distance_mm": 0, "cameras": []})
-    env.ready()
-    env.board(1, "LEER")
-    env.dart(2, "S5")
+    binding = changed_binding(proc, "m2", old_binding)
+    assert proc.bindings()[-1]["visit_id"] == "v0001"
+    assert env.bridge.status()["ready"] is False
+    env.line({"type": "status", "ready": True, "binding": binding})
+    stale = env.counters["stale"]
+    env.board(2, "LEER", binding=old_binding)
+    env.dart(3, "T20", binding=old_binding)
+    assert env.counters["stale"] == stale + 2
+    env.dart(4, "T20", binding=binding)
+    assert other.state() == b_before and not other.state().armed
+
+    env.board(5, "LEER", binding=binding)
+    assert other.state().armed
+    env.dart(6, "S5", binding=binding)
     assert len(env.session.events) == a_events           # Match A unberührt
-    other = env.sessions["m2"]
     assert [d.raw_segment.code for d in other.state().darts] == ["S5"]
-    assert all(i.startswith(f"live:{BOOT_ID}:2:") for i in env.live_ids(other))
-    wait_for(lambda: env.spawner.procs[-1].resets()[:1] == ["v0001"], what="Reset für m2")
+    assert env.live_ids(other) == [f"live:{BOOT_ID}:1:5", f"live:{BOOT_ID}:1:6"]
+    assert len(env.spawner.calls) == 1 and env.spawner.procs == [proc]
+    assert proc.stops() == 0 and proc.poll() is None
+    assert env.bridge.status()["run"] == 1 and env.counters["restarts"] == 0
 
 
 def test_reattach_same_match_does_not_restart(env):
