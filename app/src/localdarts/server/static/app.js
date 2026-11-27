@@ -166,7 +166,12 @@ function currentReferenceResult(local, remote) {
 
 function referenceMessage(live, active, result) {
   if (!hasReferenceBinding(live)) return "";
-  let message = app.referenceNotice || result?.message || "";
+  const notice = app.referenceNotice;
+  if (notice && (notice.contextId !== live.reference_context_id
+      || notice.requestId !== result?.request_id || notice.state !== result?.state)) {
+    app.referenceNotice = null;
+  }
+  let message = app.referenceNotice?.message || result?.message || "";
   const previous = boundReferenceRequest(app.referenceExpired, live);
   if (previous && previous !== active && result === active?.result
       && referenceTerminal(previous.result) && !referenceTerminal(result)) {
@@ -1283,8 +1288,11 @@ function buildPad() {
   const referenceDialog = $("reference-confirm");
   $("reference-recapture").addEventListener("click", () => {
     if ($("reference-recapture").disabled) return;
+    const live = app.live;
+    const local = boundReferenceRequest(app.referenceActive, live);
     app.referenceContext = { matchId: app.matchId, revision: app.state.revision,
-      referenceContextId: app.live.reference_context_id };
+      referenceContextId: live.reference_context_id,
+      referenceResult: currentReferenceResult(local, remoteReference(live)) };
     referenceDialog.showModal();
     $("reference-no").focus();
   });
@@ -1297,8 +1305,12 @@ function buildPad() {
     const staleContext = context && context.referenceContextId !== app.live?.reference_context_id;
     if (!context || staleContext || context.matchId !== app.matchId || context.revision !== app.state?.revision
         || $("reference-recapture").disabled) {
-      app.referenceNotice = staleContext ? "Ansicht veraltet – bitte Leerbild erneut bestätigen."
-        : "Spielstand oder Live-Status geändert. Leerbildaufnahme erneut öffnen.";
+      const result = staleContext ? null : context?.referenceResult;
+      app.referenceNotice = {
+        contextId: app.live?.reference_context_id, requestId: result?.request_id, state: result?.state,
+        message: staleContext ? "Ansicht veraltet – bitte Leerbild erneut bestätigen."
+          : "Spielstand oder Live-Status geändert. Leerbildaufnahme erneut öffnen.",
+      };
       renderLive();
       return;
     }
