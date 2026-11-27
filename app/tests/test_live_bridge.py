@@ -61,7 +61,7 @@ COUNTER_KEYS = {
 }
 STATUS_KEYS = {
     "enabled", "running", "ready", "reason", "cameras", "calibration",
-    "attached_match", "counters", "run", "automation", "notice",
+    "attached_match", "counters", "run", "automation", "notice", "reference_context_id",
 }
 BOOT_ID = "test-boot"
 

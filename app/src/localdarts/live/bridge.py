@@ -289,12 +289,13 @@ class LiveBridge:
                 "stderr": self._stderr,
                 "last_detection": copy.deepcopy(self._last_detection),
                 "reference_recapture": copy.deepcopy(self._reference_recapture),
+                "reference_context_id": self._reference_context_id(run),
                 "board_evidence": self._board_evidence,
                 "visit_guard": _VISIT_GUARD_NOTICE if self._attached in self._reference_visit_guards else None,
             }
 
     def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int,
-                           request_id: str | None = None) -> dict:
+                           request_id: str | None = None, reference_context_id: str | None = None) -> dict:
         if request_id is None:
             request_id = uuid4().hex
         if not isinstance(request_id, str) or re.fullmatch(r"[0-9a-f]{32}", request_id) is None:
@@ -307,6 +308,8 @@ class LiveBridge:
             view = session.state()
             with self._lock:
                 run = self._run
+                if reference_context_id is None or reference_context_id != self._reference_context_id(run):
+                    raise ValueError("Ansicht veraltet – bitte Leerbild erneut bestätigen.")
                 if (self._attached != match_id or run is None or run.match_id != match_id
                         or not run.ready or run.retiring or self._stopped.is_set() or self._automation != "aktiv"
                         or view.revision != base_revision or getattr(view.status, "name", "") != "LAEUFT"):
@@ -540,6 +543,11 @@ class LiveBridge:
         run.binding += 1
         run.mode_binding = run.binding
         run.post({"type": kind, "binding": run.binding, **fields})
+
+    def _reference_context_id(self, run: _Run | None) -> str | None:
+        if run is None:
+            return None
+        return f"{self._boot_id}:{run.number}:{run.mode_binding}"
 
     def _sync_visit(self, match_id: str | None = None) -> None:
         with self._lock:
