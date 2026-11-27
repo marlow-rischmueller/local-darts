@@ -249,4 +249,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   bleibt). E-83 zusätzlich uncommittet in Worktree-DECISIONS kopiert (Codex muss es lesen; beim Merge identisch).
 - Nachbesserung 2 `16b5a53` (E-83-Schlusstor, Alter am Entscheidungspunkt; Kennzahlen bei früher Ablehnung; rot→grün).
   Worktree-Kopie von E-83 wieder verworfen. Manager allein: reference_recapture 125, p12a 13 grün.
-- **Laufend:** Review 3 Codex frisch (`p12b2-review-3.md`). Bei nein: Paket stoppen, Design neu bewerten.
+- Review 3 (`p12b2-review-3.md`): nein – B: Alter am Tor über Lesezeit `at` statt Kamerazeit (meine E-83-(b)-Formulierung
+  ungenau); W: Stop nicht atomar (unkritisch); W: OpenCV unter `_rebind_lock` kann `stop` blockieren. Design-Neubewertung:
+  Entwurf trägt; Reviews jagten zunehmend Ereignisse *nach* dem autorisierenden Bild → **E-84** Garantieumfang +
+  Präzisierung (b). Branch hat Hauptlinie gemergt (`c482476`, Docs).
+- **Laufend:** Nachbesserung 3 eng (`.local/prompts/p12b2-impl-4.md` → `p12b2-impl-4.log`), danach Review 4 fokussiert
+  mit E-84 als Maßstab.
