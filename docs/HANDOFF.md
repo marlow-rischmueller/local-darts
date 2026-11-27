@@ -273,6 +273,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   `standby`-Feld, Standby-Ausfall in Statuszeile (Hub `publish(None)` an alle), CSP `img-src data:`. Snapshot SIMULIERT
   ~126 KB, Median 88 ms. Manager im Worktree: rearm 15, snapshot 5, reference_recapture 125, p12a 13, object_veto 26.
 - Review 1 (Codex frisch): FREIGABE nein – B1 Snapshot (168 KB JSONL) schreibt synchron in Kameraschleife unter `_out_lock`, kann bei langsamem Bridge-Leser Schleife/Kommandos blockieren; W1 Standby-Broadcast trägt Spieldaten des Vorspiels; W2 alte Ansicht pollt nach Spielwechsel weiter; G1 Grund doppelt.
-- **Laufend:** Nachbesserung Codex Sol high frisch (`p12c-impl-2.md`): Schreib-Thread mit Warteschlange als einzige Worker-Ausgabe, Kodierung außerhalb der Schleife, kleinere Bilder; W1/W2/G1. Danach Review 2 frisch. A1-Auftrag bereit (`.local/prompts/a1-impl-1.md`).
+- **Laufend:** Nachbesserung Codex Sol high frisch (`p12c-impl-2.md`): Schreib-Thread mit Warteschlange als einzige Worker-Ausgabe, Kodierung außerhalb der Schleife, kleinere Bilder; W1/W2/G1. Codex-5h-Limit 20:57 (Reset 22:26), Zwischenstand WIP `1368666` im Worktree, Session `01a21e88-ef2b-73a1-81ad-96438e971d5a` wird danach fortgesetzt. Danach Review 2 frisch. A1-Auftrag bereit (`.local/prompts/a1-impl-1.md`).
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
   formulieren (E-83/E-84), sonst jagen Reviews Zeitfenster Runde für Runde.
