@@ -48,4 +48,15 @@ Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`
 - P1.2a integriert (`4f0d67f`, Opus-Review + Nachbesserung 1, Manager-Diff): Leer-Referenz nach Start/Neustart erst nach
   Nutzerbestätigung („Leerbild neu aufnehmen“), Einregelzeit 8 s ab erstem Bildsatz (E-79). Nach Merge einzeln grün:
   Vision p12a 13, live_worker 57, reference_recapture 125, pk19c 18, live 69; App confirm 2, restart_guard 13, live_bridge
-  70, reference_recapture 73, server_api 111, pk16k 36; Node 437. Volle Suiten + Safety-Sweep: ausstehend (seriell).
+  70, reference_recapture 73, server_api 111, pk16k 36; Node 437.
+- P1.2b Schritt 1 integriert (`bb6cbfb`, Opus-Review Freigabe, E-80): reine Funktion `detection/object_veto.py`,
+  Messwerkzeug `vision/tools/veto_measure.py`; noch nicht im Live-Betrieb angebunden (Schritt 2).
+
+## Vergleichspunkt 27.11.2026 (Code `bb6cbfb` = `dfbd0c8` + P1.2b, SIMULIERT/REPLAY, `.local/verify-dfbd0c8/`)
+Jede Testdatei in eigenem Prozess, seriell (Speicherschutz; freier RAM ≥ 10 GB), 09:57–11:07, Summen aus JUnit je Datei.
+- Vision mit Echtdaten (74 Dateien inkl. Safety-Sweep): **4704 bestanden, 3 Skip, 4 xfail, 0 rot**.
+- App (60 Dateien, davon 2 Hilfsdateien ohne Tests): **1932 bestanden, 4 Skip, 1 rot** = Timing-Flake
+  `test_keyboard_entry_browser.py::test_single_digit_sends_immediately_and_multiplier_resets` (Datei danach 5/5 grün,
+  `keyboard-wdh.txt`). Node **437/437**.
+- Vorlauf `42a7d6b` (26.11.): Vision vollständig, 4 rot in `test_pk16j_replay.py` durch `git rev-parse` Exit `0xC0000142`
+  (Prozessstart bei Speichermangel), einzeln 56/56 grün; App abgebrochen (Speicherschutz) → durch diesen Lauf ersetzt.
