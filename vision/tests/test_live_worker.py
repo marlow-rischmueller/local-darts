@@ -822,10 +822,10 @@ def _synchronous_worker(*, confirmed=True, reference=EMPTY):
 
 def use_synchronous_output(worker):
     """Collect queued lines in unit tests that drive the worker without run()."""
-    def enqueue(lines, *, snapshot_complete=False):
+    def enqueue(lines, *, release_slot=None):
         worker._stdout.writelines(lines)
-        if snapshot_complete:
-            worker._snapshot_slot.release()
+        if release_slot is not None:
+            release_slot.release()
 
     worker._enqueue_output = enqueue
 

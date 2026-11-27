@@ -169,19 +169,62 @@ def test_standby_broadcast_contains_only_camera_and_worker_status(tmp_path):
 def test_direct_match_switch_notifies_previous_match_without_new_match_data(tmp_path):
     spawner = Spawner()
     app = _app(tmp_path, spawner)
+    bridge = app.state.live
     with make_client(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        new = new_match(client)["match_id"]
         old = new_match(client)["match_id"]
         wait_for(lambda: spawner.procs, what="Fake-Worker")
-        spawner.procs[0].binding()
-        with client.websocket_connect(f"{WS_BASE}/ws/matches/{old}", headers=OWN_ORIGIN) as ws:
-            assert ws.receive_json()["type"] == "state"
-            assert ws.receive_json()["live"]["attached_match"] == old
-            new = new_match(client)["match_id"]
-            update = pool.submit(ws.receive_json).result(timeout=1)
+        proc = spawner.procs[0]
+        wait_for(lambda: proc.bindings() and proc.bindings()[-1]["context"]["match_id"] == old,
+                 what="Bindung an das bisherige Spiel")
+        old_binding = proc.binding()
+        bridge._publish_status(last_detection={"match_id": old, "visit_id": "v0001"},
+                               reference_recapture={"state": "failed", "match_id": old, "visit_id": "v0001"})
+        with (client.websocket_connect(f"{WS_BASE}/ws/matches/{old}", headers=OWN_ORIGIN) as old_ws,
+              client.websocket_connect(f"{WS_BASE}/ws/matches/{new}", headers=OWN_ORIGIN) as new_ws):
+            assert old_ws.receive_json()["type"] == new_ws.receive_json()["type"] == "state"
+            initial = old_ws.receive_json()["live"]
+            assert initial["attached_match"] == old
+            assert initial["last_detection"]["match_id"] == initial["reference_recapture"]["match_id"] == old
+            assert "last_detection" not in new_ws.receive_json()["live"]
+            assert bridge.attach(new)
+            update = pool.submit(old_ws.receive_json).result(timeout=1)
             assert update["type"] == "live"
             assert set(update["live"]) == {"enabled", "running", "ready", "standby", "reason", "cameras", "calibration"}
             assert update["live"]["standby"] is False
-            assert client.get("/api/live").json()["attached_match"] == new
+            update = pool.submit(new_ws.receive_json).result(timeout=1)
+            assert update["type"] == "live" and update["live"]["attached_match"] == new
+            assert update["live"]["last_detection"] is None and update["live"]["reference_recapture"] is None
+            _server_line(bridge, proc, {"type": "dart", "binding": old_binding, "seq": 1, "quality": "KEIN_TREFFER"})
+            assert client.get("/api/live").json()["last_detection"] is None
+
+
+def test_source_start_error_in_standby_reaches_an_open_match_view(tmp_path):
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    bridge = app.state.live
+    with make_client(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        mid = new_match(client)["match_id"]
+        wait_for(lambda: spawner.procs, what="Fake-Worker")
+        proc = spawner.procs[0]
+        proc.binding()
+        with client.websocket_connect(f"{WS_BASE}/ws/matches/{mid}", headers=OWN_ORIGIN) as ws:
+            assert ws.receive_json()["type"] == "state"
+            assert ws.receive_json()["type"] == "live"
+            assert bridge.detach(mid)
+            assert ws.receive_json()["live"]["reason"] == "kein Spiel"
+            wait_for(lambda: any(m["type"] == "standby" for m in proc.sent), what="Standby")
+            binding = proc.sent[-1]["binding"]
+            _server_line(bridge, proc, {"type": "error", "code": "quelle_start", "binding": binding - 1,
+                                       "message": "Anschluss fehlt"})
+            reason = "Bildquelle nicht startbar: Anschluss fehlt"
+            assert client.get("/api/live").json()["reason"] == reason
+            update = pool.submit(ws.receive_json).result(timeout=1)["live"]
+            assert update["running"] and update["standby"] and update["reason"] == reason
+            for status_reason in (reason, "kein Spiel"):
+                _server_line(bridge, proc, {"type": "status", "binding": binding, "ready": False,
+                                           "reason": status_reason, "cameras": {}})
+                assert client.get("/api/live").json()["reason"] == reason
 
 
 def test_snapshot_busy_reply_reaches_http_without_waiting_for_timeout(tmp_path):

@@ -82,6 +82,12 @@ test("Standby nennt nach einem Neustart 'kein Spiel' einmal und zeigt den echten
     "Kameras im Standby · kein Spiel · Worker beendet");
 });
 
+test("Standby zeigt einen Quellenstartfehler bei laufendem Worker und ohne Kamerastatus einmal", () => {
+  const reason = "Bildquelle nicht startbar: Anschluss fehlt";
+  assert.equal(cameraOverall({ enabled: true, running: true, ready: false, standby: true, reason }),
+    `Kameras im Standby · kein Spiel · ${reason}`);
+});
+
 test("unbestätigte Kamerazuordnung (Quelle meldet IDENTITAET_UNBESTAETIGT) ist nie OK", () => {
   const live = { cameras: { S15: { status: "IDENTITAET_UNBESTAETIGT", fps: 30 } } };
   const [row] = cameraRows(live, trackCameras({}, live, 0), 0);
