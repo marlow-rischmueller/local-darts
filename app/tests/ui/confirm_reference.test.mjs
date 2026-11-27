@@ -172,3 +172,43 @@ test("a new local recapture takes precedence over the previous server result", a
   await ui.advanceTime(6000);
   assert.equal(snapshots(ui).length, 2);
 });
+
+test("only recapture messages from the current match and worker context are shown", async () => {
+  const ui = await liveHarness(state, live, { initialLive: true });
+  const message = "Leerbild abgelehnt";
+  const result = { request_id: "own", match_id: "m1", reference_context_id: "worker-a", state: "failed", message };
+  const update = (reference_recapture) => ui.message({
+    type: "live", live: { ...live, board_evidence: null, reference_recapture },
+  });
+  const notice = ui.nodes.get("reference-status");
+  await update({ ...result, match_id: "m2" });
+  assert.equal(notice.hidden, true);
+  await update({ ...result, reference_context_id: "worker-b" });
+  assert.equal(notice.hidden, true);
+  await update(result);
+  assert.equal(notice.hidden, false);
+  assert.equal(notice.textContent, message);
+});
+
+test("a switch on another device clears the local hint and stops polling with a request in flight", async () => {
+  let deliverSnapshot;
+  let completeRecapture;
+  const ui = await liveHarness(state, live, { initialLive: true,
+    postResponse: () => new Promise((resolve) => { completeRecapture = resolve; }),
+    snapshotResponse: () => new Promise((resolve) => { deliverSnapshot = resolve; }) });
+  assert.equal(snapshots(ui).length, 1);
+  await ui.click("reference-recapture");
+  await ui.click("reference-yes");
+  assert.match(ui.nodes.get("reference-status").textContent, /angefordert/);
+  await ui.message({ type: "live", live: { enabled: true, running: true, ready: false, standby: false,
+    reason: "", cameras: {}, calibration: "" } });
+  assert.equal(ui.nodes.get("reference-status").hidden, true);
+  assert.doesNotMatch(ui.nodes.get("turn-status").textContent, HINT);
+  assert.equal(ui.nodes.get("reference-snapshot").hidden, true);
+  deliverSnapshot(response(snapshot));
+  completeRecapture(response({ state: "failed", message: "Verspätete Antwort" }));
+  await ui.advanceTime(6000);
+  assert.equal(snapshots(ui).length, 1);
+  assert.equal(ui.nodes.get("reference-snapshot").children.length, 0);
+  assert.equal(ui.nodes.get("reference-status").hidden, true);
+});

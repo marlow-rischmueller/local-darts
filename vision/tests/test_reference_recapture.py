@@ -133,9 +133,11 @@ def test_missing_set_while_request_is_queued_also_locks_normal_machine(tmp_path)
     import io
     from machine_helpers import make_calibrations, render_all
     from localdarts_vision.live import _Worker, build_parser
+    from test_live_worker import use_synchronous_output
     args = build_parser().parse_args(["--calibration-dir", str(tmp_path)])
     output = io.StringIO()
     worker = _Worker(args, io.StringIO(), output, io.StringIO(), None, lambda: 2.0, None)
+    use_synchronous_output(worker)
     worker._calibrations = make_calibrations()
     machine = SpyMachine(worker._calibrations)
     machine.set_empty_reference(render_all(EMPTY, 3, 0))

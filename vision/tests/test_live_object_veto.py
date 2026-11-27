@@ -483,6 +483,8 @@ def test_v2_empty_board_archives_exact_checked_candidate(start_worker, board, mo
 
 def test_v3_one_camera_veto_keeps_previously_confirmed_reference(start_worker, board):
     worker, subject = start_worker(confirmed=True)
+    wait_until(lambda: any(m.get("board") == "LEER" and m.get("binding") == 1
+                           for m in worker.messages("board")), "LEER vor der neuen Aufnahme")
     old = subject._machine, subject._machine._empty, subject._reference_at
     before = len(worker.messages())
     frames = {**board[1], "S16": board[2]["S16"]}

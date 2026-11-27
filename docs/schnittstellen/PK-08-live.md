@@ -347,13 +347,17 @@ Die Protokollversion bleibt 1.
 |---|---|---|
 | Server an Worker | `snapshot` | `request_id` (nichtleere Zeichenkette) |
 | Worker an Server | `snapshot` | `request_id` (Echo), `cameras` (Kamera-ID → `{status, at, jpeg, reason}`) |
+| Worker an Server, während ein Snapshot aussteht | `snapshot` | `request_id` (Echo), `available: false`, `reason` |
 
-- Der Worker beantwortet die Anfrage im normalen Lesetakt, auch im Standby. Die Vorschau
-  verwendet den gelesenen Satz. Bei einem unvollständigen Satz kann die Echtquelle bereits
-  gepufferte Einzelbilder mit bestätigter Gerätegeneration liefern. Es gibt keinen
-  zusätzlichen Kameraaufruf. Die Antwort hat weder `seq` noch `binding`.
+- Die Kameraschleife hinterlegt Bildreferenzen und Zeitstempel aus dem letzten Leseschritt,
+  auch im Standby. Bei einem unvollständigen Satz verwendet die Vorschau bereits gepufferte
+  Einzelbilder mit bestätigter Gerätegeneration. Ein Hilfsthread kodiert die Bilder.
+- Ein Schreib-Thread gibt die JSONL-Zeilen in Reihenfolge der Warteschlange aus und leert
+  sie beim Beenden innerhalb der Stoppfrist. Der Worker hält höchstens einen Snapshot von
+  der Annahme bis zum Flush seiner Antwort. Währenddessen stellt er Ablehnungen für weitere
+  Anfragen sofort in die Ausgabewarteschlange.
 - Pro Kamera enthält `status` den Kamerastatus. Bei einem frischen Bild ist `at` seine
-  Aufnahmezeit in Unix-Sekunden, `jpeg` das Base64-kodierte JPEG (Breite höchstens 480 px,
+  Aufnahmezeit in Unix-Sekunden, `jpeg` das Base64-kodierte JPEG (Breite höchstens 320 px,
   Qualität 70) und `reason` gleich `null`. Bei fehlendem, älter als einer Sekunde erfasstem
   oder nicht kodierbarem Bild sind `at` und `jpeg` gleich `null` und `reason` enthält den Grund.
 - `GET /api/live/snapshot` antwortet mit `{available: true, cameras}` oder
@@ -363,7 +367,9 @@ Die Protokollversion bleibt 1.
   `Cache-Control: no-store`. Bilder bleiben in Worker, Bridge und Browser im Speicher.
 - `GET /api/live` und WebSocket-`live` enthalten `standby` (bool). Das Feld ist bei
   aktivierter Live-Strecke ohne Spielbindung wahr. Die Statuszeile meldet im Standby auch
-  Kamerastörungen. Offene Spielansichten erhalten aktualisierten Kamerastatus auch im Standby.
-  Die WebSocket-Statusmeldungen enthalten keine Vorschau.
+  Kamerastörungen. Im Standby und beim Wechsel der Live-Bindung erhält die bisherige Ansicht
+  die Felder `enabled`, `running`, `ready`, `standby`, `reason`, `cameras` und `calibration`.
+  Im Standby erhalten alle offenen Spielansichten diesen Kamerastatus. Eine Leerbildmeldung
+  gehört zu ihrer `match_id` und `reference_context_id`.
 - Die Vorschau ist lesend. Die Leerbildaufnahme prüft frische Bilder weiterhin über
   `reference_recapture` mit Objektveto und Schlusstor nach E-83/E-84.
