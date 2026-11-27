@@ -343,3 +343,18 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Ein vor dem Tor geworfener und wieder entfernter Dart ist kein Referenzfehler.
 - Verworfen: Kameraschleife während Veto/Archiv anhalten (blockiert Kommandos, E-80); weitere einzelne Zeitprüfungen
   an jeder Stelle (Ursache der Review-Schleife); Archiv asynchron (mehr Nebenläufigkeit, kein Sicherheitsgewinn).
+
+## E-84 (27.11.2026, Manager): Garantieumfang der Leerbild-Aufnahme; E-83 (b) präzisiert
+- Anlass: P1.2b2-Review 3 (nein). Befund B: Alter am Schlusstor über Lesezeit `at` statt Kamera-Aufnahmezeit gemessen.
+- Präzisierung E-83 (b): maßgeblich ist das Alter der **Kamerabilder** des autorisierenden Satzes:
+  `clock() - min(source_t)` ≤ `max_frame_gap_s` zum Entscheidungszeitpunkt (gleiche monotone Uhr).
+- Teure Prüfungen (Vollbildvergleich) vor `_rebind_lock`; unter dem Lock nur billige Prüfungen (Alter, Bindung, Stop,
+  Frist, Kamerastatus), damit `stop` nie hinter OpenCV wartet.
+- **Garantieumfang:** Die Aufnahme garantiert, dass (1) die neue Referenz kein Objekt enthält (Veto + Vollbildvergleich
+  aller verwendeten Sätze) und (2) der jüngste geprüfte Satz höchstens `max_frame_gap_s` alt und leer war. Ein Objekt,
+  das **danach** ins Board kommt, ist ein neues Ereignis gegenüber einer leeren Referenz und wird von der normalen
+  Erkennung behandelt wie jeder Wurf nach `LEER`; seine Erkennbarkeit (z. B. sehr dünne Änderung unter der
+  Bewegungsschwelle) ist eine allgemeine Erkennungsgrenze, kein Befund dieses Pakets. Stop während des Austauschs ist
+  unkritisch, solange danach nichts ausgegeben wird.
+- Verworfen: Zustand „Board zum Ausgabezeitpunkt leer“ garantieren (physikalisch nicht erreichbar, jede Prüfung hat ein
+  Bildalter); Kameraschleife bis zur Ausgabe anhalten (E-80).
