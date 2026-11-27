@@ -917,9 +917,10 @@ class _Worker:
                 self._recapture = None
 
     def _recapture_timeout(self):
-        if self._recapture and time.monotonic() - self._recapture["check"].started >= ReferenceRecapture.TIMEOUT_S:
-            message = ("Zeitüberschreitung während Objektprüfung; Leerbild abgebrochen."
-                       if "candidate" in self._recapture else
+        pending = self._recapture
+        if pending and time.monotonic() - pending["check"].started >= ReferenceRecapture.TIMEOUT_S:
+            message = ("Zeitüberschreitung während Objektprüfung. Leerbild abgebrochen."
+                       if "candidate" in pending else
                        "Zeitüberschreitung: Bewegung oder keine frischen Bilder aller Kameras; mindestens 1 s Ruhe erforderlich.")
             self._end_recapture("failed", message)
 
@@ -929,7 +930,7 @@ class _Worker:
                 detail = self._veto_context_errors.get(cid, "Prüfkontext fehlt")
                 raise RecaptureRejected(f"Objektprüfung nicht möglich (Kamera {cid}: {detail}).")
         if self._veto_thread is not None and self._veto_thread.is_alive():
-            raise RecaptureRejected("Vorherige Objektprüfung läuft noch; bitte erneut aufnehmen.")
+            raise RecaptureRejected("Vorherige Objektprüfung läuft noch. Bitte erneut aufnehmen.")
         contexts = self._veto_contexts
         result = Future()
 
@@ -992,7 +993,7 @@ class _Worker:
                 check.observe_freshness(metadata, at)
                 prepared.machine.feed(frames, at)
                 if not prepared.machine.confirmed_empty:
-                    raise RecaptureRejected("Bewegung während Objektprüfung; Leerbild abgebrochen.")
+                    raise RecaptureRejected("Bewegung während Objektprüfung. Leerbild abgebrochen.")
             if not prepared.veto.done():
                 return
             try:
