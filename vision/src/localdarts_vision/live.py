@@ -69,17 +69,6 @@ AMBIGUITY_CAPTURE_LIMIT = "ambiguity_capture_limit"
 SourceFactory = Callable[[Sequence[int]], Any]
 
 
-@dataclasses.dataclass(frozen=True)
-class _ConfirmedReference:
-    frames: dict
-    calibrations: dict
-    compensation: dict
-    at: float
-    metadata: dict
-    generations: dict
-    capture_ref: dict
-
-
 class _ReferenceOutputError(CaptureError):
     """Carry a terminal reply across a failed journal write without a stale request."""
     def __init__(self, cause, result):
@@ -179,8 +168,6 @@ class _Worker:
         self._recapture_seen: set[str] = set()
         self._reference_pending_input = False
         self._reference_pending_inputs = 0
-        self._confirmed_reference: _ConfirmedReference | None = None
-
         self._binding = 0
         self._seq = 0
         self._calibrations: dict = {}
@@ -246,14 +233,8 @@ class _Worker:
         except Exception:  # noqa: BLE001
             return {}
 
-    def _reference_cameras_ok(self, cameras: dict) -> bool:
-        return all(cameras.get(cid, {}).get("status") in ("OK", "FRISCH") for cid in self._calibrations)
-
-    def _status(self, ready: bool, reason: str, *, force: bool = False, cameras: dict | None = None) -> None:
-        if cameras is None:
-            cameras = self._camera_status()
-        if self._confirmed_reference is not None and not self._reference_cameras_ok(cameras):
-            self._confirmed_reference = None
+    def _status(self, ready: bool, reason: str, *, force: bool = False) -> None:
+        cameras = self._camera_status()
         key = (ready, reason, self._calibration_text, tuple(sorted((k, v["status"]) for k, v in cameras.items())))
         now = time.monotonic()
         if not force and key == self._status_key and now - self._status_sent < HEARTBEAT_S:
@@ -759,8 +740,6 @@ class _Worker:
         complete = self._complete(frames)
         if complete:
             self._track_settle(at)
-        else:
-            self._confirmed_reference = None
         if self._standby:
             self._status(False, "kein Spiel")
             return
@@ -827,18 +806,12 @@ class _Worker:
     def _track_settle(self, at: float) -> None:
         """P1.2a: Einregelzeit ab dem ersten vollständigen Bildsatz; neue Generation einer Kamera beginnt sie neu."""
         try:
-            metadata = self._source_metadata()
-            generations = {str(cid): info.get("generation") for cid, info in metadata.items()
+            generations = {str(cid): info.get("generation") for cid, info in self._source_metadata().items()
                            if isinstance(info, dict)}
         except Exception:  # noqa: BLE001 - ohne lesbare Generationen konservativ: Einregelzeit beginnt neu
-            metadata, generations = {}, None
+            generations = None
         if self._settle_since is None or generations is None or generations != self._settle_generations:
             self._settle_since, self._settle_generations = at, generations
-        confirmed = self._confirmed_reference
-        if confirmed is not None and (generations != confirmed.generations or any(
-                type(generation) is not int or metadata[cid].get("identity_valid") is not True
-                for cid, generation in generations.items())):
-            self._confirmed_reference = None
 
     def _source_metadata(self) -> dict:
         provider = getattr(self._source, "frame_metadata", None)
@@ -985,9 +958,6 @@ class _Worker:
             if time.monotonic() - pending["check"].started >= ReferenceRecapture.TIMEOUT_S:
                 raise RecaptureRejected("Zeitüberschreitung während Archivierung; Leerbild abgebrochen.")
             pending["check"].ensure_unchanged(self._source_metadata())
-            confirmed_reference = _ConfirmedReference(
-                dict(candidate._empty), dict(candidate._calibrations), compensation, at, metadata,
-                {cid: metadata[cid]["generation"] for cid in self._calibrations}, ref)
             with self._rebind_lock:
                 if self._pending_rebinds:
                     raise RecaptureRejected("Spielbindung während Archivierung geändert; Leerbild abgebrochen.")
@@ -1005,7 +975,6 @@ class _Worker:
                 self._ambiguity_episode = False  # PK-19c: neues Leerbild (LEER/leerbild_neu) beendet die Sperrepisode
                 # P1.2a: Nutzerbestätigung plus geprüfte Aufnahme; LEER/leerbild_neu hebt wie jedes LEER die Sperre auf.
                 self._reference_confirmed, self._untrusted, self._confirm_hint_binding = True, False, None
-                self._confirmed_reference = confirmed_reference
         except CaptureError as exc:
             self._capture_failed(exc)  # includes rejection; old complete state remains installed
             return
@@ -1070,10 +1039,8 @@ class _Worker:
             self._emit(message)
             self._leer_binding = self._binding
 
-    def _missing_reason(self, cameras: dict | None = None) -> str:
-        if cameras is None:
-            cameras = self._camera_status()
-        bad = {name: info["status"] for name, info in cameras.items() if info["status"] != "OK"
+    def _missing_reason(self) -> str:
+        bad = {name: info["status"] for name, info in self._camera_status().items() if info["status"] != "OK"
                and info["status"] != "FRISCH"}
         detail = ", ".join(f"{name}: {state}" for name, state in sorted(bad.items()))
         return "Bildsatz unvollständig" + (f" ({detail})" if detail else "")
@@ -1094,40 +1061,25 @@ class _Worker:
         return machine, compensation, drift
 
     def _arm(self, frames: dict, at: float) -> None:
-        """Drift gegen die Referenz prüfen (nur im Speicher), Automaten bauen, Leer-Referenz setzen."""
-        confirmed = self._confirmed_reference
+        """Drift prüfen und den Automaten mit unbestätigter Leer-Referenz aufbauen."""
         try:
-            if confirmed is None:
-                machine, compensation, drift = self._prepare_machine(frames)
-                reference_at, metadata = at, self._source_metadata()
-            else:
-                machine = DetectionMachine(confirmed.calibrations)
-                machine.set_empty_reference(confirmed.frames)
-                compensation = confirmed.compensation
-                drift = max(info["drift_px"] for info in compensation.values())
-                reference_at, metadata = confirmed.at, confirmed.metadata
+            machine, compensation, drift = self._prepare_machine(frames)
+            metadata = self._source_metadata()
         except Exception as exc:  # noqa: BLE001 - CalibrationError, cv2.error, ValueError
             self._next_arm = at + RETRY_ARM_S
             self._calibration_text = "Kompensation fehlgeschlagen"
             self._status(False, f"Kompensation fehlgeschlagen: {exc}")
             self._note(f"Kompensation fehlgeschlagen: {exc!r}")
             return
-        cameras = self._camera_status() if confirmed is not None else None
-        if cameras is not None and not self._reference_cameras_ok(cameras):
-            self._confirmed_reference = None
-            self._status(False, self._missing_reason(cameras), cameras=cameras)
-            return
         self._machine = machine
         self._compensation = compensation
         if self._shutting_down.is_set():
             return
-        self._track_base(reference_at, metadata)
-        self._reference_at, self._reference_metadata = reference_at, metadata
+        self._track_base(at, metadata)
+        self._reference_at, self._reference_metadata = at, metadata
         self._reference_version = getattr(machine, "reference_version", 0)
-        self._reference_confirmed = confirmed is not None
-        self._active_reference = confirmed.capture_ref if confirmed is not None else None
         self._calibration_text = f"{len(self._calibrations)} Kameras, Drift höchstens {drift:.1f} px"
-        self._status(True, "", force=True, cameras=cameras)
+        self._status(True, "", force=True)
 
     def _source_failed(self, exc: Exception) -> None:
         with self._lock:
@@ -1146,7 +1098,6 @@ class _Worker:
 
     def _lose(self, at: float) -> None:
         """Bereitschaft verloren: Automat sperren (UNBEKANNT) und bis zur nächsten Marke nichts werten."""
-        self._confirmed_reference = None
         try:
             self._end_recapture("failed", "Bildquelle ausgefallen; Leerbild abgebrochen.")
             if self._machine is not None:
