@@ -15,7 +15,7 @@ class RecaptureRejected(ValueError):
 
 
 class ReferenceRecapture:
-    TIMEOUT_S = 10.0
+    TIMEOUT_S = 12.0
     MIN_FRAMES = 3
 
     def __init__(self, machine, metadata, at):
@@ -60,8 +60,10 @@ class ReferenceRecapture:
                     or (generation, stamp) != self.previous[cid]):
                 raise RecaptureRejected(f"Kamera {cid}: Kameradaten während Archivierung geändert oder ungültig; Leerbild abgebrochen.")
 
-    def observe_freshness(self, metadata, at):
-        if at <= self.last_at or at - self.last_at > self.probe._config.max_frame_gap_s:
+    def observe_freshness(self, metadata, at, *, processing_s=0.0):
+        # Subtract only time the worker spent processing the prior set before it
+        # could read again. The age of every newly delivered image is still bounded.
+        if at <= self.last_at or at - self.last_at - processing_s > self.probe._config.max_frame_gap_s:
             raise RecaptureRejected("Bildlücke oder ungültige Zeitfolge; Leerbild abgebrochen.")
         stamps = self._stamps(metadata, at)
         for cid, (generation, stamp) in stamps.items():

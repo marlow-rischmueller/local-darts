@@ -13,7 +13,9 @@ import pytest
 
 from calib_helpers import render_scene, tilted_homography, write_board_json
 from localdarts_vision import live
+from localdarts_vision.calibration import compensate
 from localdarts_vision.detection import object_veto
+from localdarts_vision.live_capture import CaptureStore
 from localdarts_vision.recording.format import decode_png
 from test_live_worker import Worker, isolated, wait_until  # noqa: F401 - fixture
 from test_object_veto import REAL, RUN, _line
@@ -106,6 +108,115 @@ def no_new_empty(worker, since):
                 if m.get("board") == "LEER" or m.get("evidence") == "leerbild_neu"]
 
 
+@pytest.fixture
+def thin_change(board):
+    empty = board[1]
+    image = empty["S16"].copy()
+    mask = np.zeros(image.shape[:2], np.uint8)
+    cv2.line(mask, (500, 360), (600, 360), 255, 1)
+    image[mask != 0] = 120
+    return {**empty, "S16": image}
+
+
+def test_b1_thin_change_during_veto_prevents_installation(start_worker, board, blocked_veto, thin_change):
+    worker, subject = start_worker()
+    old = subject._machine
+    before = len(worker.messages())
+    entered, release, returned, _ = blocked_veto
+    empty, changed = board[1], thin_change
+    assert not old._moved(empty, changed), "Änderung muss unter der verkleinerten Bewegungsschwelle bleiben"
+    probe = live.DetectionMachine(subject._calibrations)
+    probe.set_empty_reference(empty)
+    probe.feed(changed, 0.0)
+    assert probe._deviating_px("S16") > probe._config.empty_max_full_px
+    assert not probe._near_empty(strict=True)
+    del probe
+
+    request(worker)
+    feed(worker, empty, 10)
+    assert entered.wait(2), "Veto-Prüfung fehlt"
+    feed(worker, changed)
+    assert not returned.is_set()
+    release.set()
+    assert returned.wait(2)
+    done = finish(worker, changed)
+    assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"], done
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
+@pytest.mark.parametrize("thin", [False, True], ids=["dart", "duenner-dart"])
+def test_b2_dart_arriving_during_archive_prevents_installation(start_worker, board, blocked_veto,
+                                                              monkeypatch, thin_change, thin):
+    worker, subject = start_worker()
+    old = subject._machine
+    before = len(worker.messages())
+    entered, release, returned, _ = blocked_veto
+    occupied = thin_change if thin else board[2]
+    archiving, finish_archive = threading.Event(), threading.Event()
+    publish = CaptureStore.publish
+
+    def delayed_publish(store, **kwargs):
+        archiving.set()
+        assert finish_archive.wait(5), "Test hat die Archivierung nicht freigegeben"
+        return publish(store, **kwargs)
+
+    monkeypatch.setattr(CaptureStore, "publish", delayed_publish)
+    request(worker)
+    feed(worker, board[1], 10)
+    assert entered.wait(2)
+    release.set()
+    assert returned.wait(2)
+    worker.feed_at += 0.125
+    worker.source.push(worker.feed_at, board[1])
+    try:
+        assert archiving.wait(3), "Archivierung fehlt"
+        # Die Fake-Kameras liefern den Dart bereits während des blockierenden Archivs.
+        worker.feed_at += 0.125
+        worker.source.push(worker.feed_at, occupied)
+        assert terminal(worker) is None
+    finally:
+        finish_archive.set()
+    done = finish(worker, occupied)
+    feed(worker, occupied, 10)
+    events = [(m["type"], m.get("board"), m.get("evidence"), m.get("segment"))
+              for m in worker.messages()[before:] if m["type"] in ("board", "dart")]
+    assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"], (
+        done["state"], done["message"], events)
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
+def test_w1_deadline_is_checked_after_final_camera_metadata(start_worker, board, blocked_veto, monkeypatch):
+    worker, subject = start_worker()
+    old = subject._machine
+    before = len(worker.messages())
+    entered, release, returned, _ = blocked_veto
+    metadata = worker.source.frame_metadata
+    metadata_reads = []
+
+    def pending_metadata():
+        pending = subject._recapture
+        if pending is not None and "archive" in pending:
+            metadata_reads.append(worker.source.at)
+            if len(metadata_reads) == 3:
+                # _track_settle and the new frame's freshness check already ran.
+                pending["check"].started -= live.ReferenceRecapture.TIMEOUT_S
+        return metadata()
+
+    monkeypatch.setattr(worker.source, "frame_metadata", pending_metadata)
+    request(worker)
+    feed(worker, board[1], 10)
+    assert entered.wait(2)
+    release.set()
+    assert returned.wait(2)
+    done = finish(worker, board[1])
+    assert len(metadata_reads) == 3 and len(set(metadata_reads)) == 1
+    assert done["state"] == "failed" and "Zeitüberschreitung" in done["message"], done
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
 def test_v1_confirmed_request_with_steckenden_darts_blocks_weiter(start_worker, board, tmp_path, monkeypatch):
     root = Path(__file__).resolve().parents[2]
     monkeypatch.syspath_prepend(str(root / "app" / "src"))
@@ -172,29 +283,67 @@ def test_v1_confirmed_request_with_steckenden_darts_blocks_weiter(start_worker, 
         env.close()
 
 
-def test_v2_empty_board_archives_exact_checked_candidate(start_worker, board, monkeypatch):
-    worker, subject = start_worker()
+def test_v2_empty_board_archives_exact_checked_candidate(start_worker, board, monkeypatch, empty_case):
+    calibration, candidate = frames_for_case(board[0], board[1], empty_case)
+    worker, subject = start_worker(reference=candidate, calibration=calibration)
     old = subject._machine
-    candidate = board[1]
     later = {cid: cv2.subtract(image, (1, 1, 1, 0)) for cid, image in candidate.items()}
     checked = []
     started = threading.Event()
     evaluate = object_veto.evaluate_object_veto
+    prepare = subject._prepare_machine
+    publish = CaptureStore.publish
+    phase = {}
+
+    # Die Einregelzeit wurde per Quellzeit vorgespult. Ab der Anfrage läuft der
+    # Fake-Takt in Echtzeit, einschließlich Ruhezeit, SIFT und Archiv-I/O.
+    origin = time.monotonic() - worker.source.at
+
+    def deliver(frames):
+        time.sleep(0.1)
+        worker.source.push(time.monotonic() - origin, frames)
+        worker.settle()
+
+    def prepare_candidate(frames):
+        phase["prepare_started"] = time.perf_counter()
+        return prepare(frames)
 
     def measure(frames, contexts):
         checked.append(frames)
-        started.set()
         t0 = time.perf_counter()
+        phase["prepare"] = t0 - phase["prepare_started"]
+        started.set()
         try:
             return evaluate(frames, contexts)
         finally:
-            print(f"SIMULIERT V2 Objektprüfung (3 Kameras) {time.perf_counter() - t0:.3f} s")
+            phase["veto"] = time.perf_counter() - t0
 
+    def measure_archive(store, **kwargs):
+        t0 = time.perf_counter()
+        try:
+            return publish(store, **kwargs)
+        finally:
+            phase["archive"] = time.perf_counter() - t0
+
+    monkeypatch.setattr(subject, "_clock", lambda: time.monotonic() - origin)
+    monkeypatch.setattr(subject, "_prepare_machine", prepare_candidate)
+    monkeypatch.setattr(live, "compensate", compensate)
+    monkeypatch.setattr(CaptureStore, "publish", measure_archive)
     monkeypatch.setattr(object_veto, "evaluate_object_veto", measure)
+    t0 = time.perf_counter()
     request(worker)
-    feed(worker, candidate, 10)
+
+    def advance(frames):
+        if terminal(worker) is None:
+            deliver(frames)
+        return terminal(worker)
+
+    wait_until(lambda: advance(candidate) or started.is_set(), "Start der Objektprüfung", timeout=12)
     assert started.wait(2), "Veto-Prüfung fehlt"
-    done = finish(worker, later)
+    done = wait_until(lambda: advance(later), "Ende der zeitgemessenen Aufnahme", timeout=12)
+    label = "SIMULIERT" if empty_case is None else "REPLAY"
+    print(f"{label} V2 Vorbereitung {phase.get('prepare', 0):.3f} s, Veto {phase.get('veto', 0):.3f} s, "
+          f"Archivierung {phase.get('archive', 0):.3f} s, gesamt bis {done['state']} {time.perf_counter() - t0:.3f} s")
     assert done["state"] == "succeeded", done
     assert subject._machine is not old and subject._reference_confirmed
     wait_until(lambda: any(m.get("evidence") == "leerbild_neu" for m in worker.messages("board")),
@@ -233,7 +382,7 @@ def test_v3_one_camera_veto_keeps_previously_confirmed_reference(start_worker, b
     no_new_empty(worker, before)
 
 
-@pytest.mark.parametrize("fault", ["missing_context", "missing_k", "prepare_exception", "check_exception"])
+@pytest.mark.parametrize("fault", ["missing_context", "missing_k", "prepare_exception", "check_exception", "missing_result"])
 def test_v4_uncheckable_camera_or_exception_is_visible_veto(start_worker, board, monkeypatch, fault):
     prepare = object_veto.prepare_contexts
 
@@ -251,6 +400,9 @@ def test_v4_uncheckable_camera_or_exception_is_visible_veto(start_worker, board,
 
     if fault == "check_exception":
         monkeypatch.setattr(object_veto, "evaluate_object_veto", broken_check)
+    elif fault == "missing_result":
+        monkeypatch.setattr(object_veto, "evaluate_object_veto", lambda *_: object_veto.ObjectVetoResult("ok", {
+            cid: object_veto.CameraVeto(cid, False, "ok") for cid in CAMERAS if cid != "S16"}))
     else:
         monkeypatch.setattr(object_veto, "prepare_contexts", broken_prepare)
     worker, subject = start_worker()
@@ -262,6 +414,8 @@ def test_v4_uncheckable_camera_or_exception_is_visible_veto(start_worker, board,
     assert done["state"] == "failed", done
     assert "Objektprüfung nicht möglich" in done["message"]
     assert ("Synthetischer Prüffehler" if fault == "check_exception" else "Kamera S16") in done["message"]
+    if fault == "missing_result":
+        assert "Prüfergebnis fehlt" in done["message"]
     assert subject._machine is old and subject._reference_confirmed is False
     assert not worker.messages("error")
     no_new_empty(worker, before)
@@ -337,7 +491,8 @@ def test_v5_camera_reads_and_commands_continue_while_veto_is_blocked(start_worke
 
         done = wait_until(advance_next, "Ende der zweiten Aufnahme", timeout=5)
         assert not returned.is_set()
-        assert done["state"] == "failed" and "Vorherige Objektprüfung läuft noch" in done["message"], done
+        assert (done["state"] == "failed" and "Vorherige Objektprüfung läuft noch" in done["message"]
+                and "Start-Live501.ps1 -Live" in done["message"]), done
         assert len(calls) == 1, "höchstens eine aktive Objektprüfung"
     release.set()
     assert returned.wait(2)
@@ -349,7 +504,7 @@ def test_v5_camera_reads_and_commands_continue_while_veto_is_blocked(start_worke
     no_new_empty(worker, before)
 
 
-@pytest.mark.parametrize("fault", ["missing", "generation", "timeout"])
+@pytest.mark.parametrize("fault", ["missing", "generation", "gap", "timeout"])
 def test_v6_loss_generation_or_deadline_during_veto_keeps_reference(start_worker, board, blocked_veto,
                                                                      monkeypatch, fault):
     worker, subject = start_worker()
@@ -364,10 +519,13 @@ def test_v6_loss_generation_or_deadline_during_veto_keeps_reference(start_worker
     elif fault == "generation":
         worker.generations["S16"] += 1
         feed(worker, board[1])
+    elif fault == "gap":
+        feed(worker, board[1], dt=old[0]._config.max_frame_gap_s + 0.1)
     else:
         monkeypatch.setattr(live.ReferenceRecapture, "TIMEOUT_S", 0.001)
     done = wait_until(lambda: terminal(worker), "Ablehnung während Objektprüfung", timeout=2)
-    expected = {"missing": "Bildquelle", "generation": "Kamera S16", "timeout": "Zeitüberschreitung"}
+    expected = {"missing": "Bildquelle", "generation": "Kamera S16", "gap": "Bildlücke",
+                "timeout": "Zeitüberschreitung"}
     assert done["state"] == "failed" and expected[fault] in done["message"], done
     assert not returned.is_set()
     release.set()
@@ -379,28 +537,36 @@ def test_v6_loss_generation_or_deadline_during_veto_keeps_reference(start_worker
 
 
 def pytest_generate_tests(metafunc):
-    if "occupied_case" not in metafunc.fixturenames:
+    if "occupied_case" in metafunc.fixturenames:
+        arg, key, case_id = "occupied_case", "dart_capture5", "capture-5"
+    elif "empty_case" in metafunc.fixturenames:
+        arg, key, case_id = "empty_case", "leer_capture56", "capture-56"
+    else:
         return
     cases = [pytest.param(None, id="synthetisch")]
     local = os.environ.get("LOCALDARTS_TEST_DATA")
     live_data = os.environ.get("LOCALDARTS_LIVE501_DATA")
     if local and live_data:
         calibration = Path(local) / "kalibrierung" / "2026-11-06_abend"
-        folder, phase, _ = REAL["dart_capture5"]
+        folder, phase, _ = REAL[key]
         capture = Path(live_data) / "captures" / RUN / folder
         if all((calibration / cid / "board_reference.png").is_file() and
                (capture / f"{phase}-{cid}.png").is_file() for cid in CAMERAS):
-            cases.append(pytest.param((calibration, capture, phase), marks=pytest.mark.replay, id="capture-5"))
-    metafunc.parametrize("occupied_case", cases)
+            cases.append(pytest.param((calibration, capture, phase), marks=pytest.mark.replay, id=case_id))
+    metafunc.parametrize(arg, cases)
+
+
+def frames_for_case(calibration, frames, replay_case):
+    if replay_case is None:
+        return calibration, frames
+    calibration, capture, phase = replay_case
+    frames = {cid: decode_png((capture / f"{phase}-{cid}.png").read_bytes()) for cid in CAMERAS}
+    assert all(frame is not None for frame in frames.values())
+    return calibration, frames
 
 
 def test_v1_occupied_capture_never_installs_as_reference(start_worker, board, occupied_case):
-    if occupied_case is None:
-        calibration, _, occupied = board
-    else:
-        calibration, capture, phase = occupied_case
-        occupied = {cid: decode_png((capture / f"{phase}-{cid}.png").read_bytes()) for cid in CAMERAS}
-        assert all(frame is not None for frame in occupied.values())
+    calibration, occupied = frames_for_case(board[0], board[2], occupied_case)
     worker, subject = start_worker(reference=occupied, calibration=calibration)
     machine, before = subject._machine, len(worker.messages())
     request(worker)
