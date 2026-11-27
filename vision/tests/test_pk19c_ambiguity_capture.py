@@ -15,8 +15,8 @@ import pytest
 
 from localdarts_vision import live
 from localdarts_vision.detection import BoardChanged, BoardObservation as B
-from test_live_worker import (EMPTY, S20, Scene, SpyMachine, calibration_dir,  # noqa: F401 - Fixtures
-                              isolated, make_worker, wait_until)
+from test_live_worker import (CAMERAS, DT, EMPTY, S20, Scene, SpyMachine,  # noqa: F401 - Fixtures
+                              calibration_dir, completed_object_veto, isolated, make_worker, wait_until)
 
 LOCK = "kamera_zuordnung_unklar"
 ASSIGNMENT = {"views": {"S15": {"class": None, "comparisons": [{"class": None, "known": 0}]}}}
@@ -77,6 +77,29 @@ def _captures(tmp_path):
     for path in sorted((tmp_path / "data").glob("*/binding-*-seq-*/capture.json")):
         result.append(json.loads(path.read_text(encoding="utf8")))
     return result
+
+
+def _recapture_empty(worker, tmp_path):
+    worker.send(type="reference_recapture", request_id="r1", binding=1, confirmed=True)
+    reply = wait_until(lambda: worker.messages("reference_recapture"), "Leerbild-Anfrage angenommen")
+    assert reply[-1]["state"] == "checking", reply[-1]
+
+    # Advance one fresh set at a time near the end of the quiet interval so the
+    # authorizing set can be supplied separately, after the archive and journal.
+    worker.show(EMPTY, 1.0)
+    for _ in range(round(0.6 / DT)):
+        worker.show(EMPTY, DT)
+        worker.settle()
+        if any(c["detection"].get("request_id") == "r1" for c in _captures(tmp_path)):
+            break
+    else:
+        pytest.fail(f"Leerbild r1 nicht archiviert: {worker.messages('reference_recapture')}")
+
+    assert not any(m["state"] == "succeeded" for m in worker.messages("reference_recapture"))
+    worker.show(EMPTY, DT)
+    worker.settle()
+    return wait_until(lambda: [m for m in worker.messages("reference_recapture")
+                               if m["state"] in ("succeeded", "failed")], "Leerbild-Ergebnis", timeout=5)
 
 
 # --------------------------------------------------------------------------- Belegliste
@@ -277,9 +300,9 @@ def test_replay_tool_classifies_ambiguity_capture_as_board_state_without_truth(m
     assert result["truth"] is None
 
 
-def test_reference_recapture_ends_episode_and_next_lock_captures_again(make_worker, tmp_path):
+def test_reference_recapture_ends_episode_and_next_lock_captures_again(make_worker, tmp_path,
+                                                                       completed_object_veto):
     """Review 1 N1: der Leerbild-Austausch (LEER/leerbild_neu, nicht über _send_events) beendet die Sperrepisode."""
-    from test_live_worker import CAMERAS, DT
     worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "data")])
     worker.source.frame_metadata = lambda: {
         cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
@@ -294,11 +317,7 @@ def test_reference_recapture_ends_episode_and_next_lock_captures_again(make_work
     worker.show(EMPTY, DT)
     worker.settle()
     before = len(worker.messages())
-    worker.send(type="reference_recapture", request_id="r1", binding=1, confirmed=True)
-    worker.show(EMPTY, 1.6)
-    worker.settle()
-    done = wait_until(lambda: [m for m in worker.messages("reference_recapture")
-                               if m["state"] in ("succeeded", "failed")], "Leerbild-Ergebnis", timeout=5)
+    done = _recapture_empty(worker, tmp_path)
     assert done[-1]["state"] == "succeeded"
     assert [m["evidence"] for m in worker.messages()[before:] if m["type"] == "board"] == ["leerbild_neu"]
     _inject(worker, B.UNBEKANNT, LOCK, scene=EMPTY)
@@ -310,9 +329,8 @@ def test_reference_recapture_ends_episode_and_next_lock_captures_again(make_work
     assert locks[0]["capture_ref"] != locks[1]["capture_ref"]
 
 
-def test_unconfirmed_lock_uses_neither_capture_nor_quota(make_worker, tmp_path):
+def test_unconfirmed_lock_uses_neither_capture_nor_quota(make_worker, tmp_path, completed_object_veto):
     """P1.2a/G1: vor der Leerbild-Bestätigung geht keine Sperre hinaus; sie verbraucht weder Capture noch Kontingent."""
-    from test_live_worker import CAMERAS, DT
     from localdarts_vision.live import REFERENCE_SETTLE_S
     worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "data"), "--max-ambiguity-captures", "1"],
                          confirmed=False)
@@ -329,11 +347,7 @@ def test_unconfirmed_lock_uses_neither_capture_nor_quota(make_worker, tmp_path):
     worker.idle(REFERENCE_SETTLE_S)
     worker.show(EMPTY, 2 * DT)
     worker.settle()
-    worker.send(type="reference_recapture", request_id="r1", binding=1, confirmed=True)
-    worker.show(EMPTY, 1.6)
-    worker.settle()
-    done = wait_until(lambda: [m for m in worker.messages("reference_recapture")
-                               if m["state"] in ("succeeded", "failed")], "Leerbild-Ergebnis", timeout=5)
+    done = _recapture_empty(worker, tmp_path)
     assert done[-1]["state"] == "succeeded", done[-1]
     _inject(worker, B.UNBEKANNT, LOCK, scene=EMPTY)
     locks = _boards(worker, LOCK)
