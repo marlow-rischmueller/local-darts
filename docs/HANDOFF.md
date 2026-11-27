@@ -211,3 +211,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Nachbesserung 1 `d2ddef5` (Erhalt-Code entfernt, Abnahmetest rot→grün). Review 2 (Codex, frisch): wieder Filterabbruch,
   zuvor Befund verspätete Bestätigung A→B→A (E-82). **Laufend:** Nachbesserung 2 (Codex-Resume, `p11-impl-5.md`).
   Danach Review 3 durch frischen Opus-Subagenten (E-82), dann Browser-Testdateien seriell durch Manager.
+- Nachbesserung 2 `c3c960f` (`reference_context_id`, 409 bei veralteter Ansicht; Abnahmetest rot→grün). Manager im
+  Worktree: alle 11 Browserdateien grün bis auf Flake `test_correction_browser.py::test_tap_beyond_old_hit_radius_…`
+  (Spielstart-Marker, einzeln 5/5 grün), Node 440/440 (`.local/verify-p11/`). Bekannte Browser-Flakes: Tastatur D5,
+  Korrektur-Marker → späteres Stabilisierungspaket.
+- **Laufend:** Review 3 Opus-Subagent (frisch), Auftrag `.local/prompts/p11-review-3.md`, Bericht `.local/reviews/p11-review-3.md`.
