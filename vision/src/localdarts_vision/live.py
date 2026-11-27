@@ -972,8 +972,9 @@ class _Worker:
             metadata = self._source_metadata()
             prepared = pending.get("candidate")
             if "archive" in pending:
-                check.observe_freshness(metadata, at, processing_s=pending["processing_s"])
-                self._install_recapture(pending, prepared, frames, at)
+                stamps = check.observe_freshness(metadata, at, processing_s=pending["processing_s"])
+                oldest_source_t = min(stamp for _, stamp in stamps.values())
+                self._install_recapture(pending, prepared, frames, at, oldest_source_t)
                 return
             if prepared is None:
                 if not check.feed(frames, metadata, at):
@@ -1073,13 +1074,14 @@ class _Worker:
     def _recapture_cameras_unchanged(self, check):
         if self._stop.is_set() or self._shutting_down.is_set():
             return False
+        metadata = self._source_metadata()
         cameras = self._camera_status()
         if any(cameras.get(cid, {}).get("status") not in ("OK", "FRISCH") for cid in self._calibrations):
             self._end_recapture("failed", "Kamera während Archivierung nicht mehr frisch. Leerbild abgebrochen.")
             self._lose(self._clock())
             self._status(False, self._missing_reason())
             return False
-        check.ensure_unchanged(self._source_metadata())
+        check.ensure_unchanged(metadata)
         return True
 
     def _recapture_install_allowed(self, check):
@@ -1094,19 +1096,18 @@ class _Worker:
             raise RecaptureRejected("Zeitüberschreitung während Archivierung. Leerbild abgebrochen.")
         return True
 
-    def _install_recapture(self, pending, prepared, frames, at):
+    def _install_recapture(self, pending, prepared, frames, at, oldest_source_t):
         check = pending["check"]
-        cameras_unchanged = self._recapture_cameras_unchanged(check)
+        if not prepared.machine.refresh_confirmed_empty(frames, at):
+            raise RecaptureRejected("Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen.")
         replacement, success, lines = pending["archive"]
+        if not self._recapture_cameras_unchanged(check):
+            return
         with self._rebind_lock:
             # E-83: The archive stage records the all-camera veto and completes
             # the journal before _loop reads this set. _lock keeps that set and
             # its checked camera metadata paired through the final decision.
-            if not cameras_unchanged:
-                return
-            if not prepared.machine.refresh_confirmed_empty(frames, at):
-                raise RecaptureRejected("Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen.")
-            age = self._clock() - at
+            age = self._clock() - oldest_source_t  # E-84: age of the actual camera images
             if age > prepared.machine._config.max_frame_gap_s:
                 raise RecaptureRejected(f"Bildsatz zu alt ({age:.2f} s). Bitte erneut aufnehmen.")
             if not self._recapture_install_allowed(check):
