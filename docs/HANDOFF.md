@@ -265,8 +265,16 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Lehre: Codex-Aufträge kritischer Pakete müssen alle Testdateien nennen, die den geänderten Pfad nutzen (grep).
 - Nutzer 27.11. abends: Analyse Leerbild-Automatik (`docs/analysen/leerbild-automatik.md`, Task A1) – Plan bestätigt;
   Nutzer stundenlang abwesend, eigenständig weiter; Lichtmessung/Hardwaretests erst nach seiner Meldung.
-- **Laufend:** Codex (medium, frisch) Folgekorrektur Worktree `.local/worktrees/p12b2fix` (Branch `fix/p12b2-tests`),
-  Auftrag `.local/prompts/p12b2fix-impl-1.md`. Danach Manager-Diff (Tests; echte Produktfehler → stoppen), Merge,
-  Worktrees p12b2/p12b2fix entfernen, dann P1.2c, A1.
+- Folgekorrektur (Codex medium, `p12b2fix-impl-1.md`): Ursache Testaufbau (K-Kontext fehlte bzw. kein Satz nach
+  Archiv), kein Produktfehler; nur Tests, Assertions 184 = 184 (Manager-Diff geprüft). Merge `df571ed`; auf Hauptlinie
+  pk19c 18, pk16k 507 grün. Damit Gesamtstand `df571ed`: Vision vollständig grün (4752 − 23 korrigiert), App, Node grün.
+  Worktrees p12b2/p12b2fix entfernt.
+- P1.2c umgesetzt `9cc8f8d` (Codex, Bericht `p12c-impl-1.md`): Worker `snapshot`, `GET /api/live/snapshot`, UI-Kacheln,
+  `standby`-Feld, Standby-Ausfall in Statuszeile (Hub `publish(None)` an alle), CSP `img-src data:`. Snapshot SIMULIERT
+  ~126 KB, Median 88 ms. Manager im Worktree: rearm 15, snapshot 5, reference_recapture 125, p12a 13, object_veto 26.
+- Review 1 (Codex frisch): FREIGABE nein – B1 Snapshot (168 KB JSONL) schreibt synchron in Kameraschleife unter `_out_lock`, kann bei langsamem Bridge-Leser Schleife/Kommandos blockieren; W1 Standby-Broadcast trägt Spieldaten des Vorspiels; W2 alte Ansicht pollt nach Spielwechsel weiter; G1 Grund doppelt.
+- Nachbesserung `87364df` (Codex, Bericht `p12c-impl-2.md`, nach 5h-Limit per resume): Schreib-Thread als einzige Worker-Ausgabe, Snapshot-Kodierung im Hilfsthread, 320 px/Q70 (JSONL ~66 KB SIMULIERT), Standby-Broadcast nur Kamera-/Workerstatus, Spielwechsel benachrichtigt alte Ansicht, G1. Codex 44 Dateien/2023 Tests grün; Manager reference_recapture 125, p12a 13.
+- Review 2: FREIGABE nein – B1 Warteschlange kann bei blockierter Pipe Meldungen sammeln, die bei hartem Ende verloren gehen; W1 attach A→B behält Spieldaten von A; W2 Polling bei Dauer-HTTP-Fehler; W3 Quellen-Startfehler im Standby unsichtbar; G1 UI-Konsistenz. Ursachenanalyse nach E-45 → **E-85** (Schreib-Thread bleibt, Zustellgarantie, Restfrist zum Leeren).
+- **Laufend:** Nachbesserung 2 Codex Sol high frisch (`p12c-impl-3.md`). Danach Review 3 frisch, Merge, Gesamtprüfung, A1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
   formulieren (E-83/E-84), sonst jagen Reviews Zeitfenster Runde für Runde.
