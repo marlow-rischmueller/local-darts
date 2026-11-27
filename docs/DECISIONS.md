@@ -327,3 +327,19 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Codex-Reviews P1.1 1 und 2 wurden vom OpenAI-Inhaltsfilter („cybersecurity risk“) abgebrochen, jeweils nach
   verwertbarem Befund. Ausweichweg: weiteres Review durch frischen Claude-Opus-Subagenten (E-77-Regel für nicht nutzbares
   Codex); Codex bleibt für Implementierung bevorzugt. Bei künftigen Codex-Reviews kleinere, fokussierte Aufträge.
+
+## E-83 (27.11.2026, Manager): Leerbild-Austausch nur über ein einziges Schlusstor (Ursachenanalyse nach E-45)
+- Anlass: P1.2b2-Reviews 1 und 2 negativ; jede Runde fand ein weiteres Zeitfenster zwischen gelesenem Bildsatz und
+  Austausch (Wurf während Veto, während Archiv, verspätet verarbeiteter Satz, weil `at` vor dem Lock gelesen wird).
+- Ursache: Die Sicherheit wurde als Kette von Zwischenprüfungen formuliert statt als Invariante am Austauschpunkt.
+- Entscheidung (Invariante): Referenz wird nur installiert und `LEER` nur ausgegeben, wenn **unmittelbar vor dem
+  Austausch unter `_rebind_lock`** gilt: (a) der autorisierende Bildsatz wurde nach Abschluss aller blockierenden
+  Schritte (Veto, Archiv, Journal) gelesen, (b) sein Alter zum Entscheidungszeitpunkt (`clock() - at`) ≤
+  `max_frame_gap_s`, (c) er ist vollständig, kamerafrisch und in voller Auflösung leer gegen die neue Referenz
+  (bestehende Schwelle), (d) Veto ok für alle Kameras, Bindung/Stop/Frist unverändert. Zwischenprüfungen dürfen nur
+  früher ablehnen, nie freigeben.
+- Folge: `processing_s` (Abzug der Verarbeitungszeit bei der Lückenprüfung) bleibt zulässig, weil das Schlusstor den
+  aktuellen Zustand prüft; eine Lücke davor kann keinen Dart verbergen, der beim Tor noch im Bild ist.
+  Ein vor dem Tor geworfener und wieder entfernter Dart ist kein Referenzfehler.
+- Verworfen: Kameraschleife während Veto/Archiv anhalten (blockiert Kommandos, E-80); weitere einzelne Zeitprüfungen
+  an jeder Stelle (Ursache der Review-Schleife); Archiv asynchron (mehr Nebenläufigkeit, kein Sicherheitsgewinn).
