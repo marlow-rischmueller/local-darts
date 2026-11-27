@@ -253,5 +253,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   ungenau); W: Stop nicht atomar (unkritisch); W: OpenCV unter `_rebind_lock` kann `stop` blockieren. Design-Neubewertung:
   Entwurf trägt; Reviews jagten zunehmend Ereignisse *nach* dem autorisierenden Bild → **E-84** Garantieumfang +
   Präzisierung (b). Branch hat Hauptlinie gemergt (`c482476`, Docs).
-- **Laufend:** Nachbesserung 3 eng (`.local/prompts/p12b2-impl-4.md` → `p12b2-impl-4.log`), danach Review 4 fokussiert
-  mit E-84 als Maßstab.
+- Nachbesserung 3 `d7ce02f` (Alter über `source_t`, Vollbildvergleich vor Lock; 2 Tests rot→grün; PK-08-Text Manager).
+  Manager allein: reference_recapture 125, p12a 13 grün.
+- **Laufend:** Review 4 fokussiert (E-84-Maßstab), `.local/prompts/p12b2-review-4.md` → `p12b2-review-4.md`.
