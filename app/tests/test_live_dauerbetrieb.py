@@ -1,0 +1,207 @@
+"""P1.1 mit echter Bridge, echten Spielzuständen und Fake-Worker ohne Hardware."""
+from __future__ import annotations
+
+import threading
+
+from localdarts.game import BoardState, ManualNext, RecordDart, Source, parse_segment
+from test_live_bridge import Spawner, _app, cfg, env, wait_for  # noqa: F401 - fixture
+from test_server_support import SAME, command, get_state, make_client, new_match, ok
+
+
+def changed_binding(proc, match_id, after):
+    wait_for(lambda: any(m["type"] == "reset_visit" and m["binding"] > after
+                         and m["context"]["match_id"] == match_id for m in proc.sent),
+             timeout=2, what=f"neue Bindung für {match_id} im selben Prozess")
+    reset = next(m for m in proc.sent if m["type"] == "reset_visit" and m["binding"] > after
+                 and m["context"]["match_id"] == match_id)
+    rearm = next(m for m in proc.sent if m["type"] == "rearm" and m["binding"] == reset["binding"] - 1)
+    assert proc.sent.index(rearm) < proc.sent.index(reset)
+    assert rearm["binding"] > after and rearm["context"]["match_id"] == match_id
+    return reset["binding"]
+
+
+def test_b1_switch_and_late_board_or_dart_keep_one_process(env):
+    other = env.add_match(cfg("B"))
+    env.start()
+    proc = env.proc
+    a = proc.binding()
+    env.ready()
+    env.board(1, "LEER")
+    a_before, b_before = env.view(), other.state()
+
+    assert env.bridge.attach("B")
+    b = changed_binding(proc, "B", a)
+    assert env.bridge.status()["ready"] is False
+    env.line({"type": "status", "ready": True, "binding": a})
+    assert env.bridge.status()["ready"] is False
+    env.line({"type": "status", "ready": True, "binding": b})
+    env.board(2, "LEER", binding=a)
+    env.dart(3, binding=a)
+    assert env.counters["stale"] == 2
+    assert env.view() == a_before and other.state() == b_before
+    env.board(4, "LEER", binding=b)
+    env.dart(5, "S5", binding=b)
+    assert [d.raw_segment.code for d in other.state().darts] == ["S5"]
+    assert env.spawner.procs == [proc] and proc.stops() == 0 and proc.poll() is None
+    assert env.counters["restarts"] == 0
+
+
+def test_b2_switch_back_requires_a_new_empty_board(env):
+    env.add_match(cfg("B"))
+    env.start()
+    proc = env.proc
+    a = proc.binding()
+    env.ready()
+    env.board(1, "LEER")
+    assert env.view().armed
+    assert env.bridge.attach("B")
+    b = changed_binding(proc, "B", a)
+    assert env.bridge.attach(env.mid)
+    a_new = changed_binding(proc, env.mid, b)
+    assert not env.view().armed
+    env.line({"type": "status", "ready": True, "binding": a_new})
+    env.board(2, "LEER", binding=a)
+    env.board(3, "LEER", binding=b)
+    env.dart(4, binding=a_new)
+    assert not env.view().armed and not env.view().darts
+    visit = env.view().current_visit_id
+    assert env.session.handle(RecordDart("manuell", env.clock(), visit, parse_segment("S20"),
+                                        Source.MANUELL)).status == "ACCEPTED"
+    env.bridge.notify_changed(env.mid)
+    wait_for(lambda: proc.binding() > a_new, what="Bindung nach manuellem Dart")
+    env.board(5, "BELEGT")
+    assert not env.view().armed
+    env.board(6, "LEER")
+    assert env.view().armed
+    assert env.view().current_visit_id == visit
+    assert env.spawner.procs == [proc] and not proc.stops()
+
+
+def test_b3_end_test_new_match_and_resume_keep_worker_and_guard_existing_darts(tmp_path):
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    with make_client(app) as client:
+        wait_for(lambda: spawner.procs, what="Worker")
+        proc = spawner.procs[0]
+        bridge = app.state.live
+        a = new_match(client)["match_id"]
+        original_a = proc.binding()
+        proc.feed({"type": "status", "ready": True, "binding": original_a})
+        proc.feed({"type": "board", "seq": 1, "binding": original_a, "board": "LEER"})
+        proc.feed({"type": "dart", "seq": 2, "binding": original_a, "segment": "S20", "quality": "SICHER",
+                   "x_mm": 0, "y_mm": 0})
+        wait_for(lambda: get_state(client, a)["darts"], what="aktiver Dart für E-78")
+        a_before = get_state(client, a)
+        assert a_before["board"] == "BELEGT_VERIFIZIERT"
+        b = new_match(client)["match_id"]
+        b_binding = changed_binding(proc, b, original_a)
+        ok(command(client, b, "abort"))
+        response = client.post(f"/api/matches/{b}/end-test", json={}, headers=SAME)
+        assert response.status_code == 200, response.text
+        status = response.json()["live"]
+        assert status["running"] and not status["ready"] and status["reason"] == "kein Spiel"
+        wait_for(lambda: any(m["type"] == "standby" for m in proc.sent), what="Standby beim Worker")
+        standby = [m["binding"] for m in proc.sent if m["type"] == "standby"][-1]
+        assert standby > b_binding
+
+        c = new_match(client)["match_id"]
+        c_binding = changed_binding(proc, c, standby)
+        assert not get_state(client, c)["armed"]
+        assert client.post(f"/api/matches/{a}/resume", json={}, headers=SAME).status_code == 200
+        a_binding = changed_binding(proc, a, c_binding)
+        assert bridge.status()["visit_guard"]
+        before = bridge.status()["counters"]["lines"]
+        proc.feed({"type": "status", "ready": True, "binding": a_binding})
+        for seq, binding in enumerate((original_a, c_binding, a_binding), start=3):
+            proc.feed({"type": "board", "seq": seq, "binding": binding, "board": "LEER"})
+        proc.feed({"type": "dart", "seq": 6, "binding": a_binding, "segment": "S5", "quality": "SICHER",
+                   "x_mm": 0, "y_mm": 0})
+        wait_for(lambda: bridge.status()["counters"]["lines"] == before + 5, what="alte und geschützte Zeilen")
+        assert get_state(client, a) == a_before
+        assert spawner.procs == [proc] and not proc.stops()
+
+
+def test_b4_crash_in_standby_and_immediately_after_rearm_restarts_without_leer(env):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    a_before = env.view()
+    first = env.proc
+    env.bridge.detach()
+    wait_for(lambda: any(m["type"] == "standby" for m in first.sent), timeout=2, what="Standby")
+    first.end(17)
+    wait_for(lambda: env.waits == [1], what="Backoff im Standby")
+    assert env.view() == a_before
+    env.gate.release()
+    wait_for(lambda: len(env.spawner.procs) == 2, what="Neustart im Standby")
+    second = env.proc
+    wait_for(lambda: any(m["type"] == "standby" for m in second.sent), timeout=2, what="Standby nach Neustart")
+    standby = second.sent[-1]["binding"]
+    assert env.bridge.attach(env.mid)
+    changed_binding(second, env.mid, standby)
+    second.end(17)
+    wait_for(lambda: env.waits == [1, 2], what="Backoff direkt nach rearm")
+    assert env.view().board is BoardState.UNBEKANNT and not env.view().armed
+    assert env.view().current_visit_id == a_before.current_visit_id and not env.view().darts
+    env.gate.release()
+    wait_for(lambda: len(env.spawner.procs) == 3, what="zweiter Ausfallneustart")
+    env.proc.binding()
+    assert not env.view().armed and env.counters["restarts"] == 2
+
+
+def test_b5_end_test_does_not_stop_but_lifespan_does(tmp_path):
+    spawner = Spawner()
+    with make_client(_app(tmp_path, spawner)) as client:
+        mid = new_match(client)["match_id"]
+        wait_for(lambda: spawner.procs, what="Worker")
+        proc = spawner.procs[0]
+        proc.binding()
+        ok(command(client, mid, "abort"))
+        assert client.post(f"/api/matches/{mid}/end-test", json={}, headers=SAME).status_code == 200
+        assert proc.poll() is None and proc.stops() == 0
+    assert proc.poll() == 0 and proc.stops() == 1
+
+
+def test_visit_guard_clears_on_manual_next_during_restart_backoff(env):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2)
+    env.proc.end(17)
+    wait_for(lambda: env.waits == [1], what="erster Backoff")
+    env.gate.release()
+    wait_for(lambda: len(env.spawner.procs) == 2, what="Neustart")
+    env.proc.binding()
+    assert env.bridge.status()["visit_guard"]
+    env.proc.end(17)
+    wait_for(lambda: env.waits == [1, 2], what="zweiter Backoff")
+    assert not env.bridge.status()["running"]
+    visit = env.view().current_visit_id
+    assert env.session.handle(ManualNext("weiter", env.clock(), visit)).status == "ACCEPTED"
+    env.bridge.notify_changed(env.mid)
+    assert env.view().current_visit_id != visit and env.bridge.status()["visit_guard"] is None
+
+
+def test_pending_switch_survives_reset_visit_coalescing_with_blocked_pipe(env, monkeypatch):
+    env.add_match(cfg("B"))
+    env.start()
+    proc = env.proc
+    a = proc.binding()
+    entered, release = threading.Event(), threading.Event()
+    original = proc.stdin.write
+
+    def blocked(text):
+        entered.set()
+        assert release.wait(5)
+        return original(text)
+
+    monkeypatch.setattr(proc.stdin, "write", blocked)
+    try:
+        env.bridge.detach()
+        assert entered.wait(2), "standby muss am blockierten stdin warten"
+        assert env.bridge.attach("B")
+    finally:
+        release.set()
+    changed_binding(proc, "B", a)
+    assert [m["type"] for m in proc.sent if m["binding"] > a] == ["standby", "rearm", "reset_visit"]
+    assert env.spawner.procs == [proc]

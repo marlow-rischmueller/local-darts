@@ -344,6 +344,7 @@ function renderLive() {
     || recapture?.state === "checking";
   show($("reference-status"), referenceMessage(live));
   if (!live || !live.enabled) { show($("live-status"), ""); return; }
+  if (live.reason === "kein Spiel") { show($("live-status"), cameraOverall(live)); return; }
   const active = live.ready && live.automation === "aktiv";
   const parts = [active ? "Live-Erkennung bereit" : "Live-Erkennung ausgefallen oder nicht bereit. Manuell weiterspielen."];
   if (live.reason) parts.push(live.reason);
@@ -1122,11 +1123,12 @@ function buildPad() {
     }
     try {
       const result = await api("POST", `/api/matches/${encodeURIComponent(id)}/end-test`, {});
-      if (result.code !== 200) { show($("notice"), "Live-Stopp fehlgeschlagen. Serverterminal mit Strg+C schließen."); return; }
+      if (result.code !== 200) { show($("notice"), "Testende konnte nicht bestätigt werden."); return; }
       const reportFailed = app.report && !app.report.saved;
+      const standby = result.data?.live?.reason === "kein Spiel" ? " Kameras im Standby." : "";
       returnToStart();
-      show($("start-msg"), `Test beendet. Serverterminal mit Strg+C schließen. Spieldaten sind lokal gespeichert.${reportFailed ? " Zusatzbericht nicht gespeichert; JSON-Download erneut versuchen." : ""}`);
-    } catch { show($("notice"), "Keine Stoppbestätigung. Serverterminal mit Strg+C schließen."); }
+      show($("start-msg"), `Test beendet. Spieldaten sind lokal gespeichert.${standby}${reportFailed ? " Zusatzbericht nicht gespeichert; JSON-Download erneut versuchen." : ""}`);
+    } catch { show($("notice"), "Testende konnte nicht bestätigt werden."); }
   });
   const box = $("numbers");
   for (let n = 1; n <= 20; n++) {

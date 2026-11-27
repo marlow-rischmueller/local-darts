@@ -384,11 +384,8 @@ def create_app(
     def end_test(match_id: str) -> dict:
         if matches.view(match_id).status not in _ENDED:
             raise HTTPException(409, "match_still_running")
-        attached = bridge.status().get("attached_match")
-        if attached not in (None, match_id):
+        if not bridge.detach(match_id):
             raise HTTPException(409, "different_match_attached")
-        bridge.stop()
-        bridge.detach()
         return {"status": "stopped", "live": bridge.status()}
 
     @app.post("/api/matches/{match_id}/commands")

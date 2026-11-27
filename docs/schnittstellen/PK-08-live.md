@@ -262,3 +262,33 @@ Additive Protokolländerung (Protokollversion bleibt 1; neue `evidence`, keine n
 - **UI:** Bei `board_evidence="leerbild_bestaetigen"`, nicht manuellem Betrieb und bedienbarem Knopf
   (`data-action="recapture-empty"`) lautet die Aufnahmezeile „… Board leer? Darts entfernen, Hand weg, dann
   „Leerbild neu aufnehmen“.“ (kein Fehlerhinweis). Der Text nennt die vorhandene Knopfbeschriftung.
+
+## P1.1: Dauerhafter Kamerabetrieb (E-68)
+
+Die Bridge startet den Worker im Live-Modus beim Serverstart. Der Prozess und die Bildquelle
+bleiben über Spielwechsel, „Test beenden“ und „Fortsetzen“ geöffnet. Beim Serverende sendet die
+Bridge `stop`. Bei einem tatsächlichen Prozessausfall gilt weiterhin der dokumentierte Backoff.
+Der vom Server gestartete Worker wartet mit `LOCALDARTS_LIVE_MANAGED=1` auf die erste Spielbindung.
+Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der ersten Marke bei.
+
+| Server an Worker | Felder | Wirkung |
+|---|---|---|
+| `rearm` | `binding`, `context` | Bricht eine laufende Leerbildaufnahme ab. Verwirft den Automaten und baut ihn mit dem nächsten vollständigen, unter der neuen Bindung angeforderten Bildsatz neu auf. |
+| `standby` | `binding` | Bricht eine laufende Leerbildaufnahme ab und verwirft den Automaten. Die Quelle liefert weiter Kamerastatus und Bildsätze. Die Erkennung pausiert, es gibt keine Dart- oder Boardmeldungen. |
+
+- Beide Kommandos brauchen eine streng steigende ganzzahlige Marke. Der alte Bildsatz bleibt
+  an seiner bisherigen Marke. Der Sequenzzähler läuft im selben Prozess weiter. `rearm` beendet
+  den Standby und geht dem `reset_visit` für den neuen Durchgang voraus. Bereits unterwegs
+  befindliche Meldungen werden anhand der Marken verworfen.
+- `status` und `error` tragen zusätzlich die beim Senden gültige `binding`. Ab dem ersten `rearm`
+  oder `standby` wertet die Bridge für den aktuellen Modus nur Meldungen ab dessen Marke aus.
+  Im Standby lautet der Live-Status `ready=false`, `reason="kein Spiel"`. Die Kameradiagnose
+  bleibt sichtbar. Die UI zeigt Standby als Betriebszustand.
+- `rearm` verwendet die zuletzt vom Nutzer bestätigten Originalbilder samt Lageausgleich,
+  wenn alle Kameras seit der Bestätigung dieselbe verifizierte Generation haben und kein
+  Ausfall aufgetreten ist. Unvollständige Bildsätze, Ausfälle und nicht belegbare Generationen
+  entwerten die Wiederverwendung auch im Standby. Frische Bildsätze müssen `LEER` erneut belegen.
+  Ohne gültige Bestätigung gilt der P1.2a-Anlauf mit `leerbild_bestaetigen`.
+- Beim Neubinden schützt E-78 einen Durchgang mit aktiven Darts vollständig vor automatischen
+  Ereignissen. Ein zuvor geschärfter Durchgang ohne aktive Darts wird beim Neubinden auf
+  `UNBEKANNT` gesetzt und wartet auf einen neuen Leer-Nachweis.

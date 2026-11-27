@@ -74,6 +74,7 @@ def _popen(command: list[str]) -> subprocess.Popen:
         encoding="utf-8",
         errors="replace",
         bufsize=1,
+        env={**os.environ, "LOCALDARTS_LIVE_MANAGED": "1"},
     )
 
 
@@ -109,7 +110,7 @@ class _Run:
     def __init__(self, number: int, proc, match_id: str | None) -> None:
         self.number = number
         self.proc = proc
-        self.match_id = match_id  # Match, an das dieser Lauf gebunden war; bleibt nach detach gesetzt.
+        self.match_id = match_id  # Letzte Spielbindung, auch im Standby.
         self.seen: set[int] = set()
         self.max_seq = 0
         self.ready = False
@@ -117,6 +118,9 @@ class _Run:
         self.stable = False
         self.blocked = False
         self.retiring = False
+        self.standby = False
+        self.mode_binding = 0
+        self.wait_for_empty = False
         self.sent_visit: str | None = None
         self.binding = 0
         self.revision: int | None = None
@@ -133,8 +137,13 @@ class _Run:
         """Blockiert nie."""
         with self._changed:
             if not self._closed and not self._stop_posted:
-                if message["type"] == "reset_visit":
+                if message["type"] in ("rearm", "standby"):
                     self._outbox.clear()
+                elif message["type"] == "reset_visit":
+                    # Ein Durchgangswechsel verdrängt ältere Durchgangsaufträge,
+                    # aber keinen noch ausstehenden Automatenneubau.
+                    self._outbox = deque(
+                        (m for m in self._outbox if m["type"] == "rearm"), maxlen=_OUTBOX_SIZE)
                 elif message["type"] == "bind":
                     # Eine neue Marke darf einen noch ausstehenden Automatenreset nicht verdrängen.
                     self._outbox = deque(
@@ -243,6 +252,7 @@ class LiveBridge:
         self._run: _Run | None = None
         self._run_number = 0
         self._attached: str | None = None
+        self._standby = False  # explizites detach gilt auch für einen Ersatzprozess
         self._automation = "aktiv"
         self._counters = dict.fromkeys(_COUNTERS, 0)
         self._reason = ""
@@ -438,34 +448,55 @@ class LiveBridge:
                 log.error("Lese-Thread der Live-Bridge endet nicht")
 
     def attach(self, match_id: str) -> bool:
-        if self._command is None or self._session(match_id) is None:
+        session = self._session(match_id) if self._command is not None else None
+        if session is None:
             return False
-        with self._lock:
-            self._attached = match_id
-            self._automation = "aktiv"
-            if self._notice == "automatik_gestoppt":
-                self._notice = None
-            run = self._run
-            if run is not None:
-                if run.match_id in (None, match_id):
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            view = session.state()
+            with self._lock:
+                self._attached = match_id
+                self._standby = False
+                self._automation = "aktiv"
+                if self._notice == "automatik_gestoppt":
+                    self._notice = None
+                run = self._run
+                rearm = run is not None and (run.standby or run.match_id not in (None, match_id))
+                if run is not None:
                     run.match_id = match_id
-                else:
-                    self._retire(run)
+                if rearm:
+                    self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
+                    run.sent_visit, run.revision = None, None
+                    self._board_evidence = None
+                    self._reason = ""
+                    self._set_worker_mode(run, "rearm", context=self._worker_context(run, view.current_visit_id))
+                elif self._reason == "kein Spiel":
+                    self._reason = ""
+            if run is not None:
+                self._sync_binding(run, view)
+                if rearm and view.armed and not self._reference_guarded(match_id, view):
+                    self._mark_unknown(match_id, self._command_id(run, f"rearm:{run.mode_binding}"))
         self._emit("live", match_id)
-        self._sync_visit()
         return True
 
-    def detach(self) -> None:
-        self._cancel_reference("Spiel getrennt; Leerbildaufnahme abgebrochen.")
-        with self._lock:
+    def detach(self, match_id: str | None = None) -> bool:
+        with self._sync_lock, self._lock:
+            attached = self._attached
+            if match_id is not None and attached not in (None, match_id):
+                return False
+            self._cancel_reference("Spiel getrennt; Leerbildaufnahme abgebrochen.")
             self._attached = None
-        self._emit("live", None)
+            if self._command is not None:
+                self._standby = True
+                self._reason = "kein Spiel"
+            self._board_evidence = None
+            run = self._run
+            if run is not None and not run.standby:
+                self._set_worker_mode(run, "standby")
+        self._emit("live", attached)
+        return True
 
     def notify_changed(self, match_id: str) -> None:
-        with self._lock:
-            attached = self._attached
-        if attached == match_id:
-            self._sync_visit()
+        self._sync_visit(match_id)
 
     # ------------------------------------------------------------ Hilfen
 
@@ -502,28 +533,34 @@ class LiveBridge:
             log.exception("Sitzung %s nicht lesbar", match_id)
             return None
 
-    def _retire(self, run: _Run) -> None:
-        """Beendet einen Lauf für den Match-Wechsel, ohne den Aufrufer warten zu lassen."""
-        if run.retiring:
-            return
-        run.retiring = True
+    def _set_worker_mode(self, run: _Run, kind: str, **fields) -> None:
+        run.standby = kind == "standby"
+        run.wait_for_empty = kind == "rearm"
         run.note_ready(False)
-        self._cancel_reference("Worker wird ersetzt; Leerbildaufnahme abgebrochen.")
-        threading.Thread(target=_shut_down, args=(run, self._grace), name="live-retire", daemon=True).start()
+        run.binding += 1
+        run.mode_binding = run.binding
+        run.post({"type": kind, "binding": run.binding, **fields})
 
-    def _sync_visit(self) -> None:
+    def _sync_visit(self, match_id: str | None = None) -> None:
         with self._lock:
-            run, match_id = self._run, self._attached
-        if run is None or match_id is None or run.retiring:
-            return
+            if match_id is None:
+                match_id = self._attached
+            if match_id is None or (self._attached != match_id and match_id not in self._reference_visit_guards):
+                return
         session = self._session(match_id)
         if session is None:
             return
         with getattr(session, "_lock", self._sync_lock), self._sync_lock:
             with self._lock:
-                if self._run is not run or self._attached != match_id or run.retiring:
-                    return
-            self._sync_binding(run, session.state())
+                run = self._run if self._attached == match_id else None
+            view = session.state()
+            if run is not None and not run.retiring:
+                self._sync_binding(run, view)
+            else:
+                self._reference_guarded(match_id, view)
+
+    def _worker_context(self, run: _Run, visit_id: str | None) -> dict:
+        return {"match_id": run.match_id, "visit_id": visit_id, "command_prefix": self._command_id(run, "")}
 
     def _sync_binding(self, run: _Run, view) -> bool:
         """Unter Sitzungs- und Sync-Lock; eigene Revisionen werden in _forward übernommen."""
@@ -551,8 +588,7 @@ class LiveBridge:
             message = {"type": "reset_visit" if changed_visit else "bind", "binding": run.binding}
             if changed_visit:
                 message["visit_id"] = run.sent_visit
-            message["context"] = {"match_id": run.match_id, "visit_id": run.sent_visit,
-                                  "command_prefix": self._command_id(run, "")}
+            message["context"] = self._worker_context(run, run.sent_visit)
             run.post(message)
         return changed
 
@@ -631,6 +667,9 @@ class LiveBridge:
             self._run = run
             self._reason, self._cameras, self._calibration = "", {}, ""
             attached = self._attached
+            if self._standby:
+                self._reason = "kein Spiel"
+                self._set_worker_mode(run, "standby")
         self._emit("live", attached)
         if getattr(proc, "stderr", None) is not None:
             run.stderr_thread = threading.Thread(
@@ -790,25 +829,38 @@ class LiveBridge:
         if not isinstance(ready, bool) or not isinstance(cameras, dict):
             raise _ProtocolError("status")
         reason, calibration = _text(message, "reason"), _text(message, "calibration")
-        if run.blocked:
-            reason = self._reason
-        fields = dict(reason=reason, cameras=cameras, calibration=calibration)
-        if ready and not run.blocked and self._notice in ("worker_ausfall", "worker_fehler"):
-            fields["notice"] = None
-        self._publish_status(**fields)
-        self._set_ready(run, ready and not run.blocked)
-
-    def _set_ready(self, run: _Run, ready: bool) -> None:
-        if not ready:
-            self._publish_status(board_evidence=None)
-            self._cancel_reference("Live-Erkennung ausgefallen; Leerbildaufnahme abgebrochen.")
         with self._lock:
+            if not self._status_matches_mode(run, message):
+                return
+            mode_binding = run.mode_binding
+            ready = ready and not run.blocked and not run.standby
+            if run.standby:
+                reason = "kein Spiel"
+            elif run.blocked:
+                reason = self._reason
+            fields = dict(reason=reason, cameras=cameras, calibration=calibration)
+            if ready and self._notice in ("worker_ausfall", "worker_fehler"):
+                fields["notice"] = None
+            self._publish_status(**fields)
+        self._set_ready(run, ready, mode_binding=mode_binding)
+
+    def _status_matches_mode(self, run: _Run, message: dict) -> bool:
+        binding = message.get("binding")
+        return not run.mode_binding or (type(binding) is int and binding >= run.mode_binding)
+
+    def _set_ready(self, run: _Run, ready: bool, *, mode_binding: int | None = None) -> None:
+        with self._lock:
+            if mode_binding is not None and mode_binding != run.mode_binding:
+                return
             before = run.ready
             run.note_ready(ready)
             match_id = self._attached if self._run is run and not run.retiring else None
             if before and not ready:
                 run.lost += 1
             lost = run.lost
+            if not ready:
+                self._publish_status(board_evidence=None)
+                self._cancel_reference("Live-Erkennung ausgefallen; Leerbildaufnahme abgebrochen.")
         if before != ready:
             self._emit("live", match_id)
         if before and not ready and match_id is not None:
@@ -818,8 +870,12 @@ class LiveBridge:
         code, text = message.get("code"), message.get("message")
         if not isinstance(code, str) or not isinstance(text, str):
             raise _ProtocolError("error")
-        self._publish_status(reason=text[:_MAX_TEXT], notice="worker_fehler")
-        self._set_ready(run, False)
+        with self._lock:
+            if not self._status_matches_mode(run, message):
+                return
+            mode_binding = run.mode_binding
+            self._publish_status(reason="kein Spiel" if run.standby else text[:_MAX_TEXT], notice="worker_fehler")
+        self._set_ready(run, False, mode_binding=mode_binding)
 
     def _reference_in_progress(self):
         with self._lock:
@@ -880,15 +936,22 @@ class LiveBridge:
         if self._automation_active():
             match_id, session = target
             with getattr(session, "_lock", self._sync_lock), self._sync_lock:
-                if self._reference_in_progress():
+                if match_id != run.match_id or self._reference_in_progress():
                     self._count("discarded")
                     return
                 if not self._valid_binding(run, session, message):
+                    return
+                if run.wait_for_empty and state is BoardState.BELEGT_VERIFIZIERT:
+                    # BELEGT könnte einen bereits früher geschärften Durchgang
+                    # nach einer manuellen Ergänzung automatisch wieder freigeben.
+                    self._count("discarded")
                     return
                 self._publish_status(board_evidence=evidence)
                 command = ObserveBoard(self._command_id(run, seq), self._clock(), state,
                                        evidence=evidence, visit_id=run.sent_visit)
                 if self._forward(match_id, session, command).status == "ACCEPTED":
+                    if state is BoardState.LEER_VERIFIZIERT:
+                        run.wait_for_empty = False
                     capture_ref = message.get("capture_ref")
                     if capture_ref is None and message.get("capture_skipped") == CAPTURE_SKIPPED_LIMIT:
                         # PK-19c (additiv): Worker-Grenze erreicht; die Bestätigung nennt den Grund statt „Altdaten“.
@@ -922,9 +985,11 @@ class LiveBridge:
                 except (ValueError, TypeError):
                     continue
                 diagnosis[key] = value if len(encoded.encode("utf8")) <= 65_536 else {"truncated": True}
-        diagnosis.update(command_id=self._command_id(run, seq), match_id=run.match_id,
-                         visit_id=run.sent_visit if type(message.get("binding")) is int
-                         and message["binding"] == run.binding else None, run=run.number)
+        with self._lock:
+            binding = message.get("binding")
+            diagnosis.update(command_id=self._command_id(run, seq), run=run.number,
+                             match_id=run.match_id if self._status_matches_mode(run, message) else None,
+                             visit_id=run.sent_visit if type(binding) is int and binding == run.binding else None)
         self._publish_status(last_detection=diagnosis)
         target = self._target(run)
         if target is None or not self._accepts_seq(run, seq):
@@ -936,10 +1001,14 @@ class LiveBridge:
         if not self._automation_active():
             return
         with getattr(session, "_lock", self._sync_lock), self._sync_lock:
-            if self._reference_in_progress():
+            if match_id != run.match_id or self._reference_in_progress():
                 self._count("discarded")
                 return
             if not self._valid_binding(run, session, message):
+                return
+            if run.wait_for_empty:
+                self._count("discarded")
+                self._publish_status(notice="dart_verworfen")
                 return
             if not hit:
                 self._count("no_hit")
