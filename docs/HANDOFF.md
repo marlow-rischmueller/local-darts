@@ -243,4 +243,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   nach Archiv (B1/B2 rot→grün; B2 war auf Basis reproduzierbar: dünner Dart nie gemeldet), B3 Meldung, Frist 12 s
   (gemessen SIMULIERT 7,1–7,5 s, REPLAY 4,2 s). `machine.py` nur additiv (`refresh_confirmed_empty`). Manager allein:
   reference_recapture 125, p12a 13 grün (Spitze 6,9/5,8 GB).
-- **Laufend:** Review 2 Codex frisch, `.local/prompts/p12b2-review-2.md` → `p12b2-review-2.md`.
+- Review 2 (Codex frisch, `p12b2-review-2.md`): nein – B: Satz wird vor `_lock` gestempelt, verspätete Verarbeitung
+  → veralteter Satz autorisiert `LEER`; W: `processing_s` kann Lücke verdecken; W: Veto-Kennzahlen fehlen bei früher
+  Ablehnung. **E-45 → Manager-Ursachenanalyse: E-83** (ein Schlusstor als Invariante statt Prüfkette; `processing_s`
+  bleibt). E-83 zusätzlich uncommittet in Worktree-DECISIONS kopiert (Codex muss es lesen; beim Merge identisch).
+- **Laufend:** Nachbesserung 2 (Resume `01a21db5-…`), `.local/prompts/p12b2-impl-3.md` → `p12b2-impl-3.log`. Danach
+  Review 3 frisch; bei erneutem nein Paket stoppen und Design neu bewerten.
