@@ -293,3 +293,13 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
   `UNBEKANNT` gesetzt. Bis zur Annahme eines neuen `LEER` filtert die Bridge `BELEGT` und
   Dartmeldungen für diese Spielbindung. Das gilt auch, wenn eine manuelle Eingabe das `LEER`
   einer bereits übernommenen Leerbildaufnahme unterwegs durch eine neue Marke entwertet.
+- `GET /api/live` und WebSocket-`live` enthalten die Kennung `reference_context_id` als
+  Zeichenkette. Sie bezeichnet den aktuellen Worker-Anlauf, wechselt bei Worker-Start,
+  `rearm` und `standby` und ist ohne laufenden Worker `null`. `reset_visit` und `bind` innerhalb
+  desselben Anlaufs lassen die Kennung bestehen.
+- `POST /api/matches/{match_id}/reference-recapture` verlangt zusätzlich zu `confirmed` und
+  `base_revision` die `reference_context_id` aus dem angezeigten Live-Status. Die UI hält sie beim
+  Öffnen des Bestätigungsdialogs fest. Wechselt sie bei geöffnetem Dialog, muss die Bestätigung
+  erneut geöffnet werden. Fehlende, `null` oder veraltete Kennungen beantwortet der Server mit
+  `409` und „Ansicht veraltet – bitte Leerbild erneut bestätigen.“ Die Ablehnung erzeugt keinen
+  Workerauftrag. Das gilt für unbestätigte und bereits bestätigte Leer-Referenzen.

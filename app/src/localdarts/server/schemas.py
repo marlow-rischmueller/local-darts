@@ -45,6 +45,7 @@ class _Body(BaseModel):
 class ReferenceRecaptureRequest(_Body):
     confirmed: bool
     base_revision: Revision
+    reference_context_id: str | None = None
     request_id: Annotated[str, Field(min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")] | None = None
 
     @field_validator("request_id")

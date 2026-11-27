@@ -339,7 +339,7 @@ function renderLive() {
   const recapture = app.referenceActive?.result || live?.reference_recapture;
   const button = $("reference-recapture");
   button.hidden = !live?.enabled;
-  button.disabled = !live?.ready || live.automation === "gestoppt" || !app.state
+  button.disabled = !live?.ready || !live.reference_context_id || live.automation === "gestoppt" || !app.state
     || app.state.status !== "LAEUFT" || live.attached_match !== app.matchId
     || recapture?.state === "checking";
   show($("reference-status"), referenceMessage(live));
@@ -1168,7 +1168,8 @@ function buildPad() {
   const referenceDialog = $("reference-confirm");
   $("reference-recapture").addEventListener("click", () => {
     if ($("reference-recapture").disabled) return;
-    app.referenceContext = { matchId: app.matchId, revision: app.state.revision };
+    app.referenceContext = { matchId: app.matchId, revision: app.state.revision,
+      referenceContextId: app.live.reference_context_id };
     referenceDialog.showModal();
     $("reference-no").focus();
   });
@@ -1178,9 +1179,11 @@ function buildPad() {
     if (!referenceDialog.open || app.referenceActive?.result?.state === "checking") return;
     const context = app.referenceContext;
     referenceDialog.close();
-    if (!context || context.matchId !== app.matchId || context.revision !== app.state?.revision
+    const staleContext = context && context.referenceContextId !== app.live?.reference_context_id;
+    if (!context || staleContext || context.matchId !== app.matchId || context.revision !== app.state?.revision
         || $("reference-recapture").disabled) {
-      app.referenceNotice = "Spielstand oder Live-Status geändert. Leerbildaufnahme erneut öffnen.";
+      app.referenceNotice = staleContext ? "Ansicht veraltet – bitte Leerbild erneut bestätigen."
+        : "Spielstand oder Live-Status geändert. Leerbildaufnahme erneut öffnen.";
       renderLive();
       return;
     }
@@ -1198,7 +1201,8 @@ function buildPad() {
     renderLive();
     try {
       const response = await api("POST", `/api/matches/${encodeURIComponent(context.matchId)}/reference-recapture`,
-        { confirmed: true, base_revision: context.revision, request_id: request.requestId });
+        { confirmed: true, base_revision: context.revision, request_id: request.requestId,
+          reference_context_id: context.referenceContextId });
       if (!retainedReference(request)) return;
       if (response.code === 202) {
         receiveReferenceResult(request, response.data);

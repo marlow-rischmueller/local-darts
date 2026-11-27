@@ -5,7 +5,7 @@ import { liveHarness as runLiveHarness } from "./live-harness.mjs";
 const state = { match_id: "m1", status: "LAEUFT", revision: 8, mode: "AUTOMATIK_FREI",
   board: "BELEGT_VERIFIZIERT", current_player: "A", current_visit_id: "v1", phase: "OFFEN",
   scores: { A: 481 }, legs: { A: 0 }, sets: { A: 0 }, darts: [], warnings: [] };
-const live = { enabled: true, ready: true, automation: "aktiv", attached_match: "m1" };
+const live = { enabled: true, ready: true, automation: "aktiv", attached_match: "m1", reference_context_id: "worker-a" };
 const A = "a".repeat(32), B = "b".repeat(32), C = "c".repeat(32);
 function liveHarness(state, live, options = {}) {
   const ids = [...(options.requestIds || [A, B, C])];
@@ -157,7 +157,8 @@ test("reference dialog requires explicit confirmation; cancel sends nothing", as
   await h.click("reference-yes");
   assert.equal(posts(h).length, 1);
   assert.equal(posts(h)[0].url, "/api/matches/m1/reference-recapture");
-  assert.deepEqual(JSON.parse(posts(h)[0].init.body), { confirmed: true, base_revision: 8, request_id: A });
+  assert.deepEqual(JSON.parse(posts(h)[0].init.body), { confirmed: true, base_revision: 8, request_id: A,
+    reference_context_id: live.reference_context_id });
 });
 
 test("reference failure and progress are visible; button disabled during capture", async () => {
