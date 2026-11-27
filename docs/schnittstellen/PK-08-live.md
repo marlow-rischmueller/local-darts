@@ -321,7 +321,7 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
   des Automaten gegen die vorbereitete Leer-Referenz. Am Schlusstor nach E-83 unter
   `_rebind_lock` autorisiert nur ein nach Veto, Archivierung und Journal gelesener,
   vollständiger und kamerafrischer Satz den Austausch und `LEER`. Er muss gegen die neue
-  Referenz im Vollbild leer sein. Sein Alter zum Entscheidungszeitpunkt (`clock() - at`)
+  Referenz im Vollbild leer sein. Das Alter seiner Kamerabilder zum Entscheidungszeitpunkt (`clock() - min(source_t)`, E-84)
   darf `max_frame_gap_s` nicht überschreiten. Das Veto muss für alle Kameras `ok` sein.
   Bindung, Stop und Worker-Frist werden am selben Tor geprüft.
 - Eine Ablehnung erscheint als `reference_recapture` mit `state="failed"` und verständlichem

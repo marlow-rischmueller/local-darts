@@ -192,12 +192,8 @@ def test_b2_dart_arriving_during_archive_prevents_installation(start_worker, boa
     no_new_empty(worker, before)
 
 
-def test_e83_frame_ages_while_waiting_for_worker_lock(start_worker, board, blocked_veto, monkeypatch):
-    worker, subject = start_worker()
-    old = subject._machine, subject._machine._empty, subject._active_reference
-    before = len(worker.messages())
+def archive_before_final_frame(worker, subject, empty, blocked_veto):
     entered, release, returned, _ = blocked_veto
-    empty, occupied = board[1:]
     request(worker)
     feed(worker, empty, 10)
     assert entered.wait(2)
@@ -212,9 +208,26 @@ def test_e83_frame_ages_while_waiting_for_worker_lock(start_worker, board, block
 
     check = wait_until(archive_ready, "Archiv und vorbereitendes Journal abgeschlossen", timeout=5)
     assert terminal(worker) is None and worker.source.idle()
+    return check
+
+
+@pytest.mark.parametrize("camera_delay, lock_delay", [(0.0, 1.25), (0.4, 0.75)],
+                         ids=["lesezeit", "kameraaufnahmezeit"])
+def test_e83_frame_ages_while_waiting_for_worker_lock(start_worker, board, blocked_veto, monkeypatch,
+                                                       camera_delay, lock_delay):
+    worker, subject = start_worker()
+    old = subject._machine, subject._machine._empty, subject._active_reference
+    before = len(worker.messages())
+    empty, occupied = board[1:]
+    check = archive_before_final_frame(worker, subject, empty, blocked_veto)
     frame_read = threading.Event()
-    received_at = worker.feed_at + 0.125
-    delayed_at = received_at + old[0]._config.max_frame_gap_s + 0.25
+    received_at = worker.feed_at + 0.125 + camera_delay
+    delayed_at = received_at + lock_delay
+    source_t = received_at - camera_delay
+    max_age = old[0]._config.max_frame_gap_s
+    assert received_at - source_t <= max_age < delayed_at - source_t
+    if camera_delay:
+        assert delayed_at - received_at < max_age
     clock = subject._clock
     clock_floor = 0.0
 
@@ -224,7 +237,16 @@ def test_e83_frame_ages_while_waiting_for_worker_lock(start_worker, board, block
             frame_read.set()
         return at
 
+    metadata = worker.source.frame_metadata
+
+    def timestamped_frames():
+        stamps = metadata()
+        if worker.source.at == received_at:
+            stamps["S16"]["source_t"] = source_t
+        return stamps
+
     monkeypatch.setattr(subject, "_clock", clock_with_delay)
+    monkeypatch.setattr(worker.source, "frame_metadata", timestamped_frames)
     with subject._lock:
         worker.source.push(received_at, empty)
         assert frame_read.wait(2), "Letzter leerer Satz vor Erwerb von _lock gelesen"
@@ -237,6 +259,49 @@ def test_e83_frame_ages_while_waiting_for_worker_lock(start_worker, board, block
     assert done is not None and done["state"] == "failed" and "Bildsatz zu alt" in done["message"], done
     assert subject._machine is old[0] and subject._machine._empty is old[1]
     assert subject._active_reference == old[2] and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
+def test_e84_blocked_full_image_check_keeps_bind_and_stop_readable(start_worker, board, blocked_veto, monkeypatch):
+    worker, subject = start_worker()
+    before = len(worker.messages())
+    empty = board[1]
+    archive_before_final_frame(worker, subject, empty, blocked_veto)
+    candidate = subject._recapture["candidate"].machine
+    refresh = candidate.refresh_confirmed_empty
+    entered, release = threading.Event(), threading.Event()
+    commands_read = []
+    handle_line = subject._handle_line
+
+    def block_full_image_check(frames, at):
+        entered.set()
+        assert release.wait(5), "Test hat den Vollbildvergleich nicht freigegeben"
+        return refresh(frames, at)
+
+    def record_input(line):
+        commands_read.append(json.loads(line)["type"])
+        handle_line(line)
+
+    monkeypatch.setattr(candidate, "refresh_confirmed_empty", block_full_image_check)
+    monkeypatch.setattr(subject, "_handle_line", record_input)
+    worker.source.push(worker.feed_at + 0.125, empty)
+    try:
+        assert entered.wait(2), "Vollbildvergleich nach Archivierung fehlt"
+        lines = worker.out.snapshot()
+        worker.send(type="bind", binding=2)
+        t0 = time.monotonic()
+        worker.send(type="stop")
+        worker.thread.join(live.STOP_GRACE_S + 0.25)
+        assert commands_read == ["bind", "stop"]
+        assert not worker.thread.is_alive(), "Worker wartet nach Stop auf den Vollbildvergleich"
+        assert time.monotonic() - t0 < live.STOP_GRACE_S + 0.25
+        assert worker.code == 3 and worker.error is None and subject._shutting_down.is_set()
+        assert not subject._run_done.is_set(), "Vollbildvergleich muss bis zum Worker-Ende blockiert bleiben"
+    finally:
+        release.set()
+        assert subject._run_done.wait(2), "Vollbildvergleich nach Freigabe nicht beendet"
+    assert worker.out.snapshot() == lines, "Protokollausgabe trotz Stop"
+    assert terminal(worker) is None
     no_new_empty(worker, before)
 
 
