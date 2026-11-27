@@ -265,8 +265,11 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Lehre: Codex-Aufträge kritischer Pakete müssen alle Testdateien nennen, die den geänderten Pfad nutzen (grep).
 - Nutzer 27.11. abends: Analyse Leerbild-Automatik (`docs/analysen/leerbild-automatik.md`, Task A1) – Plan bestätigt;
   Nutzer stundenlang abwesend, eigenständig weiter; Lichtmessung/Hardwaretests erst nach seiner Meldung.
-- **Laufend:** Codex (medium, frisch) Folgekorrektur Worktree `.local/worktrees/p12b2fix` (Branch `fix/p12b2-tests`),
-  Auftrag `.local/prompts/p12b2fix-impl-1.md`. Danach Manager-Diff (Tests; echte Produktfehler → stoppen), Merge,
-  Worktrees p12b2/p12b2fix entfernen, dann P1.2c, A1.
+- Folgekorrektur (Codex medium, `p12b2fix-impl-1.md`): Ursache Testaufbau (K-Kontext fehlte bzw. kein Satz nach
+  Archiv), kein Produktfehler; nur Tests, Assertions 184 = 184 (Manager-Diff geprüft). Merge `df571ed`; auf Hauptlinie
+  pk19c 18, pk16k 507 grün. Damit Gesamtstand `df571ed`: Vision vollständig grün (4752 − 23 korrigiert), App, Node grün.
+  Worktrees p12b2/p12b2fix entfernt.
+- **Laufend:** P1.2c Codex Sol high frisch, Worktree `.local/worktrees/p12c` (Branch `feature/p12c-kamerabilder`),
+  Auftrag `.local/prompts/p12c-impl-1.md`, Log `.local/reviews/p12c-impl-1.log`. Danach Review frisch, dann A1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
   formulieren (E-83/E-84), sonst jagen Reviews Zeitfenster Runde für Runde.
