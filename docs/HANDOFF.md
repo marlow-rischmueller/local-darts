@@ -221,4 +221,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Gesamtprüfung `9e177fe` dateiweise (`.local/verify-9e177fe/`, 15:41–16:52): **Vision 4719/3 Skip/4 xfail, App
   1942/4 Skip, Node 440, 0 rot.** Worktree/Branch p11 entfernt.
 - **Laufend:** P1.2b Schritt 2, Codex `gpt-6.2-sol` high, frische Session, Worktree `.local/worktrees/p12b2` (Branch
-  `feature/p12b2-veto-live`), Auftrag `.local/prompts/p12b2-impl-1.md`, Log `.local/reviews/p12b2-impl-1.log`.
+  `feature/p12b2-veto-live`), Auftrag `.local/prompts/p12b2-impl-1.md`, Log `.local/reviews/p12b2-impl-1.log`,
+  Session `01a21db5-234c-78f3-a7c2-315ae981289c`. **Gegen ~17:05 vom Claude-Code-Speicherschutz beendet** (Leerlauf;
+  danach 9,6 GB frei). Teilstand ungeprüft als WIP `49ea410` gesichert (10 Dateien, u. a. `test_live_object_veto.py`,
+  `live.py`, `bridge.py`). Neustart nur nach Nutzerentscheidung (Resume derselben Session).
