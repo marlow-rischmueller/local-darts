@@ -234,4 +234,10 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Testprozesse `test_reference_recapture.py` 5,9 GB und `test_p12a_confirmed_reference.py` 5,4 GB Spitze – **auf der
   Basis gleich** (6,0/5,3 GB), also vorbestehend. Übrige Live-Dateien ≤ 1,6 GB. Folge: diese zwei nie neben Codex/anderen
   Tests; Codex-Aufträge schließen sie aus (Manager fährt sie). Paket T1 (Speicherbedarf der Tests senken) in TASKS.
-- **Laufend:** Review 1 Codex Sol high frisch, Auftrag `.local/prompts/p12b2-review-1.md`, Bericht `p12b2-review-1.md`.
+- Review 1 (Codex Sol high frisch, `.local/reviews/p12b2-review-1.md`): nein. B1 Wurf während ~5 s Prüfung bleibt
+  unsichtbar (nur `confirmed_empty`, verkleinerte Bewegung); B2 dasselbe während Archivierung (vorbestehend);
+  B3 hängender Prüfthread sperrt Aufnahmen (fail-closed); W1 Zeitbudget knapp, SIFT doppelt; G1 G3 zählt Startversuche.
+  Manager: B1 Pflicht (Vollbildprüfung des letzten Bildsatzes vor Austausch), B2 erst per Test belegen, B3 nur Meldung,
+  W1 messen.
+- **Laufend:** Nachbesserung 1 per Resume Session `01a21db5-…`, Auftrag `.local/prompts/p12b2-impl-2.md`, Log
+  `p12b2-impl-2.log`. Danach Review 2 in frischer Session.
