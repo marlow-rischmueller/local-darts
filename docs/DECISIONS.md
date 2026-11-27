@@ -327,3 +327,34 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Codex-Reviews P1.1 1 und 2 wurden vom OpenAI-Inhaltsfilter („cybersecurity risk“) abgebrochen, jeweils nach
   verwertbarem Befund. Ausweichweg: weiteres Review durch frischen Claude-Opus-Subagenten (E-77-Regel für nicht nutzbares
   Codex); Codex bleibt für Implementierung bevorzugt. Bei künftigen Codex-Reviews kleinere, fokussierte Aufträge.
+
+## E-83 (27.11.2026, Manager): Leerbild-Austausch nur über ein einziges Schlusstor (Ursachenanalyse nach E-45)
+- Anlass: P1.2b2-Reviews 1 und 2 negativ; jede Runde fand ein weiteres Zeitfenster zwischen gelesenem Bildsatz und
+  Austausch (Wurf während Veto, während Archiv, verspätet verarbeiteter Satz, weil `at` vor dem Lock gelesen wird).
+- Ursache: Die Sicherheit wurde als Kette von Zwischenprüfungen formuliert statt als Invariante am Austauschpunkt.
+- Entscheidung (Invariante): Referenz wird nur installiert und `LEER` nur ausgegeben, wenn **unmittelbar vor dem
+  Austausch unter `_rebind_lock`** gilt: (a) der autorisierende Bildsatz wurde nach Abschluss aller blockierenden
+  Schritte (Veto, Archiv, Journal) gelesen, (b) sein Alter zum Entscheidungszeitpunkt (`clock() - at`) ≤
+  `max_frame_gap_s`, (c) er ist vollständig, kamerafrisch und in voller Auflösung leer gegen die neue Referenz
+  (bestehende Schwelle), (d) Veto ok für alle Kameras, Bindung/Stop/Frist unverändert. Zwischenprüfungen dürfen nur
+  früher ablehnen, nie freigeben.
+- Folge: `processing_s` (Abzug der Verarbeitungszeit bei der Lückenprüfung) bleibt zulässig, weil das Schlusstor den
+  aktuellen Zustand prüft; eine Lücke davor kann keinen Dart verbergen, der beim Tor noch im Bild ist.
+  Ein vor dem Tor geworfener und wieder entfernter Dart ist kein Referenzfehler.
+- Verworfen: Kameraschleife während Veto/Archiv anhalten (blockiert Kommandos, E-80); weitere einzelne Zeitprüfungen
+  an jeder Stelle (Ursache der Review-Schleife); Archiv asynchron (mehr Nebenläufigkeit, kein Sicherheitsgewinn).
+
+## E-84 (27.11.2026, Manager): Garantieumfang der Leerbild-Aufnahme; E-83 (b) präzisiert
+- Anlass: P1.2b2-Review 3 (nein). Befund B: Alter am Schlusstor über Lesezeit `at` statt Kamera-Aufnahmezeit gemessen.
+- Präzisierung E-83 (b): maßgeblich ist das Alter der **Kamerabilder** des autorisierenden Satzes:
+  `clock() - min(source_t)` ≤ `max_frame_gap_s` zum Entscheidungszeitpunkt (gleiche monotone Uhr).
+- Teure Prüfungen (Vollbildvergleich) vor `_rebind_lock`; unter dem Lock nur billige Prüfungen (Alter, Bindung, Stop,
+  Frist, Kamerastatus), damit `stop` nie hinter OpenCV wartet.
+- **Garantieumfang:** Die Aufnahme garantiert, dass (1) die neue Referenz kein Objekt enthält (Veto + Vollbildvergleich
+  aller verwendeten Sätze) und (2) der jüngste geprüfte Satz höchstens `max_frame_gap_s` alt und leer war. Ein Objekt,
+  das **danach** ins Board kommt, ist ein neues Ereignis gegenüber einer leeren Referenz und wird von der normalen
+  Erkennung behandelt wie jeder Wurf nach `LEER`; seine Erkennbarkeit (z. B. sehr dünne Änderung unter der
+  Bewegungsschwelle) ist eine allgemeine Erkennungsgrenze, kein Befund dieses Pakets. Stop während des Austauschs ist
+  unkritisch, solange danach nichts ausgegeben wird.
+- Verworfen: Zustand „Board zum Ausgabezeitpunkt leer“ garantieren (physikalisch nicht erreichbar, jede Prüfung hat ein
+  Bildalter); Kameraschleife bis zur Ausgabe anhalten (E-80).
