@@ -1,6 +1,7 @@
 """PK-16k, SIMULIERT: kleine Bilder, feste Zeit/Seed, echte Quelle und Maschine.
 
-Nur Treiber, Identifikation, Kompensation und Archiv-I/O sind Fakes. Kein Thread
+Treiber, Identifikation, Kompensation und Archiv-I/O sind Fakes.
+Der Test für Ausfälle beim Archivieren gibt außerdem das Veto-Ergebnis vor. Kein Thread
 und kein VideoCapture; _step ist der unveränderte Schritt der Worker-Schleife.
 """
 import io
@@ -21,6 +22,7 @@ from localdarts_vision.cameras.rig import CameraRig
 from localdarts_vision.cameras.source import IdentifiedRigSource
 from localdarts_vision.detection import BoardObservation
 from test_live_source import FakeRig, Identify, make, result, ASSIGN
+from test_live_worker import completed_object_veto
 
 IDS = ("S15", "S16", "S20")
 SUBSETS = [s for n in (1, 2, 3) for s in itertools.combinations(IDS, n)]
@@ -216,7 +218,7 @@ def test_outage_matrix_and_clean_restart(phase, drop, fault):
 
 @pytest.mark.parametrize("drop", SUBSETS, ids=lambda s: "+".join(s))
 @pytest.mark.parametrize("fault", ("read", "black", "frozen"))
-def test_outage_during_archive_keeps_reference_then_recaptures(drop, fault):
+def test_outage_during_archive_keeps_reference_then_recaptures(drop, fault, completed_object_veto):
     h = Harness()
     h.recapture()
     machine, reference = h.worker._machine, h.worker._machine._empty
@@ -249,6 +251,7 @@ def test_outage_during_archive_keeps_reference_then_recaptures(drop, fault):
         assert early["state"] == "failed" and "Kameras regeln noch ein" in early["message"], early
         h.hold(count=round(live.REFERENCE_SETTLE_S / .1) + 1)
     h.recapture("r2")
+    # Die Bildfolge liefert nach dem Archivieren weitere frische Sätze für das Schlusstor.
     h.hold()
     assert h.messages("reference_recapture")[-1]["state"] == "succeeded"
     assert h.worker._machine is not machine
