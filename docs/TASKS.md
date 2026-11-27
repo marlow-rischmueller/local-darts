@@ -11,10 +11,10 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 | B0.4 | Replay-Referenz je Bildsatz (Captures 07./13./21.11., Datensätze), Vergleichswerkzeug; ersetzt „Replay-Adapter Bestätigungsexport“ | Normal | – | FERTIG (`.local/baseline-2026-11-22/replay-178929a/`) |
 | B2.6 | Doku vereinheitlichen | Doku | – | IMPL |
 | Abdeckung | Anforderungen v0.2/Pflichtenheft gegen Code → `docs/ANFORDERUNGEN-ABDECKUNG.md`, Phase-3-Pakete | Doku | – | IMPL |
-| P1.1 | Dauerhafter Kamerabetrieb (E-68, `docs/pakete/P1.1-dauerbetrieb.md`) | Kritisch | P1.4 | VORBEREITET; Codex ab 27.11. |
-| P1.2 | Leer-Referenz nur nach Bestätigung (a) + Objektveto (b) (`docs/pakete/P1.2-bestaetigte-leerreferenz.md`, E-69) | Kritisch | P1.4 | VORBEREITET |
+| P1.1 | Dauerhafter Kamerabetrieb (E-68, `docs/pakete/P1.1-dauerbetrieb.md`) | Kritisch | P1.4 | FERTIG `9e177fe` (E-81, E-82; Codex Sol, Review 3 Opus) |
+| P1.2 | Leer-Referenz nur nach Bestätigung (a) + Objektveto (b) (`docs/pakete/P1.2-bestaetigte-leerreferenz.md`, E-69) | Kritisch | P1.4 | a FERTIG `4f0d67f`; b1 FERTIG `bb6cbfb`; b2 SPEZ `P1.2b2-veto-live.md` (+ P1.1-Review-3 G3: `wait_for_empty` auch nach Worker-Neustart); c SPEZ `P1.2c-kamerabilder-bestaetigung.md` (+ G1/G2: Kameraausfall im Standby in der Statuszeile, Standby als eigenes Feld statt Text) |
 | P1.3 | Globale Helligkeitsänderung im Spiel (`docs/pakete/P1.3-helligkeit.md`) | Kritisch | P1.2 | nach P1.2 neu bewerten |
-| P1.4 | I1: LEER nach Worker-Neustart schließt keinen Durchgang (`docs/pakete/P1.4-i1-neustart-leer.md`) | Kritisch | – | VORBEREITET (Worker reproduziert, Spielseite per Code); vor P1.1 |
+| P1.4 | I1: LEER nach Worker-Neustart schließt keinen Durchgang (`docs/pakete/P1.4-i1-neustart-leer.md`) | Kritisch | – | VORBEREITET (Worker reproduziert, Spielseite per Code); FERTIG `e47b794` |
 | B2.1 | Ungenutzte Erkennungsoptionen entfernen | Kritisch | B0.4 | OFFEN |
 | B2.2 | Ein Replay-/Auswertungswerkzeug; `pk10_*` entfernen | Normal | B0.4 | OFFEN |
 | B2.3 | `dataset`/`evaluation` vom Live-Pfad trennen | Normal | – | ENTFÄLLT: Live-Worker lädt sie nicht (Messung `sys.modules` 23.11.); nur `cli.find_git_root` via `live_capture`, harmlos |
