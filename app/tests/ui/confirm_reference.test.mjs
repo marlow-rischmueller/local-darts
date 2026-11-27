@@ -16,7 +16,7 @@ const state = {
   visit_phases: { v0001: "OFFEN" }, warnings: [],
 };
 const live = { enabled: true, running: true, ready: true, automation: "aktiv", notice: null,
-  attached_match: "m1", visit_guard: null, board_evidence: "leerbild_bestaetigen" };
+  attached_match: "m1", visit_guard: null, board_evidence: "leerbild_bestaetigen", reference_context_id: "worker-a" };
 const HINT = /Board leer\? Darts entfernen, Hand weg, dann „Leerbild neu aufnehmen“/;
 
 test("unconfirmed reference asks for confirmation with the existing button and no error look", async () => {
@@ -42,6 +42,36 @@ test("hint disappears once the board evidence changes after confirmation", async
   await ui.message({ type: "state", state: { ...state, revision: 4, board: "LEER_VERIFIZIERT", armed: true } });
   await ui.message({ type: "live", live: { ...live, board_evidence: "leerbild_neu" } });
   assert.doesNotMatch(ui.nodes.get("turn-status").textContent, HINT);
+});
+
+test("the displayed hint supplies the POST context and a 409 stays in the reference notice", async () => {
+  const detail = "Ansicht veraltet – bitte Leerbild erneut bestätigen.";
+  const ui = await liveHarness(state, live, { initialLive: true,
+    postResponse: async () => ({ status: 409, json: async () => ({ detail }) }) });
+  assert.match(ui.nodes.get("turn-status").textContent, HINT);
+  await ui.click("reference-recapture");
+  await ui.click("reference-yes");
+  const post = ui.requests.find(request => request.init.method === "POST");
+  assert.equal(JSON.parse(post.init.body).reference_context_id, live.reference_context_id);
+  assert.equal(ui.nodes.get("reference-status").textContent, detail);
+  assert.equal(ui.nodes.get("reference-status").hidden, false);
+  assert.equal(ui.nodes.get("banner").hidden, true);
+  assert.equal(ui.nodes.get("notice").hidden, true);
+  assert.match(ui.nodes.get("turn-status").textContent, HINT);
+  assert.match(ui.nodes.get("live-status").textContent, /Live-Erkennung bereit/);
+});
+
+test("a new worker context invalidates an open dialog at the same game revision", async () => {
+  const ui = await liveHarness(state, live, { initialLive: true });
+  await ui.click("reference-recapture");
+  await ui.message({ type: "live", live: { ...live, reference_context_id: "worker-b" } });
+  await ui.click("reference-yes");
+  assert.equal(ui.requests.filter(request => request.init.method === "POST").length, 0);
+  assert.match(ui.nodes.get("reference-status").textContent, /erneut bestätigen/);
+  await ui.click("reference-recapture");
+  await ui.click("reference-yes");
+  const post = ui.requests.find(request => request.init.method === "POST");
+  assert.equal(JSON.parse(post.init.body).reference_context_id, "worker-b");
 });
 
 test("hint is not offered without an available button or in manual mode", () => {

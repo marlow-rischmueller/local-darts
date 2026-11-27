@@ -9,8 +9,8 @@ Automaten zurück und vergibt eine neue Marke, `bind` ändert nur die Marke. Ein
 `reset_visit` noch berechnet wird, wird verworfen, nie unter der neuen Marke gesendet.
 
 Festlegungen aus den Abnahmetests (Abweichungen vom Wortlaut des Vertrags, in PK-08-live.md zu klären):
-- Der Worker ist bereit, sobald Kompensation und Leer-Referenz stehen, auch ohne Marke (Marke 0). Darts vor der
-  ersten Marke tragen `binding` 0; die Bridge vergibt ab 1 und verwirft sie als `stale`.
+- Im eigenständigen Aufruf kann der Worker vor der ersten Marke bereit sein. Darts davor tragen `binding` 0.
+  Im Serverbetrieb wartet der Worker mit laufender Bildquelle im Standby auf die erste Spielbindung.
 - P1.2a (E-63/E-69): Die Leer-Referenz aus `_arm` gilt als unbestätigt. Bis zu einer erfolgreichen
   `reference_recapture` (Nutzerbestätigung „Board ist leer“) gehen weder `dart` noch irgendeine Board-Zeile des
   Automaten hinaus (auch kein `UNBEKANNT` wie `bilder_fehlen`, PK-19c-Mehrdeutigkeit oder `referenz_veraltet`),
@@ -164,39 +164,42 @@ class _Worker:
         self._capture: CaptureStore | None = None
         self._capture_broken = False
         self._context: dict = {}
+        self._ambiguity_captures = 0            # PK-19c: Mehrdeutigkeits-Captures dieses Worker-Laufs
+        self._recapture_seen: set[str] = set()
+        self._reference_pending_input = False
+        self._reference_pending_inputs = 0
+        self._binding = 0
+        self._seq = 0
+        self._calibrations: dict = {}
+        self._references: dict = {}
+        self._settle_since: float | None = None  # erster vollständiger Bildsatz seit letztem Generationswechsel
+        self._settle_generations: dict = {}     # Kamera -> Generation beim Beginn der Einregelzeit
+        self._calibration_text = "nicht geladen"
+        self._reset_session_state(standby=os.environ.get("LOCALDARTS_LIVE_MANAGED") == "1")
+
+    def _reset_session_state(self, *, standby: bool = False) -> None:
+        self._machine: DetectionMachine | None = None
         self._compensation: dict = {}
         self._capture_pair: dict = {}
         self._board_had_darts = False
         self._ambiguity_episode = False         # PK-19c: Capture dieser Sperrepisode schon erzeugt (bis LEER/Reset)
-        self._ambiguity_captures = 0            # PK-19c: Mehrdeutigkeits-Captures dieses Worker-Laufs
         self._base_at: float | None = None
         self._base_metadata: dict = {}
-        self._recapture: dict | None = None
-        self._recapture_seen: set[str] = set()
-        self._reference_pending_input = False
-        self._reference_pending_inputs = 0
         self._reference_at = None
         self._reference_metadata = {}
         self._reference_version = 0
         self._active_reference = None
-
-        self._binding = 0
-        self._seq = 0
         self._leer_binding: int | None = None   # letzte Marke mit gesendetem, bestätigtem LEER
-        self._machine: DetectionMachine | None = None
-        self._calibrations: dict = {}
-        self._references: dict = {}
         self._untrusted = False                 # nach Ausfall: keine Wertung bis zum nächsten reset_visit
-        self._reference_confirmed = False       # P1.2a: Prozessstart immer unbestätigt; nur recapture bestätigt
-        self._confirm_hint_binding: int | None = None  # Marke mit gesendetem Hinweis leerbild_bestaetigen
-        self._settle_since: float | None = None  # erster vollständiger Bildsatz seit letztem Generationswechsel
-        self._settle_generations: dict = {}     # Kamera -> Generation beim Beginn der Einregelzeit
-        self._calibration_text = "nicht geladen"
         self._next_arm: float | None = None
         self._last_error: str | None = None
         self._status_key: tuple | None = None
         self._status_sent = 0.0
         self._started = time.monotonic()
+        self._standby = standby
+        self._reference_confirmed = False       # nur eine Nutzerbestätigung kann die Referenz freigeben
+        self._confirm_hint_binding: int | None = None
+        self._recapture: dict | None = None
 
     # --- Ausgabe ----------------------------------------------------------------------------------
 
@@ -237,13 +240,13 @@ class _Worker:
         if not force and key == self._status_key and now - self._status_sent < HEARTBEAT_S:
             return
         self._status_key, self._status_sent = key, now
-        self._emit({"type": "status", "ready": ready, "reason": reason, "cameras": cameras,
+        self._emit({"type": "status", "binding": self._binding, "ready": ready, "reason": reason, "cameras": cameras,
                     "calibration": self._calibration_text})
 
     def _error(self, code: str, message: str) -> None:
         if message != self._last_error:
             self._last_error = message
-            self._emit({"type": "error", "code": code, "message": message})
+            self._emit({"type": "error", "binding": self._binding, "code": code, "message": message})
         self._note(f"{code}: {message}")
 
     def _send_events(self, events: list, *, drop_darts: bool) -> None:
@@ -395,7 +398,7 @@ class _Worker:
             queued = False
             try:
                 if self._async_input:
-                    self._commands.put(("reference_recapture", message, None))
+                    self._commands.put(("reference_recapture", message))
                     queued = True
                 else:
                     self._start_recapture(message)
@@ -410,34 +413,43 @@ class _Worker:
                 self._note("reset_visit ungültig ignoriert")
                 return
             self._input_rebind(binding, reset=True, context=message.get("context"))
-        elif kind == "bind":
+        elif kind in ("bind", "rearm", "standby"):
             binding = message.get("binding")
             if not _is_int(binding):
-                self._note("bind ungültig ignoriert")
+                self._note(f"{kind} ungültig ignoriert")
                 return
-            self._input_rebind(binding, reset=False, context=message.get("context"))
+            self._input_rebind(binding, reset=False, context=message.get("context"),
+                               mode=kind if kind != "bind" else None)
         else:
             self._note(f"unbekannter Typ {kind!r} ignoriert")
 
-    def _input_rebind(self, binding: int, *, reset: bool, context: Any = None) -> None:
+    def _input_rebind(self, binding: int, *, reset: bool, context: Any = None, mode: str | None = None) -> None:
         context = {k: context[k] for k in ("match_id", "visit_id", "command_prefix")
                    if isinstance(context, dict) and isinstance(context.get(k), str)}
         if not self._async_input:
             try:
-                self._rebind(binding, reset=reset, context=context)
+                self._rebind(binding, reset=reset, context=context, mode=mode)
             except Exception as exc:
                 self._control_failed(exc)
             return
         # Reader only announces and enqueues. It must still read stop/EOF if feed,
         # compensate or reset_visit holds _lock indefinitely.
-        with self._rebind_lock:
-            self._pending_rebinds += 1
+        if not self._announce_rebind(binding, mode):
+            return
         try:
-            self._commands.put((binding, reset, context))
+            self._commands.put((binding, reset, context, mode))
         except Exception as exc:
             with self._rebind_lock:
                 self._pending_rebinds -= 1
             self._control_failed(exc)
+
+    def _announce_rebind(self, binding: int, mode: str | None) -> bool:
+        with self._rebind_lock:
+            if mode is None or binding > self._binding:
+                self._pending_rebinds += 1
+                return True
+        self._note(f"nicht steigende Marke {binding} ignoriert")
+        return False
 
     def _control_input(self) -> None:
         while not self._stop.is_set():
@@ -450,13 +462,13 @@ class _Worker:
                     with self._lock:
                         self._recapture_timeout()
                     continue
-                binding, reset, context = command
-                reference_input = binding == "reference_recapture"
-                if binding == "reference_recapture":
+                reference_input = command[0] == "reference_recapture"
+                if reference_input:
                     with self._lock:
-                        self._start_recapture(reset)
+                        self._start_recapture(command[1])
                 else:
-                    self._rebind(binding, reset=reset, context=context, announced=True)
+                    binding, reset, context, mode = command
+                    self._rebind(binding, reset=reset, context=context, mode=mode, announced=True)
             except Exception as exc:
                 self._control_failed(exc)
             finally:
@@ -487,12 +499,12 @@ class _Worker:
             finally:
                 self._recapture = None
 
-    def _rebind(self, binding: int, *, reset: bool, context: dict | None = None, announced=False) -> None:
+    def _rebind(self, binding: int, *, reset: bool, context: dict | None = None,
+                mode: str | None = None, announced=False) -> None:
         # Die Ankündigung unterbricht Darts auch dann, wenn feed noch _lock hält.
         # Sie ersetzt nicht den atomaren Zustand aus Marke und übernommenem Zähler.
-        if not announced:
-            with self._rebind_lock:
-                self._pending_rebinds += 1
+        if not announced and not self._announce_rebind(binding, mode):
+            return
         try:
             with self._lock:
                 if self._stop.is_set():
@@ -500,13 +512,30 @@ class _Worker:
                 if binding <= self._binding:
                     self._note(f"nicht steigende Marke {binding} ignoriert")
                     return
-                self._end_recapture("failed", "Spielbindung geändert; Leerbild abgebrochen.")
-                self._binding = binding
+                abort_error = None
+                try:
+                    self._end_recapture("failed", "Spielbindung geändert; Leerbild abgebrochen.")
+                except Exception as exc:
+                    if mode is None:
+                        raise
+                    abort_error = exc  # Ein Steuerfehler nach dem Wechsel gehört zur neuen Marke.
+                if reset and self._binding == 0:
+                    self._standby = False  # erste Spielbindung nach Serverstart
+                with self._rebind_lock:
+                    self._binding = binding
                 self._rebinds += 1
                 self._context = dict(context or {})
+                if mode is not None:
+                    self._reset_session_state(standby=mode == "standby")
+                    if self._calibrations:
+                        self._calibration_text = f"{len(self._calibrations)} Kameras geladen, Drift noch nicht geprüft"
+                if abort_error is not None:
+                    raise abort_error
                 if self._capture is not None:
-                    self._capture.journal("input", {"type": "reset_visit" if reset else "bind",
+                    self._capture.journal("input", {"type": mode or ("reset_visit" if reset else "bind"),
                                                      "binding": binding, "context": self._context})
+                if self._standby and mode == "standby":
+                    self._status(False, "kein Spiel")
                 if reset:
                     self._untrusted = False
                     self._ambiguity_episode = False  # PK-19c: reset_visit beendet die Sperrepisode
@@ -708,9 +737,13 @@ class _Worker:
     def _step(self, frames: Any, at: float, gen: int) -> None:
         if self._shutting_down.is_set() or self._capture_broken:
             return
-        if self._complete(frames):
+        complete = self._complete(frames)
+        if complete:
             self._track_settle(at)
-        if (self._recapture is not None or self._reference_pending_input) and not self._complete(frames):
+        if self._standby:
+            self._status(False, "kein Spiel")
+            return
+        if (self._recapture is not None or self._reference_pending_input) and not complete:
             # Loss is safety relevant even before the control thread starts
             # checking, and for sets already in flight at request time.
             self._lose(at)
@@ -723,7 +756,6 @@ class _Worker:
             return
         if self._reference_pending_input:
             return
-        complete = self._complete(frames)
         if self._machine is None:
             if not complete:
                 if time.monotonic() - self._started >= WAIT_STATUS_S:  # vorher genügt der Grundzustand "nicht bereit"
@@ -731,6 +763,9 @@ class _Worker:
                 return
             if self._next_arm is not None and at < self._next_arm:
                 return
+            with self._rebind_lock:
+                if self._rebinds != gen or self._pending_rebinds:
+                    return
             self._arm(frames, at)
             return
         if complete:
@@ -1026,9 +1061,10 @@ class _Worker:
         return machine, compensation, drift
 
     def _arm(self, frames: dict, at: float) -> None:
-        """Drift gegen die Referenz prüfen (nur im Speicher), Automaten bauen, Leer-Referenz setzen."""
+        """Drift prüfen und den Automaten mit unbestätigter Leer-Referenz aufbauen."""
         try:
             machine, compensation, drift = self._prepare_machine(frames)
+            metadata = self._source_metadata()
         except Exception as exc:  # noqa: BLE001 - CalibrationError, cv2.error, ValueError
             self._next_arm = at + RETRY_ARM_S
             self._calibration_text = "Kompensation fehlgeschlagen"
@@ -1039,8 +1075,8 @@ class _Worker:
         self._compensation = compensation
         if self._shutting_down.is_set():
             return
-        self._track_base(at, self._source_metadata())
-        self._reference_at, self._reference_metadata = at, self._source_metadata()
+        self._track_base(at, metadata)
+        self._reference_at, self._reference_metadata = at, metadata
         self._reference_version = getattr(machine, "reference_version", 0)
         self._calibration_text = f"{len(self._calibrations)} Kameras, Drift höchstens {drift:.1f} px"
         self._status(True, "", force=True)
@@ -1049,7 +1085,7 @@ class _Worker:
         with self._lock:
             self._error("quelle", repr(exc))
             self._lose(self._clock())
-            self._status(False, f"Bildquelle fehlgeschlagen: {exc}", force=True)
+            self._status(False, "kein Spiel" if self._standby else f"Bildquelle fehlgeschlagen: {exc}", force=True)
 
     def _internal_failed(self, exc: Exception, at: float) -> None:
         with self._lock:

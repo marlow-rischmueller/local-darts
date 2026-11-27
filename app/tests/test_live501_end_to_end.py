@@ -8,11 +8,11 @@ import json
 
 from localdarts.server import Settings, create_app
 from localdarts.storage import EventStore
-from test_live_bridge import Spawner, Tick, wait_for
+from test_live_bridge import Spawner, Tick, changed_binding, wait_for
 from test_server_support import SAME, command, get_state, make_client, new_match
 
 
-def test_complete_automatic_501_with_correction_takeout_checkout_and_new_game(tmp_path):
+def test_complete_automatic_501_with_correction_takeout_checkout_and_rearm_for_new_game(tmp_path):
     spawner = Spawner()
     application = create_app(Settings(data_dir=tmp_path, live_worker=["fake-jsonl-worker"]),
                              clock=Tick(), live_spawn=spawner)
@@ -25,7 +25,7 @@ def test_complete_automatic_501_with_correction_takeout_checkout_and_new_game(tm
 
         def line(message):
             if message["type"] in ("dart", "board"):
-                message = {**message, "binding": proc.binding()}
+                message = {"binding": proc.binding(), **message}
             previous = bridge.status()["counters"]["lines"]
             proc.feed(message)
             wait_for(lambda: bridge.status()["counters"]["lines"] == previous + 1,
@@ -111,12 +111,39 @@ def test_complete_automatic_501_with_correction_takeout_checkout_and_new_game(tm
         snapshot = json.loads((tmp_path / "reports" / f"{mid}.json").read_text(encoding="utf-8"))
         assert snapshot["result"] == final
 
-        stopped = client.post(f"/api/matches/{mid}/end-test", json={}, headers=SAME)
-        assert stopped.status_code == 200 and not stopped.json()["live"]["running"]
-        assert proc.poll() is not None
+        old_binding = proc.binding()
+        ended = client.post(f"/api/matches/{mid}/end-test", json={}, headers=SAME)
+        assert ended.status_code == 200
+        status = ended.json()["live"]
+        assert status["running"] and status["ready"] is False and status["reason"] == "kein Spiel"
+        assert status["attached_match"] is None and proc.poll() is None and proc.stops() == 0
+        wait_for(lambda: any(m["type"] == "standby" for m in proc.sent), what="standby after end-test")
+        standby = next(m for m in proc.sent if m["type"] == "standby")
+        assert type(standby["binding"]) is int and standby["binding"] > old_binding
+
         fresh = new_match(client, players=["A"])
-        assert fresh["match_id"] != mid and fresh["scores"] == {"A": 501}
+        fresh_id = fresh["match_id"]
+        assert fresh_id != mid and fresh["scores"] == {"A": 501}
+        binding = changed_binding(proc, fresh_id, standby["binding"])
+        assert bridge.status()["ready"] is False
+        assert not fresh["armed"]
+        line({"type": "status", "ready": True, "binding": binding})
+        stale = bridge.status()["counters"]["stale"]
+        line({"type": "board", "seq": 16, "board": "LEER", "binding": old_binding})
+        line({"type": "dart", "seq": 17, "segment": "T20", "quality": "SICHER", "binding": old_binding,
+              "x_mm": 0.0, "y_mm": 103.0})
+        assert bridge.status()["counters"]["stale"] == stale + 2
+        assert get_state(client, fresh_id) == fresh
+        line({"type": "board", "seq": 18, "board": "UNBEKANNT", "evidence": "leerbild_bestaetigen"})
+        assert not get_state(client, fresh_id)["armed"]
+        assert bridge.status()["board_evidence"] == "leerbild_bestaetigen"
+        board(19, "LEER")
+        rearmed = get_state(client, fresh_id)
+        assert rearmed["armed"] and rearmed["scores"] == {"A": 501} and not rearmed["darts"]
         assert get_state(client, mid) == final
+        assert len(spawner.calls) == 1 and spawner.procs == [proc]
+        assert proc.poll() is None and proc.stops() == 0
+    assert proc.poll() == 0 and proc.stops() == 1
 
     # Closing/reopening the real store preserves the completed match and raw events.
     reopened = EventStore(tmp_path / "localdarts.db")
