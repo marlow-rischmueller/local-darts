@@ -9,7 +9,7 @@ from starlette.requests import ClientDisconnect
 from .settings import Settings
 
 _SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
-CSP = "default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*"
+CSP = "default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:"
 _logger = logging.getLogger("localdarts.server")
 
 

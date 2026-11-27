@@ -62,9 +62,17 @@ test("Gesamtzustand", () => {
   assert.equal(cameraOverall({ enabled: false }), "Keine Live-Erkennung aktiv.");
   assert.equal(cameraOverall({ enabled: true, ready: true }), "Erkennung bereit");
   assert.equal(cameraOverall({ enabled: true, ready: false, reason: "Kamera 2 fehlt" }), "Erkennung gesperrt: Kamera 2 fehlt");
-  assert.equal(cameraOverall({ enabled: true, ready: false, reason: "kein Spiel" }), "Kameras im Standby · kein Spiel");
+  assert.equal(cameraOverall({ enabled: true, ready: false, standby: true, reason: "kein Spiel" }), "Kameras im Standby · kein Spiel");
   assert.equal(cameraOverall({ enabled: true, ready: false }), "Erkennung gesperrt: Grund unbekannt");
   assert.equal(cameraOverall({ enabled: true, ready: true, calibration: "ok-2026" }), "Erkennung bereit · Kalibrierung: ok-2026");
+});
+
+test("Standby folgt dem Feld und nennt ausgefallene Kameras im Gesamtzustand", () => {
+  const live = { enabled: true, ready: false, standby: true, reason: "wartet",
+    cameras: { S15: { status: "FRISCH" }, S20: { status: "AUSGEFALLEN" } } };
+  assert.match(cameraOverall(live), /Standby.*S20.*Kamera ausgefallen/);
+  assert.doesNotMatch(cameraOverall(live), /S15/);
+  assert.doesNotMatch(cameraOverall({ ...live, standby: false, reason: "kein Spiel" }), /Standby/);
 });
 
 test("unbestätigte Kamerazuordnung (Quelle meldet IDENTITAET_UNBESTAETIGT) ist nie OK", () => {

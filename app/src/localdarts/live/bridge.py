@@ -19,6 +19,8 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from concurrent.futures import Future
+from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
@@ -43,6 +45,9 @@ CAPTURE_SKIPPED_LIMIT = "ambiguity_capture_limit"  # PK-19c: Worker-Zeile `captu
 _STOP_DELIVERY_SECONDS = 1.0
 _TERMINATE_SECONDS = 2.0
 _POLL_SECONDS = 0.01
+_SNAPSHOT_TIMEOUT = 2.0
+_SNAPSHOT_EXPIRED = "Zeitüberschreitung beim Abrufen der Kamerabilder."
+_SNAPSHOT_OFFLINE = "Kein Live-Worker verfügbar."
 _MAX_TEXT = 500
 _STDERR_BYTES = 65_536
 _COUNTERS = (
@@ -128,6 +133,7 @@ class _Run:
         self.stop_written = threading.Event()
         self.stderr_thread: threading.Thread | None = None
         self._outbox: deque[dict] = deque(maxlen=_OUTBOX_SIZE)
+        self._snapshot_to_send: str | None = None
         self._changed = threading.Condition()
         self._closed = False
         self._stop_posted = False
@@ -151,25 +157,38 @@ class _Run:
                 self._outbox.append(message)
                 self._changed.notify()
 
+    def post_snapshot(self, request_id: str) -> None:
+        with self._changed:
+            if not self._closed and not self._stop_posted:
+                self._snapshot_to_send = request_id
+                self._changed.notify()
+
     def post_stop(self) -> None:
         with self._changed:
             if self._stop_posted:
                 return
             self._stop_posted = True
             self._outbox.clear()
+            self._snapshot_to_send = None
             self._outbox.append({"type": "stop"})
             self._changed.notify()
 
     def close(self) -> None:
         with self._changed:
             self._closed = True
+            self._snapshot_to_send = None
             self._changed.notify()
 
     def _next(self) -> dict | None:
         with self._changed:
-            while not self._outbox and not self._closed:
+            while not self._outbox and self._snapshot_to_send is None and not self._closed:
                 self._changed.wait()
-            return self._outbox.popleft() if self._outbox else None
+            if self._outbox:
+                return self._outbox.popleft()
+            if self._snapshot_to_send is not None:
+                request_id, self._snapshot_to_send = self._snapshot_to_send, None
+                return {"type": "snapshot", "request_id": request_id}
+            return None
 
     def _write(self) -> None:
         stdin = self.proc.stdin
@@ -224,6 +243,14 @@ def _shut_down(run: _Run, grace: float) -> None:
         log.warning("Worker ließ sich nicht beenden: %s", exc)
 
 
+@dataclass
+class _Snapshot:
+    run: _Run
+    request_id: str
+    deadline: float
+    response: Future[dict] = field(default_factory=Future)
+
+
 class LiveBridge:
     def __init__(
         self,
@@ -265,6 +292,7 @@ class LiveBridge:
         self._reference_ids: dict[str, None] = {}  # FIFO, survives worker restarts
         self._reference_number = 0
         self._reference_timer: threading.Timer | None = None
+        self._snapshot: _Snapshot | None = None
         self._board_evidence: str | None = None
         # match -> visit, independent of worker runs. E-78: that visit is manual only.
         self._reference_visit_guards: dict[str, str] = {}
@@ -278,6 +306,7 @@ class LiveBridge:
                 "enabled": self._command is not None,
                 "running": run is not None,
                 "ready": run is not None and run.ready,
+                "standby": self._command is not None and self._attached is None,
                 "reason": self._reason,
                 "cameras": dict(self._cameras),
                 "calibration": self._calibration,
@@ -293,6 +322,32 @@ class LiveBridge:
                 "board_evidence": self._board_evidence,
                 "visit_guard": _VISIT_GUARD_NOTICE if self._attached in self._reference_visit_guards else None,
             }
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            run = self._run
+            if run is None or self._stopped.is_set():
+                return {"available": False, "reason": _SNAPSHOT_OFFLINE}
+            now = time.monotonic()
+            if self._snapshot is not None and now >= self._snapshot.deadline:
+                self._finish_snapshot({"available": False, "reason": _SNAPSHOT_EXPIRED})
+            pending = self._snapshot
+            if pending is None:
+                pending = self._snapshot = _Snapshot(run, uuid4().hex, now + _SNAPSHOT_TIMEOUT)
+                run.post_snapshot(pending.request_id)
+        try:
+            return pending.response.result(timeout=max(0.0, pending.deadline - time.monotonic()))
+        except TimeoutError:
+            with self._lock:
+                if self._snapshot is pending:
+                    self._finish_snapshot({"available": False, "reason": _SNAPSHOT_EXPIRED})
+            return pending.response.result()
+
+    def _finish_snapshot(self, result: dict) -> None:
+        # Aufrufer halten _lock. Kein Bild bleibt im Live-Status oder am Worker-Lauf hängen.
+        pending, self._snapshot = self._snapshot, None
+        if pending is not None:
+            pending.response.set_result(result)
 
     def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int,
                            request_id: str | None = None, reference_context_id: str | None = None) -> dict:
@@ -442,6 +497,7 @@ class LiveBridge:
             self._stopped.set()
             run, thread = self._run, self._thread
             self._thread = None
+            self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
         self._cancel_reference("Live-Bridge beendet; Leerbildaufnahme abgebrochen.")
         if run is not None:
             _shut_down(run, grace)
@@ -724,6 +780,7 @@ class LiveBridge:
             run.note_ready(False)
             retiring = run.retiring
             self._run = None
+            self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
             target = self._attached if run.match_id == self._attached else None
         if run.proc.poll() is None:  # stdout zu, Prozess lebt noch
             _shut_down(run, self._grace)
@@ -789,11 +846,22 @@ class LiveBridge:
             "board": self._on_board,
             "error": self._on_error,
             "reference_recapture": self._on_reference_recapture,
+            "snapshot": self._on_snapshot,
         }.get(kind)
         if handler is None:
             self._count("ignored_unknown")
             return
         handler(run, message)
+
+    def _on_snapshot(self, run: _Run, message: dict) -> None:
+        with self._lock:
+            pending = self._snapshot
+            if (pending is None or pending.run is not run or message.get("request_id") != pending.request_id
+                    or time.monotonic() >= pending.deadline):
+                return
+            cameras = message.get("cameras")
+            if isinstance(cameras, dict):
+                self._finish_snapshot({"available": True, "cameras": cameras})
 
     def _target(self, run: _Run) -> tuple[str, object] | None:
         """Match und Sitzung dieser Zeile; None, wenn sie verworfen wird."""

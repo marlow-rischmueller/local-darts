@@ -82,3 +82,93 @@ test("hint is not offered without an available button or in manual mode", () => 
   const on = viewModel(state, null, live, { canRecaptureEmpty: true }).turnStatus;
   assert.match(on, HINT);
 });
+
+const snapshotURL = "/api/live/snapshot";
+const snapshot = {
+  available: true,
+  cameras: {
+    S15: { status: "FRISCH", at: 1_800_000_000, jpeg: "/9j/2Q==", reason: null },
+    S16: { status: "FRISCH", at: 1_800_000_000, jpeg: "/9j/2Q==", reason: null },
+    S20: { status: "AUSGEFALLEN", at: null, jpeg: null, reason: "Kamera ausgefallen" },
+  },
+};
+const response = (data) => ({ status: 200, json: async () => data });
+const snapshots = (ui) => ui.requests.filter(({ url }) => url === snapshotURL);
+
+test("preview polls only during the confirmation hint and displays a reason in place of a missing image", async () => {
+  const ui = await liveHarness(state, live, { snapshotResponse: async () => response(snapshot) });
+  const preview = ui.nodes.get("reference-snapshot");
+  assert.equal(snapshots(ui).length, 0);
+  assert.equal(preview?.hidden, true);
+  await ui.message({ type: "live", live });
+  assert.equal(snapshots(ui).length, 1);
+  assert.equal(preview.hidden, false);
+  assert.equal(preview.querySelectorAll("figure").length, 3);
+  assert.equal(preview.querySelectorAll("img").length, 2);
+  assert.equal(preview.querySelectorAll("time").length, 2);
+  assert.match(preview.textContent, /S20.*Kamera ausgefallen/);
+  await ui.advanceTime(2000);
+  assert.equal(snapshots(ui).length, 2);
+  await ui.message({ type: "live", live: { ...live, board_evidence: "leerbild_neu" } });
+  assert.equal(preview.hidden, true);
+  assert.equal(preview.children.length, 0);
+  await ui.advanceTime(6000);
+  assert.equal(snapshots(ui).length, 2);
+});
+
+test("checking and failed recapture keep the preview until successful, including retries after unavailable", async () => {
+  let calls = 0;
+  const ui = await liveHarness(state, live, { initialLive: true, snapshotResponse: async () =>
+    response(++calls === 1 ? { available: false, reason: "Keine Antwort der Kameras" } : snapshot) });
+  const preview = ui.nodes.get("reference-snapshot");
+  assert.match(preview?.textContent || "", /Keine Antwort der Kameras/);
+  const update = (state, message) => ui.message({ type: "live", live: { ...live, board_evidence: null,
+    reference_recapture: { request_id: "leerbild", state, message } } });
+  await update("checking", "Objektprüfung läuft");
+  await ui.advanceTime(2000);
+  assert.equal(preview.querySelectorAll("img").length, 2);
+  await update("failed", "Leerbild abgelehnt");
+  await ui.advanceTime(2000);
+  assert.equal(snapshots(ui).length, 3);
+  await update("succeeded", "Leerbild übernommen");
+  assert.equal(preview.hidden, true);
+  await ui.advanceTime(6000);
+  assert.equal(snapshots(ui).length, 3);
+});
+
+test("a late preview reply from the previous worker context is discarded", async () => {
+  const pending = [];
+  const ui = await liveHarness(state, live, { initialLive: true,
+    snapshotResponse: () => new Promise((resolve) => pending.push(resolve)) });
+  assert.equal(pending.length, 1);
+  await ui.message({ type: "live", live: { ...live, reference_context_id: "worker-b" } });
+  pending[0](response(snapshot));
+  await ui.advanceTime(0);
+  const preview = ui.nodes.get("reference-snapshot");
+  assert.equal(preview.querySelectorAll("img").length, 0);
+  assert.equal(pending.length, 2);
+  pending[1](response(snapshot));
+  await ui.advanceTime(0);
+  assert.equal(preview.querySelectorAll("img").length, 2);
+});
+
+test("a new local recapture takes precedence over the previous server result", async () => {
+  const previous = { ...live, board_evidence: "leerbild_neu",
+    reference_recapture: { request_id: "vorher", state: "succeeded", message: "Leerbild übernommen" } };
+  let rejectRecapture;
+  const ui = await liveHarness(state, previous, { initialLive: true,
+    postResponse: () => new Promise((resolve) => { rejectRecapture = resolve; }),
+    snapshotResponse: async () => response(snapshot) });
+  assert.equal(snapshots(ui).length, 0);
+  await ui.click("reference-recapture");
+  await ui.click("reference-yes");
+  assert.equal(snapshots(ui).length, 1);
+  rejectRecapture({ status: 409, json: async () => ({ detail: "Leerbildaufnahme abgelehnt" }) });
+  await ui.advanceTime(2000);
+  assert.equal(snapshots(ui).length, 2);
+  await ui.message({ type: "live", live: { ...previous,
+    reference_recapture: { ...previous.reference_recapture, request_id: "danach" } } });
+  assert.equal(ui.nodes.get("reference-snapshot").hidden, true);
+  await ui.advanceTime(6000);
+  assert.equal(snapshots(ui).length, 2);
+});

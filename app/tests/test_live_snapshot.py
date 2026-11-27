@@ -1,0 +1,137 @@
+"""P1.2c: Snapshot-HTTP und Standby-Status mit einem Fake-Worker."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from time import monotonic
+
+from test_live_bridge import Spawner, _app, _server_line, wait_for
+from test_server_support import OWN_ORIGIN, WS_BASE, get_state, make_client, new_match
+
+
+URL = "/api/live/snapshot"
+CAMERAS = {"S15": {"status": "FRISCH", "at": 1_800_000_000.0, "jpeg": "/9j/2Q==", "reason": None},
+           "S16": {"status": "FRISCH", "at": 1_800_000_000.0, "jpeg": "/9j/2Q==", "reason": None},
+           "S20": {"status": "AUSGEFALLEN", "at": None, "jpeg": None, "reason": "Kamera ausgefallen"}}
+
+
+def requests(proc):
+    return [message for message in proc.sent if message["type"] == "snapshot"]
+
+
+def reply(bridge, proc, request_id, cameras=CAMERAS):
+    _server_line(bridge, proc, {"type": "snapshot", "request_id": request_id, "cameras": cameras})
+
+
+def data_files(root):
+    return {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def test_snapshot_is_shared_and_never_saved_or_broadcast(tmp_path):
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    bridge = app.state.live
+    with make_client(app) as client, ThreadPoolExecutor(max_workers=3) as pool:
+        mid = new_match(client)["match_id"]
+        wait_for(lambda: spawner.procs, what="Fake-Worker")
+        proc = spawner.procs[0]
+        proc.binding()
+        state, files = get_state(client, mid), data_files(tmp_path)
+        assert files
+        start = Barrier(4)
+
+        def get_snapshot():
+            start.wait(timeout=3)
+            return client.get(URL)
+
+        futures = [pool.submit(get_snapshot) for _ in range(3)]
+        start.wait(timeout=3)
+        wait_for(lambda: all(future.running() or future.done() for future in futures), what="gleichzeitige HTTP-Anfragen")
+        wait_for(lambda: requests(proc) or all(future.done() for future in futures), what="Snapshot-Kommando")
+        assert requests(proc), [future.result(timeout=3).status_code for future in futures]
+        command, = requests(proc)
+        assert command == {"type": "snapshot", "request_id": command["request_id"]}
+        assert isinstance(command["request_id"], str) and command["request_id"]
+        reply(bridge, proc, "fremde-id", {})
+        assert all(not future.done() for future in futures)
+        reply(bridge, proc, command["request_id"])
+        for future in futures:
+            result = future.result(timeout=3)
+            assert result.status_code == 200 and result.headers["Cache-Control"] == "no-store"
+            assert result.json() == {"available": True, "cameras": CAMERAS}
+        assert requests(proc) == [command]
+        assert "jpeg" not in client.get("/api/live").text
+        assert get_state(client, mid) == state and data_files(tmp_path) == files
+
+
+def test_snapshot_times_out_and_drops_an_old_reply(tmp_path):
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    with make_client(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        wait_for(lambda: spawner.procs, what="Fake-Worker")
+        proc = spawner.procs[0]  # Anfrage auch ohne gebundenes Match
+        started = monotonic()
+        first = client.get(URL)
+        elapsed = monotonic() - started
+        assert first.status_code == 200 and first.json()["available"] is False and first.json()["reason"]
+        assert 1.9 <= elapsed < 2.5, elapsed
+        old, = requests(proc)
+        next_call = pool.submit(client.get, URL)
+        wait_for(lambda: len(requests(proc)) == 2, what="zweite Snapshot-Anfrage")
+        new = requests(proc)[-1]
+        assert new["request_id"] != old["request_id"]
+        reply(app.state.live, proc, old["request_id"], {})
+        assert not next_call.done()
+        reply(app.state.live, proc, new["request_id"])
+        assert next_call.result(timeout=3).json() == {"available": True, "cameras": CAMERAS}
+
+
+def test_snapshot_without_worker_is_unavailable_and_uses_live_security(tmp_path):
+    app = _app(tmp_path, Spawner(), worker=None)
+    with make_client(app) as client:
+        response = client.get(URL)
+        assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
+        assert response.json()["available"] is False and response.json()["reason"]
+        assert client.get(URL, headers={"Host": "fremder-host"}).status_code == 403
+        assert client.get("/api/live").json()["standby"] is False
+
+
+def test_standby_is_a_boolean_in_initial_and_updated_http_and_websocket_status(tmp_path):
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    bridge = app.state.live
+    with make_client(app) as client:
+        assert client.get("/api/live").json()["standby"] is True
+        mid = new_match(client)["match_id"]
+        assert client.get("/api/live").json()["standby"] is False
+        with client.websocket_connect(f"{WS_BASE}/ws/matches/{mid}", headers=OWN_ORIGIN) as ws:
+            assert ws.receive_json()["type"] == "state"
+            initial = ws.receive_json()
+            assert initial["type"] == "live" and initial["live"]["standby"] is False
+            assert bridge.detach(mid)
+            update = ws.receive_json()
+            assert update["type"] == "live" and update["live"]["standby"] is True
+            assert client.get("/api/live").json()["standby"] is True
+
+
+def test_camera_outage_in_standby_reaches_an_open_match_view(tmp_path):
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    bridge = app.state.live
+    with make_client(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        mid = new_match(client)["match_id"]
+        wait_for(lambda: spawner.procs, what="Fake-Worker")
+        proc = spawner.procs[0]
+        proc.binding()
+        with client.websocket_connect(f"{WS_BASE}/ws/matches/{mid}", headers=OWN_ORIGIN) as ws:
+            assert ws.receive_json()["type"] == "state"
+            assert ws.receive_json()["type"] == "live"
+            assert bridge.detach(mid)
+            wait_for(lambda: any(message["type"] == "standby" for message in proc.sent), what="Standby")
+            assert ws.receive_json()["live"]["standby"] is True
+            standby = next(message for message in proc.sent if message["type"] == "standby")
+            cameras = {"S20": {"status": "AUSGEFALLEN", "fps": 0.0}}
+            _server_line(bridge, proc, {"type": "status", "binding": standby["binding"],
+                                       "ready": False, "cameras": cameras})
+            assert client.get("/api/live").json()["cameras"] == cameras
+            update = pool.submit(ws.receive_json).result(timeout=1)
+            assert update["type"] == "live" and update["live"]["standby"] is True
+            assert update["live"]["cameras"] == cameras

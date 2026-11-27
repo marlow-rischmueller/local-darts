@@ -152,7 +152,15 @@ h2 { font-size: 1.1em; }
 
 /* Live board: same DOM in both orientations, no state loss when rotating. */
 #game { font-size: clamp(14px, 1.8vmin, 42px); grid-template-areas: "turn" "banner" "notice" "live" "players" "board" "visit" "pad" "actions" "details"; grid-template-rows: none; }
-.turn-status { grid-area: turn; margin: 0; padding: .45em .7em; border: .12em solid var(--accent); border-radius: .4em; background: var(--panel); color: var(--fg); font-size: 1.15em; font-weight: 700; overflow-wrap: anywhere; }
+.turn-panel { grid-area: turn; min-width: 0; }
+.turn-status { margin: 0; padding: .45em .7em; border: .12em solid var(--accent); border-radius: .4em; background: var(--panel); color: var(--fg); font-size: 1.15em; font-weight: 700; overflow-wrap: anywhere; }
+#reference-status { margin-top: var(--gap); overflow-wrap: anywhere; }
+#reference-snapshot { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); max-width: 48rem; margin-top: var(--gap); }
+#reference-snapshot > p { grid-column: 1 / -1; }
+.snapshot-tile { margin: 0; padding: .35em; background: var(--panel); border-radius: .4em; font-size: .8em; overflow-wrap: anywhere; }
+.snapshot-tile figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .15em .5em; margin-bottom: .3em; font-weight: 700; }
+.snapshot-tile time { color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
+.snapshot-tile img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: var(--bg); }
 /* Reservierte Zeilen: Der Statustext wechselt je Dart zwischen kurz und lang. Ohne Mindesthöhe springt das Board dabei
    um Zeilen (gemessen 21 px je Zeile) und verschiebt sich auch mitten in einer Ziehgeste. */
 @media (max-width: 500px) { .turn-status { min-height: 6.3em; } }

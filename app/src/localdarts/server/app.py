@@ -257,12 +257,13 @@ def create_app(
     confirmations.rebuild_all()  # Absturzfolge: Exportdateien aus der Datenbank neu schreiben
 
     def live_changed(kind: str, match_id: str | None) -> None:
-        if match_id is None:
-            return
         if kind == "state":
-            matches.publish_state(match_id)
+            if match_id is not None:
+                matches.publish_state(match_id)
         else:
-            matches.hub.publish(match_id, {"type": "live", "live": bridge.status()})
+            live = bridge.status()
+            if match_id is not None or live["standby"]:
+                matches.hub.publish(match_id, {"type": "live", "live": live})
 
     bridge = LiveBridge(settings.live_worker, matches.live_session, clock, spawn=live_spawn, on_change=live_changed,
                         on_capture=confirmations.link_capture)
@@ -409,6 +410,10 @@ def create_app(
     @app.get("/api/live")
     def live_status() -> dict:
         return bridge.status()
+
+    @app.get("/api/live/snapshot")
+    def live_snapshot() -> dict:
+        return bridge.snapshot()
 
     @app.post("/api/matches/{match_id}/reference-recapture")
     def reference_recapture(match_id: str, body: Body) -> JSONResponse:

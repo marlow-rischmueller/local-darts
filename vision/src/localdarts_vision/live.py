@@ -26,6 +26,7 @@ Festlegungen aus den Abnahmetests (Abweichungen vom Wortlaut des Vertrags, in PK
 from __future__ import annotations
 
 import argparse
+import base64
 import dataclasses
 import json
 import math
@@ -38,6 +39,8 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, TextIO
+
+import cv2
 
 from . import __version__
 from .calibration import CalibrationError, compensate, load_calibrations
@@ -55,6 +58,15 @@ RETRY_ARM_S = 2.0        # frühester Abstand zweier Kompensationsversuche (Zeit
 ERROR_BACKOFF_S = 1.0    # Pause nach einem Quellenfehler
 WAIT_STATUS_S = 3.0      # so lange schweigt der Worker vor der ersten Bereitschaft, bevor er den Grund meldet
 HEARTBEAT_S = 5.0        # Statuswiederholung, damit die Bildraten aktuell bleiben
+SNAPSHOT_WIDTH = 480
+SNAPSHOT_MAX_AGE_S = 1.0
+_CAMERA_REASONS = {
+    "AUSGEFALLEN": "Kamera ausgefallen",
+    "NICHT_FRISCH": "Kein aktuelles Bild",
+    "SCHWARZ": "Schwarzes Bild",
+    "BESCHAEDIGT": "Bild beschädigt",
+    "IDENTITAET_UNBESTAETIGT": "Kamerazuordnung nicht bestätigt",
+}
 STOP_GRACE_S = 0.75      # gemeinsame Frist für Vision und Quellenfreigabe
 # P1.2a: Bestätigung des Leerbilds frühestens so lange nach dem ersten vollständigen Bildsatz bzw. dem letzten
 # Generationswechsel einer Kamera (Zeit von `clock`). `source.start()` kehrt vor dem Öffnen der Kameras zurück.
@@ -170,6 +182,8 @@ class _Worker:
         self._source: Any = None
         self._source_halted = False
         self._commands: queue.Queue = queue.Queue()
+        self._snapshot_lock = threading.Lock()
+        self._snapshot_request: str | None = None
         self._async_input = False
         self._run_done = threading.Event()
         self._exit_code = 0
@@ -233,7 +247,7 @@ class _Worker:
         with self._out_lock:
             if self._shutting_down.is_set():
                 return
-            if self._capture is not None:
+            if self._capture is not None and message["type"] != "snapshot":
                 self._capture.journal("output", message)
             self._stdout.write(line + "\n")
             self._stdout.flush()
@@ -405,6 +419,13 @@ class _Worker:
         kind = message["type"]
         if kind == "stop":
             self._request_stop()
+        elif kind == "snapshot":
+            request_id = message.get("request_id")
+            if not isinstance(request_id, str) or not request_id:
+                self._note("snapshot ungültig ignoriert")
+                return
+            with self._snapshot_lock:
+                self._snapshot_request = request_id
         elif kind == "reference_recapture":
             if self._stop.is_set():
                 return
@@ -752,12 +773,65 @@ class _Worker:
                 self._internal_failed(exc, at)
                 self._sleep(ERROR_BACKOFF_S)
                 continue
+            self._send_snapshot(frames, at)
             delay = self._period - (time.monotonic() - started)
             if delay > 0:
                 self._sleep(delay)
 
     def _complete(self, frames: Any) -> bool:
         return bool(frames) and all(frames.get(cid) is not None for cid in self._calibrations)
+
+    def _send_snapshot(self, frames, at: float) -> None:
+        with self._snapshot_lock:
+            request_id, self._snapshot_request = self._snapshot_request, None
+        if request_id is None or self._stop.is_set():
+            return
+
+        source = self._source
+        buffered = getattr(source, "preview_frames", None)
+        frames = frames or {}
+        try:
+            if callable(buffered) and not self._complete(frames):
+                # Die Echtquelle liefert für die Erkennung nur vollständige Sätze.
+                # Für die Vorschau genügen bereits gepufferte Einzelbilder.
+                pictures = buffered()
+            else:
+                metadata = self._source_metadata()
+                timed = callable(getattr(source, "frame_metadata", None))
+                pictures = {cid: (frame, metadata.get(cid, {}).get("source_t") if timed else at)
+                            for cid, frame in frames.items()}
+        except Exception:  # Die Vorschau hat einen eigenen Fehlerpfad.
+            pictures = {}
+
+        cameras = self._camera_status()
+        now, wall_time = self._clock(), time.time()
+        result = {}
+        for cid in self._calibrations:
+            status = cameras.get(cid, {}).get("status", "NICHT_FRISCH")
+            frame, stamp = pictures.get(cid, (None, None))
+            entry = {"status": status, "at": None, "jpeg": None, "reason": None}
+            result[cid] = entry
+            if status not in ("FRISCH", "OK"):
+                entry["reason"] = _CAMERA_REASONS.get(status, "Kamerastatus unbekannt")
+                continue
+            try:
+                stamp = _finite(stamp)
+                if frame is None or stamp is None or not 0 <= now - stamp <= SNAPSHOT_MAX_AGE_S:
+                    entry["reason"] = "Kein aktuelles Bild"
+                    continue
+                height, width = frame.shape[:2]
+                if width > SNAPSHOT_WIDTH:
+                    size = (SNAPSHOT_WIDTH, max(1, round(height * SNAPSHOT_WIDTH / width)))
+                    frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+                ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                if ok:
+                    entry["jpeg"] = base64.b64encode(jpeg).decode("ascii")
+                    entry["at"] = wall_time - (now - stamp)
+                else:
+                    entry["reason"] = "Kamerabild konnte nicht kodiert werden"
+            except Exception:
+                entry["reason"] = "Kamerabild konnte nicht kodiert werden"
+        self._emit({"type": "snapshot", "request_id": request_id, "cameras": result})
 
     def _step(self, frames: Any, at: float, gen: int) -> None:
         if self._shutting_down.is_set() or self._capture_broken:
@@ -1278,6 +1352,13 @@ def default_source_factory(calibration_dir: str | Path) -> SourceFactory:
                                "generation": generations.get(device), "identity_method": "bildinhalt",
                                "identity_valid": True, "identity_evidence": evidence.get(device)}
                         for cid, device in self._assignment.items()}
+
+            def preview_frames(self):
+                # Gemeinsamer Speicherstand von Bild und bestätigter Gerätegeneration.
+                buffered = self._rig.read_consistent()
+                return {cid: entry["frame"] for cid, device in self._assignment.items()
+                        if (entry := buffered.get(device)) and entry["frame"] is not None
+                        and entry["confirmed_generation"] == entry["generation"]}
 
         return LiveSource(devices, load_references(calibration_dir))
 

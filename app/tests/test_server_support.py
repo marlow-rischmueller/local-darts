@@ -21,7 +21,7 @@ SAME = {"X-LocalDarts": "1"}
 OWN_ORIGIN = {"Origin": BASE}
 EVIL_ORIGIN = "http://evil.example"
 
-CSP = "default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*"
+CSP = "default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:"
 
 STATE_KEYS = {
     "match_id", "status", "revision", "rules_version", "mode", "board", "armed",

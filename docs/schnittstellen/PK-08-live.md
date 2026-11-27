@@ -338,3 +338,32 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
 - Nach einem Worker-Neustart wartet die Bridge wie nach `rearm` auf ein unter der aktuellen
   Bindung angenommenes `LEER`. Bis dahin filtert sie `BELEGT` und Dartmeldungen. Das gilt
   auch, wenn eine manuelle Buchung einen Durchgang mit zuvor geschärfter Automatik ergänzt.
+
+## P1.2c – Kamerabilder für die Leerbild-Bestätigung (E-73)
+
+Die Protokollversion bleibt 1.
+
+| Richtung | `type` | Felder |
+|---|---|---|
+| Server an Worker | `snapshot` | `request_id` (nichtleere Zeichenkette) |
+| Worker an Server | `snapshot` | `request_id` (Echo), `cameras` (Kamera-ID → `{status, at, jpeg, reason}`) |
+
+- Der Worker beantwortet die Anfrage im normalen Lesetakt, auch im Standby. Die Vorschau
+  verwendet den gelesenen Satz. Bei einem unvollständigen Satz kann die Echtquelle bereits
+  gepufferte Einzelbilder mit bestätigter Gerätegeneration liefern. Es gibt keinen
+  zusätzlichen Kameraaufruf. Die Antwort hat weder `seq` noch `binding`.
+- Pro Kamera enthält `status` den Kamerastatus. Bei einem frischen Bild ist `at` seine
+  Aufnahmezeit in Unix-Sekunden, `jpeg` das Base64-kodierte JPEG (Breite höchstens 480 px,
+  Qualität 70) und `reason` gleich `null`. Bei fehlendem, älter als einer Sekunde erfasstem
+  oder nicht kodierbarem Bild sind `at` und `jpeg` gleich `null` und `reason` enthält den Grund.
+- `GET /api/live/snapshot` antwortet mit `{available: true, cameras}` oder
+  `{available: false, reason}`. Gleichzeitige Anfragen teilen die ausstehende Antwort. Nach
+  zwei Sekunden oder bei Worker-Ende wird sie als unverfügbar gemeldet. Fremde oder verspätete
+  Kennungen werden verworfen. Der Endpunkt nutzt die bestehenden Host-Regeln und
+  `Cache-Control: no-store`. Bilder bleiben in Worker, Bridge und Browser im Speicher.
+- `GET /api/live` und WebSocket-`live` enthalten `standby` (bool). Das Feld ist bei
+  aktivierter Live-Strecke ohne Spielbindung wahr. Die Statuszeile meldet im Standby auch
+  Kamerastörungen. Offene Spielansichten erhalten aktualisierten Kamerastatus auch im Standby.
+  Die WebSocket-Statusmeldungen enthalten keine Vorschau.
+- Die Vorschau ist lesend. Die Leerbildaufnahme prüft frische Bilder weiterhin über
+  `reference_recapture` mit Objektveto und Schlusstor nach E-83/E-84.

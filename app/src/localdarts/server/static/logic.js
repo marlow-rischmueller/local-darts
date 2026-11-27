@@ -393,7 +393,13 @@ export function cameraRows(live, tracked, nowMs) {
 export function cameraOverall(live) {
   if (!live || !live.enabled) return "Keine Live-Erkennung aktiv.";
   const calibration = live.calibration ? ` · Kalibrierung: ${live.calibration}` : "";
-  if (live.reason === "kein Spiel") return `Kameras im Standby · kein Spiel${calibration}`;
+  if (live.standby) {
+    const problems = cameraRows(live, {}, 0)
+      .filter((row) => !row.ok)
+      .map((row) => `${row.id}: ${row.text}`);
+    if (live.notice === "worker_ausfall") problems.unshift(live.reason || "Live-Worker ausgefallen");
+    return ["Kameras im Standby", "kein Spiel", ...problems].join(" · ") + calibration;
+  }
   if (live.ready) return `Erkennung bereit${calibration}`;
   return `Erkennung gesperrt: ${live.reason || "Grund unbekannt"}${calibration}`;
 }
