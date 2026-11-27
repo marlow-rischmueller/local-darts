@@ -9,11 +9,13 @@ import pytest
 from localdarts_vision import live_capture
 from test_live_worker import (
     CAMERAS, DT, EMPTY, S20, Scene, SpyMachine, calibration_dir, isolated,
-    make_worker, wait_until,
+    completed_object_veto, make_worker, wait_until,
 )
 from localdarts_vision.reference_recapture import RecaptureRejected, ReferenceRecapture
 from localdarts_vision.live import REFERENCE_SETTLE_S
 
+
+pytestmark = pytest.mark.usefixtures("completed_object_veto")
 
 
 def changed_frames(worker, seconds=1.6):
@@ -309,20 +311,28 @@ def test_long_archive_with_unchanged_metadata_installs_reference_and_leer(make_w
     old = reference_state(subject)
     publish = live_capture.CaptureStore.publish
     archived_metadata = []
+    source_clock = subject._clock
+    archive_seconds = 1.5
     def archived(store, **kwargs):
         ref = publish(store, **kwargs)
         archived_metadata.append(worker.source.frame_metadata())
         # Worker and elapsed-time clocks advance, without processing a new set.
-        advance_archive_clocks(worker, subject, monkeypatch)
+        advance_archive_clocks(worker, subject, monkeypatch, archive_seconds)
         return ref
     monkeypatch.setattr(live_capture.CaptureStore, "publish", archived)
-    # Stop supplying sets as soon as the final quiet set has been processed.
-    # A subsequent frame gap would independently revoke confirmed_empty.
     for _ in range(16):
         changed_frames(worker, DT)
         worker.settle()
-        if any(m["state"] == "succeeded" for m in worker.messages("reference_recapture")):
+        if archived_metadata:
             break
+    assert archived_metadata
+    assert not any(m["state"] == "succeeded" for m in worker.messages("reference_recapture"))
+    # The first frame read after the archive has a fresh camera timestamp, even
+    # though the worker could not read while archival I/O was in progress.
+    monkeypatch.setattr(subject, "_clock", source_clock)
+    worker.index += round(archive_seconds / DT)
+    changed_frames(worker, DT)
+    worker.settle()
     done = result(worker)
     assert done["state"] == "succeeded", done["message"]
     assert subject._machine is not old[0] and subject._active_reference != old[7]
@@ -869,21 +879,22 @@ def test_recapture_requires_new_multiframe_empty_evidence_and_archives_backup(ma
     assert len([m for m in worker.messages()[before:] if m["type"] == "board"]) == 1
 
 
-def test_false_user_confirmation_has_same_empty_board_limit_as_startup(make_worker, tmp_path):
+def test_false_user_confirmation_is_rejected_by_object_veto(make_worker, tmp_path, completed_object_veto):
     worker = prepared(make_worker, tmp_path)
     worker.show(Scene((S20,)), 0.8)
     worker.settle()
     machine = SpyMachine.instances[0]
     old, known = machine._empty, list(machine._known)
     assert known
+    completed_object_veto.add(next(iter(CAMERAS)))
+    before = len(worker.messages())
     request(worker)
     worker.show(Scene((S20,)), 1.6)
     worker.settle()
-    # Explicitly supersedes v1's old-reference pixel test: stable contents are
-    # not proof of emptiness. The dialog owns that confirmation, as at startup.
-    assert result(worker)["state"] == "succeeded"
+    done = result(worker)
+    assert done["state"] == "failed" and "Objekt im Board erkannt" in done["message"]
     assert machine._empty is old and machine._known == known
-    assert SpyMachine.instances[-1] is not machine
+    assert not any(m.get("evidence") == "leerbild_neu" for m in worker.messages()[before:])
     assert len(worker.messages("dart")) == 1  # no synthesized hit during recovery
 
 
@@ -963,13 +974,13 @@ def test_startup_contents_do_not_add_an_old_reference_acceptance_limit(make_work
     worker.settle()
     old = SpyMachine.instances[0]._empty
     request(worker)
-    worker.show(Scene((S20,)), 1.6)
+    worker.show(EMPTY, 1.6)
     worker.settle()
-    # v1 rejected a stable startup dart by comparing to the calibration image.
-    # The authorized criterion is now the same as startup, including its limit.
+    # The occupied startup image must not prevent a later verified empty image.
     assert result(worker)["state"] == "succeeded"
     assert SpyMachine.instances[0]._empty is old
     assert SpyMachine.instances[-1] is not SpyMachine.instances[0]
+    assert any(not np.array_equal(old[cid], SpyMachine.instances[-1]._empty[cid]) for cid in CAMERAS)
 
 
 def test_silent_source_times_out_without_touching_reference(make_worker, tmp_path, monkeypatch):

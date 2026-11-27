@@ -391,6 +391,28 @@ def make_worker(monkeypatch, calibration_dir):
 
 
 @pytest.fixture
+def completed_object_veto(monkeypatch):
+    """Isolate the older recapture and archive checks from the new image classifier and its scheduling."""
+    from concurrent.futures import Future
+
+    from localdarts_vision import live
+    from localdarts_vision.detection.object_veto import CameraVeto, ObjectVetoResult
+
+    blocked = set()
+
+    def completed(subject, frames):
+        future = Future()
+        future.set_result(ObjectVetoResult("veto" if blocked else "ok", {
+            cid: CameraVeto(cid, cid in blocked, "objekt_im_board" if cid in blocked else "ok")
+            for cid in subject._calibrations
+        }))
+        return future
+
+    monkeypatch.setattr(live._Worker, "_start_object_veto", completed)
+    return blocked
+
+
+@pytest.fixture
 def armed(make_worker):
     """Bereiter Worker mit Bindung 1."""
     worker = make_worker()

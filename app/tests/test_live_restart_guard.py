@@ -17,7 +17,9 @@ from localdarts.game import (
     CorrectDart,
     ManualNext,
     OperatingMode,
+    RecordDart,
     SetMode,
+    Source,
     parse_segment,
 )
 from localdarts.game.events import EventType
@@ -60,6 +62,29 @@ def _new_mark(e: Env, command) -> None:
     assert e.session.handle(command).status == "ACCEPTED"
     e.bridge.notify_changed(e.mid)
     wait_for(lambda: e.proc.binding() > before, what="neue Marke nach Korrektur")
+
+
+def test_g3_restart_with_may_resume_requires_new_leer_even_after_manual_dart(env):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    assert env.view().armed and not env.view().darts
+    old_context = env.bridge.status()["reference_context_id"]
+
+    _crash_and_restart(env)
+    assert not env.view().armed and env.bridge.status()["visit_guard"] is None
+    assert env.bridge.status()["reference_context_id"] != old_context
+    visit = env.view().current_visit_id
+    _new_mark(env, RecordDart("manuell", env.clock(), visit, parse_segment("S20"), Source.MANUELL))
+    env.board(1, "BELEGT")
+    assert not env.view().armed and env.view().board is BoardState.UNBEKANNT
+    env.dart(2, "S5")
+    assert _active(env.view()) == [(f"{visit}-d1", "S20")]
+
+    env.board(3, "LEER", evidence="leerbild_neu")
+    assert env.view().armed and env.view().current_visit_id == visit
+    env.dart(4, "S5")
+    assert [code for _, code in _active(env.view())] == ["S20", "S5"]
 
 
 def _darts_then_occupied(e: Env) -> None:
