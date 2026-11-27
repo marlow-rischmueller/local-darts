@@ -373,3 +373,12 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Anfragen werden ohne Wachstum beantwortet; (d) Verlust nur bei hartem Prozessende mit blockiertem Leser – wie vorher.
 - Verworfen: Snapshot über eigenen Kanal (Socket/Datei; Komplexität bzw. I2); synchrone Ausgabe (blockiert Erkennung);
   Snapshot entfernen (Nutzen der Kamerabilder bei der Bestätigung).
+- Präzisierung nach Review 3 (27.11.2026, Manager): (b) gilt für den Normalfall – der Rückstand beim Stopp umfasst nur die
+  Meldungen der letzten Sekunde(n) und wird in der Restfrist (3 s) zugestellt. Ein Rückstand, der in 3 s nicht lesbar ist,
+  entsteht nur nach langer Leserblockade und fällt unter (d). Ein unbegrenztes Warten wird verworfen: die Bridge beendet den
+  Prozess ohnehin nach ihrer Stoppfrist, und ein hängender Stopp verzögert Neustart und Wiederherstellung.
+  (e) neu: Die Ausgabewarteschlange ist begrenzt (Obergrenze an Zeilen). Wird sie erreicht, gilt der Leser als ausgefallen:
+  der Worker meldet nichts Weiteres, beendet sich mit Fehlercode (fail-closed) und die Bridge startet ihn neu (Wiederherstellung
+  wie bei Absturz, E-81). Kein stilles Verwerfen einzelner Spielmeldungen.
+  Polling der Kamerabilder bei Serverfehler im 10-s-Abstand, solange der Hinweis sichtbar ist, ist beabsichtigt (Server kann
+  sich erholen; eine Anfrage je 10 s je Ansicht).
