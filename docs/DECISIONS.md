@@ -308,3 +308,13 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   „2 von 3“-Regel; 38 belegte Fälle nur von einer Kamera erkannt); Prüfung (~2,2 s) nicht blockierend in der
   JSONL-Schleife; Abnahmetest „bestätigtes Leerbild mit steckenden Darts → Veto“. Lichtwechsel vor Robustheitsaussage messen.
 - Verworfen: Veto auch im Band 170–230 mm (alle realen Leerbilder abgelehnt); Sitzungsanker statt K (kein unabhängiger Vergleich).
+## E-81 (27.11.2026, Manager, P1.1-Review 1): `rearm` = immer unbestätigte Referenz (wie Prozessstart)
+- Befund Review 1 (Codex, reproduziert): Mit über `rearm` erhaltener bestätigter Referenz kennt der neu gebaute Automat
+  steckende Darts nicht; ein schwach sichtbarer Dart, der in Spiel A LEER verhinderte, ergibt nach `rearm`
+  `LEER_VERIFIZIERT`. Gleiches gilt für Darts, die im Standby (ohne Auswertung) geworfen werden.
+- Entscheidung: Nach `rearm` gilt die Leer-Referenz immer als unbestätigt (Hinweis `leerbild_bestaetigen`), exakt wie
+  nach Prozessstart (Spezifikation P1.1 ursprünglich). Manager-Festlegung 1 aus `p11-impl-2` (Erhalt) entfällt, ebenso
+  P1.2-Spezifikation Punkt 5. Folge: je neuem Spiel/Fortsetzen einmal „Leerbild übernehmen“ (mit Objektveto P1.2b2 und
+  Kamerabildern P1.2c).
+- Verworfen: Erhalt nur bei LEER ohne bekannte Darts (Standby-Würfe unsichtbar); Automat samt bekannten Darts über
+  Standby weiterführen (Auswertung im Standby, mehr Zustände).
