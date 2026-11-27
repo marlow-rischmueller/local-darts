@@ -312,8 +312,20 @@ def test_e81_weak_known_dart_does_not_arm_next_match_without_confirmation(make_w
         sent = len(proc.sent)
         assert env.bridge.attach("B")
         binding = changed_binding(proc, "B", 1)
+        # Bildsätze erst nach Übernahme der letzten Marke einspeisen (Steuer-Thread asynchron, Review 3 W1).
+        last_binding = max(m["binding"] for m in proc.sent[sent:])
+        applied = threading.Event()
+        rebind = worker.live._Worker._rebind
+
+        def observe_rebind(instance, marke, **options):
+            rebind(instance, marke, **options)
+            if marke == last_binding:
+                applied.set()
+
+        monkeypatch.setattr(worker.live._Worker, "_rebind", observe_rebind)
         for message in proc.sent[sent:]:
             worker.send(**message)
+        assert applied.wait(5)
         hold_frames(worker, weak, 3.0)
         assert SpyMachine.instances[-1] is not machine_a
         messages = forward()
