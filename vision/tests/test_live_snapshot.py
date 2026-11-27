@@ -199,7 +199,7 @@ def test_blocked_snapshot_write_does_not_stop_steps_or_commands(monkeypatch, pic
             wait_until(lambda: len(steps) >= before + 3 and worker._binding == 2
                        and worker._pending_rebinds == 0, "weitere Schritte und Kommandos trotz blockierter Pipe",
                        timeout=1)
-            assert worker._output.qsize() == 3, "höchstens eine Ablehnung und zwei Statusmeldungen"
+            assert len(worker._output) == 3, "höchstens eine Ablehnung und zwei Statusmeldungen"
         finally:
             release_pipe.set()
             incoming.feed('{"type":"stop"}\n')
@@ -214,6 +214,123 @@ def test_blocked_snapshot_write_does_not_stop_steps_or_commands(monkeypatch, pic
     assert [message["binding"] for message in following if message["type"] == "status"] == [1, 2]
     assert len(set(thread_names)) == 1
     assert outgoing.partial_flushes == 0 and outgoing.flushes >= len(outgoing.snapshot())
+
+
+@pytest.mark.parametrize("limit", [2, 3], ids=["batch-passt-nicht", "grenze-erreicht"])
+def test_output_line_limit_stops_worker_and_releases_cameras(monkeypatch, limit):
+    monkeypatch.setattr("localdarts_vision.live.MAX_OUTPUT_LINES", limit, raising=False)
+    writing = threading.Event()
+    read = threading.Event()
+    released = threading.Event()
+
+    class BlockedPipe(PipeOut):
+        def write(self, line):
+            if json.loads(line)["type"] == "hello":
+                writing.set()
+                assert read.wait(5)
+            return super().write(line)
+
+    incoming, outgoing, stderr = PipeIn(), BlockedPipe(), io.StringIO()
+    worker = _Worker(SimpleNamespace(fps=10), incoming, outgoing, stderr, None, time.monotonic, None)
+    worker._source = SimpleNamespace(stop=released.set)
+    dart = {"type": "dart", "seq": 1}
+    result = {"type": "reference_recapture", "state": "succeeded"}
+    board = {"type": "board", "seq": 2, "board": "LEER"}
+
+    def produce():
+        assert writing.wait(2)
+        worker._emit(dart)
+        worker._write_reference_result([json.dumps(message) + "\n" for message in (result, board)])
+        worker._emit({"type": "status", "ready": True})
+        worker._stop.wait()
+
+    monkeypatch.setattr(worker, "_run", produce)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        running = pool.submit(worker.run)
+        try:
+            assert released.wait(1), "Die Warteschlangengrenze muss selbst den Kamerastopp auslösen"
+            read.set()
+            assert running.result(timeout=4) == 4
+        finally:
+            read.set()
+            incoming.close()
+    assert f"{limit} JSONL-Zeilen" in stderr.getvalue()
+    hello, *queued = map(json.loads, outgoing.snapshot())
+    assert hello["type"] == "hello"
+    assert queued == ([dart, result, board] if limit == 3 else [dart])
+
+
+def test_stop_drains_one_second_of_gameplay_to_reading_bridge(monkeypatch, tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.syspath_prepend(str(root / "app" / "src"))
+    monkeypatch.setenv("PYTHONPATH", str(root / "vision" / "src"), prepend=os.pathsep)
+    from localdarts.live import LiveBridge
+
+    play = [
+        {"type": "status", "ready": True},
+        {"type": "board", "seq": 1, "board": "LEER"},
+        {"type": "dart", "seq": 2, "segment": "T20", "quality": "SICHER"},
+        {"type": "board", "seq": 3, "board": "BELEGT"},
+    ]
+    jpeg = "A" * (64 * 1024)
+    snapshot = {"type": "snapshot", "request_id": "preview", "cameras": {"S15": {"jpeg": jpeg}}}
+    script = """
+import json, sys, time
+from pathlib import Path
+from types import SimpleNamespace
+from localdarts_vision import live
+
+markers = Path(sys.argv[1])
+play = dict(zip((0, 2, 6, 9), json.loads(sys.argv[2])))
+
+class FakeWorker(live._Worker):
+    def _run(self):
+        self._source = SimpleNamespace(stop=lambda: (markers / "released").touch())
+        self._emit({"type": "snapshot", "request_id": "preview", "cameras": {"S15": {"jpeg": "A" * (64 * 1024)}}})
+        for tick in range(10):
+            if tick in play:
+                self._emit(play[tick])
+            time.sleep(0.1)
+        (markers / "queued").touch()
+        self._stop.wait()
+
+live._Worker = FakeWorker
+raise SystemExit(live.main(["--calibration-dir", str(markers)]))
+"""
+    bridge = LiveBridge([sys.executable, "-c", script, str(tmp_path), json.dumps(play)],
+                        lambda _: None, time.monotonic)
+    reading = threading.Event()
+    seen = []
+    procs = []
+    line = bridge._line
+
+    def read_line(run, text):
+        assert text.endswith("\n")
+        seen.append(json.loads(text))
+        if not procs:
+            procs.append(run.proc)
+            assert reading.wait(8)
+        time.sleep(0.02)
+        line(run, text)
+
+    monkeypatch.setattr(bridge, "_line", read_line)
+    bridge.start()
+    try:
+        wait_until(lambda: (tmp_path / "queued").exists(), "eine Sekunde Spielbetrieb in der Pipe", timeout=8)
+        assert [message["type"] for message in seen] == ["hello"]
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            stopping = pool.submit(bridge.stop)
+            try:
+                wait_until(lambda: (tmp_path / "released").exists(), "Kamerafreigabe vor dem Leeren", timeout=2)
+            finally:
+                reading.set()
+            stopping.result(timeout=6)
+        assert procs[0].returncode == 0
+        assert seen[1:] == [snapshot, *play]
+        assert bridge.status()["counters"]["lines"] == len(seen)
+    finally:
+        reading.set()
+        bridge.stop()
 
 
 @pytest.mark.parametrize("resumes_reading", [True, False], ids=["liest-weiter", "bleibt-blockiert"])

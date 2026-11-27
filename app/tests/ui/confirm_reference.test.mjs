@@ -211,6 +211,34 @@ test("a new local recapture takes precedence over the previous server result", a
   assert.equal(snapshots(ui).length, 2);
 });
 
+test("a newer remote result supersedes a notice from an invalidated confirmation dialog", async () => {
+  const ui = await liveHarness(state, live, { initialLive: true,
+    postResponse: async () => ({ status: 409, json: async () => ({ detail: "Leerbildaufnahme abgelehnt" }) }),
+    snapshotResponse: async () => response(snapshot) });
+  const button = ui.nodes.get("reference-recapture");
+  const notice = ui.nodes.get("reference-status");
+  const preview = ui.nodes.get("reference-snapshot");
+  await ui.click("reference-recapture");
+  await ui.click("reference-yes");
+  assert.equal(notice.textContent, "Leerbildaufnahme abgelehnt");
+  await ui.click("reference-recapture");
+  await ui.message({ type: "state", state: { ...state, revision: state.revision + 1 } });
+  await ui.click("reference-yes");
+  assert.equal(ui.requests.filter(({ init }) => init.method === "POST").length, 1);
+  assert.match(notice.textContent, /Leerbildaufnahme erneut öffnen/);
+
+  const update = (state, message) => ui.message({ type: "live", live: { ...live, board_evidence: null,
+    reference_recapture: { request_id: "zweiter-client", request_number: 2, state, message } } });
+  await update("checking", "Anderer Client prüft das Leerbild");
+  assert.equal(button.disabled, true);
+  assert.equal(preview.hidden, false);
+  assert.equal(notice.textContent, "Anderer Client prüft das Leerbild");
+  await update("succeeded", "Leerbild übernommen");
+  assert.equal(button.disabled, false);
+  assert.equal(preview.hidden, true);
+  assert.equal(notice.textContent, "Leerbild übernommen");
+});
+
 test("only recapture messages from the current match and worker context are shown", async () => {
   const ui = await liveHarness(state, live, { initialLive: true });
   const message = "Leerbild abgelehnt";

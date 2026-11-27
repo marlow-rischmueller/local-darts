@@ -35,6 +35,7 @@ import queue
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from pathlib import Path
@@ -69,6 +70,8 @@ _CAMERA_REASONS = {
 }
 STOP_GRACE_S = 0.75      # gemeinsame Frist für Vision und Quellenfreigabe
 OUTPUT_DRAIN_S = 3.0     # eigene Frist für die JSONL-Ausgabe nach Quellenfreigabe
+MAX_OUTPUT_LINES = 2000  # E-85: mehr Rückstand bedeutet Leserausfall
+OUTPUT_LIMIT_EXIT = 4
 # P1.2a: Bestätigung des Leerbilds frühestens so lange nach dem ersten vollständigen Bildsatz bzw. dem letzten
 # Generationswechsel einer Kamera (Zeit von `clock`). `source.start()` kehrt vor dem Öffnen der Kameras zurück.
 # Live-Test 1: Farbstich S15 nach ~6 s abgeklungen; eine früher übernommene Referenz sperrte dauerhaft.
@@ -171,7 +174,9 @@ class _Worker:
         self._period = 1.0 / args.fps
 
         self._out_lock = threading.Lock()
-        self._output: queue.Queue[tuple[list[str], threading.BoundedSemaphore | None]] = queue.Queue()
+        self._output: deque[tuple[str, threading.BoundedSemaphore | None]] = deque()
+        self._output_ready = threading.Condition()
+        self._output_limit_reached = False
         self._lock = threading.RLock()          # schützt Automat, Marke und Zähler
         self._rebind_lock = threading.Lock()
         self._rebinds = 0                       # zusammen mit der Marke unter _lock übernommen
@@ -259,22 +264,29 @@ class _Worker:
             self._enqueue_output([line])
 
     def _enqueue_output(self, lines: list[str], *, release_slot: threading.BoundedSemaphore | None = None) -> None:
-        if not self._shutting_down.is_set():
-            try:
-                self._output.put_nowait((lines, release_slot))
-            except queue.ShutDown:
-                pass
+        with self._output_ready:
+            if self._shutting_down.is_set():
+                return
+            remaining = MAX_OUTPUT_LINES - len(self._output)
+            if len(lines) <= remaining:
+                # The recapture result and its board evidence enter together.
+                self._output.extend((line, None) for line in lines[:-1])
+                self._output.append((lines[-1], release_slot))
+                self._output_ready.notify()
+            if len(lines) >= remaining:
+                self._output_limit_reached = True
+                self._request_stop()
 
     def _write_output(self) -> None:
         try:
             while True:
-                try:
-                    lines, release_slot = self._output.get()
-                except queue.ShutDown:
-                    break
-                for line in lines:
-                    self._stdout.write(line)
-                    self._stdout.flush()
+                with self._output_ready:
+                    self._output_ready.wait_for(lambda: self._output or self._shutting_down.is_set())
+                    if not self._output:
+                        break
+                    line, release_slot = self._output.popleft()
+                self._stdout.write(line)
+                self._stdout.flush()
                 if release_slot is not None:
                     release_slot.release()
             self._stdout.flush()
@@ -661,7 +673,8 @@ class _Worker:
             pass
         self._request_stop()
         self._snapshot_requests.shutdown()
-        self._output.shutdown()
+        with self._output_ready:
+            self._output_ready.notify()
         cleanup = threading.Thread(target=self._cleanup, name="live-cleanup", daemon=True)
         cleanup.start()
         deadline = time.monotonic() + STOP_GRACE_S
@@ -674,6 +687,10 @@ class _Worker:
         self.abandoned = writer.is_alive() or any(t.is_alive() for t in threads)
         if self.abandoned:
             self._note("stopp_deadline: blockierter Aufruf; Prozessende gibt Kameras frei")
+        if self._output_limit_reached:
+            self._note(f"Ausgabewarteschlange: Grenze von {MAX_OUTPUT_LINES} JSONL-Zeilen; Leser ausgefallen")
+            return OUTPUT_LIMIT_EXIT
+        if self.abandoned:
             return 3
         return self._exit_code
 

@@ -70,7 +70,7 @@ Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erke
 
 ## Präzisierung nach Testentwurf (06.11.2026)
 Öffentliche Form und Zähler stehen in `app/tests/test_live_bridge.py`. Festlegungen:
-- `LiveBridge(command, session_lookup, clock, spawn=None, on_change=None, wait=None)` mit `start`, `stop(grace=2.0)`, `attach`, `detach`, `notify_changed`, `status`. `create_app(settings, clock=..., live_spawn=None)`, `Settings.live_worker: list[str] | None = None`.
+- `LiveBridge(command, session_lookup, clock, spawn=None, on_change=None, wait=None)` mit `start`, `stop(grace=4.0)`, `attach`, `detach`, `notify_changed`, `status`. `create_app(settings, clock=..., live_spawn=None)`, `Settings.live_worker: list[str] | None = None`.
 - `dart` trägt optional `visit_id`, das Echo des letzten `reset_visit`. Weicht sie vom aktuellen Visit ab, wird der Dart verworfen (`stale`). Der Worker von Teil b sendet sie immer.
 - Gleiche `seq` im selben Lauf: `duplicates`. Kleinere `seq`: `stale`. Nichts davon wird weitergegeben.
 - `dart` wird nur bei `ready=true` weitergegeben, sonst `not_ready`. Wechsel von `ready=true` auf `false` und Worker-Ende erzeugen `ObserveBoard(UNBEKANNT)`.
@@ -347,15 +347,27 @@ Die Protokollversion bleibt 1.
 |---|---|---|
 | Server an Worker | `snapshot` | `request_id` (nichtleere Zeichenkette) |
 | Worker an Server | `snapshot` | `request_id` (Echo), `cameras` (Kamera-ID → `{status, at, jpeg, reason}`) |
-| Worker an Server, während ein Snapshot aussteht | `snapshot` | `request_id` (Echo), `available: false`, `reason` |
+| Worker an Server, während ein Snapshot aussteht und keine Ablehnung wartet | `snapshot` | `request_id` (Echo), `available: false`, `reason` |
 
 - Die Kameraschleife hinterlegt Bildreferenzen und Zeitstempel aus dem letzten Leseschritt,
   auch im Standby. Bei einem unvollständigen Satz verwendet die Vorschau bereits gepufferte
   Einzelbilder mit bestätigter Gerätegeneration. Ein Hilfsthread kodiert die Bilder.
-- Ein Schreib-Thread gibt die JSONL-Zeilen in Reihenfolge der Warteschlange aus und leert
-  sie beim Beenden innerhalb der Stoppfrist. Der Worker hält höchstens einen Snapshot von
-  der Annahme bis zum Flush seiner Antwort. Währenddessen stellt er Ablehnungen für weitere
-  Anfragen sofort in die Ausgabewarteschlange.
+- Ein Schreib-Thread gibt vollständige JSONL-Zeilen in Reihenfolge der Warteschlange aus.
+  Bei `stop` oder stdin-EOF hat der Worker bis zu 0,75 s für Vision-Stopp und Quellenfreigabe.
+  Nach der Quellenfreigabe erhält der Schreib-Thread bis zu 3 s Restfrist. Im Normalfall
+  stellt er währenddessen die ausstehenden Zeilen an die lesende Bridge zu. Nach Ablauf
+  der Stoppfrist endet der Worker mit Exitcode 3, sofern keine volle Warteschlange den Stopp
+  ausgelöst hat. Die Bridge wartet bis zu 1 s auf das
+  Schreiben von `stop` und danach standardmäßig 4 s auf das Worker-Ende. Anschließend
+  folgt `terminate` und nach weiteren 2 s bei Bedarf `kill`.
+- Erreicht die Ausgabequeue 2.000 wartende JSONL-Zeilen oder passt eine zusammengehörige
+  Gruppe von Zeilen nicht mehr hinein, beendet der Worker die Ausgabeannahme, gibt die
+  Kameras frei und meldet den Leserausfall auf stderr. Bereits eingereihte Zeilen können
+  in der vorgesehenen Restfrist abfließen. Der Worker endet mit Exitcode 4. Die Bridge
+  behandelt das Ende wie einen Absturz und startet mit unbestätigtem Leerbild neu (E-81, E-85).
+- Vom Annehmen bis zum Flush hält der Worker höchstens einen Snapshot und eine weitere
+  Antwort mit `available: false`. Solange die Ablehnung aussteht, bleiben weitere
+  Snapshot-Anfragen ohne Worker-Antwort. Dafür greift der HTTP-Timeout.
 - Pro Kamera enthält `status` den Kamerastatus. Bei einem frischen Bild ist `at` seine
   Aufnahmezeit in Unix-Sekunden, `jpeg` das Base64-kodierte JPEG (Breite höchstens 320 px,
   Qualität 70) und `reason` gleich `null`. Bei fehlendem, älter als einer Sekunde erfasstem
