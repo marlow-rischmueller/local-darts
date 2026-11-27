@@ -256,13 +256,25 @@ def create_app(
     matches.confirmations = confirmations
     confirmations.rebuild_all()  # Absturzfolge: Exportdateien aus der Datenbank neu schreiben
 
+    def live_for_match(live: dict, match_id: str | None) -> dict:
+        if match_id is not None and (not live["enabled"] or live["attached_match"] == match_id):
+            return live
+        fields = ("enabled", "running", "ready", "standby", "reason", "cameras", "calibration")
+        return {field: live[field] for field in fields}
+
     def live_changed(kind: str, match_id: str | None) -> None:
-        if match_id is None:
-            return
         if kind == "state":
-            matches.publish_state(match_id)
+            if match_id is not None:
+                matches.publish_state(match_id)
         else:
-            matches.hub.publish(match_id, {"type": "live", "live": bridge.status()})
+            live = bridge.status()
+            if kind == "live_standby_ended":
+                public_live = live_for_match(live, None)
+                # Fremde Ansichten erhalten nach der Bindung keine weiteren Kamera-Updates.
+                public_live["cameras"] = {}
+                matches.hub.publish(None, {"type": "live", "live": public_live}, exclude_match_id=match_id)
+            elif match_id is not None or live["standby"]:
+                matches.hub.publish(match_id, {"type": "live", "live": live_for_match(live, match_id)})
 
     bridge = LiveBridge(settings.live_worker, matches.live_session, clock, spawn=live_spawn, on_change=live_changed,
                         on_capture=confirmations.link_capture)
@@ -410,6 +422,10 @@ def create_app(
     def live_status() -> dict:
         return bridge.status()
 
+    @app.get("/api/live/snapshot")
+    def live_snapshot() -> dict:
+        return bridge.snapshot()
+
     @app.post("/api/matches/{match_id}/reference-recapture")
     def reference_recapture(match_id: str, body: Body) -> JSONResponse:
         try:
@@ -442,7 +458,7 @@ def create_app(
             await websocket.accept()
             await websocket.send_json({"type": "state", "state": state,
                                        "report": matches.report_status.get(match_id)})
-            await websocket.send_json({"type": "live", "live": bridge.status()})
+            await websocket.send_json({"type": "live", "live": live_for_match(bridge.status(), match_id)})
             await _stream(websocket, subscription)
         except (WebSocketDisconnect, RuntimeError):
             pass

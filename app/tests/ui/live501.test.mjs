@@ -84,13 +84,15 @@ test("new 501 returns to the default form only after a deliberate action", async
 });
 
 test("Testende zeigt Standby und lässt die Startseite für das nächste Spiel offen", async () => {
-  const standby = { enabled: true, running: true, ready: false, reason: "kein Spiel", attached_match: null };
+  const standby = { enabled: true, running: true, ready: false, standby: true, reason: "wartet", attached_match: null };
   const h = await liveHarness(state({ status: "BEENDET", winner: "A" }), standby, {
     initialLive: true,
     postResponse: async () => ({ status: 200, json: async () => ({ status: "stopped", live: standby }) }),
   });
   assert.match(h.nodes.get("live-status").textContent, /Kameras im Standby/);
   assert.doesNotMatch(h.nodes.get("live-status").textContent, /ausgefallen|gesperrt/);
+  await h.message({ type: "live", live: { ...standby, cameras: { S20: { status: "AUSGEFALLEN" } } } });
+  assert.match(h.nodes.get("live-status").textContent, /Standby.*S20.*Kamera ausgefallen/);
   await h.click("end-test");
   assert.equal(h.nodes.get("game").hidden, true);
   assert.equal(h.nodes.get("start").hidden, false);

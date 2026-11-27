@@ -726,6 +726,29 @@ def test_worker_crash_yields_unbekannt_never_leer(env):
     assert env.bridge.status()["running"] is False
 
 
+def test_worker_output_limit_restarts_with_unconfirmed_reference(env):
+    env.start()
+    env.ready()
+    env.board(1, "LEER", evidence="leerbild_neu")
+    assert env.view().armed
+    context = env.bridge.status()["reference_context_id"]
+    env.proc.end(4)  # Der Worker hat wegen der vollen JSONL-Warteschlange abgebrochen.
+    wait_for(lambda: env.view().board is BoardState.UNBEKANNT, what="Ausfall nach voller Warteschlange")
+    assert not env.view().armed
+    env.gate.release()
+    wait_for(lambda: len(env.spawner.procs) == 2, what="Worker neugestartet")
+    env.ready()
+    env.board(1, "UNBEKANNT", evidence="leerbild_bestaetigen")
+    env.dart(2, "T20")
+    status = env.bridge.status()
+    assert status["run"] == 2 and env.counters["restarts"] == 1
+    assert status["reference_context_id"] not in (None, context)
+    assert status["board_evidence"] == "leerbild_bestaetigen"
+    assert env.view().board is BoardState.UNBEKANNT and not env.view().armed and not env.view().darts
+    env.board(3, "LEER", evidence="leerbild_neu")
+    assert env.view().armed
+
+
 # --------------------------------------------- Abgelehnt, NOT_SAVED, Automatik
 
 def test_rejected_command_changes_nothing_and_is_counted(env):

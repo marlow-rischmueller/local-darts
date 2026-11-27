@@ -58,9 +58,13 @@ class Hub:
             if not group:
                 self._subscribers.pop(subscription.match_id, None)
 
-    def publish(self, match_id: str, message: dict) -> None:
+    def publish(self, match_id: str | None, message: dict, *, exclude_match_id: str | None = None) -> None:
         with self._lock:
-            group = tuple(self._subscribers.get(match_id, ()))
+            if match_id is None:
+                group = tuple(sub for mid, subscribers in self._subscribers.items()
+                              if mid != exclude_match_id for sub in subscribers)
+            else:
+                group = tuple(self._subscribers.get(match_id, ()))
         for subscription in group:
             try:
                 subscription.loop.call_soon_threadsafe(subscription.offer, message)

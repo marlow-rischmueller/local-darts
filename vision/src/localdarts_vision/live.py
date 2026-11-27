@@ -26,6 +26,7 @@ Festlegungen aus den Abnahmetests (Abweichungen vom Wortlaut des Vertrags, in PK
 from __future__ import annotations
 
 import argparse
+import base64
 import dataclasses
 import json
 import math
@@ -34,10 +35,13 @@ import queue
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, TextIO
+
+import cv2
 
 from . import __version__
 from .calibration import CalibrationError, compensate, load_calibrations
@@ -55,7 +59,19 @@ RETRY_ARM_S = 2.0        # frühester Abstand zweier Kompensationsversuche (Zeit
 ERROR_BACKOFF_S = 1.0    # Pause nach einem Quellenfehler
 WAIT_STATUS_S = 3.0      # so lange schweigt der Worker vor der ersten Bereitschaft, bevor er den Grund meldet
 HEARTBEAT_S = 5.0        # Statuswiederholung, damit die Bildraten aktuell bleiben
+SNAPSHOT_WIDTH = 320
+SNAPSHOT_MAX_AGE_S = 1.0
+_CAMERA_REASONS = {
+    "AUSGEFALLEN": "Kamera ausgefallen",
+    "NICHT_FRISCH": "Kein aktuelles Bild",
+    "SCHWARZ": "Schwarzes Bild",
+    "BESCHAEDIGT": "Bild beschädigt",
+    "IDENTITAET_UNBESTAETIGT": "Kamerazuordnung nicht bestätigt",
+}
 STOP_GRACE_S = 0.75      # gemeinsame Frist für Vision und Quellenfreigabe
+OUTPUT_DRAIN_S = 3.0     # eigene Frist für die JSONL-Ausgabe nach Quellenfreigabe
+MAX_OUTPUT_LINES = 2000  # E-85: mehr Rückstand bedeutet Leserausfall
+OUTPUT_LIMIT_EXIT = 4
 # P1.2a: Bestätigung des Leerbilds frühestens so lange nach dem ersten vollständigen Bildsatz bzw. dem letzten
 # Generationswechsel einer Kamera (Zeit von `clock`). `source.start()` kehrt vor dem Öffnen der Kameras zurück.
 # Live-Test 1: Farbstich S15 nach ~6 s abgeklungen; eine früher übernommene Referenz sperrte dauerhaft.
@@ -158,6 +174,9 @@ class _Worker:
         self._period = 1.0 / args.fps
 
         self._out_lock = threading.Lock()
+        self._output: deque[tuple[str, threading.BoundedSemaphore | None]] = deque()
+        self._output_ready = threading.Condition()
+        self._output_limit_reached = False
         self._lock = threading.RLock()          # schützt Automat, Marke und Zähler
         self._rebind_lock = threading.Lock()
         self._rebinds = 0                       # zusammen mit der Marke unter _lock übernommen
@@ -170,6 +189,10 @@ class _Worker:
         self._source: Any = None
         self._source_halted = False
         self._commands: queue.Queue = queue.Queue()
+        self._snapshot_slot = threading.BoundedSemaphore(1)
+        self._snapshot_rejection_slot = threading.BoundedSemaphore(1)
+        self._snapshot_requests: queue.Queue[str] = queue.Queue()
+        self._latest_frames: dict = {}
         self._async_input = False
         self._run_done = threading.Event()
         self._exit_code = 0
@@ -226,17 +249,53 @@ class _Worker:
         except Exception:  # noqa: BLE001 - Hinweise dürfen nie stören
             pass
 
-    def _emit(self, message: dict) -> None:
+    def _emit(self, message: dict, *, release_slot: threading.BoundedSemaphore | None = None) -> None:
         if self._shutting_down.is_set():
             return  # abandoned native calls must never publish after shutdown
-        line = json.dumps(message, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+        line = json.dumps(message, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n"
+        if message["type"] == "snapshot":
+            self._enqueue_output([line], release_slot=release_slot)
+            return
         with self._out_lock:
             if self._shutting_down.is_set():
                 return
             if self._capture is not None:
                 self._capture.journal("output", message)
-            self._stdout.write(line + "\n")
+            self._enqueue_output([line])
+
+    def _enqueue_output(self, lines: list[str], *, release_slot: threading.BoundedSemaphore | None = None) -> None:
+        with self._output_ready:
+            if self._shutting_down.is_set():
+                return
+            remaining = MAX_OUTPUT_LINES - len(self._output)
+            if len(lines) <= remaining:
+                # The recapture result and its board evidence enter together.
+                self._output.extend((line, None) for line in lines[:-1])
+                self._output.append((lines[-1], release_slot))
+                self._output_ready.notify()
+            if len(lines) >= remaining:
+                self._output_limit_reached = True
+                self._request_stop()
+
+    def _write_output(self) -> None:
+        try:
+            while True:
+                with self._output_ready:
+                    self._output_ready.wait_for(lambda: self._output or self._shutting_down.is_set())
+                    if not self._output:
+                        break
+                    line, release_slot = self._output.popleft()
+                self._stdout.write(line)
+                self._stdout.flush()
+                if release_slot is not None:
+                    release_slot.release()
             self._stdout.flush()
+        except Exception as exc:
+            if self._capture is not None:
+                self._capture_broken = True
+            self._exit_code = 1
+            self._request_stop()
+            self._note(f"JSONL-Ausgabe fehlgeschlagen: {exc!r}")
 
     def _camera_status(self) -> dict:
         source = self._source
@@ -405,6 +464,21 @@ class _Worker:
         kind = message["type"]
         if kind == "stop":
             self._request_stop()
+        elif kind == "snapshot":
+            request_id = message.get("request_id")
+            if not isinstance(request_id, str) or not request_id:
+                self._note("snapshot ungültig ignoriert")
+                return
+            if self._snapshot_slot.acquire(blocking=False):
+                try:
+                    self._snapshot_requests.put_nowait(request_id)
+                except queue.ShutDown:
+                    self._snapshot_slot.release()
+            elif self._snapshot_rejection_slot.acquire(blocking=False):
+                # Bei einer zweiten ausstehenden Ablehnung greift das Timeout der Bridge.
+                self._emit({"type": "snapshot", "request_id": request_id, "available": False,
+                            "reason": "Kamerabilder werden bereits abgerufen."},
+                           release_slot=self._snapshot_rejection_slot)
         elif kind == "reference_recapture":
             if self._stop.is_set():
                 return
@@ -584,24 +658,39 @@ class _Worker:
     # --- Ablauf -----------------------------------------------------------------------------------
 
     def run(self) -> int:
+        writer = threading.Thread(target=self._write_output, name="live-stdout", daemon=True)
+        writer.start()
         self._emit({"type": "hello", "protocol": PROTOCOL, "worker": __version__})
         self._async_input = True
         control = threading.Thread(target=self._control_input, name="live-control", daemon=True)
+        snapshot = threading.Thread(target=self._snapshot_loop, name="live-snapshot", daemon=True)
         control.start()
+        snapshot.start()
         threading.Thread(target=self._read_input, name="live-stdin", daemon=True).start()
         work = threading.Thread(target=self._run_guarded, name="live-vision", daemon=True)
         work.start()
         while not self._stop.is_set() and not self._run_done.wait(0.01):
             pass
         self._request_stop()
+        self._snapshot_requests.shutdown()
+        with self._output_ready:
+            self._output_ready.notify()
         cleanup = threading.Thread(target=self._cleanup, name="live-cleanup", daemon=True)
         cleanup.start()
         deadline = time.monotonic() + STOP_GRACE_S
-        for thread in (work, control, cleanup):
+        threads = (work, control, cleanup, snapshot)
+        for thread in threads:
             thread.join(max(0, deadline - time.monotonic()))
-        self.abandoned = any(t.is_alive() for t in (work, control, cleanup))
+        # Falls stop() selbst hängt, muss der Prozess die Kameras weiterhin zeitnah freigeben.
+        if not cleanup.is_alive():
+            writer.join(OUTPUT_DRAIN_S)
+        self.abandoned = writer.is_alive() or any(t.is_alive() for t in threads)
         if self.abandoned:
             self._note("stopp_deadline: blockierter Aufruf; Prozessende gibt Kameras frei")
+        if self._output_limit_reached:
+            self._note(f"Ausgabewarteschlange: Grenze von {MAX_OUTPUT_LINES} JSONL-Zeilen; Leser ausgefallen")
+            return OUTPUT_LIMIT_EXIT
+        if self.abandoned:
             return 3
         return self._exit_code
 
@@ -736,6 +825,7 @@ class _Worker:
             except Exception as exc:  # noqa: BLE001
                 if self._stop.is_set():
                     break
+                self._latest_frames = {}
                 self._source_failed(exc)
                 self._sleep(ERROR_BACKOFF_S)
                 continue
@@ -759,12 +849,72 @@ class _Worker:
     def _complete(self, frames: Any) -> bool:
         return bool(frames) and all(frames.get(cid) is not None for cid in self._calibrations)
 
+    def _remember_snapshot_frames(self, frames, at: float, metadata: dict | None) -> None:
+        source = self._source
+        buffered = getattr(source, "preview_frames", None)
+        frames = frames or {}
+        try:
+            if metadata is None and callable(buffered):
+                pictures = buffered()
+            else:
+                stamps = self._source_metadata() if metadata is None and frames else metadata or {}
+                timed = callable(getattr(source, "frame_metadata", None))
+                pictures = {cid: (frame, stamps.get(cid, {}).get("source_t") if timed else at)
+                            for cid, frame in frames.items()}
+        except Exception:  # Die Vorschau hat einen eigenen Fehlerpfad.
+            pictures = {}
+        # Die Quelle ersetzt Bildpuffer, der Detektor kopiert vor Änderungen.
+        # Bildreferenzen und Zeitstempel werden gemeinsam veröffentlicht.
+        self._latest_frames = pictures
+
+    def _snapshot_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                request_id = self._snapshot_requests.get()
+            except queue.ShutDown:
+                return
+            if not self._stop.is_set():
+                self._send_snapshot(request_id)
+
+    def _send_snapshot(self, request_id: str) -> None:
+        pictures = self._latest_frames
+        cameras = self._camera_status()
+        now, wall_time = self._clock(), time.time()
+        result = {}
+        for cid in self._calibrations:
+            status = cameras.get(cid, {}).get("status", "NICHT_FRISCH")
+            frame, stamp = pictures.get(cid, (None, None))
+            entry = {"status": status, "at": None, "jpeg": None, "reason": None}
+            result[cid] = entry
+            if status not in ("FRISCH", "OK"):
+                entry["reason"] = _CAMERA_REASONS.get(status, "Kamerastatus unbekannt")
+                continue
+            try:
+                stamp = _finite(stamp)
+                if frame is None or stamp is None or not 0 <= now - stamp <= SNAPSHOT_MAX_AGE_S:
+                    entry["reason"] = "Kein aktuelles Bild"
+                    continue
+                height, width = frame.shape[:2]
+                if width > SNAPSHOT_WIDTH:
+                    size = (SNAPSHOT_WIDTH, max(1, round(height * SNAPSHOT_WIDTH / width)))
+                    frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+                ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                if ok:
+                    entry["jpeg"] = base64.b64encode(jpeg).decode("ascii")
+                    entry["at"] = wall_time - (now - stamp)
+                else:
+                    entry["reason"] = "Kamerabild konnte nicht kodiert werden"
+            except Exception:
+                entry["reason"] = "Kamerabild konnte nicht kodiert werden"
+        self._emit({"type": "snapshot", "request_id": request_id, "cameras": result},
+                   release_slot=self._snapshot_slot)
+
     def _step(self, frames: Any, at: float, gen: int) -> None:
         if self._shutting_down.is_set() or self._capture_broken:
             return
         complete = self._complete(frames)
-        if complete:
-            self._track_settle(at)
+        metadata = self._track_settle(at) if complete else None
+        self._remember_snapshot_frames(frames, at, metadata)
         if self._standby:
             self._status(False, "kein Spiel")
             return
@@ -828,15 +978,18 @@ class _Worker:
             self._confirm_hint_binding = None  # Bridge verwirft board_evidence bei Ausfall: Hinweis erneut senden
             self._status(False, self._missing_reason())
 
-    def _track_settle(self, at: float) -> None:
+    def _track_settle(self, at: float) -> dict:
         """P1.2a: Einregelzeit ab dem ersten vollständigen Bildsatz; neue Generation einer Kamera beginnt sie neu."""
         try:
-            generations = {str(cid): info.get("generation") for cid, info in self._source_metadata().items()
+            metadata = self._source_metadata()
+            generations = {str(cid): info.get("generation") for cid, info in metadata.items()
                            if isinstance(info, dict)}
         except Exception:  # noqa: BLE001 - ohne lesbare Generationen konservativ: Einregelzeit beginnt neu
+            metadata = {}
             generations = None
         if self._settle_since is None or generations is None or generations != self._settle_generations:
             self._settle_since, self._settle_generations = at, generations
+        return metadata
 
     def _source_metadata(self) -> dict:
         provider = getattr(self._source, "frame_metadata", None)
@@ -1129,11 +1282,7 @@ class _Worker:
 
     def _write_reference_result(self, lines: list[str]) -> None:
         with self._out_lock:
-            for line in lines:
-                if self._shutting_down.is_set():
-                    return
-                self._stdout.write(line)
-                self._stdout.flush()
+            self._enqueue_output(lines)
 
     def _track_base(self, at: float, metadata: dict, previous: dict | None = None) -> None:
         # DetectionMachine keeps full-resolution originals in _base; copying the
@@ -1278,6 +1427,14 @@ def default_source_factory(calibration_dir: str | Path) -> SourceFactory:
                                "generation": generations.get(device), "identity_method": "bildinhalt",
                                "identity_valid": True, "identity_evidence": evidence.get(device)}
                         for cid, device in self._assignment.items()}
+
+            def preview_frames(self):
+                # Für die Vorschau genügen bereits gepufferte Einzelbilder.
+                # Gemeinsamer Speicherstand von Bild und bestätigter Gerätegeneration.
+                buffered = self._rig.read_consistent()
+                return {cid: entry["frame"] for cid, device in self._assignment.items()
+                        if (entry := buffered.get(device)) and entry["frame"] is not None
+                        and entry["confirmed_generation"] == entry["generation"]}
 
         return LiveSource(devices, load_references(calibration_dir))
 

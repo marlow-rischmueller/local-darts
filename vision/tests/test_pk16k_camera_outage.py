@@ -22,7 +22,7 @@ from localdarts_vision.cameras.rig import CameraRig
 from localdarts_vision.cameras.source import IdentifiedRigSource
 from localdarts_vision.detection import BoardObservation
 from test_live_source import FakeRig, Identify, make, result, ASSIGN
-from test_live_worker import completed_object_veto
+from test_live_worker import completed_object_veto, use_synchronous_output
 
 IDS = ("S15", "S16", "S20")
 SUBSETS = [s for n in (1, 2, 3) for s in itertools.combinations(IDS, n)]
@@ -97,6 +97,7 @@ class Harness:
         self.out = io.StringIO()
         self.worker = live._Worker(args, io.StringIO(), self.out, io.StringIO(),
                                    None, lambda: self.now, lambda s: None)
+        use_synchronous_output(self.worker)
         self.worker._source = self.source
         # P1.2a: Diese Tests prüfen Ausfälle im Betrieb NACH der Nutzerbestätigung des Leerbilds; die Bestätigung
         # selbst prüft test_p12a_confirmed_reference.py.
