@@ -224,4 +224,14 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   `feature/p12b2-veto-live`), Auftrag `.local/prompts/p12b2-impl-1.md`, Log `.local/reviews/p12b2-impl-1.log`,
   Session `01a21db5-234c-78f3-a7c2-315ae981289c`. **Gegen ~17:05 vom Claude-Code-Speicherschutz beendet** (Leerlauf;
   danach 9,6 GB frei). Teilstand ungeprüft als WIP `49ea410` gesichert (10 Dateien, u. a. `test_live_object_veto.py`,
-  `live.py`, `bridge.py`). Neustart nur nach Nutzerentscheidung (Resume derselben Session).
+  `live.py`, `bridge.py`). Nutzer: fortsetzen; künftig nach Speicherschutz-Abbruch selbst fortsetzen, bei erneutem
+  Abbruch an gleicher Stelle erst Ursache lösen (Memory `speicherschutz-abbruch-autonom`).
+- Resume fertig → `49eb85d` (Bericht `.local/reviews/p12b2-impl-1.md`): Hilfsthread + `Future`, fail-closed; Prüfung
+  ~5,2 s (SIMULIERT); Vision 308, App 192 grün laut Bericht. Manager: V5[bind] 1× rot (Test-Wettlauf, zweite legitime
+  Aufnahme endete nach Freigabe) → Testfix `54dd14b` (strenger: zweite Aufnahme muss „Vorherige Objektprüfung läuft
+  noch“ scheitern), Datei 5/5 + 2/2 mit Echtdaten (16) grün. Echtdatenfall nur mit `LOCALDARTS_LIVE501_DATA` gesammelt.
+- **Ursache Speicherabbrüche (gemessen, `.local/verify-p12b2/peak*`, `.local/reviews/p12b2-mem.log`):** einzelne
+  Testprozesse `test_reference_recapture.py` 5,9 GB und `test_p12a_confirmed_reference.py` 5,4 GB Spitze – **auf der
+  Basis gleich** (6,0/5,3 GB), also vorbestehend. Übrige Live-Dateien ≤ 1,6 GB. Folge: diese zwei nie neben Codex/anderen
+  Tests; Codex-Aufträge schließen sie aus (Manager fährt sie). Paket T1 (Speicherbedarf der Tests senken) in TASKS.
+- **Laufend:** Review 1 Codex Sol high frisch, Auftrag `.local/prompts/p12b2-review-1.md`, Bericht `p12b2-review-1.md`.
