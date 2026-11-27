@@ -51,6 +51,11 @@ Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`
   70, reference_recapture 73, server_api 111, pk16k 36; Node 437.
 - P1.2b Schritt 1 integriert (`bb6cbfb`, Opus-Review Freigabe, E-80): reine Funktion `detection/object_veto.py`,
   Messwerkzeug `vision/tools/veto_measure.py`; noch nicht im Live-Betrieb angebunden (Schritt 2).
+- P1.1 integriert (`9e177fe`, Codex Sol high, Reviews: 2 Codex vom Inhaltsfilter abgebrochen nach Befunden E-81/E-82,
+  Review 3 Opus Freigabe nach Testfix): ein Worker über Spielwechsel/Testende (`rearm`/`standby`), Referenz nach
+  `rearm` immer unbestätigt (E-81), Bestätigung an Live-Anlauf gebunden (E-82). Gesamtprüfung `9e177fe` (SIMULIERT/
+  REPLAY, dateiweise, `.local/verify-9e177fe/`): Vision 4719/3 Skip/4 xfail, App 1942/4 Skip, Node 440, 0 rot.
+  Hardware-/Langzeitnachweis NOT_RUN.
 
 ## Vergleichspunkt 27.11.2026 (Code `bb6cbfb` = `dfbd0c8` + P1.2b, SIMULIERT/REPLAY, `.local/verify-dfbd0c8/`)
 Jede Testdatei in eigenem Prozess, seriell (Speicherschutz; freier RAM ≥ 10 GB), 09:57–11:07, Summen aus JUnit je Datei.
