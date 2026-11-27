@@ -429,6 +429,16 @@ class DetectionMachine:
     def _deviating_px(self, cid: str) -> int:
         return cv2.countNonZero(self._deviating_mask(cid))
 
+    def refresh_confirmed_empty(self, frames: Frames, at: float) -> bool:
+        """Check a prepared reference against a fresh set without running detection."""
+        if not self.confirmed_empty or not self._complete(frames):
+            return False
+        self._current = {cid: frames[cid].copy() for cid in self._calibrations}
+        self._empty_checks = {}
+        self._empty_masks = {}
+        self._last_at = at
+        return self._near_empty(strict=True)
+
     def _near_empty(self, *, strict: bool = False) -> bool:
         strict_pixels = all(self._deviating_px(cid) <= self._config.empty_max_full_px
                             for cid in self._calibrations)

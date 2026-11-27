@@ -315,7 +315,13 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
   `message="Objektprüfung läuft"`. Ein Hilfsthread prüft den aufgenommenen Bildsatz, während
   der Worker Kommandos und neue Bildsätze verarbeitet. Neue Sätze sichern die Kamerafrische
   und die ununterbrochene Ruhe bis zur Archivierung. Die bisherige Referenz bleibt bis zum
-  atomaren Austausch installiert. Die Objektprüfung zählt zur Worker-Frist von 10 s.
+  atomaren Austausch installiert. Die Objektprüfung zählt zur Worker-Frist von jetzt 12 s.
+  Die Bridge wartet bis zu 15 s auf die Antwort.
+- Nach erfolgreichem Veto prüft der Worker den aktuellen Satz mit der strengen Vollbildregel
+  des Automaten gegen die vorbereitete Leer-Referenz. Nach Archivierung und vorbereitenden
+  Journal-Einträgen liest er einen weiteren frischen, vollständigen Bildsatz und wiederholt
+  die Vollbildprüfung unmittelbar vor Austausch und `LEER`. Ein verändertes Board führt zu
+  `failed`. Kamera- und Bindungsprüfungen sowie die Worker-Frist gelten bis zum Austausch.
 - Eine Ablehnung erscheint als `reference_recapture` mit `state="failed"` und verständlichem
   Grund. Ein vorliegendes Veto-Ergebnis steht in `measurements.object_veto` und im Journal.
   Eine angenommene Prüfung wird im bestehenden Capture unter `detection.object_veto`
@@ -325,6 +331,8 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
 - `bind`, `rearm` und `standby` brechen die laufende Aufnahme ab. Kameraausfall oder
   Generationswechsel während der Prüfung führen zu `failed`. Ein abgebrochener Prüflauf
   kann die Referenz nicht mehr übernehmen. Bei Stop endet die Aufnahme ohne Ergebniszeile.
+  Hängt der Prüflauf dauerhaft, wird der Live-Server über seinen normalen Startweg neu gestartet
+  (`Start-Live501.ps1 -Live`).
 - Nach einem Worker-Neustart wartet die Bridge wie nach `rearm` auf ein unter der aktuellen
   Bindung angenommenes `LEER`. Bis dahin filtert sie `BELEGT` und Dartmeldungen. Das gilt
   auch, wenn eine manuelle Buchung einen Durchgang mit zuvor geschärfter Automatik ergänzt.

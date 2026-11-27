@@ -311,20 +311,28 @@ def test_long_archive_with_unchanged_metadata_installs_reference_and_leer(make_w
     old = reference_state(subject)
     publish = live_capture.CaptureStore.publish
     archived_metadata = []
+    source_clock = subject._clock
+    archive_seconds = 1.5
     def archived(store, **kwargs):
         ref = publish(store, **kwargs)
         archived_metadata.append(worker.source.frame_metadata())
         # Worker and elapsed-time clocks advance, without processing a new set.
-        advance_archive_clocks(worker, subject, monkeypatch)
+        advance_archive_clocks(worker, subject, monkeypatch, archive_seconds)
         return ref
     monkeypatch.setattr(live_capture.CaptureStore, "publish", archived)
-    # Stop supplying sets as soon as the final quiet set has been processed.
-    # A subsequent frame gap would independently revoke confirmed_empty.
     for _ in range(16):
         changed_frames(worker, DT)
         worker.settle()
-        if any(m["state"] == "succeeded" for m in worker.messages("reference_recapture")):
+        if archived_metadata:
             break
+    assert archived_metadata
+    assert not any(m["state"] == "succeeded" for m in worker.messages("reference_recapture"))
+    # The first frame read after the archive has a fresh camera timestamp, even
+    # though the worker could not read while archival I/O was in progress.
+    monkeypatch.setattr(subject, "_clock", source_clock)
+    worker.index += round(archive_seconds / DT)
+    changed_frames(worker, DT)
+    worker.settle()
     done = result(worker)
     assert done["state"] == "succeeded", done["message"]
     assert subject._machine is not old[0] and subject._active_reference != old[7]
