@@ -320,7 +320,24 @@ def test_v5_camera_reads_and_commands_continue_while_veto_is_blocked(start_worke
 
     if kind == "bind":
         worker.send(type="reference_recapture", binding=2, request_id="next", confirmed=True)
-        feed(worker, board[1], 10)
+
+        def next_terminal():
+            return next((m for m in worker.messages("reference_recapture")
+                         if m["request_id"] == "next" and m["state"] in ("succeeded", "failed")), None)
+
+        # Erst nach Registrierung der zweiten Anfrage Bilder liefern, dann bis zu ihrem Ende noch unter
+        # blockierter erster Prüfung (Review-Manager: sonst Wettlauf, zweite Aufnahme endet erst nach Freigabe).
+        wait_until(lambda: [m for m in worker.messages("reference_recapture") if m["request_id"] == "next"],
+                   "Antwort auf zweite Aufnahme", timeout=2)
+
+        def advance_next():
+            if next_terminal() is None:
+                feed(worker, board[1])
+            return next_terminal()
+
+        done = wait_until(advance_next, "Ende der zweiten Aufnahme", timeout=5)
+        assert not returned.is_set()
+        assert done["state"] == "failed" and "Vorherige Objektprüfung läuft noch" in done["message"], done
         assert len(calls) == 1, "höchstens eine aktive Objektprüfung"
     release.set()
     assert returned.wait(2)
