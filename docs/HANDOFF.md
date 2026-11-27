@@ -177,3 +177,18 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   `feature/p12b-objektveto` `072eb24` (nur 3 neue Dateien, Review Freigabe ja), Worktree `.local/worktrees/p12b` bleibt.
 - **Nächste Schritte (nach Nutzeranweisung):** Gesamtsuite seriell bei ausreichend freiem Speicher → P1.2b mergen →
   P1.1 neu umsetzen (Opus, Auftrag `.local/prompts/p11-impl-1.md`) → P1.2b Schritt 2 (Live-Anbindung, Pflichten E-80).
+
+## Session 27.11.2026 (Manager Opus 5.5, Nutzerauftrag: Codex wieder primär, Speicherschutz, /goal Fertigstellung)
+- Bestandsaufnahme: HEAD `dfbd0c8` bestätigt; Worktrees p11 (unverändert `c47e82a`), p12b (`072eb24`, 3 neue Dateien),
+  pk18a (geparkt). Keine laufenden Agenten.
+- **Korrektur:** Vision-Lauf `42a7d6b` war vollständig (4687 bestanden/3 Skip/4 xfail/**4 rot**, alle
+  `test_pk16j_replay.py`: `git rev-parse` Exit `0xC0000142` = Prozessstart bei Speichermangel). Einzeln 56/56 grün
+  (`.local/verify-dfbd0c8/pk16j-einzeln.txt`). Abgebrochen war die App-Suite (~18 %).
+- Codex CLI 0.172.0; Modellcache: `gpt-6.2-sol`, `gpt-6.2-astra` (low…ultra). Konfiguration unverändert (6.1-sol);
+  Modell je Aufruf `-m gpt-6.2-sol -c model_reasoning_effort=...`. Limit bis 12:21.
+- Gesamtprüfung dateiweise (`.local/verify-dfbd0c8/`, STATUS „Vergleichspunkt 27.11.“): Vision 4704/3/4xf/0 rot,
+  App 1932/4 Skip/1 Flake (Tastatur-Browsertest, 5/5 grün), Node 437. **P1.2b Schritt 1 integriert `bb6cbfb`**;
+  Worktree/Branch p12b entfernt. Worktree p11 auf `bb6cbfb` vorgespult.
+- D1-Review: durch Opus (23.11.) mit Freigabe erledigt; kein weiteres Codex-Review nötig.
+- **Als Nächstes:** P1.1 per Codex `gpt-6.2-sol` high ab 12:21 (Auftrag `.local/prompts/p11-impl-2.md`, Manager-
+  Festlegungen bestätigte Referenz/E-78/G1; Codex committet nicht, Manager committet). Danach frisches Codex-Review.
