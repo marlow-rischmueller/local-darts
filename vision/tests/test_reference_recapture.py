@@ -189,6 +189,12 @@ def result(worker):
                               if m["state"] in ("succeeded", "failed")], "recapture result", timeout=5)[-1]
 
 
+def terminal_results(worker, count):
+    """P1.2c/E-85: Meldungen kommen über den Schreib-Thread; auf die erwartete Anzahl Endmeldungen warten."""
+    return wait_until(lambda: (lambda t: t if len(t) >= count else None)(
+        [m for m in worker.messages("reference_recapture") if m["state"] != "checking"]), "recapture terminal", timeout=5)
+
+
 def requested_subject(worker, monkeypatch):
     """Expose the running worker only for fault injection/state assertions."""
     seen = []
@@ -564,7 +570,7 @@ def test_cancel_binding_before_retry_prevents_two_reference_exchanges(make_worke
     assert announced and reference_state(subject) == old
     worker.show(EMPTY, 1.6)
     worker.settle()
-    terminal = [m for m in worker.messages("reference_recapture") if m["state"] != "checking"]
+    terminal = terminal_results(worker, 2)
     assert [(m["request_id"], m["state"]) for m in terminal] == [("r1", "failed"), ("r2", "succeeded")]
     assert subject._machine is not old[0] and subject._reference_at == terminal[-1]["at"]
 
@@ -634,12 +640,13 @@ def test_delivery_failure_after_exchange_reports_success_and_capture_outage(make
     monkeypatch.setattr(subject, "_write_reference_result", fail_delivery)
     worker.show(EMPTY, 1.6)
     worker.settle()
-    terminal = [m for m in worker.messages("reference_recapture") if m["state"] != "checking"]
+    terminal = terminal_results(worker, 1)
     assert len(terminal) == 1 and terminal[0]["state"] == "succeeded"
     assert subject._machine is not old[0]
     assert subject._reference_at == terminal[0]["at"] == subject._base_at
     assert subject._reference_metadata is subject._base_metadata
     assert subject._active_reference == terminal[0]["capture_ref"]
+    wait_until(lambda: worker.messages("status")[-1]["ready"] is False and worker.messages("error"), "capture outage")
     assert subject._capture_broken and worker.messages("status")[-1]["ready"] is False
     assert worker.messages("error")[-1]["code"] == "testdaten"
 
@@ -1019,7 +1026,7 @@ def test_duplicate_request_does_not_cancel_or_repeat_active_capture(make_worker,
     worker.send(type="reference_recapture", request_id="r1", binding=1, confirmed=True)
     worker.show(EMPTY, 1.6)
     worker.settle()
-    terminal = [m for m in worker.messages("reference_recapture") if m["state"] != "checking"]
+    terminal = terminal_results(worker, 1)
     assert len(terminal) == 1 and terminal[0]["state"] == "succeeded"
 
 
