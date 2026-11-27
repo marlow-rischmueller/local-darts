@@ -11,6 +11,7 @@ import pytest
 
 from localdarts_vision import live
 from localdarts_vision.detection import DartDetected, DartQuality, FusedDart
+from localdarts_vision.live_capture import CaptureError
 from machine_helpers import make_calibrations, render_all
 from test_live_worker import (  # noqa: F401 - fixtures
     CAMERAS, CAM_OK, DT, EMPTY, S20, SEED, Scene, SpyMachine, _strict, _synchronous_worker,
@@ -59,6 +60,7 @@ def test_w1_rearm_is_equivalent_to_fresh_worker_when_unconfirmed(monkeypatch):
     previous._ambiguity_episode = True
     previous._recapture = {"request_id": "A", "binding": 1, "check": SimpleNamespace(measurements={})}
     old_machine = previous._machine
+    previous._started -= live.WAIT_STATUS_S + 1  # Spiel A ist älter als die Anlauffrist.
 
     send(previous, "rearm", 2, context={"match_id": "B"})
     abort = [m for m in output(previous) if m["type"] == "reference_recapture"]
@@ -69,6 +71,7 @@ def test_w1_rearm_is_equivalent_to_fresh_worker_when_unconfirmed(monkeypatch):
     clean = fresh(monkeypatch)
     for worker in (previous, clean):
         send(worker, "reset_visit", 3, visit_id="B")
+        worker._step(None, 10.0 - DT, worker._rebinds)
         worker._step(frames, 10.0, worker._rebinds)
     assert previous._machine is not old_machine
     for worker in (previous, clean):
@@ -157,7 +160,8 @@ def test_w4_nonincreasing_binding_is_ignored(kind):
     assert worker._stderr.getvalue().count("nicht steigende Marke") == 2
 
 
-def test_w4_rearm_announced_during_feed_discards_pending_dart(monkeypatch):
+@pytest.mark.parametrize("binding", [1, 2], ids=["veraltet", "steigend"])
+def test_w4_only_new_rearm_during_feed_discards_pending_dart(monkeypatch, binding):
     worker = _synchronous_worker()
     frames = render_all(EMPTY, SEED, 0)
     entered, release = threading.Event(), threading.Event()
@@ -182,12 +186,16 @@ def test_w4_rearm_announced_during_feed_discards_pending_dart(monkeypatch):
     control.start()
     try:
         assert entered.wait(5)
-        send(worker, "rearm", 2)
+        send(worker, "rearm", binding)
         release.set()
         vision.join(5)
-        assert not any(m["type"] == "dart" for m in output(worker))
-        wait_until(lambda: worker._binding == 2, "rearm nach feed übernommen", timeout=2)
-        assert worker._machine is None
+        darts = [m for m in output(worker) if m["type"] == "dart"]
+        if binding == 2:
+            assert not darts
+            wait_until(lambda: worker._binding == 2, "rearm nach feed übernommen", timeout=2)
+            assert worker._machine is None
+        else:
+            assert [m["binding"] for m in darts] == [1]
     finally:
         release.set()
         worker._stop.set()
@@ -219,6 +227,24 @@ def test_w5_reset_field_list_and_process_state(monkeypatch):
     assert journal == [("input", {"type": "rearm", "binding": 12, "context": context})]
 
 
+def test_rearm_reports_archive_failure_while_aborting_old_reference_under_new_mark():
+    worker = _synchronous_worker(confirmed=False)
+    worker._recapture = {"request_id": "A", "binding": 1, "check": SimpleNamespace(measurements={})}
+
+    def fail(_direction, _message):
+        raise CaptureError("Testarchiv ausgefallen")
+
+    worker._capture = SimpleNamespace(journal=fail)
+    send(worker, "rearm", 2)
+
+    assert worker._machine is None and worker._recapture is None and worker._capture_broken
+    failed = next(m for m in output(worker) if m["type"] == "reference_recapture")
+    assert failed["binding"] == 1 and failed["state"] == "failed"
+    status = output(worker)[-1]
+    assert status["type"] == "status" and status["binding"] == 2 and status["ready"] is False
+    assert "Testarchiv ausgefallen" in status["reason"]
+
+
 def test_server_managed_worker_waits_for_initial_binding_before_arm(monkeypatch):
     monkeypatch.setenv("LOCALDARTS_LIVE_MANAGED", "1")
     worker = fresh(monkeypatch)
@@ -235,8 +261,14 @@ def test_server_managed_worker_waits_for_initial_binding_before_arm(monkeypatch)
 def test_confirmed_reference_survives_only_uninterrupted_camera_generations(make_worker, tmp_path, change):
     worker = start(make_worker, tmp_path)
     assert confirm(worker, "confirmed")["state"] == "succeeded"
-    # Das Referenzbild aus dem archivierten Bestätigungsschritt, nicht das Bild mit Dart danach.
-    confirmed = {cid: image.copy() for cid, image in SpyMachine.instances[-1]._empty.items()}
+    machine_a = SpyMachine.instances[-1]
+    confirmed = {cid: image.copy() for cid, image in machine_a._empty.items()}
+    if change == "none":
+        version = machine_a.reference_version
+        worker.show(Scene((S20,)), 0.8)
+        worker.show(EMPTY, 1.6)
+        worker.settle()
+        assert machine_a.reference_version > version, "Spiel A hat das Vergleichsbild automatisch erneuert"
     if change in ("generation", "missing_metadata"):
         worker.source.frame_metadata = lambda: {
             cid: {"source_t": worker.source.at, "generation": 2 if cid == CAMERA else 1,

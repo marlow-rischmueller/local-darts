@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import threading
 
+import pytest
+
 from localdarts.game import BoardState, ManualNext, RecordDart, Source, parse_segment
 from test_live_bridge import Spawner, _app, cfg, env, wait_for  # noqa: F401 - fixture
 from test_server_support import SAME, command, get_state, make_client, new_match, ok
@@ -77,7 +79,8 @@ def test_b2_switch_back_requires_a_new_empty_board(env):
     assert env.spawner.procs == [proc] and not proc.stops()
 
 
-def test_b3_end_test_new_match_and_resume_keep_worker_and_guard_existing_darts(tmp_path):
+@pytest.mark.parametrize("with_dart", [False, True], ids=["leer", "dart-im-durchgang"])
+def test_b3_end_test_new_match_and_resume_keep_worker_and_guard_existing_darts(tmp_path, with_dart):
     spawner = Spawner()
     app = _app(tmp_path, spawner)
     with make_client(app) as client:
@@ -88,11 +91,13 @@ def test_b3_end_test_new_match_and_resume_keep_worker_and_guard_existing_darts(t
         original_a = proc.binding()
         proc.feed({"type": "status", "ready": True, "binding": original_a})
         proc.feed({"type": "board", "seq": 1, "binding": original_a, "board": "LEER"})
-        proc.feed({"type": "dart", "seq": 2, "binding": original_a, "segment": "S20", "quality": "SICHER",
-                   "x_mm": 0, "y_mm": 0})
-        wait_for(lambda: get_state(client, a)["darts"], what="aktiver Dart für E-78")
+        wait_for(lambda: get_state(client, a)["armed"], what="geschärftes Board in A")
+        if with_dart:
+            proc.feed({"type": "dart", "seq": 2, "binding": original_a, "segment": "S20", "quality": "SICHER",
+                       "x_mm": 0, "y_mm": 0})
+            wait_for(lambda: get_state(client, a)["darts"], what="aktiver Dart für E-78")
         a_before = get_state(client, a)
-        assert a_before["board"] == "BELEGT_VERIFIZIERT"
+        assert a_before["board"] == ("BELEGT_VERIFIZIERT" if with_dart else "LEER_VERIFIZIERT")
         b = new_match(client)["match_id"]
         b_binding = changed_binding(proc, b, original_a)
         ok(command(client, b, "abort"))
@@ -109,15 +114,23 @@ def test_b3_end_test_new_match_and_resume_keep_worker_and_guard_existing_darts(t
         assert not get_state(client, c)["armed"]
         assert client.post(f"/api/matches/{a}/resume", json={}, headers=SAME).status_code == 200
         a_binding = changed_binding(proc, a, c_binding)
-        assert bridge.status()["visit_guard"]
+        assert bool(bridge.status()["visit_guard"]) is with_dart
         before = bridge.status()["counters"]["lines"]
         proc.feed({"type": "status", "ready": True, "binding": a_binding})
-        for seq, binding in enumerate((original_a, c_binding, a_binding), start=3):
+        for seq, binding in enumerate((original_a, c_binding), start=3):
             proc.feed({"type": "board", "seq": seq, "binding": binding, "board": "LEER"})
-        proc.feed({"type": "dart", "seq": 6, "binding": a_binding, "segment": "S5", "quality": "SICHER",
-                   "x_mm": 0, "y_mm": 0})
-        wait_for(lambda: bridge.status()["counters"]["lines"] == before + 5, what="alte und geschützte Zeilen")
-        assert get_state(client, a) == a_before
+        wait_for(lambda: bridge.status()["counters"]["lines"] == before + 3, what="alte Zeilen")
+        if with_dart:
+            proc.feed({"type": "board", "seq": 5, "binding": a_binding, "board": "LEER"})
+            proc.feed({"type": "dart", "seq": 6, "binding": a_binding, "segment": "S5", "quality": "SICHER",
+                       "x_mm": 0, "y_mm": 0})
+            wait_for(lambda: bridge.status()["counters"]["lines"] == before + 5, what="geschützte Zeilen")
+            assert get_state(client, a) == a_before
+        else:
+            state = get_state(client, a)
+            assert not state["armed"] and not state["darts"]
+            proc.feed({"type": "board", "seq": 5, "binding": a_binding, "board": "LEER"})
+            wait_for(lambda: get_state(client, a)["armed"], what="neuer Leer-Nachweis nach Fortsetzen")
         assert spawner.procs == [proc] and not proc.stops()
 
 

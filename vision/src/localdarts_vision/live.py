@@ -9,8 +9,8 @@ Automaten zurück und vergibt eine neue Marke, `bind` ändert nur die Marke. Ein
 `reset_visit` noch berechnet wird, wird verworfen, nie unter der neuen Marke gesendet.
 
 Festlegungen aus den Abnahmetests (Abweichungen vom Wortlaut des Vertrags, in PK-08-live.md zu klären):
-- Der Worker ist bereit, sobald Kompensation und Leer-Referenz stehen, auch ohne Marke (Marke 0). Darts vor der
-  ersten Marke tragen `binding` 0; die Bridge vergibt ab 1 und verwirft sie als `stale`.
+- Im eigenständigen Aufruf kann der Worker vor der ersten Marke bereit sein. Darts davor tragen `binding` 0.
+  Im Serverbetrieb wartet der Worker mit laufender Bildquelle im Standby auf die erste Spielbindung.
 - P1.2a (E-63/E-69): Die Leer-Referenz aus `_arm` gilt als unbestätigt. Bis zu einer erfolgreichen
   `reference_recapture` (Nutzerbestätigung „Board ist leer“) gehen weder `dart` noch irgendeine Board-Zeile des
   Automaten hinaus (auch kein `UNBEKANNT` wie `bilder_fehlen`, PK-19c-Mehrdeutigkeit oder `referenz_veraltet`),
@@ -189,7 +189,6 @@ class _Worker:
         self._settle_generations: dict = {}     # Kamera -> Generation beim Beginn der Einregelzeit
         self._calibration_text = "nicht geladen"
         self._reset_session_state(standby=os.environ.get("LOCALDARTS_LIVE_MANAGED") == "1")
-        self._started = time.monotonic()
 
     def _reset_session_state(self, *, standby: bool = False) -> None:
         self._machine: DetectionMachine | None = None
@@ -209,6 +208,7 @@ class _Worker:
         self._last_error: str | None = None
         self._status_key: tuple | None = None
         self._status_sent = 0.0
+        self._started = time.monotonic()
         self._standby = standby
         self._reference_confirmed = False       # nur eine Nutzerbestätigung kann die Referenz freigeben
         self._confirm_hint_binding: int | None = None
@@ -246,10 +246,13 @@ class _Worker:
         except Exception:  # noqa: BLE001
             return {}
 
-    def _status(self, ready: bool, reason: str, *, force: bool = False) -> None:
-        cameras = self._camera_status()
-        if self._confirmed_reference is not None and any(
-                cameras.get(cid, {}).get("status") not in ("OK", "FRISCH") for cid in self._calibrations):
+    def _reference_cameras_ok(self, cameras: dict) -> bool:
+        return all(cameras.get(cid, {}).get("status") in ("OK", "FRISCH") for cid in self._calibrations)
+
+    def _status(self, ready: bool, reason: str, *, force: bool = False, cameras: dict | None = None) -> None:
+        if cameras is None:
+            cameras = self._camera_status()
+        if self._confirmed_reference is not None and not self._reference_cameras_ok(cameras):
             self._confirmed_reference = None
         key = (ready, reason, self._calibration_text, tuple(sorted((k, v["status"]) for k, v in cameras.items())))
         now = time.monotonic()
@@ -450,14 +453,22 @@ class _Worker:
             return
         # Reader only announces and enqueues. It must still read stop/EOF if feed,
         # compensate or reset_visit holds _lock indefinitely.
-        with self._rebind_lock:
-            self._pending_rebinds += 1
+        if not self._announce_rebind(binding, mode):
+            return
         try:
             self._commands.put((binding, reset, context, mode))
         except Exception as exc:
             with self._rebind_lock:
                 self._pending_rebinds -= 1
             self._control_failed(exc)
+
+    def _announce_rebind(self, binding: int, mode: str | None) -> bool:
+        with self._rebind_lock:
+            if mode is None or binding > self._binding:
+                self._pending_rebinds += 1
+                return True
+        self._note(f"nicht steigende Marke {binding} ignoriert")
+        return False
 
     def _control_input(self) -> None:
         while not self._stop.is_set():
@@ -511,9 +522,8 @@ class _Worker:
                 mode: str | None = None, announced=False) -> None:
         # Die Ankündigung unterbricht Darts auch dann, wenn feed noch _lock hält.
         # Sie ersetzt nicht den atomaren Zustand aus Marke und übernommenem Zähler.
-        if not announced:
-            with self._rebind_lock:
-                self._pending_rebinds += 1
+        if not announced and not self._announce_rebind(binding, mode):
+            return
         try:
             with self._lock:
                 if self._stop.is_set():
@@ -521,16 +531,25 @@ class _Worker:
                 if binding <= self._binding:
                     self._note(f"nicht steigende Marke {binding} ignoriert")
                     return
-                self._end_recapture("failed", "Spielbindung geändert; Leerbild abgebrochen.")
+                abort_error = None
+                try:
+                    self._end_recapture("failed", "Spielbindung geändert; Leerbild abgebrochen.")
+                except Exception as exc:
+                    if mode is None:
+                        raise
+                    abort_error = exc  # Ein Steuerfehler nach dem Wechsel gehört zur neuen Marke.
                 if reset and self._binding == 0:
                     self._standby = False  # erste Spielbindung nach Serverstart
-                self._binding = binding
+                with self._rebind_lock:
+                    self._binding = binding
                 self._rebinds += 1
                 self._context = dict(context or {})
                 if mode is not None:
                     self._reset_session_state(standby=mode == "standby")
                     if self._calibrations:
                         self._calibration_text = f"{len(self._calibrations)} Kameras geladen, Drift noch nicht geprüft"
+                if abort_error is not None:
+                    raise abort_error
                 if self._capture is not None:
                     self._capture.journal("input", {"type": mode or ("reset_visit" if reset else "bind"),
                                                      "binding": binding, "context": self._context})
@@ -1051,8 +1070,10 @@ class _Worker:
             self._emit(message)
             self._leer_binding = self._binding
 
-    def _missing_reason(self) -> str:
-        bad = {name: info["status"] for name, info in self._camera_status().items() if info["status"] != "OK"
+    def _missing_reason(self, cameras: dict | None = None) -> str:
+        if cameras is None:
+            cameras = self._camera_status()
+        bad = {name: info["status"] for name, info in cameras.items() if info["status"] != "OK"
                and info["status"] != "FRISCH"}
         detail = ", ".join(f"{name}: {state}" for name, state in sorted(bad.items()))
         return "Bildsatz unvollständig" + (f" ({detail})" if detail else "")
@@ -1091,6 +1112,11 @@ class _Worker:
             self._status(False, f"Kompensation fehlgeschlagen: {exc}")
             self._note(f"Kompensation fehlgeschlagen: {exc!r}")
             return
+        cameras = self._camera_status() if confirmed is not None else None
+        if cameras is not None and not self._reference_cameras_ok(cameras):
+            self._confirmed_reference = None
+            self._status(False, self._missing_reason(cameras), cameras=cameras)
+            return
         self._machine = machine
         self._compensation = compensation
         if self._shutting_down.is_set():
@@ -1101,7 +1127,7 @@ class _Worker:
         self._reference_confirmed = confirmed is not None
         self._active_reference = confirmed.capture_ref if confirmed is not None else None
         self._calibration_text = f"{len(self._calibrations)} Kameras, Drift höchstens {drift:.1f} px"
-        self._status(True, "", force=True)
+        self._status(True, "", force=True, cameras=cameras)
 
     def _source_failed(self, exc: Exception) -> None:
         with self._lock:
