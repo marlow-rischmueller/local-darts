@@ -672,6 +672,7 @@ class LiveBridge:
             return None
         with self._lock:
             run = _Run(number, proc, self._attached)
+            run.wait_for_empty = number > 1
             self._run = run
             self._reason, self._cameras, self._calibration = "", {}, ""
             attached = self._attached
