@@ -511,7 +511,8 @@ def test_permanent_output_loss_after_exchange_keeps_complete_new_state(make_work
         write_result(lines)
     monkeypatch.setattr(subject, "_write_reference_result", lose_output)
     worker.show(EMPTY, 1.6)
-    worker.settle()
+    worker.thread.join(5)
+    assert not worker.thread.is_alive() and worker.code == 1
     assert subject._capture_broken and subject._recapture is None
     assert subject._machine is not old[0]
     assert subject._reference_at == subject._base_at

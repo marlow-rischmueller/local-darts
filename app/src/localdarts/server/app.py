@@ -257,7 +257,7 @@ def create_app(
     confirmations.rebuild_all()  # Absturzfolge: Exportdateien aus der Datenbank neu schreiben
 
     def live_for_match(live: dict, match_id: str | None) -> dict:
-        if match_id is not None and live["attached_match"] == match_id:
+        if match_id is not None and (not live["enabled"] or live["attached_match"] == match_id):
             return live
         fields = ("enabled", "running", "ready", "standby", "reason", "cameras", "calibration")
         return {field: live[field] for field in fields}
