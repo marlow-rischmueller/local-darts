@@ -1016,12 +1016,12 @@ class _Worker:
                 return
             veto_measurements = dataclasses.asdict(veto)
             rejection = self._object_veto_rejection(veto)
+            if rejection is None and not prepared.machine.refresh_confirmed_empty(frames, at):
+                rejection = "Leerbild nicht übernommen: Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen."
             if rejection is not None:
                 self._end_recapture("failed", rejection,
                                     measurements={**check.measurements, "object_veto": veto_measurements})
                 return
-            if not prepared.machine.refresh_confirmed_empty(frames, at):
-                raise RecaptureRejected("Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen.")
             self._archive_recapture(pending, prepared, at, veto_measurements)
         except CaptureError as exc:
             self._capture_failed(exc)  # includes rejection; old complete state remains installed
@@ -1096,12 +1096,19 @@ class _Worker:
 
     def _install_recapture(self, pending, prepared, frames, at):
         check = pending["check"]
-        if not self._recapture_cameras_unchanged(check):
-            return
-        if not prepared.machine.refresh_confirmed_empty(frames, at):
-            raise RecaptureRejected("Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen.")
+        cameras_unchanged = self._recapture_cameras_unchanged(check)
         replacement, success, lines = pending["archive"]
         with self._rebind_lock:
+            # E-83: The archive stage records the all-camera veto and completes
+            # the journal before _loop reads this set. _lock keeps that set and
+            # its checked camera metadata paired through the final decision.
+            if not cameras_unchanged:
+                return
+            if not prepared.machine.refresh_confirmed_empty(frames, at):
+                raise RecaptureRejected("Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen.")
+            age = self._clock() - at
+            if age > prepared.machine._config.max_frame_gap_s:
+                raise RecaptureRejected(f"Bildsatz zu alt ({age:.2f} s). Bitte erneut aufnehmen.")
             if not self._recapture_install_allowed(check):
                 return
             # Readers hold _lock. The rebind announcement is excluded as well.

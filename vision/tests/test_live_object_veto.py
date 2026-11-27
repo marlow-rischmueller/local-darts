@@ -141,6 +141,11 @@ def test_b1_thin_change_during_veto_prevents_installation(start_worker, board, b
     assert returned.wait(2)
     done = finish(worker, changed)
     assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"], done
+    veto = done["measurements"]["object_veto"]
+    assert veto["decision"] == "ok" and set(veto["cameras"]) == set(CAMERAS)
+    for camera in veto["cameras"].values():
+        assert camera["reason"] == "ok" and camera["drift_px"] == 0.5
+        assert camera["zones"] == {"board": {"n": 3, "l": 2}}
     assert subject._machine is old and not subject._reference_confirmed
     no_new_empty(worker, before)
 
@@ -184,6 +189,54 @@ def test_b2_dart_arriving_during_archive_prevents_installation(start_worker, boa
     assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"], (
         done["state"], done["message"], events)
     assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
+def test_e83_frame_ages_while_waiting_for_worker_lock(start_worker, board, blocked_veto, monkeypatch):
+    worker, subject = start_worker()
+    old = subject._machine, subject._machine._empty, subject._active_reference
+    before = len(worker.messages())
+    entered, release, returned, _ = blocked_veto
+    empty, occupied = board[1:]
+    request(worker)
+    feed(worker, empty, 10)
+    assert entered.wait(2)
+    release.set()
+    assert returned.wait(2)
+
+    def archive_ready():
+        if subject._recapture is not None and "archive" in subject._recapture:
+            return subject._recapture["check"]
+        feed(worker, empty)
+        return None
+
+    check = wait_until(archive_ready, "Archiv und vorbereitendes Journal abgeschlossen", timeout=5)
+    assert terminal(worker) is None and worker.source.idle()
+    frame_read = threading.Event()
+    received_at = worker.feed_at + 0.125
+    delayed_at = received_at + old[0]._config.max_frame_gap_s + 0.25
+    clock = subject._clock
+    clock_floor = 0.0
+
+    def clock_with_delay():
+        at = max(clock(), clock_floor)
+        if at == received_at:
+            frame_read.set()
+        return at
+
+    monkeypatch.setattr(subject, "_clock", clock_with_delay)
+    with subject._lock:
+        worker.source.push(received_at, empty)
+        assert frame_read.wait(2), "Letzter leerer Satz vor Erwerb von _lock gelesen"
+        clock_floor = delayed_at
+        worker.source.push(delayed_at, occupied)
+        assert worker.source.at == received_at and terminal(worker) is None
+        assert time.monotonic() - check.started < live.ReferenceRecapture.TIMEOUT_S
+    worker.settle()
+    done = terminal(worker)
+    assert done is not None and done["state"] == "failed" and "Bildsatz zu alt" in done["message"], done
+    assert subject._machine is old[0] and subject._machine._empty is old[1]
+    assert subject._active_reference == old[2] and not subject._reference_confirmed
     no_new_empty(worker, before)
 
 
@@ -433,7 +486,8 @@ def blocked_veto(monkeypatch):
         try:
             assert release.wait(7), "Test hat die Objektprüfung nicht freigegeben"
             return object_veto.ObjectVetoResult("ok", {
-                cid: object_veto.CameraVeto(cid, False, "ok") for cid in contexts})
+                cid: object_veto.CameraVeto(cid, False, "ok", zones={"board": object_veto.ZoneMetric(3, 2)}, drift_px=0.5)
+                for cid in contexts})
         finally:
             print(f"SIMULIERT blockierende Fake-Objektprüfung {time.perf_counter() - t0:.3f} s")
             returned.set()

@@ -61,8 +61,8 @@ class ReferenceRecapture:
                 raise RecaptureRejected(f"Kamera {cid}: Kameradaten während Archivierung geändert oder ungültig; Leerbild abgebrochen.")
 
     def observe_freshness(self, metadata, at, *, processing_s=0.0):
-        # Subtract only time the worker spent processing the prior set before it
-        # could read again. The age of every newly delivered image is still bounded.
+        # E-83 allows subtracting worker processing time from the inter-set gap.
+        # Camera timestamp checks and the final set's age at installation still apply.
         if at <= self.last_at or at - self.last_at - processing_s > self.probe._config.max_frame_gap_s:
             raise RecaptureRejected("Bildlücke oder ungültige Zeitfolge; Leerbild abgebrochen.")
         stamps = self._stamps(metadata, at)

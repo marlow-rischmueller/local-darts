@@ -318,10 +318,12 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
   atomaren Austausch installiert. Die Objektprüfung zählt zur Worker-Frist von jetzt 12 s.
   Die Bridge wartet bis zu 15 s auf die Antwort.
 - Nach erfolgreichem Veto prüft der Worker den aktuellen Satz mit der strengen Vollbildregel
-  des Automaten gegen die vorbereitete Leer-Referenz. Nach Archivierung und vorbereitenden
-  Journal-Einträgen liest er einen weiteren frischen, vollständigen Bildsatz und wiederholt
-  die Vollbildprüfung unmittelbar vor Austausch und `LEER`. Ein verändertes Board führt zu
-  `failed`. Kamera- und Bindungsprüfungen sowie die Worker-Frist gelten bis zum Austausch.
+  des Automaten gegen die vorbereitete Leer-Referenz. Am Schlusstor nach E-83 unter
+  `_rebind_lock` autorisiert nur ein nach Veto, Archivierung und Journal gelesener,
+  vollständiger und kamerafrischer Satz den Austausch und `LEER`. Er muss gegen die neue
+  Referenz im Vollbild leer sein. Sein Alter zum Entscheidungszeitpunkt (`clock() - at`)
+  darf `max_frame_gap_s` nicht überschreiten. Das Veto muss für alle Kameras `ok` sein.
+  Bindung, Stop und Worker-Frist werden am selben Tor geprüft.
 - Eine Ablehnung erscheint als `reference_recapture` mit `state="failed"` und verständlichem
   Grund. Ein vorliegendes Veto-Ergebnis steht in `measurements.object_veto` und im Journal.
   Eine angenommene Prüfung wird im bestehenden Capture unter `detection.object_veto`
