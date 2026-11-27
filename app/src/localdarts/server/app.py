@@ -268,7 +268,12 @@ def create_app(
                 matches.publish_state(match_id)
         else:
             live = bridge.status()
-            if match_id is not None or live["standby"]:
+            if kind == "live_standby_ended":
+                public_live = live_for_match(live, None)
+                # Fremde Ansichten erhalten nach der Bindung keine weiteren Kamera-Updates.
+                public_live["cameras"] = {}
+                matches.hub.publish(None, {"type": "live", "live": public_live}, exclude_match_id=match_id)
+            elif match_id is not None or live["standby"]:
                 matches.hub.publish(match_id, {"type": "live", "live": live_for_match(live, match_id)})
 
     bridge = LiveBridge(settings.live_worker, matches.live_session, clock, spawn=live_spawn, on_change=live_changed,

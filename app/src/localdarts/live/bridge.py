@@ -544,7 +544,9 @@ class LiveBridge:
                 self._sync_binding(run, view)
                 if rearm and view.armed and not self._reference_guarded(match_id, view):
                     self._mark_unknown(match_id, self._command_id(run, f"rearm:{run.mode_binding}"))
-            if previous is not None and previous != match_id:
+            if previous is None:
+                self._emit("live_standby_ended", match_id)
+            elif previous != match_id:
                 self._emit("live", previous)
             self._emit("live", match_id)
         return True
@@ -578,7 +580,7 @@ class LiveBridge:
 
     def _emit(self, kind: str, match_id: str | None) -> None:
         try:
-            if kind == "live":
+            if kind in ("live", "live_standby_ended"):
                 # Der Server liest status() und stellt ihn den Abonnenten zu.
                 # Dazwischen darf keine jüngere Bindungsmeldung vorbeiziehen.
                 with self._lock:

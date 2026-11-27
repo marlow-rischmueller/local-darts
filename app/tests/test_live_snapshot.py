@@ -199,6 +199,44 @@ def test_direct_match_switch_notifies_previous_match_without_new_match_data(tmp_
             assert client.get("/api/live").json()["last_detection"] is None
 
 
+def test_leaving_standby_updates_another_open_match_view_without_match_data(tmp_path):
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    bridge = app.state.live
+    with make_client(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        new = new_match(client)["match_id"]
+        old = new_match(client)["match_id"]
+        wait_for(lambda: spawner.procs, what="Fake-Worker")
+        proc = spawner.procs[0]
+        proc.binding()
+        with (client.websocket_connect(f"{WS_BASE}/ws/matches/{old}", headers=OWN_ORIGIN) as old_ws,
+              client.websocket_connect(f"{WS_BASE}/ws/matches/{new}", headers=OWN_ORIGIN) as new_ws):
+            assert old_ws.receive_json()["type"] == new_ws.receive_json()["type"] == "state"
+            assert old_ws.receive_json()["live"]["attached_match"] == old
+            assert new_ws.receive_json()["live"]["standby"] is False
+            assert bridge.detach(old)
+            assert old_ws.receive_json()["live"]["standby"] is True
+            wait_for(lambda: any(m["type"] == "standby" for m in proc.sent), what="Standby")
+            standby = next(m for m in proc.sent if m["type"] == "standby")
+            cameras = {"S20": {"status": "AUSGEFALLEN", "fps": 0.0}}
+            _server_line(bridge, proc, {"type": "status", "binding": standby["binding"],
+                                       "ready": False, "reason": "Kamera ausgefallen", "cameras": cameras})
+            old_standby = old_ws.receive_json()["live"]
+            assert set(old_standby) == {"enabled", "running", "ready", "standby", "reason", "cameras", "calibration"}
+            assert old_standby["standby"] is True and old_standby["cameras"] == cameras
+            assert old_standby["reason"] == "Kamera ausgefallen"
+            assert new_ws.receive_json()["live"] == old_standby
+
+            assert bridge.attach(new)
+            new_update = pool.submit(new_ws.receive_json).result(timeout=1)
+            assert new_update["type"] == "live" and new_update["live"]["attached_match"] == new
+            assert new_update["live"]["standby"] is False and new_update["live"]["cameras"] == cameras
+            assert new_update["live"]["last_detection"] is None and new_update["live"]["reference_recapture"] is None
+            old_update = pool.submit(old_ws.receive_json).result(timeout=1)
+            assert old_update == {"type": "live", "live": {**old_standby, "standby": False,
+                                                             "reason": "", "cameras": {}}}
+
+
 def test_source_start_error_in_standby_reaches_an_open_match_view(tmp_path):
     spawner = Spawner()
     app = _app(tmp_path, spawner)

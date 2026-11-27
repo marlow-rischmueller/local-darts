@@ -58,11 +58,11 @@ class Hub:
             if not group:
                 self._subscribers.pop(subscription.match_id, None)
 
-    def publish(self, match_id: str | None, message: dict) -> None:
+    def publish(self, match_id: str | None, message: dict, *, exclude_match_id: str | None = None) -> None:
         with self._lock:
             if match_id is None:
-                # Live-Status im Standby gehört zu keiner Spielbindung.
-                group = tuple(sub for subscribers in self._subscribers.values() for sub in subscribers)
+                group = tuple(sub for mid, subscribers in self._subscribers.items()
+                              if mid != exclude_match_id for sub in subscribers)
             else:
                 group = tuple(self._subscribers.get(match_id, ()))
         for subscription in group:
