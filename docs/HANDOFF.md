@@ -200,3 +200,11 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   10,3 GB frei, keine Restprozesse. Teilstand gesichert `88178c1` auf `feature/p11-dauerbetrieb` (ungeprüft, WIP:
   bridge/app/live.py/UI/Doku + neue Tests `test_live_rearm.py`, `test_live_dauerbetrieb.py`). Laut Vorgabe nicht
   eigenständig neu gestartet → Nutzer fragen; Fortsetzung per `resume` mit Session-ID oben.
+- Nutzer: fortsetzen. Codex-Resume lieferte P1.1 (`c483663`; Bericht `.local/reviews/p11-impl-2.md`): Abnahmetests rot
+  gegen `bb6cbfb` (Vision 14/15, App 8/8), danach grün; Einzeldateien grün. Claude-Code-Sitzung zwischendurch neu
+  gestartet (Codex lief bis Berichtsende). Manager-Entscheidung: 3 Bestandstests, die den Prozessneustart forderten,
+  auf Dauerbetrieb umgestellt statt entfernt (`51b1a08`, Bericht `p11-impl-3.md`, alle fachlichen Prüfungen erhalten).
+- P1.1-Review 1 (Codex Sol high, frische Session): **vom OpenAI-Inhaltsfilter abgebrochen** („cybersecurity risk“,
+  Fehlalarm), aber zuvor Befund reproduziert (Log `.local/reviews/p11-review-1.log`): erhaltene bestätigte Referenz →
+  schwacher bekannter Dart nach `rearm` = LEER. **E-81:** `rearm` immer unbestätigt. Nachbesserung 1 läuft (Codex-Resume
+  Impl.-Session, Auftrag `p11-impl-4.md`). Danach Review 2 frisch mit neutralerem Auftrag `p11-review-2.md`.
