@@ -196,3 +196,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **Laufend (12:22):** Codex P1.1, `gpt-6.2-sol` high, Session `01a21cbe-0340-7850-8bd2-cee0e3ffa503`, Worktree p11,
   Protokoll `.local/reviews/p11-impl-2.log`, Bericht `p11-impl-2.md`. Fortsetzen:
   `codex exec resume <id> -c sandbox_mode="workspace-write" - < Auftrag`. Während Codex keine schweren Tests.
+- **12:3x Codex-Lauf von Claude Code beendet (Speicherschutz, Sitzung im Leerlauf; kein Test lief zuletzt).** Danach
+  10,3 GB frei, keine Restprozesse. Teilstand gesichert `88178c1` auf `feature/p11-dauerbetrieb` (ungeprüft, WIP:
+  bridge/app/live.py/UI/Doku + neue Tests `test_live_rearm.py`, `test_live_dauerbetrieb.py`). Laut Vorgabe nicht
+  eigenständig neu gestartet → Nutzer fragen; Fortsetzung per `resume` mit Session-ID oben.
