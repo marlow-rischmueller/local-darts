@@ -54,14 +54,31 @@ def test_b2_switch_back_requires_a_new_empty_board(env):
     env.board(3, "LEER", binding=b)
     env.dart(4, binding=a_new)
     assert not env.view().armed and not env.view().darts
+    env.board(5, "UNBEKANNT", evidence="leerbild_bestaetigen")
+    capture = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    wait_for(lambda: any(m["type"] == "reference_recapture" and m["request_id"] == capture["request_id"]
+                         for m in proc.sent), what="Leerbildaufnahme beim Worker")
+
+    # Der Worker hat die Referenz übernommen. Der manuelle Dart überholt
+    # jedoch die Erfolgsantwort und ihr LEER auf dem Weg zur Bridge.
     visit = env.view().current_visit_id
     assert env.session.handle(RecordDart("manuell", env.clock(), visit, parse_segment("S20"),
                                         Source.MANUELL)).status == "ACCEPTED"
     env.bridge.notify_changed(env.mid)
-    wait_for(lambda: proc.binding() > a_new, what="Bindung nach manuellem Dart")
-    env.board(5, "BELEGT")
+    wait_for(lambda: proc.binding() > capture["binding"], what="Bindung nach manuellem Dart")
+    status = env.bridge.status()
+    assert status["reference_recapture"]["outcome"] == "unknown" and status["visit_guard"] is None
+    stale = env.counters["stale"]
+    env.line({"type": "reference_recapture", "binding": capture["binding"], "request_id": capture["request_id"],
+              "state": "succeeded", "message": "Leerbild übernommen"})
+    env.board(6, "LEER", binding=capture["binding"], evidence="leerbild_neu")
+    assert env.counters["stale"] == stale + 2
+
+    # Bewegung kann eine LEER-Wiederholung unter der neuen Marke verhindern.
+    # BELEGT darf trotz des bereits manuell ergänzten Darts nicht schärfen.
+    env.board(7, "BELEGT")
     assert not env.view().armed
-    env.board(6, "LEER")
+    env.board(8, "LEER")
     assert env.view().armed
     assert env.view().current_visit_id == visit
     assert env.spawner.procs == [proc] and not proc.stops()

@@ -284,12 +284,12 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
   oder `standby` wertet die Bridge für den aktuellen Modus nur Meldungen ab dessen Marke aus.
   Im Standby lautet der Live-Status `ready=false`, `reason="kein Spiel"`. Die Kameradiagnose
   bleibt sichtbar. Die UI zeigt Standby als Betriebszustand.
-- `rearm` verwendet die zuletzt vom Nutzer bestätigten Originalbilder samt Lageausgleich,
-  wenn alle Kameras seit der Bestätigung dieselbe verifizierte Generation haben und kein
-  Ausfall aufgetreten ist. Unvollständige Bildsätze, Ausfälle und nicht belegbare Generationen
-  entwerten die Wiederverwendung auch im Standby. Frische Bildsätze müssen `LEER` erneut belegen.
-  Ohne gültige Bestätigung gilt der P1.2a-Anlauf mit `leerbild_bestaetigen`.
+- Nach jedem `rearm` gilt die Leer-Referenz wie beim Prozessstart als unbestätigt (E-81).
+  Bis zur erfolgreichen `reference_recapture` mit ausdrücklicher Nutzerbestätigung ist der
+  P1.2a-Boardhinweis `UNBEKANNT` mit `evidence="leerbild_bestaetigen"` die einzige Spielmeldung
+  des Workers. Mit Übernahme der geprüften Aufnahme meldet er `LEER` mit `evidence="leerbild_neu"`.
 - Beim Neubinden schützt E-78 einen Durchgang mit aktiven Darts vollständig vor automatischen
   Ereignissen. Ein zuvor geschärfter Durchgang ohne aktive Darts wird beim Neubinden auf
   `UNBEKANNT` gesetzt. Bis zur Annahme eines neuen `LEER` filtert die Bridge `BELEGT` und
-  Dartmeldungen für diese Spielbindung.
+  Dartmeldungen für diese Spielbindung. Das gilt auch, wenn eine manuelle Eingabe das `LEER`
+  einer bereits übernommenen Leerbildaufnahme unterwegs durch eine neue Marke entwertet.

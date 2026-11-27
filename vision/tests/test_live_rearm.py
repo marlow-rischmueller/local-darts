@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -13,6 +14,7 @@ from localdarts_vision import live
 from localdarts_vision.detection import DartDetected, DartQuality, FusedDart
 from localdarts_vision.live_capture import CaptureError
 from machine_helpers import make_calibrations, render_all
+from test_detection_empty import _center_line
 from test_live_worker import (  # noqa: F401 - fixtures
     CAMERAS, CAM_OK, DT, EMPTY, S20, SEED, Scene, SpyMachine, _strict, _synchronous_worker,
     calibration_dir, isolated, make_worker, stub_compensate, wait_until,
@@ -44,6 +46,10 @@ def fresh(monkeypatch, source_factory=None):
 
 def output(worker):
     return [_strict(line) for line in worker._stdout.getvalue().splitlines()]
+
+
+def without_marks(messages):
+    return [{k: v for k, v in m.items() if k not in ("seq", "binding")} for m in messages]
 
 
 def test_w1_rearm_is_equivalent_to_fresh_worker_when_unconfirmed(monkeypatch):
@@ -82,10 +88,7 @@ def test_w1_rearm_is_equivalent_to_fresh_worker_when_unconfirmed(monkeypatch):
         for index in range(1, 22):
             worker._step(frames, 10.0 + index * DT, worker._rebinds)
 
-    def comparable(worker):
-        return [{k: v for k, v in m.items() if k not in ("seq", "binding")} for m in output(worker)]
-
-    assert comparable(previous) == comparable(clean)
+    assert without_marks(output(previous)) == without_marks(output(clean))
     assert [m["evidence"] for m in output(previous) if m["type"] == "board"] == [HINT]
 
 
@@ -208,7 +211,7 @@ def test_w5_reset_field_list_and_process_state(monkeypatch):
     worker = fresh(monkeypatch)
     send(worker, "standby", 11)
     for attr in RESET_FIELDS:
-        if attr not in ("_standby", "_reference_confirmed", "_recapture"):
+        if attr not in ("_standby", "_recapture"):
             setattr(worker, attr, object())
     worker._seq, worker._ambiguity_captures, worker._recapture_seen = 19, 4, {"seen"}
     source, calibration, references = object(), worker._calibrations, worker._references
@@ -257,53 +260,132 @@ def test_server_managed_worker_waits_for_initial_binding_before_arm(monkeypatch)
     assert worker._machine is not None and output(worker)[-1]["ready"] is True
 
 
-@pytest.mark.parametrize("change", ["none", "generation", "active_loss", "standby_loss", "missing_metadata"])
-def test_confirmed_reference_survives_only_uninterrupted_camera_generations(make_worker, tmp_path, change):
-    worker = start(make_worker, tmp_path)
-    assert confirm(worker, "confirmed")["state"] == "succeeded"
+def hold_frames(worker, frames, seconds):
+    for _ in range(round(seconds / DT)):
+        worker.source.push(worker.index * DT, frames)
+        worker.index += 1
+    worker.settle()
+
+
+def test_e81_weak_known_dart_does_not_arm_next_match_without_confirmation(make_worker, tmp_path, monkeypatch):
+    """Echte Worker-Zeilen an die Bridge, mit der schwachen Projektion aus der Leer-Regression."""
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.syspath_prepend(str(root / "app" / "src"))
+    monkeypatch.syspath_prepend(str(root / "app" / "tests"))
+    from test_live_bridge import Env, cfg, changed_binding
+
+    env = Env(tmp_path)
+    try:
+        next_match = env.add_match(cfg("B"))
+        env.start()
+        worker = start(make_worker, tmp_path)
+        assert confirm(worker, "A-leer")["state"] == "succeeded"
+        assert env.binding() == 1
+        cursor = 0
+
+        def forward():
+            nonlocal cursor
+            messages = worker.messages()[cursor:]
+            cursor += len(messages)
+            for message in messages:
+                env.line(message)
+            return messages
+
+        forward()
+        assert env.view().armed
+        machine_a = SpyMachine.instances[-1]
+        reference = machine_a._empty
+        # Eine Bildlücke löst die Auswertung der kontrastreichen Projektion aus.
+        worker.index += round(2.0 / DT)
+        hold_frames(worker, _center_line(reference, 100), 2.0)
+        forward()
+        assert len(machine_a._known) == 1 and len(env.view().darts) == 1
+
+        weak = _center_line(reference, 30)
+        hold_frames(worker, weak, 3.0)
+        assert machine_a._present(machine_a._known[0])
+        assert all(machine_a._deviating_px(cid) <= machine_a._config.empty_max_full_px for cid in CAMERAS)
+        assert not machine_a.confirmed_empty
+        assert not any(m.get("board") == "LEER" for m in forward())
+
+        proc = env.proc
+        sent = len(proc.sent)
+        assert env.bridge.attach("B")
+        binding = changed_binding(proc, "B", 1)
+        for message in proc.sent[sent:]:
+            worker.send(**message)
+        hold_frames(worker, weak, 3.0)
+        assert SpyMachine.instances[-1] is not machine_a
+        messages = forward()
+        gameplay = [(m["type"], m.get("board"), m.get("evidence")) for m in messages
+                    if m.get("binding") == binding and m["type"] in ("dart", "board")]
+        assert (gameplay, next_match.state().armed) == ([("board", "UNBEKANNT", HINT)], False)
+        assert not next_match.state().darts
+
+        hold_frames(worker, reference, 2.0)
+        assert not any(m.get("board") == "LEER" for m in forward())
+        assert not next_match.state().armed
+        assert confirm(worker, "B-leer", binding=binding)["state"] == "succeeded"
+        assert any(m.get("evidence") == "leerbild_neu" for m in forward())
+        assert next_match.state().armed
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("previously_confirmed", [False, True], ids=["unbestaetigt", "bestaetigt"])
+@pytest.mark.parametrize("camera_changed", [False, True], ids=["gleiche-generation", "kamerawechsel"])
+def test_rearm_matches_unconfirmed_process_start_after_standby(
+        make_worker, tmp_path, monkeypatch, previously_confirmed, camera_changed):
+    worker = start(make_worker, tmp_path, settled=previously_confirmed)
+    if previously_confirmed:
+        assert confirm(worker, "A-leer")["state"] == "succeeded"
     machine_a = SpyMachine.instances[-1]
-    confirmed = {cid: image.copy() for cid, image in machine_a._empty.items()}
-    if change == "none":
-        version = machine_a.reference_version
-        worker.show(Scene((S20,)), 0.8)
-        worker.show(EMPTY, 1.6)
-        worker.settle()
-        assert machine_a.reference_version > version, "Spiel A hat das Vergleichsbild automatisch erneuert"
-    if change in ("generation", "missing_metadata"):
-        worker.source.frame_metadata = lambda: {
-            cid: {"source_t": worker.source.at, "generation": 2 if cid == CAMERA else 1,
-                  "identity_valid": True} for cid in CAMERAS
-            if change != "missing_metadata" or cid != CAMERA}
-    if change == "active_loss":
-        worker.show(EMPTY, DT, none=True)
-        worker.settle()
-        worker.show(EMPTY, 2 * DT)
-        worker.settle()
 
     worker.send(type="standby", binding=2)
-    worker.show(EMPTY, 2 * DT)
     wait_until(lambda: worker.messages("status")[-1]["reason"] == "kein Spiel", "Standby", timeout=2)
-    if change == "standby_loss":
-        worker.show(EMPTY, DT, none=True)
-        worker.settle()
-        worker.show(EMPTY, DT)
-        worker.settle()
 
-    count, past = len(SpyMachine.instances), len(worker.messages())
+    def metadata_at(at):
+        return {cid: {"source_t": at, "generation": 2 if camera_changed and cid == CAMERA else 1,
+                  "identity_valid": True} for cid in CAMERAS}
+
+    worker.source.frame_metadata = lambda: metadata_at(worker.source.at)
+    # Ein Dart kam im Standby hinzu. Derselbe Bildsatz startet den neuen Automaten in beiden Fällen.
+    frames = render_all(Scene((S20,)), SEED, worker.index)
+    past = len(worker.messages())
+    hold_frames(worker, frames, 0.4)
+    assert SpyMachine.instances[-1] is machine_a
+    assert not [m for m in worker.messages()[past:] if m["type"] in ("board", "dart")]
+
+    reset_applied = threading.Event()
+    rebind = live._Worker._rebind
+
+    def observe_rebind(instance, binding, **options):
+        rebind(instance, binding, **options)
+        if binding == 4:
+            reset_applied.set()
+
+    monkeypatch.setattr(live._Worker, "_rebind", observe_rebind)
+    past = len(worker.messages())
     worker.send(type="rearm", binding=3, context={"match_id": "B"})
     worker.send(type="reset_visit", binding=4, visit_id="B")
-    worker.show(Scene((S20,)), 0.8)
-    worker.settle()
-    assert len(SpyMachine.instances) == count + 1
+    assert reset_applied.wait(5)
+    first_tick = worker.index
+    hold_frames(worker, frames, 2.0)
     machine = SpyMachine.instances[-1]
-    if change == "none":
-        for cid in CAMERAS:
-            np.testing.assert_array_equal(machine._empty[cid], confirmed[cid])
-        assert not any(m.get("board") == "LEER" or m.get("evidence") == HINT for m in worker.messages()[past:])
-        worker.show(EMPTY, 2.0)
-        worker.settle()
-        assert any(m.get("board") == "LEER" and m["binding"] == 4 for m in worker.messages()[past:])
-    else:
-        gameplay = [m for m in worker.messages()[past:] if m["type"] in ("board", "dart")]
-        assert [(m["type"], m.get("board"), m.get("evidence"), m["binding"]) for m in gameplay] == [
-            ("board", "UNBEKANNT", HINT, 4)]
+    assert machine is not machine_a
+    fresh_worker = fresh(monkeypatch)
+    at = first_tick * DT
+    fresh_worker._source = SimpleNamespace(status=lambda: CAM_OK, frame_metadata=lambda: metadata_at(at))
+    send(fresh_worker, "reset_visit", 4, visit_id="B")
+    for tick in range(first_tick, worker.index):
+        at = tick * DT
+        fresh_worker._step(frames, at, fresh_worker._rebinds)
+    assert machine.state == fresh_worker._machine.state
+    assert machine.board is fresh_worker._machine.board and not machine._known
+    for cid in CAMERAS:
+        np.testing.assert_array_equal(machine._empty[cid], fresh_worker._machine._empty[cid])
+
+    messages = worker.messages()[past:]
+    assert [(m["type"], m.get("board"), m.get("evidence"), m["binding"]) for m in messages
+            if m["type"] in ("board", "dart")] == [("board", "UNBEKANNT", HINT, 4)]
+    assert without_marks(messages) == without_marks(output(fresh_worker))
