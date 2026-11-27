@@ -215,4 +215,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Worktree: alle 11 Browserdateien grün bis auf Flake `test_correction_browser.py::test_tap_beyond_old_hit_radius_…`
   (Spielstart-Marker, einzeln 5/5 grün), Node 440/440 (`.local/verify-p11/`). Bekannte Browser-Flakes: Tastatur D5,
   Korrektur-Marker → späteres Stabilisierungspaket.
-- **Laufend:** Review 3 Opus-Subagent (frisch), Auftrag `.local/prompts/p11-review-3.md`, Bericht `.local/reviews/p11-review-3.md`.
+- Review 3 (Opus-Subagent, frisch, `.local/reviews/p11-review-3.md`): kein B im Produkt; nein nur wegen W1 (E-81-Test
+  Timing-Wettlauf, ganze Datei 0/4). Manager-Testfix `92d9fd1` (auf übernommene Marke warten, Muster der Datei) →
+  ganze Datei 5/5 grün. G1–G3 als Nachträge in P1.2b2/P1.2c-Spezifikation. **P1.1 integriert `9e177fe`.**
+- **Laufend:** Gesamtprüfung dateiweise auf `9e177fe` (`.local/verify-9e177fe/`). Danach Worktree/Branch p11 entfernen,
+  dann P1.2b Schritt 2 (Codex Sol high, Spezifikation `docs/pakete/P1.2b2-veto-live.md`).
