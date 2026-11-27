@@ -136,6 +136,32 @@ test("checking and failed recapture keep the preview until successful, including
   assert.equal(snapshots(ui).length, 3);
 });
 
+test("a snapshot client error stops retries while the preview stays visible", async () => {
+  const ui = await liveHarness(state, live, { initialLive: true,
+    snapshotResponse: async () => ({ status: 403, json: async () => ({}) }) });
+  assert.match(ui.nodes.get("reference-snapshot").textContent, /nicht verfügbar/);
+  await ui.advanceTime(30000);
+  assert.equal(snapshots(ui).length, 1);
+});
+
+for (const [kind, failure] of [
+  ["server", async () => ({ status: 503, json: async () => ({}) })],
+  ["network", async () => { throw new TypeError("fetch failed"); }],
+]) {
+  test(`snapshot ${kind} failures back off to 10 seconds and a 200 resets the interval`, async () => {
+    let calls = 0;
+    const ui = await liveHarness(state, live, { initialLive: true,
+      snapshotResponse: async () => ++calls <= 4 ? failure() : response({ available: false }) });
+    assert.equal(snapshots(ui).length, 1);
+    for (const [index, delay] of [4000, 8000, 10000, 10000, 2000].entries()) {
+      await ui.advanceTime(delay - 1);
+      assert.equal(snapshots(ui).length, index + 1);
+      await ui.advanceTime(1);
+      assert.equal(snapshots(ui).length, index + 2);
+    }
+  });
+}
+
 test("a late preview reply from the previous worker context is discarded", async () => {
   const pending = [];
   const ui = await liveHarness(state, live, { initialLive: true,
@@ -166,8 +192,20 @@ test("a new local recapture takes precedence over the previous server result", a
   rejectRecapture({ status: 409, json: async () => ({ detail: "Leerbildaufnahme abgelehnt" }) });
   await ui.advanceTime(2000);
   assert.equal(snapshots(ui).length, 2);
+  const notice = ui.nodes.get("reference-status");
+  const button = ui.nodes.get("reference-recapture");
+  assert.equal(notice.textContent, "Leerbildaufnahme abgelehnt");
+  assert.equal(button.disabled, false);
+  await ui.message({ type: "live", live: { ...previous, reference_recapture: {
+    request_id: "danach", state: "checking", message: "Anderer Client prüft",
+  } } });
+  assert.equal(button.disabled, true);
+  assert.equal(notice.textContent, "Anderer Client prüft");
+  assert.equal(ui.nodes.get("reference-snapshot").hidden, false);
   await ui.message({ type: "live", live: { ...previous,
     reference_recapture: { ...previous.reference_recapture, request_id: "danach" } } });
+  assert.equal(button.disabled, false);
+  assert.equal(notice.textContent, "Leerbild übernommen");
   assert.equal(ui.nodes.get("reference-snapshot").hidden, true);
   await ui.advanceTime(6000);
   assert.equal(snapshots(ui).length, 2);

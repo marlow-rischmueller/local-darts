@@ -119,6 +119,7 @@ function receiveReferenceResult(request, result) {
   if (result.state === "checking" && (request.expired || referenceTerminal(request.result))) return;
   if (result.state !== "checking" && !referenceTerminal(result)) return;
   request.result = result;
+  request.requestNumber = result.request_number ?? request.requestNumber;
   request.syncPending = false;
   if (referenceTerminal(result)) {
     clearReferenceTimer(request);
@@ -151,11 +152,24 @@ function resetReferenceRequests() {
   app.referenceNotice = null;
 }
 
-function referenceMessage(live, active, remote) {
+function currentReferenceResult(local, remote) {
+  if (!local) return remote;
+  if (!remote?.request_id || remote.request_id === local.requestId
+      || remote.request_id === local.previousReferenceRequestId || local.result.state === "checking") {
+    return local.result;
+  }
+  const newer = Number.isInteger(remote.request_number)
+    ? remote.request_number > (local.requestNumber ?? local.previousReferenceRequestNumber ?? 0)
+    : local.result.rejected;
+  return newer ? remote : local.result;
+}
+
+function referenceMessage(live, active, result) {
   if (!hasReferenceBinding(live)) return "";
-  let message = app.referenceNotice || active?.result?.message || remote?.message || "";
+  let message = app.referenceNotice || result?.message || "";
   const previous = boundReferenceRequest(app.referenceExpired, live);
-  if (previous && previous !== active && referenceTerminal(previous.result) && !referenceTerminal(active?.result)) {
+  if (previous && previous !== active && result === active?.result
+      && referenceTerminal(previous.result) && !referenceTerminal(result)) {
     message += ` Vorherige Leerbildaufnahme: ${previous.result.message}`;
   }
   return message;
@@ -359,13 +373,14 @@ async function send(build, lockKey, cooldownMs = 0) {
 /* Darstellung */
 
 const SNAPSHOT_INTERVAL_MS = 2000;
+const SNAPSHOT_MAX_INTERVAL_MS = 10000;
 let referenceSnapshot = null;
 let snapshotBusy = false;
 
 function syncReferenceSnapshot(context) {
   if ((referenceSnapshot?.context ?? null) === context) return;
   clearTimeout(referenceSnapshot?.timer);
-  referenceSnapshot = context === null ? null : { context, timer: null };
+  referenceSnapshot = context === null ? null : { context, timer: null, interval: SNAPSHOT_INTERVAL_MS };
   const panel = $("reference-snapshot");
   panel.hidden = context === null;
   panel.replaceChildren();
@@ -379,10 +394,12 @@ async function pollReferenceSnapshot(current) {
   if (snapshotBusy) return;
   snapshotBusy = true;
   const started = Date.now();
+  let code;
   let snapshot;
   try {
     const result = await api("GET", "/api/live/snapshot", undefined, 3000);
-    if (result.code === 200) snapshot = result.data;
+    code = result.code;
+    if (code === 200) snapshot = result.data;
   } catch { /* Vorschau meldet den Verbindungsfehler im eigenen Bereich. */ }
   snapshotBusy = false;
   if (referenceSnapshot !== current) {
@@ -396,8 +413,10 @@ async function pollReferenceSnapshot(current) {
   } else {
     panel.replaceChildren(el("p", "hint", snapshot?.reason || "Kamerabilder gerade nicht verfügbar."));
   }
+  if (code >= 400 && code < 500) return;
+  current.interval = code === 200 ? SNAPSHOT_INTERVAL_MS : Math.min(2 * current.interval, SNAPSHOT_MAX_INTERVAL_MS);
   current.timer = setTimeout(() => { pollReferenceSnapshot(current); },
-    Math.max(0, SNAPSHOT_INTERVAL_MS - (Date.now() - started)));
+    Math.max(0, current.interval - (Date.now() - started)));
 }
 
 function snapshotTile(name, camera) {
@@ -426,21 +445,17 @@ function renderLive() {
   renderDiagnostics();
   const live = app.live;
   const local = boundReferenceRequest(app.referenceActive, live);
-  const remote = remoteReference(live);
-  const recapture = local?.result || remote;
+  const recapture = currentReferenceResult(local, remoteReference(live));
   const button = $("reference-recapture");
   button.hidden = !live?.enabled;
   button.disabled = !live?.ready || !live.reference_context_id || live.automation === "gestoppt" || !app.state
     || app.state.status !== "LAEUFT" || live.attached_match !== app.matchId
     || recapture?.state === "checking";
-  show($("reference-status"), referenceMessage(live, local, remote));
-  const showLocalResult = local
-    && (!remote?.request_id || [local.requestId, local.previousReferenceRequestId].includes(remote.request_id));
-  const snapshotState = showLocalResult ? local.result?.state : remote?.state;
+  show($("reference-status"), referenceMessage(live, local, recapture));
   const showSnapshot = live?.enabled && !live.standby && hasReferenceBinding(live)
     && app.state?.status === "LAEUFT" && !["MANUELL", "PAUSE", "RECOVERY_PRUEFUNG"].includes(app.state.mode)
     && ((!button.disabled && live.board_evidence === "leerbild_bestaetigen")
-      || ["checking", "failed"].includes(snapshotState));
+      || ["checking", "failed"].includes(recapture?.state));
   syncReferenceSnapshot(showSnapshot ? live.reference_context_id ?? null : null);
   if (!live || !live.enabled) { show($("live-status"), ""); return; }
   if (live.standby) { show($("live-status"), cameraOverall(live)); return; }
@@ -1288,9 +1303,11 @@ function buildPad() {
       return;
     }
     clearReferenceTimer(app.referenceActive);
+    const previous = remoteReference(app.live);
     const request = { requestId: uuid().replace(/-/g, ""), expired: false, syncPending: false,
       referenceContextId: context.referenceContextId,
-      previousReferenceRequestId: remoteReference(app.live)?.request_id,
+      previousReferenceRequestId: previous?.request_id,
+      previousReferenceRequestNumber: previous?.request_number,
       result: { state: "checking", message: "Leerbildaufnahme angefordert. Keine Darts werfen." } };
     app.referenceActive = request;
     request.timer = setTimeout(() => {
@@ -1309,7 +1326,8 @@ function buildPad() {
       if (response.code === 202) {
         receiveReferenceResult(request, response.data);
       } else {
-        receiveReferenceResult(request, { request_id: request.requestId, state: "failed", message: typeof response.data?.detail === "string"
+        receiveReferenceResult(request, { request_id: request.requestId, state: "failed", rejected: true,
+          message: typeof response.data?.detail === "string"
           ? response.data.detail : "Leerbildaufnahme abgelehnt. Live-Status prüfen." });
       }
     } catch {

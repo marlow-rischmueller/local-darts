@@ -4,8 +4,13 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
+import subprocess
+import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 
 import cv2
@@ -187,11 +192,14 @@ def test_blocked_snapshot_write_does_not_stop_steps_or_commands(monkeypatch, pic
             assert writing_snapshot.wait(2)
             before = len(steps)
             incoming.feed('{"type":"snapshot","request_id":"busy"}\n'
-                          '{"type":"standby","binding":1}\n'
+                          + "".join(json.dumps({"type": "snapshot", "request_id": f"extra-{i}"}) + "\n"
+                                    for i in range(100))
+                          + '{"type":"standby","binding":1}\n'
                           '{"type":"standby","binding":2}\n')
             wait_until(lambda: len(steps) >= before + 3 and worker._binding == 2
                        and worker._pending_rebinds == 0, "weitere Schritte und Kommandos trotz blockierter Pipe",
                        timeout=1)
+            assert worker._output.qsize() == 3, "höchstens eine Ablehnung und zwei Statusmeldungen"
         finally:
             release_pipe.set()
             incoming.feed('{"type":"stop"}\n')
@@ -206,3 +214,66 @@ def test_blocked_snapshot_write_does_not_stop_steps_or_commands(monkeypatch, pic
     assert [message["binding"] for message in following if message["type"] == "status"] == [1, 2]
     assert len(set(thread_names)) == 1
     assert outgoing.partial_flushes == 0 and outgoing.flushes >= len(outgoing.snapshot())
+
+
+@pytest.mark.parametrize("resumes_reading", [True, False], ids=["liest-weiter", "bleibt-blockiert"])
+def test_cli_stop_drains_output_after_releasing_cameras(tmp_path, resumes_reading):
+    # Ein synthetischer Snapshot füllt die echte stdout-Pipe. Die Marker laufen separat.
+    script = """
+import sys, threading
+from pathlib import Path
+from types import SimpleNamespace
+from localdarts_vision import live
+
+markers = Path(sys.argv[1])
+snapshot_queued = threading.Event()
+
+class FakeWorker(live._Worker):
+    def _run(self):
+        self._source = SimpleNamespace(stop=lambda: (markers / "released").touch())
+        if snapshot_queued.wait(5):
+            self._emit({"type": "dart", "seq": 1})
+            self._emit({"type": "board", "seq": 2})
+            self._emit({"type": "status", "ready": False})
+            (markers / "queued").touch()
+        self._stop.wait()
+
+    def _send_snapshot(self, request_id):
+        self._emit({"type": "snapshot", "request_id": request_id, "jpeg": "A" * (1024 * 1024)})
+        snapshot_queued.set()
+
+live._Worker = FakeWorker
+raise SystemExit(live.main(["--calibration-dir", str(markers)]))
+"""
+    child_env = os.environ.copy()
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    child_env["PYTHONPATH"] = os.pathsep.join(filter(None, (src, child_env.get("PYTHONPATH"))))
+    with subprocess.Popen([sys.executable, "-c", script, str(tmp_path)], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          encoding="utf8", env=child_env) as proc:
+        try:
+            proc.stdin.write('{"type":"snapshot","request_id":"first"}\n')
+            proc.stdin.flush()
+            wait_until(lambda: (tmp_path / "queued").exists(), "eingereihte Spielmeldungen", timeout=8)
+            started = time.monotonic()
+            proc.stdin.write('{"type":"stop"}\n')
+            proc.stdin.flush()
+            wait_until(lambda: (tmp_path / "released").exists(), "Kamerafreigabe bei blockierter Pipe", timeout=1)
+            if resumes_reading:
+                time.sleep(1.5)
+                out, err = proc.communicate(timeout=3)
+                assert proc.returncode == 0, err
+                assert out.endswith("\n")
+                hello, snapshot, *following = map(json.loads, out.splitlines())
+                assert hello["type"] == "hello"
+                assert snapshot == {"type": "snapshot", "request_id": "first", "jpeg": "A" * (1024 * 1024)}
+                assert following == [{"type": "dart", "seq": 1}, {"type": "board", "seq": 2},
+                                     {"type": "status", "ready": False}]
+            else:
+                assert proc.wait(timeout=5) == 3
+                assert time.monotonic() - started >= 3
+                assert "stopp_deadline" in proc.stderr.read()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=3)

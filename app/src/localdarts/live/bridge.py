@@ -43,6 +43,7 @@ _BOARDS = {
 _OUTBOX_SIZE = 8
 CAPTURE_SKIPPED_LIMIT = "ambiguity_capture_limit"  # PK-19c: Worker-Zeile `capture_skipped` (additiv)
 _STOP_DELIVERY_SECONDS = 1.0
+_WORKER_STOP_GRACE_SECONDS = 4.0  # 0.75 s Kamerafreigabe + 3 s Schreibfrist (E-85)
 _TERMINATE_SECONDS = 2.0
 _POLL_SECONDS = 0.01
 _SNAPSHOT_TIMEOUT = 2.0
@@ -122,6 +123,7 @@ class _Run:
         self.ready_since: float | None = None
         self.stable = False
         self.blocked = False
+        self.source_start_failed = False
         self.retiring = False
         self.standby = False
         self.mode_binding = 0
@@ -275,7 +277,7 @@ class LiveBridge:
         self._sync_lock = threading.RLock()  # Nach dem Sitzungslock: Bindung und Kommando atomar.
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
-        self._grace = 2.0
+        self._grace = _WORKER_STOP_GRACE_SECONDS
         self._run: _Run | None = None
         self._run_number = 0
         self._attached: str | None = None
@@ -492,7 +494,7 @@ class LiveBridge:
             self._thread = threading.Thread(target=self._supervise, name="live-read", daemon=True)
             self._thread.start()
 
-    def stop(self, grace: float = 2.0) -> None:
+    def stop(self, grace: float = _WORKER_STOP_GRACE_SECONDS) -> None:
         with self._lock:
             self._grace = grace
             self._stopped.set()
@@ -515,6 +517,13 @@ class LiveBridge:
             view = session.state()
             with self._lock:
                 previous = self._attached
+                if previous != match_id:
+                    self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
+                    self._reference_recapture = None
+                    self._last_detection = None
+                    self._board_evidence = None
+                    if self._notice in ("dart_verworfen", "kein_treffer", "abgelehnt"):
+                        self._notice = None
                 self._attached = match_id
                 self._standby = False
                 self._automation = "aktiv"
@@ -526,10 +535,9 @@ class LiveBridge:
                     run.match_id = match_id
                 if rearm:
                     run.sent_visit, run.revision = None, None
-                    self._board_evidence = None
-                    self._reason = ""
+                    if not run.source_start_failed:
+                        self._reason = ""
                     self._set_worker_mode(run, "rearm", context=self._worker_context(run, view.current_visit_id))
-                    self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
                 elif self._reason == "kein Spiel":
                     self._reason = ""
             if run is not None:
@@ -548,11 +556,12 @@ class LiveBridge:
                 return False
             self._cancel_reference("Spiel getrennt; Leerbildaufnahme abgebrochen.")
             self._attached = None
+            run = self._run
             if self._command is not None:
                 self._standby = True
-                self._reason = "kein Spiel"
+                if run is None or not run.source_start_failed:
+                    self._reason = "kein Spiel"
             self._board_evidence = None
-            run = self._run
             if run is not None and not run.standby:
                 self._set_worker_mode(run, "standby")
         self._emit("live", attached)
@@ -927,7 +936,8 @@ class LiveBridge:
             mode_binding = run.mode_binding
             ready = ready and not run.blocked and not run.standby
             if run.standby:
-                reason = "kein Spiel"
+                if reason in ("", "kein Spiel"):
+                    reason = self._reason if run.source_start_failed else "kein Spiel"
             elif run.blocked:
                 reason = self._reason
             fields = dict(reason=reason, cameras=cameras, calibration=calibration)
@@ -963,10 +973,14 @@ class LiveBridge:
         if not isinstance(code, str) or not isinstance(text, str):
             raise _ProtocolError("error")
         with self._lock:
-            if not self._status_matches_mode(run, message):
+            if code == "quelle_start":
+                # Die Quelle gehört zum Prozess und kann schon vor dem Moduswechsel scheitern.
+                run.source_start_failed = True
+                text = f"Bildquelle nicht startbar: {text}"
+            elif not self._status_matches_mode(run, message):
                 return
             mode_binding = run.mode_binding
-            self._publish_status(reason="kein Spiel" if run.standby else text[:_MAX_TEXT], notice="worker_fehler")
+            self._publish_status(reason=text[:_MAX_TEXT], notice="worker_fehler")
         self._set_ready(run, False, mode_binding=mode_binding)
 
     def _reference_in_progress(self):
@@ -1079,10 +1093,10 @@ class LiveBridge:
                 diagnosis[key] = value if len(encoded.encode("utf8")) <= 65_536 else {"truncated": True}
         with self._lock:
             binding = message.get("binding")
-            diagnosis.update(command_id=self._command_id(run, seq), run=run.number,
-                             match_id=run.match_id if self._status_matches_mode(run, message) else None,
-                             visit_id=run.sent_visit if type(binding) is int and binding == run.binding else None)
-        self._publish_status(last_detection=diagnosis)
+            if self._run is run and self._status_matches_mode(run, message):
+                diagnosis.update(command_id=self._command_id(run, seq), run=run.number, match_id=run.match_id,
+                                 visit_id=run.sent_visit if type(binding) is int and binding == run.binding else None)
+                self._publish_status(last_detection=diagnosis)
         target = self._target(run)
         if target is None or not self._accepts_seq(run, seq):
             return

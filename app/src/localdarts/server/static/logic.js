@@ -397,7 +397,7 @@ export function cameraOverall(live) {
     const problems = cameraRows(live, {}, 0)
       .filter((row) => !row.ok)
       .map((row) => `${row.id}: ${row.text}`);
-    if (live.running === false && live.reason && live.reason !== "kein Spiel") problems.unshift(live.reason);
+    if (live.reason && live.reason !== "kein Spiel" && !problems.includes(live.reason)) problems.unshift(live.reason);
     return ["Kameras im Standby", "kein Spiel", ...problems].join(" · ") + calibration;
   }
   if (live.ready) return `Erkennung bereit${calibration}`;
