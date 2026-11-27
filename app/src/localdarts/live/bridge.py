@@ -19,6 +19,8 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from concurrent.futures import Future
+from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
@@ -41,8 +43,12 @@ _BOARDS = {
 _OUTBOX_SIZE = 8
 CAPTURE_SKIPPED_LIMIT = "ambiguity_capture_limit"  # PK-19c: Worker-Zeile `capture_skipped` (additiv)
 _STOP_DELIVERY_SECONDS = 1.0
+_WORKER_STOP_GRACE_SECONDS = 4.0  # 0.75 s Kamerafreigabe + 3 s Schreibfrist (E-85)
 _TERMINATE_SECONDS = 2.0
 _POLL_SECONDS = 0.01
+_SNAPSHOT_TIMEOUT = 2.0
+_SNAPSHOT_EXPIRED = "Zeitüberschreitung beim Abrufen der Kamerabilder."
+_SNAPSHOT_OFFLINE = "Kein Live-Worker verfügbar."
 _MAX_TEXT = 500
 _STDERR_BYTES = 65_536
 _COUNTERS = (
@@ -117,6 +123,7 @@ class _Run:
         self.ready_since: float | None = None
         self.stable = False
         self.blocked = False
+        self.source_start_failed = False
         self.retiring = False
         self.standby = False
         self.mode_binding = 0
@@ -128,6 +135,7 @@ class _Run:
         self.stop_written = threading.Event()
         self.stderr_thread: threading.Thread | None = None
         self._outbox: deque[dict] = deque(maxlen=_OUTBOX_SIZE)
+        self._snapshot_to_send: str | None = None
         self._changed = threading.Condition()
         self._closed = False
         self._stop_posted = False
@@ -151,25 +159,38 @@ class _Run:
                 self._outbox.append(message)
                 self._changed.notify()
 
+    def post_snapshot(self, request_id: str) -> None:
+        with self._changed:
+            if not self._closed and not self._stop_posted:
+                self._snapshot_to_send = request_id
+                self._changed.notify()
+
     def post_stop(self) -> None:
         with self._changed:
             if self._stop_posted:
                 return
             self._stop_posted = True
             self._outbox.clear()
+            self._snapshot_to_send = None
             self._outbox.append({"type": "stop"})
             self._changed.notify()
 
     def close(self) -> None:
         with self._changed:
             self._closed = True
+            self._snapshot_to_send = None
             self._changed.notify()
 
     def _next(self) -> dict | None:
         with self._changed:
-            while not self._outbox and not self._closed:
+            while not self._outbox and self._snapshot_to_send is None and not self._closed:
                 self._changed.wait()
-            return self._outbox.popleft() if self._outbox else None
+            if self._outbox:
+                return self._outbox.popleft()
+            if self._snapshot_to_send is not None:
+                request_id, self._snapshot_to_send = self._snapshot_to_send, None
+                return {"type": "snapshot", "request_id": request_id}
+            return None
 
     def _write(self) -> None:
         stdin = self.proc.stdin
@@ -224,6 +245,14 @@ def _shut_down(run: _Run, grace: float) -> None:
         log.warning("Worker ließ sich nicht beenden: %s", exc)
 
 
+@dataclass
+class _Snapshot:
+    run: _Run
+    request_id: str
+    deadline: float
+    response: Future[dict] = field(default_factory=Future)
+
+
 class LiveBridge:
     def __init__(
         self,
@@ -248,7 +277,7 @@ class LiveBridge:
         self._sync_lock = threading.RLock()  # Nach dem Sitzungslock: Bindung und Kommando atomar.
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
-        self._grace = 2.0
+        self._grace = _WORKER_STOP_GRACE_SECONDS
         self._run: _Run | None = None
         self._run_number = 0
         self._attached: str | None = None
@@ -265,6 +294,7 @@ class LiveBridge:
         self._reference_ids: dict[str, None] = {}  # FIFO, survives worker restarts
         self._reference_number = 0
         self._reference_timer: threading.Timer | None = None
+        self._snapshot: _Snapshot | None = None
         self._board_evidence: str | None = None
         # match -> visit, independent of worker runs. E-78: that visit is manual only.
         self._reference_visit_guards: dict[str, str] = {}
@@ -278,6 +308,7 @@ class LiveBridge:
                 "enabled": self._command is not None,
                 "running": run is not None,
                 "ready": run is not None and run.ready,
+                "standby": self._command is not None and self._attached is None,
                 "reason": self._reason,
                 "cameras": dict(self._cameras),
                 "calibration": self._calibration,
@@ -293,6 +324,32 @@ class LiveBridge:
                 "board_evidence": self._board_evidence,
                 "visit_guard": _VISIT_GUARD_NOTICE if self._attached in self._reference_visit_guards else None,
             }
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            run = self._run
+            if run is None or self._stopped.is_set():
+                return {"available": False, "reason": _SNAPSHOT_OFFLINE}
+            now = time.monotonic()
+            if self._snapshot is not None and now >= self._snapshot.deadline:
+                self._finish_snapshot({"available": False, "reason": _SNAPSHOT_EXPIRED})
+            pending = self._snapshot
+            if pending is None:
+                pending = self._snapshot = _Snapshot(run, uuid4().hex, now + _SNAPSHOT_TIMEOUT)
+                run.post_snapshot(pending.request_id)
+        try:
+            return pending.response.result(timeout=max(0.0, pending.deadline - time.monotonic()))
+        except TimeoutError:
+            with self._lock:
+                if self._snapshot is pending:
+                    self._finish_snapshot({"available": False, "reason": _SNAPSHOT_EXPIRED})
+            return pending.response.result()
+
+    def _finish_snapshot(self, result: dict) -> None:
+        # Aufrufer halten _lock. Kein Bild bleibt im Live-Status oder am Worker-Lauf hängen.
+        pending, self._snapshot = self._snapshot, None
+        if pending is not None:
+            pending.response.set_result(result)
 
     def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int,
                            request_id: str | None = None, reference_context_id: str | None = None) -> dict:
@@ -328,6 +385,7 @@ class LiveBridge:
                 run.binding += 1
                 self._reference_recapture = {"request_id": request_id, "request_number": self._reference_number,
                     "binding": run.binding,
+                    "reference_context_id": reference_context_id,
                     "state": "checking", "message": "Leerbildaufnahme angefordert; prüfe drei Kameras.",
                     "run": run.number, "at": self._clock(), "match_id": match_id,
                     "visit_id": view.current_visit_id,
@@ -436,12 +494,13 @@ class LiveBridge:
             self._thread = threading.Thread(target=self._supervise, name="live-read", daemon=True)
             self._thread.start()
 
-    def stop(self, grace: float = 2.0) -> None:
+    def stop(self, grace: float = _WORKER_STOP_GRACE_SECONDS) -> None:
         with self._lock:
             self._grace = grace
             self._stopped.set()
             run, thread = self._run, self._thread
             self._thread = None
+            self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
         self._cancel_reference("Live-Bridge beendet; Leerbildaufnahme abgebrochen.")
         if run is not None:
             _shut_down(run, grace)
@@ -457,6 +516,14 @@ class LiveBridge:
         with getattr(session, "_lock", self._sync_lock), self._sync_lock:
             view = session.state()
             with self._lock:
+                previous = self._attached
+                if previous != match_id:
+                    self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
+                    self._reference_recapture = None
+                    self._last_detection = None
+                    self._board_evidence = None
+                    if self._notice in ("dart_verworfen", "kein_treffer", "abgelehnt"):
+                        self._notice = None
                 self._attached = match_id
                 self._standby = False
                 self._automation = "aktiv"
@@ -467,10 +534,9 @@ class LiveBridge:
                 if run is not None:
                     run.match_id = match_id
                 if rearm:
-                    self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
                     run.sent_visit, run.revision = None, None
-                    self._board_evidence = None
-                    self._reason = ""
+                    if not run.source_start_failed:
+                        self._reason = ""
                     self._set_worker_mode(run, "rearm", context=self._worker_context(run, view.current_visit_id))
                 elif self._reason == "kein Spiel":
                     self._reason = ""
@@ -478,7 +544,11 @@ class LiveBridge:
                 self._sync_binding(run, view)
                 if rearm and view.armed and not self._reference_guarded(match_id, view):
                     self._mark_unknown(match_id, self._command_id(run, f"rearm:{run.mode_binding}"))
-        self._emit("live", match_id)
+            if previous is None:
+                self._emit("live_standby_ended", match_id)
+            elif previous != match_id:
+                self._emit("live", previous)
+            self._emit("live", match_id)
         return True
 
     def detach(self, match_id: str | None = None) -> bool:
@@ -488,11 +558,12 @@ class LiveBridge:
                 return False
             self._cancel_reference("Spiel getrennt; Leerbildaufnahme abgebrochen.")
             self._attached = None
+            run = self._run
             if self._command is not None:
                 self._standby = True
-                self._reason = "kein Spiel"
+                if run is None or not run.source_start_failed:
+                    self._reason = "kein Spiel"
             self._board_evidence = None
-            run = self._run
             if run is not None and not run.standby:
                 self._set_worker_mode(run, "standby")
         self._emit("live", attached)
@@ -509,7 +580,13 @@ class LiveBridge:
 
     def _emit(self, kind: str, match_id: str | None) -> None:
         try:
-            self._on_change(kind, match_id)
+            if kind in ("live", "live_standby_ended"):
+                # Der Server liest status() und stellt ihn den Abonnenten zu.
+                # Dazwischen darf keine jüngere Bindungsmeldung vorbeiziehen.
+                with self._lock:
+                    self._on_change(kind, match_id)
+            else:
+                self._on_change(kind, match_id)
         except Exception:
             log.exception("Benachrichtigung fehlgeschlagen")
 
@@ -676,6 +753,8 @@ class LiveBridge:
             self._run = run
             self._reason, self._cameras, self._calibration = "", {}, ""
             attached = self._attached
+            if attached is None and self._notice in ("worker_ausfall", "worker_fehler"):
+                self._notice = None
             if self._standby:
                 self._reason = "kein Spiel"
                 self._set_worker_mode(run, "standby")
@@ -724,6 +803,7 @@ class LiveBridge:
             run.note_ready(False)
             retiring = run.retiring
             self._run = None
+            self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
             target = self._attached if run.match_id == self._attached else None
         if run.proc.poll() is None:  # stdout zu, Prozess lebt noch
             _shut_down(run, self._grace)
@@ -789,11 +869,25 @@ class LiveBridge:
             "board": self._on_board,
             "error": self._on_error,
             "reference_recapture": self._on_reference_recapture,
+            "snapshot": self._on_snapshot,
         }.get(kind)
         if handler is None:
             self._count("ignored_unknown")
             return
         handler(run, message)
+
+    def _on_snapshot(self, run: _Run, message: dict) -> None:
+        with self._lock:
+            pending = self._snapshot
+            if (pending is None or pending.run is not run or message.get("request_id") != pending.request_id
+                    or time.monotonic() >= pending.deadline):
+                return
+            cameras = message.get("cameras")
+            if message.get("available") is False:
+                reason = _text(message, "reason") or "Kamerabilder gerade nicht verfügbar."
+                self._finish_snapshot({"available": False, "reason": reason})
+            elif isinstance(cameras, dict):
+                self._finish_snapshot({"available": True, "cameras": cameras})
 
     def _target(self, run: _Run) -> tuple[str, object] | None:
         """Match und Sitzung dieser Zeile; None, wenn sie verworfen wird."""
@@ -844,7 +938,8 @@ class LiveBridge:
             mode_binding = run.mode_binding
             ready = ready and not run.blocked and not run.standby
             if run.standby:
-                reason = "kein Spiel"
+                if reason in ("", "kein Spiel"):
+                    reason = self._reason if run.source_start_failed else "kein Spiel"
             elif run.blocked:
                 reason = self._reason
             fields = dict(reason=reason, cameras=cameras, calibration=calibration)
@@ -880,10 +975,14 @@ class LiveBridge:
         if not isinstance(code, str) or not isinstance(text, str):
             raise _ProtocolError("error")
         with self._lock:
-            if not self._status_matches_mode(run, message):
+            if code == "quelle_start":
+                # Die Quelle gehört zum Prozess und kann schon vor dem Moduswechsel scheitern.
+                run.source_start_failed = True
+                text = f"Bildquelle nicht startbar: {text}"
+            elif not self._status_matches_mode(run, message):
                 return
             mode_binding = run.mode_binding
-            self._publish_status(reason="kein Spiel" if run.standby else text[:_MAX_TEXT], notice="worker_fehler")
+            self._publish_status(reason=text[:_MAX_TEXT], notice="worker_fehler")
         self._set_ready(run, False, mode_binding=mode_binding)
 
     def _reference_in_progress(self):
@@ -996,10 +1095,10 @@ class LiveBridge:
                 diagnosis[key] = value if len(encoded.encode("utf8")) <= 65_536 else {"truncated": True}
         with self._lock:
             binding = message.get("binding")
-            diagnosis.update(command_id=self._command_id(run, seq), run=run.number,
-                             match_id=run.match_id if self._status_matches_mode(run, message) else None,
-                             visit_id=run.sent_visit if type(binding) is int and binding == run.binding else None)
-        self._publish_status(last_detection=diagnosis)
+            if self._run is run and self._status_matches_mode(run, message):
+                diagnosis.update(command_id=self._command_id(run, seq), run=run.number, match_id=run.match_id,
+                                 visit_id=run.sent_visit if type(binding) is int and binding == run.binding else None)
+                self._publish_status(last_detection=diagnosis)
         target = self._target(run)
         if target is None or not self._accepts_seq(run, seq):
             return

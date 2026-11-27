@@ -62,9 +62,30 @@ test("Gesamtzustand", () => {
   assert.equal(cameraOverall({ enabled: false }), "Keine Live-Erkennung aktiv.");
   assert.equal(cameraOverall({ enabled: true, ready: true }), "Erkennung bereit");
   assert.equal(cameraOverall({ enabled: true, ready: false, reason: "Kamera 2 fehlt" }), "Erkennung gesperrt: Kamera 2 fehlt");
-  assert.equal(cameraOverall({ enabled: true, ready: false, reason: "kein Spiel" }), "Kameras im Standby · kein Spiel");
+  assert.equal(cameraOverall({ enabled: true, ready: false, standby: true, reason: "kein Spiel" }), "Kameras im Standby · kein Spiel");
   assert.equal(cameraOverall({ enabled: true, ready: false }), "Erkennung gesperrt: Grund unbekannt");
   assert.equal(cameraOverall({ enabled: true, ready: true, calibration: "ok-2026" }), "Erkennung bereit · Kalibrierung: ok-2026");
+});
+
+test("Standby folgt dem Feld und nennt ausgefallene Kameras im Gesamtzustand", () => {
+  const live = { enabled: true, ready: false, standby: true, reason: "wartet",
+    cameras: { S15: { status: "FRISCH" }, S20: { status: "AUSGEFALLEN" } } };
+  assert.match(cameraOverall(live), /Standby.*S20.*Kamera ausgefallen/);
+  assert.doesNotMatch(cameraOverall(live), /S15/);
+  assert.doesNotMatch(cameraOverall({ ...live, standby: false, reason: "kein Spiel" }), /Standby/);
+});
+
+test("Standby nennt nach einem Neustart 'kein Spiel' einmal und zeigt den echten Ausfallgrund", () => {
+  const live = { enabled: true, running: true, ready: false, standby: true, notice: "worker_ausfall", reason: "kein Spiel" };
+  assert.equal(cameraOverall(live), "Kameras im Standby · kein Spiel");
+  assert.equal(cameraOverall({ ...live, running: false, notice: undefined, reason: "Worker beendet" }),
+    "Kameras im Standby · kein Spiel · Worker beendet");
+});
+
+test("Standby zeigt einen Quellenstartfehler bei laufendem Worker und ohne Kamerastatus einmal", () => {
+  const reason = "Bildquelle nicht startbar: Anschluss fehlt";
+  assert.equal(cameraOverall({ enabled: true, running: true, ready: false, standby: true, reason }),
+    `Kameras im Standby · kein Spiel · ${reason}`);
 });
 
 test("unbestätigte Kamerazuordnung (Quelle meldet IDENTITAET_UNBESTAETIGT) ist nie OK", () => {

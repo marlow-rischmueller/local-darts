@@ -810,6 +810,7 @@ def _synchronous_worker(*, confirmed=True, reference=EMPTY):
 
     worker = live._Worker(SimpleNamespace(fps=10), io.StringIO(), io.StringIO(), io.StringIO(),
                           None, lambda: 0.0, lambda _s: None)
+    use_synchronous_output(worker)
     worker._calibrations = make_calibrations()
     worker._machine = DetectionMachine(worker._calibrations)
     worker._machine.set_empty_reference(render_all(reference, SEED, 0))
@@ -817,6 +818,16 @@ def _synchronous_worker(*, confirmed=True, reference=EMPTY):
         worker._reference_confirmed = True
     worker._handle_line(json.dumps({"type": "reset_visit", "visit_id": "v1", "binding": 1}))
     return worker
+
+
+def use_synchronous_output(worker):
+    """Collect queued lines in unit tests that drive the worker without run()."""
+    def enqueue(lines, *, release_slot=None):
+        worker._stdout.writelines(lines)
+        if release_slot is not None:
+            release_slot.release()
+
+    worker._enqueue_output = enqueue
 
 
 def _worker_messages(worker, kind):
