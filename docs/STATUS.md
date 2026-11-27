@@ -56,6 +56,10 @@ Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`
   `rearm` immer unbestätigt (E-81), Bestätigung an Live-Anlauf gebunden (E-82). Gesamtprüfung `9e177fe` (SIMULIERT/
   REPLAY, dateiweise, `.local/verify-9e177fe/`): Vision 4719/3 Skip/4 xfail, App 1942/4 Skip, Node 440, 0 rot.
   Hardware-/Langzeitnachweis NOT_RUN.
+- P1.2b Schritt 2 integriert (`e94d116`, Codex Sol high, 4 Reviews, E-83/E-84): jede Leerbildaufnahme wird per Objektveto
+  gegen K geprüft (Hilfsthread, fail-closed), Austausch nur über ein Schlusstor (autorisierender Satz nach Veto/Archiv,
+  Kamerabilder ≤ `max_frame_gap_s` alt, Vollbild leer); G3: nach Worker-Neustart wartet die Bridge auf neues LEER.
+  Gemessen (SIMULIERT) Aufnahme bis Erfolg 7,1–7,5 s, REPLAY 4,2 s; Frist 12 s. Lichtwechsel-Robustheit NOT_RUN.
 
 ## Vergleichspunkt 27.11.2026 (Code `bb6cbfb` = `dfbd0c8` + P1.2b, SIMULIERT/REPLAY, `.local/verify-dfbd0c8/`)
 Jede Testdatei in eigenem Prozess, seriell (Speicherschutz; freier RAM ≥ 10 GB), 09:57–11:07, Summen aus JUnit je Datei.

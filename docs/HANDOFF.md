@@ -255,4 +255,11 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Präzisierung (b). Branch hat Hauptlinie gemergt (`c482476`, Docs).
 - Nachbesserung 3 `d7ce02f` (Alter über `source_t`, Vollbildvergleich vor Lock; 2 Tests rot→grün; PK-08-Text Manager).
   Manager allein: reference_recapture 125, p12a 13 grün.
-- **Laufend:** Review 4 fokussiert (E-84-Maßstab), `.local/prompts/p12b2-review-4.md` → `p12b2-review-4.md`.
+- Review 4 (Codex frisch, Session `01a21e1b-…`): nein, ein B (55-px-Objekt im autorisierenden Satz unter Vollbildgrenze
+  60, über Veto 50). Manager-Rückfrage im selben Review (`p12b2-review-4b.md`) mit E-83(c)-Maßstab → Reviewer zieht B
+  zurück (kein Schaden anders als bei regulärem `LEER`; strengere Grenze wäre ungemessen) → **FREIGABE ja**.
+  **P1.2b2 integriert `e94d116`.**
+- **Laufend:** Gesamtprüfung dateiweise `e94d116` (`.local/verify-e94d116/`). Danach Worktree p12b2 entfernen, dann
+  P1.2c (Codex, Spez. `docs/pakete/P1.2c-kamerabilder-bestaetigung.md` inkl. Nachträge G1/G2).
+- Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
+  formulieren (E-83/E-84), sonst jagen Reviews Zeitfenster Runde für Runde.
