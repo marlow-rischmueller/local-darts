@@ -314,7 +314,7 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
 - Während der Objektprüfung meldet `reference_recapture` weiterhin `state="checking"`, jetzt mit
   `message="Objektprüfung läuft"`. Ein Hilfsthread prüft den aufgenommenen Bildsatz, während
   der Worker Kommandos und neue Bildsätze verarbeitet. Neue Sätze sichern die Kamerafrische
-  und die ununterbrochene Ruhe bis zur Übernahme. Die bisherige Referenz bleibt bis zum
+  und die ununterbrochene Ruhe bis zur Archivierung. Die bisherige Referenz bleibt bis zum
   atomaren Austausch installiert. Die Objektprüfung zählt zur Worker-Frist von 10 s.
 - Eine Ablehnung erscheint als `reference_recapture` mit `state="failed"` und verständlichem
   Grund. Ein vorliegendes Veto-Ergebnis steht in `measurements.object_veto` und im Journal.
