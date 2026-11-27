@@ -742,10 +742,10 @@ class LiveBridge:
             self._run = run
             self._reason, self._cameras, self._calibration = "", {}, ""
             attached = self._attached
+            if attached is None and self._notice in ("worker_ausfall", "worker_fehler"):
+                self._notice = None
             if self._standby:
                 self._reason = "kein Spiel"
-                if self._notice in ("worker_ausfall", "worker_fehler"):
-                    self._notice = None
                 self._set_worker_mode(run, "standby")
         self._emit("live", attached)
         if getattr(proc, "stderr", None) is not None:
