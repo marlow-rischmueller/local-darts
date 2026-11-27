@@ -291,4 +291,5 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
   Ohne gültige Bestätigung gilt der P1.2a-Anlauf mit `leerbild_bestaetigen`.
 - Beim Neubinden schützt E-78 einen Durchgang mit aktiven Darts vollständig vor automatischen
   Ereignissen. Ein zuvor geschärfter Durchgang ohne aktive Darts wird beim Neubinden auf
-  `UNBEKANNT` gesetzt und wartet auf einen neuen Leer-Nachweis.
+  `UNBEKANNT` gesetzt. Bis zur Annahme eines neuen `LEER` filtert die Bridge `BELEGT` und
+  Dartmeldungen für diese Spielbindung.
