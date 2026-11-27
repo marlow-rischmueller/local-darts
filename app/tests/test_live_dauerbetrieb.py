@@ -6,20 +6,8 @@ import threading
 import pytest
 
 from localdarts.game import BoardState, ManualNext, RecordDart, Source, parse_segment
-from test_live_bridge import Spawner, _app, cfg, env, wait_for  # noqa: F401 - fixture
+from test_live_bridge import Spawner, _app, cfg, changed_binding, env, wait_for  # noqa: F401 - fixture
 from test_server_support import SAME, command, get_state, make_client, new_match, ok
-
-
-def changed_binding(proc, match_id, after):
-    wait_for(lambda: any(m["type"] == "reset_visit" and m["binding"] > after
-                         and m["context"]["match_id"] == match_id for m in proc.sent),
-             timeout=2, what=f"neue Bindung für {match_id} im selben Prozess")
-    reset = next(m for m in proc.sent if m["type"] == "reset_visit" and m["binding"] > after
-                 and m["context"]["match_id"] == match_id)
-    rearm = next(m for m in proc.sent if m["type"] == "rearm" and m["binding"] == reset["binding"] - 1)
-    assert proc.sent.index(rearm) < proc.sent.index(reset)
-    assert rearm["binding"] > after and rearm["context"]["match_id"] == match_id
-    return reset["binding"]
 
 
 def test_b1_switch_and_late_board_or_dart_keep_one_process(env):
