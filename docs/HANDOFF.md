@@ -218,5 +218,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Review 3 (Opus-Subagent, frisch, `.local/reviews/p11-review-3.md`): kein B im Produkt; nein nur wegen W1 (E-81-Test
   Timing-Wettlauf, ganze Datei 0/4). Manager-Testfix `92d9fd1` (auf übernommene Marke warten, Muster der Datei) →
   ganze Datei 5/5 grün. G1–G3 als Nachträge in P1.2b2/P1.2c-Spezifikation. **P1.1 integriert `9e177fe`.**
-- **Laufend:** Gesamtprüfung dateiweise auf `9e177fe` (`.local/verify-9e177fe/`). Danach Worktree/Branch p11 entfernen,
-  dann P1.2b Schritt 2 (Codex Sol high, Spezifikation `docs/pakete/P1.2b2-veto-live.md`).
+- Gesamtprüfung `9e177fe` dateiweise (`.local/verify-9e177fe/`, 15:41–16:52): **Vision 4719/3 Skip/4 xfail, App
+  1942/4 Skip, Node 440, 0 rot.** Worktree/Branch p11 entfernt.
+- **Laufend:** P1.2b Schritt 2, Codex `gpt-6.2-sol` high, frische Session, Worktree `.local/worktrees/p12b2` (Branch
+  `feature/p12b2-veto-live`), Auftrag `.local/prompts/p12b2-impl-1.md`, Log `.local/reviews/p12b2-impl-1.log`.
