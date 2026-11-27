@@ -358,3 +358,18 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   unkritisch, solange danach nichts ausgegeben wird.
 - Verworfen: Zustand „Board zum Ausgabezeitpunkt leer“ garantieren (physikalisch nicht erreichbar, jede Prüfung hat ein
   Bildalter); Kameraschleife bis zur Ausgabe anhalten (E-80).
+
+## E-85 (27.11.2026, Manager): Worker-Ausgabe über einen Schreib-Thread; Zustellgarantie (Ursachenanalyse nach E-45, P1.2c)
+- Anlass: P1.2c Review 1 und 2 negativ zur Worker-Ausgabe (Review 1: großer Snapshot blockiert Kameraschleife;
+  Review 2: Warteschlange kann bei blockierter Pipe Spielmeldungen sammeln, die bei hartem Prozessende verloren gehen).
+- Analyse: Die JSONL-Pipe ist nur blockiert, wenn der Bridge-Leser nicht liest (er verarbeitet Meldungen im eigenen
+  Thread, z. B. `session.handle`). Vorher (synchrone Ausgabe) stand dann die Kameraschleife; ein harter Abbruch verlor die
+  gerade geschriebene Meldung und alle noch nicht erkannten Würfe ebenso. Der Schreib-Thread ist damit nicht schlechter,
+  aber die Erkennung läuft weiter. Ein dauerhaft blockierter Leser ist ein Ausfall der Bridge (Neustart, Wiederherstellung,
+  Korrektur), kein Normalbetrieb.
+- Entscheidung: Schreib-Thread bleibt einzige Ausgabestelle. Garantie: (a) Reihenfolge und Zeilenatomarität; (b) liest die
+  Bridge, wird beim Stopp alles Eingereihte zugestellt – der Schreib-Thread bekommt nach Freigabe der Kameras eine eigene
+  Restfrist zum Leeren (Kameras hängen davon nicht ab); (c) höchstens ein Snapshot gleichzeitig unterwegs, weitere
+  Anfragen werden ohne Wachstum beantwortet; (d) Verlust nur bei hartem Prozessende mit blockiertem Leser – wie vorher.
+- Verworfen: Snapshot über eigenen Kanal (Socket/Datei; Komplexität bzw. I2); synchrone Ausgabe (blockiert Erkennung);
+  Snapshot entfernen (Nutzen der Kamerabilder bei der Bestätigung).
