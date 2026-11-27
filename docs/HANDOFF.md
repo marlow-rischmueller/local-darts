@@ -239,5 +239,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   B3 hängender Prüfthread sperrt Aufnahmen (fail-closed); W1 Zeitbudget knapp, SIFT doppelt; G1 G3 zählt Startversuche.
   Manager: B1 Pflicht (Vollbildprüfung des letzten Bildsatzes vor Austausch), B2 erst per Test belegen, B3 nur Meldung,
   W1 messen.
-- **Laufend:** Nachbesserung 1 per Resume Session `01a21db5-…`, Auftrag `.local/prompts/p12b2-impl-2.md`, Log
-  `p12b2-impl-2.log`. Danach Review 2 in frischer Session.
+- Nachbesserung 1 `20fad78` (Bericht `p12b2-impl-2.md`): Vollbild-Leerprüfung nach Veto und auf erstem frischen Satz
+  nach Archiv (B1/B2 rot→grün; B2 war auf Basis reproduzierbar: dünner Dart nie gemeldet), B3 Meldung, Frist 12 s
+  (gemessen SIMULIERT 7,1–7,5 s, REPLAY 4,2 s). `machine.py` nur additiv (`refresh_confirmed_empty`). Manager allein:
+  reference_recapture 125, p12a 13 grün (Spitze 6,9/5,8 GB).
+- **Laufend:** Review 2 Codex frisch, `.local/prompts/p12b2-review-2.md` → `p12b2-review-2.md`.
