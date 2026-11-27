@@ -62,6 +62,7 @@ test("Gesamtzustand", () => {
   assert.equal(cameraOverall({ enabled: false }), "Keine Live-Erkennung aktiv.");
   assert.equal(cameraOverall({ enabled: true, ready: true }), "Erkennung bereit");
   assert.equal(cameraOverall({ enabled: true, ready: false, reason: "Kamera 2 fehlt" }), "Erkennung gesperrt: Kamera 2 fehlt");
+  assert.equal(cameraOverall({ enabled: true, ready: false, reason: "kein Spiel" }), "Kameras im Standby · kein Spiel");
   assert.equal(cameraOverall({ enabled: true, ready: false }), "Erkennung gesperrt: Grund unbekannt");
   assert.equal(cameraOverall({ enabled: true, ready: true, calibration: "ok-2026" }), "Erkennung bereit · Kalibrierung: ok-2026");
 });
