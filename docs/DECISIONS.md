@@ -382,3 +382,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   wie bei Absturz, E-81). Kein stilles Verwerfen einzelner Spielmeldungen.
   Polling der Kamerabilder bei Serverfehler im 10-s-Abstand, solange der Hinweis sichtbar ist, ist beabsichtigt (Server kann
   sich erholen; eine Anfrage je 10 s je Ansicht).
+- Abgrenzung nach Review 4 (28.11.2026, Manager): Hängt der Bridge-Verarbeitungsthread selbst (z. B. in `session.handle`),
+  kann keine Worker-seitige Maßnahme Neustart oder `UNBEKANNT` auslösen – das galt schon vor P1.2c (synchrone Ausgabe) und
+  ist ein Bridge-Ausfall, kein Worker-Thema. (e) sichert daher nur: kein unbegrenztes Speicherwachstum, fail-closed Ende,
+  Neustart, sobald die Bridge weiterläuft. Ein Wächter für hängende Bridge-Verarbeitung ist eigenes Paket (TASKS T2),
+  nicht Teil von P1.2c.
