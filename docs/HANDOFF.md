@@ -247,5 +247,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   → veralteter Satz autorisiert `LEER`; W: `processing_s` kann Lücke verdecken; W: Veto-Kennzahlen fehlen bei früher
   Ablehnung. **E-45 → Manager-Ursachenanalyse: E-83** (ein Schlusstor als Invariante statt Prüfkette; `processing_s`
   bleibt). E-83 zusätzlich uncommittet in Worktree-DECISIONS kopiert (Codex muss es lesen; beim Merge identisch).
-- **Laufend:** Nachbesserung 2 (Resume `01a21db5-…`), `.local/prompts/p12b2-impl-3.md` → `p12b2-impl-3.log`. Danach
-  Review 3 frisch; bei erneutem nein Paket stoppen und Design neu bewerten.
+- Nachbesserung 2 `16b5a53` (E-83-Schlusstor, Alter am Entscheidungspunkt; Kennzahlen bei früher Ablehnung; rot→grün).
+  Worktree-Kopie von E-83 wieder verworfen. Manager allein: reference_recapture 125, p12a 13 grün.
+- **Laufend:** Review 3 Codex frisch (`p12b2-review-3.md`). Bei nein: Paket stoppen, Design neu bewerten.
