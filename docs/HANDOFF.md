@@ -269,7 +269,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Archiv), kein Produktfehler; nur Tests, Assertions 184 = 184 (Manager-Diff geprüft). Merge `df571ed`; auf Hauptlinie
   pk19c 18, pk16k 507 grün. Damit Gesamtstand `df571ed`: Vision vollständig grün (4752 − 23 korrigiert), App, Node grün.
   Worktrees p12b2/p12b2fix entfernt.
-- **Laufend:** P1.2c Codex Sol high frisch, Worktree `.local/worktrees/p12c` (Branch `feature/p12c-kamerabilder`),
-  Auftrag `.local/prompts/p12c-impl-1.md`, Log `.local/reviews/p12c-impl-1.log`. Danach Review frisch, dann A1.
+- P1.2c umgesetzt `9cc8f8d` (Codex, Bericht `p12c-impl-1.md`): Worker `snapshot`, `GET /api/live/snapshot`, UI-Kacheln,
+  `standby`-Feld, Standby-Ausfall in Statuszeile (Hub `publish(None)` an alle), CSP `img-src data:`. Snapshot SIMULIERT
+  ~126 KB, Median 88 ms. Manager im Worktree: rearm 15, snapshot 5, reference_recapture 125, p12a 13, object_veto 26.
+- **Laufend:** Review 1 Codex frisch (`.local/prompts/p12c-review-1.md` → `p12c-review-1.md`). Danach A1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
   formulieren (E-83/E-84), sonst jagen Reviews Zeitfenster Runde für Runde.
