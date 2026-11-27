@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import pytest
 
-from test_live_worker import CAMERAS, _synchronous_worker, _worker_messages
+from localdarts_vision.live import _Worker
+from test_live_worker import CAMERAS, PipeIn, PipeOut, _synchronous_worker, _worker_messages, wait_until
 
 
 def request(worker, request_id="vorschau"):
@@ -22,6 +26,8 @@ def run_frames(worker, frames, *, statuses=None, stamps=None, count=1):
     worker._clock = lambda: 10.0
 
     def read():
+        if len(reads) == 1:
+            worker._send_snapshot(worker._snapshot_requests.get_nowait())
         reads.append(1)
         if len(reads) > count:
             worker._stop.set()
@@ -55,11 +61,12 @@ def test_snapshot_returns_three_resized_jpegs_without_touching_detection(monkeyp
     feeds = []
     monkeypatch.setattr(worker._machine, "feed_timed", lambda *args: feeds.append(args) or [])
     request(worker)
-    assert not _worker_messages(worker, "snapshot"), "Antwort entsteht erst im Leseschritt"
+    assert not _worker_messages(worker, "snapshot"), "Der Kommandoleser kodiert kein Bild"
     stamps = dict(zip(CAMERAS, (9.8, 9.9, 10.0)))
     run_frames(worker, pictures, stamps=stamps, count=2)
 
     reply, = _worker_messages(worker, "snapshot")
+    assert all(worker._latest_frames[cid][0] is frame for cid, frame in pictures.items())
     assert set(reply) == {"type", "request_id", "cameras"}
     assert reply["request_id"] == "vorschau" and set(reply["cameras"]) == set(CAMERAS)
     timestamps = [reply["cameras"][cid]["at"] for cid in CAMERAS]
@@ -69,7 +76,7 @@ def test_snapshot_returns_three_resized_jpegs_without_touching_detection(monkeyp
         assert type(camera["at"]) is float
         image = cv2.imdecode(np.frombuffer(base64.b64decode(camera["jpeg"], validate=True), np.uint8),
                              cv2.IMREAD_COLOR)
-        assert image.shape == (270, 480, 3)
+        assert image.shape == (180, 320, 3)
         assert abs(float(image.mean()) - float(pictures[cid].mean())) < 2
         np.testing.assert_array_equal(worker._machine._empty[cid], reference[cid])
     assert tuple(getattr(worker, field) for field in fields) == before
@@ -137,3 +144,65 @@ def test_snapshot_during_recapture_keeps_processing_the_same_frames(monkeypatch,
     assert worker._recapture is pending and pending == {"request_id": "leerbild", "binding": 1}
     assert len(steps) == 2 and all(frames is pictures and at == 10.0 for frames, at in steps)
     assert worker._reference_confirmed and worker._seq == 0 and worker._binding == 1
+
+
+def test_blocked_snapshot_write_does_not_stop_steps_or_commands(monkeypatch, pictures):
+    writing_snapshot = threading.Event()
+    release_pipe = threading.Event()
+    steps = []
+    thread_names = []
+
+    class SlowPipe(PipeOut):
+        def write(self, line):
+            message = json.loads(line)
+            thread_names.append(threading.current_thread().name)
+            if message.get("request_id") == "first":
+                writing_snapshot.set()
+                assert release_pipe.wait(5), "simulierte Pipe wurde nicht freigegeben"
+            return super().write(line)
+
+    incoming, outgoing = PipeIn(), SlowPipe()
+    worker = _Worker(SimpleNamespace(fps=100), incoming, outgoing, io.StringIO(),
+                     None, lambda: 1.0, None)
+    worker._calibrations = dict.fromkeys(CAMERAS)
+    worker._source = SimpleNamespace(
+        frames=lambda: pictures,
+        status=lambda: {cid: {"status": "FRISCH"} for cid in CAMERAS},
+        stop=lambda: None,
+    )
+    worker._standby = True
+    monkeypatch.setattr(worker, "_run", lambda: worker._loop(worker._source))
+    original_step = worker._step
+
+    def count_step(*args):
+        steps.append(1)
+        original_step(*args)
+
+    monkeypatch.setattr(worker, "_step", count_step)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        running = pool.submit(worker.run)
+        try:
+            wait_until(lambda: len(steps) >= 2, "erste Schritte")
+            incoming.feed('{"type":"snapshot","request_id":"first"}\n')
+            assert writing_snapshot.wait(2)
+            before = len(steps)
+            incoming.feed('{"type":"snapshot","request_id":"busy"}\n'
+                          '{"type":"standby","binding":1}\n'
+                          '{"type":"standby","binding":2}\n')
+            wait_until(lambda: len(steps) >= before + 3 and worker._binding == 2
+                       and worker._pending_rebinds == 0, "weitere Schritte und Kommandos trotz blockierter Pipe",
+                       timeout=1)
+        finally:
+            release_pipe.set()
+            incoming.feed('{"type":"stop"}\n')
+            assert running.result(timeout=5) == 0
+    messages = [json.loads(line) for line in outgoing.snapshot()]
+    hello, initial_status, first, *following = messages
+    assert hello["type"] == "hello"
+    assert initial_status["type"] == "status" and initial_status["binding"] == 0
+    assert first["request_id"] == "first" and all(c["jpeg"] for c in first["cameras"].values())
+    busy, = [message for message in following if message["type"] == "snapshot"]
+    assert busy["request_id"] == "busy" and busy["available"] is False and busy["reason"]
+    assert [message["binding"] for message in following if message["type"] == "status"] == [1, 2]
+    assert len(set(thread_names)) == 1
+    assert outgoing.partial_flushes == 0 and outgoing.flushes >= len(outgoing.snapshot())

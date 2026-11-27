@@ -383,6 +383,7 @@ class LiveBridge:
                 run.binding += 1
                 self._reference_recapture = {"request_id": request_id, "request_number": self._reference_number,
                     "binding": run.binding,
+                    "reference_context_id": reference_context_id,
                     "state": "checking", "message": "Leerbildaufnahme angefordert; prüfe drei Kameras.",
                     "run": run.number, "at": self._clock(), "match_id": match_id,
                     "visit_id": view.current_visit_id,
@@ -513,6 +514,7 @@ class LiveBridge:
         with getattr(session, "_lock", self._sync_lock), self._sync_lock:
             view = session.state()
             with self._lock:
+                previous = self._attached
                 self._attached = match_id
                 self._standby = False
                 self._automation = "aktiv"
@@ -523,18 +525,20 @@ class LiveBridge:
                 if run is not None:
                     run.match_id = match_id
                 if rearm:
-                    self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
                     run.sent_visit, run.revision = None, None
                     self._board_evidence = None
                     self._reason = ""
                     self._set_worker_mode(run, "rearm", context=self._worker_context(run, view.current_visit_id))
+                    self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
                 elif self._reason == "kein Spiel":
                     self._reason = ""
             if run is not None:
                 self._sync_binding(run, view)
                 if rearm and view.armed and not self._reference_guarded(match_id, view):
                     self._mark_unknown(match_id, self._command_id(run, f"rearm:{run.mode_binding}"))
-        self._emit("live", match_id)
+            if previous is not None and previous != match_id:
+                self._emit("live", previous)
+            self._emit("live", match_id)
         return True
 
     def detach(self, match_id: str | None = None) -> bool:
@@ -565,7 +569,13 @@ class LiveBridge:
 
     def _emit(self, kind: str, match_id: str | None) -> None:
         try:
-            self._on_change(kind, match_id)
+            if kind == "live":
+                # Der Server liest status() und stellt ihn den Abonnenten zu.
+                # Dazwischen darf keine jüngere Bindungsmeldung vorbeiziehen.
+                with self._lock:
+                    self._on_change(kind, match_id)
+            else:
+                self._on_change(kind, match_id)
         except Exception:
             log.exception("Benachrichtigung fehlgeschlagen")
 
@@ -734,6 +744,8 @@ class LiveBridge:
             attached = self._attached
             if self._standby:
                 self._reason = "kein Spiel"
+                if self._notice in ("worker_ausfall", "worker_fehler"):
+                    self._notice = None
                 self._set_worker_mode(run, "standby")
         self._emit("live", attached)
         if getattr(proc, "stderr", None) is not None:
@@ -860,7 +872,10 @@ class LiveBridge:
                     or time.monotonic() >= pending.deadline):
                 return
             cameras = message.get("cameras")
-            if isinstance(cameras, dict):
+            if message.get("available") is False:
+                reason = _text(message, "reason") or "Kamerabilder gerade nicht verfügbar."
+                self._finish_snapshot({"available": False, "reason": reason})
+            elif isinstance(cameras, dict):
                 self._finish_snapshot({"available": True, "cameras": cameras})
 
     def _target(self, run: _Run) -> tuple[str, object] | None:

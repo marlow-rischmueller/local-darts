@@ -211,15 +211,20 @@ def test_b4_crash_in_standby_and_immediately_after_rearm_restarts_without_leer(e
     assert standby_id and standby_id != first_id
     first.end(17)
     wait_for(lambda: env.waits == [1], what="Backoff im Standby")
-    assert env.bridge.status()["reference_context_id"] is None
+    offline = env.bridge.status()
+    assert offline["reference_context_id"] is None
+    assert offline["notice"] == "worker_ausfall" and offline["reason"] == "Worker beendet"
     assert env.view() == a_before
     env.gate.release()
     wait_for(lambda: len(env.spawner.procs) == 2, what="Neustart im Standby")
     second = env.proc
     wait_for(lambda: any(m["type"] == "standby" for m in second.sent), timeout=2, what="Standby nach Neustart")
     standby = second.sent[-1]["binding"]
-    restarted_id = env.bridge.status()["reference_context_id"]
+    restarted = env.bridge.status()
+    restarted_id = restarted["reference_context_id"]
     assert restarted_id and restarted_id not in {first_id, standby_id}
+    assert restarted["standby"] and not restarted["ready"] and restarted["reason"] == "kein Spiel"
+    assert restarted["notice"] is None
     assert env.bridge.attach(env.mid)
     changed_binding(second, env.mid, standby)
     second.end(17)

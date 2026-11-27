@@ -75,6 +75,13 @@ test("Standby folgt dem Feld und nennt ausgefallene Kameras im Gesamtzustand", (
   assert.doesNotMatch(cameraOverall({ ...live, standby: false, reason: "kein Spiel" }), /Standby/);
 });
 
+test("Standby nennt nach einem Neustart 'kein Spiel' einmal und zeigt den echten Ausfallgrund", () => {
+  const live = { enabled: true, running: true, ready: false, standby: true, notice: "worker_ausfall", reason: "kein Spiel" };
+  assert.equal(cameraOverall(live), "Kameras im Standby · kein Spiel");
+  assert.equal(cameraOverall({ ...live, running: false, notice: undefined, reason: "Worker beendet" }),
+    "Kameras im Standby · kein Spiel · Worker beendet");
+});
+
 test("unbestätigte Kamerazuordnung (Quelle meldet IDENTITAET_UNBESTAETIGT) ist nie OK", () => {
   const live = { cameras: { S15: { status: "IDENTITAET_UNBESTAETIGT", fps: 30 } } };
   const [row] = cameraRows(live, trackCameras({}, live, 0), 0);

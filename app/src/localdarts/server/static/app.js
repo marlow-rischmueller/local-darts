@@ -127,10 +127,34 @@ function receiveReferenceResult(request, result) {
   if (request === app.referenceActive) app.referenceNotice = null;
 }
 
-function referenceMessage(live) {
-  const active = app.referenceActive;
-  let message = app.referenceNotice || active?.result?.message || live?.reference_recapture?.message || "";
-  const previous = app.referenceExpired;
+function hasReferenceBinding(live) {
+  return live?.attached_match === app.matchId && Boolean(live?.reference_context_id);
+}
+
+function boundReferenceRequest(request, live) {
+  return hasReferenceBinding(live) && request?.referenceContextId === live.reference_context_id ? request : null;
+}
+
+function remoteReference(live) {
+  if (!hasReferenceBinding(live)) return null;
+  const result = live.reference_recapture;
+  if (result?.match_id && result.match_id !== app.matchId) return null;
+  if (result?.reference_context_id && result.reference_context_id !== live.reference_context_id) return null;
+  return result;
+}
+
+function resetReferenceRequests() {
+  clearReferenceTimer(app.referenceActive);
+  clearReferenceTimer(app.referenceExpired);
+  app.referenceActive = null;
+  app.referenceExpired = null;
+  app.referenceNotice = null;
+}
+
+function referenceMessage(live, active, remote) {
+  if (!hasReferenceBinding(live)) return "";
+  let message = app.referenceNotice || active?.result?.message || remote?.message || "";
+  const previous = boundReferenceRequest(app.referenceExpired, live);
   if (previous && previous !== active && referenceTerminal(previous.result) && !referenceTerminal(active?.result)) {
     message += ` Vorherige Leerbildaufnahme: ${previous.result.message}`;
   }
@@ -235,9 +259,10 @@ function connect() {
       if (msg.type === "state") { if (msg.report) app.report = msg.report; applyState(msg.state); }
       if (msg.type === "live") {
         app.live = msg.live;
-        const update = msg.live?.reference_recapture;
+        if (app.live?.attached_match !== app.matchId) resetReferenceRequests();
+        const update = remoteReference(app.live);
         for (const request of new Set([app.referenceActive, app.referenceExpired])) {
-          if (!request) continue;
+          if (!boundReferenceRequest(request, app.live)) continue;
           if (update?.request_id && update.request_id === request.requestId) receiveReferenceResult(request, update);
         }
         const active = app.referenceActive;
@@ -400,20 +425,19 @@ function snapshotTile(name, camera) {
 function renderLive() {
   renderDiagnostics();
   const live = app.live;
-  const recapture = app.referenceActive?.result || live?.reference_recapture;
+  const local = boundReferenceRequest(app.referenceActive, live);
+  const remote = remoteReference(live);
+  const recapture = local?.result || remote;
   const button = $("reference-recapture");
   button.hidden = !live?.enabled;
   button.disabled = !live?.ready || !live.reference_context_id || live.automation === "gestoppt" || !app.state
     || app.state.status !== "LAEUFT" || live.attached_match !== app.matchId
     || recapture?.state === "checking";
-  show($("reference-status"), referenceMessage(live));
-  const local = app.referenceActive;
-  const result = live?.reference_recapture;
-  const remote = !result?.match_id || result.match_id === app.matchId ? result : null;
-  const showLocalResult = local && local.referenceContextId === live?.reference_context_id
+  show($("reference-status"), referenceMessage(live, local, remote));
+  const showLocalResult = local
     && (!remote?.request_id || [local.requestId, local.previousReferenceRequestId].includes(remote.request_id));
   const snapshotState = showLocalResult ? local.result?.state : remote?.state;
-  const showSnapshot = live?.enabled && !live.standby && live.attached_match === app.matchId
+  const showSnapshot = live?.enabled && !live.standby && hasReferenceBinding(live)
     && app.state?.status === "LAEUFT" && !["MANUELL", "PAUSE", "RECOVERY_PRUEFUNG"].includes(app.state.mode)
     && ((!button.disabled && live.board_evidence === "leerbild_bestaetigen")
       || ["checking", "failed"].includes(snapshotState));
@@ -1252,7 +1276,7 @@ function buildPad() {
   $("reference-no").addEventListener("click", () => referenceDialog.close());
   referenceDialog.addEventListener("close", () => $("reference-recapture").focus());
   $("reference-yes").addEventListener("click", async () => {
-    if (!referenceDialog.open || app.referenceActive?.result?.state === "checking") return;
+    if (!referenceDialog.open || boundReferenceRequest(app.referenceActive, app.live)?.result?.state === "checking") return;
     const context = app.referenceContext;
     referenceDialog.close();
     const staleContext = context && context.referenceContextId !== app.live?.reference_context_id;
@@ -1266,7 +1290,7 @@ function buildPad() {
     clearReferenceTimer(app.referenceActive);
     const request = { requestId: uuid().replace(/-/g, ""), expired: false, syncPending: false,
       referenceContextId: context.referenceContextId,
-      previousReferenceRequestId: app.live.reference_recapture?.request_id,
+      previousReferenceRequestId: remoteReference(app.live)?.request_id,
       result: { state: "checking", message: "Leerbildaufnahme angefordert. Keine Darts werfen." } };
     app.referenceActive = request;
     request.timer = setTimeout(() => {
@@ -1311,11 +1335,7 @@ function buildPad() {
 
 function enterMatch(id) {
   syncReferenceSnapshot(null);
-  clearReferenceTimer(app.referenceActive);
-  clearReferenceTimer(app.referenceExpired);
-  app.referenceActive = null;
-  app.referenceExpired = null;
-  app.referenceNotice = null;
+  resetReferenceRequests();
   const previousSocket = app.socket;
   app.socket = null;
   previousSocket?.close();
