@@ -192,3 +192,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - D1-Review: durch Opus (23.11.) mit Freigabe erledigt; kein weiteres Codex-Review nötig.
 - **Als Nächstes:** P1.1 per Codex `gpt-6.2-sol` high ab 12:21 (Auftrag `.local/prompts/p11-impl-2.md`, Manager-
   Festlegungen bestätigte Referenz/E-78/G1; Codex committet nicht, Manager committet). Danach frisches Codex-Review.
+- Spezifikation P1.2b Schritt 2 `docs/pakete/P1.2b2-veto-live.md` (`f6244ac`, nach P1.1).
+- **Laufend (12:22):** Codex P1.1, `gpt-6.2-sol` high, Session `01a21cbe-0340-7850-8bd2-cee0e3ffa503`, Worktree p11,
+  Protokoll `.local/reviews/p11-impl-2.log`, Bericht `p11-impl-2.md`. Fortsetzen:
+  `codex exec resume <id> -c sandbox_mode="workspace-write" - < Auftrag`. Während Codex keine schweren Tests.
