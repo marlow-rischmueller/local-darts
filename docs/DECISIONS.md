@@ -318,3 +318,12 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Kamerabildern P1.2c).
 - Verworfen: Erhalt nur bei LEER ohne bekannte Darts (Standby-Würfe unsichtbar); Automat samt bekannten Darts über
   Standby weiterführen (Auswertung im Standby, mehr Zustände).
+## E-82 (27.11.2026, Manager): Leerbild-Bestätigung an angezeigten Live-Anlauf gebunden; Review-Ausweichweg
+- Befund P1.1-Review 2 (reproduziert): Eine verspätete Bestätigung aus Spiel A wird nach A→B→A angenommen (Revision
+  unverändert über `rearm`) und kann ein Bild mit Dart zur Referenz machen (z. B. zweites Gerät mit alter Ansicht).
+  Entscheidung: Bridge gibt eine Kennung des aktuellen Worker-Anlaufs aus (ändert sich bei `rearm`/`standby`/Neustart);
+  `reference_recapture` verlangt die Kennung des angezeigten Hinweises, sonst 409. Verworfen: nur `base_revision`
+  (bleibt gleich), Zeitfenster (willkürlich).
+- Codex-Reviews P1.1 1 und 2 wurden vom OpenAI-Inhaltsfilter („cybersecurity risk“) abgebrochen, jeweils nach
+  verwertbarem Befund. Ausweichweg: weiteres Review durch frischen Claude-Opus-Subagenten (E-77-Regel für nicht nutzbares
+  Codex); Codex bleibt für Implementierung bevorzugt. Bei künftigen Codex-Reviews kleinere, fokussierte Aufträge.

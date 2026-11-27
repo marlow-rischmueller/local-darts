@@ -208,3 +208,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Fehlalarm), aber zuvor Befund reproduziert (Log `.local/reviews/p11-review-1.log`): erhaltene bestätigte Referenz →
   schwacher bekannter Dart nach `rearm` = LEER. **E-81:** `rearm` immer unbestätigt. Nachbesserung 1 läuft (Codex-Resume
   Impl.-Session, Auftrag `p11-impl-4.md`). Danach Review 2 frisch mit neutralerem Auftrag `p11-review-2.md`.
+- Nachbesserung 1 `d2ddef5` (Erhalt-Code entfernt, Abnahmetest rot→grün). Review 2 (Codex, frisch): wieder Filterabbruch,
+  zuvor Befund verspätete Bestätigung A→B→A (E-82). **Laufend:** Nachbesserung 2 (Codex-Resume, `p11-impl-5.md`).
+  Danach Review 3 durch frischen Opus-Subagenten (E-82), dann Browser-Testdateien seriell durch Manager.
