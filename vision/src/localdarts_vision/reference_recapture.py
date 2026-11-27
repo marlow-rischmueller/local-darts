@@ -60,9 +60,7 @@ class ReferenceRecapture:
                     or (generation, stamp) != self.previous[cid]):
                 raise RecaptureRejected(f"Kamera {cid}: Kameradaten während Archivierung geändert oder ungültig; Leerbild abgebrochen.")
 
-    def feed(self, frames, metadata, at):
-        if not self.probe._complete(frames):
-            raise RecaptureRejected("Bildsatz unvollständig: drei frische Kamerabilder erforderlich.")
+    def observe_freshness(self, metadata, at):
         if at <= self.last_at or at - self.last_at > self.probe._config.max_frame_gap_s:
             raise RecaptureRejected("Bildlücke oder ungültige Zeitfolge; Leerbild abgebrochen.")
         stamps = self._stamps(metadata, at)
@@ -70,6 +68,13 @@ class ReferenceRecapture:
             previous_generation, previous_stamp = self.previous[cid]
             if generation != previous_generation or stamp <= previous_stamp:
                 raise RecaptureRejected(f"Kamera {cid}: eingefrorene Daten oder Kamerawechsel.")
+        self.last_at, self.previous = at, stamps
+        return stamps
+
+    def feed(self, frames, metadata, at):
+        if not self.probe._complete(frames):
+            raise RecaptureRejected("Bildsatz unvollständig: drei frische Kamerabilder erforderlich.")
+        stamps = self.observe_freshness(metadata, at)
         # Use exactly the machine's motion measure, without running dart/empty
         # recognition against either obsolete reference.
         if self.current is None or self.probe._moved(self.current, frames):
@@ -78,7 +83,6 @@ class ReferenceRecapture:
         self.quiet_times.append(at)
         self.current = {cid: frames[cid].copy() for cid in stamps}
         self.count += 1
-        self.last_at, self.previous = at, stamps
         self.measurements = {
             "frames": self.count, "started_at": self.started_at, "last_at": at,
             "quiet_s": at - self.quiet_since,

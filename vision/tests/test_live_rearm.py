@@ -17,9 +17,11 @@ from machine_helpers import make_calibrations, render_all
 from test_detection_empty import _center_line
 from test_live_worker import (  # noqa: F401 - fixtures
     CAMERAS, CAM_OK, DT, EMPTY, S20, SEED, Scene, SpyMachine, _strict, _synchronous_worker,
-    calibration_dir, isolated, make_worker, stub_compensate, wait_until,
+    calibration_dir, completed_object_veto, isolated, make_worker, stub_compensate, wait_until,
 )
 from test_p12a_confirmed_reference import HINT, confirm, start
+
+pytestmark = pytest.mark.usefixtures("completed_object_veto")
 
 
 CAMERA = "S16"

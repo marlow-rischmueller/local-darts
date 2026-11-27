@@ -20,8 +20,10 @@ import pytest
 from machine_helpers import render_all
 from test_live_worker import (  # noqa: F401 - Fixtures
     CAMERAS, DT, EMPTY, EMPTY_WAIT, S3, S20, SEED, SETTLE_WAIT, Scene, _strict, _synchronous_worker,
-    calibration_dir, isolated, make_worker, wait_until,
+    calibration_dir, completed_object_veto, isolated, make_worker, wait_until,
 )
+
+pytestmark = pytest.mark.usefixtures("completed_object_veto")
 
 SETTLE_S = 8.0                       # Vorgabe der Spezifikation (REFERENCE_SETTLE_S)
 HINT = "leerbild_bestaetigen"
