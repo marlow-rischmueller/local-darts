@@ -49,9 +49,13 @@ def reference_timers(monkeypatch):
     return timers
 
 
+def submit_reference(env, **request):
+    return env.bridge.reference_recapture(
+        env.mid, reference_context_id=env.bridge.status()["reference_context_id"], **request)
+
+
 def request_reference(env, request_id):
-    result = env.bridge.reference_recapture(env.mid, confirmed=True,
-        base_revision=env.view().revision, request_id=request_id)
+    result = submit_reference(env, confirmed=True, base_revision=env.view().revision, request_id=request_id)
     wait_for(lambda: any(m.get("request_id") == request_id and m.get("binding") == result["binding"]
                          for m in env.proc.sent))
     return result
@@ -187,7 +191,7 @@ def test_completion_before_timer_install_never_starts_obsolete_timer(env, refere
         return timer
 
     monkeypatch.setattr(bridge_module.threading, "Timer", construct)
-    env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision, request_id="a" * 32)
+    submit_reference(env, confirmed=True, base_revision=env.view().revision, request_id="a" * 32)
     obsolete = reference_timers.created[0]
     assert obsolete.cancelled and not obsolete.started
     before, sent = env.bridge.status(), list(env.proc.sent)
@@ -288,7 +292,7 @@ def test_bridge_rejects_invalid_client_request_id_without_changes(env, request_i
     env.ready()
     before, sent, view = env.bridge.status(), list(env.proc.sent), env.view()
     with pytest.raises(ValueError):
-        env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=view.revision, request_id=request_id)
+        submit_reference(env, confirmed=True, base_revision=view.revision, request_id=request_id)
     assert env.bridge.status() == before
     assert env.proc.sent == sent and env.view() == view
 
@@ -298,7 +302,7 @@ def test_client_request_id_is_preserved_and_duplicates_have_no_effect(env, termi
     env.start()
     env.ready()
     request_id = "a" * 32
-    response = env.bridge.reference_recapture(env.mid, confirmed=True,
+    response = submit_reference(env, confirmed=True,
         base_revision=env.view().revision, request_id=request_id)
     assert response["request_id"] == request_id
     wait_for(lambda: any(m["type"] == "reference_recapture" for m in env.proc.sent))
@@ -308,13 +312,13 @@ def test_client_request_id_is_preserved_and_duplicates_have_no_effect(env, termi
                   "state": terminal, "message": "Ergebnis A"})
     before, sent, view, events = env.bridge.status(), list(env.proc.sent), env.view(), env.session.events
     with pytest.raises(ValueError):
-        env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=view.revision, request_id=request_id)
+        submit_reference(env, confirmed=True, base_revision=view.revision, request_id=request_id)
     assert env.bridge.status() == before
     assert env.proc.sent == sent and env.view() == view and env.session.events == events
 
 
 def succeed(env):
-    response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    response = submit_reference(env, confirmed=True, base_revision=env.view().revision)
     env.line({"type": "reference_recapture", "request_id": response["request_id"],
               "binding": response["binding"], "state": "succeeded", "message": "Leerbild übernommen"})
 
@@ -384,7 +388,7 @@ def test_lost_success_reply_cannot_allow_takeout_confirmation_after_restart(env,
     env.board(1, "LEER")
     env.dart(2)
     visit = env.view().current_visit_id
-    pending = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    pending = submit_reference(env, confirmed=True, base_revision=env.view().revision)
     # The worker may have installed the reference, but its reply is unavailable.
     if failure == "error":
         env.line({"type": "error", "code": "testdaten", "message": "Abschlussausgabe fehlgeschlagen"})
@@ -400,7 +404,7 @@ def test_known_failure_before_exchange_does_not_leave_a_visit_guard(env):
     env.ready()
     env.board(1, "LEER")
     env.dart(2)
-    response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    response = submit_reference(env, confirmed=True, base_revision=env.view().revision)
     env.line({"type": "reference_recapture", "request_id": response["request_id"],
               "binding": response["binding"], "state": "failed", "message": "Journal vor Austausch fehlgeschlagen"})
     visit = env.view().current_visit_id
@@ -511,7 +515,7 @@ def test_recapture_control_and_answers_do_not_modify_game(env):
     env.dart(2)
     before, events = env.view(), env.session.events
     assert before.darts
-    response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=before.revision)
+    response = submit_reference(env, confirmed=True, base_revision=before.revision)
     wait_for(lambda: any(m["type"] == "reference_recapture" for m in env.proc.sent))
     sent = [m for m in env.proc.sent if m["type"] == "reference_recapture"][-1]
     assert sent["binding"] == env.binding() and sent["confirmed"] is True
@@ -527,20 +531,20 @@ def test_recapture_control_and_answers_do_not_modify_game(env):
 def test_recapture_requires_confirmation_readiness_revision_and_single_request(env):
     env.start()
     with pytest.raises(ValueError):
-        env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+        submit_reference(env, confirmed=True, base_revision=env.view().revision)
     env.ready()
     for confirmed, revision in ((False, env.view().revision), (True, -1)):
         with pytest.raises(ValueError):
-            env.bridge.reference_recapture(env.mid, confirmed=confirmed, base_revision=revision)
-    env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+            submit_reference(env, confirmed=confirmed, base_revision=revision)
+    submit_reference(env, confirmed=True, base_revision=env.view().revision)
     with pytest.raises(ValueError):
-        env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+        submit_reference(env, confirmed=True, base_revision=env.view().revision)
 
 
 def test_unrelated_recapture_response_ignored(env):
     env.start()
     env.ready()
-    response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    response = submit_reference(env, confirmed=True, base_revision=env.view().revision)
     env.line({"type": "reference_recapture", "request_id": "other", "binding": env.binding(),
               "state": "succeeded", "message": "wrong"})
     assert env.bridge.status()["reference_recapture"]["request_id"] == response["request_id"]
@@ -553,7 +557,7 @@ def test_queued_game_events_suppressed_during_recapture(env):
     env.board(1, "LEER")
     env.dart(2)
     before, events = env.view(), env.session.events
-    env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=before.revision)
+    submit_reference(env, confirmed=True, base_revision=before.revision)
     env.dart(3)
     env.board(4, "LEER")
     assert env.view() == before and env.session.events == events
@@ -562,13 +566,13 @@ def test_queued_game_events_suppressed_during_recapture(env):
 def test_timeout_or_worker_failure_is_visible(env):
     env.start()
     env.ready()
-    response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    response = submit_reference(env, confirmed=True, base_revision=env.view().revision)
     old_binding = env.binding()
     env.bridge._reference_timeout(response["request_number"])
     assert env.bridge.status()["reference_recapture"]["state"] == "failed"
     wait_for(lambda: env.binding() > old_binding)
     assert env.proc.bindings()[-1]["type"] == "bind"
-    response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    response = submit_reference(env, confirmed=True, base_revision=env.view().revision)
     env.ready(ok=False)
     assert env.bridge.status()["reference_recapture"]["state"] == "failed"
 
@@ -587,7 +591,8 @@ def test_server_recapture_route_strict_body_and_no_game_changes(tmp_path):
         proc.feed({"type": "status", "ready": True})
         wait_for(lambda: app.state.live.status()["ready"])
         path = f"/api/matches/{mid}/reference-recapture"
-        payload = {"confirmed": True, "base_revision": view["revision"]}
+        payload = {"confirmed": True, "base_revision": view["revision"],
+                   "reference_context_id": client.get("/api/live").json()["reference_context_id"]}
         for bad in ({}, {**payload, "confirmed": "true"}, {**payload, "base_revision": True}, {**payload, "force": True}):
             assert client.post(path, json=bad, headers=SAME).status_code == 422
         assert client.post(path, json={**payload, "confirmed": False}, headers=SAME).status_code == 409
@@ -616,7 +621,8 @@ def test_server_client_request_id_validation_duplicates_and_legacy_fallback(tmp_
         proc.feed({"type": "status", "ready": True})
         wait_for(lambda: app.state.live.status()["ready"])
         path = f"/api/matches/{mid}/reference-recapture"
-        body = {"confirmed": True, "base_revision": view["revision"]}
+        body = {"confirmed": True, "base_revision": view["revision"],
+                "reference_context_id": client.get("/api/live").json()["reference_context_id"]}
         for bad in ("", "a" * 31, "a" * 33, "A" * 32, "a" * 31 + "\n", "a" * 32 + "\n",
                     "12345678-1234-1234-1234-123456789012", None, 123, True, []):
             before = app.state.live.status()
@@ -664,7 +670,8 @@ def test_server_rejects_retry_while_worker_has_not_finished_first_request(tmp_pa
         proc.feed({"type": "status", "ready": True})
         wait_for(lambda: app.state.live.status()["ready"])
         path = f"/api/matches/{view['match_id']}/reference-recapture"
-        body = {"confirmed": True, "base_revision": view["revision"]}
+        body = {"confirmed": True, "base_revision": view["revision"],
+                "reference_context_id": client.get("/api/live").json()["reference_context_id"]}
         a = client.post(path, json=body, headers=SAME)
         assert a.status_code == 202
         wait_for(lambda: any(m["type"] == "reference_recapture" for m in proc.sent))
@@ -703,7 +710,7 @@ def test_bridge_dispatch_or_deadline_failure_does_not_leave_checking(env, monkey
             def start(self):
                 raise RuntimeError("injected timer start failure")
         monkeypatch.setattr(bridge_module.threading, "Timer", BrokenTimer)
-    result = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    result = submit_reference(env, confirmed=True, base_revision=env.view().revision)
     assert result["state"] == "failed" and result["outcome"] == "unknown"
     wait_for(lambda: env.binding() > old_binding)
     env.board(3, "LEER")
@@ -722,7 +729,7 @@ def test_lost_worker_command_is_bounded_by_timeout_and_protects_darts(env, monke
             raise BrokenPipeError("injected command pipe failure")
         return write(text)
     monkeypatch.setattr(env.proc.stdin, "write", fail_write)
-    response = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    response = submit_reference(env, confirmed=True, base_revision=env.view().revision)
     wait_for(lambda: env.bridge._run.stop_written.is_set())
     env.bridge._reference_timeout(response["request_number"])
     assert env.bridge.status()["reference_recapture"]["outcome"] == "unknown"
@@ -734,10 +741,10 @@ def test_lost_worker_command_is_bounded_by_timeout_and_protects_darts(env, monke
 def test_old_timeout_and_late_reply_cannot_cancel_a_new_request(env):
     env.start()
     env.ready()
-    a = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    a = submit_reference(env, confirmed=True, base_revision=env.view().revision)
     env.bridge._reference_timeout(a["request_number"])
     wait_for(lambda: env.binding() > a["binding"])
-    b = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=env.view().revision)
+    b = submit_reference(env, confirmed=True, base_revision=env.view().revision)
     env.bridge._reference_timeout(a["request_number"])
     env.line({"type": "reference_recapture", "request_id": a["request_id"], "binding": a["binding"],
               "state": "succeeded", "message": "late A"})
@@ -753,7 +760,7 @@ def test_invalid_reference_replies_cannot_change_game_or_request(env, invalid):
     env.board(1, "LEER")
     env.dart(2)
     before = env.view()
-    request = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=before.revision)
+    request = submit_reference(env, confirmed=True, base_revision=before.revision)
     message = {"type": "reference_recapture", "request_id": request["request_id"], "binding": request["binding"],
                "state": "succeeded", "message": "invalid"}
     if invalid == "run":
@@ -778,7 +785,7 @@ def test_game_change_during_request_invalidates_old_success(env, change):
     env.board(1, "LEER")
     env.dart(2)
     before = env.view()
-    a = env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=before.revision)
+    a = submit_reference(env, confirmed=True, base_revision=before.revision)
     command = (CorrectDart("correct", 99.0, before.darts[0].dart_id, parse_segment("S1"), before.revision)
                if change == "correct" else ManualNext("next", 99.0, before.current_visit_id))
     assert env.session.handle(command).status == "ACCEPTED"
@@ -844,7 +851,7 @@ def test_request_start_racing_with_game_line_is_atomic(env, monkeypatch, kind):
         nonlocal first
         if first:
             first = False
-            env.bridge.reference_recapture(env.mid, confirmed=True, base_revision=before.revision)
+            submit_reference(env, confirmed=True, base_revision=before.revision)
             return False
         return original()
     monkeypatch.setattr(env.bridge, "_reference_in_progress", start_between_precheck_and_session_lock)

@@ -22,7 +22,7 @@ from localdarts.game import (
 )
 from localdarts.game.events import EventType
 from localdarts.game.commands import ResetDartCorrection
-from test_live_bridge import BOOT_ID, Env, wait_for
+from test_live_bridge import BOOT_ID, Env, changed_binding, wait_for
 
 GUARD_TEXT = "Automatik für diesen Durchgang pausiert"
 
@@ -245,7 +245,7 @@ def test_remove_restore_with_intermediate_leer_keeps_visit_manual_and_open(env):
     _assert_visit_protected(env, darts, finalized)
 
 
-def test_match_switch_to_match_with_darts_keeps_its_visit_open(tmp_path):
+def test_match_switch_rearms_worker_and_keeps_visit_with_darts_open(tmp_path):
     from localdarts.game import ObserveBoard, RecordDart, Source
     from test_live_bridge import cfg
     e = Env(tmp_path)
@@ -257,15 +257,38 @@ def test_match_switch_to_match_with_darts_keeps_its_visit_open(tmp_path):
         e.start()
         e.ready()
         e.board(1, "LEER")
-        runs = len(e.spawner.procs)
+        proc = e.proc
+        old_binding = proc.binding()
+        before = other.state()
+        finalized = len(_finalized(other))
         assert e.bridge.attach("m2") is True
         e.mid = "m2"
-        wait_for(lambda: len(e.spawner.procs) == runs + 1, what="neuer Lauf")
-        e.proc.binding()
-        e.ready()
-        e.board(1, "LEER")
-        assert other.state().current_visit_id == "v0001"
-        assert len(_finalized(other)) == 0
+        binding = changed_binding(proc, "m2", old_binding)
+        assert e.bridge.status()["ready"] is False
+        assert GUARD_TEXT in e.bridge.status()["visit_guard"]
+        e.line({"type": "status", "ready": True, "binding": binding})
+        stale = e.counters["stale"]
+        e.board(2, "LEER", binding=old_binding)
+        e.dart(3, binding=old_binding)
+        assert e.counters["stale"] == stale + 2
+
+        discarded = e.counters["discarded"]
+        e.board(4, "UNBEKANNT", binding=binding, evidence="leerbild_bestaetigen")
+        e.board(5, "LEER", binding=binding)
+        e.dart(6, "S5", binding=binding)
+        assert e.counters["discarded"] == discarded + 3
+        _assert_visit_protected(e, _active(before), finalized)
+        assert other.state() == before and not _finalized(other)
+
+        _new_mark(e, ManualNext("weiter-nach-rearm", e.clock(), before.current_visit_id))
+        assert e.bridge.status()["visit_guard"] is None
+        assert e.view().current_visit_id != before.current_visit_id and not e.view().armed
+        e.board(7, "UNBEKANNT", evidence="leerbild_bestaetigen")
+        assert not e.view().armed and e.bridge.status()["board_evidence"] == "leerbild_bestaetigen"
+        e.board(8, "LEER", evidence="leerbild_neu")
+        assert e.view().armed
+        assert len(e.spawner.calls) == 1 and e.spawner.procs == [proc]
+        assert proc.stops() == 0 and proc.poll() is None
     finally:
         e.close()
 
