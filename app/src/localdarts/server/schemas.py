@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal, Union
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from localdarts.game import (
     AbortMatch,
@@ -20,6 +20,9 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
+from localdarts.game.config import START_SCORES
+
+from .profile_avatars import AVATAR_KEYS, DEFAULT_AVATAR
 
 _RESERVED_PREFIXES = ("resume:", "sys:", "live:")
 
@@ -40,6 +43,59 @@ Player = Annotated[str, Field(min_length=1, max_length=64)]
 
 class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False, frozen=True)
+
+
+def _trim(value):
+    return value.strip() if isinstance(value, str) else value
+
+
+def _avatar(value: str) -> str:
+    if value not in AVATAR_KEYS:
+        raise ValueError("Unbekannter Avatar")
+    return value
+
+
+ProfileName = Annotated[Player, Field(max_length=24), BeforeValidator(_trim)]
+Avatar = Annotated[str, AfterValidator(_avatar)]
+ProfileGoal = Annotated[int, Field(ge=1, le=20)]
+
+
+class ProfilePrefs(_Body):
+    start_score: int = 501
+    in_rule: InRule = InRule.STRAIGHT
+    out_rule: OutRule = OutRule.DOUBLE
+    legs_to_win_set: ProfileGoal = 1
+    sets_to_win_match: ProfileGoal = 1
+
+    @field_validator("start_score")
+    @classmethod
+    def allowed_score(cls, value: int) -> int:
+        if value not in START_SCORES:
+            raise ValueError("Ungültiger Startwert")
+        return value
+
+
+class NewProfile(_Body):
+    name: ProfileName
+    avatar: Avatar = DEFAULT_AVATAR
+    prefs: ProfilePrefs = ProfilePrefs()
+
+
+class ProfilePatch(_Body):
+    name: ProfileName | None = None
+    avatar: Avatar | None = None
+    prefs: ProfilePrefs | None = None
+    archived: bool | None = None
+
+    @model_validator(mode="after")
+    def supplied_fields(self):
+        if not self.model_fields_set or any(getattr(self, key) is None for key in self.model_fields_set):
+            raise ValueError("Für die Änderung sind Werte erforderlich")
+        return self
+
+
+class DeleteProfile(_Body):
+    """Leeres JSON-Objekt, wie bei weiteren schreibenden Aktionen ohne Parameter."""
 
 
 class ReferenceRecaptureRequest(_Body):
@@ -64,6 +120,14 @@ class NewMatch(_Body):
     legs_to_win_set: int = 1
     sets_to_win_match: int = 1
     match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
+    profiles: Annotated[dict[Player, str | None], Field(max_length=4)] | None = None
+
+    @field_validator("profiles")
+    @classmethod
+    def explicit_profiles(cls, value):
+        if value is None:
+            raise ValueError("Profilzuordnung muss ein Objekt sein")
+        return value
 
     def to_config(self, match_id: str) -> MatchConfig:
         """ValueError, wenn der Spielkern die Konfiguration ablehnt."""
@@ -75,6 +139,7 @@ class NewMatch(_Body):
             out_rule=self.out_rule,
             legs_to_win_set=self.legs_to_win_set,
             sets_to_win_match=self.sets_to_win_match,
+            profiles=self.profiles if self.profiles is not None else dict.fromkeys(self.players),
         )
 
 
