@@ -109,3 +109,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 28.11.2026: Branch `feature/t3-logging` (gemergt `71e4fa4`) gelöscht, Worktree `.local/worktrees/t3` abgemeldet (Restordner, Zugriff verweigert, bleibt).
 - 28.11.2026: Branch `feature/t4-replay-duplikate` (gemergt `6d1dbda`) gelöscht, Worktree `.local/worktrees/t4` abgemeldet (Restordner bleibt).
 - 28.11.2026: Branch `feature/s1-replay-linear` (gemergt `f9029c1`) gelöscht, Worktree `.local/worktrees/s1` abgemeldet (Restordner bleibt).
+- 28.11.2026: Branch `feature/f32a-profile` (gemergt `772d241`) gelöscht, Worktree `.local/worktrees/f32a` abgemeldet (Restordner bleibt).
