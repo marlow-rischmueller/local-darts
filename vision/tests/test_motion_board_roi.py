@@ -86,6 +86,15 @@ def test_motion_uses_compensated_radial_projection():
     assert machine._moving_cameras(empty, changed) == {"S15"}
 
 
+def test_motion_uses_legacy_homography_and_falls_back_without_calibration():
+    calibrated, empty = motion_scene()
+    machine = DetectionMachine({**calibrated._calibrations, "S16": None})
+    background = change(empty, (34, 34), (28, 28), CAMERAS)
+    board = change(empty, (275, 235), (32, 24), CAMERAS)
+    assert machine._moving_cameras(empty, background) == {"S16"}
+    assert machine._moving_cameras(empty, board) == set(CAMERAS)
+
+
 @pytest.mark.parametrize("center,accepted", [((34, 34), True), ((275, 235), False)],
                          ids=["hintergrund", "board"])
 def test_recapture_quiet_interval_with_alternating_frames(center, accepted):
