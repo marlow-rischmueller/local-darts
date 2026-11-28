@@ -1,6 +1,7 @@
 """Start: python -m localdarts.server --data-dir <Pfad> [--port N] [--live] [--live-worker-arg ARG]..."""
 
 import argparse
+import logging
 import os
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from localdarts.live import default_worker_command
 from localdarts.storage import StorageError
 
 from .app import run
+from .log_queue import start_server_logging
 from .settings import Settings
 
 
@@ -36,10 +38,25 @@ def main() -> None:
         help="wiederholbar; Werte mit Bindestrich als --live-worker-arg=--wert angeben",
     )
     args = parser.parse_args()
+    listener = start_server_logging()
+    exit_code = 1
     try:
-        run(Settings(data_dir=args.data_dir, port=args.port, live_worker=_live_worker(args)))
+        run(Settings(data_dir=args.data_dir, port=args.port, live_worker=_live_worker(args)), log_config=None)
+        exit_code = 0
     except (ValueError, StorageError) as exc:
-        parser.exit(1, f"Start abgebrochen: {exc}\n")
+        logging.getLogger("localdarts.server").error("Start abgebrochen: %s", exc)
+    except SystemExit as exc:
+        exit_code = exc.code if isinstance(exc.code, int) else int(exc.code is not None)
+        raise
+    except KeyboardInterrupt:
+        exit_code = 130
+        raise
+    finally:
+        if not listener.stop():
+            # logging.shutdown() würde beim Interpreterende auf die Sperre des Ziel-Handlers warten.
+            os._exit(exit_code)
+    if exit_code:
+        raise SystemExit(exit_code)
 
 
 if __name__ == "__main__":
