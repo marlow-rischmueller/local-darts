@@ -133,6 +133,16 @@ test("Startseite meldet Exportfehler nach Testende und beendet die Statusabfrage
   const notice = h.nodes.get("start-export-notice");
   assert.equal(notice.hidden, false);
   assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
+  for (const delay of [2000, 4000, 8000, 16000, 30000, 30000]) {
+    const beforeRetry = reads();
+    await h.advanceTime(delay - 1);
+    assert.equal(reads(), beforeRetry);
+    await h.advanceTime(1);
+    assert.equal(reads(), beforeRetry + 1);
+  }
+  status = { report: "saved", confirmation: "saved" };
+  await h.advanceTime(30000);
+  assert.equal(notice.hidden, true);
   const settled = reads();
   await h.advanceTime(5000);
   assert.equal(reads(), settled);
@@ -163,11 +173,14 @@ for (const action of ["new-501", "end-test"]) {
 
     previous = { report: "not_saved", confirmation: "saved" };
     await h.advanceTime(1000);
+    assert.equal(notice.hidden, false);
+    assert.match(notice.textContent, /m1.*Zusatzbericht nicht gespeichert/);
+    previous = { report: "saved", confirmation: "saved" };
+    await h.advanceTime(2000);
+    assert.equal(notice.hidden, true);
     const settled = reads();
     await h.advanceTime(5000);
     assert.equal(reads(), settled);
-    assert.equal(notice.hidden, false);
-    assert.match(notice.textContent, /m1.*Zusatzbericht nicht gespeichert/);
   });
 }
 
@@ -192,4 +205,30 @@ test("404 beendet die Exportabfrage eines beendeten Spiels mit neutralem Hinweis
   assert.doesNotMatch(notice.textContent, /steht aus|nicht gespeichert/);
   await h.advanceTime(5000);
   assert.equal(reads(), before + 1);
+});
+
+test("404 beendet die Abfrage im offenen Spiel mit demselben neutralen Hinweis", async () => {
+  let status = { report: "pending", confirmation: "pending" };
+  const h = await liveHarness(state(), null, { exportStatusResponse: () => status });
+  const reads = () => h.requests.filter((r) => r.url === "/api/matches/m1/export-status").length;
+  await h.advanceTime(1000);
+  const notice = h.nodes.get("export-notice");
+  assert.match(notice.textContent, /Zusatzbericht steht aus/);
+  status = null;
+  await h.advanceTime(1000);
+  assert.equal(notice.hidden, false);
+  assert.equal(notice.textContent, "Exportstatus nicht verfügbar. Das Spiel ist nicht mehr vorhanden.");
+  const settled = reads();
+  await h.advanceTime(5000);
+  assert.equal(reads(), settled);
+});
+
+test("Kollidierende Match-IDs erscheinen als Exportfehler mit Grund", async () => {
+  const status = { report: "not_saved", confirmation: "not_saved", reason: "match_id_case_conflict" };
+  const h = await liveHarness(state(), null, { exportStatusResponse: () => status });
+  await h.advanceTime(1000);
+  const notice = h.nodes.get("export-notice");
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
+  assert.match(notice.textContent, /Spiel-IDs.*Groß- und Kleinschreibung/);
 });

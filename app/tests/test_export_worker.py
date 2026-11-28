@@ -23,7 +23,7 @@ from localdarts.server.exports import Exports
 from helpers import config
 from localdarts.storage import EventStore, GameSession, StorageError
 from test_live_bridge import Spawner, Tick, wait_for
-from test_server_support import SAME, command, dart, get_state, make_client, new_match, ok
+from test_server_support import SAME, command, dart, get_state, make_client, new_match, ok, wait_for_export
 
 
 def export_status(client, mid):
@@ -55,6 +55,56 @@ def enable_confirmation(client, mid):
     })
     assert response.status_code == 200
     return response
+
+
+@pytest.mark.parametrize(("previous_id", "other_id", "startup"), [
+    ("SpielA", "spiela", True),
+    ("Straße", "STRASSE", True),
+    ("SpielA", "spiela", False),
+])
+def test_case_conflict_blocks_both_exports_for_all_matches(tmp_path, monkeypatch, previous_id, other_id, startup):
+    def seed(store, mid):
+        GameSession.start(store, config(("A",), match_id=mid), 1.0)
+        store.add_annotation(mid, annotation_id="meta", kind="session_meta", key="", at=2.0,
+                             data={"confirmation_mode": True})
+
+    with closing(EventStore(tmp_path / "localdarts.db")) as store:
+        seed(store, previous_id)
+        if startup:
+            seed(store, other_id)
+
+    paths = {tmp_path / directory / report.report_filename(mid)
+             for directory in ("reports", "confirmations") for mid in (previous_id, other_id)}
+    writes = []
+    original = report.os.replace
+
+    def replace(source, destination):
+        writes.append(destination)
+        original(source, destination)
+
+    monkeypatch.setattr(report.os, "replace", replace)
+    app = create_app(Settings(data_dir=tmp_path))
+    with make_client(app) as client:
+        if not startup:
+            wait_for_export(client, previous_id, "report")
+            wait_for_export(client, previous_id, "confirmation")
+            writes.clear()
+        before = {path: path.read_bytes() for path in paths if path.exists()}
+        if not startup:
+            seed(app.state.matches.store, other_id)
+            # Eine reine Bestätigungsanmeldung muss auch beide Berichtsstatus korrigieren.
+            app.state.matches.exports.request(other_id, report_changed=False)
+        wait_for(lambda: export_status(client, other_id)["confirmation"] in {"saved", "not_saved"},
+                 what="Kollisionsprüfung abgeschlossen")
+        for mid in (previous_id, other_id):
+            assert export_status(client, mid) == {
+                "report": "not_saved", "confirmation": "not_saved", "reason": "match_id_case_conflict",
+            }
+            for kind in ("report", "confirmation"):
+                download = client.get(f"/api/matches/{mid}/{kind}")
+                assert download.status_code == 200 and download.json()["match_id"] == mid
+        assert writes == []
+        assert {path: path.read_bytes() for path in paths if path.exists()} == before
 
 
 def test_second_app_is_rejected_for_same_data_root(tmp_path):
