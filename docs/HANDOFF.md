@@ -286,7 +286,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Zwischenbericht an Nutzer 28.11. 01:55 gegeben (Stand, Plan, Hardwarebedarf: Lichtmessung + M1-Aufnahmesitzung + Hardwarenachweis P1.1/P1.2b/P1.2c + Autostart).
 - Nutzer 28.11.: **E-87** Codex-Wochenlimit → Stand sichern + Bericht, Nutzer entscheidet über Subagenten (Memory/CLAUDE.md angepasst). Hardware-Testsitzung **HW1** geplant für 29./30.11. (`docs/pakete/HW1-testsitzung.md`): A geführte Aufnahmen (Licht/M1), B Live-Checkliste, C Autostart; Werkzeug vorab.
 - **Laufend:** T2 Codex Sol high (Session `01a21fa6-8f98-7400-a230-1732f88ea129`) – 5h-Limit 02:11, WIP `677db77` im Worktree `t2`; Fortsetzung automatisch nach Reset 03:28 (Log `t2-impl-1b.log`).
-- Speicher (28.11.): C: 29 GB frei; Plan `docs/analysen/speicher-bereinigung-2026-11-28.md` (≈ 70 GB Test-Temp aus eigenem `--basetemp` je Datei, 13,4 GB `pk16j` audit-inputs). **Nichts gelöscht, Freigabe Nutzer offen.** Ab sofort kein eigenes `--basetemp`.
+- Speicher (28.11.): C: 29 GB frei; Plan `docs/analysen/speicher-bereinigung-2026-11-28.md` (≈ 70 GB Test-Temp aus eigenem `--basetemp` je Datei, 13,4 GB `pk16j` audit-inputs). Gruppe 1 freigegeben und gelöscht (frei 99,8 GB); Rest bleibt bis Gesamtprüfung `.local`. Ab sofort kein eigenes `--basetemp`.
 - **Reihenfolge danach:** HW1-Werkzeug (Codex, `.local/prompts/hw1-tool-1.md`, Worktree `hw1`) → T2-Review frisch → HW1-Werkzeug Manager-Prüfung + Merge → T1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
   formulieren (E-83/E-84), sonst jagen Reviews Zeitfenster Runde für Runde.

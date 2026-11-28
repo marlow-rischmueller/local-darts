@@ -67,3 +67,10 @@ Gesamtprüfung nicht mehr sicher möglich.** Mit Vorbeugung braucht eine Gesamtp
 | 3 Worktree-Restordner | < 0,2 GB | freigeben |
 | 3 Archiv-ZIP, oss_sandbox-Teile | < 2 GB | später, nicht nötig |
 Nach Freigabe 1+2: frei ≈ 110 GB.
+
+## Ergebnis Freigabe (Nutzer 28.11. 02:17: „Gruppe 1 kann entfernt werden, den Rest behalten wir vorerst bis `.local` nochmal komplett geprüft wird“)
+- Gruppe 1 ausgeführt 02:18: 1319 Temp-Ordner gelöscht (nur Ordner mit pytest-/Edge-Arbeitsstruktur), frei **29,3 → 99,8 GB**.
+  Protokoll `.local/speicher-bereinigung-gruppe1-2026-11-28.txt`.
+- Rest ≈ 2,0 GB (141 Ordner) bewusst stehen gelassen: 11 mit Zugriffsverweigerung (Codex-Sandbox-Rechte) und 130 ohne
+  eindeutige pytest-Struktur (z. B. Codex-Hilfsskripte `p11rev3`). Kein erneuter Versuch ohne Prüfung.
+- Gruppen 2–4 bleiben bis zur Gesamtprüfung von `.local`.
