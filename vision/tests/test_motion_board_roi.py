@@ -53,7 +53,7 @@ def test_motion_counts_only_board_surroundings(center, size, expected):
 
 def test_full_resolution_dilation_and_configurable_radius():
     no_margin = MachineConfig(detection=DetectionConfig(motion_roi_dilate_px=0))
-    smaller = replace(no_margin, detection=DetectionConfig(motion_roi_radius_mm=210))
+    smaller = replace(no_margin, detection=replace(no_margin.detection, motion_roi_radius_mm=210))
     for config, expected in ((MachineConfig(), True), (no_margin, False), (smaller, False)):
         machine, empty = motion_scene(config)
         assert machine._moved(empty, change(empty, (447, 256), (9, 18))) is expected
