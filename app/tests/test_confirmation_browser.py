@@ -586,6 +586,40 @@ def inproc(tmp_path):
     thread.join(5)
 
 
+def test_confirmation_export_notice_reports_pending_failure_and_recovery(page, inproc, monkeypatch):
+    from localdarts.server import confirmation as confirmation_module
+
+    base, _ = inproc
+    mid = prepared(page, base)
+    entered, release = threading.Event(), threading.Event()
+    original = confirmation_module.save_report
+
+    def fail_once(directory, document, *, cancelled):
+        if document["meta"]["dart_model"] == "disk-error":
+            entered.set()
+            assert release.wait(8)
+            raise OSError("blockierter Bestätigungsexport")
+        return original(directory, document, cancelled=cancelled)
+
+    monkeypatch.setattr(confirmation_module, "save_report", fail_once)
+    try:
+        call(base, "POST", f"/api/matches/{mid}/confirmation", {
+            "type": "meta", "annotation_id": "failed-export", "dart_model": "disk-error",
+        })
+        assert entered.wait(2)
+        page.wait("document.getElementById('export-notice').textContent.includes('Bestätigungsexport steht aus')",
+                  "ausstehender Export")
+    finally:
+        release.set()
+    page.wait("document.getElementById('export-notice').textContent.includes('Bestätigungsexport nicht gespeichert')",
+              "fehlgeschlagener Export")
+    assert confirmation(base, mid)["meta"]["dart_model"] == "disk-error"
+    call(base, "POST", f"/api/matches/{mid}/confirmation", {
+        "type": "meta", "annotation_id": "recovered-export", "dart_model": "silber",
+    })
+    page.wait("document.getElementById('export-notice').hidden", "Exporthinweis nach erfolgreichem Export entfernt")
+
+
 def test_second_ambiguity_without_board_change_is_listed(page, inproc):
     """Reviewer: zweimal ObserveBoard(UNBEKANNT, kamera_zuordnung_unklar) wie die Live-Bridge. Die Spielrevision bleibt
     gleich; vorher zeigte die Oberfläche 0 Einträge."""
