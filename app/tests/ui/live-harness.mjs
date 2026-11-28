@@ -116,7 +116,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
       if (configResponse && String(url).endsWith("/config")) return configResponse(url, init);
       if (snapshotResponse && url === "/api/live/snapshot") return snapshotResponse(url, init);
       if (exportStatusResponse && String(url).endsWith("/export-status")) {
-        return { status: 200, json: async () => exportStatusResponse() };
+        return { status: 200, json: async () => exportStatusResponse(url) };
       }
       if (init.method === "POST" && postResponse) return postResponse(url, init);
       const data = url === "/api/live" ? live

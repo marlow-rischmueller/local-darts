@@ -217,6 +217,9 @@ class _MatchReader:
                 raise StorageError(f"Unbekanntes Match: {match_id}")
             return self._read(query, (match_id,))
 
+    def match_ids(self) -> tuple[str, ...]:
+        return tuple(row[0] for row in self._read("SELECT match_id FROM matches ORDER BY rowid", ()))
+
     def load_events(self, match_id: str) -> tuple[Event, ...]:
         rows = self._match_rows(
             match_id, "SELECT seq, type, at, command_id, data_json FROM events WHERE match_id=? ORDER BY seq",
@@ -288,10 +291,15 @@ class EventStore:
             raise
         self._conn = conn
 
+    @property
+    def data_dir(self) -> Path:
+        return self._path.parent
+
     @contextmanager
     def read_snapshot(self) -> Iterator[_MatchReader]:
         """Eigene Nur-Lese-Verbindung. Eine WAL-Lesetransaktion hält den Stand über alle Abfragen fest."""
         with closing(sqlite3.connect(f"{self._path.as_uri()}?mode=ro", uri=True, isolation_level=None)) as conn, conn:
+            conn.execute("PRAGMA query_only=ON")
             conn.execute("BEGIN")
             yield _MatchReader(lambda sql, args: _read_rows(conn, sql, args), nullcontext())
 
@@ -342,7 +350,10 @@ class EventStore:
         if not empty:
             # Nur lesend und vor jeder Aenderung: eine abgelehnte Datei bleibt byte-identisch.
             EventStore._verify_schema(conn)
-        conn.execute("PRAGMA journal_mode=WAL")
+        row = conn.execute("PRAGMA journal_mode=WAL").fetchone()
+        journal_mode = row[0] if row else None
+        if journal_mode != "wal":
+            raise StorageError(f"SQLite-WAL ist erforderlich. Tatsächlicher Journalmodus: {journal_mode!r}")
         conn.execute("PRAGMA synchronous=FULL")
         conn.execute("PRAGMA foreign_keys=ON")
         if empty:
@@ -620,7 +631,7 @@ class EventStore:
             raise CorruptDatabaseError(f"Replay von {match_id} scheitert: {exc}") from exc
 
     def match_ids(self) -> tuple[str, ...]:
-        return tuple(row[0] for row in self._read("SELECT match_id FROM matches ORDER BY rowid"))
+        return _MatchReader(self._read, self._lock).match_ids()
 
     def list_matches(self) -> tuple[MatchSummary, ...]:
         result = []

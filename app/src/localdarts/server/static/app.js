@@ -254,42 +254,82 @@ async function loadState() {
   return r.code;
 }
 
+function exportNotice(status) {
+  const notices = [];
+  for (const [kind, label] of [["report", "Zusatzbericht"], ["confirmation", "Bestätigungsexport"]]) {
+    if (status?.[kind] === "pending") notices.push(`${label} steht aus.`);
+    if (status?.[kind] === "not_saved") notices.push(`${label} nicht gespeichert. JSON-Download verfügbar.`);
+  }
+  if (status?.reason === "previous_exporter_running") notices.push("Der vorherige Export läuft noch.");
+  return notices.join(" ");
+}
+
+function readExportStatus(matchId) {
+  return api("GET", `/api/matches/${encodeURIComponent(matchId)}/export-status`);
+}
+
 let exportTimer, exportWatch;
-function watchExports(matchId, finished = false) {
+function watchExports(matchId) {
   clearTimeout(exportTimer);
   const watch = exportWatch = Symbol();
-  if (!finished) app.exports = null;
-  show($("export-notice"), "");
-  show($("start-export-notice"), "");
+  app.exports = null;
+  const notice = $("export-notice");
+  show(notice, "");
   if (!matchId) return;
-  const notice = $(finished ? "start-export-notice" : "export-notice");
-
-  function renderStatus() {
-    const notices = [];
-    for (const [kind, label] of [["report", "Zusatzbericht"], ["confirmation", "Bestätigungsexport"]]) {
-      if (app.exports?.[kind] === "pending") notices.push(`${label} steht aus.`);
-      if (app.exports?.[kind] === "not_saved") notices.push(`${label} nicht gespeichert. JSON-Download verfügbar.`);
-    }
-    const text = notices.join(" ");
-    if (notice.textContent !== text) show(notice, text);
-  }
 
   async function refresh() {
-    let repeat = true;
     try {
-      const response = await api("GET", `/api/matches/${encodeURIComponent(matchId)}/export-status`);
+      const response = await readExportStatus(matchId);
       if (exportWatch !== watch || response.code !== 200) return;
       app.exports = response.data;
-      renderStatus();
-      repeat = !finished || Object.values(app.exports).includes("pending");
+      const text = exportNotice(app.exports);
+      if (notice.textContent !== text) show(notice, text);
     } catch { /* Beim nächsten Takt erneut versuchen. */ }
     finally {
-      if (repeat && exportWatch === watch) exportTimer = setTimeout(refresh, 1000);
+      if (exportWatch === watch) exportTimer = setTimeout(refresh, 1000);
     }
   }
 
-  renderStatus();
   exportTimer = setTimeout(refresh, 1000);
+}
+
+// Erfolgreiche Exporte verlassen die Liste. Fehlermeldungen bleiben für diese Seite sichtbar.
+const finishedExports = new Map();
+function showFinishedExports() {
+  const messages = [];
+  for (const [matchId, status] of finishedExports) {
+    const text = exportNotice(status);
+    if (text) messages.push(`Spiel ${matchId} – ${text}`);
+  }
+  const notice = $("start-export-notice");
+  const text = messages.join(" ");
+  if (notice.textContent !== text) show(notice, text);
+}
+
+function watchFinishedExport(matchId) {
+  if (!matchId || finishedExports.has(matchId)) return;
+  finishedExports.set(matchId, app.matchId === matchId ? app.exports : null);
+  showFinishedExports();
+
+  async function refresh() {
+    try {
+      const response = await readExportStatus(matchId);
+      if (response.code === 200) {
+        const status = response.data;
+        const pending = status.report === "pending" || status.confirmation === "pending";
+        if (pending || status.report === "not_saved" || status.confirmation === "not_saved") {
+          finishedExports.set(matchId, status);
+        } else {
+          finishedExports.delete(matchId);
+        }
+        showFinishedExports();
+        if (!pending) return;
+      }
+    } catch { /* Beim nächsten Takt erneut versuchen. */ }
+    setTimeout(refresh, 1000);
+  }
+
+  setTimeout(refresh, 1000);
 }
 
 function invalidateLiveStatus() {
@@ -1229,6 +1269,7 @@ function renderBoard() {
 }
 
 function returnToStart(finishedMatchId = null) {
+  watchFinishedExport(finishedMatchId);
   clearTimeout(app.timer);
   syncReferenceSnapshot(null);
   const socket = app.socket;
@@ -1242,7 +1283,7 @@ function returnToStart(finishedMatchId = null) {
   app.vm = null;
   app.live = null;
   app.matchId = null;
-  watchExports(finishedMatchId, finishedMatchId !== null);
+  watchExports(null);
   app.correcting = null;
   app.inputVisit = null;
   history.replaceState(null, "", location.pathname || "/");
@@ -1269,7 +1310,7 @@ function buildPad() {
   }
   $("remove-dart").addEventListener("click", () => editDart("remove_dart", app.correcting));
   $("reset-correction").addEventListener("click", () => editDart("reset_dart_correction", app.correcting));
-  $("new-501").addEventListener("click", () => returnToStart());
+  $("new-501").addEventListener("click", () => returnToStart(app.matchId));
   $("end-test").addEventListener("click", async () => {
     if (!app.state) return;
     const id = app.matchId;
@@ -1399,6 +1440,9 @@ function buildPad() {
 /* Startbildschirm */
 
 function enterMatch(id) {
+  if (id !== app.matchId && ["BEENDET", "ABGEBROCHEN"].includes(app.state?.status)) {
+    watchFinishedExport(app.matchId);
+  }
   syncReferenceSnapshot(null);
   resetReferenceRequests();
   const previousSocket = app.socket;
