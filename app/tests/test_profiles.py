@@ -219,8 +219,8 @@ def test_lineup_resolves_latest_profile_name_and_preferences_in_slot_order(clien
     ], use_profile_prefs=True)
     assert started.status_code == 201, started.text
     config = client.get(f"/api/matches/{started.json()['match_id']}/config").json()
-    assert config["players"] == [" Gast ", "Benny", "Anna"]
-    assert config["profiles"] == {" Gast ": None, "Benny": ben["profile_id"], "Anna": ana["profile_id"]}
+    assert config["players"] == ["Gast", "Benny", "Anna"]
+    assert config["profiles"] == {"Gast": None, "Benny": ben["profile_id"], "Anna": ana["profile_id"]}
     assert config["start_score"] == 701
 
 
@@ -251,6 +251,37 @@ def test_stale_lineup_returns_409_for_exact_slot_without_creating_guest_game(cli
 def test_invalid_lineup_is_rejected_without_fallback(client, lineup, options):
     assert post_lineup(client, lineup, **options).status_code == 422
     assert client.get("/api/matches").json()["matches"] == []
+
+
+@pytest.mark.parametrize("body", [
+    {"lineup": [{"slot": 1, "guest_name": "Anna"}, {"slot": 2, "guest_name": "   "}]},
+    {"lineup": [{"slot": 1, "guest_name": "Anna "}, {"slot": 2, "guest_name": "Anna"}]},
+    {"players": ["Anna", "   "]},
+    {"players": ["Anna ", "Anna"]},
+])
+def test_empty_or_duplicate_guest_after_trim_is_rejected_by_server(client, body):
+    result = client.post("/api/matches", json=body, headers=SAME)
+    assert result.status_code == 422, result.text
+    assert client.get("/api/matches").json()["matches"] == []
+
+
+def test_trimmed_guest_cannot_duplicate_profile_name(client):
+    pid = profile(client, "Anna")["profile_id"]
+    result = post_lineup(client, [{"slot": 1, "profile_id": pid}, {"slot": 2, "guest_name": "Anna "}])
+    assert result.status_code == 422 and result.json()["detail"] == "duplicate_players"
+    assert client.get("/api/matches").json()["matches"] == []
+
+
+@pytest.mark.parametrize("body", [
+    {"lineup": [{"slot": 1, "guest_name": "\ufeff Anna "}, {"slot": 2, "guest_name": "anna"}]},
+    {"players": ["\ufeff Anna ", "anna"], "profiles": {"\ufeff Anna ": None, "anna": None}},
+])
+def test_guest_trim_matches_browser_and_keeps_case_significant(client, body):
+    result = client.post("/api/matches", json=body, headers=SAME)
+    assert result.status_code == 201, result.text
+    config = client.get(f"/api/matches/{result.json()['match_id']}/config").json()
+    assert config["players"] == ["Anna", "anna"]
+    assert config["profiles"] == {"Anna": None, "anna": None}
 
 
 @pytest.mark.parametrize("mutation", ["archive", "delete"])

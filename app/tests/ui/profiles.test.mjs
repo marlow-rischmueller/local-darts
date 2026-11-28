@@ -23,7 +23,7 @@ function control(textContent = "") {
   };
 }
 
-async function setup(t) {
+async function setup(t, last = { players: ["Gast", "Anna"], profiles: { Gast: null, Anna: "anna" } }) {
   const previousDocument = globalThis.document;
   globalThis.document = { querySelectorAll: () => [] };
   t.after(() => { globalThis.document = previousDocument; });
@@ -39,6 +39,7 @@ async function setup(t) {
   let profiles = [ANNA];
   let pendingCatalog = null;
   const posted = [];
+  const entered = [];
   const ui = createProfileUI({
     $,
     api: async (method, path, body) => {
@@ -47,7 +48,7 @@ async function setup(t) {
         return { code: 200, data: { profiles, avatars: [] } };
       }
       if (path === "/api/match-setup/last") {
-        return { code: 200, data: { ...RULES, players: ["Gast", "Anna"], profiles: { Gast: null, Anna: "anna" } } };
+        return { code: 200, data: { ...RULES, ...last } };
       }
       assert.equal(method, "POST");
       posted.push(body);
@@ -55,11 +56,13 @@ async function setup(t) {
         (row) => row.profile_id === place.profile_id && !row.archived));
       if (bad) return { code: 409, data: { detail: "profile_unavailable", slot: bad.slot,
         reason: profiles.some((row) => row.profile_id === bad.profile_id) ? "archived" : "missing" } };
+      const guests = body.lineup.filter((place) => "guest_name" in place).map((place) => place.guest_name);
+      if (new Set(guests).size !== guests.length) return { code: 422, data: { detail: "duplicate_players" } };
       return { code: 201, data: { match_id: "m" } };
     },
     el: (_tag, _class, text) => control(text),
     show: (node, text) => { node.textContent = text; },
-    enterMatch() {},
+    enterMatch(id) { entered.push(id); },
   });
   ui.setup();
   await ui.refreshStart();
@@ -84,6 +87,7 @@ async function setup(t) {
     },
     submit: () => start.events.submit({ preventDefault() {} }),
     posted,
+    entered,
   };
 }
 
@@ -132,4 +136,27 @@ test("Wie zuletzt sendet archivierte UUID und zeigt die Serverantwort am Platz",
   $("p2").value = "Ersatz";
   await submit();
   assert.deepEqual(posted[1].lineup, [{ slot: 1, guest_name: "Gast" }, { slot: 2, guest_name: "Ersatz" }]);
+});
+
+test("Gastnamen werden getrimmt, leere Plätze entfallen und doppelte Namen bleiben Serverentscheidung", async (t) => {
+  const { $, submit, posted, entered } = await setup(t);
+  $("p1").value = "Anna ";
+  $("p2").value = "   ";
+  $("p4").value = " anna ";
+  await submit();
+  assert.deepEqual(posted[0].lineup, [{ slot: 1, guest_name: "Anna" }, { slot: 4, guest_name: "anna" }]);
+  assert.equal(entered.length, 1);
+  $("p2").value = "Anna";
+  await submit();
+  assert.deepEqual(posted[1].lineup, [
+    { slot: 1, guest_name: "Anna" }, { slot: 2, guest_name: "Anna" }, { slot: 4, guest_name: "anna" },
+  ]);
+  assert.equal(entered.length, 1);
+  assert.equal($("start-msg").textContent, "Spielernamen müssen verschieden sein.");
+});
+
+test("Wie zuletzt trimmt auch die gespeicherten Gastnamen eines Altspiels", async (t) => {
+  const { $, posted } = await setup(t, { players: ["Anna ", "   ", "Ben"] });
+  await $("start-last").events.click();
+  assert.deepEqual(posted[0].lineup, [{ slot: 1, guest_name: "Anna" }, { slot: 3, guest_name: "Ben" }]);
 });
