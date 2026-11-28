@@ -147,6 +147,19 @@ test("Wie zuletzt sendet archivierte UUID und zeigt die Serverantwort am Platz",
   assert.deepEqual(posted[1].lineup, [{ slot: 1, guest_name: "Gast" }, { slot: 2, guest_name: "Ersatz" }]);
 });
 
+test("Nach Wie zuletzt und der Rückkehr zum Start kann Ben aus der Aufstellung entfernt werden", async (t) => {
+  const { $, setGuest, refresh, submit, posted, entered } = await setup(t, { players: ["Anna", "Ben"] });
+  await $("start-last").events.click();
+  assert.deepEqual(posted[0].lineup, [{ slot: 1, guest_name: "Anna" }, { slot: 2, guest_name: "Ben" }]);
+  assert.equal(entered.length, 1);
+  await refresh([ANNA]); // „Neues 501“ lädt den Katalog für dasselbe Formular neu.
+  assert.equal($("p2").value, "Ben");
+  setGuest(2, "");
+  await submit();
+  assert.deepEqual(posted[1].lineup, [{ slot: 1, guest_name: "Anna" }]);
+  assert.equal(entered.length, 2);
+});
+
 test("Leerzeichenplätze und doppelte Gastnamen bleiben Serverentscheidung", async (t) => {
   const { $, submit, posted, entered } = await setup(t);
   $("p1").value = "Anna ";
@@ -185,9 +198,24 @@ for (const empty of ["", "   "]) {
     await submit();
     assert.deepEqual(posted[1].lineup, places);
     assert.deepEqual(entered, []);
+    setGuest(2, "");
+    await submit();
+    assert.deepEqual(posted[2].lineup, [places[0], places[2]]);
+    assert.equal(entered.length, 1);
     setGuest(2, "Clara");
     await submit();
-    assert.deepEqual(posted[2].lineup, [places[0], { slot: 2, guest_name: "Clara" }, places[2]]);
-    assert.equal(entered.length, 1);
+    assert.deepEqual(posted[3].lineup, [places[0], { slot: 2, guest_name: "Clara" }, places[2]]);
+    assert.equal(entered.length, 2);
   });
 }
+
+test("Eine geänderte Spielerauswahl übernimmt keinen alten Leerplatz", async (t) => {
+  const { $, setSlot, submit, posted, entered } = await setup(t, { players: ["Gast", ""] });
+  await $("start-last").events.click();
+  assert.equal($("profile-error-2").textContent, "Gastname fehlt – bitte eingeben");
+  setSlot("anna");
+  setSlot("");
+  await submit();
+  assert.deepEqual(posted[1].lineup, [{ slot: 1, guest_name: "Gast" }]);
+  assert.equal(entered.length, 1);
+});
