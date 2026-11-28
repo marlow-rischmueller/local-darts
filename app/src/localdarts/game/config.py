@@ -1,9 +1,12 @@
 """Konfiguration einer X01-Partie, Teil der Historie jedes Matches."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
+from uuid import UUID
 
 from .dart import Segment
+from .events import FrozenMapping
 
 START_SCORES = (301, 501, 701)
 MAX_PLAYERS = 4
@@ -42,6 +45,7 @@ class MatchConfig:
     legs_to_win_set: int = 1
     sets_to_win_match: int = 1
     rules_version: str = "x01-v1"
+    profiles: Mapping[str, str | None] | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= len(self.players) <= MAX_PLAYERS:
@@ -52,9 +56,18 @@ class MatchConfig:
             raise ValueError(f"Startwert muss in {START_SCORES} liegen")
         if self.legs_to_win_set < 1 or self.sets_to_win_match < 1:
             raise ValueError("Leg- und Set-Ziel müssen positiv sein")
+        if self.profiles is not None:
+            if not isinstance(self.profiles, Mapping) or self.profiles.keys() != set(self.players):
+                raise ValueError("Profilzuordnung muss alle Spieler enthalten")
+            ids = [pid for pid in self.profiles.values() if pid is not None]
+            if any(not isinstance(pid, str) or str(UUID(pid)) != pid for pid in ids):
+                raise ValueError("Ungültige Profil-ID")
+            if len(ids) != len(set(ids)):
+                raise ValueError("Ein Profil darf nur einmal pro Match vorkommen")
+            object.__setattr__(self, "profiles", FrozenMapping(self.profiles))
 
     def to_data(self) -> dict:
-        return {
+        data = {
             "match_id": self.match_id,
             "players": list(self.players),
             "start_score": self.start_score,
@@ -64,6 +77,9 @@ class MatchConfig:
             "sets_to_win_match": self.sets_to_win_match,
             "rules_version": self.rules_version,
         }
+        if self.profiles is not None:
+            data["profiles"] = dict(self.profiles)
+        return data
 
     @classmethod
     def from_data(cls, data: dict) -> "MatchConfig":
