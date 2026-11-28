@@ -227,7 +227,10 @@ def test_real_database_replay(tmp_path):
     if not data_root:
         pytest.skip("LOCALDARTS_LIVE501_DATA fehlt")
 
-    source = Path(data_root) / "localdarts.db"
+    # Live-Datenstamm: Server-Datenbank liegt unter app/ (tools\Start-Live501.ps1); flacher Datenstamm ebenfalls zulässig.
+    root = Path(data_root)
+    source = next((p for p in (root / "app" / "localdarts.db", root / "localdarts.db") if p.is_file()),
+                  root / "app" / "localdarts.db")
     assert source.is_file(), f"Keine Datenbank unter {source}"
     wal = source.with_name(source.name + "-wal")
 
