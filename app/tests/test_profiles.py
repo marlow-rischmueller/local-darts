@@ -284,6 +284,42 @@ def test_guest_trim_matches_browser_and_keeps_case_significant(client, body):
     assert config["profiles"] == {"Anna": None, "anna": None}
 
 
+@pytest.mark.parametrize("name", ["", "   "])
+def test_empty_guest_names_report_the_submitted_slot(client, name):
+    reply = post_lineup(client, [{"slot": 1, "guest_name": "Anna"}, {"slot": 4, "guest_name": name}])
+    assert reply.status_code == 422
+    assert reply.json() == {"detail": "empty_guest_name", "slot": 4}
+    legacy = client.post("/api/matches", json={"players": ["Anna", name, "Ben"]}, headers=SAME)
+    assert legacy.status_code == 422
+    assert legacy.json() == {"detail": "empty_guest_name", "slot": 2}
+    assert client.get("/api/matches").json()["matches"] == []
+
+
+@pytest.mark.parametrize("at", ["gestern", float("inf"), True])
+def test_profile_writers_reject_invalid_times_without_replacing_valid_history(client, tmp_path, at):
+    store = client.app.state.matches.store
+    valid = profile(client, "Anna")
+    with pytest.raises(ValueError, match="created_at"):
+        store.create_profile({"name": "Ben", "avatar": "star", "prefs": {}}, at)
+    with pytest.raises(ValueError, match="at"):
+        store.update_profile(valid["profile_id"], {"avatar": "star"}, at)
+    with pytest.raises(ValueError, match="at"):
+        store.delete_profile(valid["profile_id"], at)
+    assert setup_info(client)["profiles"] == [valid]
+    assert len(audit(tmp_path / "localdarts.db")) == 1
+
+
+def test_profile_writer_rejects_id_outside_api_uuid_format(client, tmp_path, monkeypatch):
+    from localdarts.storage import profiles as profile_storage
+
+    monkeypatch.setattr(profile_storage, "uuid4", lambda: "anna")
+    store = client.app.state.matches.store
+    with pytest.raises(ValueError, match="profile_id"):
+        store.create_profile({"name": "Anna", "avatar": "star", "prefs": {}}, 1000.0)
+    assert setup_info(client)["profiles"] == []
+    assert audit(tmp_path / "localdarts.db") == []
+
+
 @pytest.mark.parametrize("mutation", ["archive", "delete"])
 @pytest.mark.parametrize("first_operation", ["start", "mutation"])
 def test_lineup_start_and_profile_mutation_are_atomic(client, monkeypatch, mutation, first_operation):

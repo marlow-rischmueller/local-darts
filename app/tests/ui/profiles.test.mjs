@@ -56,8 +56,12 @@ async function setup(t, last = { players: ["Gast", "Anna"], profiles: { Gast: nu
         (row) => row.profile_id === place.profile_id && !row.archived));
       if (bad) return { code: 409, data: { detail: "profile_unavailable", slot: bad.slot,
         reason: profiles.some((row) => row.profile_id === bad.profile_id) ? "archived" : "missing" } };
-      const guests = body.lineup.filter((place) => "guest_name" in place).map((place) => place.guest_name);
-      if (new Set(guests).size !== guests.length) return { code: 422, data: { detail: "duplicate_players" } };
+      const guests = body.lineup.filter((place) => "guest_name" in place);
+      const empty = guests.find((place) => !place.guest_name.trim());
+      if (empty) return { code: 422, data: { detail: "empty_guest_name", slot: empty.slot } };
+      if (new Set(guests.map((place) => place.guest_name.trim())).size !== guests.length) {
+        return { code: 422, data: { detail: "duplicate_players" } };
+      }
       return { code: 201, data: { match_id: "m" } };
     },
     el: (_tag, _class, text) => control(text),
@@ -71,6 +75,11 @@ async function setup(t, last = { players: ["Gast", "Anna"], profiles: { Gast: nu
     setSlot(value) {
       $("profile2").value = value;
       start.events.change({ target: $("profile2") });
+    },
+    setGuest(slot, value) {
+      const target = $(`p${slot}`);
+      target.value = value;
+      start.events.input?.({ target });
     },
     async refresh(rows) {
       profiles = rows;
@@ -138,25 +147,47 @@ test("Wie zuletzt sendet archivierte UUID und zeigt die Serverantwort am Platz",
   assert.deepEqual(posted[1].lineup, [{ slot: 1, guest_name: "Gast" }, { slot: 2, guest_name: "Ersatz" }]);
 });
 
-test("Gastnamen werden getrimmt, leere Plätze entfallen und doppelte Namen bleiben Serverentscheidung", async (t) => {
+test("Leerzeichenplätze und doppelte Gastnamen bleiben Serverentscheidung", async (t) => {
   const { $, submit, posted, entered } = await setup(t);
   $("p1").value = "Anna ";
   $("p2").value = "   ";
   $("p4").value = " anna ";
   await submit();
-  assert.deepEqual(posted[0].lineup, [{ slot: 1, guest_name: "Anna" }, { slot: 4, guest_name: "anna" }]);
+  assert.deepEqual(posted[0].lineup, [
+    { slot: 1, guest_name: "Anna " }, { slot: 2, guest_name: "   " }, { slot: 4, guest_name: " anna " },
+  ]);
+  assert.equal(entered.length, 0);
+  assert.equal($("profile-error-2").textContent, "Gastname fehlt – bitte eingeben");
+  assert.equal($("p2").attributes.get("aria-invalid"), "true");
+  $("p2").value = "";
+  await submit();
+  assert.deepEqual(posted[1].lineup, [{ slot: 1, guest_name: "Anna " }, { slot: 4, guest_name: " anna " }]);
   assert.equal(entered.length, 1);
   $("p2").value = "Anna";
   await submit();
-  assert.deepEqual(posted[1].lineup, [
-    { slot: 1, guest_name: "Anna" }, { slot: 2, guest_name: "Anna" }, { slot: 4, guest_name: "anna" },
+  assert.deepEqual(posted[2].lineup, [
+    { slot: 1, guest_name: "Anna " }, { slot: 2, guest_name: "Anna" }, { slot: 4, guest_name: " anna " },
   ]);
   assert.equal(entered.length, 1);
   assert.equal($("start-msg").textContent, "Spielernamen müssen verschieden sein.");
 });
 
-test("Wie zuletzt trimmt auch die gespeicherten Gastnamen eines Altspiels", async (t) => {
-  const { $, posted } = await setup(t, { players: ["Anna ", "   ", "Ben"] });
-  await $("start-last").events.click();
-  assert.deepEqual(posted[0].lineup, [{ slot: 1, guest_name: "Anna" }, { slot: 3, guest_name: "Ben" }]);
-});
+for (const empty of ["", "   "]) {
+  test(`Wie zuletzt sendet auch den ungültigen Gastplatz (${JSON.stringify(empty)})`, async (t) => {
+    const { $, setGuest, submit, posted, entered } = await setup(t, { players: ["Anna ", empty, "Ben"] });
+    const places = [
+      { slot: 1, guest_name: "Anna " }, { slot: 2, guest_name: empty }, { slot: 3, guest_name: "Ben" },
+    ];
+    await $("start-last").events.click();
+    assert.deepEqual(posted[0].lineup, places);
+    assert.deepEqual(entered, []);
+    assert.equal($("profile-error-2").textContent, "Gastname fehlt – bitte eingeben");
+    await submit();
+    assert.deepEqual(posted[1].lineup, places);
+    assert.deepEqual(entered, []);
+    setGuest(2, "Clara");
+    await submit();
+    assert.deepEqual(posted[2].lineup, [places[0], { slot: 2, guest_name: "Clara" }, places[2]]);
+    assert.equal(entered.length, 1);
+  });
+}
