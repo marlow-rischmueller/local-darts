@@ -307,7 +307,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.2a IMPL fertig (Codex `01a2218a…`): `824fe1c` Tests, `c44cdfe` WIP, `af662f0` Persistenz/API (Schema 3 additiv, `profiles`, `profile_log`, `MATCH_STARTED.profiles`), `95c3134` UI/Schnellstart. Echt-DB-Kopien: 14 Spiele/832 Events identisch.
 - F3.2a-Review 1: FREIGABE nein – (H) Store speichert Startereignis, das Replay ablehnt; (M) Backup-Prüfung Profil↔Log; (M) UI leert Platz bei Archivierung still. Suite gestoppt (Code ändert sich).
 - F3.2a Nachbesserung 2 `76b0c89`; Review 2 FREIGABE nein (Startsperre hängt an Katalog-Aktualität; Backup-Prüfung Einzelfelder). → **E-88** (E-45-Ansatzwechsel): Server einzige Prüfinstanz für Aufstellung, Backup-Prüfung als vollständige Log-Faltung.
-- **Laufend:** Nachbesserung 3 `f32a-impl-3.md` (Resume `01a2218a…`); Suite gestoppt. Danach Review 3 frisch + Suite. HW1 wartet auf „HW1 bereit“.
+- F3.2a Nachbesserung 3 (E-88) `e4b23c8`/`4a13399`; Review 3 FREIGABE nein, aber Vorbefunde grundsätzlich abgedeckt; neu: Faltung ohne Schreibpfad-Validierung (prefs 777), Leerzeichen-Gastname. Neue Fehlerklassen, kein Flickmuster → gezielte Nachbesserung 4 (`f32a-impl-4.md`). Suite gestoppt.
+- **Laufend:** F3.2a Nachbesserung 4. Danach Review 4 frisch + Suite. HW1 wartet auf „HW1 bereit“.
 - Speicher (28.11.): C: 29 GB frei; Plan `docs/analysen/speicher-bereinigung-2026-11-28.md` (≈ 70 GB Test-Temp aus eigenem `--basetemp` je Datei, 13,4 GB `pk16j` audit-inputs). Gruppe 1 freigegeben und gelöscht (frei 99,8 GB); Rest bleibt bis Gesamtprüfung `.local`. Ab sofort kein eigenes `--basetemp`.
 - **Reihenfolge danach:** HW1-Werkzeug (Codex, `.local/prompts/hw1-tool-1.md`, Worktree `hw1`) → T2-Review frisch → HW1-Werkzeug Manager-Prüfung + Merge → T1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
