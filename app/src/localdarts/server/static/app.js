@@ -295,7 +295,7 @@ function pollExportStatus(matchId, update, failureDeadline = Infinity) {
       if (response.code === 200) {
         if (!update(response.data)) return;
         retry = hasExportStatus(response.data, "not_saved");
-        failureDeadline = retry
+        failureDeadline = retry && !hasExportStatus(response.data, "pending")
           ? Math.min(failureDeadline, performance.now() + EXPORT_STATUS_RETRY_WINDOW_MS)
           : Infinity;
       }

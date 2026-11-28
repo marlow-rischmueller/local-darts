@@ -224,6 +224,37 @@ test("404 beendet die Abfrage im offenen Spiel mit demselben neutralen Hinweis",
 });
 
 for (const finished of [false, true]) {
+  test(`Ausstehende Bestätigung hält die Exportabfrage offen (${finished ? "Startseite" : "Spielansicht"})`, async () => {
+    let status = { report: "not_saved", confirmation: "pending" };
+    const h = await liveHarness(state({ status: finished ? "BEENDET" : "LAEUFT" }), null, {
+      exportStatusResponse: () => status,
+    });
+    if (finished) await h.click("new-501");
+    const reads = () => h.requests.filter((r) => r.url === "/api/matches/m1/export-status").length;
+    const notice = h.nodes.get(finished ? "start-export-notice" : "export-notice");
+    await h.advanceTime(1000);
+    assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport steht aus/);
+    await h.advanceTime(11 * 60_000);
+
+    const beforeFailure = reads();
+    status = { ...status, confirmation: "not_saved" };
+    await h.advanceTime(30_000);
+    assert.equal(reads(), beforeFailure + 1, "Die Abfrage läuft nach elf Minuten im 30-Sekunden-Takt weiter");
+    assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
+    assert.doesNotMatch(notice.textContent, /steht aus/);
+
+    await h.advanceTime(9 * 60_000);
+    const beforeDeadline = reads();
+    await h.advanceTime(30_000);
+    assert.equal(reads(), beforeDeadline + 1, "Mit dem zweiten Fehler beginnt die Zehn-Minuten-Frist");
+    await h.advanceTime(60_000);
+    const settled = reads();
+    await h.advanceTime(60_000);
+    assert.equal(reads(), settled);
+    assert.equal(notice.hidden, false);
+    assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
+  });
+
   test(`Dauerhafter Exportfehler endet nach zehn Minuten mit Hinweis (${finished ? "Startseite" : "Spielansicht"})`, async () => {
     const status = { report: "not_saved", confirmation: "not_saved" };
     const h = await liveHarness(state({ status: finished ? "BEENDET" : "LAEUFT" }), null, {
