@@ -251,6 +251,8 @@ auf Feature-Branches; keine Produktivinstallation, kein Push oder Merge nach mai
   P1.4 → P1.2a → P1.1 (heute ohne Nutzerwirkung).
 - Verworfen: Zusammenfassung in DB cachen (Schemaänderung, Invalidierung, hilft `load_match`/Backup nicht), In-Memory-Cache
   (nur warm), lazy Neuberechnung bei `view()` (Ablehnungsprüfung liest Zustand mitten im Replay).
+- Nachtrag S1-Review 1 (28.11., Manager): Wertgleichheit bestätigt. Befund „wiederholtes Buchen+Entfernen im selben offenen Visit bleibt quadratisch“ **angenommen**: Basis `6d1dbda` dort ebenso quadratisch, real nur wenige entfernte Darts je Visit; Ziel gilt für reguläre Logs. Verworfen: entfernte Darts aus der Visit-Wertung auslagern (Eingriff in `Scoreboard.play`, Risiko ohne Nutzen). Testlücken (Matchende/Checkout-Edit im Fuzz, `test_live501_requirements.py` im Sammeltreiber) werden geschlossen.
+
 ## E-77 (23.11.2026, Nutzerauftrag): Fertigstellung mit Claude-Subagenten während Codex-Limit
 Quelle: `docs/quellen/Nutzerauftrag_2026-11-23_Fertigstellung.md` (wörtlich). Ergänzt E-66; ersetzt für die Dauer des
 Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `codex-limit-warten`).
