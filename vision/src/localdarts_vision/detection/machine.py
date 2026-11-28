@@ -386,12 +386,18 @@ class DetectionMachine:
         counts = {}
         for cid in self._calibrations:
             region, pixels = self._motion_region(cid, current[cid].shape[:2], after[cid].shape[:2])
-            changed = (self._difference(before[cid], after[cid]) > threshold) & region
+            changed = self._difference(before[cid], after[cid]) > threshold
+            if region is not None:
+                changed &= region
             counts[cid] = (int(np.count_nonzero(changed)), pixels)
         return counts
 
-    def _motion_region(self, cid: str, shape: tuple[int, int], reduced_shape: tuple[int, int]):
+    def _motion_region(self, cid: str, shape: tuple[int, int],
+                       reduced_shape: tuple[int, int]) -> tuple[np.ndarray | None, int]:
         calibration = self._motion_calibrations.get(cid, self._calibrations[cid])
+        if calibration is None:
+            # Für reine Bewegungsvergleiche ohne Kalibrierung bleibt das ganze Bild maßgeblich.
+            return None, math.prod(reduced_shape)
         if isinstance(calibration, SessionCalibration):
             calibration = calibration.calibration
         h = calibration.mapping_homography
