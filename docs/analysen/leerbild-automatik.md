@@ -59,3 +59,14 @@ Kleines CNN je Kamera auf Board-Ausschnitt; Trainingsdaten aus Captures (≥ 282
    nachspielen; Kennzahlen Fehlannahmen, Fehlablehnungen, Zeit bis Freigabe; Randband-Fälle zählen.
 3. Bei gutem Ergebnis: Nutzerentscheidung M1; danach Lichtmessung am Board (nach Bereitschaftsmeldung).
 4. M2 erst nach M1 und nur, wenn Klicks bei Spielwechseln dann noch stören.
+
+## Ergebnis A1 (28.11.2026, REPLAY, Bericht `.local/a1-autofreigabe/BERICHT.md`, Werkzeug `vision/tools/autofreigabe_replay.py`)
+- 11 Sitzungen mit Captures (441 Paare, 597 Bildzeitpunkte); 112 Versuche mit belegter Ruhe: 0 Fehlannahmen, 0 Fehlablehnungen
+  **nach vorhandenen Labels** – 109+2 leer (überwiegend schwache Labels: historische LEER-Ereignisse), 1 Hand (von allen drei
+  Kameras gesperrt). Nur 3 belegte Bildsätze im Proxy (alle abgelehnt), Zonen unbekannt; 5 akzeptierte Sätze unklar.
+- Veto-Rechenzeit Median 1,88 s, p95 1,98 s je Versuch (dieser Rechner, REPLAY).
+- Schlusstor E-83/E-84 nicht nachspielbar (Captures sind ereignisgebundene Einzelpaare, kein Bildstrom); Zeit bis Freigabe offen.
+- Folgerung: Die vorhandenen Daten belegen M1 **nicht** ausreichend (zu wenige belegte Fälle, keine Zonen 170–230 mm, kein
+  Lichtwechsel). Für eine Entscheidung nötig: gezielte Aufnahmesitzung mit dem Nutzer (Hardware, nach Bereitschaftsmeldung) –
+  kontinuierlicher Strom bei leerem Board, je Zone Darts (Board, Randband 170–230 mm, außen), Hand/Arm, Lichtwechsel; am besten
+  zusammen mit der Lichtmessung P1.3. Bis dahin bleibt die manuelle Bestätigung (E-63).
