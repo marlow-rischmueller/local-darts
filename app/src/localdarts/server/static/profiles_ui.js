@@ -1,6 +1,10 @@
 const SLOTS = [1, 2, 3, 4];
 const RULE_FIELDS = ["start_score", "in_rule", "out_rule", "legs_to_win_set", "sets_to_win_match"];
 const NUMERIC_FIELDS = new Set(["start_score", "legs_to_win_set", "sets_to_win_match"]);
+const UNAVAILABLE_CHOICES = new Map([
+  ["archived", "Profil archiviert – bitte neu wählen"],
+  ["missing", "Profil nicht verfügbar – bitte neu wählen"],
+]);
 const PROFILE_MESSAGES = {
   profile_name_taken: "Dieser Profilname ist bereits vergeben.",
   profile_not_found: "Dieses Profil ist nicht mehr vorhanden.",
@@ -35,6 +39,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   const guest = (i) => field(startForm, `p${i}`);
   const selected = (i) => profiles.get(choice(i).value);
   const firstProfile = () => SLOTS.map(selected).find(Boolean);
+  const needsChoice = () => SLOTS.some((i) => UNAVAILABLE_CHOICES.has(choice(i).value));
   const editNotice = (message) => show($("profiles-msg"), message);
   const startNotice = (message) => show($("start-msg"), message);
   const avatar = (id) => icons.get(profiles.get(id)?.avatar)?.icon || "";
@@ -57,29 +62,38 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   }
 
   function syncChoices() {
-    for (const i of SLOTS) guest(i).hidden = Boolean(choice(i).value);
-    $("start-play").disabled = startBusy;
-    $("start-last").disabled = startBusy;
-    $("start-preferred").disabled = startBusy || !firstProfile();
+    for (const i of SLOTS) {
+      const select = choice(i);
+      guest(i).hidden = Boolean(select.value);
+      select.setAttribute("aria-invalid", String(UNAVAILABLE_CHOICES.has(select.value)));
+    }
+    const blocked = needsChoice();
+    $("lineup-notice").hidden = !blocked;
+    $("start-play").disabled = startBusy || blocked;
+    $("start-last").disabled = startBusy || blocked;
+    $("start-preferred").disabled = startBusy || blocked || !firstProfile();
   }
 
-  function refreshChoices() {
+  function refreshChoices(values = SLOTS.map((i) => choice(i).value)) {
     const active = [...profiles.values()].filter((row) => !row.archived)
       .sort((a, b) => a.name.localeCompare(b.name, "de"));
     const activeIds = new Set(active.map((row) => row.profile_id));
-    let removed = false;
-    for (const i of SLOTS) {
+    for (const [index, i] of SLOTS.entries()) {
       const select = choice(i);
-      const prior = select.value;
-      select.replaceChildren(option("", "Gast"), ...active.map((row) => option(row.profile_id, row.name)));
-      if (prior && !activeIds.has(prior)) {
-        guest(i).value = "";
-        removed = true;
+      let value = values[index];
+      if (value && !activeIds.has(value) && !UNAVAILABLE_CHOICES.has(value)) {
+        value = profiles.get(value)?.archived ? "archived" : "missing";
       }
-      select.value = activeIds.has(prior) ? prior : "";
+      const options = [option("", "Gast"), ...active.map((row) => option(row.profile_id, row.name))];
+      if (UNAVAILABLE_CHOICES.has(value)) {
+        const placeholder = option(value, UNAVAILABLE_CHOICES.get(value));
+        placeholder.disabled = true;
+        options.unshift(placeholder);
+      }
+      select.replaceChildren(...options);
+      select.value = value;
     }
     syncChoices();
-    return removed;
   }
 
   function showEditProfile() {
@@ -157,23 +171,21 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   function applyLast(config) {
     const savedProfiles = config.profiles || {};
     const assignments = [];
-    let missing = false;
+    const ids = [];
     for (const [index, i] of SLOTS.entries()) {
       const name = config.players[index] ?? "";
       const id = Object.hasOwn(savedProfiles, name) ? savedProfiles[name] : null;
-      const profile = profiles.get(id);
-      if (id && (!profile || profile.archived)) missing = true;
-      choice(i).value = profile && !profile.archived ? id : "";
+      ids.push(id ?? "");
       guest(i).value = id ? "" : name;
-      if (index < config.players.length) assignments.push([profile?.name ?? name, id]);
+      if (index < config.players.length) assignments.push([profiles.get(id)?.name ?? name, id]);
     }
     writeRules(startForm, config);
-    syncChoices();
-    return missing ? null : assignments;
+    refreshChoices(ids);
+    return needsChoice() ? null : assignments;
   }
 
   async function start(mode) {
-    if (startBusy) return;
+    if (startBusy || needsChoice()) return;
     startBusy = true;
     syncChoices();
     startNotice("");
@@ -184,7 +196,6 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         const result = await api("GET", "/api/match-setup/last");
         if (result.code === 404) return startNotice("Es gibt noch kein früheres Spiel.");
         if (result.code !== 200 || !await loadCatalog()) return startNotice("Letzte Spielkonfiguration konnte nicht geladen werden.");
-        refreshChoices();
         assignments = applyLast(result.data);
         if (!assignments) {
           return startNotice("Ein Profil des letzten Spiels wurde archiviert oder gelöscht. Bitte prüfe die übernommenen Spielerplätze.");
@@ -192,7 +203,8 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         rules = Object.fromEntries(RULE_FIELDS.map((name) => [name, result.data[name]]));
       } else if (mode === "preferred") {
         if (!await loadCatalog()) return startNotice("Profilregeln konnten nicht geladen werden.");
-        if (refreshChoices()) return startNotice(PROFILE_MESSAGES.profile_unavailable);
+        refreshChoices();
+        if (needsChoice()) return startNotice(PROFILE_MESSAGES.profile_unavailable);
         const profile = firstProfile();
         if (!profile) return;
         rules = profile.prefs;
@@ -227,7 +239,10 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   function setup() {
     startForm.addEventListener("submit", (event) => { event.preventDefault(); return start("form"); });
     startForm.addEventListener("change", (event) => {
-      if (SLOTS.some((i) => event.target === choice(i))) syncChoices();
+      if (SLOTS.some((i) => event.target === choice(i))) {
+        startNotice("");
+        syncChoices();
+      }
     });
     $("start-last").addEventListener("click", () => start("last"));
     $("start-preferred").addEventListener("click", () => start("preferred"));

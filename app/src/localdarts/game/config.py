@@ -83,9 +83,17 @@ class MatchConfig:
         return data
 
     @classmethod
-    def from_data(cls, data: dict) -> "MatchConfig":
+    def from_data(cls, data: Mapping, *, validate_players: bool = False) -> "MatchConfig":
         values = dict(data)
-        values["players"] = tuple(data["players"])
+        players = values["players"]
+        if "profiles" in values and values["profiles"] is None:
+            raise ValueError("Profilzuordnung muss ein Objekt sein")
+        # Neue Startereignisse brauchen eine Spielerliste. Altdaten behalten ihre bisherige Dekodierung.
+        if (validate_players or "profiles" in values) and (
+            not isinstance(players, (tuple, list)) or any(not isinstance(name, str) for name in players)
+        ):
+            raise ValueError("Spielerliste muss Spielernamen enthalten")
+        values["players"] = tuple(players)
         values["in_rule"] = InRule[data["in_rule"]]
         values["out_rule"] = OutRule[data["out_rule"]]
         return cls(**values)
