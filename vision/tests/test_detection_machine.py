@@ -503,8 +503,9 @@ def test_new_dart_after_wobble_is_still_reported() -> None:
 
 
 def _shaft(image) -> None:
-    """Kleinste realistische Struktur: Schaft 4 px breit, 120 px lang (60 px im 320x180-Bild), Kontrast 60."""
-    image[100:220, 100:104] = 160
+    """Kleinste realistische Struktur am Board: 4 × 120 px, Kontrast 60."""
+    h, w = image.shape[:2]
+    image[h // 2 - 60:h // 2 + 60, w // 2:w // 2 + 4] = 160
 
 
 def _thin_line(image) -> None:
