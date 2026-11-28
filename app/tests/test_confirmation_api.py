@@ -6,7 +6,7 @@ import sqlite3
 from uuid import uuid4
 
 from test_server_support import (  # noqa: F401
-    SAME, FakeClock, client, clock, command, dart, get_state, make_app, make_client, new_match, ok,
+    SAME, FakeClock, client, clock, command, dart, get_state, make_app, make_client, new_match, ok, wait_for_export,
 )
 import pytest
 import threading
@@ -77,10 +77,11 @@ def test_meta_enables_mode_and_verdicts_are_recorded(client, tmp_path):
     document = r.json()["confirmation"]
     assert row(document, "v0001-d1")["verdict"] == "richtig"
     assert row(document, "v0001-d1")["dart_model"] == "schwarz" and row(document, "v0001-d1")["throw_mode"] == "wurf"
+    wait_for_export(client, mid, "confirmation")
     saved = json.loads(export_file(tmp_path, mid).read_text(encoding="utf-8"))
     assert saved["schema"] == "localdarts.pk19a-confirmation/4"
     assert row(saved, "v0001-d1")["replay_truth_class"] == "bestaetigt"
-    assert r.json()["export_saved"] is True
+    assert r.json()["export_saved"] is False and r.json()["export_status"] == "pending"
 
 
 def test_meta_partial_update_keeps_other_fields_and_null_clears(client):
@@ -147,6 +148,7 @@ def test_correction_in_game_updates_export_file_and_keeps_game_rules(client, tmp
     state = ok(command(client, mid, "correct_dart", dart_id="v0001-d1", segment="S5", base_revision=rev,
                        position=[5.0, 5.0]))
     assert state["scores"]["Anna"] == 496  # Spielstand wie ohne Bestätigungsmodus
+    wait_for_export(client, mid, "confirmation")
     saved = json.loads(export_file(tmp_path, mid).read_text(encoding="utf-8"))
     assert row(saved, "v0001-d1")["verdict"] == "korrigiert" and row(saved, "v0001-d1")["confirmed_field"] == "S5"
 
@@ -213,6 +215,7 @@ def test_annotations_survive_restart_and_export_is_rebuilt(tmp_path):
         post(c, mid, {"type": "dart_verdict", "dart_id": "v0001-d1", "verdict": "richtig"})
     export_file(tmp_path, mid).unlink()  # Datei verloren (z. B. Absturz zwischen Datenbank und Datei)
     with make(tmp_path) as c2:
+        wait_for_export(c2, mid, "confirmation")
         assert export_file(tmp_path, mid).exists()  # beim Start aus der Datenbank neu geschrieben
         assert row(c2.get(f"/api/matches/{mid}/confirmation").json(), "v0001-d1")["verdict"] == "richtig"
         assert c2.post(f"/api/matches/{mid}/resume", json={}, headers=SAME).status_code == 200
@@ -226,6 +229,7 @@ def test_export_write_failure_does_not_fail_the_annotation(tmp_path):
         (tmp_path / "confirmations").write_text("blockiert")  # Verzeichnis nicht anlegbar
         r = post(c, mid, {"type": "meta", "confirmation_mode": True})
         assert r.status_code == 200 and r.json()["export_saved"] is False
+        wait_for_export(c, mid, "confirmation", "not_saved")
         ok(dart(c, mid, "T20"))  # Spiel läuft weiter
 
 
@@ -374,25 +378,25 @@ def test_verdict_without_display_basis_is_invalid(client):
 
 
 # --- Befund 5 und 6: Exportreihenfolge, Capture-Verknüpfung -----------------------------------------------
-def export_json(client, mid):
-    return json.loads((client.app.state.matches.report_dir.parent / "confirmations" / f"{mid}.json")
-                      .read_text(encoding="utf-8"))
+def export_json(client, tmp_path, mid):
+    wait_for_export(client, mid, "confirmation")
+    return json.loads(export_file(tmp_path, mid).read_text(encoding="utf-8"))
 
 
-def test_older_export_cannot_overwrite_a_newer_database_state(client):
+def test_older_export_cannot_overwrite_a_newer_database_state(client, tmp_path, monkeypatch):
     """Review-Reproduktion: A wird nach der Datenbankänderung vor dem Schreiben angehalten, B läuft vollständig."""
     mid = new_match(client)["match_id"]
     cf = client.app.state.confirmations
-    original_save = cf._save
+    original_save = conf.save_report
     entered, release = threading.Event(), threading.Event()
 
-    def gated(document):
+    def gated(directory, document):
         if document["meta"]["dart_model"] == "old" and not entered.is_set():
             entered.set()
             assert release.wait(5), "probe timeout"
-        return original_save(document)
+        return original_save(directory, document)
 
-    cf._save = gated
+    monkeypatch.setattr(conf, "save_report", gated)
     errors: list = []
 
     def run(ident, model):
@@ -403,23 +407,23 @@ def test_older_export_cannot_overwrite_a_newer_database_state(client):
 
     old = threading.Thread(target=run, args=("old", "old"))
     old.start()
-    assert entered.wait(5)
     new = threading.Thread(target=run, args=("new", "new"))
-    new.start()
-    for _ in range(100):  # B hat die Datenbank geändert (und ist ohne Sperre sogar schon fertig)
-        if cf.document(mid)["meta"]["dart_model"] == "new":
-            break
-        threading.Event().wait(0.05)
-    threading.Event().wait(0.3)
-    release.set()
+    try:
+        assert entered.wait(5)
+        new.start()
+        new.join(3)
+        assert not new.is_alive()  # auch der zweite Schreibaufruf endet vor Freigabe der Datei
+        assert cf.document(mid)["meta"]["dart_model"] == "new"
+    finally:
+        release.set()
     old.join(10)
     new.join(10)
     assert not old.is_alive() and not new.is_alive() and errors == []
     assert cf.document(mid)["meta"]["dart_model"] == "new"
-    assert export_json(client, mid)["meta"]["dart_model"] == "new"
+    assert export_json(client, tmp_path, mid)["meta"]["dart_model"] == "new"
 
 
-def test_many_concurrent_writers_end_with_the_file_equal_to_the_database(client):
+def test_many_concurrent_writers_end_with_the_file_equal_to_the_database(client, tmp_path):
     mid = new_match(client)["match_id"]
     cf = client.app.state.confirmations
     barrier = threading.Barrier(8)
@@ -436,19 +440,19 @@ def test_many_concurrent_writers_end_with_the_file_equal_to_the_database(client)
     for t in threads:
         t.join(30)
     assert not any(t.is_alive() for t in threads)
-    assert export_json(client, mid)["meta"] == cf.document(mid)["meta"]
+    assert export_json(client, tmp_path, mid)["meta"] == cf.document(mid)["meta"]
 
 
-def test_capture_link_rewrites_the_export_file(client):
+def test_capture_link_rewrites_the_export_file(client, tmp_path):
     """Review-Reproduktion: Die Bridge verknüpft nach der Veröffentlichung; die Datei muss die Referenz enthalten."""
     mid = new_match(client)["match_id"]
     r2_enable(client, mid)
     ok(dart(client, mid, "T20"))
     cf = client.app.state.confirmations
     cid = next(e.command_id for e in client.app.state.matches.store.load_events(mid) if e.type == "DART_RECORDED")
-    assert export_json(client, mid)["darts"][0]["capture"] is None
+    assert export_json(client, tmp_path, mid)["darts"][0]["capture"] is None
     assert cf.link_capture(mid, cid, {"run_id": "run1", "capture_id": "cap1"}) is True
-    on_disk = export_json(client, mid)["darts"][0]["capture"]
+    on_disk = export_json(client, tmp_path, mid)["darts"][0]["capture"]
     assert on_disk == {"run_id": "run1", "capture_id": "cap1", "row_id": "run1/cap1"}
     assert on_disk == cf.document(mid)["darts"][0]["capture"]
 
@@ -649,11 +653,11 @@ def published(monkeypatch):
 
 
 @pytest.mark.parametrize("target", ["build_confirmation", "save_report"])
-def test_export_error_never_fails_a_game_command_nor_the_publication(tmp_path, monkeypatch, published, target):
+def test_export_error_never_fails_a_game_command_nor_the_publication(client, monkeypatch, published, target):
     """NIEDRIG 3 (blockprobe4.py): jede Ausnahme im Export: Kommando 200, Veröffentlichung kommt an, Stand korrekt."""
-    client = make(tmp_path)
     mid = new_match(client)["match_id"]
     enable(client, mid)
+    wait_for_export(client, mid, "confirmation")
     before = get_state(client, mid)["revision"]
     published.clear()
     monkeypatch.setattr(conf, target, _boom)
@@ -664,53 +668,57 @@ def test_export_error_never_fails_a_game_command_nor_the_publication(tmp_path, m
     state = get_state(client, mid)
     assert state["revision"] > before
     assert state["revision"] == answer_state["revision"]
+    wait_for_export(client, mid, "confirmation", "not_saved")
 
 
-def test_failed_export_is_logged_marked_stale_and_retried_at_the_next_occasion(tmp_path, monkeypatch, caplog):
-    client = make(tmp_path)
+def test_failed_export_is_logged_marked_stale_and_retried_at_the_next_occasion(client, tmp_path, monkeypatch, caplog):
     mid = new_match(client)["match_id"]
     enable(client, mid)
-    confirmations = client.app.state.confirmations
-    assert confirmations.stale(mid) is False
+    wait_for_export(client, mid, "confirmation")
     monkeypatch.setattr(conf, "save_report", _boom)
     with caplog.at_level(logging.ERROR):
         ok(dart(client, mid, "T20"))
-    assert confirmations.stale(mid) is True
+        wait_for_export(client, mid, "confirmation", "not_saved")
     assert any("export" in rec.getMessage().lower() for rec in caplog.records), "Fehler muss protokolliert werden"
     monkeypatch.undo()
     ok(dart(client, mid, "S5"))  # nächster Anlass: Export erneut versucht
-    assert confirmations.stale(mid) is False
+    wait_for_export(client, mid, "confirmation")
     assert export_file(tmp_path, mid).exists()
     exported = export_file(tmp_path, mid).read_text(encoding="utf-8")
     assert "S5" in exported and '"T20"' in exported
 
 
-def test_export_error_after_an_annotation_still_answers_ok_with_export_saved_false(tmp_path, monkeypatch):
+def test_export_error_after_an_annotation_still_answers_ok_with_export_saved_false(client, monkeypatch):
     """Gleiche Klasse im Aufrufer `apply` (POST /confirmation): die Angabe ist gespeichert, Export nur markiert."""
-    client = make(tmp_path)
     mid = new_match(client)["match_id"]
     monkeypatch.setattr(conf, "save_report", _boom)
     r = post(client, mid, {"type": "meta", "confirmation_mode": True})
     assert r.status_code == 200, r.text
     assert r.json()["export_saved"] is False
+    assert r.json()["export_status"] == "pending"
     assert r.json()["confirmation"]["meta"]["confirmation_mode"] is True
-    assert client.app.state.confirmations.stale(mid) is True
+    wait_for_export(client, mid, "confirmation", "not_saved")
 
 
 def test_other_export_callers_swallow_everything(tmp_path, monkeypatch):
-    """`link_capture` (Bridge) und `rebuild_all` (Start) werfen nie, auch nicht bei unerwarteten Fehlern."""
-    client = make(tmp_path)
-    mid = new_match(client)["match_id"]
-    enable(client, mid)
-    confirmations = client.app.state.confirmations
-    monkeypatch.setattr(conf, "save_report", _boom)
-    ref = {"binding": 1, "capture_id": "c1", "run_id": "r", "seq": 2, "path": "x"}
-    confirmations.link_capture(mid, "cmd-1", ref)  # wirft nicht
-    confirmations.rebuild_all()  # wirft nicht
-    monkeypatch.setattr(conf, "build_confirmation", _boom)
-    confirmations.link_capture(mid, "cmd-2", ref)
-    assert confirmations.rebuild_all() == 0
-    assert confirmations.save(mid) is False
+    """Capture-Verknüpfung und Wiederaufbau beim Start bleiben auch bei unerwarteten Exportfehlern möglich."""
+    with make(tmp_path) as client:
+        mid = new_match(client)["match_id"]
+        enable(client, mid)
+        wait_for_export(client, mid, "confirmation")
+        confirmations = client.app.state.confirmations
+        monkeypatch.setattr(conf, "save_report", _boom)
+        ref = {"binding": 1, "capture_id": "c1", "run_id": "r", "seq": 2, "path": "x"}
+        assert confirmations.link_capture(mid, "cmd-1", ref) is True
+        wait_for_export(client, mid, "confirmation", "not_saved")
+        monkeypatch.setattr(conf, "build_confirmation", _boom)
+        assert confirmations.link_capture(mid, "cmd-2", ref) is True
+        wait_for_export(client, mid, "confirmation", "not_saved")
+    with make(tmp_path) as restarted:
+        wait_for_export(restarted, mid, "confirmation", "not_saved")
+        assert get_state(restarted, mid)["match_id"] == mid
+        annotations = restarted.app.state.matches.store.load_annotations(mid)
+        assert [a.key for a in annotations if a.kind == "capture_link"] == ["cmd-1", "cmd-2"]
 
 
 # === NIEDRIG 6: „Antwort ja, danach ein Dart gebucht und wieder entfernt“ (zprobe4.py Z1) =========================
@@ -747,8 +755,7 @@ def _boom_after_commit(*args, **kwargs):
     raise ZeroDivisionError("injizierter Fehler in der Ableitung")
 
 
-def test_derivation_error_after_the_commit_reports_the_saved_entry_not_a_500(tmp_path, monkeypatch):
-    client = make(tmp_path)
+def test_derivation_error_after_the_commit_reports_the_saved_entry_not_a_500(client, monkeypatch):
     mid = new_match(client)["match_id"]
     monkeypatch.setattr(conf, "build_confirmation", _boom_after_commit)
     r = post(client, mid, {"type": "meta", "confirmation_mode": True})
@@ -762,8 +769,7 @@ def test_derivation_error_after_the_commit_reports_the_saved_entry_not_a_500(tmp
     assert client.get(f"/api/matches/{mid}/confirmation").json()["meta"]["confirmation_mode"] is True
 
 
-def test_normal_answers_do_not_carry_a_notice(tmp_path):
-    client = make(tmp_path)
+def test_normal_answers_do_not_carry_a_notice(client):
     mid = new_match(client)["match_id"]
     body = enable(client, mid)
     assert body["confirmation"]["match_id"] == mid and "notice" not in body

@@ -23,7 +23,6 @@ import threading
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
 
 from localdarts.game import EventType, MatchConfig
 from localdarts.game.state import GameState
@@ -540,16 +539,14 @@ def _version(events, annotations) -> str:
 
 
 class Confirmations:
-    """Schreibt Annotationen unter dem Store-Lock (gleiche Sperre wie Spielkommandos) und pflegt die Exportdatei."""
+    """Speichert Annotationen unter demselben Store-Lock wie Spielkommandos."""
 
-    def __init__(self, store: EventStore, clock: Callable[[], float], directory: Path) -> None:
+    def __init__(self, store: EventStore, clock: Callable[[], float], request_export: Callable[[str], None]) -> None:
         self.store = store
         self.clock = clock
-        self.directory = Path(directory)
+        self._request_export = request_export
         self._mode: dict[str, bool] = {}
         self._mode_lock = threading.Lock()
-        self._export_locks: dict[str, threading.Lock] = {}
-        self._stale: set[str] = set()  # Exportdatei hinter der Datenbank (letzter Schreibversuch scheiterte)
         self._read_slots = threading.BoundedSemaphore(MAX_CONFIRMATION_READS)
 
     # --- Lesen ---------------------------------------------------------------------
@@ -558,7 +555,7 @@ class Confirmations:
         """I-B: gemeinsames, nicht wartendes Tor für beide HTTP-Leserouten, auch bei Browserabbruch.
 
         Vor dem Aufruf der Lesemethode betreten: Selbst eine dort hängende Funktion belegt höchstens zwei Threads.
-        Interne Exporte und Schreibpfade erwerben keinen Leseplatz und warten damit nie auf dieses Tor.
+        Schreibpfade erwerben keinen Leseplatz und warten damit nie auf dieses Tor.
         """
         if not self._read_slots.acquire(blocking=False):
             raise ConfirmationBusy()
@@ -625,8 +622,8 @@ class Confirmations:
         return on
 
     # --- Schreiben -----------------------------------------------------------------
-    def apply(self, match_id: str, body) -> tuple[str, dict | None, bool, str | None]:
-        """Prüft und speichert eine Angabe. Rückgabe: (ACCEPTED|DUPLICATE, Dokument, Exportdatei gespeichert, Version).
+    def apply(self, match_id: str, body) -> tuple[str, dict | None, str | None]:
+        """Prüft und speichert eine Angabe. Rückgabe: (ACCEPTED|DUPLICATE, Dokument, Version).
         Dokument und Version sind None, wenn die Angabe gespeichert wurde, die Ableitung danach aber scheiterte."""
         with self.store.lock:
             try:
@@ -640,19 +637,21 @@ class Confirmations:
             record = self.store.add_annotation(match_id, annotation_id=body.annotation_id, kind=kind, key=key,
                                                at=self.clock(), data=data)
             status = "DUPLICATE" if record is None else "ACCEPTED"
+            self._request_export(match_id)
             try:  # Die Angabe ist gespeichert: ein Fehler der Ableitung danach darf sie nie als „nicht gespeichert“ melden
                 annotations = self.store.load_annotations(match_id)
                 self._remember_mode(match_id, annotations)  # auch bei DUPLICATE: persistierter Zustand gilt
-                document = build_confirmation(events, annotations, generated_at=self.clock())
-                version = _version(events, annotations)
             except Exception:  # noqa: BLE001
                 _logger.exception("Bestätigung: Ableitung nach gespeicherter Angabe fehlgeschlagen (Spiel %s)", match_id)
-                self._mark(match_id, True)
                 with self._mode_lock:
                     self._mode.pop(match_id, None)  # Modus-Cache aus dem persistierten Zustand neu ableiten
-                return status, None, False, None
-        saved = self.export(match_id)  # schreibt den dann aktuellen Datenbankstand, serialisiert je Spiel
-        return status, document, saved, version
+                return status, None, None
+        try:
+            document = build_confirmation(events, annotations, generated_at=self.clock())
+        except Exception:
+            _logger.exception("Bestätigung: Dokument nach gespeicherter Angabe nicht ableitbar (Spiel %s)", match_id)
+            return status, None, None
+        return status, document, _version(events, annotations)
 
     def _plan(self, match_id, body, events, annotations) -> tuple[str, str, dict]:
         meta = current_meta(annotations)
@@ -719,75 +718,7 @@ class Confirmations:
                     return False  # Entscheidung aus dem persistierten Zustand
                 self.store.add_annotation(match_id, annotation_id=f"cap:{command_id}"[:200], kind="capture_link",
                                           key=command_id[:200], at=self.clock(), data=data)
+                self._request_export(match_id)
         except Exception:  # noqa: BLE001 - die Bestätigung darf das Spiel nie stören
             return False
-        self.export(match_id)  # die Exportdatei muss die Verknüpfung enthalten
         return True
-
-    # --- Exportdatei -----------------------------------------------------------------
-    def _save(self, document: dict) -> bool:
-        try:
-            save_report(self.directory, document)
-            return True
-        except (OSError, ValueError):
-            return False
-
-    def _export_lock(self, match_id: str) -> threading.Lock:
-        with self._mode_lock:
-            return self._export_locks.setdefault(match_id, threading.Lock())
-
-    def stale(self, match_id: str) -> bool:
-        """True, wenn die Exportdatei hinter der Datenbank liegt (Schreiben scheiterte; nächster Anlass versucht erneut)."""
-        with self._mode_lock:
-            return match_id in self._stale
-
-    def _mark(self, match_id: str, stale: bool) -> None:
-        with self._mode_lock:
-            (self._stale.add if stale else self._stale.discard)(match_id)
-
-    def export(self, match_id: str) -> bool:
-        """Exportdatei schreiben. Je Spiel serialisiert; der Stand wird unter der Sperre frisch aus der Datenbank
-        gelesen, so kann ein älterer Schreibvorgang nie einen neueren Stand überschreiben.
-
-        Wirft nie (Runde 5, NIEDRIG 3): Die Bestätigung darf Spielkommandos und deren Veröffentlichung nicht stören.
-        Jeder Fehler wird protokolliert und markiert den Export als veraltet (`stale`); der nächste Anlass versucht ihn
-        erneut. Ausnahme: Spiel unbekannt (kein Export nötig)."""
-        try:
-            with self._export_lock(match_id):
-                try:
-                    document = self.document(match_id)
-                except ConfirmationError:
-                    return False
-                ok = self._save(document)
-        except Exception:  # noqa: BLE001 - jede Fehlerklasse bleibt ohne Wirkung auf das Spiel
-            _logger.exception("Bestätigungsexport fehlgeschlagen (Spiel %s)", match_id)
-            ok = False
-        self._mark(match_id, not ok)
-        if not ok:
-            _logger.error("Bestätigungsexport veraltet, wird beim nächsten Anlass erneut versucht (Spiel %s)", match_id)
-        return ok
-
-    def save(self, match_id: str) -> bool:
-        """Exportdatei neu schreiben (z. B. nach Korrekturen im Spiel). Nur wenn Angaben existieren. Wirft nie."""
-        try:
-            with self.store.lock:
-                if not any(a.kind != "capture_link" for a in self.store.load_annotations(match_id)):
-                    self._mark(match_id, False)
-                    return False
-        except Exception:  # noqa: BLE001
-            _logger.exception("Bestätigungsexport: Angaben nicht lesbar (Spiel %s)", match_id)
-            self._mark(match_id, True)
-            return False
-        return self.export(match_id)
-
-    def rebuild_all(self) -> int:
-        """Beim Start: Exportdateien aller Spiele mit Angaben aus der Datenbank neu schreiben (Absturzfolge)."""
-        count = 0
-        try:
-            matches = self.store.annotated_matches()
-        except Exception:  # noqa: BLE001 - der Start darf an der Bestätigung nie scheitern
-            _logger.exception("Bestätigungsexport: Spiele mit Angaben nicht lesbar")
-            return 0
-        for match_id in matches:
-            count += bool(self.save(match_id))
-        return count

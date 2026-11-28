@@ -1,7 +1,6 @@
 """FastAPI-Anwendung: übersetzt HTTP und WebSocket in Kommandos an `GameSession`."""
 
 import asyncio
-import logging
 import sqlite3
 import threading
 import time
@@ -25,16 +24,16 @@ from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, St
 
 from .hub import Hub, Subscription
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
-from .report import build_report, report_filename, save_report, statistics_csv, statistics_from_events
+from .exports import Exports
+from .report import build_report, report_filename, statistics_csv, statistics_from_events
 from .schemas import ANNOTATION, COMMAND, NewMatch, ReferenceRecaptureRequest
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
 from .settings import Settings
 
-_logger = logging.getLogger("localdarts.server")
-
 STATIC_DIR = Path(__file__).parent / "static"
 _DB_FILE = "localdarts.db"
+EXPORT_DRAIN_TIMEOUT_S = 2.0
 _STATUS_CODES = {"ACCEPTED": 200, "DUPLICATE": 200, "REJECTED": 409, "CONFLICT": 409, "NOT_SAVED": 503}
 _ENDED = (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN)
 _STORE_ERRORS = (StorageError, sqlite3.Error, OSError)
@@ -53,20 +52,27 @@ def _invalid() -> HTTPException:
 
 def _envelope(status_code: int, status: str, reason: str, view: MatchView, report: dict | None = None) -> JSONResponse:
     content = {"status": status, "reason": reason, "state": state_json(view)}
-    headers = {"X-LocalDarts-Report": "saved" if report["saved"] else "not_saved"} if report else None
+    headers = None
+    if report:
+        status = "saved" if report["saved"] else "pending" if report.get("pending") else "not_saved"
+        headers = {"X-LocalDarts-Report": status}
     return JSONResponse(content, status_code, headers=headers)
 
 
 class _LiveSession:
     """Automatische Kommandos laufen unter demselben Lock wie HTTP-Kommandos."""
 
-    def __init__(self, session: GameSession, lock: threading.RLock) -> None:
+    def __init__(self, session: GameSession, lock: threading.RLock, on_unpublished_events: Callable[[], None]) -> None:
         self._session = session
         self._lock = lock
+        self._on_unpublished_events = on_unpublished_events
 
     def handle(self, command):
         with self._lock:
-            return self._session.handle(command)
+            outcome = self._session.handle(command)
+            if outcome.events and outcome.status != "ACCEPTED":
+                self._on_unpublished_events()  # z. B. ein gespeichertes COMMAND_REJECTED
+            return outcome
 
     def state(self) -> MatchView:
         return self._session.state()
@@ -75,39 +81,24 @@ class _LiveSession:
 class Matches:
     """Sitzungen im Speicher. Der Lock hält Änderung und Benachrichtigung in gleicher Reihenfolge."""
 
-    def __init__(self, store: EventStore, hub: Hub, clock: Callable[[], float], report_dir: Path) -> None:
+    def __init__(self, store: EventStore, hub: Hub, clock: Callable[[], float], exports: Exports) -> None:
         self.store = store
         self.hub = hub
         self.clock = clock
         self._sessions: dict[str, GameSession] = {}
-        self.report_dir = report_dir
-        self.report_status: dict[str, dict] = {}
-        self.confirmations: Confirmations | None = None  # PK-19a: Exportdatei nach Spielkommandos mitführen
+        self.exports = exports
         self._lock = threading.RLock()
 
     def _publish(self, match_id: str, view: MatchView) -> None:
-        report = self._save_report(match_id)
-        if self.confirmations is not None:
-            try:
-                self.confirmations.save(match_id)  # best effort, stört das Spiel nie
-            except Exception:  # noqa: BLE001 - zweite Sicherung: nichts darf Antwort oder Veröffentlichung verhindern
-                _logger.exception("Bestätigungsexport nach Spielkommando fehlgeschlagen (Spiel %s)", match_id)
+        self.exports.request(match_id)
+        report = self.exports.report_status(match_id)
         self.hub.publish(match_id, {"type": "state", "state": state_json(view), "report": report})
-
-    def _save_report(self, match_id: str) -> dict:
-        try:
-            report = build_report(self.store.load_events(match_id))
-            save_report(self.report_dir, report)
-            status = {"saved": True, "event_seq": report["events"][-1]["seq"]}
-        except (StorageError, sqlite3.Error, OSError, ValueError):
-            status = {"saved": False, "error": "report_not_saved"}
-        self.report_status[match_id] = status
-        return status
 
     def report(self, match_id: str) -> dict:
         with self._lock:
             self.view(match_id)  # Unknown match returns 404, never an empty report.
-            return build_report(self.store.load_events(match_id))
+            events = self.store.load_events(match_id)
+        return build_report(events)
 
     def statistics(self, match_id: str) -> dict:
         with self._lock:
@@ -153,7 +144,7 @@ class Matches:
                 raise HTTPException(409, "match_exists")
             session = GameSession.start(self.store, config, self.clock())
             self._sessions[match_id] = session
-            self._save_report(match_id)
+            self.exports.request(match_id)
             return session.state()
 
     def command(self, match_id: str, body) -> JSONResponse:
@@ -166,14 +157,14 @@ class Matches:
             code = _STATUS_CODES[outcome.status]
             if outcome.status == "ACCEPTED":
                 self._publish(match_id, view)
-            else:
-                self._save_report(match_id)
+            elif outcome.events:
+                self.exports.request(match_id)
         reason = "not_saved" if outcome.status == "NOT_SAVED" else outcome.reason  # ohne Interna
-        return _envelope(code, outcome.status, reason, view, self.report_status.get(match_id))
+        return _envelope(code, outcome.status, reason, view, self.exports.report_status(match_id))
 
     def live_session(self, match_id: str) -> _LiveSession | None:
         session = self._sessions.get(match_id)
-        return _LiveSession(session, self._lock) if session else None
+        return _LiveSession(session, self._lock, lambda: self.exports.request(match_id)) if session else None
 
     def publish_state(self, match_id: str) -> None:
         """Für Änderungen der Live-Bridge. Unter dem Lock kann kein älterer Zustand überholen."""
@@ -251,10 +242,9 @@ def create_app(
 ) -> FastAPI:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     store = EventStore(settings.data_dir / _DB_FILE)
-    matches = Matches(store, Hub(), clock, settings.data_dir / "reports")
-    confirmations = Confirmations(store, clock, settings.data_dir / EXPORT_DIR)
-    matches.confirmations = confirmations
-    confirmations.rebuild_all()  # Absturzfolge: Exportdateien aus der Datenbank neu schreiben
+    exports = Exports(store, clock, settings.data_dir / "reports", settings.data_dir / EXPORT_DIR)
+    matches = Matches(store, Hub(), clock, exports)
+    confirmations = Confirmations(store, clock, lambda match_id: exports.request(match_id, report_changed=False))
 
     def live_for_match(live: dict, match_id: str | None) -> dict:
         if match_id is not None and (not live["enabled"] or live["attached_match"] == match_id):
@@ -281,12 +271,16 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        bridge.start()
         try:
+            exports.start()
+            bridge.start()
             yield
         finally:
-            await run_in_threadpool(bridge.stop)  # vor store.close: Der Worker-Ausfall wird noch gespeichert
-            store.close()
+            try:
+                await run_in_threadpool(bridge.stop)  # Worker-Ausfall noch speichern und zum Export anmelden
+                await run_in_threadpool(exports.stop, EXPORT_DRAIN_TIMEOUT_S)
+            finally:
+                store.close()
 
     app = FastAPI(
         telemetry=_TELEMETRY_OFF,
@@ -332,7 +326,15 @@ def create_app(
     @app.get("/api/matches/{match_id}/report")
     def match_report(match_id: str) -> JSONResponse:
         report = matches.report(match_id)
-        return JSONResponse(report, headers={"Content-Disposition": f'attachment; filename="{report_filename(report["match_id"])}"'})
+        return JSONResponse(report, headers={"Content-Disposition": f'attachment; filename="{report_filename(report["match_id"])}"',
+                                             "Cache-Control": "no-store"})
+
+    @app.get("/api/matches/{match_id}/export-status")
+    def match_export_status(match_id: str) -> JSONResponse:
+        status = exports.status(match_id)
+        if status["report"] is None:
+            matches.view(match_id)
+        return JSONResponse(status, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/matches/{match_id}/stats")
     def match_stats(match_id: str) -> dict:
@@ -380,17 +382,18 @@ def create_app(
         except ValidationError:
             raise _invalid() from None
         try:
-            status, document, saved, version = confirmations.apply(match_id, parsed)
+            status, document, version = confirmations.apply(match_id, parsed)
         except ConfirmationError as exc:
             if exc.not_found:
                 raise HTTPException(404, exc.reason) from None
             return JSONResponse({"status": "REJECTED", "reason": exc.reason}, 409)
-        if document is None:  # gespeichert, Ableitung gescheitert: die Oberfläche lädt nach (kein 500 trotz Speicherung)
-            return JSONResponse({"status": status, "confirmation": None, "export_saved": False,
-                                 "notice": "gespeichert_anzeige_wird_nachgeladen"},
-                                headers={"Cache-Control": "no-store"})
-        return JSONResponse({"status": status, "confirmation": document, "export_saved": saved},
-                            headers={CONFIRMATION_VERSION: version, "Cache-Control": "no-store"})
+        result = {"status": status, "confirmation": document, "export_saved": False, "export_status": "pending"}
+        headers = {"Cache-Control": "no-store"}
+        if version is None:  # gespeichert, Ableitung gescheitert: die Oberfläche lädt nach
+            result["notice"] = "gespeichert_anzeige_wird_nachgeladen"
+        else:
+            headers[CONFIRMATION_VERSION] = version
+        return JSONResponse(result, headers=headers)
 
     @app.post("/api/matches/{match_id}/end-test")
     def end_test(match_id: str) -> dict:
@@ -457,7 +460,7 @@ def create_app(
                 return
             await websocket.accept()
             await websocket.send_json({"type": "state", "state": state,
-                                       "report": matches.report_status.get(match_id)})
+                                       "report": exports.report_status(match_id)})
             await websocket.send_json({"type": "live", "live": live_for_match(bridge.status(), match_id)})
             await _stream(websocket, subscription)
         except (WebSocketDisconnect, RuntimeError):
