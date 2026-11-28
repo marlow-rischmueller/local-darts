@@ -1,15 +1,16 @@
 """Konfiguration einer X01-Partie, Teil der Historie jedes Matches."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
-from uuid import UUID
 
 from .dart import Segment
 from .events import FrozenMapping
 
 START_SCORES = (301, 501, 701)
 MAX_PLAYERS = 4
+_PROFILE_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 class _FieldRule(Enum):
@@ -60,7 +61,7 @@ class MatchConfig:
             if not isinstance(self.profiles, Mapping) or self.profiles.keys() != set(self.players):
                 raise ValueError("Profilzuordnung muss alle Spieler enthalten")
             ids = [pid for pid in self.profiles.values() if pid is not None]
-            if any(not isinstance(pid, str) or str(UUID(pid)) != pid for pid in ids):
+            if any(not isinstance(pid, str) or not _PROFILE_UUID.fullmatch(pid) for pid in ids):
                 raise ValueError("Ungültige Profil-ID")
             if len(ids) != len(set(ids)):
                 raise ValueError("Ein Profil darf nur einmal pro Match vorkommen")

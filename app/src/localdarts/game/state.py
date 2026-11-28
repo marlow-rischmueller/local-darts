@@ -91,6 +91,7 @@ class MatchView:
     visit_phases: dict[str, VisitPhase] = field(default_factory=dict)
     out_rule: OutRule = OutRule.DOUBLE
     checkout_hint: tuple[str, ...] | None = None
+    profiles: dict[str, str | None] | None = None
 
 
 def _position(value) -> tuple[float, ...] | None:
@@ -333,6 +334,7 @@ class GameState:
         visit = self.current
         scoreboard = self.scoreboard
         running = not (self.aborted or self.finished)
+        profiles = self.config.profiles
         return MatchView(
             match_id=self.config.match_id,
             status=self._status(),
@@ -360,4 +362,5 @@ class GameState:
             visit_phases={each.visit_id: self._visit_phase(each) for each in self.visits},
             out_rule=self.config.out_rule,
             checkout_hint=self._checkout_hint(visit, scoreboard, running),
+            profiles=dict(profiles) if profiles and any(profiles.values()) else None,
         )

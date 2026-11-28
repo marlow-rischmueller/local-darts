@@ -250,7 +250,7 @@ def _check_files(gen: Path, manifest: dict, problems: list[str]) -> None:
                 problems.append(f"Nicht deklarierte Datei: {rel}")
 
 
-def _check_events(conn: sqlite3.Connection, problems: list[str]) -> None:
+def _check_events(conn: sqlite3.Connection, problems: list[str], *, check_profiles: bool = False) -> None:
     """Dieselbe Sicht wie `EventStore.load_match`: lückenlose seq, lesbare Daten, Replay gelingt."""
     if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
         problems.append("Events ohne zugehöriges Match")
@@ -259,6 +259,7 @@ def _check_events(conn: sqlite3.Connection, problems: list[str]) -> None:
         "(SELECT 1 FROM matches m WHERE m.match_id=e.match_id) LIMIT 1"
     ).fetchone() is not None:
         problems.append("Verwaiste Events ohne zugehöriges Match")
+    profile_ids = {row[0] for row in conn.execute("SELECT profile_id FROM profiles")} if check_profiles else set()
     for (match_id,) in conn.execute("SELECT match_id FROM matches ORDER BY rowid").fetchall():
         rows = conn.execute(
             "SELECT seq, type, at, command_id, data_json FROM events WHERE match_id=? ORDER BY seq",
@@ -271,9 +272,11 @@ def _check_events(conn: sqlite3.Connection, problems: list[str]) -> None:
             problems.append(f"Lücke in seq von {match_id}")
             continue
         try:
-            Match.replay(
-                tuple(Event(seq=s, type=t, at=a, command_id=c, data=json.loads(d)) for s, t, a, c, d in rows)
-            )
+            events = tuple(Event(seq=s, type=t, at=a, command_id=c, data=json.loads(d)) for s, t, a, c, d in rows)
+            Match.replay(events)
+            assignments = events[0].data.get("profiles")
+            if assignments and any(pid is not None and pid not in profile_ids for pid in assignments.values()):
+                problems.append(f"Match {match_id} verweist auf ein fehlendes Profil")
         except Exception as exc:  # noqa: BLE001 - jeder Replay-Fehler macht die Generation ungültig
             problems.append(f"Replay von {match_id} scheitert: {exc}")
 
@@ -310,12 +313,12 @@ def _check_db(path: Path, problems: list[str]) -> int | None:
             if version is not None and version > SCHEMA_VERSION:
                 problems.append(f"Schemaversion {version} ist neuer als unterstützt ({SCHEMA_VERSION})")
                 return version
-            check_version(row[0])  # nur 1 oder 2
+            check_version(row[0])
             EventStore._verify_schema(conn)
             expected_fk = [(0, 0, "matches", "match_id", "match_id", "NO ACTION", "NO ACTION", "NONE")]
             if conn.execute("PRAGMA foreign_key_list(events)").fetchall() != expected_fk:
                 problems.append("Fremdschlüsseldefinition von events weicht vom Schema ab")
-            _check_events(conn, problems)
+            _check_events(conn, problems, check_profiles=version >= 3)
             if version >= 2:
                 _check_annotations(conn, problems)
             return version

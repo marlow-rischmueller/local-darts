@@ -72,7 +72,7 @@ def test_profile_defaults_unicode_uniqueness_and_append_only_audit(client, tmp_p
     assert client.post("/api/profiles", json={"name": "Straße 🎯"}, headers=SAME).status_code == 409
     assert patch(client, pid, archived=False).json() == new
     assert delete(client, pid).status_code == 204
-    assert delete(client, pid).status_code == 404
+    assert client.delete(f"/api/profiles/{pid}", headers={**SAME, "Content-Type": "application/json"}).status_code == 404
     assert patch(client, pid, name="Weg").status_code == 404
     assert setup_info(client, "?include_archived=true")["profiles"] == [ben]
 
@@ -103,8 +103,13 @@ def test_profile_defaults_unicode_uniqueness_and_append_only_audit(client, tmp_p
 ])
 def test_invalid_create_and_patch_do_not_change_profile_log(client, tmp_path, fields):
     row = profile(client, "Anna")
-    assert client.post("/api/profiles", json={"name": "Ben", **fields}, headers=SAME).status_code == 422
-    assert patch(client, row["profile_id"], **fields).status_code == 422
+    headers = {**SAME, "Content-Type": "application/json"}
+    for method, path, payload in (
+        ("POST", "/api/profiles", {"name": "Ben", **fields}),
+        ("PATCH", f"/api/profiles/{row['profile_id']}", fields),
+    ):
+        response = client.request(method, path, content=json.dumps(payload).encode("ascii"), headers=headers)
+        assert response.status_code == 422
     assert setup_info(client)["profiles"] == [row]
     assert len(audit(tmp_path / "localdarts.db")) == 1
 
@@ -132,12 +137,13 @@ def test_profile_writes_use_existing_security_middleware(client, method, path, b
 
 def test_two_profiles_guest_resume_and_rename_keep_historical_names(tmp_path, clock):
     with make_client(make_app(tmp_path, clock)) as first:
-        assert first.get("/api/matches/last-config").status_code == 404
+        assert first.get("/api/match-setup/last").status_code == 404
         anna = profile(first, "Anna")["profile_id"]
         ben = profile(first, "Ben")["profile_id"]
         players = ["Anna", "Gast", "Ben"]
         assignment = {"Anna": anna, "Gast": None, "Ben": ben}
         state = new_match(first, players=players, profiles=assignment, match_id="runde-z", start_score=701)
+        assert state["profiles"] == assignment
         mid = state["match_id"]
         state = ok(dart(first, mid, "T20"))
         report = first.get(f"/api/matches/{mid}/report").json()
@@ -145,7 +151,7 @@ def test_two_profiles_guest_resume_and_rename_keep_historical_names(tmp_path, cl
         assert report["events"][0]["data"]["profiles"] == assignment
         config = first.get(f"/api/matches/{mid}/config").json()
         assert config["players"] == players and config["profiles"] == assignment
-        assert first.get("/api/matches/last-config").json() == config
+        assert first.get("/api/match-setup/last").json() == config
 
     with make_client(make_app(tmp_path, clock)) as second:
         assert get_state(second, mid) == state
@@ -161,8 +167,10 @@ def test_two_profiles_guest_resume_and_rename_keep_historical_names(tmp_path, cl
         assert [p["profile_id"] for p in setup_info(second)["profiles"]] == [anna]
         assert second.get(f"/api/profiles/{ben}/stats").json()["matches"] == 0
         assert delete(second, ben).status_code == 409
-        newer = new_match(second, players=["Gast"], profiles={"Gast": None}, match_id="runde-a")
-        assert second.get("/api/matches/last-config").json()["match_id"] == newer["match_id"]
+        newer = new_match(second, players=["Gast"], match_id="last-config")
+        assert second.get("/api/matches/last-config").json() == newer
+        latest = second.get("/api/match-setup/last").json()
+        assert latest["match_id"] == newer["match_id"] and latest["profiles"] == {"Gast": None}
 
 
 def test_match_creation_rejects_wrong_associations_without_persisting(client):
