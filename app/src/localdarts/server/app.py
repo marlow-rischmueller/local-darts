@@ -365,7 +365,7 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.get("/api/matches/{match_id}/stats.csv")
     def match_stats_csv(match_id: str) -> Response:
         stats = matches.statistics(match_id)
-        name = report_filename(stats["match_id"]).replace(".json", "-statistik.csv")
+        name = report_filename(stats["match_id"]).removesuffix(".json") + "-statistik.csv"
         return Response(statistics_csv(stats), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -381,7 +381,7 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             return confirmation_busy()
         except ConfirmationError as exc:
             raise HTTPException(404 if exc.not_found else 409, exc.reason) from None
-        filename = report_filename(match_id).replace(".json", "-bestaetigung.json")
+        filename = report_filename(match_id).removesuffix(".json") + "-bestaetigung.json"
         return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{filename}"',
                                                CONFIRMATION_VERSION: version, "Cache-Control": "no-store"})
 

@@ -217,9 +217,6 @@ class _MatchReader:
                 raise StorageError(f"Unbekanntes Match: {match_id}")
             return self._read(query, (match_id,))
 
-    def match_ids(self) -> tuple[str, ...]:
-        return tuple(row[0] for row in self._read("SELECT match_id FROM matches ORDER BY rowid", ()))
-
     def load_events(self, match_id: str) -> tuple[Event, ...]:
         rows = self._match_rows(
             match_id, "SELECT seq, type, at, command_id, data_json FROM events WHERE match_id=? ORDER BY seq",
@@ -627,7 +624,7 @@ class EventStore:
             raise CorruptDatabaseError(f"Replay von {match_id} scheitert: {exc}") from exc
 
     def match_ids(self) -> tuple[str, ...]:
-        return _MatchReader(self._read, self._lock).match_ids()
+        return tuple(row[0] for row in self._read("SELECT match_id FROM matches ORDER BY rowid"))
 
     def match_id_ignoring_case(self, match_id: str) -> str | None:
         # HTTP-IDs sind ASCII. Bei Altdaten mit Kollision hat die exakte ID Vorrang.

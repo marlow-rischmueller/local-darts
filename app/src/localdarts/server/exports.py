@@ -11,7 +11,6 @@ from localdarts.storage import EventStore
 from . import confirmation, report
 
 _logger = logging.getLogger("localdarts.server")
-_CASE_CONFLICT = "match_id_case_conflict"
 
 
 class Exports:
@@ -28,7 +27,6 @@ class Exports:
         self._active_match: str | None = None
         self._active: set[str] = set()
         self._results: dict[str, dict[str, str | None]] = {}
-        self._case_conflicts: set[str] = set()
         self._report_seqs: dict[str, int] = {}
         self._deadline: float | None = None
         self._stop_timed_out = False
@@ -79,8 +77,6 @@ class Exports:
     def status(self, match_id: str) -> dict:
         with self._changed:
             status = {kind: self._status(match_id, kind) for kind in ("report", "confirmation")}
-            if match_id in self._case_conflicts:
-                status["reason"] = _CASE_CONFLICT
             if self._stop_timed_out:
                 status["stop_timed_out"] = True
             return status
@@ -93,8 +89,7 @@ class Exports:
             if status == "pending":
                 return {"saved": False, "pending": True}
             if status == "not_saved":
-                reason = _CASE_CONFLICT if match_id in self._case_conflicts else "report_not_saved"
-                return {"saved": False, "error": reason}
+                return {"saved": False, "error": "report_not_saved"}
             return None
 
     def _finished(self, match_id: str, kind: str, status: str | None, seq: int | None = None) -> None:
@@ -116,35 +111,10 @@ class Exports:
                 match_id = next(iter(self._pending))
                 jobs = self._pending.pop(match_id)
                 self._active_match, self._active = match_id, jobs.copy()
-            if self._skip_case_conflict(match_id, jobs) or self._expired():
-                continue
             if "report" in jobs:
                 self._export_report(match_id)
             if not self._expired():
                 self._export_confirmation(match_id)
-
-    def _skip_case_conflict(self, match_id: str, jobs: set[str]) -> bool:
-        # Auch eine reine Bestätigungsanmeldung muss alle beteiligten Dateien schützen.
-        folded = match_id.casefold()
-        try:
-            with self._store.read_snapshot() as snapshot:
-                matches = [mid for mid in snapshot.match_ids() if mid.casefold() == folded]
-        except Exception:
-            _logger.exception("Match-IDs für Export nicht lesbar (Spiel %s)", match_id)
-            for kind in jobs:
-                self._finished(match_id, kind, "not_saved")
-            return True
-
-        with self._changed:
-            if len(matches) < 2:
-                self._case_conflicts.discard(match_id)
-                return False
-            self._case_conflicts.update(matches)
-            for mid in matches:
-                self._pending.pop(mid, None)
-                self._results[mid] = {"report": "not_saved", "confirmation": "not_saved"}
-            self._active.clear()
-        return True
 
     def _export_report(self, match_id: str) -> None:
         try:

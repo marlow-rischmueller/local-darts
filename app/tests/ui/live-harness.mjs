@@ -109,6 +109,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     crypto: { randomUUID },
     console,
     Date: ClockDate,
+    performance: { now: () => now },
     setTimeout: (fn, delay = 0) => { timers.set(++timerId, { fn, at: now + delay }); return timerId; },
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url, init) => {
