@@ -1,6 +1,9 @@
 """Gemeinsame Fachregeln für Profiländerungen und Sicherungsprüfung."""
 
+from math import isfinite
+
 from localdarts.game import MatchConfig
+from localdarts.game.config import is_profile_id
 
 AVATARS = (
     ("target", "Zielscheibe", "🎯"),
@@ -23,17 +26,44 @@ _RULE_FIELDS = ("start_score", "in_rule", "out_rule", "legs_to_win_set", "sets_t
 _DEFAULT_CONFIG = MatchConfig("profile", ("Profil",)).to_data()
 DEFAULT_PROFILE_PREFS = {field: _DEFAULT_CONFIG[field] for field in _RULE_FIELDS}
 _TARGET_FIELDS = ("legs_to_win_set", "sets_to_win_match")
+PROFILE_FIELDS = ("profile_id", "name", "avatar", "prefs", "created_at", "archived")
 
 
 class InvalidProfile(ValueError):
     """Ungültige Profilangabe."""
 
 
-def validate_profile_fields(name: str, avatar: str, prefs: dict) -> str:
-    """Prüft die vollständigen fachlichen Profilfelder und liefert den kanonischen Namen."""
+def validate_profile_id(value: str) -> str:
+    if not is_profile_id(value):
+        raise InvalidProfile("profile_id muss eine kanonische UUID sein")
+    return value
+
+
+def profile_timestamp(field: str, value: int | float) -> float:
+    if type(value) in (int, float):
+        try:
+            if isfinite(value):
+                return float(value)
+        except OverflowError:
+            pass
+    raise InvalidProfile(f"{field} muss eine endliche numerische Zeitangabe sein")
+
+
+def validate_profile(row: dict, *, trim_name: bool = False) -> dict:
+    """Prüft den vollständigen Profilstand vor dem Schreiben und beim Wiederherstellen."""
+    if not isinstance(row, dict) or row.keys() != set(PROFILE_FIELDS):
+        raise InvalidProfile("Unvollständiger oder ungültiger Profilstand")
+    validate_profile_id(row["profile_id"])
+    created_at = profile_timestamp("created_at", row["created_at"])
+    if type(row["archived"]) is not bool:
+        raise InvalidProfile("archived muss ein Wahrheitswert sein")
+
+    name, avatar, prefs = row["name"], row["avatar"], row["prefs"]
     if not isinstance(name, str):
         raise InvalidProfile("Name muss Text sein")
     name = name.strip()
+    if not trim_name and name != row["name"]:
+        raise InvalidProfile("Name muss getrimmt gespeichert sein")
     if not 1 <= len(name) <= 24:
         raise InvalidProfile("Name muss 1 bis 24 Zeichen lang sein")
     try:
@@ -54,4 +84,4 @@ def validate_profile_fields(name: str, avatar: str, prefs: dict) -> str:
         MatchConfig.from_data({"match_id": "profile", "players": [name], **prefs})
     except (KeyError, TypeError, ValueError) as exc:
         raise InvalidProfile(f"prefs enthalten ungültige Spielregeln: {exc}") from exc
-    return name
+    return {**row, "name": name, "created_at": created_at}

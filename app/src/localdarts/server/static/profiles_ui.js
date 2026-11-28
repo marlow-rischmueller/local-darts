@@ -23,12 +23,6 @@ function writeRules(form, rules) {
   for (const name of RULE_FIELDS) field(form, name).value = rules[name];
 }
 
-function playerAt(slot, profileId, guestName) {
-  if (profileId) return { slot, profile_id: profileId };
-  const name = guestName.trim();
-  return name ? { slot, guest_name: name } : null;
-}
-
 export function createProfileUI({ $, api, el, show, enterMatch }) {
   const startForm = $("new");
   const editForm = $("profile-form");
@@ -38,6 +32,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   let catalogRequest = null;
   let startBusy = false;
   let editBusy = false;
+  const savedGuests = new Map();
 
   const choice = (i) => field(startForm, `profile${i}`);
   const guest = (i) => field(startForm, `p${i}`);
@@ -70,7 +65,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   }
 
   function showSlotError(slot, message = "") {
-    choice(slot).setAttribute("aria-invalid", String(Boolean(message)));
+    const profileSelected = Boolean(choice(slot).value);
+    choice(slot).setAttribute("aria-invalid", String(Boolean(message) && profileSelected));
+    guest(slot).setAttribute("aria-invalid", String(Boolean(message) && !profileSelected));
     show($(`profile-error-${slot}`), message);
   }
 
@@ -157,20 +154,29 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     }
   }
 
-  function lineup() {
-    return SLOTS.map((slot) => playerAt(slot, choice(slot).value, guest(slot).value)).filter(Boolean);
+  function selectedPlace(slot) {
+    const id = choice(slot).value;
+    if (id) return { slot, profile_id: id };
+    const name = savedGuests.get(slot) ?? guest(slot).value;
+    return name || savedGuests.has(slot) ? { slot, guest_name: name } : null;
   }
 
   function applyLast(config) {
     const savedProfiles = config.profiles || {};
     const places = config.players.map((name, index) => {
       const id = Object.hasOwn(savedProfiles, name) ? savedProfiles[name] : null;
-      return playerAt(index + 1, id, name);
+      const slot = index + 1;
+      return id ? { slot, profile_id: id } : { slot, guest_name: name };
     });
-    for (const [index, slot] of SLOTS.entries()) guest(slot).value = places[index]?.guest_name ?? "";
+    savedGuests.clear();
+    for (const [index, slot] of SLOTS.entries()) {
+      const name = places[index]?.guest_name;
+      guest(slot).value = name ?? "";
+      if (name !== undefined) savedGuests.set(slot, name);
+    }
     writeRules(startForm, config);
     refreshChoices(SLOTS.map((_, index) => places[index]?.profile_id ?? ""));
-    return places.filter(Boolean);
+    return places;
   }
 
   async function start(mode) {
@@ -181,7 +187,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     for (const slot of SLOTS) showSlotError(slot);
     try {
       let rules = readRules(startForm);
-      let places = lineup();
+      let places = SLOTS.map(selectedPlace).filter(Boolean);
       if (mode === "last") {
         const result = await api("GET", "/api/match-setup/last");
         if (result.code === 404) return startNotice("Es gibt noch kein früheres Spiel.");
@@ -203,6 +209,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
           const submitted = places.find((place) => place.slot === slot);
           if (submitted?.profile_id === choice(slot).value) showSlotError(slot, message);
           else startNotice(message);
+        } else if (result.code === 422 && detail === "empty_guest_name" && SLOTS.includes(slot)) {
+          const sentName = places.find((place) => place.slot === slot)?.guest_name;
+          if (selectedPlace(slot)?.guest_name === sentName) showSlotError(slot, "Gastname fehlt – bitte eingeben");
         } else if (result.code === 422 && detail === "duplicate_players") {
           startNotice("Spielernamen müssen verschieden sein.");
         } else {
@@ -226,6 +235,14 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         showSlotError(slot);
         startNotice("");
         syncChoices();
+      }
+    });
+    startForm.addEventListener("input", (event) => {
+      const slot = SLOTS.find((i) => event.target === guest(i));
+      if (slot) {
+        // Übernommene Plätze bleiben belegt. Bei einer Eingabe gilt ab jetzt der neue Feldwert.
+        if (savedGuests.has(slot)) savedGuests.set(slot, null);
+        showSlotError(slot);
       }
     });
     $("start-last").addEventListener("click", () => start("last"));
