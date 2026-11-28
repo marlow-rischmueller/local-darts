@@ -1,11 +1,68 @@
+from hashlib import sha256
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import autofreigabe_replay as replay
+
+
+@pytest.fixture
+def label_dir(tmp_path):
+    directory = tmp_path / "labels"
+    directory.mkdir()
+    (directory / "cases-corrected.json").write_text("[]", encoding="utf-8")
+    (directory / "visual-audit.json").write_text("{}", encoding="utf-8")
+    (directory / "audit-corrections.json").write_text("[]", encoding="utf-8")
+    return directory
+
+
+@pytest.mark.parametrize("folder", ["reports", "confirmations"])
+@pytest.mark.parametrize("match_id", ["A-Match", "z-Match"])
+def test_duplicate_match_exports_stop_replay(tmp_path, label_dir, folder, match_id):
+    live = tmp_path / "live"
+    directory = live / "app" / folder
+    directory.mkdir(parents=True)
+    legacy_name = f"{match_id}.json"
+    hashed_name = f"h.{sha256(match_id.encode('utf-8')).hexdigest()}.json"
+    for row_id, name in enumerate((legacy_name, hashed_name)):
+        payload = {"match_id": match_id, "darts": [{"capture": {"row_id": row_id}}]}
+        (directory / name).write_text(json.dumps(payload), encoding="utf-8")
+
+    rules_path = Path(replay.__file__).with_name("pk16j_truth_rules.json")
+    labels, errors = replay.read_label_sources(live, label_dir, rules_path, replay.Sources())
+    assert len(errors) == 1
+    assert all(part in errors[0] for part in (folder, repr(match_id), legacy_name, hashed_name))
+    assert labels is None
+
+    with pytest.raises(SystemExit) as exc:
+        replay.run(live, tmp_path / "calibration", label_dir, tmp_path / "output")
+    assert errors[0] in str(exc.value)
+
+
+def test_unique_match_exports_load_as_before(tmp_path, label_dir):
+    live = tmp_path / "live"
+    reports = {}
+    confirmed = {}
+    for folder in ("reports", "confirmations"):
+        directory = live / "app" / folder
+        directory.mkdir(parents=True)
+        for match_id in ("match-1", "match-2"):
+            if folder == "reports":
+                payload = reports[match_id] = {"match_id": match_id}
+            else:
+                dart = confirmed[match_id] = {"capture": {"row_id": match_id}}
+                payload = {"match_id": match_id, "darts": [dart, {}]}
+            (directory / f"{match_id}.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    rules_path = Path(replay.__file__).with_name("pk16j_truth_rules.json")
+    labels, errors = replay.read_label_sources(live, label_dir, rules_path, replay.Sources())
+    assert errors == []
+    assert labels == ({}, confirmed, reports, replay.load_rules(rules_path))
 
 
 def make_point(at, generation=0, source_delay=0.0):
