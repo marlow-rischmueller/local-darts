@@ -106,6 +106,10 @@ STEPS = (
 def announce(step):
     print(f"\n=== Schritt {step.number}/{len(STEPS)} ({step.id}) | {step.duration_s} s ===")
     print(step.prompt)
+    if step.board == "belegt":
+        print("Darts von Hand stecken (nicht werfen).")
+    print("Zuerst den Zustand herstellen – dafür gibt es keine Zeitbegrenzung. Erst dann Enter: "
+          "die Aufnahme läuft danach automatisch, die Restzeit wird angezeigt.")
 
 
 class AcquisitionHealth(FrameHealth):
@@ -456,10 +460,13 @@ def capture(session, row, step, rig, assignment, contexts, clock, sleep):
             slot_start = started + elapsed
             if step.number == 12 and index and index % (5 * FPS) == 0:
                 wait_until(started + elapsed, clock, sleep)
-                print(f"{elapsed:g} s – Board-Licht jetzt {'an' if index % (10 * FPS) else 'aus'}!", flush=True)
+                print(f"\n{elapsed:g} s – Board-Licht jetzt {'an' if index % (10 * FPS) else 'aus'}!", flush=True)
             if step.number == 13 and index == 15 * FPS:
                 wait_until(started + elapsed, clock, sleep)
-                print("15 s – Raumlicht jetzt ausschalten!", flush=True)
+                print("\n15 s – Raumlicht jetzt ausschalten!", flush=True)
+            if index % FPS == 0:
+                wait_until(started + elapsed, clock, sleep)
+                print(f"\r  Aufnahme läuft – noch {step.duration_s - index // FPS:3d} s ", end="", flush=True)
             wait_until(started + elapsed + 0.5 / FPS, clock, sleep)
             frames = read_sample(rig, assignment, previous, slot_start, started + (index + 1) / FPS, clock, sleep)
             if frames is None:
@@ -471,7 +478,7 @@ def capture(session, row, step, rig, assignment, contexts, clock, sleep):
             previous = {cid: timestamp for cid, (_, timestamp) in frames.items()}
         if not writer.failed():
             wait_until(started + step.duration_s, clock, sleep)
-            print("\aAufnahme beendet.", flush=True)
+            print("\r\aAufnahme beendet.                       ", flush=True)
         row["status"] = "complete"
     except (KeyboardInterrupt, EOFError):
         row["status"] = "interrupted"
