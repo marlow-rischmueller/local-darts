@@ -115,6 +115,9 @@ class GameState:
         self.conflicts: list[str] = []
         self.seen: set[str] = set()
         self._visit_count = 0
+        # Der letzte Visit kann nach Matchende geschlossen sein. Auch dann
+        # beginnt seine Neuwertung beim Stand unmittelbar vor diesem Visit.
+        self._before_current = Scoreboard(config)
         self._rescore()
 
     @property
@@ -263,8 +266,18 @@ class GameState:
         self.armed = False
 
     def _rescore(self, reconcile: bool = False) -> None:
-        scoreboard = Scoreboard(self.config)
-        for index, visit in enumerate(self.visits):
+        if reconcile:
+            scoreboard = Scoreboard(self.config)
+            visits = self.visits
+        else:
+            scoreboard = self._before_current.copy()
+            # Entfernte Darts bleiben im Visit. Wiederholtes Buchen und Entfernen
+            # im selben offenen Visit kann deshalb weiterhin quadratisch werden.
+            visits = self.visits[-1:]
+        for index, visit in enumerate(visits):
+            if reconcile:
+                # _reconcile kann die Liste bis zu diesem Visit kürzen.
+                self._before_current = scoreboard.copy()
             scoreboard.play(visit)
             if reconcile and visit.closed:
                 if visit.checkout != visit.won:
@@ -275,6 +288,7 @@ class GameState:
                 scoreboard.close(visit)
         self.scoreboard = scoreboard
         if not scoreboard.finished and (not self.visits or self.current.closed):
+            self._before_current = scoreboard.copy()
             self._visit_count += 1
             visit = Visit(f"v{self._visit_count:04d}", scoreboard.current_player)
             scoreboard.play(visit)
