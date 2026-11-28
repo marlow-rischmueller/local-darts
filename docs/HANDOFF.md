@@ -284,6 +284,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - A1 fertig (Codex, `a1-impl-1.md`; Merge `849eabc`; Ergebnis in `docs/analysen/leerbild-automatik.md`): 112 Versuche, 0 Fehlannahmen/0 Fehlablehnungen nach Labels, aber nur 1 belegter Fall mit Ruhe → M1 mit vorhandenen Daten nicht entscheidbar; Veto 1,9 s. **Für Nutzer:** gezielte Aufnahmesitzung (Zonen, Hand, Licht) zusammen mit Lichtmessung P1.3.
 - T2-Analyse (`t2-analyse-1.md`): Wurfpfad schreibt Bericht/Bestätigung synchron (fsync) unter Matches-Lock; Lock-Inversion Export↔Store (1-s-Frist). → **E-86** Variante b (Export-Thread, je Spiel zusammengefasst).
 - Zwischenbericht an Nutzer 28.11. 01:55 gegeben (Stand, Plan, Hardwarebedarf: Lichtmessung + M1-Aufnahmesitzung + Hardwarenachweis P1.1/P1.2b/P1.2c + Autostart).
-- **Laufend:** T2 Codex Sol high frisch, Worktree `.local/worktrees/t2` (Branch `feature/t2-export-entkopplung`), Auftrag `.local/prompts/t2-impl-1.md`. Danach Review frisch, dann T1.
+- Nutzer 28.11.: **E-87** Codex-Wochenlimit → Stand sichern + Bericht, Nutzer entscheidet über Subagenten (Memory/CLAUDE.md angepasst). Hardware-Testsitzung **HW1** geplant für 29./30.11. (`docs/pakete/HW1-testsitzung.md`): A geführte Aufnahmen (Licht/M1), B Live-Checkliste, C Autostart; Werkzeug vorab.
+- **Laufend:** T2 Codex Sol high frisch, Worktree `.local/worktrees/t2`, Auftrag `.local/prompts/t2-impl-1.md`.
+- **Reihenfolge danach:** HW1-Werkzeug (Codex, `.local/prompts/hw1-tool-1.md`, Worktree `hw1`) → T2-Review frisch → HW1-Werkzeug Manager-Prüfung + Merge → T1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
   formulieren (E-83/E-84), sonst jagen Reviews Zeitfenster Runde für Runde.
