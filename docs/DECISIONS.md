@@ -406,3 +406,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   (WIP-Commit im Paket-Worktree, kein Merge ohne Freigabe), erstellt einen Bericht bis zum erreichten Stand (fertig/teilweise/
   offen, Tests, nächste Schritte) in `docs/HANDOFF.md` und an den Nutzer. Der Nutzer entscheidet über die Fortsetzung mit
   Subagenten. 5h-Limit unverändert: abwarten, dieselbe Session fortsetzen.
+- Nachtrag nach T2-Review 2 (28.11., Manager): Ein bereits begonnenes `os.replace` ist nicht abbrechbar. „Letzter Stand gewinnt“
+  wird daher über **einen Schreiber je Datenstamm** gesichert: Ein neuer Exporter desselben Datenstamms im selben Prozess schreibt
+  erst, wenn ein zurückgelassener alter Schreiber beendet ist, und meldet danach alle Spiele erneut an (Status bis dahin
+  `pending`, sichtbar). Prozessübergreifend endet der alte Schreiber mit seinem Prozess. WAL ist Voraussetzung der Entkopplung:
+  Der Store prüft den tatsächlichen Journalmodus beim Öffnen und bricht sonst mit klarer Meldung ab (lokales NTFS unterstützt WAL).
