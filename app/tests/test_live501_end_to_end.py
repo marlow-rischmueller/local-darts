@@ -9,7 +9,7 @@ import json
 from localdarts.server import Settings, create_app
 from localdarts.storage import EventStore
 from test_live_bridge import Spawner, Tick, changed_binding, wait_for
-from test_server_support import SAME, command, get_state, make_client, new_match
+from test_server_support import SAME, command, get_state, make_client, new_match, wait_for_export
 
 
 def test_complete_automatic_501_with_correction_takeout_checkout_and_rearm_for_new_game(tmp_path):
@@ -108,6 +108,7 @@ def test_complete_automatic_501_with_correction_takeout_checkout_and_rearm_for_n
         assert original["raw_segment"] == "S20" and original["segment"] == "T20"
         assert original["position"] == [0.0, 130.0]
         assert original["corrected_position"] == [0.0, 103.0] and original["uncertain"]
+        wait_for_export(client, mid, "report")
         snapshot = json.loads((tmp_path / "reports" / f"{mid}.json").read_text(encoding="utf-8"))
         assert snapshot["result"] == final
 

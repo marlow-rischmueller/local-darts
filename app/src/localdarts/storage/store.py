@@ -593,9 +593,12 @@ class EventStore:
         except (ValueError, KeyError, TypeError) as exc:
             raise CorruptDatabaseError(f"Replay von {match_id} scheitert: {exc}") from exc
 
+    def match_ids(self) -> tuple[str, ...]:
+        return tuple(row[0] for row in self._read("SELECT match_id FROM matches ORDER BY rowid"))
+
     def list_matches(self) -> tuple[MatchSummary, ...]:
         result = []
-        for (match_id,) in self._read("SELECT match_id FROM matches ORDER BY rowid"):
+        for match_id in self.match_ids():
             match = self.load_match(match_id)
             config = MatchConfig.from_data(match.events[0].data)
             result.append(MatchSummary(match_id, config.players, match.state().status, len(match.events)))

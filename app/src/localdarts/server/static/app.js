@@ -34,7 +34,7 @@ const app = {
   statsBusy: false,
   vm: null,
   live: null,
-  report: null,
+  exports: null,
   multiplier: 1,
   keys: keyEntryInit(),  // F3.8a: Tastatureingabe (logic.js keyEntry)
   keyTimer: null,
@@ -196,7 +196,7 @@ async function api(method, path, body, timeoutMs = REQUEST_TIMEOUT_MS) {
     try { r = await fetch(path, init); } catch (e) { throw ctl.signal.aborted ? timeout() : e; }
     let data = null;
     try { data = await r.json(); } catch { if (ctl.signal.aborted) throw timeout(); data = null; }
-    return { code: r.status, data, report: r.headers?.get("X-LocalDarts-Report") };
+    return { code: r.status, data };
   } finally {
     clearTimeout(timer);
   }
@@ -254,6 +254,36 @@ async function loadState() {
   return r.code;
 }
 
+let exportTimer, exportWatch;
+function watchExports(matchId) {
+  clearTimeout(exportTimer);
+  const watch = exportWatch = Symbol();
+  app.exports = null;
+  show($("export-notice"), "");
+  if (!matchId) return;
+
+  async function refresh() {
+    try {
+      const response = await api("GET", `/api/matches/${encodeURIComponent(matchId)}/export-status`);
+      if (exportWatch !== watch || response.code !== 200) return;
+      app.exports = response.data;
+      const notices = [];
+      for (const [kind, label] of [["report", "Zusatzbericht"], ["confirmation", "Bestätigungsexport"]]) {
+        if (app.exports?.[kind] === "pending") notices.push(`${label} steht aus.`);
+        if (app.exports?.[kind] === "not_saved") notices.push(`${label} nicht gespeichert. JSON-Download verfügbar.`);
+      }
+      const notice = $("export-notice");
+      const text = notices.join(" ");
+      if (notice.textContent !== text) show(notice, text);
+    } catch { /* Beim nächsten Takt erneut versuchen. */ }
+    finally {
+      if (exportWatch === watch) exportTimer = setTimeout(refresh, 1000);
+    }
+  }
+
+  exportTimer = setTimeout(refresh, 1000);
+}
+
 function invalidateLiveStatus() {
   // Configuration survives transport loss; readiness and notices need a fresh message.
   app.live = typeof app.live?.enabled === "boolean" ? { enabled: app.live.enabled } : null;
@@ -275,7 +305,7 @@ function connect() {
     if (app.socket !== ws) return;
     try {
       const msg = JSON.parse(ev.data);
-      if (msg.type === "state") { if (msg.report) app.report = msg.report; applyState(msg.state); }
+      if (msg.type === "state") applyState(msg.state);
       if (msg.type === "live") {
         app.live = msg.live;
         if (app.live?.attached_match !== app.matchId) resetReferenceRequests();
@@ -349,7 +379,6 @@ async function send(build, lockKey, cooldownMs = 0) {
     return;
   }
   const d = res.data || {};
-  if (res.report) app.report = { saved: res.report === "saved" };
   if (d.state) applyState(d.state);
   if (res.code === 200) {
     setConn(true, "Verbunden");
@@ -370,7 +399,6 @@ async function send(build, lockKey, cooldownMs = 0) {
   } else {
     show($("notice"), `Abgelehnt: ${d.reason || d.detail || res.code}`);
   }
-  if (app.report && !app.report.saved) show($("notice"), "Spiel gespeichert, Zusatzbericht nicht gespeichert. JSON-Download erneut versuchen.");
   render();
   return res.code === 200;
 }
@@ -583,7 +611,6 @@ function render() {
   flags.replaceChildren();
   flags.append(el("span", "flag", BOARD[vm.board] || ""));
   flags.append(el("span", vm.armed ? "flag" : "flag bad", vm.armed ? "Automatik bereit" : "Automatik gesperrt"));
-  if (app.report && !app.report.saved) flags.append(el("span", "flag bad", "Zusatzbericht NICHT gespeichert"));
   for (const w of vm.warnings) flags.append(el("span", "flag bad", WARNINGS[w] || w));
 
   const ended = vm.status === "BEENDET" || vm.status === "ABGEBROCHEN";
@@ -1086,7 +1113,7 @@ function applyKeyEntry(r) {
 
 function renderDiagnostics() {
   const node = $("diagnostic-json");
-  if (node) node.textContent = JSON.stringify({ match: app.state, live: app.live, report: app.report }, null, 2);
+  if (node) node.textContent = JSON.stringify({ match: app.state, live: app.live, exports: app.exports }, null, 2);
   renderCameras();
 }
 
@@ -1207,6 +1234,7 @@ function returnToStart() {
   app.vm = null;
   app.live = null;
   app.matchId = null;
+  watchExports(null);
   app.correcting = null;
   app.inputVisit = null;
   history.replaceState(null, "", location.pathname || "/");
@@ -1244,7 +1272,7 @@ function buildPad() {
     try {
       const result = await api("POST", `/api/matches/${encodeURIComponent(id)}/end-test`, {});
       if (result.code !== 200) { show($("notice"), "Testende konnte nicht bestätigt werden."); return; }
-      const reportFailed = app.report && !app.report.saved;
+      const reportFailed = app.exports?.report === "not_saved";
       const standby = result.data?.live?.standby ? " Kameras im Standby." : "";
       returnToStart();
       show($("start-msg"), `Test beendet. Spieldaten sind lokal gespeichert.${standby}${reportFailed ? " Zusatzbericht nicht gespeichert; JSON-Download erneut versuchen." : ""}`);
@@ -1376,7 +1404,7 @@ function enterMatch(id) {
   app.previousState = null;
   app.stats = null;
   app.statsRevision = null;
-  app.report = null;
+  watchExports(id);
   history.replaceState(null, "", `?match=${encodeURIComponent(id)}`);
   loadState().catch(() => {}).then(() => { if (app.matchId === id) connect(); });
 }

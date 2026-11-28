@@ -6,6 +6,7 @@ fehlendes Paket einzelne Tests rot färbt statt die Sammlung abzubrechen.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -85,6 +86,18 @@ def get_state(client: TestClient, match_id: str) -> dict:
     r = client.get(f"/api/matches/{match_id}")
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def wait_for_export(client: TestClient, match_id: str, kind: str, expected: str = "saved") -> None:
+    deadline = time.monotonic() + 5
+    while True:
+        response = client.get(f"/api/matches/{match_id}/export-status")
+        assert response.status_code == 200, response.text
+        status = response.json()[kind]
+        if status == expected:
+            return
+        assert time.monotonic() < deadline, (match_id, kind, expected, status)
+        time.sleep(0.01)
 
 
 def command(client: TestClient, match_id: str, type_: str, **fields: Any):

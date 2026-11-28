@@ -264,7 +264,8 @@ async function send(id, body) {
       text = "Gespeichert, die Anzeige wird nachgeladen.";
     } else if (r.code === 200 && r.data?.confirmation?.match_id === id) {
       ok = true;
-      text = r.data.export_saved === false ? "Gespeichert, die Exportdatei konnte aber nicht geschrieben werden." : "";
+      text = r.data.export_saved === false && r.data.export_status !== "pending"
+        ? "Gespeichert, die Exportdatei konnte aber nicht geschrieben werden." : "";
       if (id === ui.matchId) { ui.doc = r.data.confirmation; ui.version = r.version; }  // nie ein fremdes Spiel
     } else {
       text = r.code === 409 || r.code === 404 ? reasonText(r.data?.reason ?? r.data?.detail) : "Angabe nicht gespeichert.";
