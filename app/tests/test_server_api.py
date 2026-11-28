@@ -19,7 +19,7 @@ import threading
 def test_health(client):
     r = client.get("/api/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "write_failed": False}
+    assert r.json() == {"status": "ok", "write_failed": False, "backup_failed": False}
 
 
 def test_create_returns_201_with_state(client):
