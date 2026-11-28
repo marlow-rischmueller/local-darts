@@ -209,6 +209,11 @@ def _read_rows(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list:
         raise StorageError(f"Lesen fehlgeschlagen: {exc}") from exc
 
 
+def _event_from_row(row: tuple) -> Event:
+    seq, event_type, at, command_id, data_json = row
+    return Event(seq=seq, type=event_type, at=at, command_id=command_id, data=json.loads(data_json))
+
+
 class _MatchReader:
     """Gemeinsame Abfragen und Dekodierung für Store und Lesetransaktion."""
 
@@ -227,14 +232,14 @@ class _MatchReader:
             match_id, "SELECT seq, type, at, command_id, data_json FROM events WHERE match_id=? ORDER BY seq",
         )
         events = []
-        for index, (seq, etype, at, command_id, data_json) in enumerate(rows):
+        for index, row in enumerate(rows):
+            seq = row[0]
             if seq != index + 1:
                 raise CorruptDatabaseError(f"Lücke in seq von {match_id}: erwartet {index + 1}, gefunden {seq}")
             try:
-                data = json.loads(data_json)
+                events.append(_event_from_row(row))
             except ValueError as exc:
                 raise CorruptDatabaseError(f"Event {match_id}/{seq} nicht lesbar") from exc
-            events.append(Event(seq=seq, type=etype, at=at, command_id=command_id, data=data))
         if not events:
             raise CorruptDatabaseError(f"Match {match_id} ohne Events")
         return tuple(events)
@@ -535,21 +540,32 @@ class EventStore:
         ]
 
     def create_match(self, config: MatchConfig, events: Sequence[Event]) -> None:
+        events = tuple(events)
         if not events or events[0].type != EventType.MATCH_STARTED:
             raise StorageError("Erstes Event muss MATCH_STARTED sein")
         for index, event in enumerate(events):
-            if event.seq != index + 1:
+            if type(event.seq) is not int or event.seq != index + 1:
                 raise StorageError("seq muss bei 1 beginnen und lückenlos aufsteigen")
-        if events[0].data.get("profiles") != config.profiles:
-            raise StorageError("Profilzuordnung stimmt nicht mit dem Startereignis überein")
-        rows = self._rows(config.match_id, events)
+            if not isinstance(event.command_id, str):
+                raise StorageError("Event-Kommando-ID muss Text sein")
+        try:
+            rows = self._rows(config.match_id, events)
+            stored_events = tuple(_event_from_row(row[1:]) for row in rows)
+            started = MatchConfig.from_data(stored_events[0].data, validate_players=True)
+            config_json = json.dumps(config.to_data(), ensure_ascii=False, allow_nan=False, sort_keys=True)
+            started_json = json.dumps(started.to_data(), ensure_ascii=False, allow_nan=False, sort_keys=True)
+            if config_json != started_json:
+                raise ValueError("Konfiguration weicht ab")
+            Match.replay(stored_events)
+        except (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError) as exc:
+            raise StorageError(f"Startereignis oder initiales Eventlog ungültig: {exc}") from exc
 
         def work(conn):
-            if config.profiles is not None:
-                profiles.validate_assignments(conn, config.profiles)
+            if started.profiles is not None:
+                profiles.validate_assignments(conn, started.profiles)
             conn.execute(
                 "INSERT INTO matches (match_id, config_json) VALUES (?,?)",
-                (config.match_id, json.dumps(config.to_data(), ensure_ascii=False)),
+                (started.match_id, config_json),
             )
             conn.executemany(_INSERT, rows)
 

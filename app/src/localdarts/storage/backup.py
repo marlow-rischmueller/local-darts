@@ -26,6 +26,7 @@ from typing import Any
 from localdarts.game import Event, Match
 
 from .store import SCHEMA_VERSION, EventStore, RestoreInterruptedError, StorageError, check_version, parse_version
+from .profiles import check_profile_log
 
 FORMAT_VERSION = 1
 DB_NAME = "localdarts.db"
@@ -321,6 +322,8 @@ def _check_db(path: Path, problems: list[str]) -> int | None:
             _check_events(conn, problems, check_profiles=version >= 3)
             if version >= 2:
                 _check_annotations(conn, problems)
+            if version >= 3:
+                problems.extend(check_profile_log(conn))
             return version
     except (sqlite3.Error, StorageError, ValueError) as exc:
         problems.append(f"Datenbank nicht lesbar: {exc}")
@@ -348,7 +351,7 @@ def _inspect(gen: Path) -> tuple[VerifyResult, dict | None]:
 
 
 def verify_backup(path: Path) -> VerifyResult:
-    """Prüft Manifest, Prüfsummen, Vollständigkeit, SQLite-Integrität, Schema und Replay. Ändert nichts."""
+    """Prüft Manifest, Dateien, SQLite-Integrität, Schema, Replay und Profilprotokoll. Ändert nichts."""
     return _inspect(Path(path))[0]
 
 

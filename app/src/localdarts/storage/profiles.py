@@ -61,6 +61,33 @@ def list_profiles(read, include_archived: bool) -> list[dict]:
     return [_profile(row) for row in read(_SELECT + where + " ORDER BY name_key", ())]
 
 
+def check_profile_log(conn) -> list[str]:
+    """Vergleicht den aktuellen Bestand mit dem letzten protokollierten Zustand je UUID."""
+    current = {row[0]: _profile(row) for row in conn.execute(_SELECT)}
+    problems = []
+    fields = ("name", "archived", "avatar", "prefs")
+    latest = conn.execute(
+        "SELECT profile_id, kind, new_json FROM profile_log "
+        "WHERE log_id IN (SELECT MAX(log_id) FROM profile_log GROUP BY profile_id)"
+    )
+    for pid, kind, snapshot in latest:
+        row = current.pop(pid, None)
+        expected = json.loads(snapshot)
+        if kind == "delete":
+            if row is not None or expected is not None:
+                problems.append(f"profile_log für {pid}: widersprüchlicher Löschstand")
+        elif row is None:
+            problems.append(f"profile_log für {pid}: fehlendes Profil")
+        elif not isinstance(expected, dict):
+            problems.append(f"profile_log für {pid}: letzter Profilstand fehlt")
+        else:
+            different = [field for field in fields if field not in expected or _json(expected[field]) != _json(row[field])]
+            if different:
+                problems.append(f"profile_log für {pid}: abweichende Felder {', '.join(different)}")
+    problems.extend(f"profile_log für {pid}: Eintrag fehlt" for pid in current)
+    return problems
+
+
 def _require_profile(conn, pid: str) -> dict:
     row = conn.execute(_SELECT + " WHERE profile_id=?", (pid,)).fetchone()
     if row is None:
