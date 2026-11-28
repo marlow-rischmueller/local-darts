@@ -408,8 +408,16 @@ class DetectionMachine:
         y, x = np.ogrid[:height, :width]
         inverse = calibration._inverse_homography
         if projection is not None:
-            yy, xx = np.broadcast_arrays(y, x)
-            x, y = calibration.undistort(np.column_stack((xx.ravel(), yy.ravel()))).T.reshape(2, height, width)
+            # Radial pixels at the same distance share one inverse fit, regardless of direction.
+            cx, cy = projection.center_px
+            dx, dy = x - cx, y - cy
+            squared_radii, indices = np.unique(dx**2 + dy**2, return_inverse=True)
+            radii = np.sqrt(squared_radii)
+            radial_points = np.column_stack((cx + radii, np.full_like(radii, cy)))
+            undistorted_radii = calibration.undistort(radial_points)[:, 0] - cx
+            factors = np.divide(undistorted_radii, radii, out=np.ones_like(radii), where=radii > 0)
+            factor = factors[indices].reshape(shape)
+            x, y = cx + dx * factor, cy + dy * factor
         bx = inverse[0, 0] * x + inverse[0, 1] * y + inverse[0, 2]
         by = inverse[1, 0] * x + inverse[1, 1] * y + inverse[1, 2]
         scale = inverse[2, 0] * x + inverse[2, 1] * y + inverse[2, 2]
