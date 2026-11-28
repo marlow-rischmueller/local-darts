@@ -388,6 +388,8 @@ def make_worker(monkeypatch, calibration_dir):
     yield factory
     for worker in workers:
         worker.close()
+        # Release consumed frames even if the stopped worker is still referenced.
+        worker.source.taken.clear()
 
 
 @pytest.fixture
