@@ -292,7 +292,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Nachbesserung 3 `b965efb` (Sperre `server.lock`); Review 4 FREIGABE nein: B1 Logging-Hänger beim Prozessende (Manager: vorbestehend → T3, E-86 Nachtrag 3), W2 kollidierende Alt-IDs (live501: 0 Kollisionen) → fail-closed, H3 UI-Hinweise. Manager-Läufe: export_worker 3×15, server_api 112, live_snapshot 10 grün.
 - Nachbesserung 4 `24d1732`; Review 5 FREIGABE nein (Kollisionswettlauf ſ/S, Hash-Name = echte ID, Endlos-Polling bei dauerhaftem not_saved). Manager: gemeinsame Ursache nicht injektive ID→Dateiname → E-86 Nachtrag 4 (injektive Namen, Laufzeitprüfung entfällt).
 - Nachbesserung 5 `dea4470`; Review 6 FREIGABE nein: B1 Altdateien neben `h.<hash>` (echter Bestand: 0 betroffen → angenommen, E-86 Nachtrag 5, T4), W2 UI-Frist verschluckt späten zweiten Fehler.
-- **Laufend:** Nachbesserung 6 nur UI (`t2-impl-7.md`); danach Manager-Diff + Tests (UI = normal), dann Merge + App-Suite + Node.
+- Nachbesserung 6 `b75fc13` (UI-Frist, 1 Zeile, Manager-Diff ok). **T2 gemergt `4bdefb5`** (E-86 + Nachträge 1–5; Reviews 1–6 in `.local/reviews/t2-review-*.md`; Restrisiken: T3 Logging, T4 Replay-Duplikate).
+- **Laufend:** Gesamtprüfung App+Node `.local/verify-4bdefb5/` (seriell, TEMP=Job-Ordner); parallel HW1-Werkzeug Codex Sol medium, Worktree `hw1` (`.local/prompts/hw1-tool-1.md`).
 - Speicher (28.11.): C: 29 GB frei; Plan `docs/analysen/speicher-bereinigung-2026-11-28.md` (≈ 70 GB Test-Temp aus eigenem `--basetemp` je Datei, 13,4 GB `pk16j` audit-inputs). Gruppe 1 freigegeben und gelöscht (frei 99,8 GB); Rest bleibt bis Gesamtprüfung `.local`. Ab sofort kein eigenes `--basetemp`.
 - **Reihenfolge danach:** HW1-Werkzeug (Codex, `.local/prompts/hw1-tool-1.md`, Worktree `hw1`) → T2-Review frisch → HW1-Werkzeug Manager-Prüfung + Merge → T1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
