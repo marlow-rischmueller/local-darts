@@ -71,3 +71,4 @@ Jede Testdatei in eigenem Prozess, seriell (Speicherschutz; freier RAM ≥ 10 GB
 - Vorlauf `42a7d6b` (26.11.): Vision vollständig, 4 rot in `test_pk16j_replay.py` durch `git rev-parse` Exit `0xC0000142`
   (Prozessstart bei Speichermangel), einzeln 56/56 grün; App abgebrochen (Speicherschutz) → durch diesen Lauf ersetzt.
 | T2 Export-Entkopplung (E-86) | FERTIG `4bdefb5` | App 1977 bestanden / 0 fehlgeschlagen / 4 Skip, Node 463/0 (`.local/verify-4bdefb5/`, SIMULIERT/Tests); Hardware NOT_RUN |
+| S1 Replay linear (E-76) | FERTIG `f9029c1` | App 2008 bestanden/3 rot (T3-Testregression `test_live_supervisor`, behoben `3977823`, 22/22)/4 Skip, Node 463/0 (`.local/verify-s1/`); Orakel mit Kopie der echten DB grün; Bench SIMULIERT |
