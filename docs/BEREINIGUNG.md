@@ -107,3 +107,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 28.11.2026: Branch `feature/hw1-sitzungswerkzeug` (gemergt `11c428f`) gelöscht, Worktree `.local/worktrees/hw1` abgemeldet (Restordner bleibt bis zur Gesamtprüfung `.local`).
 - 28.11.2026: Branch `feature/t1-testspeicher` (gemergt `a5e7089`) gelöscht, Worktree `.local/worktrees/t1` abgemeldet (Restordner, Zugriff verweigert, bleibt bis zur Gesamtprüfung `.local`).
 - 28.11.2026: Branch `feature/t3-logging` (gemergt `71e4fa4`) gelöscht, Worktree `.local/worktrees/t3` abgemeldet (Restordner, Zugriff verweigert, bleibt).
+- 28.11.2026: Branch `feature/t4-replay-duplikate` (gemergt `6d1dbda`) gelöscht, Worktree `.local/worktrees/t4` abgemeldet (Restordner bleibt).
