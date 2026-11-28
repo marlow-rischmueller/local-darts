@@ -23,6 +23,7 @@ from test_object_veto import REAL, RUN, _line
 
 CAMERAS = ("S15", "S16", "S20")
 REQUEST = "c" * 32
+LIGHT_HINT = "Starke Helligkeitsänderung – Lichtring / Board-Licht prüfen."
 
 
 @pytest.fixture(scope="module")
@@ -108,6 +109,73 @@ def no_new_empty(worker, since):
                 if m.get("board") == "LEER" or m.get("evidence") == "leerbild_neu"]
 
 
+def motion_measurements(done, stage):
+    motion = done["measurements"]["motion"]
+    assert motion["stage"] == stage
+    cameras = motion["cameras"]
+    assert set(cameras) == set(CAMERAS)
+    for counts in cameras.values():
+        assert 0 <= counts["changed_px"] <= counts["roi_px"]
+        assert counts["roi_px"] > 0
+    return cameras
+
+
+def test_l1_background_motion_during_veto_allows_recapture(start_worker, board, blocked_veto):
+    worker, subject = start_worker()
+    empty = board[1]
+    image = empty["S15"].copy()
+    image[:45, :60] = 255
+    changed = {**empty, "S15": image}
+    entered, release, returned, _ = blocked_veto
+    request(worker)
+    feed(worker, empty, 10)
+    assert entered.wait(2)
+    feed(worker, changed)
+    assert terminal(worker) is None
+    release.set()
+    assert returned.wait(2)
+    assert finish(worker, changed)["state"] == "succeeded"
+    assert subject._reference_confirmed
+
+
+@pytest.mark.parametrize("all_cameras", [False, True], ids=["eine-kamera", "alle-kameras"])
+def test_l1_board_motion_during_veto_reports_counts_and_light_hint(start_worker, board, blocked_veto, all_cameras):
+    worker, subject = start_worker()
+    old = subject._machine
+    empty = board[1]
+    affected = CAMERAS if all_cameras else ("S15",)
+    changed = {**empty, **{cid: 255 - empty[cid] for cid in affected}}
+    entered, _, _, _ = blocked_veto
+    request(worker)
+    feed(worker, empty, 10)
+    assert entered.wait(2)
+    done = finish(worker, changed)
+    assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"]
+    counts = motion_measurements(done, "during_object_veto")
+    for cid, observed in counts.items():
+        if cid in affected:
+            assert 4 * observed["changed_px"] >= observed["roi_px"]
+        else:
+            assert observed["changed_px"] == 0
+    assert (LIGHT_HINT in done["message"]) is all_cameras
+    assert subject._machine is old and not subject._reference_confirmed
+
+
+@pytest.mark.parametrize("during_preparation", [True, False], ids=["vorbereitung", "objektpruefung"])
+def test_l1_unsupported_drift_reports_light_hint(start_worker, board, monkeypatch, during_preparation):
+    worker, subject = start_worker()
+    old = subject._machine
+    if during_preparation:
+        monkeypatch.setattr(live, "compensate", compensate)
+    dark = {cid: np.zeros_like(image) for cid, image in board[1].items()}
+    request(worker)
+    feed(worker, dark, 10)
+    done = finish(worker, dark)
+    assert done["state"] == "failed"
+    assert "zu wenige Merkmale" in done["message"] and LIGHT_HINT in done["message"]
+    assert subject._machine is old and not subject._reference_confirmed
+
+
 @pytest.fixture
 def thin_change(board):
     empty = board[1]
@@ -141,6 +209,10 @@ def test_b1_thin_change_during_veto_prevents_installation(start_worker, board, b
     assert returned.wait(2)
     done = finish(worker, changed)
     assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"], done
+    motion = motion_measurements(done, "before_archive")
+    assert motion["S15"]["changed_px"] == motion["S20"]["changed_px"] == 0
+    assert motion["S16"]["changed_px"] < old._config.motion_min_px
+    assert LIGHT_HINT not in done["message"]
     veto = done["measurements"]["object_veto"]
     assert veto["decision"] == "ok" and set(veto["cameras"]) == set(CAMERAS)
     for camera in veto["cameras"].values():
@@ -188,6 +260,10 @@ def test_b2_dart_arriving_during_archive_prevents_installation(start_worker, boa
               for m in worker.messages()[before:] if m["type"] in ("board", "dart")]
     assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"], (
         done["state"], done["message"], events)
+    motion = motion_measurements(done, "before_install")
+    if not thin:
+        assert all(c["changed_px"] >= old._config.motion_min_px for c in motion.values())
+    assert LIGHT_HINT not in done["message"]
     assert subject._machine is old and not subject._reference_confirmed
     no_new_empty(worker, before)
 
