@@ -500,12 +500,13 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     return app
 
 
-def run(settings: Settings) -> None:
+def run(settings: Settings, *, log_config: dict | None = uvicorn.config.LOGGING_CONFIG) -> None:
     uvicorn.run(
         create_app(settings),
         host=settings.host,
         port=settings.port,
         access_log=False,
+        log_config=log_config,
         reload=False,
         workers=1,
         server_header=False,
