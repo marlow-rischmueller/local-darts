@@ -103,3 +103,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
   Restordner `.local/worktrees/p12b2fix` (nicht mehr registriert, enthält Codex-Vergleichsdaten `.local/p12b2fix-baseline-*`) bleibt vorerst liegen.
 - 28.11.2026: Worktree `p12c` (Branch `feature/p12c-kamerabilder`, `138eff1`) nach Merge `af29822` entfernt; Restordner `.local/worktrees/p12c` (Codex-Arbeitsdaten `.local/p12c-*`) bleibt vorerst liegen.
 - 28.11.2026: Worktree/Branch `a1` (`feature/a1-autofreigabe-messung`, `e592484`) nach Merge `849eabc` entfernt.
+- 28.11.2026: Branch `feature/t2-export-entkopplung` (gemergt `4bdefb5`) gelöscht, Worktree `.local/worktrees/t2` abgemeldet; Restordner (Codex-Testdaten unter `.local/`) bleibt bis zur Gesamtprüfung von `.local`.

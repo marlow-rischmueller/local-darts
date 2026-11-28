@@ -70,3 +70,4 @@ Jede Testdatei in eigenem Prozess, seriell (Speicherschutz; freier RAM ≥ 10 GB
   `keyboard-wdh.txt`). Node **437/437**.
 - Vorlauf `42a7d6b` (26.11.): Vision vollständig, 4 rot in `test_pk16j_replay.py` durch `git rev-parse` Exit `0xC0000142`
   (Prozessstart bei Speichermangel), einzeln 56/56 grün; App abgebrochen (Speicherschutz) → durch diesen Lauf ersetzt.
+| T2 Export-Entkopplung (E-86) | FERTIG `4bdefb5` | App 1977 bestanden / 0 fehlgeschlagen / 4 Skip, Node 463/0 (`.local/verify-4bdefb5/`, SIMULIERT/Tests); Hardware NOT_RUN |
