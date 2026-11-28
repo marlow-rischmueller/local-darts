@@ -6,6 +6,7 @@ import json
 import hashlib
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
@@ -103,12 +104,16 @@ def statistics_csv(stats: dict) -> str:
 
 
 def report_filename(match_id: str) -> str:
-    """Older/internal matches need not obey the HTTP identifier restriction."""
-    safe_id = match_id if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", match_id) else hashlib.sha256(match_id.encode()).hexdigest()
-    return safe_id + ".json"
+    """Gemeinsamer Dateiname für Bericht und Bestätigung auf Windows."""
+    if re.fullmatch(r"[a-z0-9_-]{1,64}", match_id):
+        return match_id + ".json"
+    return "h." + hashlib.sha256(match_id.encode("utf-8")).hexdigest() + ".json"
 
 
-def save_report(directory: Path, report: dict) -> None:
+def save_report(directory: Path, report: dict, *, cancelled: Callable[[], bool]) -> bool:
+    """Ersetzt die Zieldatei atomar, solange der Export noch veröffentlicht werden darf."""
+    if cancelled():
+        return False
     directory.mkdir(parents=True, exist_ok=True)
     filename = report_filename(report["match_id"])
     destination = directory / filename
@@ -118,6 +123,10 @@ def save_report(directory: Path, report: dict) -> None:
             json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
             stream.flush()
             os.fsync(stream.fileno())
+        if cancelled():
+            return False
+        # Ab hier lässt sich ein bereits laufender Dateiaustausch nicht mehr abbrechen.
         os.replace(temporary, destination)
+        return True
     finally:
         temporary.unlink(missing_ok=True)

@@ -4,8 +4,8 @@ import json
 
 from helpers import driver
 from localdarts.game import CorrectDart, Match, parse_segment
-from localdarts.server.report import build_report
-from test_server_support import client, clock, command, dart, new_match, next_visit, ok  # noqa: F401
+from localdarts.server import report as report_module
+from test_server_support import client, clock, command, dart, new_match, next_visit, ok, wait_for_export  # noqa: F401
 
 
 def test_segment_only_correction_clears_previous_click_position():
@@ -41,23 +41,24 @@ def test_report_download_preserves_raw_corrected_and_append_only_audit(client, t
         "kind": "user_acceptance", "independent_ground_truth": False,
     }
     assert [x["scores"]["A"] for x in report["score_timeline"]] == [501, 481, 441, 441]
+    wait_for_export(client, "report501", "report")
     stored = json.loads((tmp_path / "reports" / "report501.json").read_text(encoding="utf-8"))
     assert stored == report
     assert client.get("/api/matches/missing/report").status_code == 404
 
 
 def test_report_failure_does_not_claim_game_storage_failed(client, monkeypatch):
-    import importlib
-    module = importlib.import_module("localdarts.server.app")
     state = new_match(client, players=["A"])
-    def fail(*_args):
+    wait_for_export(client, state["match_id"], "report")
+    def fail(*_args, **_kwargs):
         raise OSError("disk full")
-    monkeypatch.setattr(module, "save_report", fail)
+    monkeypatch.setattr(report_module, "save_report", fail)
     response = dart(client, state["match_id"], "T20")
     assert response.status_code == 200
     assert response.json()["status"] == "ACCEPTED"
     assert response.json()["state"]["scores"] == {"A": 441}
-    assert response.headers["X-LocalDarts-Report"] == "not_saved"
+    assert response.headers["X-LocalDarts-Report"] in {"pending", "not_saved"}
+    wait_for_export(client, state["match_id"], "report", "not_saved")
     report = client.get(f'/api/matches/{state["match_id"]}/report').json()
     assert report["events"][-1]["type"] == "DART_RECORDED"
 

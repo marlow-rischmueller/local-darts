@@ -11,6 +11,7 @@ import json
 import pytest
 
 from localdarts.server.confirmation import LIMITATIONS, Confirmations
+from localdarts.server.exports import Exports
 from test_live_bridge import Env, cfg, env, wait_for  # noqa: F401
 
 RUN = "2026-11-21T150000-000000Z-abc"
@@ -22,7 +23,8 @@ class EnvC(Env):
         from localdarts.live import LiveBridge
 
         super().__init__(tmp_path, **kwargs)
-        self.confirmations = Confirmations(self.store, self.clock, tmp_path / "confirmations")
+        self.exports = Exports(self.store, self.clock, tmp_path / "reports", tmp_path / "confirmations")
+        self.confirmations = Confirmations(self.store, self.clock, self.exports.request)
         self.calls: list = []
 
         def on_capture(match_id, command_id, ref):
@@ -39,12 +41,17 @@ class EnvC(Env):
 @pytest.fixture
 def ec(tmp_path):
     e = EnvC(tmp_path)
-    e.start()
-    e.ready()
-    e.board(1, "LEER")
-    e.dart(2, "T20")
-    yield e
-    e.close()
+    e.exports.start()
+    try:
+        e.start()
+        e.ready()
+        e.board(1, "LEER")
+        e.dart(2, "T20")
+        yield e
+    finally:
+        e.bridge.stop()
+        e.exports.stop(2)
+        e.close()
 
 
 def worker_lock(ec, seq, **extra):
@@ -65,6 +72,7 @@ def test_worker_ambiguity_capture_appears_in_export_with_matching_row_id(ec, tmp
     worker_lock(ec, 3, capture_ref=ref)
     [event] = observed(ec)
     assert ec.calls[-1][1] == event.command_id
+    wait_for(lambda: ec.exports.status(ec.mid)["confirmation"] == "saved", what="Bestätigungsexport")
     files = list((tmp_path / "confirmations").glob("*.json"))
     assert len(files) == 1
     exported = json.loads(files[0].read_text(encoding="utf8"))

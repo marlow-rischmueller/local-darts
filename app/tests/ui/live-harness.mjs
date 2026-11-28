@@ -58,7 +58,7 @@ class Element {
 }
 
 export async function liveHarness(matchState, live, { initialLive = false, postResponse = null, requestTimeoutMs = null,
-  randomUUID = () => "test-command", configResponse = null, snapshotResponse = null } = {}) {
+  randomUUID = () => "test-command", configResponse = null, snapshotResponse = null, exportStatusResponse = null } = {}) {
   const html = readFileSync(new URL("../../src/localdarts/server/static/index.html", import.meta.url), "utf8");
   const nodes = new Map();
   for (const match of html.matchAll(/<([a-z][a-z0-9]*)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
@@ -109,12 +109,17 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     crypto: { randomUUID },
     console,
     Date: ClockDate,
+    performance: { now: () => now },
     setTimeout: (fn, delay = 0) => { timers.set(++timerId, { fn, at: now + delay }); return timerId; },
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url, init) => {
       requests.push({ url, init });
       if (configResponse && String(url).endsWith("/config")) return configResponse(url, init);
       if (snapshotResponse && url === "/api/live/snapshot") return snapshotResponse(url, init);
+      if (exportStatusResponse && String(url).endsWith("/export-status")) {
+        const status = exportStatusResponse(url);
+        return { status: status === null ? 404 : 200, json: async () => status };
+      }
       if (init.method === "POST" && postResponse) return postResponse(url, init);
       const data = url === "/api/live" ? live
         : init.method === "POST" ? { status: "ACCEPTED", state: matchState } : matchState;

@@ -69,9 +69,21 @@ test("segment-only correction has no invented current marker, original stays exp
 });
 
 test("automatic report failure is visible without opening details", async () => {
-  const h = await liveHarness(state(), null);
-  await h.message({ type: "state", state: state(), report: { saved: false } });
-  assert.match(h.nodes.get("flags").textContent, /Zusatzbericht NICHT gespeichert/);
+  let status = { report: "pending", confirmation: null, stop_timed_out: true };
+  const h = await liveHarness(state(), null, { exportStatusResponse: () => status });
+  const notice = h.nodes.get("export-notice");
+  await h.message({ type: "state", state: state(), report: { saved: false, pending: true } });
+  await h.advanceTime(1000);
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /Zusatzbericht steht aus/);
+  assert.match(notice.textContent, /Exportfrist beim Serverstopp abgelaufen/);
+  status = { report: "not_saved", confirmation: null };
+  await h.advanceTime(1000);
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /Zusatzbericht nicht gespeichert. JSON-Download verfügbar/);
+  status = { report: "saved", confirmation: null };
+  await h.advanceTime(1000);
+  assert.equal(notice.hidden, true);
 });
 
 test("new 501 returns to the default form only after a deliberate action", async () => {
@@ -98,4 +110,184 @@ test("Testende zeigt Standby und lässt die Startseite für das nächste Spiel o
   assert.equal(h.nodes.get("start").hidden, false);
   assert.match(h.nodes.get("start-msg").textContent, /Test beendet.*Kameras im Standby/);
   assert.doesNotMatch(h.nodes.get("start-msg").textContent, /Strg\+C/);
+});
+
+test("Startseite meldet Exportfehler nach Testende und beendet die Statusabfrage", async () => {
+  let status = { report: "pending", confirmation: "pending" };
+  const h = await liveHarness(state({ status: "BEENDET", winner: "A" }), null, {
+    exportStatusResponse: () => status,
+    postResponse: async () => ({ status: 200, json: async () => ({ status: "stopped" }) }),
+  });
+  const reads = () => h.requests.filter((r) => r.url === "/api/matches/m1/export-status").length;
+  await h.advanceTime(1000);
+  const before = reads();
+  await h.click("end-test");
+  assert.equal(h.nodes.get("start").hidden, false);
+  await h.advanceTime(1000);
+  assert.ok(reads() > before, "Die Startseite fragt den Export des beendeten Spiels weiter ab");
+  status = { report: "not_saved", confirmation: "pending" };
+  await h.advanceTime(1000);
+  assert.match(h.text(), /Zusatzbericht nicht gespeichert/);
+  status = { report: "not_saved", confirmation: "not_saved" };
+  await h.advanceTime(1000);
+  const notice = h.nodes.get("start-export-notice");
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
+  for (const delay of [2000, 4000, 8000, 16000, 30000, 30000]) {
+    const beforeRetry = reads();
+    await h.advanceTime(delay - 1);
+    assert.equal(reads(), beforeRetry);
+    await h.advanceTime(1);
+    assert.equal(reads(), beforeRetry + 1);
+  }
+  status = { report: "saved", confirmation: "saved" };
+  await h.advanceTime(30000);
+  assert.equal(notice.hidden, true);
+  const settled = reads();
+  await h.advanceTime(5000);
+  assert.equal(reads(), settled);
+});
+
+for (const action of ["new-501", "end-test"]) {
+  test(`Exportfehler nach ${action} bleibt im nächsten Spiel sichtbar`, async () => {
+    let previous = { report: "pending", confirmation: "pending" };
+    const url = "/api/matches/m1/export-status";
+    const h = await liveHarness(state({ status: "BEENDET", winner: "A" }), null, {
+      exportStatusResponse: (path) => path === url ? previous : { report: "saved", confirmation: null },
+      postResponse: async () => ({ status: 200, json: async () => ({ status: "stopped" }) }),
+    });
+    const reads = () => h.requests.filter((r) => r.url === url).length;
+    await h.advanceTime(1000);
+    await h.click(action);
+    assert.equal(h.nodes.get("start").hidden, false);
+    const beforeSwitch = reads();
+    await h.enterMatch("m2");
+    await h.message({ type: "state", state: state({ match_id: "m2" }) });
+    assert.equal(h.nodes.get("game").hidden, false);
+    previous = { report: "not_saved", confirmation: "pending" };
+    await h.advanceTime(1000);
+    assert.ok(reads() > beforeSwitch, "Der Export des alten Spiels wird weiter abgefragt");
+    const notice = h.nodes.get("start-export-notice");
+    assert.equal(notice.hidden, false);
+    assert.match(notice.textContent, /m1.*Zusatzbericht nicht gespeichert/);
+
+    previous = { report: "not_saved", confirmation: "saved" };
+    await h.advanceTime(1000);
+    assert.equal(notice.hidden, false);
+    assert.match(notice.textContent, /m1.*Zusatzbericht nicht gespeichert/);
+    previous = { report: "saved", confirmation: "saved" };
+    await h.advanceTime(2000);
+    assert.equal(notice.hidden, true);
+    const settled = reads();
+    await h.advanceTime(5000);
+    assert.equal(reads(), settled);
+  });
+}
+
+test("404 beendet die Exportabfrage eines beendeten Spiels mit neutralem Hinweis", async () => {
+  let status = { report: "pending", confirmation: "pending" };
+  const oldUrl = "/api/matches/m1/export-status";
+  const h = await liveHarness(state({ status: "BEENDET", winner: "A" }), null, {
+    exportStatusResponse: (path) => path === oldUrl ? status : { report: "saved", confirmation: null },
+  });
+  const reads = () => h.requests.filter((r) => r.url === oldUrl).length;
+  await h.advanceTime(1000);
+  await h.click("new-501");
+  await h.advanceTime(1000);
+  const notice = h.nodes.get("start-export-notice");
+  assert.match(notice.textContent, /Zusatzbericht steht aus/);
+  const before = reads();
+  status = null;
+  await h.advanceTime(1000);
+  assert.equal(reads(), before + 1);
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /m1.*Exportstatus nicht verfügbar/);
+  assert.doesNotMatch(notice.textContent, /steht aus|nicht gespeichert/);
+  await h.advanceTime(5000);
+  assert.equal(reads(), before + 1);
+});
+
+test("404 beendet die Abfrage im offenen Spiel mit demselben neutralen Hinweis", async () => {
+  let status = { report: "pending", confirmation: "pending" };
+  const h = await liveHarness(state(), null, { exportStatusResponse: () => status });
+  const reads = () => h.requests.filter((r) => r.url === "/api/matches/m1/export-status").length;
+  await h.advanceTime(1000);
+  const notice = h.nodes.get("export-notice");
+  assert.match(notice.textContent, /Zusatzbericht steht aus/);
+  status = null;
+  await h.advanceTime(1000);
+  assert.equal(notice.hidden, false);
+  assert.equal(notice.textContent, "Exportstatus nicht verfügbar. Das Spiel ist nicht mehr vorhanden.");
+  const settled = reads();
+  await h.advanceTime(5000);
+  assert.equal(reads(), settled);
+});
+
+for (const finished of [false, true]) {
+  test(`Ausstehende Bestätigung hält die Exportabfrage offen (${finished ? "Startseite" : "Spielansicht"})`, async () => {
+    let status = { report: "not_saved", confirmation: "pending" };
+    const h = await liveHarness(state({ status: finished ? "BEENDET" : "LAEUFT" }), null, {
+      exportStatusResponse: () => status,
+    });
+    if (finished) await h.click("new-501");
+    const reads = () => h.requests.filter((r) => r.url === "/api/matches/m1/export-status").length;
+    const notice = h.nodes.get(finished ? "start-export-notice" : "export-notice");
+    await h.advanceTime(1000);
+    assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport steht aus/);
+    await h.advanceTime(11 * 60_000);
+
+    const beforeFailure = reads();
+    status = { ...status, confirmation: "not_saved" };
+    await h.advanceTime(30_000);
+    assert.equal(reads(), beforeFailure + 1, "Die Abfrage läuft nach elf Minuten im 30-Sekunden-Takt weiter");
+    assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
+    assert.doesNotMatch(notice.textContent, /steht aus/);
+
+    await h.advanceTime(9 * 60_000);
+    const beforeDeadline = reads();
+    await h.advanceTime(30_000);
+    assert.equal(reads(), beforeDeadline + 1, "Mit dem zweiten Fehler beginnt die Zehn-Minuten-Frist");
+    await h.advanceTime(60_000);
+    const settled = reads();
+    await h.advanceTime(60_000);
+    assert.equal(reads(), settled);
+    assert.equal(notice.hidden, false);
+    assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
+  });
+
+  test(`Dauerhafter Exportfehler endet nach zehn Minuten mit Hinweis (${finished ? "Startseite" : "Spielansicht"})`, async () => {
+    const status = { report: "not_saved", confirmation: "not_saved" };
+    const h = await liveHarness(state({ status: finished ? "BEENDET" : "LAEUFT" }), null, {
+      exportStatusResponse: () => status,
+    });
+    if (finished) await h.click("new-501");
+    const reads = () => h.requests.filter((r) => r.url === "/api/matches/m1/export-status").length;
+    const notice = h.nodes.get(finished ? "start-export-notice" : "export-notice");
+    await h.advanceTime(1000);
+    assert.equal(reads(), 1);
+    assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
+    await h.advanceTime(599999);
+    const settled = reads();
+    assert.ok(settled > 1, "Der Fehler wird innerhalb der Frist erneut geprüft");
+    await h.advanceTime(1);
+    assert.equal(reads(), settled);
+    await h.advanceTime(120000);
+    assert.equal(reads(), settled);
+    assert.equal(notice.hidden, false);
+    assert.match(notice.textContent, /nicht gespeichert. JSON-Download verfügbar/);
+  });
+}
+
+test("Der Wechsel zur Startseite verlängert die Exportfehlerfrist nicht", async () => {
+  const status = { report: "not_saved", confirmation: null };
+  const h = await liveHarness(state({ status: "BEENDET" }), null, { exportStatusResponse: () => status });
+  const reads = () => h.requests.filter((r) => r.url === "/api/matches/m1/export-status").length;
+  await h.advanceTime(1000 + 9 * 60 * 1000);
+  await h.click("new-501");
+  await h.advanceTime(59999);
+  const settled = reads();
+  assert.ok(settled > 1);
+  await h.advanceTime(120001);
+  assert.equal(reads(), settled);
+  assert.match(h.nodes.get("start-export-notice").textContent, /nicht gespeichert. JSON-Download verfügbar/);
 });

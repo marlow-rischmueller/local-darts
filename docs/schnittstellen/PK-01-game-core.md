@@ -115,7 +115,7 @@ Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert.
    `dart_verdict` (`dart_id`, `verdict` richtig|unklar|offen, **Pflicht** `shown_field` = angezeigtes Feld und `dart_rev` = Revision
    des Darts aus der Dokumentzeile; weicht eines vom Serverstand ab, 409 `anzeige_veraltet`, nichts wird gespeichert), `tip_position` (`dart_id`, `position` [x, y] mm bis 250 mm oder null),
    `ambiguity_answer` (`key`, `further_dart` ja|nein|unklar, `note`), `ambiguity_report` (`visit_id` optional, `note`).
-   Antwort 200 `{status: ACCEPTED|DUPLICATE, confirmation, export_saved}`; Ablehnung 409 `{status: REJECTED, reason}` mit
+   Antwort 200 `{status: ACCEPTED|DUPLICATE, confirmation, export_saved, export_status}`; Ablehnung 409 `{status: REJECTED, reason}` mit
    `bestaetigung_aus`, `dart_unbekannt`, `dart_entfernt`, `anzeige_veraltet`, `position_ausserhalb`, `durchgang_unbekannt`, `mehrdeutigkeit_unbekannt`;
    422 bei ungültigem Körper. Dieselben Sicherheitsregeln wie die übrigen POST-Endpunkte (Header, Content-Type, Größenlimit).
 4. **Live-Bridge:** optionaler Rückruf `LiveBridge(..., on_capture=fn(match_id, command_id, capture_ref))` nach angenommenem
@@ -139,15 +139,26 @@ Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert.
    `ambiguities`, `further_dart`). Dichte Gruppe = Spitzenabstand < 15 mm (Einfachverkettung) unter den zum Zeitpunkt der
    Mehrdeutigkeit steckenden Darts des Besuchs; Lage = korrigierte Lage, sonst erkannte; fehlt eine Lage und gibt es kein bekanntes
    dichtes Paar, lautet die Angabe `"unbekannt"` (nie geraten).
-6. **Exportdatei:** Alle Schreibwege (Angabe, Spielkommando, `link_capture`, Serverstart) laufen über `Confirmations.export`:
-   eine Sperre je Spiel, der Stand wird unter der Sperre frisch aus der Datenbank gelesen. Ein älterer Schreibvorgang kann
-   keinen neueren Stand überschreiben; nach `link_capture` wird die Datei neu geschrieben. Der Modus-Cache wird nach jeder Angabe
-   (auch `DUPLICATE`) und bei `link_capture` aus dem persistierten Zustand abgeleitet; abgelehnte Anfragen ändern ihn nicht.
+6. **Exportdateien (E-86)**. Nach dem SQLite-Commit melden Spielkommandos, Angaben und `link_capture` den Export an.
+   Ein gemeinsamer Thread für Bericht und Bestätigung fasst wartende Aufträge je Spiel zusammen und schreibt den
+   aus SQLite gelesenen Stand atomar. Der Modus-Cache wird nach jeder Angabe (auch `DUPLICATE`) und bei `link_capture`
+   aus dem persistierten Zustand abgeleitet. `GET /api/matches/{id}/export-status` liefert für `report` und
+   `confirmation` jeweils `pending`, `saved`, `not_saved` oder `null` (kein Export vorhanden oder erforderlich).
+   Das Feld `export_status` im Bestätigungs-POST bezieht sich auf die Bestätigungsdatei. `export_saved` ist bei
+   `saved` wahr. Der Header `X-LocalDarts-Report` im Kommando-POST meldet den Berichtsstatus. Beide JSON-Downloads
+   verwenden SQLite als Quelle. Der Server gibt dem Export beim Stopp bis zu zwei Sekunden und meldet beim nächsten
+   Start die Dateien aus SQLite erneut zum Export an. Bei unvollständigem Leeren meldet der Exportstatus
+   `stop_timed_out: true`. Die OS-Sperre auf `server.lock` erlaubt eine Serverinstanz je Datenstamm. Sie bleibt
+   bei hängendem Exportthread bis zu dessen Ende oder bis zum Prozessende belegt. Beim Anlegen beantwortet die API
+   eine Match-ID, die sich nur in der Schreibweise von einer vorhandenen unterscheidet, mit `409 match_id_case_conflict`.
+   Für Berichte und Bestätigungen ist der Dateistamm die Match-ID, wenn sie `[a-z0-9_-]{1,64}` erfüllt. Für andere
+   IDs besteht er aus `h.` und dem SHA-256-Hexwert der UTF-8-ID. Bei dauerhaftem `not_saved` endet die UI-Abfrage
+   nach zehn Minuten. Der Fehlerhinweis mit Verweis auf den JSON-Download bleibt sichtbar.
 7. **Bekannte Lücke (E-48):** Der Vision-Worker liefert derzeit keine Aufnahme zu Mehrdeutigkeiten (`kamera_zuordnung_unklar`);
    Capture-Referenzen gibt es nur für gebuchte Darts. Der Bridge-Test mit eingespeister Boardreferenz ist ein Vertragstest.
    Nachfolge: PK-19c (Worker-Erweiterung nach dem PK-16k-Merge, E-51, Pflicht vor dem nächsten Spieltest; Export: `limitations`).
 8. **Wirkung auf das Spiel:** keine. Annotationen sind Meta-Information; Fehler beim Schreiben der Annotation oder der Exportdatei
-   (`<data-dir>/confirmations/<match_id>.json`) verändern weder Spielstand noch Spielbericht. Standard ist ausgeschaltet.
+   (`<data-dir>/confirmations/<Dateistamm>.json`) verändern weder Spielstand noch Spielbericht. Standard ist ausgeschaltet.
 9. **Runde 3 (Formatversion `localdarts.pk19a-confirmation/3`, additiv gegenüber /2):** `counts.darts_actual`
    ({value, min, max, booked, unbooked_confirmed, unbooked_possible}), `counts.ambiguities_per_100_darts` bezogen auf
    tatsächliche Darts (Zahl oder `"unbekannt"`) mit `ambiguities_per_100_darts_range`, `ambiguities_per_100_booked_darts`,

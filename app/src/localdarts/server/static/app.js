@@ -34,7 +34,7 @@ const app = {
   statsBusy: false,
   vm: null,
   live: null,
-  report: null,
+  exports: null,
   multiplier: 1,
   keys: keyEntryInit(),  // F3.8a: Tastatureingabe (logic.js keyEntry)
   keyTimer: null,
@@ -196,7 +196,7 @@ async function api(method, path, body, timeoutMs = REQUEST_TIMEOUT_MS) {
     try { r = await fetch(path, init); } catch (e) { throw ctl.signal.aborted ? timeout() : e; }
     let data = null;
     try { data = await r.json(); } catch { if (ctl.signal.aborted) throw timeout(); data = null; }
-    return { code: r.status, data, report: r.headers?.get("X-LocalDarts-Report") };
+    return { code: r.status, data };
   } finally {
     clearTimeout(timer);
   }
@@ -254,6 +254,114 @@ async function loadState() {
   return r.code;
 }
 
+function exportNotice(status) {
+  if (status?.matchMissing) return "Exportstatus nicht verfügbar. Das Spiel ist nicht mehr vorhanden.";
+  const notices = [];
+  for (const [kind, label] of [["report", "Zusatzbericht"], ["confirmation", "Bestätigungsexport"]]) {
+    if (status?.[kind] === "pending") notices.push(`${label} steht aus.`);
+    if (status?.[kind] === "not_saved") notices.push(`${label} nicht gespeichert. JSON-Download verfügbar.`);
+  }
+  if (status?.stop_timed_out) notices.push("Exportfrist beim Serverstopp abgelaufen.");
+  return notices.join(" ");
+}
+
+function readExportStatus(matchId) {
+  return api("GET", `/api/matches/${encodeURIComponent(matchId)}/export-status`);
+}
+
+const EXPORT_STATUS_INTERVAL_MS = 1000;
+const EXPORT_STATUS_BACKOFF_MAX_MS = 30000;
+const EXPORT_STATUS_RETRY_WINDOW_MS = 10 * 60 * 1000;
+
+function hasExportStatus(status, value) {
+  return status.report === value || status.confirmation === value;
+}
+
+function pollExportStatus(matchId, update, failureDeadline = Infinity) {
+  let timer;
+  let stopped = false;
+  let delay = EXPORT_STATUS_INTERVAL_MS;
+
+  async function refresh() {
+    if (performance.now() >= failureDeadline) return;
+    let retry = true;
+    try {
+      const response = await readExportStatus(matchId);
+      if (stopped || performance.now() >= failureDeadline) return;
+      if (response.code === 404) {
+        update({ matchMissing: true });
+        return;
+      }
+      if (response.code === 200) {
+        if (!update(response.data)) return;
+        retry = hasExportStatus(response.data, "not_saved");
+        failureDeadline = retry && !hasExportStatus(response.data, "pending")
+          ? Math.min(failureDeadline, performance.now() + EXPORT_STATUS_RETRY_WINDOW_MS)
+          : Infinity;
+      }
+    } catch { /* Beim nächsten Takt erneut versuchen. */ }
+    const remaining = failureDeadline - performance.now();
+    if (stopped || remaining <= 0) return;
+    if (!retry) delay = EXPORT_STATUS_INTERVAL_MS;
+    timer = setTimeout(refresh, Math.min(delay, remaining));
+    if (retry) delay = Math.min(delay * 2, EXPORT_STATUS_BACKOFF_MAX_MS);
+  }
+
+  timer = setTimeout(refresh, delay);
+  return {
+    get failureDeadline() { return failureDeadline; },
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+    },
+  };
+}
+
+let exportWatch;
+function watchExports(matchId) {
+  exportWatch?.stop();
+  exportWatch = null;
+  app.exports = null;
+  const notice = $("export-notice");
+  show(notice, "");
+  if (!matchId) return;
+  exportWatch = pollExportStatus(matchId, (status) => {
+    app.exports = status;
+    const text = exportNotice(status);
+    if (notice.textContent !== text) show(notice, text);
+    return true; // Die offene Ansicht beobachtet auch künftige Exporte.
+  });
+}
+
+// Erfolgreiche Exporte verlassen die Liste. Fehlermeldungen bleiben für diese Seite sichtbar.
+const finishedExports = new Map();
+function showFinishedExports() {
+  const messages = [];
+  for (const [matchId, status] of finishedExports) {
+    const text = exportNotice(status);
+    if (text) messages.push(`Spiel ${matchId} – ${text}`);
+  }
+  const notice = $("start-export-notice");
+  const text = messages.join(" ");
+  if (notice.textContent !== text) show(notice, text);
+}
+
+function watchFinishedExport(matchId) {
+  if (!matchId || finishedExports.has(matchId)) return;
+  const currentMatch = app.matchId === matchId;
+  finishedExports.set(matchId, currentMatch ? app.exports : null);
+  showFinishedExports();
+
+  pollExportStatus(matchId, (status) => {
+    const pending = hasExportStatus(status, "pending");
+    const failed = hasExportStatus(status, "not_saved");
+    if (status.matchMissing || pending || failed) finishedExports.set(matchId, status);
+    else finishedExports.delete(matchId);
+    showFinishedExports();
+    return pending || failed;
+  }, currentMatch ? exportWatch?.failureDeadline : undefined);
+}
+
 function invalidateLiveStatus() {
   // Configuration survives transport loss; readiness and notices need a fresh message.
   app.live = typeof app.live?.enabled === "boolean" ? { enabled: app.live.enabled } : null;
@@ -275,7 +383,7 @@ function connect() {
     if (app.socket !== ws) return;
     try {
       const msg = JSON.parse(ev.data);
-      if (msg.type === "state") { if (msg.report) app.report = msg.report; applyState(msg.state); }
+      if (msg.type === "state") applyState(msg.state);
       if (msg.type === "live") {
         app.live = msg.live;
         if (app.live?.attached_match !== app.matchId) resetReferenceRequests();
@@ -349,7 +457,6 @@ async function send(build, lockKey, cooldownMs = 0) {
     return;
   }
   const d = res.data || {};
-  if (res.report) app.report = { saved: res.report === "saved" };
   if (d.state) applyState(d.state);
   if (res.code === 200) {
     setConn(true, "Verbunden");
@@ -370,7 +477,6 @@ async function send(build, lockKey, cooldownMs = 0) {
   } else {
     show($("notice"), `Abgelehnt: ${d.reason || d.detail || res.code}`);
   }
-  if (app.report && !app.report.saved) show($("notice"), "Spiel gespeichert, Zusatzbericht nicht gespeichert. JSON-Download erneut versuchen.");
   render();
   return res.code === 200;
 }
@@ -583,7 +689,6 @@ function render() {
   flags.replaceChildren();
   flags.append(el("span", "flag", BOARD[vm.board] || ""));
   flags.append(el("span", vm.armed ? "flag" : "flag bad", vm.armed ? "Automatik bereit" : "Automatik gesperrt"));
-  if (app.report && !app.report.saved) flags.append(el("span", "flag bad", "Zusatzbericht NICHT gespeichert"));
   for (const w of vm.warnings) flags.append(el("span", "flag bad", WARNINGS[w] || w));
 
   const ended = vm.status === "BEENDET" || vm.status === "ABGEBROCHEN";
@@ -1086,7 +1191,7 @@ function applyKeyEntry(r) {
 
 function renderDiagnostics() {
   const node = $("diagnostic-json");
-  if (node) node.textContent = JSON.stringify({ match: app.state, live: app.live, report: app.report }, null, 2);
+  if (node) node.textContent = JSON.stringify({ match: app.state, live: app.live, exports: app.exports }, null, 2);
   renderCameras();
 }
 
@@ -1193,7 +1298,8 @@ function renderBoard() {
   reconcileCorrection();
 }
 
-function returnToStart() {
+function returnToStart(finishedMatchId = null) {
+  watchFinishedExport(finishedMatchId);
   clearTimeout(app.timer);
   syncReferenceSnapshot(null);
   const socket = app.socket;
@@ -1207,6 +1313,7 @@ function returnToStart() {
   app.vm = null;
   app.live = null;
   app.matchId = null;
+  watchExports(null);
   app.correcting = null;
   app.inputVisit = null;
   history.replaceState(null, "", location.pathname || "/");
@@ -1233,7 +1340,7 @@ function buildPad() {
   }
   $("remove-dart").addEventListener("click", () => editDart("remove_dart", app.correcting));
   $("reset-correction").addEventListener("click", () => editDart("reset_dart_correction", app.correcting));
-  $("new-501").addEventListener("click", returnToStart);
+  $("new-501").addEventListener("click", () => returnToStart(app.matchId));
   $("end-test").addEventListener("click", async () => {
     if (!app.state) return;
     const id = app.matchId;
@@ -1244,10 +1351,9 @@ function buildPad() {
     try {
       const result = await api("POST", `/api/matches/${encodeURIComponent(id)}/end-test`, {});
       if (result.code !== 200) { show($("notice"), "Testende konnte nicht bestätigt werden."); return; }
-      const reportFailed = app.report && !app.report.saved;
       const standby = result.data?.live?.standby ? " Kameras im Standby." : "";
-      returnToStart();
-      show($("start-msg"), `Test beendet. Spieldaten sind lokal gespeichert.${standby}${reportFailed ? " Zusatzbericht nicht gespeichert; JSON-Download erneut versuchen." : ""}`);
+      returnToStart(id);
+      show($("start-msg"), `Test beendet. Spieldaten sind lokal gespeichert.${standby}`);
     } catch { show($("notice"), "Testende konnte nicht bestätigt werden."); }
   });
   const box = $("numbers");
@@ -1364,6 +1470,9 @@ function buildPad() {
 /* Startbildschirm */
 
 function enterMatch(id) {
+  if (id !== app.matchId && ["BEENDET", "ABGEBROCHEN"].includes(app.state?.status)) {
+    watchFinishedExport(app.matchId);
+  }
   syncReferenceSnapshot(null);
   resetReferenceRequests();
   const previousSocket = app.socket;
@@ -1376,7 +1485,7 @@ function enterMatch(id) {
   app.previousState = null;
   app.stats = null;
   app.statsRevision = null;
-  app.report = null;
+  watchExports(id);
   history.replaceState(null, "", `?match=${encodeURIComponent(id)}`);
   loadState().catch(() => {}).then(() => { if (app.matchId === id) connect(); });
 }
@@ -1513,6 +1622,7 @@ async function main() {
   buildPad();
   $("new").addEventListener("submit", startMatch);
   if (app.matchId) {
+    watchExports(app.matchId);
     try { await loadState(); } catch { setConn(false, "Keine Verbindung"); }
     connect();
   } else {
