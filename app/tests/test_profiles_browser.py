@@ -226,3 +226,37 @@ def test_last_setup_with_whitespace_guest_is_rejected_at_the_original_slot(page,
         {"slot": 1, "guest_name": "Anna "}, {"slot": 2, "guest_name": "   "}, {"slot": 3, "guest_name": "Ben"},
     ]
     assert call(server, "GET", "/api/matches")["matches"] == []
+
+    set_field(page, "#new [name=p2]", "")
+    page.click("#start-play")
+    page.wait("window.matchPosts.length === 2")
+    assert page.js("window.matchPosts[1].status") == 201
+    assert page.js("window.matchPosts[1].sent.lineup") == [
+        {"slot": 1, "guest_name": "Anna "}, {"slot": 3, "guest_name": "Ben"},
+    ]
+    assert started_config(page, server)["players"] == ["Anna", "Ben"]
+
+
+def test_remove_inherited_guest_after_returning_with_new_501(page, server):
+    previous = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})
+    open_start(page, server)
+    watch_match_posts(page)
+    page.click("#start-last")
+    copied = started_config(page, server)
+    assert copied["match_id"] != previous["match_id"]
+    assert copied["players"] == ["Anna", "Ben"]
+
+    page.click("#abort")
+    page.click("#confirm-yes")
+    page.wait("!document.getElementById('new-501').hidden")
+    page.click("#new-501")
+    page.wait("!document.getElementById('start').hidden")
+    assert page.js("document.forms.new.p2.value") == "Ben"
+    set_field(page, "#new [name=p2]", "")
+    page.click("#start-play")
+    page.wait("window.matchPosts.length === 2")
+    assert page.js("window.matchPosts[1].status") == 201
+    assert page.js("window.matchPosts[1].sent.lineup") == [{"slot": 1, "guest_name": "Anna"}]
+    solo = started_config(page, server)
+    assert solo["match_id"] != copied["match_id"]
+    assert solo["players"] == ["Anna"]
