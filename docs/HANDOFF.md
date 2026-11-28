@@ -280,6 +280,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Nachbesserung 3 `fd8a3c7` (Bericht `p12c-impl-4.md`): Queue-Grenze 2000 Zeilen → Exitcode 4 fail-closed, Normalfall-Test, Hinweis an Auswahl gebunden, PK-08. Codex 44 Dateien/2035 grün. Manager: `test_reference_recapture.py` 1/8 Läufe rot (`test_delivery_failure_after_exchange…[OSError]`, Ursache Testwettlauf mit Schreib-Thread) → Testfix `6d9d330` (warten statt sofort lesen, Assertions gleich), danach 3× 125 grün; p12a 13.
 - Review 4 (Session-Log `p12c-review-4.log`): FREIGABE nein – B1 hängt der Bridge-Leser selbst, startet nach Exitcode 4 nichts neu (vorbestehend, → E-85-Abgrenzung, Task T2); W1 Ansichten behalten Standby-Status nach Bindung aus Standby. Rest aus Review 1–3 bestätigt behoben.
 - W1 behoben `138eff1` (Codex medium, `p12c-impl-5.md`). Review 4 fortgesetzt (`p12c-review-4b.md`): B1 zurückgezogen (vorbestehend, T2), W1 behoben, **FREIGABE ja**. Merge `af29822`.
-- **Laufend:** Gesamtprüfung `.local/verify-af29822/` (seriell, allein). Danach Worktree p12c entfernen, STATUS/PLAN, A1 (`.local/prompts/a1-impl-1.md`).
+- Gesamtprüfung `af29822` (`.local/verify-af29822/`, 00:18–01:30): Vision 4763/0 rot/7 Skip, App 1959/0/4, Node 453/0 – **vollständig grün**. Worktree p12c entfernt.
+- **Laufend:** A1 Codex Sol high frisch, Worktree `.local/worktrees/a1` (Branch `feature/a1-autofreigabe-messung`), Auftrag `.local/prompts/a1-impl-1.md`, Ausgabe `.local/a1-autofreigabe/`. Danach Manager-Prüfung; dann T1 oder P1.3 (ohne Hardware), T2.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
   formulieren (E-83/E-84), sonst jagen Reviews Zeitfenster Runde für Runde.
