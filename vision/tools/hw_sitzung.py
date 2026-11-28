@@ -6,9 +6,13 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import sys
+import tempfile
+import threading
 import time
-from collections import Counter
+from collections import Counter, deque
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -24,7 +28,7 @@ from localdarts_vision.cli import ConfigError, find_git_root, resolve_data_dir  
 from localdarts_vision.detection.object_veto import evaluate_object_veto, prepare_contexts  # noqa: E402
 from localdarts_vision.live import DEFAULT_DEVICES  # noqa: E402
 from localdarts_vision.recording.format import (  # noqa: E402
-    RecordingError, detect_git_commit, detect_git_commit_files, encode_png, format_utc, utc_now,
+    RecordingError, decode_png, detect_git_commit, detect_git_commit_files, encode_png, format_utc, utc_now,
     write_bytes_atomic, write_json_atomic,
 )
 from localdarts_vision.recording.recorder import new_session_id  # noqa: E402
@@ -38,10 +42,19 @@ BLOCK_RESERVE = 4096  # je PNG für Dateisystem und Index
 METADATA_RESERVE = 16 * 1024 * 1024
 START_TIMEOUT_S = 35
 CALIBRATION_NAME = "2026-11-06_abend"
-VERSION = "1.0"
+VERSION = "1.1"
+WRITERS = 2
+QUEUE_SIZE = 50
+DRAIN_TIMEOUT_S = 15
+BENCH_SETS = 40
+BENCH_TARGET = 6.0  # 20 % Durchsatzreserve gegenüber der Aufnahmerate
 
 
 class SessionError(Exception):
+    pass
+
+
+class DrainTimeout(SessionError):
     pass
 
 
@@ -165,14 +178,14 @@ def identify_rig(rig, references, clock, sleep):
 
 
 def storage_check(directory, estimate, spent):
-    if spent + estimate + METADATA_RESERVE > MAX_BYTES:
-        raise SessionError(f"Speicherbudget von 8 GB überschritten (bisher {spent:,}, "
-                           f"zusätzlich geschätzt {estimate:,} Bytes).")
+    needed = estimate + METADATA_RESERVE
+    if spent + needed > MAX_BYTES:
+        raise SessionError(f"Speicherbudget von 8 GB überschritten (bisher {spent:,} Bytes, "
+                           f"geschätzter zusätzlicher Bedarf {needed:,} Bytes inkl. Reserve).")
     existing = next(path for path in (directory, *directory.parents) if path.exists())
     free = shutil.disk_usage(existing).free
-    if free < estimate + METADATA_RESERVE:
-        raise SessionError(f"Zu wenig freier Speicher ({free:,} Bytes; benötigt "
-                           f"{estimate + METADATA_RESERVE:,} Bytes).")
+    if free < needed:
+        raise SessionError(f"Zu wenig freier Speicher ({free:,} Bytes; geschätzter Bedarf {needed:,} Bytes).")
 
 
 def answer(ask, prompt, options):
@@ -253,33 +266,161 @@ class Session:
               f"Datenmenge {size:,} Bytes.\n{self.directory}")
 
 
-def save_sample(session, directory, frames, samples, means, spent):
-    encoded = {cid: encode_png(frame, PNG_COMPRESSION) for cid, (frame, _) in frames.items()}
-    size = sum(len(png) + BLOCK_RESERVE for png in encoded.values())
-    if spent + size + METADATA_RESERVE > MAX_BYTES:
-        raise SessionError("Speicherbudget von 8 GB während der Aufnahme erreicht.")
-    if shutil.disk_usage(session.directory).free < size + METADATA_RESERVE:
-        raise SessionError("Zu wenig freier Speicher für weitere Bilder; Sitzung wird abgeschlossen.")
-    paths = {cid: directory / cid / f"{len(samples):06d}.png" for cid in CAMERAS}
-    index = len(samples)
-    try:
+@dataclass(frozen=True)
+class WrittenSample:
+    stage: Path
+    index: int
+    timestamps: dict
+    hashes: dict
+    size: int
+    means: dict
+
+
+class SampleWriter:
+    """Zwei Schreiber mit begrenztem Rückstau. Nur der Aufrufer veröffentlicht Sätze.
+
+    Temporäre Satzordner liegen neben der Sitzung auf demselben Dateisystem. Nach
+    Ablauf der Frist kann ein blockierter Schreiber dort noch aufräumen, ohne die
+    bereits abgeschlossene Sitzung zu ändern.
+    """
+
+    def __init__(self, session_dir, spent=0):
+        self.stage_parent = session_dir.parent
+        self.spent = spent
+        self.condition = threading.Condition()
+        self.pending = deque()
+        self.written = []
+        self.errors = []
+        self.active = 0
+        self.closing = False
+        self.expired = False
+        for index in range(WRITERS):
+            threading.Thread(target=self._work, name=f"hw1-writer-{index}", daemon=True).start()
+
+    def submit(self, index, frames):
+        with self.condition:
+            if self.errors:
+                return False
+            if len(self.pending) >= QUEUE_SIZE:
+                self.errors.append((index, SessionError(f"Schreibwarteschlange voll ({QUEUE_SIZE} Sätze).")))
+                return False
+            self.pending.append((index, frames))
+            self.condition.notify()
+            return True
+
+    def failed(self):
+        with self.condition:
+            return bool(self.errors)
+
+    def _write(self, index, frames):
+        encoded = {cid: encode_png(frame, PNG_COMPRESSION) for cid, (frame, _) in frames.items()}
+        size = sum(len(png) + BLOCK_RESERVE for png in encoded.values())
+        with self.condition:
+            if self.expired:
+                return None
+            if self.spent + size + METADATA_RESERVE > MAX_BYTES:
+                raise SessionError("Speicherbudget von 8 GB während der Aufnahme erreicht.")
+            self.spent += size
+        if shutil.disk_usage(self.stage_parent).free < size + METADATA_RESERVE:
+            raise SessionError("Zu wenig freier Speicher für weitere Bilder.")
+        stage = Path(tempfile.mkdtemp(prefix=".hw1-satz-", dir=self.stage_parent))
+        try:
+            for cid, png in encoded.items():
+                (stage / cid).mkdir()
+                write_bytes_atomic(stage / cid / f"{index:06d}.png", png)
+            return WrittenSample(
+                stage, index, {cid: mono_ns(stamp) for cid, (_, stamp) in frames.items()},
+                {cid: hashlib.sha256(png).hexdigest() for cid, png in encoded.items()}, size,
+                {cid: cv2.mean(frame)[:3] for cid, (frame, _) in frames.items()},
+            )
+        except BaseException:
+            shutil.rmtree(stage)
+            raise
+
+    def _work(self):
+        while True:
+            with self.condition:
+                while not self.pending and not self.closing:
+                    self.condition.wait()
+                if not self.pending:
+                    return
+                index, frames = self.pending.popleft()
+                self.active += 1
+            result = None
+            try:
+                result = self._write(index, frames)
+            except (Exception, KeyboardInterrupt) as exc:
+                with self.condition:
+                    self.errors.append((index, exc))
+                    self.pending.clear()
+            finally:
+                del frames
+                with self.condition:
+                    late = self.expired
+                    if result is not None and not late:
+                        self.written.append(result)
+                    self.active -= 1
+                    self.condition.notify_all()
+                if result is not None and late:
+                    shutil.rmtree(result.stage)
+
+    def finish(self):
+        """Sammelt fertige Sätze. Wartet höchstens bis zur Frist."""
+        deadline = time.perf_counter() + DRAIN_TIMEOUT_S
+        with self.condition:
+            self.closing = True
+            self.condition.notify_all()
+            while self.pending or self.active:
+                left = deadline - time.perf_counter()
+                if left <= 0:
+                    self.expired = True
+                    self.pending.clear()
+                    self.errors.append((-1, DrainTimeout(f"Schreibpool nach {DRAIN_TIMEOUT_S:g} s nicht geleert.")))
+                    break
+                self.condition.wait(left)
+            # Nach Ablauf können späte Schreiber keine Ergebnisse mehr hinzufügen.
+            return sorted(self.written, key=lambda sample: sample.index), tuple(self.errors)
+
+
+def publish_samples(written, session_dir, directory, interrupt_index=float("inf")):
+    samples = []
+    errors = []
+    for sample in written:
+        if sample.index >= interrupt_index:
+            shutil.rmtree(sample.stage)
+            continue
+        target = directory / f"{sample.index:06d}"
+        try:
+            sample.stage.replace(target)
+        except OSError as exc:
+            errors.append((sample.index, exc))
+            shutil.rmtree(sample.stage)
+            continue
         cameras = {}
-        for cid, path in paths.items():
-            png = encoded[cid]
-            write_bytes_atomic(path, png)
-            name = path.relative_to(session.directory).as_posix()
-            cameras[cid] = {"file": name, "t_mono_ns": mono_ns(frames[cid][1])}
-        hashes = {cameras[cid]["file"]: hashlib.sha256(encoded[cid]).hexdigest() for cid in CAMERAS}
-        samples.append(({"index": index, "cameras": cameras}, hashes, size, means))
+        hashes = {}
+        for cid in CAMERAS:
+            path = (target / cid / f"{sample.index:06d}.png").relative_to(session_dir).as_posix()
+            cameras[cid] = {"file": path, "t_mono_ns": sample.timestamps[cid]}
+            hashes[path] = sample.hashes[cid]
+        samples.append(({"index": sample.index, "cameras": cameras}, hashes, sample.size, sample.means))
+    return samples, errors
+
+
+@contextmanager
+def defer_sigint():
+    """SIGINT während der Übernahme merken, damit Journal und Bildpfade zusammenpassen."""
+    interrupted = []
+    if threading.current_thread() is not threading.main_thread():
+        yield interrupted
+        return
+    handler = signal.signal(signal.SIGINT, lambda *_: interrupted.append(True))
+    try:
+        yield interrupted
     finally:
-        if len(samples) == index:
-            for path in paths.values():
-                path.unlink(missing_ok=True)
-                path.with_suffix(".png.tmp").unlink(missing_ok=True)
-    return size
+        signal.signal(signal.SIGINT, handler)
 
 
-def read_sample(rig, assignment, previous, deadline, clock, sleep):
+def read_sample(rig, assignment, previous, slot_start, deadline, clock, sleep):
     while clock() < deadline:
         entries = rig.read_consistent()
         frames = {}
@@ -289,27 +430,30 @@ def read_sample(rig, assignment, previous, deadline, clock, sleep):
                 raise SessionError(f"Kamera {cid} (Gerät {device}) ausgefallen: "
                                    f"{entry.get('error') or entry['status']}. Sitzung neu starten.")
             frame = entry["frame"]
-            if frame is not None and frame[1] > previous[cid]:
+            if frame is not None and frame[1] > previous[cid] and slot_start <= frame[1] < deadline:
                 frames[cid] = frame
-        if len(frames) == len(assignment):
+        if len(frames) == len(assignment) and clock() < deadline:
             return frames
         sleep(min(0.01, max(0, deadline - clock())))
-    raise SessionError("5 Bilder/s je Kamera nicht erreicht: kein vollständiger neuer Bildsatz im Zeitfenster.")
+    return None
 
 
 def capture(session, row, step, rig, assignment, contexts, clock, sleep):
     directory = session.directory / "images" / step.id / f"{row['attempt']:03d}"
-    samples = []
+    directory.mkdir(parents=True)
+    writer = SampleWriter(session.directory, session.spent)
+    slots = step.duration_s * FPS
+    missed = row["missed_slot_times_ns"]
     last_frames = None
-    spent = session.spent
     try:
-        for cid in CAMERAS:
-            (directory / cid).mkdir(parents=True)
         started = clock()
         row.update(started_utc=utc_stamp(), started_mono_ns=mono_ns(started))
         previous = dict.fromkeys(CAMERAS, started)
-        for index in range(step.duration_s * FPS):
+        for index in range(slots):
+            if writer.failed():
+                break
             elapsed = index / FPS
+            slot_start = started + elapsed
             if step.number == 12 and index and index % (5 * FPS) == 0:
                 wait_until(started + elapsed, clock, sleep)
                 print(f"{elapsed:g} s – Board-Licht jetzt {'an' if index % (10 * FPS) else 'aus'}!", flush=True)
@@ -317,19 +461,17 @@ def capture(session, row, step, rig, assignment, contexts, clock, sleep):
                 wait_until(started + elapsed, clock, sleep)
                 print("15 s – Raumlicht jetzt ausschalten!", flush=True)
             wait_until(started + elapsed + 0.5 / FPS, clock, sleep)
-            frames = read_sample(rig, assignment, previous, started + elapsed + 1 / FPS, clock, sleep)
-            means = {cid: cv2.mean(frame)[:3] for cid, (frame, _) in frames.items()}
-            spent += save_sample(session, directory, frames, samples, means, spent)
+            frames = read_sample(rig, assignment, previous, slot_start, started + (index + 1) / FPS, clock, sleep)
+            if frames is None:
+                missed.append(mono_ns(slot_start))
+                continue
+            if not writer.submit(index, frames):
+                break
             last_frames = {cid: frame for cid, (frame, _) in frames.items()}
             previous = {cid: timestamp for cid, (_, timestamp) in frames.items()}
-        wait_until(started + step.duration_s, clock, sleep)
-        row["ended_utc"] = utc_stamp()
-        row["ended_mono_ns"] = mono_ns(clock())
-        print("\aAufnahme beendet.", flush=True)
-        try:
-            row["veto"] = asdict(evaluate_object_veto(last_frames, contexts))
-        except Exception as exc:
-            row["veto"] = {"decision": "error", "error": str(exc)}
+        if not writer.failed():
+            wait_until(started + step.duration_s, clock, sleep)
+            print("\aAufnahme beendet.", flush=True)
         row["status"] = "complete"
     except (KeyboardInterrupt, EOFError):
         row["status"] = "interrupted"
@@ -338,8 +480,26 @@ def capture(session, row, step, rig, assignment, contexts, clock, sleep):
         row.update(status="failed", error=str(exc))
         raise
     finally:
-        row.setdefault("ended_utc", utc_stamp())
-        row.setdefault("ended_mono_ns", mono_ns(clock()))
+        finalize_attempt(session, row, step, directory, writer, slots, last_frames, contexts, clock)
+
+
+def finalize_attempt(session, row, step, directory, writer, slots, last_frames, contexts, clock):
+    with defer_sigint() as sigint:
+        missed = len(row["missed_slot_times_ns"])
+        row.update(ended_utc=utc_stamp(), ended_mono_ns=mono_ns(clock()), missed_slots=missed)
+        written, writer_errors = writer.finish()
+        interrupt_index = min((index for index, error in writer_errors if isinstance(error, KeyboardInterrupt)),
+                              default=float("inf"))
+        samples, publish_errors = publish_samples(written, session.directory, directory, interrupt_index)
+        errors = writer_errors + tuple(publish_errors)
+        interrupted = bool(sigint) or interrupt_index != float("inf")
+        if interrupted:
+            row["status"] = "interrupted"
+        elif row["status"] == "complete":
+            if errors:
+                row.update(status="failed", error=f"Schreibpool: {errors[0][1]}")
+            elif missed * 10 > slots:
+                row.update(status="failed", error=f"{missed} von {slots} Zeitfenstern fehlen (mehr als 10 %).")
         row["samples"] = [sample for sample, _, _, _ in samples]
         for _, hashes, size, _ in samples:
             session.hashes.update(hashes)
@@ -350,7 +510,21 @@ def capture(session, row, step, rig, assignment, contexts, clock, sleep):
                 b, g, r = np.mean([means[cid] for _, _, _, means in samples], axis=0).tolist()
                 row["statistics"][cid] = {"mean_bgr": [b, g, r],
                                           "brightness": 0.114 * b + 0.587 * g + 0.299 * r}
+        if row["status"] == "complete":
+            try:
+                row["veto"] = asdict(evaluate_object_veto(last_frames, contexts))
+            except KeyboardInterrupt:
+                interrupted = True
+                row["status"] = "interrupted"
+            except Exception as exc:
+                row["veto"] = {"decision": "error", "error": str(exc)}
+        if sigint:
+            row.update(status="interrupted", veto=None)
         session.record_attempt(step, row)
+    if interrupted or sigint:
+        raise KeyboardInterrupt
+    if writer.expired:
+        raise next(error for _, error in writer_errors if isinstance(error, DrainTimeout))
 
 
 def run_steps(session, rig, assignment, contexts, set_estimate, ask, clock, sleep):
@@ -363,13 +537,20 @@ def run_steps(session, rig, assignment, contexts, set_estimate, ask, clock, slee
                 action = answer(ask, "Enter startet, s + Enter überspringt: ", {"", "s"})
             attempt += 1
             row = {"step": step.id, "attempt": attempt, "labels": step.labels, "samples": [],
-                   "image_count": 0, "statistics": {}, "veto": None}
+                   "image_count": 0, "statistics": {}, "veto": None, "missed_slots": 0, "missed_slot_times_ns": []}
             if action == "s":
                 row.update(status="skipped", ended_utc=utc_stamp(), ended_mono_ns=mono_ns(clock()))
                 session.record_attempt(step, row)
                 break
-            storage_check(session.directory, set_estimate * step.duration_s * FPS, session.spent)
-            capture(session, row, step, rig, assignment, contexts, clock, sleep)
+            try:
+                storage_check(session.directory, set_estimate * step.duration_s * FPS, session.spent)
+            except SessionError as exc:
+                row.update(status="failed", error=str(exc), ended_utc=utc_stamp(), ended_mono_ns=mono_ns(clock()))
+                session.record_attempt(step, row)
+            else:
+                capture(session, row, step, rig, assignment, contexts, clock, sleep)
+            if row["status"] == "failed":
+                print(f"{step.id} fehlgeschlagen: {row['error']}", file=sys.stderr)
             action = answer(ask, "Enter weiter, w + Enter wiederholen, s + Enter als übersprungen markieren: ",
                             {"", "w", "s"})
             if action == "":
@@ -398,6 +579,9 @@ def record_session(args, ask, clock, sleep):
         session = Session(directory, result, calibration, estimate, clock)
         print(f"Aufnahmeordner: {session.directory}\nSpeicherschätzung: {estimate + METADATA_RESERVE:,} Bytes.")
         run_steps(session, rig, result.assignment, contexts, set_estimate, ask, clock, sleep)
+        latest = {row["step"]: row["status"] for row in session.rows}
+        if "failed" in latest.values():
+            raise SessionError("Mindestens ein Schritt ist fehlgeschlagen.")
     except KeyboardInterrupt:
         reason = "Strg+C"
         raise
@@ -431,18 +615,62 @@ def summary(directory):
             brightness = ", ".join(f"{cid} {v['brightness']:.1f}" for cid, v in row["statistics"].items()) or "–"
             veto = (row["veto"] or {}).get("decision", "–")
             print(f"{step['id']} Versuch {row['attempt']} | {labels} | {row['status']} | "
-                  f"{row['image_count']} Bilder | Helligkeit: {brightness} | Veto: {veto}")
+                  f"{row['image_count']} Bilder | {row.get('missed_slots', 0)} verpasste Zeitfenster | "
+                  f"Helligkeit: {brightness} | Veto: {veto}")
+
+
+def bench(image_path, directory):
+    data = image_path.read_bytes()
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise SessionError(f"Benchmark-Datei ist kein PNG: {image_path}")
+    image = decode_png(data)
+    if image is None or image.shape != FRAME_SHAPE or image.dtype != np.uint8:
+        raise SessionError("Benchmark benötigt ein BGR-PNG mit 1280 × 720 Pixeln und 8 Bit je Kanal.")
+    with tempfile.TemporaryDirectory(prefix="hw1-bench-", dir=directory) as tmp:
+        root = Path(tmp)
+        target = root / "images"
+        target.mkdir()
+        frames = {cid: (image, 0.0) for cid in CAMERAS}
+        started = time.perf_counter()
+        with defer_sigint() as interrupted:
+            writer = SampleWriter(root)
+            try:
+                for index in range(BENCH_SETS):
+                    if interrupted or not writer.submit(index, frames):
+                        break
+            finally:
+                written, errors = writer.finish()
+                samples, publish_errors = publish_samples(written, root, target)
+        if interrupted:
+            raise KeyboardInterrupt
+        errors += tuple(publish_errors)
+        if errors:
+            raise SessionError(f"Benchmark fehlgeschlagen: {errors[0][1]}")
+        rate = len(samples) / (time.perf_counter() - started)
+    print(f"Benchmark: {rate:.2f} Sätze/s ({BENCH_SETS} Sätze, je {len(CAMERAS)} PNGs, {WRITERS} Schreiber).")
+    print(f"5 Sätze/s mit Reserve (Ziel ≥ {BENCH_TARGET:g}): {'JA' if rate >= BENCH_TARGET else 'NEIN'}")
+    return 0 if rate >= BENCH_TARGET else 1
 
 
 def main(argv=None, *, ask=input, clock=time.monotonic, sleep=time.sleep):
+    # Ansagen enthalten Umlaute/„≥“; eine Nicht-UTF-8-Konsole darf die Sitzung nicht abbrechen.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan-only", action="store_true", help="Ansagen ohne Kameras anzeigen")
     parser.add_argument("--data-dir", help="Datenstamm außerhalb von Git (oder LOCALDARTS_DATA_DIR)")
     parser.add_argument("--calibration-dir", type=Path, help="Produktiver Kalibrierordner")
+    parser.add_argument("--bench", action="store_true", help="Schreibpool ohne Kameras messen")
+    parser.add_argument("--bench-image", type=Path, help="PNG für --bench (1280 × 720 BGR)")
     commands = parser.add_subparsers(dest="command")
     overview = commands.add_parser("summary", help="Sitzung zusammenfassen")
     overview.add_argument("session", type=Path)
     args = parser.parse_args(argv)
+    if args.bench != (args.bench_image is not None) or (args.bench and (args.plan_only or args.command)):
+        parser.error("--bench und --bench-image gemeinsam und als eigenen Modus verwenden")
     try:
         if args.command == "summary":
             summary(args.session)
@@ -450,6 +678,8 @@ def main(argv=None, *, ask=input, clock=time.monotonic, sleep=time.sleep):
             print("HW1 – Planmodus | 5 Bilder/s je Kamera | Enter startet, w wiederholt, s überspringt.")
             for step in STEPS:
                 announce(step)
+        elif args.bench:
+            return bench(args.bench_image, args.data_dir)
         else:
             record_session(args, ask, clock, sleep)
     except KeyboardInterrupt:
