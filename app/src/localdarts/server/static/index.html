@@ -22,10 +22,22 @@
     <form id="new" autocomplete="off">
       <fieldset class="names">
         <legend>Spieler (1 bis 4)</legend>
-        <input name="p1" type="text" maxlength="64" aria-label="Spieler 1" placeholder="Spieler 1" value="Spieler 1">
-        <input name="p2" type="text" maxlength="64" aria-label="Spieler 2" placeholder="Spieler 2">
-        <input name="p3" type="text" maxlength="64" aria-label="Spieler 3" placeholder="Spieler 3">
-        <input name="p4" type="text" maxlength="64" aria-label="Spieler 4" placeholder="Spieler 4">
+        <div class="player-choice">
+          <label>Spieler 1 <select name="profile1"><option value="">Gast</option></select></label>
+          <input name="p1" type="text" maxlength="64" aria-label="Gastname für Spieler 1" placeholder="Gastname" value="Spieler 1">
+        </div>
+        <div class="player-choice">
+          <label>Spieler 2 <select name="profile2"><option value="">Gast</option></select></label>
+          <input name="p2" type="text" maxlength="64" aria-label="Gastname für Spieler 2" placeholder="Gastname">
+        </div>
+        <div class="player-choice">
+          <label>Spieler 3 <select name="profile3"><option value="">Gast</option></select></label>
+          <input name="p3" type="text" maxlength="64" aria-label="Gastname für Spieler 3" placeholder="Gastname">
+        </div>
+        <div class="player-choice">
+          <label>Spieler 4 <select name="profile4"><option value="">Gast</option></select></label>
+          <input name="p4" type="text" maxlength="64" aria-label="Gastname für Spieler 4" placeholder="Gastname">
+        </div>
       </fieldset>
       <div class="opts">
         <label>Startwert
@@ -38,13 +50,18 @@
           <select name="out_rule"><option value="STRAIGHT">Straight Out</option><option value="DOUBLE" selected>Double Out</option><option value="MASTER">Master Out</option></select>
         </label>
         <label>Legs je Set
-          <input name="legs_to_win_set" type="number" min="1" max="20" value="1" inputmode="numeric">
+          <input name="legs_to_win_set" type="number" min="1" max="20" value="1" inputmode="numeric" required>
         </label>
         <label>Sets
-          <input name="sets_to_win_match" type="number" min="1" max="20" value="1" inputmode="numeric">
+          <input name="sets_to_win_match" type="number" min="1" max="20" value="1" inputmode="numeric" required>
         </label>
       </div>
-      <button type="submit" class="primary">Spiel starten</button>
+      <div class="setup-actions">
+        <button type="submit" id="start-play" class="primary">Spiel starten</button>
+        <button type="button" id="start-last">Wie zuletzt</button>
+        <button type="button" id="start-preferred" disabled>Mit Profilregeln starten</button>
+        <button type="button" id="profiles-open" disabled>Profile verwalten</button>
+      </div>
     </form>
     <p id="start-msg" class="notice" role="alert" hidden></p>
     <section id="resume" hidden>
@@ -162,6 +179,47 @@
       <button type="button" id="reference-no">Abbrechen</button>
     </dialog>
   </main>
+
+  <dialog id="profiles-dialog" class="sheet" aria-labelledby="profiles-title">
+    <h2 id="profiles-title">Profile verwalten</h2>
+    <label class="profile-field">Profil
+      <select id="profile-edit"><option value="">Neues Profil</option></select>
+    </label>
+    <form id="profile-form" autocomplete="off">
+      <fieldset id="profile-fields">
+        <div class="opts">
+          <label>Name <input name="name" type="text" required></label>
+          <label>Avatar <select name="avatar" required></select></label>
+        </div>
+        <fieldset class="profile-prefs">
+          <legend>Regeln für den Schnellstart</legend>
+          <div class="opts">
+            <label>Startwert
+              <select name="start_score"><option>301</option><option selected>501</option><option>701</option></select>
+            </label>
+            <label>Eingang
+              <select name="in_rule"><option value="STRAIGHT">Straight In</option><option value="DOUBLE">Double In</option><option value="MASTER">Master In</option></select>
+            </label>
+            <label>Ausgang
+              <select name="out_rule"><option value="STRAIGHT">Straight Out</option><option value="DOUBLE" selected>Double Out</option><option value="MASTER">Master Out</option></select>
+            </label>
+            <label>Legs je Set
+              <input name="legs_to_win_set" type="number" min="1" max="20" value="1" inputmode="numeric" required>
+            </label>
+            <label>Sets
+              <input name="sets_to_win_match" type="number" min="1" max="20" value="1" inputmode="numeric" required>
+            </label>
+          </div>
+        </fieldset>
+        <div class="setup-actions">
+          <button type="submit" class="primary">Speichern</button>
+          <button type="button" id="profile-archive" hidden>Archivieren</button>
+        </div>
+      </fieldset>
+    </form>
+    <p id="profiles-msg" class="notice" role="status" hidden></p>
+    <button type="button" id="profiles-close">Schließen</button>
+  </dialog>
 
   <dialog id="rules-dialog" class="sheet" aria-labelledby="rules-title">
     <h2 id="rules-title">Regeln</h2>

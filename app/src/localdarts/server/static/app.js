@@ -1,11 +1,13 @@
 import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
+import { createProfileUI, readRules } from "./profiles_ui.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
   sequenceRunning, startSequence, claimClick, OWNER_GESTURE, OWNER_CLICK,
 } from "./correction.js";
 
 const $ = (id) => document.getElementById(id);
+const profilesUI = createProfileUI({ $, api, el, show, enterMatch });
 const BANNERS = {
   HISTORISCHER_KONFLIKT: "Historischer Konflikt: Korrektur widerspricht dem Spielverlauf",
   SIEGER: "Sieger",
@@ -32,6 +34,7 @@ const app = {
   stats: null,
   statsRevision: null,
   statsBusy: false,
+  avatarsMatch: null,
   vm: null,
   live: null,
   exports: null,
@@ -233,6 +236,12 @@ function applyState(state) {
   if (app.state && state.revision > app.state.revision) app.previousState = app.state;
   app.state = state;
   refreshStats();
+  if (state.profiles && app.avatarsMatch !== state.match_id) {
+    app.avatarsMatch = state.match_id;
+    profilesUI.refreshCardAvatars().then((loaded) => {
+      if (!loaded && app.avatarsMatch === state.match_id) app.avatarsMatch = null;
+    });
+  }
   if (app.inputVisit && app.inputVisit !== state.current_visit_id) {
     app.correcting = null;
     app.manualAdd = null;
@@ -629,7 +638,16 @@ function render() {
   for (const p of vm.players) {
     const card = el("article", p.active ? "card active" : "card");
     if (p.active) card.setAttribute("aria-current", "true");
-    const head = el("div", "name", p.name);
+    const head = el("div", "name");
+    const assignments = app.state.profiles;
+    const profileId = assignments && Object.hasOwn(assignments, p.name) ? assignments[p.name] : null;
+    if (profileId) {
+      const avatar = el("span", "profile-avatar", profilesUI.avatar(profileId));
+      avatar.dataset.profileId = profileId;
+      avatar.setAttribute("aria-hidden", "true");
+      head.append(avatar);
+    }
+    head.append(p.name);
     if (p.active) head.append(el("span", "turn", " am Wurf"));
     card.append(head, el("div", "rest", String(p.rest)));
     card.append(el("div", "legs", `Legs ${p.legs} · Sets ${p.sets} · ${p.average || "Ø –"}`)); // Platz von Anfang an reserviert (kein Layoutsprung)
@@ -1313,12 +1331,14 @@ function returnToStart(finishedMatchId = null) {
   app.vm = null;
   app.live = null;
   app.matchId = null;
+  app.avatarsMatch = null;
   watchExports(null);
   app.correcting = null;
   app.inputVisit = null;
   history.replaceState(null, "", location.pathname || "/");
   $("game").hidden = true;
   $("start").hidden = false;
+  profilesUI.refreshStart();
   loadResumable();
 }
 
@@ -1469,7 +1489,7 @@ function buildPad() {
 
 /* Startbildschirm */
 
-function enterMatch(id) {
+function enterMatch(id, initialState = null) {
   if (id !== app.matchId && ["BEENDET", "ABGEBROCHEN"].includes(app.state?.status)) {
     watchFinishedExport(app.matchId);
   }
@@ -1487,6 +1507,7 @@ function enterMatch(id) {
   app.statsRevision = null;
   watchExports(id);
   history.replaceState(null, "", `?match=${encodeURIComponent(id)}`);
+  if (initialState) applyState(initialState);
   loadState().catch(() => {}).then(() => { if (app.matchId === id) connect(); });
 }
 
@@ -1516,17 +1537,9 @@ async function matchConfig(id) {
   return undefined;
 }
 
-function formConfig() {
-  const f = new FormData($("new"));
-  return {
-    start_score: Number(f.get("start_score")), in_rule: f.get("in_rule"), out_rule: f.get("out_rule"),
-    legs_to_win_set: Number(f.get("legs_to_win_set")), sets_to_win_match: Number(f.get("sets_to_win_match")),
-  };
-}
-
 async function openRules() {
   const id = app.matchId;
-  const config = id ? await matchConfig(id) : formConfig();
+  const config = id ? await matchConfig(id) : readRules($("new"));
   const help = rulesHelp(config);
   $("rules-title").textContent = help.title;
   show($("rules-note"), help.note);
@@ -1570,30 +1583,6 @@ function setupHelpAndDisplay() {
   }
 }
 
-async function startMatch(ev) {
-  ev.preventDefault();
-  const f = new FormData($("new"));
-  const players = ["p1", "p2", "p3", "p4"].map((k) => String(f.get(k) || "").trim()).filter(Boolean);
-  if (players.length < 1) { show($("start-msg"), "Mindestens ein Spielername nötig."); return; }
-  if (new Set(players).size !== players.length) { show($("start-msg"), "Spielernamen müssen verschieden sein."); return; }
-  const body = {
-    players,
-    start_score: Number(f.get("start_score")),
-    in_rule: f.get("in_rule"),
-    out_rule: f.get("out_rule"),
-    legs_to_win_set: Number(f.get("legs_to_win_set")),
-    sets_to_win_match: Number(f.get("sets_to_win_match")),
-  };
-  try {
-    const r = await api("POST", "/api/matches", body);
-    if (r.code === 201) { show($("start-msg"), ""); enterMatch(r.data.match_id); }
-    else if (r.code === 503) show($("start-msg"), "Spiel nicht gespeichert. Bitte erneut versuchen.");
-    else show($("start-msg"), "Spiel konnte nicht angelegt werden.");
-  } catch {
-    show($("start-msg"), "Keine Verbindung zum Server.");
-  }
-}
-
 async function loadResumable() {
   try {
     const r = await api("GET", "/api/matches");
@@ -1620,13 +1609,14 @@ async function loadResumable() {
 async function main() {
   setupHelpAndDisplay();
   buildPad();
-  $("new").addEventListener("submit", startMatch);
+  profilesUI.setup();
   if (app.matchId) {
     watchExports(app.matchId);
     try { await loadState(); } catch { setConn(false, "Keine Verbindung"); }
     connect();
   } else {
     setConn(true, "Bereit");
+    profilesUI.refreshStart();
     loadResumable();
   }
 }
