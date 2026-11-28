@@ -457,4 +457,12 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   sonst nicht wiederherstellbar mit Grund. Gleiche Prüfung beim Öffnen des Stores nicht nötig (dort schreibt nur die API).
 - Verworfen: weitere Einzelfeldvergleiche bzw. weitere Client-Sperren (Flickwerk, E-45); Profil-Log ganz aus der Backup-Prüfung
   nehmen (Nutzer erwartet nachvollziehbare Profilhistorie, PROF-001).
+- Nachtrag E-88 nach Review 4 (28.11., Manager): Review 3/4 fanden nur noch Lücken derselben Klasse „von Hand gebaute SQLite-Zeile
+  besteht die Faltung, verletzt aber eine Schreibpfad-Regel“ (Präferenzwert, ID-Format, Zeitformat) und einen UI-Pfad, der einen
+  Platz vor dem Server verwirft („Wie zuletzt“ mit Alt-Leerzeichen-Gast). Abschließender Grundsatz statt weiterer Einzelfälle:
+  **jede Profilzeile und jeder Logeintrag muss vollständig dieselbe Validierung wie der Schreibpfad bestehen (alle Felder inkl.
+  ID- und Zeitformat), und die UI verwirft nie einen Platz** – auch nicht aus „Wie zuletzt“; leere Plätze lehnt der Server mit
+  Platzangabe ab. Bedrohungsmodell der Backup-Prüfung: Beschädigung und Inkonsistenz aus App-Schreibvorgängen; eine absichtlich
+  konstruierte Datenbank, die alle Schreibpfadregeln erfüllt, ist außerhalb (Manifest-Hashes sichern die Dateien). Weitere Befunde
+  dieser Art gelten als Hinweis, nicht als Freigabehindernis.
 
