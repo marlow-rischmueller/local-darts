@@ -32,6 +32,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   let catalogRequest = null;
   let startBusy = false;
   let editBusy = false;
+  // Unverändert übernommene Gastplätze behalten den gespeicherten Namen, auch wenn er leer ist.
   const savedGuests = new Map();
 
   const choice = (i) => field(startForm, `profile${i}`);
@@ -232,6 +233,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     startForm.addEventListener("change", (event) => {
       const slot = SLOTS.find((i) => event.target === choice(i));
       if (slot) {
+        savedGuests.delete(slot);
         showSlotError(slot);
         startNotice("");
         syncChoices();
@@ -240,8 +242,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     startForm.addEventListener("input", (event) => {
       const slot = SLOTS.find((i) => event.target === guest(i));
       if (slot) {
-        // Übernommene Plätze bleiben belegt. Bei einer Eingabe gilt ab jetzt der neue Feldwert.
-        if (savedGuests.has(slot)) savedGuests.set(slot, null);
+        savedGuests.delete(slot);
         showSlotError(slot);
       }
     });
