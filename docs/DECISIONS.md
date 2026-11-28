@@ -387,3 +387,16 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   ist ein Bridge-Ausfall, kein Worker-Thema. (e) sichert daher nur: kein unbegrenztes Speicherwachstum, fail-closed Ende,
   Neustart, sobald die Bridge weiterläuft. Ein Wächter für hängende Bridge-Verarbeitung ist eigenes Paket (TASKS T2),
   nicht Teil von P1.2c.
+
+## E-86 (28.11.2026, Manager): T2 – Berichts-/Bestätigungsexport aus dem Wurfpfad lösen (Analyse `.local/reviews/t2-analyse-1.md`)
+- Befund: Der Bridge-Leser hält nach einem angenommenen Wurf `Matches`-Lock und ruft synchron `publish_state()` →
+  `save_report()` (mkdir/write/fsync/replace) sowie Bestätigungsexport (`link_capture` → Export-Lock) auf. Ein hängender
+  Datei-I/O oder ein Export-Lock-Halter hält damit die gesamte Wurfverarbeitung fest; außerdem Lock-Inversion Export-Lock ↔
+  Store-Lock (heute nur durch 1-s-Frist auflösbar). SQLite-Busy ist auf 5 s begrenzt.
+- Entscheidung (Variante b): Spielereignisse und Capture-Verknüpfung bleiben synchron in SQLite (Quelle der Wahrheit).
+  Berichts- und Bestätigungsdateien entstehen nach dem Commit in einem eigenen Export-Thread je Prozess, je Spiel
+  zusammengefasst („letzter Stand gewinnt“, kein Rückstau), ohne Store-/Matches-Lock während der Dateioperation. Fehler/
+  Verzug sichtbar im Status, nie still. Beim Beenden begrenztes Leeren. Lock-Inversion entfällt.
+- Verworfen: (a) nichts tun (I/O-Hänger blockiert Buchung); (c) Wächter mit Neustart (Timeout beendet den hängenden Thread
+  nicht, Gefahr verspäteter Commits/doppelter Buchungen, mehrere Tage Aufwand). Ein dauerhaft hängender SQLite-Commit bleibt
+  ein Serverausfall (Wiederherstellung über `RECOVERY_PRUEFUNG` beim Neustart).
