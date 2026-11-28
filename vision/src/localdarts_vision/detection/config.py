@@ -71,9 +71,12 @@ class DetectionConfig:
     light_lost_corr: float = 0.5         # unter dieser Korrelation ist die Boardtextur sicher verloren (Dart), dazwischen unbekannt
     motion_roi_radius_mm: float = 260.0  # Board-Außenrand ca. 225 mm, mit Reserve für Zahlenring und Surround
     motion_roi_dilate_px: int = 30       # zusätzliche Reserve für herausragende Darts/Hände im Vollbild
+    motion_background_sigma_px: float = 6.0  # Glättung der vorzeichenbehafteten Differenz im Viertelbild
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.motion_roi_radius_mm) or self.motion_roi_radius_mm <= 0:
             raise ValueError("motion_roi_radius_mm muss endlich und > 0 sein")
         if type(self.motion_roi_dilate_px) is not int or self.motion_roi_dilate_px < 0:
             raise ValueError("motion_roi_dilate_px muss eine nichtnegative ganze Zahl sein")
+        if not math.isfinite(self.motion_background_sigma_px) or self.motion_background_sigma_px <= 0:
+            raise ValueError("motion_background_sigma_px muss endlich und > 0 sein")

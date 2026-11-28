@@ -181,6 +181,7 @@ class _Worker:
         self._output_ready = threading.Condition()
         self._output_limit_reached = False
         self._lock = threading.RLock()          # schützt Automat, Marke und Zähler
+        self._frame_lock_thread: int | None = None
         self._rebind_lock = threading.Lock()
         self._rebinds = 0                       # zusammen mit der Marke unter _lock übernommen
         self._pending_rebinds = 0               # Eingaben, die noch auf den laufenden Schritt warten
@@ -838,7 +839,11 @@ class _Worker:
             started = time.monotonic()
             try:
                 with self._lock:
-                    self._step(frames, at, gen)
+                    self._frame_lock_thread = threading.get_ident()
+                    try:
+                        self._step(frames, at, gen)
+                    finally:
+                        self._frame_lock_thread = None
             except Exception as exc:  # noqa: BLE001 - ein Fehler darf den Prozess nicht beenden
                 if isinstance(exc, CaptureError):
                     raise
@@ -1122,11 +1127,16 @@ class _Worker:
     def _recapture_motion_message(check, stage, counts):
         cameras = {}
         for cid in check.probe._calibrations:
-            changed, total = counts.get(cid, (None, None))
-            cameras[cid] = {"changed_px": changed, "roi_px": total}
+            measured = counts.get(cid)
+            if measured is None or not measured.comparable:
+                cameras[cid] = {"changed_px": None, "roi_px": None, "structured_outside_px": None}
+            else:
+                cameras[cid] = {"changed_px": measured.changed_px, "roi_px": measured.roi_px,
+                                "structured_outside_px": measured.structured_outside_px}
         check.measurements = {**check.measurements, "motion": {"stage": stage, "cameras": cameras}}
         message = "Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen."
-        if counts and all(changed >= RECAPTURE_LIGHT_CHANGED_FRACTION * total for changed, total in counts.values()):
+        if counts and all(m.comparable and m.changed_px >= RECAPTURE_LIGHT_CHANGED_FRACTION * m.roi_px
+                          for m in counts.values()):
             message += RECAPTURE_LIGHT_HINT
         return message
 
@@ -1154,6 +1164,9 @@ class _Worker:
                     return
                 # Use one snapshot for the candidate, object veto and original images in the archive.
                 candidate, compensation, drift = self._prepare_machine(check.current)
+                self._recapture_timeout()
+                if self._recapture is not pending:
+                    return
                 # Prime the new machine so its confirmed LEER can also be repeated after Weiter.
                 for quiet_at in check.quiet_times:
                     candidate.feed(check.current, quiet_at)
@@ -1172,7 +1185,7 @@ class _Worker:
             else:
                 check.observe_freshness(metadata, at, processing_s=pending.pop("processing_s", 0.0))
                 counts = prepared.machine._motion_counts(check.current, frames)
-                if any(changed >= prepared.machine._config.motion_min_px for changed, _ in counts.values()):
+                if any(m.moved(prepared.machine._config.motion_min_px) for m in counts.values()):
                     raise RecaptureRejected(self._recapture_motion_message(check, "during_object_veto", counts))
                 check.current = frames
             if not prepared.veto.done():
@@ -1205,6 +1218,8 @@ class _Worker:
             self._capture_failed(exc)  # includes rejection; old complete state remains installed
             return
         except Exception as exc:  # preparation never mutates the installed machine
+            if self._recapture is not pending:
+                return
             hint = RECAPTURE_LIGHT_HINT if isinstance(exc, InsufficientDriftEvidence) else ""
             self._end_recapture("failed", f"Leerbild nicht übernommen: {exc}{hint}")
             return
@@ -1373,22 +1388,38 @@ class _Worker:
                                  "homography": session.homography.tolist()}
             drift = max(drift, float(session.drift_px))
         machine = DetectionMachine(used, motion_calibrations=motion_used)
-        machine.set_empty_reference({cid: frames[cid] for cid in used})
+        # Der neue Automat ist noch unveröffentlicht. Sein Maskenaufbau hält die Steuerschleife frei.
+        unlock = self._frame_lock_thread == threading.get_ident()
+        if unlock:
+            self._lock.release()
+        try:
+            machine.set_empty_reference({cid: frames[cid] for cid in used})
+        finally:
+            if unlock:
+                self._lock.acquire()
         return machine, compensation, drift
 
     def _arm(self, frames: dict, at: float) -> None:
         """Drift prüfen und den Automaten mit unbestätigter Leer-Referenz aufbauen."""
+        generation = self._rebinds
+        failure = None
         try:
             machine, compensation, drift = self._prepare_machine(frames)
             metadata = self._source_metadata()
         except Exception as exc:  # noqa: BLE001 - CalibrationError, cv2.error, ValueError
+            failure = exc
+        with self._rebind_lock:
+            if (self._rebinds != generation or self._pending_rebinds or self._capture_broken
+                    or self._shutting_down.is_set() or self._stop.is_set()):
+                return
+            if failure is None:
+                self._machine, self._compensation = machine, compensation
+        if failure is not None:
             self._next_arm = at + RETRY_ARM_S
             self._calibration_text = "Kompensation fehlgeschlagen"
-            self._status(False, f"Kompensation fehlgeschlagen: {exc}")
-            self._note(f"Kompensation fehlgeschlagen: {exc!r}")
+            self._status(False, f"Kompensation fehlgeschlagen: {failure}")
+            self._note(f"Kompensation fehlgeschlagen: {failure!r}")
             return
-        self._machine = machine
-        self._compensation = compensation
         if self._shutting_down.is_set():
             return
         self._track_base(at, metadata)

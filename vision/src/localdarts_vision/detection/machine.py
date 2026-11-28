@@ -1,7 +1,8 @@
 """PK-05 Teil b: Zustandsautomat über Bildsätze. Deterministisch; Zeiten kommen vom Aufrufer.
 
 `feed` vergleicht Bildsätze wie die Aufnahmesitzung (PK-11, PK-05f): Kantenlänge geviertelt (Flächenmittel), Gaußfilter
-5×5, dann zählen Pixel in der Board-Umgebung, deren stärkster Farbkanal über `motion_threshold` abweicht. Das mittelt das Sensorrauschen
+5×5, dann zählen Pixel, deren stärkster Farbkanal über `motion_threshold` abweicht. Außerhalb der Board-Umgebung
+muss die Änderung in demselben Kanal auch einen gleichgerichteten Hochpassrest haben. Das mittelt das Sensorrauschen
 echter Kameras weg; Max-Pooling hätte es verstärkt und nie Ruhe zugelassen. Die Leerprüfung läuft in voller Auflösung bei jedem Bildsatz.
 Sie begrenzt Summe und größte zusammenhängende Fläche der Pixel um das Board, die außerhalb des Wertebereichs der Referenz in ihrer direkten
 Umgebung liegen: So bleibt eine Lageverschiebung der Kanten um bis zu `empty_tolerance_px` folgenlos, ein Dart oder
@@ -29,6 +30,7 @@ Axis = tuple[tuple[float, float], tuple[float, float]]
 
 
 MOTION_MIN_PX = 40
+STRUCTURED_MOTION_THRESHOLD_RATIO = 5 / 6  # Der Hochpass dämpft auch schmale, kontrastarme Objektkanten.
 
 
 class BoardObservation(Enum):
@@ -36,6 +38,17 @@ class BoardObservation(Enum):
     BELEGT = "belegt"
     TEILENTNAHME = "teilentnahme"
     UNBEKANNT = "unbekannt"
+
+
+@dataclass(frozen=True)
+class _MotionCount:
+    changed_px: int
+    roi_px: int
+    structured_outside_px: int = 0
+    comparable: bool = True
+
+    def moved(self, minimum: int) -> bool:
+        return not self.comparable or self.changed_px + self.structured_outside_px >= minimum
 
 
 @dataclass(frozen=True)
@@ -206,6 +219,10 @@ class DetectionMachine:
         self._base = dict(self._empty)
         self._base_bounds = dict(self._empty_bounds)
         self._current = dict(self._empty)
+        reduced = self._reduced_of(self._current)
+        self._reduced = (self._current, reduced)
+        for cid, image in self._current.items():
+            self._motion_region(cid, image.shape[:2], reduced[cid].shape[:2])
         self._known = []
         self._state = "RUHE"
         self._board = None
@@ -375,28 +392,46 @@ class DetectionMachine:
 
     def _moving_cameras(self, previous: Frames, current: Frames) -> set[str]:
         """Normales Bewegungsmaß für die Ruhebarriere je Kamera."""
-        return {cid for cid, (changed, _) in self._motion_counts(previous, current).items()
-                if changed >= self._config.motion_min_px}
+        return {cid for cid, counts in self._motion_counts(previous, current).items()
+                if counts.moved(self._config.motion_min_px)}
 
-    def _motion_counts(self, previous: Frames, current: Frames) -> dict[str, tuple[int, int]]:
-        """Geänderte und insgesamt geprüfte Pixel je Kamera, beide im verkleinerten Bild."""
+    def _motion_counts(self, previous: Frames, current: Frames) -> dict[str, _MotionCount]:
+        """Rohänderungen innen und strukturierte Änderungen außen im verkleinerten Bild."""
         before, after = self._reduced_of(previous), self._reduced_of(current)
         self._reduced = (current, after)
         threshold = self._config.motion_threshold
         counts = {}
         for cid in self._calibrations:
+            if previous[cid].shape != current[cid].shape:
+                counts[cid] = _MotionCount(0, 0, comparable=False)
+                continue
             region, pixels = self._motion_region(cid, current[cid].shape[:2], after[cid].shape[:2])
             changed = self._difference(before[cid], after[cid]) > threshold
-            if region is not None:
-                changed &= region
-            counts[cid] = (int(np.count_nonzero(changed)), pixels)
+            if region is None:
+                counts[cid] = _MotionCount(int(np.count_nonzero(changed)), pixels)
+                continue
+            outside = changed & ~region
+            structured = self._structured_motion(before[cid], after[cid], outside) if outside.any() else 0
+            counts[cid] = _MotionCount(int(np.count_nonzero(changed & region)), pixels, structured)
         return counts
+
+    def _structured_motion(self, before: np.ndarray, after: np.ndarray, outside: np.ndarray) -> int:
+        signed = cv2.subtract(after, before, dtype=cv2.CV_32F)
+        smooth = cv2.GaussianBlur(signed, (0, 0), self._config.detection.motion_background_sigma_px)
+        raw = signed[outside]
+        residual = raw - smooth[outside]
+        threshold = self._config.motion_threshold
+        structured = ((np.abs(raw) > threshold) & (raw * residual > 0)
+                      & (np.abs(residual) > threshold * STRUCTURED_MOTION_THRESHOLD_RATIO))
+        if structured.ndim == 2:
+            structured = structured.any(axis=1)
+        return int(np.count_nonzero(structured))
 
     def _motion_region(self, cid: str, shape: tuple[int, int],
                        reduced_shape: tuple[int, int]) -> tuple[np.ndarray | None, int]:
         calibration = self._motion_calibrations.get(cid, self._calibrations[cid])
-        if calibration is None:
-            # Für reine Bewegungsvergleiche ohne Kalibrierung bleibt das ganze Bild maßgeblich.
+        if calibration is None or calibration.image_size != shape[::-1]:
+            # Ohne passende Bildgeometrie bleibt das ganze Bild maßgeblich.
             return None, math.prod(reduced_shape)
         if isinstance(calibration, SessionCalibration):
             calibration = calibration.calibration
