@@ -271,6 +271,8 @@ class GameState:
             visits = self.visits
         else:
             scoreboard = self._before_current.copy()
+            # Entfernte Darts bleiben im Visit. Wiederholtes Buchen und Entfernen
+            # im selben offenen Visit kann deshalb weiterhin quadratisch werden.
             visits = self.visits[-1:]
         for index, visit in enumerate(visits):
             if reconcile:
