@@ -274,7 +274,6 @@ def long_log():
     return events
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="S1: bisher jedes Präfix vollständig gewertet")
 def test_replay_time_scales_linearly():
     events = long_log()
     prefixes = (events[:1000], events[:2000])

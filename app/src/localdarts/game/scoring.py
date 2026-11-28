@@ -4,6 +4,7 @@ Leg-Grenzen stammen aus `Visit.won`, also aus dem, was tatsächlich finalisiert 
 Ob eine Korrektur dazu noch passt, entscheidet `GameState`.
 """
 
+from copy import copy
 from dataclasses import dataclass, field, replace
 
 from .config import MatchConfig, OutRule
@@ -24,7 +25,7 @@ class Visit:
 
 
 class Scoreboard:
-    """Spielstand beim Durchlaufen der Visits; wird je Neuberechnung frisch aufgebaut."""
+    """Spielstand beim Durchlaufen der Visits."""
 
     def __init__(self, config: MatchConfig) -> None:
         self.config = config
@@ -37,6 +38,14 @@ class Scoreboard:
         self.legs_played = 0
         self.turn = 0
         self.winner: str | None = None
+
+    def copy(self) -> "Scoreboard":
+        scoreboard = copy(self)
+        scoreboard.scores = self.scores.copy()
+        scoreboard.in_open = self.in_open.copy()
+        scoreboard.legs = self.legs.copy()
+        scoreboard.sets = self.sets.copy()
+        return scoreboard
 
     @property
     def finished(self) -> bool:
