@@ -1,0 +1,262 @@
+"""F3.2a: Profilverwaltung, Spielerauswahl und Schnellstart in Edge headless."""
+from __future__ import annotations
+
+import json
+import urllib.request
+
+import pytest
+
+from test_ui_flows import call, edge, page, server  # noqa: F401
+
+pytestmark = pytest.mark.browser
+
+
+def set_field(page, selector, value):
+    page.js(f"""(() => {{
+      const element = document.querySelector({json.dumps(selector)});
+      element.value = {json.dumps(value)};
+      element.dispatchEvent(new Event('input', {{bubbles: true}}));
+      element.dispatchEvent(new Event('change', {{bubbles: true}}));
+    }})()""")
+
+
+def open_start(page, server, query=""):
+    url = f"{server}/{query}"
+    page.goto(url)
+    page.wait(f"""location.href === {json.dumps(url)} &&
+        !document.getElementById('start').hidden && !document.getElementById('profiles-open').disabled""")
+
+
+def started_config(page, server):
+    page.wait("""(!document.getElementById('game').hidden && document.querySelectorAll('#players .card').length > 0)
+                 || !document.getElementById('start-msg').hidden""")
+    assert not page.js("document.getElementById('game').hidden"), page.js("document.getElementById('start-msg').textContent")
+    mid = page.js("new URLSearchParams(location.search).get('match')")
+    return call(server, "GET", f"/api/matches/{mid}/config")
+
+
+def test_mobile_profile_creation_mixed_start_and_last_setup_after_rename(page, server):
+    page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
+    open_start(page, server)
+    page.click("#profiles-open")
+    page.wait("document.getElementById('profiles-dialog').open && !document.getElementById('profile-fields').disabled")
+    set_field(page, "#profile-form [name=name]", "Anna")
+    set_field(page, "#profile-form [name=avatar]", "star")
+    set_field(page, "#profile-form [name=start_score]", "701")
+    page.click("#profile-form button[type=submit]")
+    page.wait("document.querySelector('#profile-edit option:checked').textContent === 'Anna'")
+    assert page.js("document.querySelector('#profiles-dialog').scrollWidth <= document.querySelector('#profiles-dialog').clientWidth + 1")
+    page.click("#profiles-close")
+
+    [anna] = call(server, "GET", "/api/profiles")["profiles"]
+    ben = call(server, "POST", "/api/profiles", {"name": "Ben"})
+    open_start(page, server, "?reload=players")
+    page.wait("document.querySelectorAll('#new [name=profile1] option').length === 3")
+    set_field(page, "#new [name=profile1]", anna["profile_id"])
+    set_field(page, "#new [name=p2]", "Gast")
+    set_field(page, "#new [name=profile3]", ben["profile_id"])
+    assert page.js("document.documentElement.scrollWidth <= 390")
+    page.click("#new button[type=submit]")
+    config = started_config(page, server)
+    assert config["players"] == ["Anna", "Gast", "Ben"]
+    assert config["profiles"] == {"Anna": anna["profile_id"], "Gast": None, "Ben": ben["profile_id"]}
+    page.wait("[...document.querySelectorAll('#players .profile-avatar')].filter(n => n.textContent).length === 2")
+    assert page.js("document.querySelector('#players .profile-avatar').textContent") == "⭐"
+    historical = page.js("location.href")
+
+    call(server, "PATCH", f"/api/profiles/{anna['profile_id']}", {"name": "Annika"})
+    open_start(page, server, "?reload=last")
+    page.wait("!document.getElementById('start-last').disabled")
+    page.click("#start-last")
+    recent = started_config(page, server)
+    assert recent["match_id"] != config["match_id"]
+    assert recent["players"] == ["Annika", "Gast", "Ben"]
+    assert recent["profiles"] == {"Annika": anna["profile_id"], "Gast": None, "Ben": ben["profile_id"]}
+    assert recent["start_score"] == config["start_score"] == 501
+    page.goto(historical)
+    page.wait("[...document.querySelectorAll('#players .profile-avatar')].filter(n => n.textContent).length === 2")
+    assert "Anna" in page.js("document.getElementById('players').textContent")
+    assert "Annika" not in page.js("document.getElementById('players').textContent")
+
+
+def test_tv_preference_quickstart_and_archive_check(page, server):
+    anna = call(server, "POST", "/api/profiles", {"name": "Anna", "prefs": {"start_score": 301}})
+    ben = call(server, "POST", "/api/profiles", {"name": "Ben", "prefs": {
+        "start_score": 701, "in_rule": "DOUBLE", "out_rule": "MASTER", "legs_to_win_set": 3,
+        "sets_to_win_match": 2,
+    }})
+    open_start(page, server)
+    page.wait("document.querySelectorAll('#new [name=profile1] option').length === 3")
+    set_field(page, "#new [name=profile2]", ben["profile_id"])
+    set_field(page, "#new [name=profile3]", anna["profile_id"])
+    page.wait("!document.getElementById('start-preferred').disabled")
+    page.js("document.getElementById('start-preferred').focus()")
+    assert page.js("document.activeElement.id") == "start-preferred"
+    page.cdp("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13, text="\r")
+    page.cdp("Input.dispatchKeyEvent", type="keyUp", key="Enter", code="Enter", windowsVirtualKeyCode=13)
+    config = started_config(page, server)
+    assert config["players"] == ["Spieler 1", "Ben", "Anna"]
+    assert {key: config[key] for key in ben["prefs"]} == ben["prefs"]
+
+    open_start(page, server, "?reload=archive")
+    set_field(page, "#new [name=profile2]", ben["profile_id"])
+    page.click("#profiles-open")
+    page.wait("document.getElementById('profiles-dialog').open && !document.getElementById('profile-fields').disabled")
+    set_field(page, "#profile-edit", ben["profile_id"])
+    page.click("#profile-archive")
+    page.wait("document.getElementById('profile-archive').textContent === 'Reaktivieren'")
+    page.click("#profiles-close")
+    assert page.js(f"!Array.from(document.forms.new.profile1.options).some(o => o.value === '{ben['profile_id']}')")
+    watch_match_posts(page)
+    page.click("#start-play")
+    assert_refused_slot(page, 2, "archived", ben["profile_id"])
+    assert len(call(server, "GET", "/api/matches")["matches"]) == 1
+
+    open_start(page, server, "?reload=last-with-archive")
+    watch_match_posts(page)
+    page.click("#start-last")
+    assert_refused_slot(page, 2, "archived", ben["profile_id"])
+    assert len(call(server, "GET", "/api/matches")["matches"]) == 1
+    set_field(page, "#new [name=profile2]", "")
+    set_field(page, "#new [name=p2]", "Ersatz")
+    page.click("#start-play")
+    replacement = started_config(page, server)
+    assert replacement["players"] == ["Spieler 1", "Ersatz", "Anna"]
+    assert replacement["profiles"] == {"Spieler 1": None, "Ersatz": None, "Anna": anna["profile_id"]}
+
+
+def watch_match_posts(page, *, hold_catalog=False):
+    page.js("""(() => {
+      window.matchPosts = [];
+      const fetchServer = window.fetch;
+      window.fetch = async (url, init) => {
+        if (HOLD && url.startsWith('/api/profiles?')) await new Promise(() => {});
+        const response = await fetchServer(url, init);
+        if (url === '/api/matches' && init?.method === 'POST') {
+          matchPosts.push({status: response.status, body: await response.clone().json(), sent: JSON.parse(init.body)});
+        }
+        return response;
+      };
+    })()""".replace("HOLD", json.dumps(hold_catalog)))
+
+
+def assert_refused_slot(page, slot, reason, pid):
+    page.wait(f"window.matchPosts.length === 1 && !document.getElementById('profile-error-{slot}')?.hidden")
+    post, = page.js("window.matchPosts")
+    assert post["status"] == 409
+    assert post["body"] == {"detail": "profile_unavailable", "slot": slot, "reason": reason}
+    assert {"slot": slot, "profile_id": pid} in post["sent"]["lineup"]
+    assert page.js(f"document.forms.new.profile{slot}.value") == pid
+    assert page.js(f"document.forms.new.profile{slot}.getAttribute('aria-invalid')") == "true"
+    assert page.js(f"document.getElementById('profile-error-{slot}').textContent").endswith("bitte neu wählen")
+    assert page.js("document.getElementById('game').hidden")
+
+
+@pytest.mark.parametrize("reason", ["archived", "missing"])
+def test_stale_browser_sends_all_occupied_slots_and_shows_409_on_slot(page, server, reason):
+    anna = call(server, "POST", "/api/profiles", {"name": "Anna"})
+    pid = anna["profile_id"]
+    open_start(page, server)
+    set_field(page, "#new [name=profile4]", pid)
+    watch_match_posts(page, hold_catalog=True)
+    if reason == "archived":
+        call(server, "PATCH", f"/api/profiles/{pid}", {"archived": True})
+    else:
+        request = urllib.request.Request(
+            f"{server}/api/profiles/{pid}", method="DELETE", data=b"{}",
+            headers={"Content-Type": "application/json", "X-LocalDarts": "1"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.status == 204
+    page.click("#start-play")
+    assert_refused_slot(page, 4, reason, pid)
+    assert page.js("window.matchPosts[0].sent.lineup") == [
+        {"slot": 1, "guest_name": "Spieler 1"}, {"slot": 4, "profile_id": pid},
+    ]
+    assert call(server, "GET", "/api/matches")["matches"] == []
+
+
+def test_guest_names_are_trimmed_before_start_and_duplicate_is_rejected(page, server):
+    open_start(page, server)
+    watch_match_posts(page)
+    set_field(page, "#new [name=p1]", "Anna ")
+    set_field(page, "#new [name=p2]", "Anna")
+    page.click("#start-play")
+    page.wait("window.matchPosts.length === 1 && !document.getElementById('start-msg').hidden")
+    rejected, = page.js("window.matchPosts")
+    assert rejected["status"] == 422 and rejected["body"]["detail"] == "duplicate_players"
+    assert page.js("document.getElementById('start-msg').textContent") == "Spielernamen müssen verschieden sein."
+    assert call(server, "GET", "/api/matches")["matches"] == []
+
+    set_field(page, "#new [name=p2]", "   ")
+    page.click("#start-play")
+    assert_empty_guest_slot(page, 1)
+    assert call(server, "GET", "/api/matches")["matches"] == []
+
+    set_field(page, "#new [name=p2]", "")
+    page.click("#start-play")
+    config = started_config(page, server)
+    assert config["players"] == ["Anna"]
+    assert page.js("window.matchPosts[2].sent.lineup") == [{"slot": 1, "guest_name": "Anna "}]
+
+
+def assert_empty_guest_slot(page, request_index):
+    page.wait(f"window.matchPosts.length > {request_index} && !document.getElementById('profile-error-2').hidden")
+    rejected = page.js(f"window.matchPosts[{request_index}]")
+    assert rejected["status"] == 422
+    assert rejected["body"] == {"detail": "empty_guest_name", "slot": 2}
+    assert page.js("document.forms.new.p2.getAttribute('aria-invalid')") == "true"
+    assert page.js("document.getElementById('game').hidden")
+
+
+def test_last_setup_with_whitespace_guest_is_rejected_at_the_original_slot(page, server):
+    open_start(page, server)
+    # Der GET liefert dieselbe Aufstellung wie ein Altlog. Der POST geht an den echten lokalen Server.
+    legacy_setup = {"players": ["Anna ", "   ", "Ben"], "start_score": 501, "in_rule": "STRAIGHT",
+                    "out_rule": "DOUBLE", "legs_to_win_set": 1, "sets_to_win_match": 1}
+    page.js("""(() => {
+      const fetchServer = window.fetch;
+      window.fetch = (url, init) => url === '/api/match-setup/last'
+        ? Promise.resolve(new Response(JSON.stringify(LEGACY))) : fetchServer(url, init);
+    })()""".replace("LEGACY", json.dumps(legacy_setup)))
+    watch_match_posts(page)
+    page.click("#start-last")
+    assert_empty_guest_slot(page, 0)
+    assert page.js("window.matchPosts[0].sent.lineup") == [
+        {"slot": 1, "guest_name": "Anna "}, {"slot": 2, "guest_name": "   "}, {"slot": 3, "guest_name": "Ben"},
+    ]
+    assert call(server, "GET", "/api/matches")["matches"] == []
+
+    set_field(page, "#new [name=p2]", "")
+    page.click("#start-play")
+    page.wait("window.matchPosts.length === 2")
+    assert page.js("window.matchPosts[1].status") == 201
+    assert page.js("window.matchPosts[1].sent.lineup") == [
+        {"slot": 1, "guest_name": "Anna "}, {"slot": 3, "guest_name": "Ben"},
+    ]
+    assert started_config(page, server)["players"] == ["Anna", "Ben"]
+
+
+def test_remove_inherited_guest_after_returning_with_new_501(page, server):
+    previous = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})
+    open_start(page, server)
+    watch_match_posts(page)
+    page.click("#start-last")
+    copied = started_config(page, server)
+    assert copied["match_id"] != previous["match_id"]
+    assert copied["players"] == ["Anna", "Ben"]
+
+    page.click("#abort")
+    page.click("#confirm-yes")
+    page.wait("!document.getElementById('new-501').hidden")
+    page.click("#new-501")
+    page.wait("!document.getElementById('start').hidden")
+    assert page.js("document.forms.new.p2.value") == "Ben"
+    set_field(page, "#new [name=p2]", "")
+    page.click("#start-play")
+    page.wait("window.matchPosts.length === 2")
+    assert page.js("window.matchPosts[1].status") == 201
+    assert page.js("window.matchPosts[1].sent.lineup") == [{"slot": 1, "guest_name": "Anna"}]
+    solo = started_config(page, server)
+    assert solo["match_id"] != copied["match_id"]
+    assert solo["players"] == ["Anna"]

@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal, Union
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from localdarts.game import (
     AbortMatch,
@@ -20,6 +20,8 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
+from localdarts.game.config import MAX_PLAYERS
+from localdarts.profile_fields import DEFAULT_AVATAR, DEFAULT_PROFILE_PREFS, validate_profile_id
 
 _RESERVED_PREFIXES = ("resume:", "sys:", "live:")
 
@@ -37,9 +39,54 @@ Position = tuple[float, float]
 Revision = Annotated[int, Field(ge=0)]
 Player = Annotated[str, Field(min_length=1, max_length=64)]
 
+# Die Leerzeichen von JavaScripts String.trim(), einschließlich BOM.
+_GUEST_WHITESPACE = (
+    "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006"
+    "\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+
+class EmptyGuestName(Exception):
+    def __init__(self, slot: int) -> None:
+        super().__init__("Gastname fehlt")
+        self.slot = slot
+
+
+_PLAYER_NAME = TypeAdapter(Player)
+
+
+def _guest_name(name: str, slot: int) -> str:
+    trimmed = name.strip(_GUEST_WHITESPACE)
+    if not trimmed:
+        raise EmptyGuestName(slot)
+    return _PLAYER_NAME.validate_python(trimmed)
+
 
 class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False, frozen=True)
+
+
+class NewProfile(_Body):
+    name: str
+    avatar: str = DEFAULT_AVATAR
+    prefs: dict = Field(default_factory=dict)
+
+
+class ProfilePatch(_Body):
+    name: str | None = None
+    avatar: str | None = None
+    prefs: dict | None = None
+    archived: bool | None = None
+
+    @model_validator(mode="after")
+    def supplied_fields(self):
+        if not self.model_fields_set or any(getattr(self, key) is None for key in self.model_fields_set):
+            raise ValueError("Für die Änderung sind Werte erforderlich")
+        return self
+
+
+class DeleteProfile(_Body):
+    """Leeres JSON-Objekt, wie bei weiteren schreibenden Aktionen ohne Parameter."""
 
 
 class ReferenceRecaptureRequest(_Body):
@@ -56,26 +103,73 @@ class ReferenceRecaptureRequest(_Body):
         return value
 
 
+class LineupSlot(_Body):
+    slot: Annotated[int, Field(ge=1, le=MAX_PLAYERS)]
+    guest_name: str | None = None
+    profile_id: Annotated[str, AfterValidator(validate_profile_id)] | None = None
+
+    @model_validator(mode="after")
+    def one_player(self):
+        if (len(self.model_fields_set & {"guest_name", "profile_id"}) != 1
+                or (self.guest_name is None and self.profile_id is None)):
+            raise ValueError("Je Platz ist genau ein Gastname oder eine Profil-ID erforderlich")
+        return self
+
+    def to_values(self) -> tuple[int, str | None, str | None]:
+        name = _guest_name(self.guest_name, self.slot) if self.guest_name is not None else None
+        return self.slot, name, self.profile_id
+
+
 class NewMatch(_Body):
-    players: Annotated[list[Player], Field(min_length=1, max_length=4)]
+    players: Annotated[list[str], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
     start_score: int = 501
     in_rule: InRule = InRule.STRAIGHT
     out_rule: OutRule = OutRule.DOUBLE
     legs_to_win_set: int = 1
     sets_to_win_match: int = 1
     match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
+    profiles: Annotated[dict[str, str | None], Field(max_length=MAX_PLAYERS)] | None = None
+    lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
+    use_profile_prefs: bool = False
+
+    @model_validator(mode="after")
+    def one_lineup_format(self):
+        if self.lineup is None:
+            if self.players is None or self.model_fields_set & {"lineup", "use_profile_prefs"}:
+                raise ValueError("Spielerliste oder Aufstellung erforderlich")
+        elif self.model_fields_set & {"players", "profiles"} or len({place.slot for place in self.lineup}) != len(self.lineup):
+            raise ValueError("Aufstellung mit eindeutigen Plätzen erforderlich")
+        return self
+
+    @field_validator("profiles")
+    @classmethod
+    def explicit_profiles(cls, value):
+        if value is None:
+            raise ValueError("Profilzuordnung muss ein Objekt sein")
+        return value
 
     def to_config(self, match_id: str) -> MatchConfig:
         """ValueError, wenn der Spielkern die Konfiguration ablehnt."""
+        if self.players is None:
+            raise ValueError("Aufstellung muss im Store aufgelöst werden")
+        assignments = self.profiles if self.profiles is not None else dict.fromkeys(self.players)
+        if assignments.keys() != set(self.players):
+            raise ValueError("Profilzuordnung muss alle Spieler enthalten")
+        players = tuple(_guest_name(name, slot) if assignments[name] is None else _PLAYER_NAME.validate_python(name)
+                        for slot, name in enumerate(self.players, start=1))
         return MatchConfig(
             match_id=match_id,
-            players=tuple(self.players),
+            players=players,
             start_score=self.start_score,
             in_rule=self.in_rule,
             out_rule=self.out_rule,
             legs_to_win_set=self.legs_to_win_set,
             sets_to_win_match=self.sets_to_win_match,
+            profiles={name: assignments[original] for name, original in zip(players, self.players, strict=True)},
         )
+
+    def rule_data(self) -> dict:
+        return self.model_dump(mode="json", include=set(DEFAULT_PROFILE_PREFS))
 
 
 class RecordDartBody(_Body):

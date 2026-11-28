@@ -1150,6 +1150,7 @@ def forge_event_fk(gen, *, orphan, missing_fk):
         assert {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")} == {
             "events_no_update", "events_no_delete", "events_no_replace",
             "annotations_no_update", "annotations_no_delete", "annotations_no_replace",  # PK-19a
+            "profile_log_no_update", "profile_log_no_delete", "profile_log_no_replace",  # F3.2a
         }
         if missing_fk:
             assert conn.execute("PRAGMA foreign_key_list(events)").fetchall() == []

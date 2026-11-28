@@ -10,18 +10,33 @@ from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
-from localdarts.game import MatchConfig, EventType
+from localdarts.game import MatchConfig, EventType, MatchStatus
 from localdarts.game.state import GameState
-from localdarts.game.stats import match_statistics, match_timing
+from localdarts.game.stats import aggregate_profile_statistics, match_statistics, match_timing
 
 from .serialize import state_json
 
 
 def statistics_from_events(events) -> dict:
+    return _statistics(_game_from_events(events), events)
+
+
+def _game_from_events(events) -> GameState:
     game = GameState(MatchConfig.from_data(events[0].data))
     for event in events:
         game.apply(event)
-    return _statistics(game, events)
+    return game
+
+
+def profile_statistics(store, profile_id: str) -> dict:
+    def rows(reader):
+        for match_id, player in reader.profile_matches(profile_id):
+            game = _game_from_events(reader.load_events(match_id))
+            if game.view().status is MatchStatus.BEENDET:
+                yield match_statistics(game, include_first9_totals=True)["match"][player]
+
+    with store.read_snapshot() as reader:
+        return {"profile_id": profile_id, **aggregate_profile_statistics(rows(reader))}
 
 
 def _statistics(game, events) -> dict:

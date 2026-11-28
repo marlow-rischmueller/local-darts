@@ -21,14 +21,18 @@ from pydantic import ValidationError
 
 from localdarts.game import MatchStatus, MatchView, OperatingMode
 from localdarts.live import LiveBridge
+from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
+from localdarts.storage.profiles import DuplicatePlayers, ProfileError, ProfileSlotError
 
 from .hub import Hub, Subscription
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
 from .data_dir_lock import lock_data_dir
 from .exports import Exports
-from .report import build_report, report_filename, statistics_csv, statistics_from_events
-from .schemas import ANNOTATION, COMMAND, NewMatch, ReferenceRecaptureRequest
+from .report import build_report, profile_statistics, report_filename, statistics_csv, statistics_from_events
+from .schemas import (
+    ANNOTATION, COMMAND, DeleteProfile, EmptyGuestName, NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
+)
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
 from .settings import Settings
@@ -50,6 +54,13 @@ _TELEMETRY_OFF = {
 
 def _invalid() -> HTTPException:
     return HTTPException(422, "invalid_request")
+
+
+def _parse_body(model, body: bytes):
+    try:
+        return model.model_validate_json(body)
+    except ValidationError:
+        raise _invalid() from None
 
 
 def _envelope(status_code: int, status: str, reason: str, view: MatchView, report: dict | None = None) -> JSONResponse:
@@ -110,7 +121,7 @@ class Matches:
     def config(self, match_id: str) -> dict:
         with self._lock:
             self.view(match_id)  # Unknown match returns 404.
-            return dict(self.store.load_events(match_id)[0].data)
+            return self.store.load_events(match_id)[0].to_dict()["data"]
 
     def _stored(self, match_id: str) -> MatchView | None:
         try:
@@ -138,14 +149,25 @@ class Matches:
     def create(self, body: NewMatch) -> MatchView:
         match_id = body.match_id or uuid4().hex
         try:
-            config = body.to_config(match_id)
+            config = body.to_config(match_id) if body.lineup is None else None
         except ValueError:
             raise _invalid() from None
         with self._lock:
             existing = self.store.match_id_ignoring_case(match_id)
             if existing is not None:
                 raise HTTPException(409, "match_exists" if existing == match_id else "match_id_case_conflict")
-            session = GameSession.start(self.store, config, self.clock())
+            try:
+                if config is not None:
+                    session = GameSession.start(self.store, config, self.clock())
+                else:
+                    slots = [place.to_values() for place in body.lineup]
+                    match = self.store.create_lineup(match_id, slots, body.rule_data(), self.clock(),
+                                                     use_profile_prefs=body.use_profile_prefs)
+                    session = GameSession(self.store, match)
+            except DuplicatePlayers:
+                raise HTTPException(422, "duplicate_players") from None
+            except ValueError:
+                raise _invalid() from None
             self._sessions[match_id] = session
             self.exports.request(match_id)
             return session.state()
@@ -318,6 +340,21 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     for error in _STORE_ERRORS:
         app.add_exception_handler(error, _storage_failed)
 
+    @app.exception_handler(ProfileError)
+    async def profile_failed(_request, exc: ProfileError) -> JSONResponse:
+        reason = str(exc)
+        if isinstance(exc, ProfileSlotError):
+            return JSONResponse({"detail": reason, "slot": exc.slot, "reason": exc.reason}, 409)
+        return JSONResponse({"detail": reason}, 404 if reason == "profile_not_found" else 409)
+
+    @app.exception_handler(InvalidProfile)
+    async def invalid_profile(_request, _exc) -> JSONResponse:
+        return JSONResponse({"detail": "invalid_request"}, 422)
+
+    @app.exception_handler(EmptyGuestName)
+    async def empty_guest_name(_request, exc: EmptyGuestName) -> JSONResponse:
+        return JSONResponse({"detail": "empty_guest_name", "slot": exc.slot}, 422)
+
     @app.get("/api/health")
     def health() -> dict:
         return {"status": "ok", "write_failed": matches.write_failed()}
@@ -326,13 +363,44 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def list_matches() -> dict:
         return {"matches": to_json(store.list_matches())}
 
+    @app.get("/api/match-setup/last")
+    def last_match_config() -> dict:
+        config = store.latest_match_config()
+        if config is None:
+            raise HTTPException(404, "match_not_found")
+        return config
+
+    @app.get("/api/profiles")
+    def list_profiles(include_archived: bool = False) -> dict:
+        return {
+            "profiles": store.list_profiles(include_archived=include_archived),
+            "avatars": [{"key": key, "label": label, "icon": icon} for key, label, icon in AVATARS],
+        }
+
+    @app.post("/api/profiles", status_code=201)
+    def create_profile(body: Body) -> dict:
+        profile = _parse_body(NewProfile, body)
+        return store.create_profile(profile.model_dump(mode="json"), clock())
+
+    @app.patch("/api/profiles/{profile_id}")
+    def update_profile(profile_id: str, body: Body) -> dict:
+        patch = _parse_body(ProfilePatch, body)
+        return store.update_profile(profile_id, patch.model_dump(mode="json", exclude_unset=True), clock())
+
+    @app.delete("/api/profiles/{profile_id}", status_code=204)
+    def delete_profile(profile_id: str, body: Body) -> Response:
+        if body:
+            _parse_body(DeleteProfile, body)
+        store.delete_profile(profile_id, clock())
+        return Response(status_code=204)
+
+    @app.get("/api/profiles/{profile_id}/stats")
+    def get_profile_stats(profile_id: str) -> dict:
+        return profile_statistics(store, profile_id)
+
     @app.post("/api/matches")
     def create_match(body: Body) -> JSONResponse:
-        try:
-            parsed = NewMatch.model_validate_json(body)
-        except ValidationError:
-            raise _invalid() from None
-        state = state_json(matches.create(parsed))
+        state = state_json(matches.create(_parse_body(NewMatch, body)))
         bridge.start()
         bridge.attach(state["match_id"])
         return JSONResponse(state, 201)

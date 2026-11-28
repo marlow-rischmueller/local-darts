@@ -51,11 +51,24 @@ h2 { font-size: 1.1em; }
 
 /* Startbildschirm */
 #start { max-width: 60em; margin-inline: auto; width: 100%; }
-.names { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--gap); border: 0; padding: 0; margin: 0 0 var(--gap); min-width: 0; }
+.names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); border: 0; padding: 0; margin: 0 0 var(--gap); min-width: 0; }
 .names legend { padding: 0; margin-bottom: var(--gap); color: var(--dim); }
+.player-choice, .player-choice label, .profile-field { display: grid; gap: .25em; min-width: 0; }
+.player-choice label, .profile-field { color: var(--dim); }
+.player-choice :is(select, input), .opts :is(select, input), .profile-field select { min-width: 0; width: 100%; }
+.player-choice [aria-invalid="true"] { border-color: var(--warn); }
+.profile-error { margin: 0; color: var(--warn); }
 .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
 .opts label { display: flex; flex-direction: column; gap: 0.2em; color: var(--dim); }
-#new .primary { width: 100%; font-size: 1.2em; }
+.setup-actions { display: flex; flex-wrap: wrap; gap: var(--gap); }
+.setup-actions button { min-height: max(2.4em, 44px); }
+#start-play { flex-basis: 100%; font-size: 1.2em; }
+#start-msg, #profiles-msg { margin-top: var(--gap); overflow-wrap: anywhere; }
+#profiles-dialog { width: min(38em, 94vw); }
+#profiles-dialog #profiles-close, #profile-form { margin-top: var(--gap); }
+#profile-fields, .profile-prefs { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.profile-prefs legend { padding: 0; margin-bottom: .35em; }
+.profile-avatar { display: inline-block; min-inline-size: 1.1em; margin-inline-end: .25em; }
 #resume ul { list-style: none; padding: 0; display: grid; gap: var(--gap); }
 .resume-btn { width: 100%; text-align: left; }
 
@@ -141,12 +154,10 @@ h2 { font-size: 1.1em; }
   .card { grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 0.3em; align-content: center; }
   .rest { grid-row: auto; grid-column: auto; font-size: 12vmin; }
   .players[data-count="4"] .rest { font-size: 12vmin; }
-  .names { grid-template-columns: repeat(4, 1fr); }
-}
-@media (orientation: portrait) {
-  .names { grid-template-columns: repeat(2, 1fr); }
+  .names { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 500px) {
+  .names { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rest { font-size: 18vw; }
 }
 
