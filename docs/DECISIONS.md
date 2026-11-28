@@ -428,3 +428,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Prozessende frei). Nicht T2-Umfang; als T3 (nicht blockierende Protokollierung, z. B. `QueueHandler`) vermerkt.
   Kollidierende Alt-IDs (nur Groß-/Kleinschreibung): echter Datenbestand `live501` hat 14 Spiele, 0 Kollisionen (Manager-Prüfung,
   nur lesend). Trotzdem fail-closed: Der Exporter schreibt für kollidierende IDs keine Datei und meldet `not_saved` mit Grund.
+- Nachtrag 4 nach T2-Review 5 (28.11., Manager): Gemeinsame Ursache der Kollisionsbefunde ist eine **nicht injektive Abbildung
+  Spiel-ID → Dateiname** (Windows ignoriert Groß-/Kleinschreibung; Hash-Ersatzname kann einer echten ID gleichen). Statt
+  Kollisionserkennung zur Laufzeit (Wettläufe, Unicode-Faltung): Dateiname ist die ID nur, wenn sie `[a-z0-9_-]{1,64}` erfüllt;
+  sonst `h.` + SHA-256 der UTF-8-ID (Punkt ist in IDs nicht zulässig → keine Überschneidung). Gilt für Bericht und Bestätigung.
+  Die Laufzeit-Kollisionsprüfung (`match_id_case_conflict` im Exporter) entfällt; die 409-Prüfung beim Anlegen bleibt.
+  Echter Bestand `live501`: alle 14 IDs erfüllen das Muster → Dateinamen unverändert. Dauerhaftes `not_saved` in der UI: Abfrage
+  endet nach begrenzter Zeit (10 min) mit bleibendem Hinweis „nicht gespeichert, JSON-Download verfügbar“.
