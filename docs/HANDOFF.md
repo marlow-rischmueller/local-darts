@@ -296,7 +296,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Gesamtprüfung `4bdefb5`: App 1977/0/4 Skip, Node 463/0 → **T2 FERTIG**; Worktree/Branch t2 entfernt (Restordner bleibt).
 - **HW1-Werkzeug FERTIG `11c428f`** (Codex `01a22139…` + Manager-Fix UTF-8-Konsole): 23 Vision- + 35 Werkzeugtests grün; Bench 11,7–11,9 Sätze/s (Bedarf 5, AKTUELLE_HARDWARE ohne Kameras); Plan-Only auf Hauptlinie ok. Worktree/Branch hw1 entfernt.
 - **T1 FERTIG `a5e7089`** (Codex `01a2214a…`, Nachstart nach Speicherschutz mit Teilmengen-Messung): Ursache Referenzzyklus Testquelle↔Worker hielt Bildhistorien; schwache Referenz + Leeren im Teardown (nur Tests). Manager: 11 Worker-Fixture-Dateien seriell grün (u. a. recapture 125, p12a 13, pk16k 507), Spitze 1292/1350 MB. Die zwei Dateien müssen nicht mehr allein laufen.
-- **Nächster Schritt:** T3 (nicht blockierendes Logging), dann T4. HW1-Sitzung wartet auf „HW1 bereit“.
+- **Laufend:** T3 Codex frisch medium (`.local/prompts/t3-impl-1.md`, Log `.local/reviews/t3-impl-1.log`, Worktree `.local/worktrees/t3`). Danach T4. HW1-Sitzung wartet auf „HW1 bereit“.
 - Speicher (28.11.): C: 29 GB frei; Plan `docs/analysen/speicher-bereinigung-2026-11-28.md` (≈ 70 GB Test-Temp aus eigenem `--basetemp` je Datei, 13,4 GB `pk16j` audit-inputs). Gruppe 1 freigegeben und gelöscht (frei 99,8 GB); Rest bleibt bis Gesamtprüfung `.local`. Ab sofort kein eigenes `--basetemp`.
 - **Reihenfolge danach:** HW1-Werkzeug (Codex, `.local/prompts/hw1-tool-1.md`, Worktree `hw1`) → T2-Review frisch → HW1-Werkzeug Manager-Prüfung + Merge → T1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
