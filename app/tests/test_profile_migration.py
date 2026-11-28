@@ -1,0 +1,176 @@
+"""F3.2a: additive Migration, transaktionales Audit und Backup/Restore."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from helpers import GameDriver, config
+from localdarts.game import Event, Match
+from localdarts.storage import CorruptDatabaseError, EventStore, create_backup, restore_backup, verify_backup
+from localdarts.storage import store as storage
+from test_profiles import audit, patch, profile, setup_info
+from test_server_support import SAME, clock, make_app, make_client, new_match, ok  # noqa: F401
+
+
+def read_history(conn):
+    return tuple(conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+                 for table in ("matches", "events", "annotations"))
+
+
+def legacy_v2(path):
+    fixtures = []
+    for i, players in enumerate((("Anna", "Ben"), ("Gast",))):
+        match = GameDriver(config(players, match_id=f"legacy-{i}"))
+        match.throws("T20", "MISS", "S1")
+        match.advance()
+        fixtures.append(match.match)
+    with closing(sqlite3.connect(path)) as conn, conn:
+        for statement in (*storage._SCHEMA_V1, *storage._SCHEMA_V2):
+            conn.execute(statement)
+        conn.execute("INSERT INTO schema_meta VALUES ('schema_version', '2')")
+        for match in fixtures:
+            events = match.events
+            mid = match.state().match_id
+            conn.execute("INSERT INTO matches VALUES (?,?)", (mid, json.dumps(events[0].to_dict()["data"])))
+            conn.executemany("INSERT INTO events VALUES (?,?,?,?,?,?)", [
+                (mid, e.seq, str(e.type), e.at, e.command_id, json.dumps(e.to_dict()["data"])) for e in events
+            ])
+            conn.execute("INSERT INTO annotations VALUES (?,1,'a1','meta','meta',3.0,1,'{}')", (mid,))
+    return fixtures
+
+
+def test_v2_copy_migrates_without_rewriting_history_and_all_players_are_guests(tmp_path, clock):
+    old = tmp_path / "legacy.db"
+    fixtures = legacy_v2(old)
+    path = tmp_path / "localdarts.db"
+    shutil.copyfile(old, path)
+    with closing(sqlite3.connect(old)) as original:
+        before = read_history(original)
+
+    with closing(EventStore(path)) as store:
+        assert store.schema_version() == 3
+        assert store.match_ids() == tuple(match.state().match_id for match in fixtures)
+        for match in fixtures:
+            mid = match.state().match_id
+            assert store.load_events(mid) == match.events
+            assert store.load_match(mid).state() == match.state()
+            assert len(store.load_annotations(mid)) == 1
+    with closing(sqlite3.connect(path)) as current:
+        assert read_history(current) == before
+        assert current.execute("SELECT COUNT(*) FROM profiles").fetchone() == (0,)
+
+    with make_client(make_app(tmp_path, clock)) as client:
+        assert setup_info(client)["profiles"] == []
+        pid = profile(client, "Gast")["profile_id"]
+        latest = client.get("/api/matches/last-config").json()
+        assert latest["players"] == ["Gast"] and "profiles" not in latest
+        assert client.get(f"/api/profiles/{pid}/stats").json()["matches"] == 0
+        assert ok(client.post("/api/matches/legacy-0/resume", json={}, headers=SAME))["scores"] == fixtures[0].state().scores
+    with closing(sqlite3.connect(old)) as original:
+        assert read_history(original) == before
+        assert original.execute("SELECT value FROM schema_meta").fetchone() == ("2",)
+
+
+def test_failed_v3_schema_check_rolls_back_then_can_retry(tmp_path, monkeypatch):
+    path = tmp_path / "legacy.db"
+    legacy_v2(path)
+    with closing(sqlite3.connect(path)) as conn:
+        before = read_history(conn)
+    original = storage._SCHEMA_V3
+    with monkeypatch.context() as changes:
+        changes.setattr(storage, "_SCHEMA_V3", (*original, "CREATE TABLE unexpected (id INTEGER)"))
+        with pytest.raises(CorruptDatabaseError):
+            EventStore(path)
+    with closing(sqlite3.connect(path)) as conn:
+        assert read_history(conn) == before
+        assert conn.execute("SELECT value FROM schema_meta").fetchone() == ("2",)
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name IN ('profiles','profile_log','unexpected')").fetchall() == []
+    with closing(EventStore(path)) as store:
+        assert store.schema_version() == 3
+
+
+def test_profile_and_audit_roll_back_together(tmp_path, clock):
+    from test_storage_store import ConnProxy
+
+    app = make_app(tmp_path, clock)
+    with make_client(app) as client:
+        row = profile(client, "Anna")
+        store = app.state.matches.store
+        original = store._conn
+
+        def fail_audit(kind, sql, _):
+            if kind == "execute" and sql.startswith("INSERT INTO profile_log"):
+                raise sqlite3.OperationalError("disk full")
+
+        store._conn = ConnProxy(original, fail_audit)
+        try:
+            assert patch(client, row["profile_id"], name="Neu").status_code == 503
+            assert setup_info(client)["profiles"] == [row]
+        finally:
+            store._conn = original
+        assert len(audit(tmp_path / "localdarts.db")) == 1
+        assert patch(client, row["profile_id"], name="Neu").status_code == 200
+        assert len(audit(tmp_path / "localdarts.db")) == 2
+
+
+def test_backup_restore_preserves_profiles_audit_and_match_links(tmp_path, clock):
+    source = tmp_path / "source"
+    with make_client(make_app(source, clock)) as client:
+        row = profile(client, "Anna", prefs={"start_score": 701})
+        pid = row["profile_id"]
+        new_match(client, players=["Anna", "Gast"], profiles={"Anna": pid, "Gast": None}, match_id="m")
+        assert patch(client, pid, name="Annika", archived=True).status_code == 200
+        before = setup_info(client, "?include_archived=true")
+    db = source / "localdarts.db"
+    original_audit = audit(db)
+    result = create_backup(db, tmp_path / "backups", now=datetime(2026, 11, 28, tzinfo=timezone.utc))
+    assert verify_backup(result.path).ok
+    target = tmp_path / "restored"
+    restored = restore_backup(result.path, target)
+    assert audit(restored.db_path) == original_audit
+    with make_client(make_app(target, clock)) as client:
+        assert setup_info(client, "?include_archived=true") == before
+        assert client.get("/api/matches/m/config").json()["profiles"] == {"Anna": pid, "Gast": None}
+        assert client.request("DELETE", f"/api/profiles/{pid}", json={}, headers=SAME).status_code == 409
+
+
+def test_real_old_database_copy_keeps_every_match_and_row(tmp_path):
+    root = os.environ.get("LOCALDARTS_LIVE501_DATA")
+    if not root:
+        pytest.skip("LOCALDARTS_LIVE501_DATA fehlt")
+    source = Path(root) / "app" / "localdarts.db"
+    assert source.is_file()
+    sources = [source, *[p for p in (Path(f"{source}-wal"),) if p.is_file()]]
+
+    def fingerprints():
+        return {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
+
+    hashes = fingerprints()
+    for item in sources:
+        shutil.copyfile(item, tmp_path / item.name)
+    copy = tmp_path / source.name
+    with closing(sqlite3.connect(f"{copy.as_uri()}?mode=ro", uri=True)) as conn:
+        assert conn.execute("SELECT value FROM schema_meta").fetchone() == ("2",)
+        old_rows = read_history(conn)
+    events_by_match = {row[0]: [] for row in old_rows[0]}
+    for mid, seq, kind, at, command, data_json in old_rows[1]:
+        events_by_match[mid].append(Event(seq, kind, at, command, json.loads(data_json)))
+    assert events_by_match
+    with closing(EventStore(copy, allow_in_repo=True)) as store:
+        assert store.schema_version() == 3
+        assert store.match_ids() == tuple(events_by_match)
+        for mid, events in events_by_match.items():
+            assert store.load_events(mid) == tuple(events)
+            assert store.load_match(mid).state() == Match.replay(events).state()
+    with closing(sqlite3.connect(copy)) as conn:
+        assert read_history(conn) == old_rows
+        assert conn.execute("SELECT COUNT(*) FROM profiles").fetchone() == (0,)
+    assert fingerprints() == hashes

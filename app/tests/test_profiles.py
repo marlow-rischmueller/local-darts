@@ -1,0 +1,246 @@
+"""F3.2a: Profile, Ereigniszuordnung, Schnellstart und Statistik über die HTTP-API."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from uuid import UUID, uuid4
+
+import pytest
+
+from test_server_support import (  # noqa: F401
+    SAME, client, clock, command, dart, get_state, make_app, make_client, new_match, next_visit, ok,
+)
+
+
+def profile(client, name, **fields):
+    response = client.post("/api/profiles", json={"name": name, **fields}, headers=SAME)
+    assert response.status_code == 201, response.text
+    row = response.json()
+    assert str(UUID(row["profile_id"])) == row["profile_id"]
+    return row
+
+
+def patch(client, pid, **fields):
+    return client.patch(f"/api/profiles/{pid}", json=fields, headers=SAME)
+
+
+def delete(client, pid):
+    return client.request("DELETE", f"/api/profiles/{pid}", json={}, headers=SAME)
+
+
+def setup_info(client, suffix=""):
+    response = client.get(f"/api/profiles{suffix}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def audit(db):
+    with closing(sqlite3.connect(db)) as conn:
+        return [(pid, at, kind, json.loads(old), json.loads(new)) for pid, at, kind, old, new in conn.execute(
+            "SELECT profile_id, at, kind, old_json, new_json FROM profile_log ORDER BY rowid"
+        )]
+
+
+def test_profile_defaults_unicode_uniqueness_and_append_only_audit(client, tmp_path):
+    info = setup_info(client)
+    assert info["profiles"] == []
+    avatars = info["avatars"]
+    assert len(avatars) == len({item["key"] for item in avatars}) == 12
+    assert all(item["icon"] and item["label"] for item in avatars)
+    anna = profile(client, "  Straße  ")
+    pid = anna["profile_id"]
+    assert anna["name"] == "Straße" and anna["archived"] is False
+    assert anna["avatar"] in {item["key"] for item in avatars}
+    assert anna["prefs"] == {"start_score": 501, "in_rule": "STRAIGHT", "out_rule": "DOUBLE",
+                             "legs_to_win_set": 1, "sets_to_win_match": 1}
+    assert client.post("/api/profiles", json={"name": "STRASSE"}, headers=SAME).status_code == 409
+    ben = profile(client, "Ben")
+    assert patch(client, ben["profile_id"], name="strasse").status_code == 409
+    changed = patch(client, pid, name="Straße 🎯", avatar=avatars[-1]["key"], prefs={"start_score": 701})
+    assert changed.status_code == 200, changed.text
+    new = changed.json()
+    assert new["name"] == "Straße 🎯" and new["avatar"] == avatars[-1]["key"]
+    assert new["prefs"] == {**anna["prefs"], "start_score": 701}
+    assert new["created_at"] == anna["created_at"]
+    assert patch(client, pid, name=new["name"]).json() == new  # Wiederholung ohne Änderung
+    assert patch(client, pid, archived=True).status_code == 200
+    assert setup_info(client)["profiles"] == [ben]
+    archived = {**new, "archived": True}
+    assert archived in setup_info(client, "?include_archived=true")["profiles"]
+    assert client.post("/api/profiles", json={"name": "Straße 🎯"}, headers=SAME).status_code == 409
+    assert patch(client, pid, archived=False).json() == new
+    assert delete(client, pid).status_code == 204
+    assert delete(client, pid).status_code == 404
+    assert patch(client, pid, name="Weg").status_code == 404
+    assert setup_info(client, "?include_archived=true")["profiles"] == [ben]
+
+    db = tmp_path / "localdarts.db"
+    rows = audit(db)
+    assert [(p, k, old, latest) for p, _, k, old, latest in rows] == [
+        (pid, "create", None, anna), (ben["profile_id"], "create", None, ben),
+        (pid, "update", anna, new), (pid, "archive", new, archived),
+        (pid, "unarchive", archived, new), (pid, "delete", new, None),
+    ]
+    assert [at for _, at, *_ in rows] == sorted({at for _, at, *_ in rows})
+    with closing(sqlite3.connect(db)) as conn:
+        for sql in ("UPDATE profile_log SET kind='x'", "DELETE FROM profile_log",
+                    "INSERT OR REPLACE INTO profile_log SELECT * FROM profile_log"):
+            with pytest.raises(sqlite3.IntegrityError):
+                conn.execute(sql)
+    assert audit(db) == rows
+
+
+@pytest.mark.parametrize("fields", [
+    {"name": ""}, {"name": " "}, {"name": "x" * 25}, {"name": 42}, {"name": "\ud800"},
+    {"avatar": "fremd"}, {"avatar": None}, {"prefs": None}, {"prefs": []},
+    {"prefs": {"start_score": 201}}, {"prefs": {"start_score": "301"}},
+    {"prefs": {"in_rule": "double"}}, {"prefs": {"out_rule": "fremd"}},
+    {"prefs": {"legs_to_win_set": 0}}, {"prefs": {"legs_to_win_set": True}},
+    {"prefs": {"sets_to_win_match": 21}}, {"prefs": {"sets_to_win_match": 2.5}},
+    {"prefs": {"start_score": None}}, {"prefs": {"teams": []}}, {"profile_id": "fremd"},
+])
+def test_invalid_create_and_patch_do_not_change_profile_log(client, tmp_path, fields):
+    row = profile(client, "Anna")
+    assert client.post("/api/profiles", json={"name": "Ben", **fields}, headers=SAME).status_code == 422
+    assert patch(client, row["profile_id"], **fields).status_code == 422
+    assert setup_info(client)["profiles"] == [row]
+    assert len(audit(tmp_path / "localdarts.db")) == 1
+
+
+def test_concurrent_casefold_creation_has_one_winner_and_one_audit_entry(client, tmp_path):
+    def create(name):
+        return client.post("/api/profiles", json={"name": name}, headers=SAME).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(create, ["Özlem", "ÖZLEM"])) == [201, 409]
+    assert len(setup_info(client)["profiles"]) == len(audit(tmp_path / "localdarts.db")) == 1
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("POST", "/api/profiles", {"name": "Anna"}),
+    ("PATCH", f"/api/profiles/{uuid4()}", {"archived": True}),
+    ("DELETE", f"/api/profiles/{uuid4()}", {}),
+])
+def test_profile_writes_use_existing_security_middleware(client, method, path, body):
+    for headers in ({}, {**SAME, "Origin": "http://evil.example"}, {**SAME, "Host": "evil.example"}):
+        assert client.request(method, path, json=body, headers=headers).status_code == 403
+    assert client.request(method, path, content=b"{}", headers=SAME).status_code == 403
+    assert client.request(method, path, json={"name": "a" * 70000}, headers=SAME).status_code == 413
+
+
+def test_two_profiles_guest_resume_and_rename_keep_historical_names(tmp_path, clock):
+    with make_client(make_app(tmp_path, clock)) as first:
+        assert first.get("/api/matches/last-config").status_code == 404
+        anna = profile(first, "Anna")["profile_id"]
+        ben = profile(first, "Ben")["profile_id"]
+        players = ["Anna", "Gast", "Ben"]
+        assignment = {"Anna": anna, "Gast": None, "Ben": ben}
+        state = new_match(first, players=players, profiles=assignment, match_id="runde-z", start_score=701)
+        mid = state["match_id"]
+        state = ok(dart(first, mid, "T20"))
+        report = first.get(f"/api/matches/{mid}/report").json()
+        assert report["events"][0]["type"] == "MATCH_STARTED"
+        assert report["events"][0]["data"]["profiles"] == assignment
+        config = first.get(f"/api/matches/{mid}/config").json()
+        assert config["players"] == players and config["profiles"] == assignment
+        assert first.get("/api/matches/last-config").json() == config
+
+    with make_client(make_app(tmp_path, clock)) as second:
+        assert get_state(second, mid) == state
+        resumed = ok(second.post(f"/api/matches/{mid}/resume", json={}, headers=SAME))
+        assert resumed["mode"] == "RECOVERY_PRUEFUNG"
+        for key in ("current_player", "scores", "darts", "legs", "sets"):
+            assert resumed[key] == state[key]
+        assert patch(second, anna, name="Annika").status_code == 200
+        assert second.get(f"/api/matches/{mid}/config").json() == config
+        assert second.get(f"/api/matches/{mid}/report").json()["events"][0] == report["events"][0]
+        assert delete(second, anna).status_code == 409
+        assert patch(second, ben, archived=True).status_code == 200
+        assert [p["profile_id"] for p in setup_info(second)["profiles"]] == [anna]
+        assert second.get(f"/api/profiles/{ben}/stats").json()["matches"] == 0
+        assert delete(second, ben).status_code == 409
+        newer = new_match(second, players=["Gast"], profiles={"Gast": None}, match_id="runde-a")
+        assert second.get("/api/matches/last-config").json()["match_id"] == newer["match_id"]
+
+
+def test_match_creation_rejects_wrong_associations_without_persisting(client):
+    pid = profile(client, "Anna")["profile_id"]
+    for players, assignment, code in (
+        (["Anna", "Ben"], {"Anna": pid}, 422),
+        (["Anna"], {"Anna": pid, "Ben": None}, 422),
+        (["Anna", "Ben"], {"Anna": pid, "Ben": pid}, 422),
+        (["Anna"], {"Anna": "falsch"}, 422),
+        (["Anna"], {"Anna": str(uuid4())}, 409),
+        (["Ben"], {"Ben": pid}, 409),
+    ):
+        response = client.post("/api/matches", json={"players": players, "profiles": assignment}, headers=SAME)
+        assert response.status_code == code, response.text
+    assert patch(client, pid, archived=True).status_code == 200
+    assert client.post("/api/matches", json={"players": ["Anna"], "profiles": {"Anna": pid}},
+                       headers=SAME).status_code == 409
+    assert client.get("/api/matches").json()["matches"] == []
+    assert delete(client, pid).status_code == 204
+
+
+def test_concurrent_match_creation_and_deletion_cannot_leave_dangling_id(client):
+    pid = profile(client, "Anna")["profile_id"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        start = pool.submit(client.post, "/api/matches", json={"players": ["Anna"], "profiles": {"Anna": pid}},
+                            headers=SAME)
+        remove = pool.submit(delete, client, pid)
+        result = (start.result().status_code, remove.result().status_code)
+    assert result in {(201, 409), (409, 204)}
+    assert bool(setup_info(client)["profiles"]) == bool(client.get("/api/matches").json()["matches"])
+
+
+def finish(client, mid, visits):
+    for visit in visits:
+        for segment in visit:
+            ok(dart(client, mid, segment))
+        state = ok(next_visit(client, mid))
+    assert state["status"] == "BEENDET"
+
+
+def test_profile_statistics_weighted_from_three_finished_matches(client):
+    pid = profile(client, "Anna")["profile_id"]
+    rows = []
+    first9_points = first9_darts = 0
+    scenarios = [
+        ([('T20', 'T20', 'T20'), ('T20', 'T20', 'S1')], 301, 6),
+        ([('S20', 'S20', 'S20'), ('T20', 'T20', 'T20'), ('T20', 'S1')], 301, 8),
+        ([('T20', 'T20', 'T20'), ('T20', 'T20', 'T20'), ('T20', 'T20', 'S20'),
+          ('T20',), ('S1',)], 500, 9),
+    ]
+    for i, (visits, points, darts_counted) in enumerate(scenarios):
+        name = f"Anna {i + 1}"
+        assert patch(client, pid, name=name).status_code == 200
+        score = 301 if i < 2 else 501
+        mid = new_match(client, players=[name], profiles={name: pid}, start_score=score,
+                        out_rule="STRAIGHT")["match_id"]
+        finish(client, mid, visits)
+        row = client.get(f"/api/matches/{mid}/stats").json()["match"][name]
+        rows.append(row)
+        first9_points += points
+        first9_darts += darts_counted
+        assert row["first9_average"] == round(3 * points / darts_counted, 2)
+
+    name = "Anna 3"
+    aborted = new_match(client, players=[name], profiles={name: pid})["match_id"]
+    ok(dart(client, aborted, "T20"))
+    ok(command(client, aborted, "abort"))
+    new_match(client, players=[name], profiles={name: pid})
+    guest = new_match(client, players=[name], start_score=301, out_rule="STRAIGHT")["match_id"]
+    finish(client, guest, scenarios[0][0])
+    assert patch(client, pid, archived=True).status_code == 200
+    response = client.get(f"/api/profiles/{pid}/stats")
+    assert response.status_code == 200, response.text
+    stats = response.json()
+    assert stats["profile_id"] == pid and stats["matches"] == 3
+    for key in ("points", "darts", "legs_won", "count_180", "checkout_chances"):
+        assert stats[key] == sum(row[key] for row in rows)
+    assert stats["average"] == round(3 * stats["points"] / stats["darts"], 2)
+    assert stats["first9_average"] == round(3 * first9_points / first9_darts, 2)
+    assert stats["checkout_rate"] == round(stats["legs_won"] / stats["checkout_chances"], 4)
+    assert client.get(f"/api/profiles/{uuid4()}/stats").status_code == 404
