@@ -6,8 +6,9 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, BinaryIO
 from uuid import uuid4
 
 import anyio
@@ -24,6 +25,7 @@ from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, St
 
 from .hub import Hub, Subscription
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
+from .data_dir_lock import lock_data_dir
 from .exports import Exports
 from .report import build_report, report_filename, statistics_csv, statistics_from_events
 from .schemas import ANNOTATION, COMMAND, NewMatch, ReferenceRecaptureRequest
@@ -140,8 +142,9 @@ class Matches:
         except ValueError:
             raise _invalid() from None
         with self._lock:
-            if self._view(match_id) is not None:
-                raise HTTPException(409, "match_exists")
+            existing = self.store.match_id_ignoring_case(match_id)
+            if existing is not None:
+                raise HTTPException(409, "match_exists" if existing == match_id else "match_id_case_conflict")
             session = GameSession.start(self.store, config, self.clock())
             self._sessions[match_id] = session
             self.exports.request(match_id)
@@ -240,8 +243,22 @@ def create_app(
     clock: Callable[[], float] = time.time,
     live_spawn: Callable | None = None,
 ) -> FastAPI:
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
-    store = EventStore(settings.data_dir / _DB_FILE)
+    settings = replace(settings, data_dir=settings.data_dir.resolve())
+    data_dir_lock = lock_data_dir(settings.data_dir)
+    try:
+        store = EventStore(settings.data_dir / _DB_FILE)
+        try:
+            return _create_app(settings, clock, live_spawn, store, data_dir_lock)
+        except BaseException:
+            store.close()
+            raise
+    except BaseException:
+        data_dir_lock.close()
+        raise
+
+
+def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Callable | None,
+                store: EventStore, data_dir_lock: BinaryIO) -> FastAPI:
     exports = Exports(store, clock, settings.data_dir / "reports", settings.data_dir / EXPORT_DIR)
     matches = Matches(store, Hub(), clock, exports)
     confirmations = Confirmations(store, clock, lambda match_id: exports.request(match_id, report_changed=False))
@@ -282,7 +299,10 @@ def create_app(
                 finally:
                     await run_in_threadpool(exports.stop, EXPORT_DRAIN_TIMEOUT_S)
         finally:
-            store.close()
+            try:
+                store.close()
+            finally:
+                exports.after_exit(data_dir_lock.close)
 
     app = FastAPI(
         telemetry=_TELEMETRY_OFF,

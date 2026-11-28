@@ -255,12 +255,13 @@ async function loadState() {
 }
 
 function exportNotice(status) {
+  if (status?.matchMissing) return "Exportstatus nicht verfügbar. Das Spiel ist nicht mehr vorhanden.";
   const notices = [];
   for (const [kind, label] of [["report", "Zusatzbericht"], ["confirmation", "Bestätigungsexport"]]) {
     if (status?.[kind] === "pending") notices.push(`${label} steht aus.`);
     if (status?.[kind] === "not_saved") notices.push(`${label} nicht gespeichert. JSON-Download verfügbar.`);
   }
-  if (status?.reason === "previous_exporter_running") notices.push("Der vorherige Export läuft noch.");
+  if (status?.stop_timed_out) notices.push("Exportfrist beim Serverstopp abgelaufen.");
   return notices.join(" ");
 }
 
@@ -314,6 +315,11 @@ function watchFinishedExport(matchId) {
   async function refresh() {
     try {
       const response = await readExportStatus(matchId);
+      if (response.code === 404) {
+        finishedExports.set(matchId, { matchMissing: true });
+        showFinishedExports();
+        return;
+      }
       if (response.code === 200) {
         const status = response.data;
         const pending = status.report === "pending" || status.confirmation === "pending";

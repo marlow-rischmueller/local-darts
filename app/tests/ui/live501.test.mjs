@@ -69,14 +69,14 @@ test("segment-only correction has no invented current marker, original stays exp
 });
 
 test("automatic report failure is visible without opening details", async () => {
-  let status = { report: "pending", confirmation: null, reason: "previous_exporter_running" };
+  let status = { report: "pending", confirmation: null, stop_timed_out: true };
   const h = await liveHarness(state(), null, { exportStatusResponse: () => status });
   const notice = h.nodes.get("export-notice");
   await h.message({ type: "state", state: state(), report: { saved: false, pending: true } });
   await h.advanceTime(1000);
   assert.equal(notice.hidden, false);
   assert.match(notice.textContent, /Zusatzbericht steht aus/);
-  assert.match(notice.textContent, /Der vorherige Export läuft noch/);
+  assert.match(notice.textContent, /Exportfrist beim Serverstopp abgelaufen/);
   status = { report: "not_saved", confirmation: null };
   await h.advanceTime(1000);
   assert.equal(notice.hidden, false);
@@ -170,3 +170,26 @@ for (const action of ["new-501", "end-test"]) {
     assert.match(notice.textContent, /m1.*Zusatzbericht nicht gespeichert/);
   });
 }
+
+test("404 beendet die Exportabfrage eines beendeten Spiels mit neutralem Hinweis", async () => {
+  let status = { report: "pending", confirmation: "pending" };
+  const oldUrl = "/api/matches/m1/export-status";
+  const h = await liveHarness(state({ status: "BEENDET", winner: "A" }), null, {
+    exportStatusResponse: (path) => path === oldUrl ? status : { report: "saved", confirmation: null },
+  });
+  const reads = () => h.requests.filter((r) => r.url === oldUrl).length;
+  await h.advanceTime(1000);
+  await h.click("new-501");
+  await h.advanceTime(1000);
+  const notice = h.nodes.get("start-export-notice");
+  assert.match(notice.textContent, /Zusatzbericht steht aus/);
+  const before = reads();
+  status = null;
+  await h.advanceTime(1000);
+  assert.equal(reads(), before + 1);
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /m1.*Exportstatus nicht verfügbar/);
+  assert.doesNotMatch(notice.textContent, /steht aus|nicht gespeichert/);
+  await h.advanceTime(5000);
+  assert.equal(reads(), before + 1);
+});

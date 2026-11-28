@@ -2,18 +2,26 @@
 
 import importlib
 import json
+import logging
+import os
+import socket
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
 from localdarts.server import Settings, create_app
 from localdarts.server import confirmation, report
+from localdarts.server.data_dir_lock import DataDirInUseError
+from localdarts.server.exports import Exports
 from helpers import config
-from localdarts.storage import EventStore, GameSession
+from localdarts.storage import EventStore, GameSession, StorageError
 from test_live_bridge import Spawner, Tick, wait_for
 from test_server_support import SAME, command, dart, get_state, make_client, new_match, ok
 
@@ -23,12 +31,100 @@ def export_status(client, mid):
     return response.json() if response.status_code == 200 else {}
 
 
+def reopen_after_exporter_exit(app, settings):
+    thread = app.state.matches.exports._thread
+    thread.join(2)
+    assert not thread.is_alive()
+    reopened = None
+
+    def try_reopen():
+        nonlocal reopened
+        try:
+            reopened = create_app(settings)
+        except DataDirInUseError:
+            return False  # Der Cleanup-Thread muss das Handle nach join noch schließen.
+        return True
+
+    wait_for(try_reopen, what="Datenstamm wieder frei")
+    return reopened
+
+
 def enable_confirmation(client, mid):
     response = client.post(f"/api/matches/{mid}/confirmation", headers=SAME, json={
         "type": "meta", "annotation_id": "meta", "confirmation_mode": True,
     })
     assert response.status_code == 200
     return response
+
+
+def test_second_app_is_rejected_for_same_data_root(tmp_path):
+    with make_client(create_app(Settings(data_dir=tmp_path))) as client:
+        mid = new_match(client)["match_id"]
+        alias = tmp_path / "sub"
+        alias.mkdir()
+        with pytest.raises(StorageError, match="Datenstamm wird bereits verwendet"):
+            with make_client(create_app(Settings(data_dir=alias / ".."))):
+                pass
+        assert client.get(f"/api/matches/{mid}").status_code == 200
+
+
+def test_second_server_process_is_rejected_for_same_data_root(tmp_path):
+    with make_client(create_app(Settings(data_dir=tmp_path))):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        result = subprocess.run(
+            [sys.executable, "-m", "localdarts.server", "--data-dir", str(tmp_path), "--port", str(port)],
+            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+                 "PYTHONIOENCODING": "utf-8"},
+            capture_output=True, encoding="utf-8", timeout=4,
+        )
+        assert result.returncode == 1
+        assert "Start abgebrochen: Datenstamm wird bereits verwendet" in result.stderr
+
+
+def test_data_root_lock_is_released_after_normal_stop(tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    with make_client(create_app(settings)) as first:
+        mid = new_match(first)["match_id"]
+        assert (tmp_path / "server.lock").is_file()
+    with make_client(create_app(settings)) as second:
+        assert get_state(second, mid)["match_id"] == mid
+        wait_for(lambda: export_status(second, mid)["report"] == "saved", what="Export nach normalem Stopp")
+
+
+def test_stop_returns_on_time_when_worker_is_blocked_in_logging(tmp_path, monkeypatch):
+    with closing(EventStore(tmp_path / "localdarts.db")) as store:
+        GameSession.start(store, config(("A",), match_id="logging"), 1.0)
+        exports = Exports(store, time.time, tmp_path / "reports", tmp_path / "confirmations")
+        entered, release = threading.Event(), threading.Event()
+
+        def fail(_events):
+            raise OSError("Testfehler beim Berichtsexport")
+
+        class BlockingHandler(logging.Handler):
+            def emit(self, _record):
+                if threading.current_thread() is exports._thread:
+                    entered.set()
+                    assert release.wait(8)
+
+        logger = logging.getLogger("localdarts.server")
+        handler = BlockingHandler()
+        logger.addHandler(handler)
+        monkeypatch.setattr(report, "build_report", fail)
+        exports.start()
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                try:
+                    assert entered.wait(2)
+                    pool.submit(exports.stop, 0.05).result(timeout=0.5)
+                    assert exports._thread.is_alive()
+                    assert exports.status("logging")["stop_timed_out"] is True
+                finally:
+                    release.set()
+        finally:
+            exports._thread.join(2)
+            logger.removeHandler(handler)
 
 
 @pytest.mark.parametrize("directory", ["reports", "confirmations"])
@@ -189,14 +285,15 @@ def test_stop_is_bounded_and_restart_rebuilds_pending_exports(tmp_path, monkeypa
                     raise
                 before_stop = time.monotonic()
             assert time.monotonic() - before_stop < 1.5
-            assert "Export" in caplog.text
+            assert app.state.matches.exports.status(mid)["stop_timed_out"] is True
+            assert "Exportfrist beim Stopp erreicht" not in caplog.text
             assert not (tmp_path / "reports" / "pending.json").exists()
             assert not (tmp_path / "confirmations" / "pending.json").exists()
     finally:
         release.set()
     assert returned.wait(2)
     monkeypatch.setattr(report.os, "replace", original)
-    with make_client(create_app(settings)) as client:
+    with make_client(reopen_after_exporter_exit(app, settings)) as client:
         wait_for(lambda: export_status(client, mid) == {"report": "saved", "confirmation": "saved"},
                  what="Dateien nach Neustart")
         snapshot = json.loads((tmp_path / "reports" / "pending.json").read_text(encoding="utf-8"))
@@ -282,15 +379,13 @@ def test_abandoned_writer_cannot_replace_the_new_instances_export(tmp_path, monk
             mid = new_match(client, match_id="same", players=["A"])["match_id"]
             assert entered.wait(2)
         assert old_exports._thread.is_alive()
-        with make_client(create_app(settings)) as client:
+        with pytest.raises(DataDirInUseError):
+            create_app(settings)
+        release.set()
+        with make_client(reopen_after_exporter_exit(old, settings)) as client:
             response = client.post(f"/api/matches/{mid}/resume", json={}, headers=SAME)
             assert response.status_code == 200
             final = ok(command(client, mid, "abort"))
-            wait_for(lambda: export_status(client, mid).get("reason") == "previous_exporter_running",
-                     what="neuer Schreiber wartet")
-            release.set()
-            old_exports._thread.join(2)
-            assert not old_exports._thread.is_alive()
             wait_for(lambda: export_status(client, mid).get("report") == "saved", what="neuer Schreiber")
             assert json.loads(path.read_bytes())["result"] == final
             assert old_exports._thread not in replaced_by
@@ -302,9 +397,17 @@ def test_abandoned_writer_cannot_replace_the_new_instances_export(tmp_path, monk
         old_exports._thread.join(2)
 
 
-def test_new_writer_waits_for_old_replace_then_exports_latest_match(tmp_path, monkeypatch):
+def test_hanging_replace_keeps_data_root_locked_until_exporter_has_ended(tmp_path, monkeypatch):
     app_module = importlib.import_module("localdarts.server.app")
     monkeypatch.setattr(app_module, "EXPORT_DRAIN_TIMEOUT_S", 0.15)
+    match_ids = EventStore.match_ids
+    scans = []
+
+    def record_scan(store):
+        scans.append(store)
+        return match_ids(store)
+
+    monkeypatch.setattr(EventStore, "match_ids", record_scan)
     old = create_app(Settings(data_dir=tmp_path))
     old_thread = old.state.matches.exports._thread
     entered, release = threading.Event(), threading.Event()
@@ -324,36 +427,31 @@ def test_new_writer_waits_for_old_replace_then_exports_latest_match(tmp_path, mo
         with make_client(old) as client:
             mid = new_match(client, match_id="same", players=["A"])["match_id"]
             assert entered.wait(2)
+            late = new_match(client, match_id="late", players=["B"])["match_id"]
         assert old_thread.is_alive()
         alias = tmp_path / "sub"
         alias.mkdir()
-        second = create_app(Settings(data_dir=alias / ".."))
+        with pytest.raises(StorageError, match="Datenstamm wird bereits verwendet"):
+            with make_client(create_app(Settings(data_dir=alias / ".."))):
+                pass
+        assert old.state.matches.exports.status(mid)["stop_timed_out"] is True
+        assert not path.exists() and writes == []
+        assert scans == [old.state.matches.store]
+        release.set()
+        second = reopen_after_exporter_exit(old, Settings(data_dir=alias / ".."))
         with make_client(second) as client:
             response = client.post(f"/api/matches/{mid}/resume", json={}, headers=SAME)
             assert response.status_code == 200
             final = ok(command(client, mid, "abort"))
 
-            def waiting_or_saved():
-                status = export_status(client, mid)
-                if status.get("reason") or status.get("report") == "saved":
-                    return status
-
-            wait_for(waiting_or_saved, what="Wartestatus oder vorzeitiger Austausch")
-            during = export_status(client, mid)
-            # Dieser neue DB-Stand hat keinen Auftrag in der App. Die erneute Erfassung muss ihn finden.
-            GameSession.start(second.state.matches.store, config(("B",), match_id="late"), 1.0)
-            writes_while_blocked = list(writes)
-            release.set()
-            old_thread.join(2)
-            assert not old_thread.is_alive()
             wait_for(lambda: export_status(client, mid)["report"] == "saved", what="neuer Export")
             assert json.loads(path.read_bytes())["result"] == final
-            assert during == {"report": "pending", "confirmation": "pending",
-                              "reason": "previous_exporter_running"}
-            assert writes_while_blocked == []
-            wait_for(lambda: export_status(client, "late")["report"] == "saved", what="Spiel erneut erfasst")
+            wait_for(lambda: export_status(client, late)["report"] == "saved", what="Spiel erneut erfasst")
             new_thread = second.state.matches.exports._thread
-            assert writes == [(old_thread, "same.json"), (new_thread, "same.json"), (new_thread, "late.json")]
+            assert writes[0] == (old_thread, "same.json")
+            assert set(writes[1:]) == {(new_thread, "same.json"), (new_thread, "late.json")}
+            assert writes.count((new_thread, "late.json")) == 1
+            assert scans == [old.state.matches.store, second.state.matches.store]
     finally:
         release.set()
         old_thread.join(2)

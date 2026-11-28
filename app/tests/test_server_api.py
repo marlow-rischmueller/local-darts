@@ -83,6 +83,17 @@ def test_generated_match_ids_differ(client):
     assert new_match(client)["match_id"] != new_match(client)["match_id"]
 
 
+def test_create_rejects_match_id_differing_only_in_case_after_restart(tmp_path, clock):
+    with make_client(make_app(tmp_path, clock)) as first:
+        original = new_match(first, match_id="SpielA", players=["Anna"])
+    with make_client(make_app(tmp_path, clock)) as second:
+        response = second.post("/api/matches", json={"match_id": "spiela", "players": ["Ben"]}, headers=SAME)
+        assert response.status_code == 409
+        assert response.json()["detail"] == "match_id_case_conflict"
+        assert get_state(second, "SpielA") == original
+        assert second.get("/api/matches/spiela").status_code == 404
+
+
 def test_list_contains_created_match(client):
     mid = new_match(client)["match_id"]
     r = client.get("/api/matches")
