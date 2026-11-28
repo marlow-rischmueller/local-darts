@@ -435,3 +435,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Die Laufzeit-Kollisionsprüfung (`match_id_case_conflict` im Exporter) entfällt; die 409-Prüfung beim Anlegen bleibt.
   Echter Bestand `live501`: alle 14 IDs erfüllen das Muster → Dateinamen unverändert. Dauerhaftes `not_saved` in der UI: Abfrage
   endet nach begrenzter Zeit (10 min) mit bleibendem Hinweis „nicht gespeichert, JSON-Download verfügbar“.
+- Nachtrag 5 nach T2-Review 6 (28.11., Manager): Befund „Altdatei unter bisherigem Namen bleibt neben `h.<hash>.json` liegen“
+  betrifft nur Spiele, deren ID nicht `[a-z0-9_-]{1,64}` erfüllt **und** für die vor T2 eine Exportdatei geschrieben wurde. Echter
+  Bestand geprüft (nur lesend): 14 Berichte, 7 Bestätigungen, alle Dateinamen erfüllen das Muster → Fall tritt nicht auf; neue
+  IDs mit Großbuchstaben erhalten sofort den neuen Namen. Abgeleitete Exportdateien werden nicht automatisch gelöscht (keine
+  Löschung ohne Freigabe). Angenommen und dokumentiert; Auswertewerkzeuge sollen doppelte Berichte je Spiel weiter laut
+  ablehnen (`pk16j_replay`) – `autofreigabe_replay` entsprechend nachziehen (T4). UI-Frist gilt erst, wenn keine Exportart mehr
+  `pending` ist (Review 6, Befund 2) – UI-Änderung, Prüfung per Tests + Manager-Diff.
