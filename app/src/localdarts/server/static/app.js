@@ -261,9 +261,6 @@ function exportNotice(status) {
     if (status?.[kind] === "pending") notices.push(`${label} steht aus.`);
     if (status?.[kind] === "not_saved") notices.push(`${label} nicht gespeichert. JSON-Download verfügbar.`);
   }
-  if (status?.reason === "match_id_case_conflict") {
-    notices.push("Gespeicherte Spiel-IDs unterscheiden sich nur in der Groß- und Kleinschreibung.");
-  }
   if (status?.stop_timed_out) notices.push("Exportfrist beim Serverstopp abgelaufen.");
   return notices.join(" ");
 }
@@ -274,21 +271,23 @@ function readExportStatus(matchId) {
 
 const EXPORT_STATUS_INTERVAL_MS = 1000;
 const EXPORT_STATUS_BACKOFF_MAX_MS = 30000;
+const EXPORT_STATUS_RETRY_WINDOW_MS = 10 * 60 * 1000;
 
 function hasExportStatus(status, value) {
   return status.report === value || status.confirmation === value;
 }
 
-function pollExportStatus(matchId, update) {
+function pollExportStatus(matchId, update, failureDeadline = Infinity) {
   let timer;
   let stopped = false;
   let delay = EXPORT_STATUS_INTERVAL_MS;
 
   async function refresh() {
+    if (performance.now() >= failureDeadline) return;
     let retry = true;
     try {
       const response = await readExportStatus(matchId);
-      if (stopped) return;
+      if (stopped || performance.now() >= failureDeadline) return;
       if (response.code === 404) {
         update({ matchMissing: true });
         return;
@@ -296,30 +295,37 @@ function pollExportStatus(matchId, update) {
       if (response.code === 200) {
         if (!update(response.data)) return;
         retry = hasExportStatus(response.data, "not_saved");
+        failureDeadline = retry
+          ? Math.min(failureDeadline, performance.now() + EXPORT_STATUS_RETRY_WINDOW_MS)
+          : Infinity;
       }
     } catch { /* Beim nächsten Takt erneut versuchen. */ }
-    if (stopped) return;
+    const remaining = failureDeadline - performance.now();
+    if (stopped || remaining <= 0) return;
     if (!retry) delay = EXPORT_STATUS_INTERVAL_MS;
-    timer = setTimeout(refresh, delay);
+    timer = setTimeout(refresh, Math.min(delay, remaining));
     if (retry) delay = Math.min(delay * 2, EXPORT_STATUS_BACKOFF_MAX_MS);
   }
 
   timer = setTimeout(refresh, delay);
-  return () => {
-    stopped = true;
-    clearTimeout(timer);
+  return {
+    get failureDeadline() { return failureDeadline; },
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+    },
   };
 }
 
-let stopWatchingExport;
+let exportWatch;
 function watchExports(matchId) {
-  stopWatchingExport?.();
-  stopWatchingExport = null;
+  exportWatch?.stop();
+  exportWatch = null;
   app.exports = null;
   const notice = $("export-notice");
   show(notice, "");
   if (!matchId) return;
-  stopWatchingExport = pollExportStatus(matchId, (status) => {
+  exportWatch = pollExportStatus(matchId, (status) => {
     app.exports = status;
     const text = exportNotice(status);
     if (notice.textContent !== text) show(notice, text);
@@ -342,7 +348,8 @@ function showFinishedExports() {
 
 function watchFinishedExport(matchId) {
   if (!matchId || finishedExports.has(matchId)) return;
-  finishedExports.set(matchId, app.matchId === matchId ? app.exports : null);
+  const currentMatch = app.matchId === matchId;
+  finishedExports.set(matchId, currentMatch ? app.exports : null);
   showFinishedExports();
 
   pollExportStatus(matchId, (status) => {
@@ -352,7 +359,7 @@ function watchFinishedExport(matchId) {
     else finishedExports.delete(matchId);
     showFinishedExports();
     return pending || failed;
-  });
+  }, currentMatch ? exportWatch?.failureDeadline : undefined);
 }
 
 function invalidateLiveStatus() {

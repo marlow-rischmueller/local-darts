@@ -151,11 +151,14 @@ Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert.
    `stop_timed_out: true`. Die OS-Sperre auf `server.lock` erlaubt eine Serverinstanz je Datenstamm. Sie bleibt
    bei hängendem Exportthread bis zu dessen Ende oder bis zum Prozessende belegt. Beim Anlegen beantwortet die API
    eine Match-ID, die sich nur in der Schreibweise von einer vorhandenen unterscheidet, mit `409 match_id_case_conflict`.
+   Für Berichte und Bestätigungen ist der Dateistamm die Match-ID, wenn sie `[a-z0-9_-]{1,64}` erfüllt. Für andere
+   IDs besteht er aus `h.` und dem SHA-256-Hexwert der UTF-8-ID. Bei dauerhaftem `not_saved` endet die UI-Abfrage
+   nach zehn Minuten. Der Fehlerhinweis mit Verweis auf den JSON-Download bleibt sichtbar.
 7. **Bekannte Lücke (E-48):** Der Vision-Worker liefert derzeit keine Aufnahme zu Mehrdeutigkeiten (`kamera_zuordnung_unklar`);
    Capture-Referenzen gibt es nur für gebuchte Darts. Der Bridge-Test mit eingespeister Boardreferenz ist ein Vertragstest.
    Nachfolge: PK-19c (Worker-Erweiterung nach dem PK-16k-Merge, E-51, Pflicht vor dem nächsten Spieltest; Export: `limitations`).
 8. **Wirkung auf das Spiel:** keine. Annotationen sind Meta-Information; Fehler beim Schreiben der Annotation oder der Exportdatei
-   (`<data-dir>/confirmations/<match_id>.json`) verändern weder Spielstand noch Spielbericht. Standard ist ausgeschaltet.
+   (`<data-dir>/confirmations/<Dateistamm>.json`) verändern weder Spielstand noch Spielbericht. Standard ist ausgeschaltet.
 9. **Runde 3 (Formatversion `localdarts.pk19a-confirmation/3`, additiv gegenüber /2):** `counts.darts_actual`
    ({value, min, max, booked, unbooked_confirmed, unbooked_possible}), `counts.ambiguities_per_100_darts` bezogen auf
    tatsächliche Darts (Zahl oder `"unbekannt"`) mit `ambiguities_per_100_darts_range`, `ambiguities_per_100_booked_darts`,

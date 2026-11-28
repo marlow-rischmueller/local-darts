@@ -1,5 +1,6 @@
 """E-86, SIMULIERT: echter Server und SQLite mit blockiertem atomarem Dateiaustausch."""
 
+import hashlib
 import importlib
 import json
 import logging
@@ -23,7 +24,7 @@ from localdarts.server.exports import Exports
 from helpers import config
 from localdarts.storage import EventStore, GameSession, StorageError
 from test_live_bridge import Spawner, Tick, wait_for
-from test_server_support import SAME, command, dart, get_state, make_client, new_match, ok, wait_for_export
+from test_server_support import SAME, command, dart, get_state, make_client, new_match, ok
 
 
 def export_status(client, mid):
@@ -57,54 +58,76 @@ def enable_confirmation(client, mid):
     return response
 
 
-@pytest.mark.parametrize(("previous_id", "other_id", "startup"), [
-    ("SpielA", "spiela", True),
-    ("Straße", "STRASSE", True),
-    ("SpielA", "spiela", False),
+_LIGA_HASH = hashlib.sha256(b"Liga 2024").hexdigest()
+
+
+@pytest.mark.parametrize(("first_id", "second_id", "first_stem", "second_stem", "create_during_export"), [
+    ("Liga 2024", _LIGA_HASH, f"h.{_LIGA_HASH}", _LIGA_HASH, False),
+    ("SpielA", "spiela", "h." + hashlib.sha256(b"SpielA").hexdigest(), "spiela", False),
+    ("ſpiel", "Spiel", "h." + hashlib.sha256("ſpiel".encode("utf-8")).hexdigest(),
+     "h." + hashlib.sha256(b"Spiel").hexdigest(), True),
 ])
-def test_case_conflict_blocks_both_exports_for_all_matches(tmp_path, monkeypatch, previous_id, other_id, startup):
-    def seed(store, mid):
-        GameSession.start(store, config(("A",), match_id=mid), 1.0)
+def test_export_filenames_are_distinct_on_windows(tmp_path, monkeypatch, first_id, second_id,
+                                                 first_stem, second_stem, create_during_export):
+    def seed(store, mid, player):
+        GameSession.start(store, config((player,), match_id=mid), 1.0)
         store.add_annotation(mid, annotation_id="meta", kind="session_meta", key="", at=2.0,
                              data={"confirmation_mode": True})
 
     with closing(EventStore(tmp_path / "localdarts.db")) as store:
-        seed(store, previous_id)
-        if startup:
-            seed(store, other_id)
+        seed(store, first_id, "A")
+        if not create_during_export:
+            seed(store, second_id, "B")
 
-    paths = {tmp_path / directory / report.report_filename(mid)
-             for directory in ("reports", "confirmations") for mid in (previous_id, other_id)}
-    writes = []
+    entered, release = threading.Event(), threading.Event()
     original = report.os.replace
 
-    def replace(source, destination):
-        writes.append(destination)
+    def block_first_replace(source, destination):
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(8)
         original(source, destination)
 
-    monkeypatch.setattr(report.os, "replace", replace)
-    app = create_app(Settings(data_dir=tmp_path))
-    with make_client(app) as client:
-        if not startup:
-            wait_for_export(client, previous_id, "report")
-            wait_for_export(client, previous_id, "confirmation")
-            writes.clear()
-        before = {path: path.read_bytes() for path in paths if path.exists()}
-        if not startup:
-            seed(app.state.matches.store, other_id)
-            # Eine reine Bestätigungsanmeldung muss auch beide Berichtsstatus korrigieren.
-            app.state.matches.exports.request(other_id, report_changed=False)
-        wait_for(lambda: export_status(client, other_id)["confirmation"] in {"saved", "not_saved"},
-                 what="Kollisionsprüfung abgeschlossen")
-        for mid in (previous_id, other_id):
-            assert export_status(client, mid) == {
-                "report": "not_saved", "confirmation": "not_saved", "reason": "match_id_case_conflict",
-            }
-            for kind in ("report", "confirmation"):
+    if create_during_export:
+        monkeypatch.setattr(report.os, "replace", block_first_replace)
+
+    with make_client(create_app(Settings(data_dir=tmp_path))) as client:
+        if create_during_export:
+            try:
+                assert entered.wait(2)
+                assert new_match(client, match_id=second_id, players=["B"])["match_id"] == second_id
+                enable_confirmation(client, second_id)
+            finally:
+                release.set()
+
+        # Die zweite Anmeldung muss vollständig bearbeitet sein, auch wenn sie nach altem Verhalten
+        # die Statuswerte des ersten Spiels erst nach dessen Dateiaustausch auf not_saved setzte.
+        for mid in (second_id, first_id):
+            wait_for(lambda: all(export_status(client, mid)[kind] in {"saved", "not_saved"}
+                                 for kind in ("report", "confirmation")), what=f"beide Exporte für {mid}")
+        for mid in (first_id, second_id):
+            assert export_status(client, mid) == {"report": "saved", "confirmation": "saved"}
+
+        for kind, directory, download_suffix in (
+            ("report", "reports", ".json"),
+            ("confirmation", "confirmations", "-bestaetigung.json"),
+        ):
+            files = {path.name: path for path in (tmp_path / directory).glob("*.json")}
+            assert set(files) == {f"{first_stem}.json", f"{second_stem}.json"}
+            assert len({name.casefold() for name in files}) == 2
+            for mid, stem in ((first_id, first_stem), (second_id, second_stem)):
+                document = json.loads(files[f"{stem}.json"].read_text(encoding="utf-8"))
+                assert document["match_id"] == mid
                 download = client.get(f"/api/matches/{mid}/{kind}")
-                assert download.status_code == 200 and download.json()["match_id"] == mid
-        assert writes == []
-        assert {path: path.read_bytes() for path in paths if path.exists()} == before
+                assert download.status_code == 200
+                assert download.headers["Content-Disposition"] == f'attachment; filename="{stem}{download_suffix}"'
+                downloaded = download.json()
+                if kind == "confirmation":
+                    downloaded["generated_at"] = document["generated_at"]
+                assert downloaded == document
+        stats = client.get(f"/api/matches/{first_id}/stats.csv")
+        assert stats.status_code == 200
+        assert stats.headers["Content-Disposition"] == f'attachment; filename="{first_stem}-statistik.csv"'
 
 
 def test_second_app_is_rejected_for_same_data_root(tmp_path):

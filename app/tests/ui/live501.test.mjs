@@ -223,12 +223,40 @@ test("404 beendet die Abfrage im offenen Spiel mit demselben neutralen Hinweis",
   assert.equal(reads(), settled);
 });
 
-test("Kollidierende Match-IDs erscheinen als Exportfehler mit Grund", async () => {
-  const status = { report: "not_saved", confirmation: "not_saved", reason: "match_id_case_conflict" };
-  const h = await liveHarness(state(), null, { exportStatusResponse: () => status });
-  await h.advanceTime(1000);
-  const notice = h.nodes.get("export-notice");
-  assert.equal(notice.hidden, false);
-  assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
-  assert.match(notice.textContent, /Spiel-IDs.*Groß- und Kleinschreibung/);
+for (const finished of [false, true]) {
+  test(`Dauerhafter Exportfehler endet nach zehn Minuten mit Hinweis (${finished ? "Startseite" : "Spielansicht"})`, async () => {
+    const status = { report: "not_saved", confirmation: "not_saved" };
+    const h = await liveHarness(state({ status: finished ? "BEENDET" : "LAEUFT" }), null, {
+      exportStatusResponse: () => status,
+    });
+    if (finished) await h.click("new-501");
+    const reads = () => h.requests.filter((r) => r.url === "/api/matches/m1/export-status").length;
+    const notice = h.nodes.get(finished ? "start-export-notice" : "export-notice");
+    await h.advanceTime(1000);
+    assert.equal(reads(), 1);
+    assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
+    await h.advanceTime(599999);
+    const settled = reads();
+    assert.ok(settled > 1, "Der Fehler wird innerhalb der Frist erneut geprüft");
+    await h.advanceTime(1);
+    assert.equal(reads(), settled);
+    await h.advanceTime(120000);
+    assert.equal(reads(), settled);
+    assert.equal(notice.hidden, false);
+    assert.match(notice.textContent, /nicht gespeichert. JSON-Download verfügbar/);
+  });
+}
+
+test("Der Wechsel zur Startseite verlängert die Exportfehlerfrist nicht", async () => {
+  const status = { report: "not_saved", confirmation: null };
+  const h = await liveHarness(state({ status: "BEENDET" }), null, { exportStatusResponse: () => status });
+  const reads = () => h.requests.filter((r) => r.url === "/api/matches/m1/export-status").length;
+  await h.advanceTime(1000 + 9 * 60 * 1000);
+  await h.click("new-501");
+  await h.advanceTime(59999);
+  const settled = reads();
+  assert.ok(settled > 1);
+  await h.advanceTime(120001);
+  assert.equal(reads(), settled);
+  assert.match(h.nodes.get("start-export-notice").textContent, /nicht gespeichert. JSON-Download verfügbar/);
 });
