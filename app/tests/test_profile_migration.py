@@ -16,6 +16,7 @@ from helpers import GameDriver, config
 from localdarts.game import Event, Match
 from localdarts.storage import CorruptDatabaseError, EventStore, create_backup, restore_backup, verify_backup
 from localdarts.storage import store as storage
+from localdarts.storage.backup import UnverifiedBackupError
 from test_backup import refresh_checksum
 from test_profiles import audit, patch, profile, setup_info
 from test_server_support import SAME, clock, make_app, make_client, new_match, ok  # noqa: F401
@@ -148,6 +149,42 @@ def test_backup_restore_preserves_profiles_audit_and_match_links(tmp_path, clock
     refresh_checksum(result.path, "localdarts.db")
     verdict = verify_backup(result.path)
     assert not verdict.ok and any("fehlendes Profil" in item for item in verdict.problems)
+
+
+@pytest.mark.parametrize(("field", "sql"), [
+    ("name", "UPDATE profiles SET name='Ben', name_key='ben'"),
+    ("archived", "UPDATE profiles SET archived=0"),
+    ("avatar", "UPDATE profiles SET avatar='fire'"),
+    ("prefs", """UPDATE profiles SET prefs=json_set(prefs, '$.start_score', 301)"""),
+    ("fehlendes Profil", "DELETE FROM profiles"),
+])
+def test_backup_rejects_profile_diverging_from_last_log_entry(tmp_path, clock, field, sql):
+    source = tmp_path / "source"
+    with make_client(make_app(source, clock)) as client:
+        row = profile(client, "Anna")
+        # Der Vergleich muss den letzten Logeintrag verwenden. Ein regulär gelöschtes Profil bleibt im Log.
+        assert patch(client, row["profile_id"], avatar="star", prefs={"start_score": 701}, archived=True).status_code == 200
+        removed = profile(client, "Cem")["profile_id"]
+        assert client.request("DELETE", f"/api/profiles/{removed}", json={}, headers=SAME).status_code == 204
+    result = create_backup(source / "localdarts.db", tmp_path / "backups", now=datetime(2026, 11, 28, tzinfo=timezone.utc))
+    assert verify_backup(result.path).ok
+    target = tmp_path / "restored"
+    restored = restore_backup(result.path, target)
+    before = restored.db_path.read_bytes()
+
+    db = result.path / "localdarts.db"
+    with closing(sqlite3.connect(db, isolation_level=None)) as conn:
+        conn.execute("PRAGMA journal_mode=DELETE")
+        conn.execute(sql)
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    refresh_checksum(result.path, db.name)
+
+    verdict = verify_backup(result.path)
+    assert not verdict.ok
+    assert any("profile_log" in problem and field in problem for problem in verdict.problems)
+    with pytest.raises(UnverifiedBackupError, match="profile_log"):
+        restore_backup(result.path, target, overwrite=True)
+    assert restored.db_path.read_bytes() == before
 
 
 def test_real_old_database_copy_keeps_every_match_and_row(tmp_path):
