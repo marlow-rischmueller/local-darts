@@ -319,3 +319,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **Reihenfolge danach:** HW1-Werkzeug (Codex, `.local/prompts/hw1-tool-1.md`, Worktree `hw1`) → T2-Review frisch → HW1-Werkzeug Manager-Prüfung + Merge → T1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
   formulieren (E-83/E-84), sonst jagen Reviews Zeitfenster Runde für Runde.
+- **Nutzerfreigabe 28.11. ~21:30:** eigenständig weiter; Reihenfolge L1 → T5 sauberes Beenden → U1 (E-89) → F3.4/B2.5 → Rest Plan. L1-Ursache per Vorversuch bestätigt (`.local/hw1/bewegung_roi*.csv`: S15-Hintergrund 39 % → 0 % mit Board-Maske). Spezifikationen `docs/pakete/L1-ruhe-board-umgebung.md`, `T5-sauberes-beenden.md`, `U1-bedienung-e89.md`. **Laufend:** Codex L1 Sol high, Worktree `.local/worktrees/l1` (Branch `feature/l1-ruhe-roi`), Log `.local/reviews/l1-impl-1.log`.
