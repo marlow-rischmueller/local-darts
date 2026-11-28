@@ -16,6 +16,7 @@ from helpers import GameDriver, config
 from localdarts.game import Event, Match
 from localdarts.storage import CorruptDatabaseError, EventStore, create_backup, restore_backup, verify_backup
 from localdarts.storage import store as storage
+from test_backup import refresh_checksum
 from test_profiles import audit, patch, profile, setup_info
 from test_server_support import SAME, clock, make_app, make_client, new_match, ok  # noqa: F401
 
@@ -70,7 +71,7 @@ def test_v2_copy_migrates_without_rewriting_history_and_all_players_are_guests(t
     with make_client(make_app(tmp_path, clock)) as client:
         assert setup_info(client)["profiles"] == []
         pid = profile(client, "Gast")["profile_id"]
-        latest = client.get("/api/matches/last-config").json()
+        latest = client.get("/api/match-setup/last").json()
         assert latest["players"] == ["Gast"] and "profiles" not in latest
         assert client.get(f"/api/profiles/{pid}/stats").json()["matches"] == 0
         assert ok(client.post("/api/matches/legacy-0/resume", json={}, headers=SAME))["scores"] == fixtures[0].state().scores
@@ -141,6 +142,13 @@ def test_backup_restore_preserves_profiles_audit_and_match_links(tmp_path, clock
         assert client.get("/api/matches/m/config").json()["profiles"] == {"Anna": pid, "Gast": None}
         assert client.request("DELETE", f"/api/profiles/{pid}", json={}, headers=SAME).status_code == 409
 
+    with closing(sqlite3.connect(result.path / "localdarts.db", isolation_level=None)) as conn:
+        conn.execute("PRAGMA journal_mode=DELETE")
+        conn.execute("DELETE FROM profiles WHERE profile_id=?", (pid,))
+    refresh_checksum(result.path, "localdarts.db")
+    verdict = verify_backup(result.path)
+    assert not verdict.ok and any("fehlendes Profil" in item for item in verdict.problems)
+
 
 def test_real_old_database_copy_keeps_every_match_and_row(tmp_path):
     root = os.environ.get("LOCALDARTS_LIVE501_DATA")
@@ -148,17 +156,21 @@ def test_real_old_database_copy_keeps_every_match_and_row(tmp_path):
         pytest.skip("LOCALDARTS_LIVE501_DATA fehlt")
     source = Path(root) / "app" / "localdarts.db"
     assert source.is_file()
-    sources = [source, *[p for p in (Path(f"{source}-wal"),) if p.is_file()]]
+    wal = source.with_name(source.name + "-wal")
 
     def fingerprints():
-        return {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
+        return {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in (source, wal) if p.is_file()}
 
     hashes = fingerprints()
-    for item in sources:
+    for item in hashes:
         shutil.copyfile(item, tmp_path / item.name)
+    assert fingerprints() == hashes, "Live-Datenstamm während der Kopie verändert"
     copy = tmp_path / source.name
     with closing(sqlite3.connect(f"{copy.as_uri()}?mode=ro", uri=True)) as conn:
-        assert conn.execute("SELECT value FROM schema_meta").fetchone() == ("2",)
+        version = conn.execute("SELECT value FROM schema_meta").fetchone()
+        if version == (str(storage.SCHEMA_VERSION),):
+            pytest.skip("Echte Datenbank bereits migriert; v2-Migration ist durch das lokale Fixture abgedeckt")
+        assert version == ("2",)
         old_rows = read_history(conn)
     events_by_match = {row[0]: [] for row in old_rows[0]}
     for mid, seq, kind, at, command, data_json in old_rows[1]:

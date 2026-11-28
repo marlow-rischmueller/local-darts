@@ -7,7 +7,7 @@ from uuid import uuid4
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS profiles (
         profile_id TEXT NOT NULL PRIMARY KEY,
-        name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 24),
+        name TEXT NOT NULL,
         name_key TEXT NOT NULL UNIQUE,
         avatar TEXT NOT NULL,
         prefs TEXT NOT NULL CHECK(json_valid(prefs) AND json_type(prefs) = 'object'),
@@ -30,9 +30,10 @@ SCHEMA = (
 )
 
 _SELECT = "SELECT profile_id, name, avatar, prefs, created_at, archived FROM profiles"
+# Die feste Join-Reihenfolge liest auch bei LIMIT nur das Startereignis je Match.
 MATCH_LINKS = (
     "SELECT m.match_id, p.key FROM matches AS m "
-    "JOIN events AS e ON e.match_id=m.match_id AND e.seq=1 "
+    "CROSS JOIN events AS e ON e.match_id=m.match_id AND e.seq=1 "
     "JOIN json_each(e.data_json, '$.profiles') AS p WHERE p.value=?"
 )
 

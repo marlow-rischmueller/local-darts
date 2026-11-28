@@ -14,9 +14,11 @@ from pathlib import Path
 
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
 
-SCHEMA_VERSION = 2  # v2 (PK-19a): additive Tabelle `annotations`; v1-Dateien werden beim Öffnen migriert
+from . import profiles
+
+SCHEMA_VERSION = 3  # v3 (F3.2a): Profile und Änderungsprotokoll
 # Invariante I-S: Nur diese Versionen werden geöffnet, gesichert und geprüft, und zwar vor jeder Änderung.
-SUPPORTED_VERSIONS = (1, 2)
+SUPPORTED_VERSIONS = (1, 2, 3)
 
 _SCHEMA_V1 = (
     "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
@@ -62,7 +64,7 @@ _SCHEMA_V2 = (
                      AND (seq = NEW.seq OR annotation_id = NEW.annotation_id))
         BEGIN SELECT RAISE(ABORT, 'annotations ist append-only'); END""",
 )
-_SCHEMA = (*_SCHEMA_V1, *_SCHEMA_V2)
+_SCHEMA_V3 = profiles.SCHEMA
 
 
 def _catalog(conn: sqlite3.Connection) -> dict:
@@ -84,8 +86,11 @@ def _reference_catalog(statements: Sequence[str]) -> dict:
         conn.close()
 
 
-_CATALOG_V1 = _reference_catalog(_SCHEMA_V1)
-_CATALOG_V2 = _reference_catalog(_SCHEMA)
+_CATALOGS = {
+    1: _reference_catalog(_SCHEMA_V1),
+    2: _reference_catalog((*_SCHEMA_V1, *_SCHEMA_V2)),
+    3: _reference_catalog((*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3)),
+}
 
 _COLUMNS_V2 = {
     "annotations": (
@@ -176,7 +181,7 @@ def parse_version(value) -> int | None:
 
 
 def check_version(value) -> int:
-    """Liefert 1 oder 2; sonst StorageError (neuere Version) bzw. CorruptDatabaseError (unbekannte Schreibweise)."""
+    """Liefert eine unterstützte Version oder lehnt die Datei ab."""
     version = parse_version(value)
     if version is None:
         raise CorruptDatabaseError(f"Schemaversion nicht unterstuetzt: {value!r}")
@@ -250,6 +255,11 @@ class _MatchReader:
             result.append(Annotation(match_id, seq, annotation_id, kind, key, at, event_seq, data))
         return tuple(result)
 
+    def profile_matches(self, profile_id: str) -> list[tuple[str, str]]:
+        if not self._read("SELECT 1 FROM profiles WHERE profile_id=?", (profile_id,)):
+            raise profiles.ProfileError("profile_not_found")
+        return self._read(profiles.MATCH_LINKS + " ORDER BY m.rowid", (profile_id,))
+
 
 class EventStore:
     """Eine Verbindung, ein Lock: sicher für gemeinsamen Zugriff mehrerer Threads."""
@@ -314,6 +324,7 @@ class EventStore:
             except sqlite3.Error as exc:
                 raise StorageError(f"Datenbank nicht zu öffnen: {exc}") from exc
             try:
+                conn.execute("BEGIN")
                 result = [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()]
                 if result != ["ok"]:
                     raise CorruptDatabaseError(f"integrity_check: {result[:3]}")
@@ -335,23 +346,25 @@ class EventStore:
 
     @staticmethod
     def _initialize(conn: sqlite3.Connection) -> None:
-        result = [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()]
-        if result != ["ok"]:
-            raise CorruptDatabaseError(f"integrity_check: {result[:3]}")
-        # Anlegen nur in einer leeren Datei; vorhandene Anwendungsstruktur wird nie still ergaenzt.
-        empty = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchone()[0] == 0
-        if not empty:
-            # Nur lesend und vor jeder Aenderung: eine abgelehnte Datei bleibt byte-identisch.
-            EventStore._verify_schema(conn)
+        conn.execute("BEGIN")
+        try:
+            result = [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()]
+            if result != ["ok"]:
+                raise CorruptDatabaseError(f"integrity_check: {result[:3]}")
+            existing = conn.execute("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1").fetchone()
+            # Schemaversion und Katalog aus demselben Stand lesen, bevor die Datei geändert wird.
+            version = EventStore._verify_schema(conn) if existing else None
+        finally:
+            conn.execute("ROLLBACK")
         row = conn.execute("PRAGMA journal_mode=WAL").fetchone()
         journal_mode = row[0] if row else None
         if journal_mode != "wal":
             raise StorageError(f"SQLite-WAL ist erforderlich. Tatsächlicher Journalmodus: {journal_mode!r}")
         conn.execute("PRAGMA synchronous=FULL")
         conn.execute("PRAGMA foreign_keys=ON")
-        if empty:
+        if version is None:
             EventStore._create_schema(conn)
-        elif EventStore._stored_version(conn) == 1:
+        elif version < SCHEMA_VERSION:
             EventStore._migrate(conn)
         EventStore._verify_schema(conn)
 
@@ -359,43 +372,39 @@ class EventStore:
     def _create_schema(conn: sqlite3.Connection) -> None:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            for statement in _SCHEMA:
+            for statement in (*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3):
                 conn.execute(statement)
             conn.execute(
                 "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('schema_version', ?)",
                 (str(SCHEMA_VERSION),),
             )
+            EventStore._verify_schema(conn)
         except BaseException:
             conn.execute("ROLLBACK")
             raise
         conn.execute("COMMIT")
 
     @staticmethod
-    def _stored_version(conn: sqlite3.Connection) -> int | None:
-        row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
-        return parse_version(row[0]) if row else None
-
-    @staticmethod
     def _migrate(conn: sqlite3.Connection) -> None:
-        """v1 -> v2: nur eine exakt bestätigte v1-Datei, additiv, in genau einer Transaktion.
+        """v1/v2 -> v3: nur exakt bestätigte Altformate, additiv, in genau einer Transaktion.
 
         Das Ergebnis wird vor dem COMMIT gegen die Sollstruktur geprüft; weicht es ab, wird zurückgerollt."""
         conn.execute("BEGIN IMMEDIATE")
         try:
-            if _catalog(conn) != _CATALOG_V1:  # erneut unter Schreibsperre: keine fremden Objekte
-                raise CorruptDatabaseError("Schema weicht vom exakten Format 1 ab; keine Migration")
-            for statement in _SCHEMA_V2:
-                conn.execute(statement)
-            conn.execute("UPDATE schema_meta SET value='2' WHERE key='schema_version'")
-            EventStore._verify_schema(conn)  # tatsächliche Definitionen, noch vor dem Commit
+            version = EventStore._verify_schema(conn)
+            if version < SCHEMA_VERSION:
+                for statement in (*(_SCHEMA_V2 if version == 1 else ()), *_SCHEMA_V3):
+                    conn.execute(statement)
+                conn.execute("UPDATE schema_meta SET value=? WHERE key='schema_version'", (str(SCHEMA_VERSION),))
+                EventStore._verify_schema(conn)
         except BaseException:
             conn.execute("ROLLBACK")
             raise
         conn.execute("COMMIT")
 
     @staticmethod
-    def _verify_schema(conn: sqlite3.Connection) -> None:
-        """Keine stille Reparatur: fehlende Tabellen oder Trigger gelten als Beschaedigung. Akzeptiert v1 und v2."""
+    def _verify_schema(conn: sqlite3.Connection) -> int:
+        """Keine stille Reparatur: fehlende oder abweichende Schemaobjekte gelten als Beschädigung."""
         names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
         missing = {"schema_meta", "matches", "events", "events_no_update", "events_no_delete", "events_no_replace"} - names
         if missing:
@@ -403,7 +412,7 @@ class EventStore:
         row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
         if row is None:
             raise CorruptDatabaseError("Schemaversion fehlt")
-        version = check_version(row[0])  # nur 1 oder 2, streng (Review 2, Befund 4)
+        version = check_version(row[0])
         expected_columns = dict(_COLUMNS)
         if version >= 2:
             lacking = {"annotations", "annotations_no_update", "annotations_no_delete", "annotations_no_replace"} - names
@@ -415,11 +424,12 @@ class EventStore:
             if found != expected:
                 raise CorruptDatabaseError(f"Tabelle {table} weicht vom Schema ab: {found}")
         # Tatsaechliche Definitionen (Tabellen, Trigger, Indizes, fremde Objekte), nicht nur Namen und Spalten.
-        reference = _CATALOG_V2 if version >= 2 else _CATALOG_V1
+        reference = _CATALOGS[version]
         actual = _catalog(conn)
         if actual != reference:
             differing = sorted(name for name in {*actual, *reference} if actual.get(name) != reference.get(name))
             raise CorruptDatabaseError(f"Schemadefinition weicht vom Soll ab: {differing}")
+        return version
 
     # --- Verwaltung -----------------------------------------------------------------
     def close(self) -> None:
@@ -449,15 +459,16 @@ class EventStore:
             raise StorageError("Store ist geschlossen")
         return self._conn
 
-    def _transaction(self, work) -> None:
+    def _transaction(self, work):
         """Führt `work(conn)` in genau einer Transaktion aus; jeder Fehler rollt alles zurück."""
         with self._lock:
             conn = self._db()
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 try:
-                    work(conn)
+                    result = work(conn)
                     conn.execute("COMMIT")
+                    return result
                 except BaseException:
                     self._rollback(conn, sys.exc_info()[1])
                     raise
@@ -529,9 +540,13 @@ class EventStore:
         for index, event in enumerate(events):
             if event.seq != index + 1:
                 raise StorageError("seq muss bei 1 beginnen und lückenlos aufsteigen")
+        if events[0].data.get("profiles") != config.profiles:
+            raise StorageError("Profilzuordnung stimmt nicht mit dem Startereignis überein")
         rows = self._rows(config.match_id, events)
 
         def work(conn):
+            if config.profiles is not None:
+                profiles.validate_assignments(conn, config.profiles)
             conn.execute(
                 "INSERT INTO matches (match_id, config_json) VALUES (?,?)",
                 (config.match_id, json.dumps(config.to_data(), ensure_ascii=False)),
@@ -539,6 +554,15 @@ class EventStore:
             conn.executemany(_INSERT, rows)
 
         self._transaction(work)
+
+    def create_profile(self, fields: dict, at: float) -> dict:
+        return self._transaction(lambda conn: profiles.create_profile(conn, fields, at))
+
+    def update_profile(self, profile_id: str, changes: dict, at: float) -> dict:
+        return self._transaction(lambda conn: profiles.update_profile(conn, profile_id, changes, at))
+
+    def delete_profile(self, profile_id: str, at: float) -> None:
+        self._transaction(lambda conn: profiles.delete_profile(conn, profile_id, at))
 
     def append(self, match_id: str, events: Sequence[Event]) -> None:
         if not events:
@@ -625,6 +649,21 @@ class EventStore:
 
     def match_ids(self) -> tuple[str, ...]:
         return tuple(row[0] for row in self._read("SELECT match_id FROM matches ORDER BY rowid"))
+
+    def latest_match_config(self) -> dict | None:
+        rows = self._read(
+            "SELECT e.data_json FROM (SELECT match_id FROM matches ORDER BY rowid DESC LIMIT 1) AS latest "
+            "LEFT JOIN events AS e ON e.match_id=latest.match_id AND e.seq=1 AND e.type='MATCH_STARTED'"
+        )
+        if not rows:
+            return None
+        try:
+            return json.loads(rows[0][0])
+        except (TypeError, ValueError) as exc:
+            raise CorruptDatabaseError("Startereignis des jüngsten Spiels nicht lesbar") from exc
+
+    def list_profiles(self, *, include_archived: bool = False) -> list[dict]:
+        return profiles.list_profiles(self._read, include_archived)
 
     def match_id_ignoring_case(self, match_id: str) -> str | None:
         # HTTP-IDs sind ASCII. Bei Altdaten mit Kollision hat die exakte ID Vorrang.
