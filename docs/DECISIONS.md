@@ -475,3 +475,13 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - **Start per Desktop-Verknüpfung** (`Desktop\LocalDarts.lnk`, erzeugt mit `tools\Install-Autostart.ps1 -StartupDir <Desktop>`);
   Autostart nicht gewünscht, HW1 Teil C entfällt. F3.7: Werkzeug auf „Verknüpfung anlegen“ (Desktop als Standard) umstellen.
 - HW1 B7/B8 (Kamera abziehen) entfallen: Kabel nicht zugänglich und gesichert; Kameraausfall nur per Fake/Replay prüfen.
+
+## E-90 (29.11.2026, Manager): L1 – Hintergrund nur als glatte Helligkeitsänderung ignorieren
+- Anlass: L1-Review 1 (`.local/reviews/l1-review-1.md`) B: reine Board-Maske (260 mm + 30 px) blendet bei den steilen Kameras
+  (≈ 54–56° zur Normalen, Abstand ≈ 350 mm, Pose aus Homographie geschätzt `.local/hw1/pose_schaetzung.py`) Flights/Hände vor
+  dem Board aus. Ein sicheres 3D-Volumen (Zylinder 260 mm × 0–200 mm vor dem Board) deckt 92–94 % des Bildes – Maske wäre wirkungslos.
+- **Entscheidung:** Bewegungsmaß innerhalb der Board-Maske unverändert (ganzes Signal). Außerhalb zählt nur **strukturierte**
+  Änderung: Differenzbild minus stark geglättete Differenz (Hochpass); glatte, flächige Helligkeitsänderungen (Wand/Schatten,
+  HW1-Ursache) zählen dort nicht. Vorversuch `.local/hw1/bewegung_hochpass.py` (σ = 6 px im Viertelbild): A14 S15 39 % → 0 %.
+  Objekte mit Kanten (Flight, Hand, Arm) zählen außerhalb weiter; Nachweis per synthetischem Flight-Test des Reviewers.
+- Verworfen: reine Maske (Review-B); 3D-Volumen (wirkungslos, Posenschätzung unsicher); Hochpass überall (ändert Verhalten auf dem Board ohne Bedarf).
