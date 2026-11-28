@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import urllib.request
 
 import pytest
 
@@ -106,12 +107,16 @@ def test_tv_preference_quickstart_and_archive_check(page, server):
     page.wait("document.getElementById('profile-archive').textContent === 'Reaktivieren'")
     page.click("#profiles-close")
     assert page.js(f"!Array.from(document.forms.new.profile1.options).some(o => o.value === '{ben['profile_id']}')")
-    assert_archived_slot_blocks_start(page, server)
+    watch_match_posts(page)
+    page.click("#start-play")
+    assert_refused_slot(page, 2, "archived", ben["profile_id"])
+    assert len(call(server, "GET", "/api/matches")["matches"]) == 1
 
     open_start(page, server, "?reload=last-with-archive")
+    watch_match_posts(page)
     page.click("#start-last")
-    page.wait("document.getElementById('start-msg').textContent.includes('archiviert')")
-    assert_archived_slot_blocks_start(page, server)
+    assert_refused_slot(page, 2, "archived", ben["profile_id"])
+    assert len(call(server, "GET", "/api/matches")["matches"]) == 1
     set_field(page, "#new [name=profile2]", "")
     set_field(page, "#new [name=p2]", "Ersatz")
     page.click("#start-play")
@@ -120,9 +125,52 @@ def test_tv_preference_quickstart_and_archive_check(page, server):
     assert replacement["profiles"] == {"Spieler 1": None, "Ersatz": None, "Anna": anna["profile_id"]}
 
 
-def assert_archived_slot_blocks_start(page, server):
-    assert page.js("document.forms.new.profile2.selectedOptions[0].textContent") == "Profil archiviert – bitte neu wählen"
-    assert page.js("['start-play', 'start-last', 'start-preferred'].every(id => document.getElementById(id).disabled)")
-    page.js("document.forms.new.requestSubmit()")
+def watch_match_posts(page, *, hold_catalog=False):
+    page.js("""(() => {
+      window.matchPosts = [];
+      const fetchServer = window.fetch;
+      window.fetch = async (url, init) => {
+        if (HOLD && url.startsWith('/api/profiles?')) await new Promise(() => {});
+        const response = await fetchServer(url, init);
+        if (url === '/api/matches' && init?.method === 'POST') {
+          matchPosts.push({status: response.status, body: await response.clone().json(), sent: JSON.parse(init.body)});
+        }
+        return response;
+      };
+    })()""".replace("HOLD", json.dumps(hold_catalog)))
+
+
+def assert_refused_slot(page, slot, reason, pid):
+    page.wait(f"window.matchPosts.length === 1 && !document.getElementById('profile-error-{slot}')?.hidden")
+    post, = page.js("window.matchPosts")
+    assert post["status"] == 409
+    assert post["body"] == {"detail": "profile_unavailable", "slot": slot, "reason": reason}
+    assert {"slot": slot, "profile_id": pid} in post["sent"]["lineup"]
+    assert page.js(f"document.forms.new.profile{slot}.value") == pid
+    assert page.js(f"document.forms.new.profile{slot}.getAttribute('aria-invalid')") == "true"
+    assert page.js(f"document.getElementById('profile-error-{slot}').textContent").endswith("bitte neu wählen")
     assert page.js("document.getElementById('game').hidden")
-    assert len(call(server, "GET", "/api/matches")["matches"]) == 1
+
+
+@pytest.mark.parametrize("reason", ["archived", "missing"])
+def test_stale_browser_sends_all_occupied_slots_and_shows_409_on_slot(page, server, reason):
+    anna = call(server, "POST", "/api/profiles", {"name": "Anna"})
+    pid = anna["profile_id"]
+    open_start(page, server)
+    set_field(page, "#new [name=profile4]", pid)
+    watch_match_posts(page, hold_catalog=True)
+    if reason == "archived":
+        call(server, "PATCH", f"/api/profiles/{pid}", {"archived": True})
+    else:
+        request = urllib.request.Request(
+            f"{server}/api/profiles/{pid}", method="DELETE", data=b"{}",
+            headers={"Content-Type": "application/json", "X-LocalDarts": "1"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.status == 204
+    page.click("#start-play")
+    assert_refused_slot(page, 4, reason, pid)
+    assert page.js("window.matchPosts[0].sent.lineup") == [
+        {"slot": 1, "guest_name": "Spieler 1"}, {"slot": 4, "profile_id": pid},
+    ]
+    assert call(server, "GET", "/api/matches")["matches"] == []

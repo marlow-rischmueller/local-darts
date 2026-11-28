@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from uuid import UUID, uuid4
@@ -201,6 +202,107 @@ def test_concurrent_match_creation_and_deletion_cannot_leave_dangling_id(client)
         result = (start.result().status_code, remove.result().status_code)
     assert result in {(201, 409), (409, 204)}
     assert bool(setup_info(client)["profiles"]) == bool(client.get("/api/matches").json()["matches"])
+
+
+def post_lineup(client, lineup, **options):
+    return client.post("/api/matches", json={"lineup": lineup, **options}, headers=SAME)
+
+
+def test_lineup_resolves_latest_profile_name_and_preferences_in_slot_order(client):
+    ana = profile(client, "Anna", prefs={"start_score": 301})
+    ben = profile(client, "Ben", prefs={"start_score": 501})
+    assert patch(client, ben["profile_id"], name="Benny", prefs={"start_score": 701}).status_code == 200
+    started = post_lineup(client, [
+        {"slot": 4, "profile_id": ana["profile_id"]},
+        {"slot": 1, "guest_name": " Gast "},
+        {"slot": 3, "profile_id": ben["profile_id"]},
+    ], use_profile_prefs=True)
+    assert started.status_code == 201, started.text
+    config = client.get(f"/api/matches/{started.json()['match_id']}/config").json()
+    assert config["players"] == [" Gast ", "Benny", "Anna"]
+    assert config["profiles"] == {" Gast ": None, "Benny": ben["profile_id"], "Anna": ana["profile_id"]}
+    assert config["start_score"] == 701
+
+
+@pytest.mark.parametrize("mutation", ["archived", "missing"])
+def test_stale_lineup_returns_409_for_exact_slot_without_creating_guest_game(client, mutation):
+    pid = profile(client, "Anna")["profile_id"]
+    if mutation == "archived":
+        assert patch(client, pid, archived=True).status_code == 200
+    else:
+        assert delete(client, pid).status_code == 204
+    stale = [{"slot": 1, "guest_name": "Gast"}, {"slot": 4, "profile_id": pid}]
+    for preferred in (False, True):
+        reply = post_lineup(client, stale, use_profile_prefs=preferred)
+        assert reply.status_code == 409, reply.text
+        assert reply.json() == {"detail": "profile_unavailable", "slot": 4, "reason": mutation}
+        assert client.get("/api/matches").json()["matches"] == []
+
+
+@pytest.mark.parametrize("lineup,options", [
+    ([], {}),
+    ([{"slot": 0, "guest_name": "Gast"}], {}),
+    ([{"slot": 1, "guest_name": "A"}, {"slot": 1, "guest_name": "B"}], {}),
+    ([{"slot": 1, "guest_name": "Gast", "profile_id": str(uuid4())}], {}),
+    ([{"slot": 1, "profile_id": "keine UUID"}], {}),
+    ([{"slot": 1, "guest_name": "Gast"}], {"players": ["Gast"]}),
+    ([{"slot": 1, "guest_name": "Gast"}], {"use_profile_prefs": True}),
+])
+def test_invalid_lineup_is_rejected_without_fallback(client, lineup, options):
+    assert post_lineup(client, lineup, **options).status_code == 422
+    assert client.get("/api/matches").json()["matches"] == []
+
+
+@pytest.mark.parametrize("mutation", ["archive", "delete"])
+@pytest.mark.parametrize("first_operation", ["start", "mutation"])
+def test_lineup_start_and_profile_mutation_are_atomic(client, monkeypatch, mutation, first_operation):
+    from test_storage_store import ConnProxy
+
+    pid = profile(client, "Anna")["profile_id"]
+    store = client.app.state.matches.store
+    mutation_sql = "UPDATE profiles" if mutation == "archive" else "DELETE FROM profiles"
+    first_sql = "INSERT INTO matches" if first_operation == "start" else mutation_sql
+    at_write, attempted, release = (threading.Event() for _ in range(3))
+
+    def hook(kind, sql, _):
+        if kind == "execute" and sql.startswith(first_sql):
+            at_write.set()
+            assert release.wait(5)
+
+    def start():
+        return post_lineup(client, [{"slot": 1, "guest_name": "Gast"}, {"slot": 3, "profile_id": pid}])
+
+    def change():
+        return patch(client, pid, archived=True) if mutation == "archive" else delete(client, pid)
+
+    first, second = (start, change) if first_operation == "start" else (change, start)
+
+    def concurrent_request():
+        attempted.set()
+        return second()
+
+    with monkeypatch.context() as changes:
+        changes.setattr(store, "_conn", ConnProxy(store._conn, hook))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first_result = pool.submit(first)
+            try:
+                assert at_write.wait(5), first_result.result().text
+                second_result = pool.submit(concurrent_request)
+                assert attempted.wait(5)
+            finally:
+                release.set()
+            lead, follow = first_result.result(), second_result.result()
+
+    if first_operation == "mutation":
+        assert lead.status_code == (200 if mutation == "archive" else 204)
+        assert follow.status_code == 409, follow.text
+        assert follow.json()["slot"] == 3
+        assert client.get("/api/matches").json()["matches"] == []
+    else:
+        assert lead.status_code == 201, lead.text
+        assert follow.status_code == (200 if mutation == "archive" else 409)
+        mid = lead.json()["match_id"]
+        assert client.get(f"/api/matches/{mid}/config").json()["profiles"] == {"Gast": None, "Anna": pid}
 
 
 def finish(client, mid, visits):
