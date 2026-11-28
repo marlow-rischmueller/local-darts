@@ -1,0 +1,206 @@
+"""F3.4 mit synthetischen Daten und kontrollierter Uhr."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+import errno
+import json
+import os
+import subprocess
+import sys
+from threading import Event
+from time import monotonic, sleep
+
+import pytest
+
+from localdarts.storage import EventStore, backup
+from test_server_support import SAME, dart, make_client, new_match, ok
+
+
+class Clock:
+    now = datetime(2026, 11, 28, 12)
+
+    def __call__(self):
+        return self.now.timestamp()
+
+
+@pytest.fixture
+def settings(tmp_path):
+    from localdarts.server import Settings
+
+    calibration = tmp_path / "calibration" / "active"
+    for camera in ("S15", "S16"):
+        (calibration / camera).mkdir(parents=True)
+        (calibration / camera / "board.json").write_text(camera)
+    (tmp_path / "server.json").write_text('{"example": true}')
+    return Settings(tmp_path / "live501" / "app", data_root=tmp_path, calibration_dir=calibration)
+
+
+def start(settings, clock, *, interval=3600):
+    from localdarts.server import create_app
+
+    return make_client(create_app(settings, clock=clock, backup_interval=interval))
+
+
+def wait_for(predicate):
+    deadline = monotonic() + 10
+    while not (result := predicate()):
+        assert monotonic() < deadline, "Zustand nicht erreicht"
+        sleep(0.015)
+    return result
+
+
+def generations(settings):
+    return sorted((settings.data_root / "backups").glob("backup-*"))
+
+
+def generation(settings, count=1):
+    return wait_for(lambda: paths if len(paths := generations(settings)) == count else None)[-1]
+
+
+def test_startup_single_verified_generation_and_read_only_api(settings):
+    capture = settings.data_root / "live501" / "captures" / "raw.png"
+    capture.parent.mkdir(parents=True)
+    capture.write_bytes(b"capture")
+    for _ in range(2):
+        with start(settings, Clock()) as client:
+            saved = generation(settings)
+            assert backup.verify_backup(saved).ok
+            assert (saved / "files/calibration/active/S15/board.json").read_text() == "S15"
+            assert (saved / "files/calibration/active/S16/board.json").read_text() == "S16"
+            assert (saved / "files/server.json").read_text() == '{"example": true}'
+            assert not list((saved / "files").rglob("*.png"))
+            result = client.get("/api/backups")
+            assert result.status_code == 200
+            assert [(e["name"], e["status"], e["reason"]) for e in result.json()["generations"]] == [
+                (saved.name, "verified", "startup"),
+            ]
+            assert str(settings.data_root) not in result.text
+            assert client.post("/api/backups", headers=SAME, json={}).status_code == 405
+    assert generations(settings) == [saved]
+
+
+def test_timer_skips_same_day_and_unchanged_and_copies_committed_state(settings, monkeypatch):
+    started, release, checked = Event(), Event(), Event()
+    clock = Clock()
+    snapshot, due = backup._snapshot, backup.due_daily_backup
+
+    def observe_due(*args, **kwargs):
+        result = due(*args, **kwargs)
+        checked.set()
+        return result
+
+    def overlap(source, destination):
+        if clock.now.day == 29:
+            started.set()
+            assert release.wait(10)
+        return snapshot(source, destination)
+
+    monkeypatch.setattr(backup, "due_daily_backup", observe_due)
+    monkeypatch.setattr(backup, "_snapshot", overlap)
+    with start(settings, clock, interval=0.08) as client:
+        initial = generation(settings)
+        clock.now += timedelta(days=1)
+        checked.clear()
+        assert checked.wait(10)
+        assert generations(settings) == [initial]
+        assert not started.is_set()
+        match_id = new_match(client, players=["Anna"])["match_id"]
+        ok(dart(client, match_id, "T20"))
+        assert started.wait(10)
+        try:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                in_flight = executor.submit(dart, client, match_id, "S20")
+                assert ok(in_flight.result(timeout=5))["scores"] == {"Anna": 421}
+        finally:
+            release.set()
+        saved = generation(settings, 2)
+        assert backup.verify_backup(saved).ok
+        assert json.loads((saved / "manifest.json").read_bytes())["reason"] == "scheduled"
+        copied = EventStore(saved / backup.DB_NAME)
+        try:
+            actual = copied.load_events(match_id)
+        finally:
+            copied.close()
+        live = client.app.state.matches.store.load_events(match_id)
+        assert actual == live[:len(actual)]
+        assert len(actual) >= 2
+        assert len(live) == 3
+        ok(dart(client, match_id, "S1"))
+        assert generations(settings) == [initial, saved]
+
+
+def test_disk_full_is_visible_and_next_success_clears_health(settings, monkeypatch):
+    snapshot = backup._snapshot
+
+    def disk_full(*args):
+        raise OSError(errno.ENOSPC, "simuliert")
+
+    monkeypatch.setattr(backup, "_snapshot", disk_full)
+    with start(settings, Clock(), interval=0.08) as client:
+        wait_for(lambda: client.get("/api/health").json().get("backup_failed"))
+        assert generations(settings) == []
+        entries = client.get("/api/backups").json()["generations"]
+        assert entries and all(e["status"] == "failed" for e in entries)
+        match_id = new_match(client, players=["Anna"])["match_id"]
+        assert ok(dart(client, match_id, "T20"))["scores"] == {"Anna": 441}
+        monkeypatch.setattr(backup, "_snapshot", snapshot)
+        assert backup.verify_backup(generation(settings)).ok
+        wait_for(lambda: client.get("/api/health").json()["backup_failed"] is False)
+
+
+def test_maintenance_removes_only_diagnostics_older_than_30_days(settings, caplog):
+    clock = Clock()
+    paths = {
+        "expired": settings.data_root / "diagnostics" / "sub" / "expired.log",
+        "edge": settings.data_root / "diagnostics" / "edge.log",
+        "capture": settings.data_root / "live501" / "captures" / "raw.png",
+        "calibration": settings.calibration_dir / "S15" / "board.json",
+        "raw": settings.data_root / "datasets" / "raw.png",
+    }
+    for name, path in paths.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"old bytes")
+        age = timedelta(days=30, seconds=0 if name == "edge" else 1)
+        when = (clock.now - age).timestamp()
+        os.utime(path, (when, when))
+    with caplog.at_level("INFO"), start(settings, clock):
+        wait_for(lambda: not paths["expired"].exists())
+    assert "expired.log" in caplog.text
+    assert paths["expired"].parent.is_dir()
+    assert all(path.read_bytes() == b"old bytes" for name, path in paths.items() if name != "expired")
+
+
+def test_offline_restore_refuses_active_lock_and_keeps_previous_state(settings):
+    args = [sys.executable, "-m", "localdarts.storage.restore", "--data-dir", str(settings.data_dir),
+            "--data-root", str(settings.data_root), "--overwrite"]
+    with start(settings, Clock()) as client:
+        saved = generation(settings)
+        match_id = new_match(client, players=["Anna"])["match_id"]
+        ok(dart(client, match_id, "T20"))
+        result = subprocess.run([*args, str(saved)], capture_output=True, timeout=25)
+        assert result.returncode != 0
+        assert b"bereits verwendet" in result.stderr
+        assert len(generations(settings)) == 1
+    result = subprocess.run([*args, str(saved)], capture_output=True, timeout=25)
+    assert result.returncode == 0, result.stderr
+    assert (settings.data_dir / "files/calibration/active/S15/board.json").read_text() == "S15"
+    previous, = [p for p in generations(settings) if p != saved]
+    assert json.loads((previous / "manifest.json").read_bytes())["reason"] == "pre-restore"
+    assert backup.verify_backup(previous).ok
+    with start(settings, Clock()) as client:
+        assert client.get(f"/api/matches/{match_id}").status_code == 404
+
+
+def test_pre_update_uses_same_exclusive_lock_and_produces_protected_backup(settings):
+    from localdarts.server.backups import create_pre_update_backup
+    from localdarts.server.data_dir_lock import DataDirInUseError
+
+    with start(settings, Clock()) as client:
+        generation(settings)
+        with pytest.raises(DataDirInUseError):
+            create_pre_update_backup(settings)
+        match_id = new_match(client, players=["Anna"])["match_id"]
+        ok(dart(client, match_id, "T20"))
+    result = create_pre_update_backup(settings)
+    assert result.manifest["reason"] == "pre-update"
+    assert backup.verify_backup(result.path).ok
+    assert (result.path / "files/server.json").exists()
