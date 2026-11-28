@@ -35,9 +35,10 @@ geometrisch; kompaktes ML zulässig nach ADR-0001), X01 mit Korrektur, Persisten
 - Manager (Claude) plant, delegiert, prüft, integriert, dokumentiert und entscheidet technisch selbst; fragt nur bei
   Hardwareaktion, neuer Produktentscheidung ohne einfach änderbare Vorgabe, irreversibler Aktion oder fehlender Genehmigung.
 - Codex für Implementierung und unabhängige Reviews (Review immer in anderer Session als die Implementierung; nur der
-  Manager startet `codex review`). Bei Codex-Limit (E-77): Claude-Subagenten umsetzen lassen – Sonnet für überschaubare
+  Manager startet `codex review`). Codex-5h-Limit: abwarten, dieselbe Session fortsetzen. Wochenlimit (E-87): Stand
+  sichern, Bericht an Nutzer; er entscheidet über Claude-Subagenten (dann E-77: Sonnet für überschaubare
   Implementierung/UI/Werkzeuge/Tests, Opus für Architektur, Zustandsmaschinen, sicherheitskritische Pakete; Review in
-  frischer getrennter Session. Kostenfreie Codex-Resets nie selbst einlösen. Keine Modellbenchmarks.
+  frischer getrennter Session). Kostenfreie Codex-Resets nie selbst einlösen. Keine Modellbenchmarks.
 - **Prüfaufwand nach Risiko:** kritisch (Erkennung, Kameraverwaltung, Spielzustand/Buchung, Datenintegrität) → Tests zuerst,
   unabhängiges Review; normal (UI, Werkzeuge, verhaltensneutrale Bereinigung mit Gleichheitsnachweis) → Tests + Manager-Diff;
   Doku → Manager. Tests nie abschwächen, um eine Freigabe zu erreichen. Nach zwei erfolglosen Nachbesserungen Ansatz

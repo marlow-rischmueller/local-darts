@@ -400,3 +400,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Verworfen: (a) nichts tun (I/O-Hänger blockiert Buchung); (c) Wächter mit Neustart (Timeout beendet den hängenden Thread
   nicht, Gefahr verspäteter Commits/doppelter Buchungen, mehrere Tage Aufwand). Ein dauerhaft hängender SQLite-Commit bleibt
   ein Serverausfall (Wiederherstellung über `RECOVERY_PRUEFUNG` beim Neustart).
+
+## E-87 (28.11.2026, Nutzer): Codex-Wochenlimit – Stand sichern und berichten statt automatisch umschalten
+- Ändert E-77: Beim Codex-Wochenlimit setzt der Manager nicht mehr selbstständig Claude-Subagenten ein. Er sichert den Stand
+  (WIP-Commit im Paket-Worktree, kein Merge ohne Freigabe), erstellt einen Bericht bis zum erreichten Stand (fertig/teilweise/
+  offen, Tests, nächste Schritte) in `docs/HANDOFF.md` und an den Nutzer. Der Nutzer entscheidet über die Fortsetzung mit
+  Subagenten. 5h-Limit unverändert: abwarten, dieselbe Session fortsetzen.
