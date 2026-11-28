@@ -23,7 +23,10 @@ function control(textContent = "") {
   };
 }
 
-async function setup() {
+async function setup(t) {
+  const previousDocument = globalThis.document;
+  globalThis.document = { querySelectorAll: () => [] };
+  t.after(() => { globalThis.document = previousDocument; });
   const nodes = new Map();
   const $ = (id) => {
     if (!nodes.has(id)) nodes.set(id, control());
@@ -34,16 +37,24 @@ async function setup() {
   $("p1").value = "Gast";
   for (const [key, value] of Object.entries(RULES)) $(key).value = String(value);
   let profiles = [ANNA];
+  let pendingCatalog = null;
   const posted = [];
   const ui = createProfileUI({
     $,
     api: async (method, path, body) => {
-      if (path.startsWith("/api/profiles?")) return { code: 200, data: { profiles, avatars: [] } };
+      if (path.startsWith("/api/profiles?")) {
+        await pendingCatalog;
+        return { code: 200, data: { profiles, avatars: [] } };
+      }
       if (path === "/api/match-setup/last") {
         return { code: 200, data: { ...RULES, players: ["Gast", "Anna"], profiles: { Gast: null, Anna: "anna" } } };
       }
       assert.equal(method, "POST");
       posted.push(body);
+      const bad = body.lineup?.find((place) => place.profile_id && !profiles.some(
+        (row) => row.profile_id === place.profile_id && !row.archived));
+      if (bad) return { code: 409, data: { detail: "profile_unavailable", slot: bad.slot,
+        reason: profiles.some((row) => row.profile_id === bad.profile_id) ? "archived" : "missing" } };
       return { code: 201, data: { match_id: "m" } };
     },
     el: (_tag, _class, text) => control(text),
@@ -62,53 +73,63 @@ async function setup() {
       profiles = rows;
       await ui.refreshStart();
     },
+    async loadWhileInGame(rows) {
+      profiles = rows;
+      await ui.refreshCardAvatars();
+    },
+    returnWhileLoading() {
+      const { promise, resolve } = Promise.withResolvers();
+      pendingCatalog = promise;
+      return { done: ui.refreshStart(), resolve };
+    },
     submit: () => start.events.submit({ preventDefault() {} }),
     posted,
   };
 }
 
-function assertBlocked($, label) {
+function assertRefused($, label) {
   const slot = $("profile2");
-  const placeholder = slot.children.find((option) => option.value === slot.value);
-  assert.equal(placeholder?.textContent, label);
-  assert.equal(placeholder?.disabled, true);
+  assert.equal(slot.value, ANNA.profile_id);
+  assert.equal($("profile-error-2").textContent, label);
   assert.equal(slot.attributes.get("aria-invalid"), "true");
-  assert.ok(controls.every((id) => $(id).disabled));
+  assert.ok(controls.every((id) => !$(id).disabled));
 }
+
+const both = [{ slot: 1, guest_name: "Gast" }, { slot: 2, profile_id: ANNA.profile_id }];
 
 for (const [label, rows] of [
   ["Profil archiviert – bitte neu wählen", [{ ...ANNA, archived: true }]],
   ["Profil nicht verfügbar – bitte neu wählen", []],
 ]) {
-  test(label, async () => {
-    const { $, setSlot, refresh, submit, posted } = await setup();
+  test(label, async (t) => {
+    const { $, setSlot, loadWhileInGame, returnWhileLoading, submit, posted } = await setup(t);
     setSlot("anna");
-    assert.equal($("start-play").disabled, false);
-    await refresh(rows);
-    assertBlocked($, label);
+    await loadWhileInGame(rows);
+    const refresh = returnWhileLoading();
+    try {
+      await submit();
+      assert.deepEqual(posted.map((body) => body.lineup), [both]);
+      assertRefused($, label);
+    } finally {
+      refresh.resolve();
+      await refresh.done;
+    }
     await submit();
-    assert.deepEqual(posted, []);
-    await refresh([ANNA]);
-    assertBlocked($, label);
-    setSlot("anna");
-    assert.equal($("start-play").disabled, false);
-    await submit();
-    assert.deepEqual(posted.map(({ players, profiles }) => [players, profiles]),
-      [[["Gast", "Anna"], { Gast: null, Anna: "anna" }]]);
+    assert.deepEqual(posted.map((body) => body.lineup), [both, both]);
+    assertRefused($, label);
   });
 }
 
-test("Wie zuletzt markiert den archivierten Platz bis zur ausdrücklichen Gastwahl", async () => {
-  const { $, setSlot, refresh, submit, posted } = await setup();
+test("Wie zuletzt sendet archivierte UUID und zeigt die Serverantwort am Platz", async (t) => {
+  const { $, setSlot, refresh, submit, posted } = await setup(t);
   await refresh([{ ...ANNA, archived: true }]);
   await $("start-last").events.click();
-  assertBlocked($, "Profil archiviert – bitte neu wählen");
-  await submit();
-  assert.deepEqual(posted, []);
+  assert.deepEqual(posted.map((body) => body.lineup), [both]);
+  assertRefused($, "Profil archiviert – bitte neu wählen");
   setSlot("");
   assert.equal($("start-play").disabled, false);
   assert.equal($("p2").hidden, false);
   $("p2").value = "Ersatz";
   await submit();
-  assert.deepEqual(posted[0].profiles, { Gast: null, Ersatz: null });
+  assert.deepEqual(posted[1].lineup, [{ slot: 1, guest_name: "Gast" }, { slot: 2, guest_name: "Ersatz" }]);
 });
