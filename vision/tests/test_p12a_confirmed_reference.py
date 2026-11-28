@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from weakref import proxy
 
 import numpy as np
 import pytest
@@ -31,8 +32,10 @@ DARTS = Scene((S20,))
 
 
 def _metadata(worker):
+    # The source owns the callback and keeps a history of full frames.
+    source = proxy(worker.source)
     worker.source.frame_metadata = lambda: {
-        cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
+        cid: {"source_t": source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
 
 
 def start(make_worker, tmp_path, scene=EMPTY, *, settled=True, bind=True, cast=False, first_at=0.0):
@@ -175,8 +178,9 @@ def test_camera_generation_change_restarts_settle_time(make_worker, tmp_path):
     """Wiederverbundene Kamera (neue Generation) regelt neu ein: Einregelzeit beginnt erneut."""
     worker = start(make_worker, tmp_path)
     generation = {cid: 1 for cid in CAMERAS}
+    source = proxy(worker.source)
     worker.source.frame_metadata = lambda: {
-        cid: {"source_t": worker.source.at, "generation": generation[cid], "identity_valid": True} for cid in CAMERAS}
+        cid: {"source_t": source.at, "generation": generation[cid], "identity_valid": True} for cid in CAMERAS}
     generation["S16"] = 2
     worker.show(EMPTY, 2 * DT)
     worker.settle()

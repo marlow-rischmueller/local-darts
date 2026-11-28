@@ -2,6 +2,7 @@
 import json
 import time
 from types import SimpleNamespace
+from weakref import proxy
 
 import numpy as np
 import pytest
@@ -166,8 +167,10 @@ def test_success_emits_confirmed_leer_and_repeats_it_after_weiter(make_worker, t
 
 def prepared(make_worker, tmp_path):
     worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "captures")])
+    # The source owns the callback and keeps a history of full frames.
+    source = proxy(worker.source)
     worker.source.frame_metadata = lambda: {
-        cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True}
+        cid: {"source_t": source.at, "generation": 1, "identity_valid": True}
         for cid in CAMERAS}
     worker.arm()
     # P1.2a: Leerbild erst REFERENCE_SETTLE_S nach dem ersten vollständigen Bildsatz. Ruhiger Vorlauf, damit diese
@@ -914,10 +917,11 @@ def test_camera_freshness_is_required_for_every_camera(make_worker, tmp_path, pr
     old = SpyMachine.instances[0]._empty
     request(worker)
     if problem != "missing":
-        frozen_at = worker.source.at
+        source = proxy(worker.source)
+        frozen_at = source.at
         worker.source.frame_metadata = lambda: {} if problem == "no_metadata" else {
             cid: {"source_t": (0.0 if problem == "stale" else frozen_at)
-                  if cid == next(iter(CAMERAS)) else worker.source.at,
+                  if cid == next(iter(CAMERAS)) else source.at,
                   "generation": 2 if problem == "generation" and cid == next(iter(CAMERAS)) else 1,
                   "identity_valid": True}
             for cid in CAMERAS}
@@ -974,8 +978,9 @@ def test_removed_board_recapture_rebuilds_machine_and_emits_leer(make_worker, tm
 
 def test_startup_contents_do_not_add_an_old_reference_acceptance_limit(make_worker, tmp_path):
     worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "captures")])
+    source = proxy(worker.source)
     worker.source.frame_metadata = lambda: {
-        cid: {"source_t": worker.source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
+        cid: {"source_t": source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
     worker.show(Scene((S20,)), 1.6)
     worker.idle(REFERENCE_SETTLE_S, Scene((S20,)))  # P1.2a: Einregelzeit ab dem ersten Bildsatz (siehe prepared)
     worker.settle()
