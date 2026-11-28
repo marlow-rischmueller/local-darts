@@ -1,7 +1,7 @@
 """PK-05 Teil b: Zustandsautomat über Bildsätze. Deterministisch; Zeiten kommen vom Aufrufer.
 
 `feed` vergleicht Bildsätze wie die Aufnahmesitzung (PK-11, PK-05f): Kantenlänge geviertelt (Flächenmittel), Gaußfilter
-5×5, dann zählen Pixel, deren stärkster Farbkanal über `motion_threshold` abweicht. Das mittelt das Sensorrauschen
+5×5, dann zählen Pixel in der Board-Umgebung, deren stärkster Farbkanal über `motion_threshold` abweicht. Das mittelt das Sensorrauschen
 echter Kameras weg; Max-Pooling hätte es verstärkt und nie Ruhe zugelassen. Die Leerprüfung läuft in voller Auflösung bei jedem Bildsatz.
 Sie begrenzt Summe und größte zusammenhängende Fläche der Pixel um das Board, die außerhalb des Wertebereichs der Referenz in ihrer direkten
 Umgebung liegen: So bleibt eine Lageverschiebung der Kanten um bis zu `empty_tolerance_px` folgenlos, ein Dart oder
@@ -19,7 +19,7 @@ from enum import Enum
 import cv2
 import numpy as np
 
-from ..calibration import CalibrationError, segment_at, wire_distance_mm
+from ..calibration import CalibrationError, CameraCalibration, SessionCalibration, segment_at, wire_distance_mm
 from .config import DetectionConfig
 from .fuse import DartQuality, FusedDart, fuse
 from .observe import CameraObservation, _dart_length_px, observe_camera
@@ -135,7 +135,8 @@ def _axis_angle_deg(a: Axis, b: Axis) -> float:
 
 
 class DetectionMachine:
-    def __init__(self, calibrations, config: MachineConfig = MachineConfig()) -> None:
+    def __init__(self, calibrations, config: MachineConfig = MachineConfig(), *,
+                 motion_calibrations: dict[str, CameraCalibration] | None = None) -> None:
         self._calibrations = dict(sorted(calibrations.items()))
         self._config = config
         self._state = "GESPERRT"
@@ -151,6 +152,8 @@ class DetectionMachine:
         self._base_bounds: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         self._current: Frames | None = None    # letzter gültiger Bildsatz
         self._reduced: tuple[Frames, dict[str, np.ndarray]] | None = None   # verkleinerte Bilder von `_current`
+        self._motion_calibrations = motion_calibrations or {}
+        self._motion_regions: dict[str, tuple[tuple, np.ndarray, int]] = {}
         self._known: list[_KnownDart] = []
         self._empty_masks: dict[int, np.ndarray] = {}   # nur innerhalb eines Aufrufs gültig
         self._empty_checks: dict[str, tuple[np.ndarray, int, int | None]] = {}
@@ -372,12 +375,59 @@ class DetectionMachine:
 
     def _moving_cameras(self, previous: Frames, current: Frames) -> set[str]:
         """Normales Bewegungsmaß für die Ruhebarriere je Kamera."""
+        return {cid for cid, (changed, _) in self._motion_counts(previous, current).items()
+                if changed >= self._config.motion_min_px}
+
+    def _motion_counts(self, previous: Frames, current: Frames) -> dict[str, tuple[int, int]]:
+        """Geänderte und insgesamt geprüfte Pixel je Kamera, beide im verkleinerten Bild."""
         before, after = self._reduced_of(previous), self._reduced_of(current)
         self._reduced = (current, after)
         threshold = self._config.motion_threshold
-        return {cid for cid in self._calibrations
-                if np.count_nonzero(self._difference(before[cid], after[cid]) > threshold)
-                >= self._config.motion_min_px}
+        counts = {}
+        for cid in self._calibrations:
+            region, pixels = self._motion_region(cid, current[cid].shape[:2], after[cid].shape[:2])
+            changed = (self._difference(before[cid], after[cid]) > threshold) & region
+            counts[cid] = (int(np.count_nonzero(changed)), pixels)
+        return counts
+
+    def _motion_region(self, cid: str, shape: tuple[int, int], reduced_shape: tuple[int, int]):
+        calibration = self._motion_calibrations.get(cid, self._calibrations[cid])
+        if isinstance(calibration, SessionCalibration):
+            calibration = calibration.calibration
+        h = calibration.mapping_homography
+        projection = calibration.projection
+        radial = (tuple(projection.center_px), projection.scale_px, projection.k1, projection.k2,
+                  calibration.image_size) if projection is not None else None
+        # Im Replay kann die Kalibrierung zwischen Bildsätzen wechseln oder als gleiche Kopie vorliegen.
+        key = (shape, h.tobytes(), radial)
+        cached = self._motion_regions.get(cid)
+        if cached is not None and cached[0] == key:
+            return cached[1], cached[2]
+
+        height, width = shape
+        y, x = np.ogrid[:height, :width]
+        inverse = calibration._inverse_homography
+        if projection is not None:
+            yy, xx = np.broadcast_arrays(y, x)
+            x, y = calibration.undistort(np.column_stack((xx.ravel(), yy.ravel()))).T.reshape(2, height, width)
+        bx = inverse[0, 0] * x + inverse[0, 1] * y + inverse[0, 2]
+        by = inverse[1, 0] * x + inverse[1, 1] * y + inverse[1, 2]
+        scale = inverse[2, 0] * x + inverse[2, 1] * y + inverse[2, 2]
+        # Der inverse homogene Faktor hat auf der Board-Seite das Vorzeichen des Bull-Projektionsfaktors.
+        config = self._config.detection
+        inside = (scale * h[2, 2] > 0) & (np.hypot(bx, by) <= config.motion_roi_radius_mm * np.abs(scale))
+        full = inside.astype(np.uint8) * 255
+        if config.motion_roi_dilate_px:
+            size = 2 * config.motion_roi_dilate_px + 1
+            full = cv2.dilate(full, np.ones((size, size), np.uint8))
+        region = cv2.resize(full, reduced_shape[::-1], interpolation=cv2.INTER_AREA) > 0
+        pixels = int(np.count_nonzero(region))
+        if pixels < max(1, self._config.motion_min_px):
+            # Eine zu kleine oder fehlende Board-Projektion darf Bewegung nicht unmöglich machen.
+            region.fill(True)
+            pixels = region.size
+        self._motion_regions[cid] = (key, region, pixels)
+        return region, pixels
 
     def _change_mask(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         return (self._difference(a, b) >= self._config.detection.diff_threshold).astype(np.uint8)

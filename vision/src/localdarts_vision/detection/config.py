@@ -1,6 +1,7 @@
 """PK-05 Schwellen der Erkennung (Teil a). Alle Zahlen sind benannt und änderbar."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -68,3 +69,11 @@ class DetectionConfig:
     sat_fraction: float = 0.2            # ab diesem Anteil gesättigter Kandidatenpixel ist die Texturprüfung unbekannt
     const_after_std: float = 1.0         # Nachherwerte mit kleinerer Streuung gelten als konstant (Textur unbekannt)
     light_lost_corr: float = 0.5         # unter dieser Korrelation ist die Boardtextur sicher verloren (Dart), dazwischen unbekannt
+    motion_roi_radius_mm: float = 260.0  # Board-Außenrand ca. 225 mm, mit Reserve für Zahlenring und Surround
+    motion_roi_dilate_px: int = 30       # zusätzliche Reserve für herausragende Darts/Hände im Vollbild
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.motion_roi_radius_mm) or self.motion_roi_radius_mm <= 0:
+            raise ValueError("motion_roi_radius_mm muss endlich und > 0 sein")
+        if type(self.motion_roi_dilate_px) is not int or self.motion_roi_dilate_px < 0:
+            raise ValueError("motion_roi_dilate_px muss eine nichtnegative ganze Zahl sein")

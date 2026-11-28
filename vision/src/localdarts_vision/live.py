@@ -45,6 +45,7 @@ import cv2
 
 from . import __version__
 from .calibration import CalibrationError, compensate, load_calibrations
+from .calibration.session import InsufficientDriftEvidence
 from .detection import BoardChanged, BoardObservation, DartDetected, DartQuality, DetectionMachine
 from .detection import object_veto
 from .recording.format import decode_png
@@ -76,6 +77,8 @@ OUTPUT_LIMIT_EXIT = 4
 # Generationswechsel einer Kamera (Zeit von `clock`). `source.start()` kehrt vor dem Öffnen der Kameras zurück.
 # Live-Test 1: Farbstich S15 nach ~6 s abgeklungen; eine früher übernommene Referenz sperrte dauerhaft.
 REFERENCE_SETTLE_S = 8.0
+RECAPTURE_LIGHT_CHANGED_FRACTION = 0.25
+RECAPTURE_LIGHT_HINT = " Starke Helligkeitsänderung – Lichtring / Board-Licht prüfen."
 CONFIRM_EVIDENCE = "leerbild_bestaetigen"  # board UNBEKANNT: Leer-Referenz noch nicht vom Nutzer bestätigt
 # PK-19c (E-51): Belege, mit denen detection/machine.py eine unklare Kamerazuordnung sperrt (_ambiguous_assignment →
 # _lock). Bewusst NICHT: keine_referenz, zeitruecksprung, bilder_fehlen, kamera_zeit_ungueltig (Bereitschaft/
@@ -1115,6 +1118,23 @@ class _Worker:
         details.extend(f"Kamera {cid}: Prüfergebnis fehlt" for cid in sorted(missing))
         return f"Objektprüfung nicht möglich ({'; '.join(details) or 'ungültiges Prüfergebnis'})."
 
+    @staticmethod
+    def _recapture_motion_message(check, stage, counts):
+        cameras = {}
+        for cid in check.probe._calibrations:
+            changed, total = counts.get(cid, (None, None))
+            cameras[cid] = {"changed_px": changed, "roi_px": total}
+        check.measurements = {**check.measurements, "motion": {"stage": stage, "cameras": cameras}}
+        message = "Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen."
+        if counts and all(changed >= RECAPTURE_LIGHT_CHANGED_FRACTION * total for changed, total in counts.values()):
+            message += RECAPTURE_LIGHT_HINT
+        return message
+
+    def _recapture_reference_motion_message(self, check, stage, prepared, frames):
+        machine = prepared.machine
+        counts = machine._motion_counts(prepared.frames, frames) if machine._complete(frames) else {}
+        return self._recapture_motion_message(check, stage, counts)
+
     def _recapture_step(self, frames, at):
         self._recapture_timeout()
         pending = self._recapture
@@ -1151,8 +1171,9 @@ class _Worker:
                 pending["processing_s"] = max(0.0, self._clock() - at)
             else:
                 check.observe_freshness(metadata, at, processing_s=pending.pop("processing_s", 0.0))
-                if prepared.machine._moved(check.current, frames):
-                    raise RecaptureRejected("Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen.")
+                counts = prepared.machine._motion_counts(check.current, frames)
+                if any(changed >= prepared.machine._config.motion_min_px for changed, _ in counts.values()):
+                    raise RecaptureRejected(self._recapture_motion_message(check, "during_object_veto", counts))
                 check.current = frames
             if not prepared.veto.done():
                 return
@@ -1170,8 +1191,11 @@ class _Worker:
                 return
             veto_measurements = dataclasses.asdict(veto)
             rejection = self._object_veto_rejection(veto)
+            if rejection is not None and any(camera.insufficient_drift_evidence for camera in veto.cameras.values()):
+                rejection += RECAPTURE_LIGHT_HINT
             if rejection is None and not prepared.machine.refresh_confirmed_empty(frames, at):
-                rejection = "Leerbild nicht übernommen: Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen."
+                rejection = "Leerbild nicht übernommen: " + self._recapture_reference_motion_message(
+                    check, "before_archive", prepared, frames)
             if rejection is not None:
                 self._end_recapture("failed", rejection,
                                     measurements={**check.measurements, "object_veto": veto_measurements})
@@ -1181,7 +1205,8 @@ class _Worker:
             self._capture_failed(exc)  # includes rejection; old complete state remains installed
             return
         except Exception as exc:  # preparation never mutates the installed machine
-            self._end_recapture("failed", f"Leerbild nicht übernommen: {exc}")
+            hint = RECAPTURE_LIGHT_HINT if isinstance(exc, InsufficientDriftEvidence) else ""
+            self._end_recapture("failed", f"Leerbild nicht übernommen: {exc}{hint}")
             return
 
     def _archive_recapture(self, pending, prepared, received_at, veto_measurements):
@@ -1252,7 +1277,7 @@ class _Worker:
     def _install_recapture(self, pending, prepared, frames, at, oldest_source_t):
         check = pending["check"]
         if not prepared.machine.refresh_confirmed_empty(frames, at):
-            raise RecaptureRejected("Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen.")
+            raise RecaptureRejected(self._recapture_reference_motion_message(check, "before_install", prepared, frames))
         replacement, success, lines = pending["archive"]
         if not self._recapture_cameras_unchanged(check):
             return
@@ -1335,15 +1360,19 @@ class _Worker:
     def _prepare_machine(self, frames: dict):
         """Build all three compensated calibrations and the machine before installation."""
         used = {}
+        motion_used = {}
         compensation = {}
         drift = 0.0
         for cid, base in self._calibrations.items():
             session = compensate(base, self._references[cid], frames[cid])
             used[cid] = dataclasses.replace(base, homography=session.homography)
+            if base.projection is not None:
+                # Das radiale Modell nutzt seine korrigierte Homographie in der unverzeichneten Domäne.
+                motion_used[cid] = session.calibration
             compensation[cid] = {"drift_px": float(session.drift_px),
                                  "homography": session.homography.tolist()}
             drift = max(drift, float(session.drift_px))
-        machine = DetectionMachine(used)
+        machine = DetectionMachine(used, motion_calibrations=motion_used)
         machine.set_empty_reference({cid: frames[cid] for cid in used})
         return machine, compensation, drift
 
