@@ -19,6 +19,17 @@ nimmt Daten auf und protokolliert. Ausgewertet wird danach offline durch Manager
 2. Checkliste Live-Teil (diese Datei, Teil B) mit erwarteten Anzeigen.
 3. Vorabtest des Werkzeugs mit Fake-Kameras und `-PlanOnly` (zeigt alle Ansagen ohne Kamerazugriff).
 
+## Stand Werkzeug (28.11.)
+FERTIG `11c428f`: `tools\Start-HwSitzung.ps1` (Vorschau: `-PlanOnly`), `vision/tools/hw_sitzung.py` (`summary <Sitzung>`, `--bench`).
+Schreib-Pool (2 Threads, Warteschlange 50), verpasste Zeitfenster werden gezählt (> 10 % → Schritt `failed`, `w` wiederholt).
+Durchsatz `AKTUELLE_HARDWARE` ohne Kameras (Dart-PC, REPLAY-Bild 1280×720, 28.11. 09:35): 11,7–11,9 Sätze/s bei Bedarf 5
+(Ziel ≥ 6) – Reserve für die Kamera-Threads. Vor der Sitzung prüft der Manager mit `--bench` erneut. Erwartete Daten ≈ 5,5 GB
+(6000 PNG à ≈ 0,9 MB), Budget 8 GB.
+
+**Ablauf für den Nutzer (Teil A):** Live-Server vorher beenden → `tools\Start-HwSitzung.ps1` → Ansage lesen, Zustand herstellen,
+Enter → Ton abwarten → Enter für den nächsten Schritt (`w` wiederholt, `s` überspringt). Abbruch jederzeit mit Strg+C (bisherige
+Schritte bleiben gültig).
+
 ## Vom Nutzer benötigt
 - 3 Darts, Lampe/Lichtring schaltbar, ca. 75 min am Board, Handy oder zweiter Bildschirm für die Mobil-Ansicht (optional).
 - Bereitschaftsmeldung „HW1 bereit“. Erst dann Kamerazugriff.
