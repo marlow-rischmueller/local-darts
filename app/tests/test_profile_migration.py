@@ -223,6 +223,57 @@ def test_backup_rejects_duplicate_derived_keys_even_for_archived_profiles(tmp_pa
         restore_backup(result.path, tmp_path / "target")
 
 
+@pytest.mark.parametrize(("change", "reason", "repair_in_log"), [
+    ({"prefs": {"start_score": 777}}, "prefs", False),
+    ({"prefs": {"start_score": 777}}, "prefs", True),
+    ({"prefs": {"out_rule": "UNGÜLTIG"}}, "prefs", False),
+    ({"prefs": {"legs_to_win_set": 21}}, "prefs", False),
+    ({"name": "   "}, "Name", False),
+    ({"avatar": "fremd"}, "Avatar", False),
+])
+def test_backup_rejects_illegal_profile_transition_even_when_table_matches(tmp_path, clock, change, reason, repair_in_log):
+    source = tmp_path / "source"
+    with make_client(make_app(source, clock)) as client:
+        row = profile(client, "Anna", avatar="star", prefs={
+            "start_score": 701, "in_rule": "DOUBLE", "out_rule": "MASTER", "legs_to_win_set": 20,
+            "sets_to_win_match": 2,
+        })
+        pid = row["profile_id"]
+        archived = patch(client, pid, archived=True).json()
+        assert archived["archived"] is True
+
+    result = create_backup(source / "localdarts.db", tmp_path / "backups", now=datetime(2026, 11, 28, tzinfo=timezone.utc))
+    assert verify_backup(result.path).ok
+    restored = restore_backup(result.path, tmp_path / "valid")
+    with make_client(make_app(restored.db_path.parent, clock)) as client:
+        assert patch(client, pid, archived=False).json()["prefs"] == row["prefs"]
+        reply = client.post("/api/matches", json={
+            "lineup": [{"slot": 1, "profile_id": pid}], "use_profile_prefs": True,
+        }, headers=SAME)
+        assert reply.status_code == 201, reply.text
+        config = client.get(f"/api/matches/{reply.json()['match_id']}/config").json()
+        assert {key: config[key] for key in row["prefs"]} == row["prefs"]
+
+    invalid = {**row, **change, "prefs": {**row["prefs"], **change.get("prefs", {})}}
+    db = result.path / "localdarts.db"
+    with closing(sqlite3.connect(db, isolation_level=None)) as conn:
+        conn.execute("PRAGMA journal_mode=DELETE")
+        insert = "INSERT INTO profile_log (profile_id, at, kind, old_json, new_json) VALUES (?,?,?,?,?)"
+        conn.execute(insert, (pid, 2000.0, "unarchive", json.dumps(archived), json.dumps(invalid)))
+        if repair_in_log:
+            conn.execute(insert, (pid, 2001.0, "update", json.dumps(invalid), json.dumps(row)))
+        end = row if repair_in_log else invalid
+        conn.execute("UPDATE profiles SET name=?, name_key=?, avatar=?, prefs=?, archived=0 WHERE profile_id=?",
+                     (end["name"], end["name"].casefold(), end["avatar"], json.dumps(end["prefs"]), pid))
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    refresh_checksum(result.path, db.name)
+    verdict = verify_backup(result.path)
+    assert not verdict.ok
+    assert any("profile_log" in problem and reason in problem for problem in verdict.problems)
+    with pytest.raises(UnverifiedBackupError, match="profile_log"):
+        restore_backup(result.path, tmp_path / "rejected")
+
+
 def test_real_old_database_copy_keeps_every_match_and_row(tmp_path):
     root = os.environ.get("LOCALDARTS_LIVE501_DATA")
     if not root:

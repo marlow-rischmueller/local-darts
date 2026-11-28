@@ -174,3 +174,22 @@ def test_stale_browser_sends_all_occupied_slots_and_shows_409_on_slot(page, serv
         {"slot": 1, "guest_name": "Spieler 1"}, {"slot": 4, "profile_id": pid},
     ]
     assert call(server, "GET", "/api/matches")["matches"] == []
+
+
+def test_guest_names_are_trimmed_before_start_and_duplicate_is_rejected(page, server):
+    open_start(page, server)
+    watch_match_posts(page)
+    set_field(page, "#new [name=p1]", "Anna ")
+    set_field(page, "#new [name=p2]", "Anna")
+    page.click("#start-play")
+    page.wait("window.matchPosts.length === 1 && !document.getElementById('start-msg').hidden")
+    rejected, = page.js("window.matchPosts")
+    assert rejected["status"] == 422 and rejected["body"]["detail"] == "duplicate_players"
+    assert page.js("document.getElementById('start-msg').textContent") == "Spielernamen müssen verschieden sein."
+    assert call(server, "GET", "/api/matches")["matches"] == []
+
+    set_field(page, "#new [name=p2]", "   ")
+    page.click("#start-play")
+    config = started_config(page, server)
+    assert config["players"] == ["Anna"]
+    assert page.js("window.matchPosts[1].sent.lineup") == [{"slot": 1, "guest_name": "Anna"}]
