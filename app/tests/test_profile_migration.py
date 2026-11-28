@@ -274,6 +274,42 @@ def test_backup_rejects_illegal_profile_transition_even_when_table_matches(tmp_p
         restore_backup(result.path, tmp_path / "rejected")
 
 
+@pytest.mark.parametrize(("field", "value"), [
+    ("profile_id", "anna"),
+    ("at", "gestern"),
+    ("at", float("inf")),
+    ("log_id", 0),
+])
+def test_backup_rejects_invalid_profile_or_ledger_metadata(tmp_path, clock, field, value):
+    source = tmp_path / "source"
+    with make_client(make_app(source, clock)) as client:
+        row = profile(client, "Anna")
+    result = create_backup(source / "localdarts.db", tmp_path / "backups", now=datetime(2026, 11, 28, tzinfo=timezone.utc))
+    assert verify_backup(result.path).ok
+    db = result.path / "localdarts.db"
+    with closing(sqlite3.connect(db, isolation_level=None)) as conn:
+        conn.execute("PRAGMA journal_mode=DELETE")
+        if field in ("profile_id", "log_id"):
+            pid = value if field == "profile_id" else "2d6707ad-485d-467f-b26e-8bc783647ea5"
+            created = {**row, "profile_id": pid, "name": "Ben", "created_at": 2000.0}
+            conn.execute("INSERT INTO profiles VALUES (?,?,?,?,?,?,?)",
+                         (pid, "Ben", "ben", row["avatar"], json.dumps(row["prefs"]), 2000.0, 0))
+            conn.execute("INSERT INTO profile_log VALUES (?,?,?,?,?,?)",
+                         (value if field == "log_id" else None, pid, 2000.0, "create", "null", json.dumps(created)))
+        else:
+            updated = {**row, "avatar": "star"}
+            conn.execute("UPDATE profiles SET avatar='star' WHERE profile_id=?", (row["profile_id"],))
+            conn.execute("INSERT INTO profile_log (profile_id, at, kind, old_json, new_json) VALUES (?,?,?,?,?)",
+                         (row["profile_id"], value, "update", json.dumps(row), json.dumps(updated)))
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    refresh_checksum(result.path, db.name)
+    verdict = verify_backup(result.path)
+    assert not verdict.ok
+    assert any("profile_log" in item and field in item for item in verdict.problems)
+    with pytest.raises(UnverifiedBackupError, match="profile_log"):
+        restore_backup(result.path, tmp_path / "rejected")
+
+
 def test_real_old_database_copy_keeps_every_match_and_row(tmp_path):
     root = os.environ.get("LOCALDARTS_LIVE501_DATA")
     if not root:

@@ -190,6 +190,39 @@ def test_guest_names_are_trimmed_before_start_and_duplicate_is_rejected(page, se
 
     set_field(page, "#new [name=p2]", "   ")
     page.click("#start-play")
+    assert_empty_guest_slot(page, 1)
+    assert call(server, "GET", "/api/matches")["matches"] == []
+
+    set_field(page, "#new [name=p2]", "")
+    page.click("#start-play")
     config = started_config(page, server)
     assert config["players"] == ["Anna"]
-    assert page.js("window.matchPosts[1].sent.lineup") == [{"slot": 1, "guest_name": "Anna"}]
+    assert page.js("window.matchPosts[2].sent.lineup") == [{"slot": 1, "guest_name": "Anna "}]
+
+
+def assert_empty_guest_slot(page, request_index):
+    page.wait(f"window.matchPosts.length > {request_index} && !document.getElementById('profile-error-2').hidden")
+    rejected = page.js(f"window.matchPosts[{request_index}]")
+    assert rejected["status"] == 422
+    assert rejected["body"] == {"detail": "empty_guest_name", "slot": 2}
+    assert page.js("document.forms.new.p2.getAttribute('aria-invalid')") == "true"
+    assert page.js("document.getElementById('game').hidden")
+
+
+def test_last_setup_with_whitespace_guest_is_rejected_at_the_original_slot(page, server):
+    open_start(page, server)
+    # Der GET liefert dieselbe Aufstellung wie ein Altlog. Der POST geht an den echten lokalen Server.
+    legacy_setup = {"players": ["Anna ", "   ", "Ben"], "start_score": 501, "in_rule": "STRAIGHT",
+                    "out_rule": "DOUBLE", "legs_to_win_set": 1, "sets_to_win_match": 1}
+    page.js("""(() => {
+      const fetchServer = window.fetch;
+      window.fetch = (url, init) => url === '/api/match-setup/last'
+        ? Promise.resolve(new Response(JSON.stringify(LEGACY))) : fetchServer(url, init);
+    })()""".replace("LEGACY", json.dumps(legacy_setup)))
+    watch_match_posts(page)
+    page.click("#start-last")
+    assert_empty_guest_slot(page, 0)
+    assert page.js("window.matchPosts[0].sent.lineup") == [
+        {"slot": 1, "guest_name": "Anna "}, {"slot": 2, "guest_name": "   "}, {"slot": 3, "guest_name": "Ben"},
+    ]
+    assert call(server, "GET", "/api/matches")["matches"] == []
