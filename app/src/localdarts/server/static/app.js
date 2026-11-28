@@ -1541,6 +1541,7 @@ async function main() {
   buildPad();
   $("new").addEventListener("submit", startMatch);
   if (app.matchId) {
+    watchExports(app.matchId);
     try { await loadState(); } catch { setConn(false, "Keine Verbindung"); }
     connect();
   } else {

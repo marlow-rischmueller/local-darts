@@ -74,6 +74,13 @@ def test_blocked_export_leaves_bridge_and_http_free_with_committed_captures(tmp_
             confirmation = client.get(f"/api/matches/{mid}/confirmation").json()
             assert [d["final_field"] for d in confirmation["darts"]] == ["D20", "S5"]
             assert [d["capture"]["row_id"] for d in confirmation["darts"]] == ["sim/dart-2", "sim/dart-3"]
+            response = client.post(f"/api/matches/{mid}/confirmation", headers=SAME, json={
+                "type": "meta", "annotation_id": "while-blocked", "dart_model": "silber",
+            })
+            assert response.status_code == 200 and response.json()["status"] == "ACCEPTED"
+            assert response.json()["export_status"] == "pending" and response.json()["export_saved"] is False
+            with closing(EventStore(tmp_path / "localdarts.db")) as reader:
+                assert reader.load_annotations(mid)[-1].annotation_id == "while-blocked"
             status = export_status(client, mid)
             assert status["confirmation" if directory == "confirmations" else "report"] == "pending"
 
@@ -194,3 +201,51 @@ def test_stop_is_bounded_and_restart_rebuilds_pending_exports(tmp_path, monkeypa
         assert snapshot["result"]["scores"] == {"A": 441}
         confirmation = json.loads((tmp_path / "confirmations" / "pending.json").read_text(encoding="utf-8"))
         assert confirmation["darts"][0]["final_field"] == "T20"
+        download = client.get(f"/api/matches/{mid}/confirmation").json()
+        download["generated_at"] = confirmation["generated_at"]
+        assert download == confirmation
+
+
+@pytest.mark.parametrize("stage", ["snapshot", "build"])
+def test_export_deadline_also_bounds_snapshot_and_build(tmp_path, monkeypatch, stage):
+    settings = Settings(data_dir=tmp_path)
+    app_module = importlib.import_module("localdarts.server.app")
+    monkeypatch.setattr(app_module, "EXPORT_DRAIN_TIMEOUT_S", 0.15)
+    app = create_app(settings)
+    exports = app.state.matches.exports
+    entered, release, stop = threading.Event(), threading.Event(), threading.Event()
+    started = []
+
+    def hold(function):
+        def blocked(*args, **kwargs):
+            if threading.current_thread().name == "localdarts-export":
+                entered.set()
+                assert release.wait(5)
+            return function(*args, **kwargs)
+        return blocked
+
+    if stage == "snapshot":
+        store = app.state.matches.store
+        monkeypatch.setattr(store, "load_annotations", hold(store.load_annotations))
+    else:
+        monkeypatch.setattr(report, "build_report", hold(report.build_report))
+
+    def run_server():
+        with make_client(app) as client:
+            started.append(client)
+            assert stop.wait(5)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        stopped = pool.submit(run_server)
+        try:
+            wait_for(lambda: started, what="Server bereit")
+            new_match(started[0], match_id="missed")
+            assert entered.wait(2)
+            stop.set()
+            stopped.result(timeout=1.5)
+        finally:
+            stop.set()
+            release.set()
+    exports._thread.join(2)
+    assert not exports._thread.is_alive()
+    assert not (tmp_path / "reports" / "missed.json").exists()

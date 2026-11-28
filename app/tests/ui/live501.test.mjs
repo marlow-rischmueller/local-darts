@@ -69,9 +69,20 @@ test("segment-only correction has no invented current marker, original stays exp
 });
 
 test("automatic report failure is visible without opening details", async () => {
-  const h = await liveHarness(state(), null);
-  await h.message({ type: "state", state: state(), report: { saved: false } });
-  assert.match(h.nodes.get("flags").textContent, /Zusatzbericht NICHT gespeichert/);
+  let report = "pending";
+  const h = await liveHarness(state(), null, { exportStatusResponse: () => ({ report, confirmation: null }) });
+  const notice = h.nodes.get("export-notice");
+  await h.message({ type: "state", state: state(), report: { saved: false, pending: true } });
+  await h.advanceTime(1000);
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /Zusatzbericht steht aus/);
+  report = "not_saved";
+  await h.advanceTime(1000);
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /Zusatzbericht nicht gespeichert. JSON-Download verfügbar/);
+  report = "saved";
+  await h.advanceTime(1000);
+  assert.equal(notice.hidden, true);
 });
 
 test("new 501 returns to the default form only after a deliberate action", async () => {

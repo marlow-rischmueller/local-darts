@@ -14,7 +14,7 @@ _logger = logging.getLogger("localdarts.server")
 
 
 class Exports:
-    """Ein Schreiber für beide Dateien. Pro Spiel gibt es höchstens einen wartenden Auftrag."""
+    """Ein Schreiber für beide Dateien mit höchstens einem wartenden Auftrag je Spiel."""
 
     def __init__(self, store: EventStore, clock: Callable[[], float], report_dir: Path, confirmation_dir: Path) -> None:
         self._store = store
@@ -32,10 +32,14 @@ class Exports:
         self._thread = threading.Thread(target=self._run, name="localdarts-export", daemon=True)
 
     def start(self) -> None:
-        # Auch ältere oder veraltete Dateien aus einer früheren Sitzung werden aus SQLite ersetzt.
-        for match_id in self._store.match_ids():
-            self.request(match_id)
-        self._thread.start()
+        try:
+            # Auch ältere oder veraltete Dateien aus einer früheren Sitzung werden aus SQLite ersetzt.
+            for match_id in self._store.match_ids():
+                self.request(match_id)
+            self._thread.start()
+        except BaseException:
+            self._store.close()
+            raise
 
     def stop(self, timeout: float) -> None:
         with self._changed:
@@ -88,6 +92,13 @@ class Exports:
         return self._deadline is not None and time.monotonic() >= self._deadline
 
     def _run(self) -> None:
+        try:
+            self._drain()
+        finally:
+            # Auch bei einem hängenden SQLite-Lesezugriff bleibt die Wartefrist des Servers begrenzt.
+            self._store.close()
+
+    def _drain(self) -> None:
         while True:
             with self._changed:
                 self._changed.wait_for(lambda: self._pending or self._deadline is not None)
@@ -117,7 +128,10 @@ class Exports:
 
         if "report" in jobs and not self._expired():
             try:
-                report.save_report(self._report_dir, report.build_report(events))
+                document = report.build_report(events)
+                if self._expired():
+                    return
+                report.save_report(self._report_dir, document)
             except Exception:
                 _logger.exception("Berichtsexport fehlgeschlagen (Spiel %s)", match_id)
                 self._finished(match_id, "report", "not_saved")
@@ -129,6 +143,8 @@ class Exports:
             if any(a.kind != "capture_link" for a in annotations):
                 try:
                     document = confirmation.build_confirmation(events, annotations, generated_at=self._clock())
+                    if self._expired():
+                        return
                     confirmation.save_report(self._confirmation_dir, document)
                 except Exception:
                     _logger.exception("Bestätigungsexport fehlgeschlagen (Spiel %s)", match_id)
