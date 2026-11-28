@@ -30,6 +30,17 @@ function Get-StartPlan {
     }
 }
 
+function Get-LocalDartsLiveProcesses {
+    # Module erkennen, unabhaengig von Port, Datenstamm und Worktree.
+    Get-CimInstance -ClassName Win32_Process -Filter "Name LIKE 'python%.exe' OR Name = 'py.exe'" |
+        Where-Object {
+            $command = $_.CommandLine
+            $command -match '(?:^|\s)"?-m"?\s+"?localdarts_vision\.live"?(?=\s|$)' -or
+            ($command -match '(?:^|\s)"?-m"?\s+"?localdarts\.server"?(?=\s|$)' -and
+                $command -match '(?:^|\s)"?--live"?(?=\s|$)')
+        }
+}
+
 function Remove-OldServerLogs {
     param([string]$LogDir, [int]$Keep = 10)
     if (-not (Test-Path -LiteralPath $LogDir -PathType Container)) { return }
