@@ -421,7 +421,9 @@ def test_cli_preserves_configured_python_and_external_calibration_path(worker, m
         if python_source == 'cli':
             argv += ['--live-python', python]
     monkeypatch.setattr(sys, 'argv', argv)
-    monkeypatch.setattr(cli, 'run', configured.append)
+    # T3: main() reicht log_config durch und richtet Queue-Logging ein; hier nur die Startkonfiguration prüfen.
+    monkeypatch.setattr(cli, 'run', lambda settings, **_: configured.append(settings))
+    monkeypatch.setattr(cli, 'start_server_logging', lambda: type('L', (), {'stop': lambda self: True})())
     cli.main()
     assert len(configured) == 1
     assert configured[0].data_dir == worker.data_dir
