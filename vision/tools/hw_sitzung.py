@@ -1,0 +1,465 @@
+"""Geführte HW1-Aufnahme und lesende Zusammenfassung der Sitzungsdaten."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import sys
+import time
+from collections import Counter
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from localdarts_vision.calibration import CalibrationError, load_calibrations  # noqa: E402
+from localdarts_vision.cameras.health import FrameHealth, FrameStatus, Observation  # noqa: E402
+from localdarts_vision.cameras.identity import IdentityStatus, identify, load_references  # noqa: E402
+from localdarts_vision.cameras.rig import CameraRig, open_dshow  # noqa: E402
+from localdarts_vision.cli import ConfigError, find_git_root, resolve_data_dir  # noqa: E402
+from localdarts_vision.detection.object_veto import evaluate_object_veto, prepare_contexts  # noqa: E402
+from localdarts_vision.live import DEFAULT_DEVICES  # noqa: E402
+from localdarts_vision.recording.format import (  # noqa: E402
+    RecordingError, detect_git_commit, detect_git_commit_files, encode_png, format_utc, utc_now,
+    write_bytes_atomic, write_json_atomic,
+)
+from localdarts_vision.recording.recorder import new_session_id  # noqa: E402
+
+CAMERAS = ("S15", "S16", "S20")
+FRAME_SHAPE = (720, 1280, 3)
+FPS = 5
+PNG_COMPRESSION = 1
+MAX_BYTES = 8_000_000_000
+BLOCK_RESERVE = 4096  # je PNG für Dateisystem und Index
+METADATA_RESERVE = 16 * 1024 * 1024
+START_TIMEOUT_S = 35
+CALIBRATION_NAME = "2026-11-06_abend"
+VERSION = "1.0"
+
+
+class SessionError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Step:
+    number: int
+    prompt: str
+    duration_s: int
+    board: str
+    zone: str
+    licht: str
+
+    @property
+    def id(self):
+        return f"A{self.number}"
+
+    @property
+    def labels(self):
+        return dict(board=self.board, zone=self.zone, licht=self.licht)
+
+
+STEPS = (
+    Step(1, "Board leer, normales Raum- und Board-Licht. Niemand steht davor.", 60, "leer", "–", "normal"),
+    Step(2, "Board leer. Während der Aufnahme zweimal langsam davor vorbeigehen (Schatten).",
+         30, "bewegung", "–", "normal"),
+    Step(3, "Während der Aufnahme die Hand flach aufs Board halten, nach 5 s wegnehmen und wiederholen.",
+         30, "hand", "board", "normal"),
+    Step(4, "Genau ein Dart steckt nahe der Mitte im Bull oder in einem Single-Feld.", 20, "belegt", "board", "normal"),
+    Step(5, "Genau zwei Darts stecken: der erste nahe der Mitte, der zweite im Triple- oder Doppelring.",
+         20, "belegt", "board", "normal"),
+    Step(6, "Genau drei Darts stecken: die ersten zwei wie in A5, der dritte im Zahlenring (170–230 mm).",
+         20, "belegt", "randband", "normal"),
+    Step(7, "Nur ein Dart steckt im Zahlenring (Randband). Alle übrigen Darts ziehen.",
+         20, "belegt", "randband", "normal"),
+    Step(8, "Board und Zahlenring leer. Genau ein Dart steckt ganz außen im Surround oder neben dem Board.",
+         20, "belegt", "aussen", "normal"),
+    Step(9, "Alle Darts ziehen. Board leer, Licht normal.", 30, "leer", "–", "normal"),
+    Step(10, "Board leer. Raumlicht aus, Board-Licht an.", 30, "leer", "–", "raum_aus"),
+    Step(11, "Board leer. Raumlicht an, Board-Licht aus oder auf andere Einstellung schalten.",
+         30, "leer", "–", "board_aus"),
+    Step(12, "Board leer. Raumlicht an lassen. Board-Licht zu Beginn aus, dann bei jeder Ansage alle 5 s umschalten.",
+         30, "leer", "–", "wechsel"),
+    Step(13, "Beide Lichter an. Genau ein Dart steckt im Board. Bei der Ansage das Raumlicht ausschalten.",
+         30, "belegt", "board", "wechsel"),
+    Step(14, "Dart ziehen. Board leer, Raum- und Board-Licht wieder normal.", 30, "leer", "–", "normal"),
+)
+
+
+def announce(step):
+    print(f"\n=== Schritt {step.number}/{len(STEPS)} ({step.id}) | {step.duration_s} s ===")
+    print(step.prompt)
+
+
+class AcquisitionHealth(FrameHealth):
+    """Rig-Zeitstempel pro erfolgreichem read, auch bei Dunkelheit oder identischen Bildern.
+
+    CameraRig serialisiert diese Aufrufe mit seinem Lock. Die Eindeutigkeit der
+    optischen Zuordnung wird beim Start mit der unveränderten Live-Identifikation geprüft.
+    """
+
+    def __init__(self):
+        self.received = None
+        self.state = FrameStatus.NICHT_FRISCH
+
+    def observe_detailed(self, frame):
+        if frame is None or frame.shape != FRAME_SHAPE or frame.dtype != np.uint8:
+            self.state = FrameStatus.AUSGEFALLEN if frame is None else FrameStatus.BESCHAEDIGT
+            return Observation(self.state, False, None, True)
+        self.received = time.monotonic()
+        self.state = FrameStatus.FRISCH
+        return Observation(self.state, True, self.received, False)
+
+    def observe(self, frame):
+        return self.observe_detailed(frame).status
+
+    def status(self):
+        if self.state is FrameStatus.FRISCH and time.monotonic() - self.received > 0.5:
+            return FrameStatus.NICHT_FRISCH
+        return self.state
+
+    def snapshot(self):
+        return {"status": self.status().value}
+
+
+def make_rig():
+    return CameraRig(DEFAULT_DEVICES, open_dshow, health_factory=AcquisitionHealth)
+
+
+def load_inputs(directory):
+    calibrations = load_calibrations(directory)
+    references = load_references(directory)
+    if set(calibrations) != set(CAMERAS) or set(references) != set(CAMERAS):
+        raise SessionError(f"Kalibrierung für genau {', '.join(CAMERAS)} erforderlich: {directory}")
+    contexts = prepare_contexts(calibrations, {cid: references[cid].image for cid in CAMERAS})
+    hashes = {f"{cid}/{name}": hashlib.sha256((directory / cid / name).read_bytes()).hexdigest()
+              for cid in CAMERAS for name in ("board.json", "board_reference.png")}
+    return references, contexts, {"name": directory.name, "sha256": hashes}
+
+
+def identify_rig(rig, references, clock, sleep):
+    deadline = clock() + START_TIMEOUT_S
+    while True:
+        entries = rig.read_consistent()
+        frames = {device: entries[device]["frame"] for device in DEFAULT_DEVICES}
+        missing = [device for device, frame in frames.items() if frame is None]
+        if not missing:
+            break
+        if clock() >= deadline or any(entries[d].get("error") for d in missing):
+            details = ", ".join(f"Gerät {d}: {entries[d].get('error') or entries[d]['status']}" for d in missing)
+            raise SessionError(f"Kamera fehlt oder liefert kein gültiges Bild (1280 × 720 BGR): {details}")
+        sleep(0.05)
+    result = identify({device: frame[0] for device, frame in frames.items()}, references)
+    if (result.status is not IdentityStatus.EINDEUTIG or set(result.assignment) != set(CAMERAS)
+            or set(result.assignment.values()) != set(DEFAULT_DEVICES)):
+        raise SessionError(f"Kameras nicht eindeutig S15/S16/S20 zugeordnet ({result.status.value}). "
+                           "Sicht aufs Board und produktive Kalibrierung prüfen.")
+    for device in DEFAULT_DEVICES:
+        if not rig.confirm_identity(device, entries[device]["generation"]):
+            raise SessionError(f"Gerät {device} fiel während der Kamerazuordnung aus.")
+    return result, {cid: frames[device][0] for cid, device in result.assignment.items()}
+
+
+def storage_check(directory, estimate, spent):
+    if spent + estimate + METADATA_RESERVE > MAX_BYTES:
+        raise SessionError(f"Speicherbudget von 8 GB überschritten (bisher {spent:,}, "
+                           f"zusätzlich geschätzt {estimate:,} Bytes).")
+    existing = next(path for path in (directory, *directory.parents) if path.exists())
+    free = shutil.disk_usage(existing).free
+    if free < estimate + METADATA_RESERVE:
+        raise SessionError(f"Zu wenig freier Speicher ({free:,} Bytes; benötigt "
+                           f"{estimate + METADATA_RESERVE:,} Bytes).")
+
+
+def answer(ask, prompt, options):
+    while True:
+        reply = ask(prompt).strip().lower()
+        if reply in options:
+            return reply
+        print("Bitte eine der angezeigten Tasten drücken und mit Enter bestätigen.")
+
+
+def wait_until(target, clock, sleep):
+    delay = target - clock()
+    if delay > 0:
+        sleep(delay)
+
+
+def utc_stamp():
+    return format_utc(utc_now())
+
+
+def mono_ns(seconds):
+    return round(seconds * 1_000_000_000)
+
+
+class Session:
+    def __init__(self, directory, result, calibration, estimate, clock):
+        now = utc_now()
+        session_id = new_session_id(now)
+        self.directory = directory / session_id
+        self.directory.mkdir(parents=True)
+        evidence = {match.device: asdict(match) for match in result.matches}
+        self.metadata = {
+            "format": "localdarts-hw1", "format_version": 1, "session_id": session_id,
+            "status": "recording", "created_utc": format_utc(now), "closed_utc": None,
+            "clock": {"source": "monotonic", "unit": "ns", "t0_mono_ns": mono_ns(clock()),
+                      "frame_timestamp": "Bildübernahme im Kameralesethread"},
+            "tool": {"name": "hw_sitzung", "version": VERSION,
+                     "git": detect_git_commit() or detect_git_commit_files()},
+            "calibration": calibration, "sample_fps_per_camera": FPS, "storage": "lossless PNG",
+            "storage_estimate_bytes": estimate + METADATA_RESERVE,
+            "cameras": {cid: {"device": result.assignment[cid], "backend": "DirectShow",
+                             "width": FRAME_SHAPE[1], "height": FRAME_SHAPE[0], "pixel_format": "bgr24",
+                             "requested_fps": 30, "requested_fourcc": "MJPG",
+                             "identity_method": "bildinhalt", "identity_evidence": evidence.get(result.assignment[cid])}
+                        for cid in CAMERAS},
+            "steps": [{"id": step.id, "prompt": step.prompt, "labels": step.labels,
+                       "duration_s": step.duration_s, "attempts": []} for step in STEPS],
+        }
+        self.rows = []
+        self.hashes = {}
+        self.spent = 0
+        write_json_atomic(self.directory / "session.json", self.metadata)
+        (self.directory / "steps.jsonl").touch()
+
+    def record_attempt(self, step, row):
+        self.rows.append(row)
+        self.metadata["steps"][step.number - 1]["attempts"].append(
+            {key: value for key, value in row.items() if key not in ("step", "labels", "samples")})
+        self.write_journal()
+
+    def write_journal(self):
+        payload = "".join(json.dumps(item, ensure_ascii=False, allow_nan=False) + "\n" for item in self.rows)
+        write_bytes_atomic(self.directory / "steps.jsonl", payload.encode("utf-8"), fsync=True)
+
+    def close(self, reason):
+        self.write_journal()
+        self.metadata.update(status="incomplete" if reason else "complete", closed_utc=utc_stamp(), reason=reason)
+        write_json_atomic(self.directory / "session.json", self.metadata)
+        for name in ("session.json", "steps.jsonl"):
+            self.hashes[name] = hashlib.sha256((self.directory / name).read_bytes()).hexdigest()
+        payload = "".join(f"{digest}  {name}\n" for name, digest in sorted(self.hashes.items()))
+        write_bytes_atomic(self.directory / "SHA256SUMS", payload.encode("ascii"), fsync=True)
+        latest = {row["step"]: row["status"] for row in self.rows}
+        counts = Counter(latest.values())
+        size = sum((self.directory / name).stat().st_size for name in (*self.hashes, "SHA256SUMS"))
+        print(f"\nSitzung {self.metadata['status']}: {counts['complete']} aufgenommen, "
+              f"{counts['skipped']} übersprungen, {len(STEPS) - counts['complete'] - counts['skipped']} offen. "
+              f"Datenmenge {size:,} Bytes.\n{self.directory}")
+
+
+def save_sample(session, directory, frames, samples, means, spent):
+    encoded = {cid: encode_png(frame, PNG_COMPRESSION) for cid, (frame, _) in frames.items()}
+    size = sum(len(png) + BLOCK_RESERVE for png in encoded.values())
+    if spent + size + METADATA_RESERVE > MAX_BYTES:
+        raise SessionError("Speicherbudget von 8 GB während der Aufnahme erreicht.")
+    if shutil.disk_usage(session.directory).free < size + METADATA_RESERVE:
+        raise SessionError("Zu wenig freier Speicher für weitere Bilder; Sitzung wird abgeschlossen.")
+    paths = {cid: directory / cid / f"{len(samples):06d}.png" for cid in CAMERAS}
+    index = len(samples)
+    try:
+        cameras = {}
+        for cid, path in paths.items():
+            png = encoded[cid]
+            write_bytes_atomic(path, png)
+            name = path.relative_to(session.directory).as_posix()
+            cameras[cid] = {"file": name, "t_mono_ns": mono_ns(frames[cid][1])}
+        hashes = {cameras[cid]["file"]: hashlib.sha256(encoded[cid]).hexdigest() for cid in CAMERAS}
+        samples.append(({"index": index, "cameras": cameras}, hashes, size, means))
+    finally:
+        if len(samples) == index:
+            for path in paths.values():
+                path.unlink(missing_ok=True)
+                path.with_suffix(".png.tmp").unlink(missing_ok=True)
+    return size
+
+
+def read_sample(rig, assignment, previous, deadline, clock, sleep):
+    while clock() < deadline:
+        entries = rig.read_consistent()
+        frames = {}
+        for cid, device in assignment.items():
+            entry = entries[device]
+            if entry["confirmed_generation"] != entry["generation"]:
+                raise SessionError(f"Kamera {cid} (Gerät {device}) ausgefallen: "
+                                   f"{entry.get('error') or entry['status']}. Sitzung neu starten.")
+            frame = entry["frame"]
+            if frame is not None and frame[1] > previous[cid]:
+                frames[cid] = frame
+        if len(frames) == len(assignment):
+            return frames
+        sleep(min(0.01, max(0, deadline - clock())))
+    raise SessionError("5 Bilder/s je Kamera nicht erreicht: kein vollständiger neuer Bildsatz im Zeitfenster.")
+
+
+def capture(session, row, step, rig, assignment, contexts, clock, sleep):
+    directory = session.directory / "images" / step.id / f"{row['attempt']:03d}"
+    samples = []
+    last_frames = None
+    spent = session.spent
+    try:
+        for cid in CAMERAS:
+            (directory / cid).mkdir(parents=True)
+        started = clock()
+        row.update(started_utc=utc_stamp(), started_mono_ns=mono_ns(started))
+        previous = dict.fromkeys(CAMERAS, started)
+        for index in range(step.duration_s * FPS):
+            elapsed = index / FPS
+            if step.number == 12 and index and index % (5 * FPS) == 0:
+                wait_until(started + elapsed, clock, sleep)
+                print(f"{elapsed:g} s – Board-Licht jetzt {'an' if index % (10 * FPS) else 'aus'}!", flush=True)
+            if step.number == 13 and index == 15 * FPS:
+                wait_until(started + elapsed, clock, sleep)
+                print("15 s – Raumlicht jetzt ausschalten!", flush=True)
+            wait_until(started + elapsed + 0.5 / FPS, clock, sleep)
+            frames = read_sample(rig, assignment, previous, started + elapsed + 1 / FPS, clock, sleep)
+            means = {cid: cv2.mean(frame)[:3] for cid, (frame, _) in frames.items()}
+            spent += save_sample(session, directory, frames, samples, means, spent)
+            last_frames = {cid: frame for cid, (frame, _) in frames.items()}
+            previous = {cid: timestamp for cid, (_, timestamp) in frames.items()}
+        wait_until(started + step.duration_s, clock, sleep)
+        row["ended_utc"] = utc_stamp()
+        row["ended_mono_ns"] = mono_ns(clock())
+        print("\aAufnahme beendet.", flush=True)
+        try:
+            row["veto"] = asdict(evaluate_object_veto(last_frames, contexts))
+        except Exception as exc:
+            row["veto"] = {"decision": "error", "error": str(exc)}
+        row["status"] = "complete"
+    except (KeyboardInterrupt, EOFError):
+        row["status"] = "interrupted"
+        raise
+    except Exception as exc:
+        row.update(status="failed", error=str(exc))
+        raise
+    finally:
+        row.setdefault("ended_utc", utc_stamp())
+        row.setdefault("ended_mono_ns", mono_ns(clock()))
+        row["samples"] = [sample for sample, _, _, _ in samples]
+        for _, hashes, size, _ in samples:
+            session.hashes.update(hashes)
+            session.spent += size
+        row["image_count"] = len(samples) * len(CAMERAS)
+        if samples:
+            for cid in CAMERAS:
+                b, g, r = np.mean([means[cid] for _, _, _, means in samples], axis=0).tolist()
+                row["statistics"][cid] = {"mean_bgr": [b, g, r],
+                                          "brightness": 0.114 * b + 0.587 * g + 0.299 * r}
+        session.record_attempt(step, row)
+
+
+def run_steps(session, rig, assignment, contexts, set_estimate, ask, clock, sleep):
+    for step in STEPS:
+        attempt = 0
+        action = None
+        while True:
+            announce(step)
+            if action != "s":
+                action = answer(ask, "Enter startet, s + Enter überspringt: ", {"", "s"})
+            attempt += 1
+            row = {"step": step.id, "attempt": attempt, "labels": step.labels, "samples": [],
+                   "image_count": 0, "statistics": {}, "veto": None}
+            if action == "s":
+                row.update(status="skipped", ended_utc=utc_stamp(), ended_mono_ns=mono_ns(clock()))
+                session.record_attempt(step, row)
+                break
+            storage_check(session.directory, set_estimate * step.duration_s * FPS, session.spent)
+            capture(session, row, step, rig, assignment, contexts, clock, sleep)
+            action = answer(ask, "Enter weiter, w + Enter wiederholen, s + Enter als übersprungen markieren: ",
+                            {"", "w", "s"})
+            if action == "":
+                break
+
+
+def record_session(args, ask, clock, sleep):
+    root = resolve_data_dir(args.data_dir, os.environ)
+    directory = (root / "hw1").resolve()
+    git = find_git_root(root) or find_git_root(directory)
+    if git:
+        raise SessionError(f"Datenstamm liegt im Git-Repository: {git}")
+    calibration_dir = args.calibration_dir or root / "calibration" / CALIBRATION_NAME
+    references, contexts, calibration = load_inputs(calibration_dir)
+    print("Kamerazuordnung startet. Board frei halten und normales Licht einschalten.", flush=True)
+    rig = make_rig()
+    session = None
+    reason = None
+    try:
+        rig.start()
+        result, probe = identify_rig(rig, references, clock, sleep)
+        set_estimate = sum(round(len(encode_png(frame, PNG_COMPRESSION)) * 1.25) + BLOCK_RESERVE
+                           for frame in probe.values())
+        estimate = set_estimate * sum(step.duration_s * FPS for step in STEPS)
+        storage_check(directory, estimate, 0)
+        session = Session(directory, result, calibration, estimate, clock)
+        print(f"Aufnahmeordner: {session.directory}\nSpeicherschätzung: {estimate + METADATA_RESERVE:,} Bytes.")
+        run_steps(session, rig, result.assignment, contexts, set_estimate, ask, clock, sleep)
+    except KeyboardInterrupt:
+        reason = "Strg+C"
+        raise
+    except EOFError:
+        reason = "Eingabe beendet"
+        raise
+    except Exception as exc:
+        reason = str(exc)
+        raise
+    finally:
+        try:
+            rig.stop()
+        finally:
+            if session is not None:
+                session.close(reason)
+
+
+def summary(directory):
+    meta = json.loads((directory / "session.json").read_text(encoding="utf-8"))
+    if meta.get("format") != "localdarts-hw1" or meta.get("format_version") != 1:
+        raise SessionError("Unbekanntes HW1-Sitzungsformat.")
+    with (directory / "steps.jsonl").open(encoding="utf-8") as handle:
+        rows = [json.loads(line) for line in handle]
+    print(f"Sitzung {meta['session_id']} ({meta['status']})")
+    for step in meta["steps"]:
+        labels = " / ".join(step["labels"][name] for name in ("board", "zone", "licht"))
+        attempts = [row for row in rows if row["step"] == step["id"]]
+        if not attempts:
+            print(f"{step['id']} | {labels} | offen | 0 Bilder")
+        for row in attempts:
+            brightness = ", ".join(f"{cid} {v['brightness']:.1f}" for cid, v in row["statistics"].items()) or "–"
+            veto = (row["veto"] or {}).get("decision", "–")
+            print(f"{step['id']} Versuch {row['attempt']} | {labels} | {row['status']} | "
+                  f"{row['image_count']} Bilder | Helligkeit: {brightness} | Veto: {veto}")
+
+
+def main(argv=None, *, ask=input, clock=time.monotonic, sleep=time.sleep):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plan-only", action="store_true", help="Ansagen ohne Kameras anzeigen")
+    parser.add_argument("--data-dir", help="Datenstamm außerhalb von Git (oder LOCALDARTS_DATA_DIR)")
+    parser.add_argument("--calibration-dir", type=Path, help="Produktiver Kalibrierordner")
+    commands = parser.add_subparsers(dest="command")
+    overview = commands.add_parser("summary", help="Sitzung zusammenfassen")
+    overview.add_argument("session", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "summary":
+            summary(args.session)
+        elif args.plan_only:
+            print("HW1 – Planmodus | 5 Bilder/s je Kamera | Enter startet, w wiederholt, s überspringt.")
+            for step in STEPS:
+                announce(step)
+        else:
+            record_session(args, ask, clock, sleep)
+    except KeyboardInterrupt:
+        print("\nHW1 mit Strg+C beendet.", file=sys.stderr)
+        return 130
+    except (SessionError, CalibrationError, ConfigError, RecordingError, EOFError, OSError, ValueError, cv2.error) as exc:
+        print(f"HW1 abgebrochen: {exc or 'Eingabe beendet'}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
