@@ -29,6 +29,8 @@ F3.3b (Version 2): Heatmap und Spieldauer.
   nur abgeschlossene Legs werden aufgeführt.
 """
 
+from collections.abc import Iterable
+
 from .checkout_hint import checkout_hint
 from .config import MatchConfig
 from .scoring import SLOTS_PER_VISIT
@@ -51,6 +53,10 @@ def _visit_points(visit, counted: list) -> int:
 
 def _average(points: int, darts: int) -> float | None:
     return round(3 * points / darts, 2) if darts else None
+
+
+def _checkout_rate(won: int, chances: int) -> float | None:
+    return round(won / chances, 4) if chances else None
 
 
 def _extended(entries: list[dict]) -> dict:
@@ -96,11 +102,13 @@ def _dart_facts(visit, counted: list, out_rule) -> tuple[list[str], list[tuple[s
     return [dart.segment.code for dart in counted], attempts
 
 
-def _metrics(entries: list[dict], out_rule) -> dict:
+def _metrics(entries: list[dict], out_rule, *, include_first9_totals: bool = False) -> dict:
     """Kennzahlen aus den Visit-Einträgen eines Spielers (Wurfreihenfolge) in einem Umfang."""
     darts = sum(entry["darts"] for entry in entries)
     points = sum(entry["points"] for entry in entries)
     first = entries_first_nine(entries)
+    first_points = sum(entry["points"] for entry in first)
+    first_darts = sum(entry["darts"] for entry in first)
     won = [entry for entry in entries if entry["won"]]
     chances = sum(
         1 for entry in entries
@@ -110,9 +118,9 @@ def _metrics(entries: list[dict], out_rule) -> dict:
     leg_darts = {}
     for entry in entries:
         leg_darts[entry["leg"]] = leg_darts.get(entry["leg"], 0) + entry["darts"]
-    return {
+    metrics = {
         "average": _average(points, darts),
-        "first9_average": _average(sum(e["points"] for e in first), sum(e["darts"] for e in first)),
+        "first9_average": _average(first_points, first_darts),
         "darts": darts,
         "points": points,
         "visits": len(entries),
@@ -124,9 +132,12 @@ def _metrics(entries: list[dict], out_rule) -> dict:
         "highest_finish": max((entry["points"] for entry in won), default=None),
         "best_leg_darts": min((leg_darts[entry["leg"]] for entry in won), default=None),
         "checkout_chances": chances,
-        "checkout_rate": round(len(won) / chances, 4) if chances else None,
+        "checkout_rate": _checkout_rate(len(won), chances),
         **_extended(entries),
     }
+    if include_first9_totals:
+        metrics.update(first9_points=first_points, first9_darts=first_darts)
+    return metrics
 
 
 def entries_first_nine(entries: list[dict]) -> list[dict]:
@@ -145,7 +156,7 @@ def entries_first_visits(entries: list[dict], visits: int) -> list[dict]:
     return chosen
 
 
-def match_statistics(state) -> dict:
+def match_statistics(state, *, include_first9_totals: bool = False) -> dict:
     """Statistik für Match und je Leg aus einem `GameState`; verändert den Zustand nicht."""
     config = state.config
     players = list(config.players)
@@ -182,20 +193,41 @@ def match_statistics(state) -> dict:
             else:
                 leg_in_set += 1
 
-    def scope(selected: list[dict]) -> dict:
-        return {name: _metrics([e for e in selected if e["player"] == name], config.out_rule)
-                for name in players}
+    def scope(selected: list[dict], *, first9_totals: bool = False) -> dict:
+        return {
+            name: _metrics([e for e in selected if e["player"] == name], config.out_rule,
+                           include_first9_totals=first9_totals)
+            for name in players
+        }
 
     return {
         "stats_version": STATS_VERSION,
         "match_id": config.match_id,
         "players": players,
-        "match": scope(entries),
+        "match": scope(entries, first9_totals=include_first9_totals),
         "legs": [
             {**info, "players": scope([e for e in entries if e["leg"] == info["leg"]])}
             for info in sorted(leg_info.values(), key=lambda item: item["leg"])
         ],
         "heatmap": heatmap,
+    }
+
+
+def aggregate_profile_statistics(matches: Iterable[dict]) -> dict:
+    """Addiert die Rohzähler der Matchstatistiken und rundet erst die Quoten der Summe."""
+    totals = dict.fromkeys(("points", "darts", "first9_points", "first9_darts", "legs_won",
+                            "checkout_chances", "count_180"), 0)
+    count = 0
+    for row in matches:
+        for key in totals:
+            totals[key] += row[key]
+        count += 1
+    return {
+        **totals,
+        "matches": count,
+        "average": _average(totals["points"], totals["darts"]),
+        "first9_average": _average(totals["first9_points"], totals["first9_darts"]),
+        "checkout_rate": _checkout_rate(totals["legs_won"], totals["checkout_chances"]),
     }
 
 
