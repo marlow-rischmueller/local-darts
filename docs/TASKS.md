@@ -23,7 +23,7 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 | S1 | Replay quadratisch (`GameState._rescore` je Event über alle Visits): 500 Matches à 155 Events → `list_matches` 52,8 s (SIMULIERT); Neuberechnung nur ab aktuellem Visit | Kritisch (Spielzustand) | Codex | SPEZIFIZIERT (`docs/pakete/S1-replay-linear.md`, E-76), nach P1.1 |
 | T1 | Speicherbedarf Tests: `vision/tests/test_reference_recapture.py` (5,9 GB) und `test_p12a_confirmed_reference.py` (5,4 GB) je Prozess (27.11., vorbestehend) → Ursache (Worker/Bilder je Test nicht freigegeben?) finden, ohne Prüfungen abzuschwächen; Ziel < 1,5 GB | Normal (Test) | Codex | OFFEN; bis dahin nur allein ausführen |
 | T2 | Wächter für hängende Bridge-Verarbeitung (Leserthread blockiert z. B. in `session.handle`): Erkennen, Spielzustand `UNBEKANNT`, Worker-Neustart (E-85, Review 4 P1.2c; vorbestehend) | Kritisch | Codex | OFFEN |
-| A1 | Leerbild-Automatik: M1-Replay-Simulation (Auto-Freigabe per Objektveto über alle Captures; Fehlannahmen, Fehlablehnungen, Zeit bis Freigabe, Randband 170–230 mm), Analyse `docs/analysen/leerbild-automatik.md` | Messung (REPLAY) | Codex | OFFEN nach P1.2c; danach Nutzerentscheidung M1 |
+| A1 | Leerbild-Automatik: M1-Replay-Simulation (Auto-Freigabe per Objektveto über alle Captures; Fehlannahmen, Fehlablehnungen, Zeit bis Freigabe, Randband 170–230 mm), Analyse `docs/analysen/leerbild-automatik.md` | Messung (REPLAY) | Codex | FERTIG `849eabc` (REPLAY: Daten reichen nicht; gezielte Aufnahmesitzung mit Nutzer nötig, siehe Analyse) |
 
 ## Übernommen in Phase 3 (Fertigstellung)
 - PK-18d Nachtrag: leeren Slot anklicken, Dart auf virtuellem Board setzen.
