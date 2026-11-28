@@ -510,13 +510,15 @@ def _shaft(image) -> None:
 
 def _thin_line(image) -> None:
     """Bewusste Grenze: 1 px breiter Strich, 200 px lang, Kontrast 30 (unter Rauschgrenze 40 im Kleinbild)."""
-    image[100:300, 100] = 130
+    h, w = image.shape[:2]
+    image[h // 2 - 100:h // 2 + 100, w // 2] = 130
 
 
-def _motion_after(paint) -> str:
+def _motion_after(paint, *, threshold=MachineConfig().motion_threshold) -> str:
     frames = render_all(EMPTY, 3, 0)
     flat = {cid: np.full_like(image, 100) for cid, image in frames.items()}
-    machine = DetectionMachine(make_calibrations(), MachineConfig(settle_s=SETTLE, empty_confirm_s=CONFIRM))
+    machine = DetectionMachine(make_calibrations(), MachineConfig(settle_s=SETTLE, empty_confirm_s=CONFIRM,
+                                                                 motion_threshold=threshold))
     machine.set_empty_reference(flat)
     machine.feed({c: i.copy() for c, i in flat.items()}, 0.0)
     painted = {cid: image.copy() for cid, image in flat.items()}
@@ -533,6 +535,7 @@ def test_thin_line_triggers_motion() -> None:
 def test_line_below_limit_is_no_motion() -> None:
     """Dokumentierte Grenze: ein einzelner 1-px-Strich gilt als Rauschen, nicht als Bewegung."""
     assert _motion_after(_thin_line) == "RUHE"
+    assert _motion_after(_thin_line, threshold=0) == "BEWEGUNG"
 
 
 def test_same_gray_color_change_triggers_motion() -> None:

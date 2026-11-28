@@ -123,8 +123,10 @@ def motion_measurements(done, stage):
 def test_l1_background_motion_during_veto_allows_recapture(start_worker, board, blocked_veto):
     worker, subject = start_worker()
     empty = board[1]
-    image = empty["S15"].copy()
-    image[:45, :60] = 255
+    image = empty["S15"]
+    y, x = np.ogrid[:image.shape[0], :image.shape[1]]
+    delta = np.rint(36 * np.exp(-(x**2 + y**2) / (2 * 45**2))).astype(np.uint8)
+    image = cv2.add(image, np.broadcast_to(delta[:, :, None], image.shape))
     changed = {**empty, "S15": image}
     entered, release, returned, _ = blocked_veto
     request(worker)
@@ -136,6 +138,34 @@ def test_l1_background_motion_during_veto_allows_recapture(start_worker, board, 
     assert returned.wait(2)
     assert finish(worker, changed)["state"] == "succeeded"
     assert subject._reference_confirmed
+
+
+def test_l1_candidate_preparation_releases_worker_lock(start_worker, board, blocked_veto, monkeypatch):
+    worker, subject = start_worker()
+    old = subject._machine
+    preparation_started, release_preparation = threading.Event(), threading.Event()
+    set_empty_reference = live.DetectionMachine.set_empty_reference
+
+    def prepare(machine, frames):
+        preparation_started.set()
+        assert release_preparation.wait(4)
+        return set_empty_reference(machine, frames)
+
+    monkeypatch.setattr(live.DetectionMachine, "set_empty_reference", prepare)
+    request(worker)
+    for _ in range(10):
+        worker.feed_at += 0.125
+        worker.source.push(worker.feed_at, board[1])
+    try:
+        assert preparation_started.wait(2)
+        worker.send(type="bind", binding=2)
+        wait_until(lambda: subject._binding == 2, "Bindung während Vorbereitung übernommen", timeout=2)
+        assert terminal(worker)["state"] == "failed"
+    finally:
+        release_preparation.set()
+    worker.settle()
+    assert not blocked_veto[0].is_set()
+    assert subject._machine is old and not subject._reference_confirmed
 
 
 @pytest.mark.parametrize("all_cameras", [False, True], ids=["eine-kamera", "alle-kameras"])
