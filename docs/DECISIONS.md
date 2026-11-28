@@ -466,3 +466,12 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   konstruierte Datenbank, die alle Schreibpfadregeln erfüllt, ist außerhalb (Manifest-Hashes sichern die Dateien). Weitere Befunde
   dieser Art gelten als Hinweis, nicht als Freigabehindernis.
 
+
+## E-89 (28.11.2026, Nutzer, HW1): Ein laufendes Spiel; Desktop-Verknüpfung statt Autostart
+- **Ein laufendes Spiel:** Paralleles Unterbrechen/Weiterspielen mehrerer Spiele ist kein realer Anwendungsfall. Beim Start
+  eines neuen Spiels, während eines läuft, genügt die Warnung „Es läuft noch ein Spiel – wirklich ein neues starten? Das alte
+  wird beendet.“ Wiederaufnahme nach Absturz/Neustart bleibt Pflicht. Verworfen: Liste mehrerer unterbrochener Spiele als
+  Hauptweg (mehr Zustände, Verwechslungsgefahr). Umsetzung als UI-/Server-Paket (bestehende Daten bleiben lesbar).
+- **Start per Desktop-Verknüpfung** (`Desktop\LocalDarts.lnk`, erzeugt mit `tools\Install-Autostart.ps1 -StartupDir <Desktop>`);
+  Autostart nicht gewünscht, HW1 Teil C entfällt. F3.7: Werkzeug auf „Verknüpfung anlegen“ (Desktop als Standard) umstellen.
+- HW1 B7/B8 (Kamera abziehen) entfallen: Kabel nicht zugänglich und gesichert; Kameraausfall nur per Fake/Replay prüfen.
