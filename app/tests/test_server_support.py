@@ -88,7 +88,7 @@ def get_state(client: TestClient, match_id: str) -> dict:
     return r.json()
 
 
-def wait_for_export(client: TestClient, match_id: str, kind: str, expected: str = "saved") -> None:
+def wait_for_export(client: TestClient, match_id: str, kind: str, expected: str | None = "saved") -> None:
     deadline = time.monotonic() + 5
     while True:
         response = client.get(f"/api/matches/{match_id}/export-status")

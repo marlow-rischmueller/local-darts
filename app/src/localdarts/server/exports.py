@@ -5,17 +5,12 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from weakref import WeakValueDictionary
 
 from localdarts.storage import EventStore
 
 from . import confirmation, report
 
 _logger = logging.getLogger("localdarts.server")
-_writers_lock = threading.Lock()
-_writers: WeakValueDictionary[Path, threading.Thread] = WeakValueDictionary()
-_WRITER_WAIT_S = 0.1
-_PREVIOUS_WRITER = "previous_exporter_running"
 
 
 class Exports:
@@ -34,13 +29,10 @@ class Exports:
         self._results: dict[str, dict[str, str | None]] = {}
         self._report_seqs: dict[str, int] = {}
         self._deadline: float | None = None
-        self._waiting_for_writer = False
-        self._thread = threading.Thread(target=self._run, name="localdarts-export", daemon=True)
+        self._stop_timed_out = False
+        self._thread = threading.Thread(target=self._drain, name="localdarts-export", daemon=True)
 
     def start(self) -> None:
-        with _writers_lock:
-            previous = _writers.get(self._store.data_dir)
-            self._waiting_for_writer = previous is not None and previous.is_alive()
         # Auch ältere oder veraltete Dateien aus einer früheren Sitzung werden aus SQLite ersetzt.
         for match_id in self._store.match_ids():
             self.request(match_id)
@@ -52,9 +44,20 @@ class Exports:
             self._changed.notify()
         self._thread.join(timeout)
         with self._changed:
-            remaining = len(self._pending.keys() | ({self._active_match} if self._active else set()))
-        if remaining:
-            _logger.warning("Exportfrist beim Stopp erreicht: %d Spiele beim nächsten Start neu exportieren", remaining)
+            # Ein Logger kann auf denselben Handler warten, in dem der Exporter festhängt.
+            self._stop_timed_out = bool(self._thread.is_alive() or self._pending or self._active)
+
+    def after_exit(self, release: Callable[[], None]) -> None:
+        """Gibt die Datenstamm-Sperre erst nach Ende des Exportthreads frei."""
+        if not self._thread.is_alive():
+            release()
+            return
+
+        def release_after_join() -> None:
+            self._thread.join()
+            release()
+
+        threading.Thread(target=release_after_join, name="localdarts-export-cleanup", daemon=True).start()
 
     def request(self, match_id: str, *, report_changed: bool = True) -> None:
         with self._changed:
@@ -74,8 +77,8 @@ class Exports:
     def status(self, match_id: str) -> dict:
         with self._changed:
             status = {kind: self._status(match_id, kind) for kind in ("report", "confirmation")}
-            if self._waiting_for_writer and "pending" in status.values():
-                status["reason"] = _PREVIOUS_WRITER
+            if self._stop_timed_out:
+                status["stop_timed_out"] = True
             return status
 
     def report_status(self, match_id: str) -> dict | None:
@@ -84,10 +87,7 @@ class Exports:
             if status == "saved":
                 return {"saved": True, "event_seq": self._report_seqs[match_id]}
             if status == "pending":
-                pending = {"saved": False, "pending": True}
-                if self._waiting_for_writer:
-                    pending["reason"] = _PREVIOUS_WRITER
-                return pending
+                return {"saved": False, "pending": True}
             if status == "not_saved":
                 return {"saved": False, "error": "report_not_saved"}
             return None
@@ -101,35 +101,6 @@ class Exports:
 
     def _expired(self) -> bool:
         return self._deadline is not None and time.monotonic() >= self._deadline
-
-    def _run(self) -> None:
-        data_dir = self._store.data_dir
-        while not self._expired():
-            with _writers_lock:
-                previous = _writers.get(data_dir)
-                if previous is None or not previous.is_alive():
-                    _writers[data_dir] = self._thread
-                    break
-            with self._changed:
-                if self._deadline is not None:
-                    return
-                self._waiting_for_writer = True
-            # Ein bereits begonnenes os.replace kann bis zum Ende des alten Threads zurückkehren.
-            previous.join(_WRITER_WAIT_S)
-        else:
-            return
-
-        if self._waiting_for_writer:
-            try:
-                with self._store.read_snapshot() as snapshot:
-                    match_ids = snapshot.match_ids()
-                for match_id in match_ids:
-                    self.request(match_id)
-            except Exception:
-                _logger.exception("Spiele nach Ende des vorherigen Exporters nicht erneut lesbar")
-            with self._changed:
-                self._waiting_for_writer = False
-        self._drain()
 
     def _drain(self) -> None:
         while True:

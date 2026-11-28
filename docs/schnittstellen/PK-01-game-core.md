@@ -147,7 +147,10 @@ Spielkern, Events, Kommandos, `MatchView` und Spielbericht bleiben unverändert.
    Das Feld `export_status` im Bestätigungs-POST bezieht sich auf die Bestätigungsdatei. `export_saved` ist bei
    `saved` wahr. Der Header `X-LocalDarts-Report` im Kommando-POST meldet den Berichtsstatus. Beide JSON-Downloads
    verwenden SQLite als Quelle. Der Server gibt dem Export beim Stopp bis zu zwei Sekunden und meldet beim nächsten
-   Start die Dateien aus SQLite erneut zum Export an.
+   Start die Dateien aus SQLite erneut zum Export an. Bei unvollständigem Leeren meldet der Exportstatus
+   `stop_timed_out: true`. Die OS-Sperre auf `server.lock` erlaubt eine Serverinstanz je Datenstamm. Sie bleibt
+   bei hängendem Exportthread bis zu dessen Ende oder bis zum Prozessende belegt. Beim Anlegen beantwortet die API
+   eine Match-ID, die sich nur in der Schreibweise von einer vorhandenen unterscheidet, mit `409 match_id_case_conflict`.
 7. **Bekannte Lücke (E-48):** Der Vision-Worker liefert derzeit keine Aufnahme zu Mehrdeutigkeiten (`kamera_zuordnung_unklar`);
    Capture-Referenzen gibt es nur für gebuchte Darts. Der Bridge-Test mit eingespeister Boardreferenz ist ein Vertragstest.
    Nachfolge: PK-19c (Worker-Erweiterung nach dem PK-16k-Merge, E-51, Pflicht vor dem nächsten Spieltest; Export: `limitations`).

@@ -57,6 +57,8 @@ def test_default_off_get_confirmation_is_empty_and_no_file(client, tmp_path):
     assert r.status_code == 200
     assert r.json()["meta"]["confirmation_mode"] is False
     assert row(r.json(), "v0001-d1")["verdict"] == "offen"
+    wait_for_export(client, mid, "report")
+    wait_for_export(client, mid, "confirmation", None)
     assert not export_file(tmp_path, mid).exists()
     assert "attachment" in r.headers["content-disposition"]
 

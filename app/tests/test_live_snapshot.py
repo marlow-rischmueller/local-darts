@@ -4,7 +4,7 @@ from threading import Barrier
 from time import monotonic
 
 from test_live_bridge import Spawner, _app, _server_line, wait_for
-from test_server_support import OWN_ORIGIN, WS_BASE, get_state, make_client, new_match
+from test_server_support import OWN_ORIGIN, WS_BASE, get_state, make_client, new_match, wait_for_export
 
 
 URL = "/api/live/snapshot"
@@ -22,7 +22,18 @@ def reply(bridge, proc, request_id, cameras=CAMERAS):
 
 
 def data_files(root):
-    return {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    files = {}
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        if path == root / "server.lock":
+            # Windows verweigert den Lesezugriff auf das gesperrte Byte der leeren Datei.
+            info = path.stat()
+            assert info.st_size == 0
+            files[path.relative_to(root)] = (info.st_ino, info.st_size, info.st_mtime_ns)
+        else:
+            files[path.relative_to(root)] = path.read_bytes()
+    return files
 
 
 def test_snapshot_is_shared_and_never_saved_or_broadcast(tmp_path):
@@ -34,6 +45,8 @@ def test_snapshot_is_shared_and_never_saved_or_broadcast(tmp_path):
         wait_for(lambda: spawner.procs, what="Fake-Worker")
         proc = spawner.procs[0]
         proc.binding()
+        wait_for_export(client, mid, "report")
+        wait_for_export(client, mid, "confirmation", None)
         state, files = get_state(client, mid), data_files(tmp_path)
         assert files
         start = Barrier(4)
