@@ -663,19 +663,30 @@ def read_label_sources(live, label_dir, rules_path, sources):
                 if c["kind"] == "live"}
     reports, confirmed = {}, {}
     errors = []
+    duplicate_match = False
     for folder in ("reports", "confirmations"):
+        first_paths = {}
         for path in sorted((live / "app" / folder).glob("*.json")):
             try:
                 sources.record(path)
                 raw = read_json(path)
+                match_id = raw["match_id"]
+                if match_id in first_paths:
+                    first_path = first_paths[match_id]
+                    errors.append(f"{path}: Doppelte match_id {match_id!r} in {first_path.name} und {path.name}")
+                    duplicate_match = True
+                    continue
+                first_paths[match_id] = path
                 if folder == "reports":
-                    reports[raw["match_id"]] = raw
+                    reports[match_id] = raw
                 else:
                     for dart in raw["darts"]:
                         if dart.get("capture"):
                             confirmed[dart["capture"]["row_id"]] = dart
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 errors.append(f"{path}: {exc}")
+    if duplicate_match:
+        return None, errors
     return (existing, confirmed, reports, load_rules(rules_path)), errors
 
 
@@ -715,6 +726,8 @@ def run(live, calibration, label_dir, out):
                  Path(sys.modules["localdarts_vision.live"].__file__)):
         sources.record(path)
     labels, label_errors = read_label_sources(live, label_dir, repo / "pk16j_truth_rules.json", sources)
+    if labels is None:
+        raise SystemExit("\n".join(label_errors))
     for cid in CAMS:
         sources.record(calibration / cid / "board.json")
     cal = load_calibrations(calibration)
