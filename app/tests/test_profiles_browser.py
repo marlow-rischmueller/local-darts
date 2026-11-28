@@ -98,6 +98,7 @@ def test_tv_preference_quickstart_and_archive_check(page, server):
     assert {key: config[key] for key in ben["prefs"]} == ben["prefs"]
 
     open_start(page, server, "?reload=archive")
+    set_field(page, "#new [name=profile2]", ben["profile_id"])
     page.click("#profiles-open")
     page.wait("document.getElementById('profiles-dialog').open && !document.getElementById('profile-fields').disabled")
     set_field(page, "#profile-edit", ben["profile_id"])
@@ -105,7 +106,23 @@ def test_tv_preference_quickstart_and_archive_check(page, server):
     page.wait("document.getElementById('profile-archive').textContent === 'Reaktivieren'")
     page.click("#profiles-close")
     assert page.js(f"!Array.from(document.forms.new.profile1.options).some(o => o.value === '{ben['profile_id']}')")
+    assert_archived_slot_blocks_start(page, server)
+
+    open_start(page, server, "?reload=last-with-archive")
     page.click("#start-last")
     page.wait("document.getElementById('start-msg').textContent.includes('archiviert')")
+    assert_archived_slot_blocks_start(page, server)
+    set_field(page, "#new [name=profile2]", "")
+    set_field(page, "#new [name=p2]", "Ersatz")
+    page.click("#start-play")
+    replacement = started_config(page, server)
+    assert replacement["players"] == ["Spieler 1", "Ersatz", "Anna"]
+    assert replacement["profiles"] == {"Spieler 1": None, "Ersatz": None, "Anna": anna["profile_id"]}
+
+
+def assert_archived_slot_blocks_start(page, server):
+    assert page.js("document.forms.new.profile2.selectedOptions[0].textContent") == "Profil archiviert – bitte neu wählen"
+    assert page.js("['start-play', 'start-last', 'start-preferred'].every(id => document.getElementById(id).disabled)")
+    page.js("document.forms.new.requestSubmit()")
     assert page.js("document.getElementById('game').hidden")
     assert len(call(server, "GET", "/api/matches")["matches"]) == 1
