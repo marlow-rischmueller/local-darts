@@ -444,3 +444,17 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Löschung ohne Freigabe). Angenommen und dokumentiert; Auswertewerkzeuge sollen doppelte Berichte je Spiel weiter laut
   ablehnen (`pk16j_replay`) – `autofreigabe_replay` entsprechend nachziehen (T4). UI-Frist gilt erst, wenn keine Exportart mehr
   `pending` ist (Review 6, Befund 2) – UI-Änderung, Prüfung per Tests + Manager-Diff.
+
+## E-88 (28.11.2026, Manager): F3.2a – E-45-Ursachenanalyse nach zwei negativen Reviews
+- Befunde Review 1+2 sind dieselben zwei Muster: (a) UI-Startsperre hängt an der Aktualität des Profilkatalogs im Browser
+  (Archivieren/Löschen während einer anderen Ansicht → Platz fällt still weg); (b) Backup-Prüfung vergleicht einzelne Felder
+  Profil ↔ letzter Logeintrag, jede Runde findet ein weiteres Feld/einen weiteren Widerspruch.
+- Entscheidung: (a) Der Start sendet **immer** alle belegten Plätze unverändert (Gast-Name oder Profil-UUID), nie gekürzt; der Server
+  ist die einzige Prüfinstanz und lehnt unbekannte/archivierte Profile mit 409 und Platzangabe ab; die UI zeigt das am Platz an.
+  Der Katalog dient nur der Anzeige. (b) Backup-Prüfung als vollständige Invariante: `profile_log` je Profil chronologisch falten
+  (jedes `old_json` = vorheriger Stand, erster Eintrag = Anlage), abgeleitete Felder (`name_key`) mit derselben Funktion neu
+  berechnen, Ergebnis spaltengleich zur Tabelle (inkl. `created_at`), Eindeutigkeit der Schlüssel über alle Profile inkl. archivierter;
+  sonst nicht wiederherstellbar mit Grund. Gleiche Prüfung beim Öffnen des Stores nicht nötig (dort schreibt nur die API).
+- Verworfen: weitere Einzelfeldvergleiche bzw. weitere Client-Sperren (Flickwerk, E-45); Profil-Log ganz aus der Backup-Prüfung
+  nehmen (Nutzer erwartet nachvollziehbare Profilhistorie, PROF-001).
+
