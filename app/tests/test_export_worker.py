@@ -12,7 +12,8 @@ import pytest
 
 from localdarts.server import Settings, create_app
 from localdarts.server import confirmation, report
-from localdarts.storage import EventStore
+from helpers import config
+from localdarts.storage import EventStore, GameSession
 from test_live_bridge import Spawner, Tick, wait_for
 from test_server_support import SAME, command, dart, get_state, make_client, new_match, ok
 
@@ -259,6 +260,8 @@ def test_abandoned_writer_cannot_replace_the_new_instances_export(tmp_path, monk
     old_exports = old.state.matches.exports
     entered, release = threading.Event(), threading.Event()
     original = report.os.fsync
+    replace = report.os.replace
+    replaced_by = []
 
     def fsync(fd):
         original(fd)
@@ -267,6 +270,12 @@ def test_abandoned_writer_cannot_replace_the_new_instances_export(tmp_path, monk
             assert release.wait(8)
 
     monkeypatch.setattr(report.os, "fsync", fsync)
+
+    def record_replace(source, destination):
+        replace(source, destination)
+        replaced_by.append(threading.current_thread())
+
+    monkeypatch.setattr(report.os, "replace", record_replace)
     path = tmp_path / "reports" / "same.json"
     try:
         with make_client(old) as client:
@@ -277,19 +286,77 @@ def test_abandoned_writer_cannot_replace_the_new_instances_export(tmp_path, monk
             response = client.post(f"/api/matches/{mid}/resume", json={}, headers=SAME)
             assert response.status_code == 200
             final = ok(command(client, mid, "abort"))
-            wait_for(lambda: export_status(client, mid).get("report") == "saved", what="neuer Schreiber")
-            newer = path.read_bytes()
-            assert json.loads(newer)["result"] == final
+            wait_for(lambda: export_status(client, mid).get("reason") == "previous_exporter_running",
+                     what="neuer Schreiber wartet")
             release.set()
             old_exports._thread.join(2)
             assert not old_exports._thread.is_alive()
-            assert path.read_bytes() == newer
+            wait_for(lambda: export_status(client, mid).get("report") == "saved", what="neuer Schreiber")
+            assert json.loads(path.read_bytes())["result"] == final
+            assert old_exports._thread not in replaced_by
             assert export_status(client, mid)["report"] == "saved"
             assert old_exports.status(mid)["report"] != "saved"
             assert not list(path.parent.glob("*.tmp"))
     finally:
         release.set()
         old_exports._thread.join(2)
+
+
+def test_new_writer_waits_for_old_replace_then_exports_latest_match(tmp_path, monkeypatch):
+    app_module = importlib.import_module("localdarts.server.app")
+    monkeypatch.setattr(app_module, "EXPORT_DRAIN_TIMEOUT_S", 0.15)
+    old = create_app(Settings(data_dir=tmp_path))
+    old_thread = old.state.matches.exports._thread
+    entered, release = threading.Event(), threading.Event()
+    path = tmp_path / "reports" / "same.json"
+    original = report.os.replace
+    writes = []
+
+    def replace(source, destination):
+        if threading.current_thread() is old_thread:
+            entered.set()
+            assert release.wait(8)
+        original(source, destination)
+        writes.append((threading.current_thread(), destination.name))
+
+    monkeypatch.setattr(report.os, "replace", replace)
+    try:
+        with make_client(old) as client:
+            mid = new_match(client, match_id="same", players=["A"])["match_id"]
+            assert entered.wait(2)
+        assert old_thread.is_alive()
+        alias = tmp_path / "sub"
+        alias.mkdir()
+        second = create_app(Settings(data_dir=alias / ".."))
+        with make_client(second) as client:
+            response = client.post(f"/api/matches/{mid}/resume", json={}, headers=SAME)
+            assert response.status_code == 200
+            final = ok(command(client, mid, "abort"))
+
+            def waiting_or_saved():
+                status = export_status(client, mid)
+                if status.get("reason") or status.get("report") == "saved":
+                    return status
+
+            wait_for(waiting_or_saved, what="Wartestatus oder vorzeitiger Austausch")
+            during = export_status(client, mid)
+            # Dieser neue DB-Stand hat keinen Auftrag in der App. Die erneute Erfassung muss ihn finden.
+            GameSession.start(second.state.matches.store, config(("B",), match_id="late"), 1.0)
+            writes_while_blocked = list(writes)
+            release.set()
+            old_thread.join(2)
+            assert not old_thread.is_alive()
+            wait_for(lambda: export_status(client, mid)["report"] == "saved", what="neuer Export")
+            assert json.loads(path.read_bytes())["result"] == final
+            assert during == {"report": "pending", "confirmation": "pending",
+                              "reason": "previous_exporter_running"}
+            assert writes_while_blocked == []
+            wait_for(lambda: export_status(client, "late")["report"] == "saved", what="Spiel erneut erfasst")
+            new_thread = second.state.matches.exports._thread
+            assert writes == [(old_thread, "same.json"), (new_thread, "same.json"), (new_thread, "late.json")]
+    finally:
+        release.set()
+        old_thread.join(2)
 
 
 def test_blocked_export_read_leaves_bridge_and_http_free(tmp_path, monkeypatch):

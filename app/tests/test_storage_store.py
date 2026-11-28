@@ -62,6 +62,40 @@ def test_pk02_journal_mode_is_wal(tmp_path):
         store.close()
 
 
+def test_store_rejects_open_when_sqlite_cannot_enable_wal(tmp_path, monkeypatch):
+    connect = sqlite3.connect
+
+    class WithoutWal(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == "PRAGMA journal_mode=WAL":
+                sql = "PRAGMA journal_mode=DELETE"
+            return super().execute(sql, *args)
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *args, **kwargs: connect(*args, factory=WithoutWal, **kwargs))
+    with pytest.raises(StorageError, match=r"WAL.*delete"):
+        EventStore(tmp_path / "without-wal.db").close()
+
+
+def test_export_connection_enables_query_only_before_transaction(tmp_path, monkeypatch):
+    store, _, _ = filled_store(tmp_path)
+    connect = sqlite3.connect
+    query_only_at_begin = []
+
+    class ObserveSnapshot(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == "BEGIN":
+                query_only_at_begin.append(super().execute("PRAGMA query_only").fetchone()[0])
+            return super().execute(sql, *args)
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *args, **kwargs: connect(*args, factory=ObserveSnapshot, **kwargs))
+    try:
+        with store.read_snapshot() as snapshot:
+            assert snapshot.load_events("s-1")
+        assert query_only_at_begin == [1]
+    finally:
+        store.close()
+
+
 def test_pk02_schema_version_stable_across_reopen(tmp_path):
     """DATA-BASE-002: Schemaversion ist eine ganze Zahl >= 1 und bleibt über Neuöffnen gleich."""
     store, _, _ = filled_store(tmp_path)
