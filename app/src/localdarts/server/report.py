@@ -6,6 +6,7 @@ import json
 import hashlib
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
@@ -108,7 +109,10 @@ def report_filename(match_id: str) -> str:
     return safe_id + ".json"
 
 
-def save_report(directory: Path, report: dict) -> None:
+def save_report(directory: Path, report: dict, *, cancelled: Callable[[], bool]) -> bool:
+    """Ersetzt die Zieldatei atomar, solange der Export noch veröffentlicht werden darf."""
+    if cancelled():
+        return False
     directory.mkdir(parents=True, exist_ok=True)
     filename = report_filename(report["match_id"])
     destination = directory / filename
@@ -118,6 +122,10 @@ def save_report(directory: Path, report: dict) -> None:
             json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
             stream.flush()
             os.fsync(stream.fileno())
+        if cancelled():
+            return False
+        # Ab hier lässt sich ein bereits laufender Dateiaustausch nicht mehr abbrechen.
         os.replace(temporary, destination)
+        return True
     finally:
         temporary.unlink(missing_ok=True)

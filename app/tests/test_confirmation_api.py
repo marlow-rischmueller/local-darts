@@ -391,11 +391,11 @@ def test_older_export_cannot_overwrite_a_newer_database_state(client, tmp_path, 
     original_save = conf.save_report
     entered, release = threading.Event(), threading.Event()
 
-    def gated(directory, document):
+    def gated(directory, document, *, cancelled):
         if document["meta"]["dart_model"] == "old" and not entered.is_set():
             entered.set()
             assert release.wait(5), "probe timeout"
-        return original_save(directory, document)
+        return original_save(directory, document, cancelled=cancelled)
 
     monkeypatch.setattr(conf, "save_report", gated)
     errors: list = []

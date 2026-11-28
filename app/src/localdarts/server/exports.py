@@ -29,17 +29,13 @@ class Exports:
         self._results: dict[str, dict[str, str | None]] = {}
         self._report_seqs: dict[str, int] = {}
         self._deadline: float | None = None
-        self._thread = threading.Thread(target=self._run, name="localdarts-export", daemon=True)
+        self._thread = threading.Thread(target=self._drain, name="localdarts-export", daemon=True)
 
     def start(self) -> None:
-        try:
-            # Auch ältere oder veraltete Dateien aus einer früheren Sitzung werden aus SQLite ersetzt.
-            for match_id in self._store.match_ids():
-                self.request(match_id)
-            self._thread.start()
-        except BaseException:
-            self._store.close()
-            raise
+        # Auch ältere oder veraltete Dateien aus einer früheren Sitzung werden aus SQLite ersetzt.
+        for match_id in self._store.match_ids():
+            self.request(match_id)
+        self._thread.start()
 
     def stop(self, timeout: float) -> None:
         with self._changed:
@@ -91,13 +87,6 @@ class Exports:
     def _expired(self) -> bool:
         return self._deadline is not None and time.monotonic() >= self._deadline
 
-    def _run(self) -> None:
-        try:
-            self._drain()
-        finally:
-            # Auch bei einem hängenden SQLite-Lesezugriff bleibt die Wartefrist des Servers begrenzt.
-            self._store.close()
-
     def _drain(self) -> None:
         while True:
             with self._changed:
@@ -107,48 +96,37 @@ class Exports:
                 match_id = next(iter(self._pending))
                 jobs = self._pending.pop(match_id)
                 self._active_match, self._active = match_id, jobs.copy()
-            self._export(match_id, jobs)
+            if "report" in jobs:
+                self._export_report(match_id)
+            if not self._expired():
+                self._export_confirmation(match_id)
 
-    def _export(self, match_id: str, jobs: set[str]) -> None:
+    def _export_report(self, match_id: str) -> None:
         try:
-            if not self._store.lock.acquire(timeout=confirmation.READ_LOCK_TIMEOUT_S):
-                raise TimeoutError("SQLite-Stand für Export konnte nicht rechtzeitig gelesen werden")
-            try:
-                if self._expired():
-                    return
-                events = self._store.load_events(match_id)
-                annotations = self._store.load_annotations(match_id)
-            finally:
-                self._store.lock.release()
-        except Exception:
-            _logger.exception("Exportdaten nicht lesbar (Spiel %s)", match_id)
-            for kind in jobs:
-                self._finished(match_id, kind, "not_saved")
-            return
-
-        if "report" in jobs and not self._expired():
-            try:
-                document = report.build_report(events)
-                if self._expired():
-                    return
-                report.save_report(self._report_dir, document)
-            except Exception:
-                _logger.exception("Berichtsexport fehlgeschlagen (Spiel %s)", match_id)
-                self._finished(match_id, "report", "not_saved")
-            else:
+            with self._store.read_snapshot() as snapshot:
+                events = snapshot.load_events(match_id)
+            if self._expired():
+                return
+            document = report.build_report(events)
+            if report.save_report(self._report_dir, document, cancelled=self._expired):
                 self._finished(match_id, "report", "saved", events[-1].seq)
+        except Exception:
+            _logger.exception("Berichtsexport fehlgeschlagen (Spiel %s)", match_id)
+            self._finished(match_id, "report", "not_saved")
 
-        if not self._expired():
-            status = None
-            if any(a.kind != "capture_link" for a in annotations):
-                try:
-                    document = confirmation.build_confirmation(events, annotations, generated_at=self._clock())
-                    if self._expired():
-                        return
-                    confirmation.save_report(self._confirmation_dir, document)
-                except Exception:
-                    _logger.exception("Bestätigungsexport fehlgeschlagen (Spiel %s)", match_id)
-                    status = "not_saved"
-                else:
-                    status = "saved"
-            self._finished(match_id, "confirmation", status)
+    def _export_confirmation(self, match_id: str) -> None:
+        try:
+            with self._store.read_snapshot() as snapshot:
+                annotations = snapshot.load_annotations(match_id)
+                events = snapshot.load_events(match_id) if any(a.kind != "capture_link" for a in annotations) else None
+            if self._expired():
+                return
+            if events is None:
+                self._finished(match_id, "confirmation", None)
+                return
+            document = confirmation.build_confirmation(events, annotations, generated_at=self._clock())
+            if confirmation.save_report(self._confirmation_dir, document, cancelled=self._expired):
+                self._finished(match_id, "confirmation", "saved")
+        except Exception:
+            _logger.exception("Bestätigungsexport fehlgeschlagen (Spiel %s)", match_id)
+            self._finished(match_id, "confirmation", "not_saved")
