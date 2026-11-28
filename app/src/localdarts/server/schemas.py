@@ -20,9 +20,8 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
-from localdarts.game.config import MAX_PLAYERS, PROFILE_ID_PATTERN, START_SCORES
-
-from .profile_avatars import AVATAR_KEYS, DEFAULT_AVATAR
+from localdarts.game.config import MAX_PLAYERS, PROFILE_ID_PATTERN
+from localdarts.profile_fields import DEFAULT_AVATAR, DEFAULT_PROFILE_PREFS
 
 _RESERVED_PREFIXES = ("resume:", "sys:", "live:")
 
@@ -40,51 +39,36 @@ Position = tuple[float, float]
 Revision = Annotated[int, Field(ge=0)]
 Player = Annotated[str, Field(min_length=1, max_length=64)]
 
+# Die Leerzeichen von JavaScripts String.trim(), einschließlich BOM.
+_GUEST_WHITESPACE = (
+    "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006"
+    "\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+
+def _trim_guest(value):
+    return value.strip(_GUEST_WHITESPACE) if isinstance(value, str) else value
+
+
+GuestName = Annotated[Player, BeforeValidator(_trim_guest)]
+_GUEST_NAME = TypeAdapter(GuestName)
+_PLAYER_NAME = TypeAdapter(Player)
+
 
 class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False, frozen=True)
 
 
-def _trim(value):
-    return value.strip() if isinstance(value, str) else value
-
-
-def _avatar(value: str) -> str:
-    if value not in AVATAR_KEYS:
-        raise ValueError("Unbekannter Avatar")
-    return value
-
-
-ProfileName = Annotated[Player, Field(max_length=24), BeforeValidator(_trim)]
-Avatar = Annotated[str, AfterValidator(_avatar)]
-ProfileGoal = Annotated[int, Field(ge=1, le=20)]
-
-
-class ProfilePrefs(_Body):
-    start_score: int = 501
-    in_rule: InRule = InRule.STRAIGHT
-    out_rule: OutRule = OutRule.DOUBLE
-    legs_to_win_set: ProfileGoal = 1
-    sets_to_win_match: ProfileGoal = 1
-
-    @field_validator("start_score")
-    @classmethod
-    def allowed_score(cls, value: int) -> int:
-        if value not in START_SCORES:
-            raise ValueError("Ungültiger Startwert")
-        return value
-
-
 class NewProfile(_Body):
-    name: ProfileName
-    avatar: Avatar = DEFAULT_AVATAR
-    prefs: ProfilePrefs = ProfilePrefs()
+    name: str
+    avatar: str = DEFAULT_AVATAR
+    prefs: dict = Field(default_factory=dict)
 
 
 class ProfilePatch(_Body):
-    name: ProfileName | None = None
-    avatar: Avatar | None = None
-    prefs: ProfilePrefs | None = None
+    name: str | None = None
+    avatar: str | None = None
+    prefs: dict | None = None
     archived: bool | None = None
 
     @model_validator(mode="after")
@@ -114,7 +98,7 @@ class ReferenceRecaptureRequest(_Body):
 
 class LineupSlot(_Body):
     slot: Annotated[int, Field(ge=1, le=MAX_PLAYERS)]
-    guest_name: Player | None = None
+    guest_name: GuestName | None = None
     profile_id: Annotated[str, Field(pattern=f"^{PROFILE_ID_PATTERN}$")] | None = None
 
     @model_validator(mode="after")
@@ -126,14 +110,14 @@ class LineupSlot(_Body):
 
 
 class NewMatch(_Body):
-    players: Annotated[list[Player], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
+    players: Annotated[list[str], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
     start_score: int = 501
     in_rule: InRule = InRule.STRAIGHT
     out_rule: OutRule = OutRule.DOUBLE
     legs_to_win_set: int = 1
     sets_to_win_match: int = 1
     match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
-    profiles: Annotated[dict[Player, str | None], Field(max_length=MAX_PLAYERS)] | None = None
+    profiles: Annotated[dict[str, str | None], Field(max_length=MAX_PLAYERS)] | None = None
     lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
     use_profile_prefs: bool = False
 
@@ -157,19 +141,24 @@ class NewMatch(_Body):
         """ValueError, wenn der Spielkern die Konfiguration ablehnt."""
         if self.players is None:
             raise ValueError("Aufstellung muss im Store aufgelöst werden")
+        assignments = self.profiles if self.profiles is not None else dict.fromkeys(self.players)
+        if assignments.keys() != set(self.players):
+            raise ValueError("Profilzuordnung muss alle Spieler enthalten")
+        players = tuple((_GUEST_NAME if assignments[name] is None else _PLAYER_NAME).validate_python(name)
+                        for name in self.players)
         return MatchConfig(
             match_id=match_id,
-            players=tuple(self.players),
+            players=players,
             start_score=self.start_score,
             in_rule=self.in_rule,
             out_rule=self.out_rule,
             legs_to_win_set=self.legs_to_win_set,
             sets_to_win_match=self.sets_to_win_match,
-            profiles=self.profiles if self.profiles is not None else dict.fromkeys(self.players),
+            profiles={name: assignments[original] for name, original in zip(players, self.players, strict=True)},
         )
 
     def rule_data(self) -> dict:
-        return self.model_dump(mode="json", include=set(ProfilePrefs.model_fields))
+        return self.model_dump(mode="json", include=set(DEFAULT_PROFILE_PREFS))
 
 
 class RecordDartBody(_Body):

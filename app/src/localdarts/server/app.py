@@ -21,14 +21,14 @@ from pydantic import ValidationError
 
 from localdarts.game import MatchStatus, MatchView, OperatingMode
 from localdarts.live import LiveBridge
+from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
-from localdarts.storage.profiles import ProfileError, ProfileSlotError
+from localdarts.storage.profiles import DuplicatePlayers, ProfileError, ProfileSlotError
 
 from .hub import Hub, Subscription
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
 from .data_dir_lock import lock_data_dir
 from .exports import Exports
-from .profile_avatars import AVATARS
 from .report import build_report, profile_statistics, report_filename, statistics_csv, statistics_from_events
 from .schemas import ANNOTATION, COMMAND, DeleteProfile, NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest
 from .security import SecurityMiddleware
@@ -162,6 +162,8 @@ class Matches:
                     match = self.store.create_lineup(match_id, slots, body.rule_data(), self.clock(),
                                                      use_profile_prefs=body.use_profile_prefs)
                     session = GameSession(self.store, match)
+            except DuplicatePlayers:
+                raise HTTPException(422, "duplicate_players") from None
             except ValueError:
                 raise _invalid() from None
             self._sessions[match_id] = session
@@ -342,6 +344,10 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         if isinstance(exc, ProfileSlotError):
             return JSONResponse({"detail": reason, "slot": exc.slot, "reason": exc.reason}, 409)
         return JSONResponse({"detail": reason}, 404 if reason == "profile_not_found" else 409)
+
+    @app.exception_handler(InvalidProfile)
+    async def invalid_profile(_request, _exc) -> JSONResponse:
+        return JSONResponse({"detail": "invalid_request"}, 422)
 
     @app.get("/api/health")
     def health() -> dict:
