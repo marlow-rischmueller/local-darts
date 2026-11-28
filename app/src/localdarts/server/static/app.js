@@ -261,6 +261,9 @@ function exportNotice(status) {
     if (status?.[kind] === "pending") notices.push(`${label} steht aus.`);
     if (status?.[kind] === "not_saved") notices.push(`${label} nicht gespeichert. JSON-Download verfügbar.`);
   }
+  if (status?.reason === "match_id_case_conflict") {
+    notices.push("Gespeicherte Spiel-IDs unterscheiden sich nur in der Groß- und Kleinschreibung.");
+  }
   if (status?.stop_timed_out) notices.push("Exportfrist beim Serverstopp abgelaufen.");
   return notices.join(" ");
 }
@@ -269,29 +272,59 @@ function readExportStatus(matchId) {
   return api("GET", `/api/matches/${encodeURIComponent(matchId)}/export-status`);
 }
 
-let exportTimer, exportWatch;
+const EXPORT_STATUS_INTERVAL_MS = 1000;
+const EXPORT_STATUS_BACKOFF_MAX_MS = 30000;
+
+function hasExportStatus(status, value) {
+  return status.report === value || status.confirmation === value;
+}
+
+function pollExportStatus(matchId, update) {
+  let timer;
+  let stopped = false;
+  let delay = EXPORT_STATUS_INTERVAL_MS;
+
+  async function refresh() {
+    let retry = true;
+    try {
+      const response = await readExportStatus(matchId);
+      if (stopped) return;
+      if (response.code === 404) {
+        update({ matchMissing: true });
+        return;
+      }
+      if (response.code === 200) {
+        if (!update(response.data)) return;
+        retry = hasExportStatus(response.data, "not_saved");
+      }
+    } catch { /* Beim nächsten Takt erneut versuchen. */ }
+    if (stopped) return;
+    if (!retry) delay = EXPORT_STATUS_INTERVAL_MS;
+    timer = setTimeout(refresh, delay);
+    if (retry) delay = Math.min(delay * 2, EXPORT_STATUS_BACKOFF_MAX_MS);
+  }
+
+  timer = setTimeout(refresh, delay);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
+let stopWatchingExport;
 function watchExports(matchId) {
-  clearTimeout(exportTimer);
-  const watch = exportWatch = Symbol();
+  stopWatchingExport?.();
+  stopWatchingExport = null;
   app.exports = null;
   const notice = $("export-notice");
   show(notice, "");
   if (!matchId) return;
-
-  async function refresh() {
-    try {
-      const response = await readExportStatus(matchId);
-      if (exportWatch !== watch || response.code !== 200) return;
-      app.exports = response.data;
-      const text = exportNotice(app.exports);
-      if (notice.textContent !== text) show(notice, text);
-    } catch { /* Beim nächsten Takt erneut versuchen. */ }
-    finally {
-      if (exportWatch === watch) exportTimer = setTimeout(refresh, 1000);
-    }
-  }
-
-  exportTimer = setTimeout(refresh, 1000);
+  stopWatchingExport = pollExportStatus(matchId, (status) => {
+    app.exports = status;
+    const text = exportNotice(status);
+    if (notice.textContent !== text) show(notice, text);
+    return true; // Die offene Ansicht beobachtet auch künftige Exporte.
+  });
 }
 
 // Erfolgreiche Exporte verlassen die Liste. Fehlermeldungen bleiben für diese Seite sichtbar.
@@ -312,30 +345,14 @@ function watchFinishedExport(matchId) {
   finishedExports.set(matchId, app.matchId === matchId ? app.exports : null);
   showFinishedExports();
 
-  async function refresh() {
-    try {
-      const response = await readExportStatus(matchId);
-      if (response.code === 404) {
-        finishedExports.set(matchId, { matchMissing: true });
-        showFinishedExports();
-        return;
-      }
-      if (response.code === 200) {
-        const status = response.data;
-        const pending = status.report === "pending" || status.confirmation === "pending";
-        if (pending || status.report === "not_saved" || status.confirmation === "not_saved") {
-          finishedExports.set(matchId, status);
-        } else {
-          finishedExports.delete(matchId);
-        }
-        showFinishedExports();
-        if (!pending) return;
-      }
-    } catch { /* Beim nächsten Takt erneut versuchen. */ }
-    setTimeout(refresh, 1000);
-  }
-
-  setTimeout(refresh, 1000);
+  pollExportStatus(matchId, (status) => {
+    const pending = hasExportStatus(status, "pending");
+    const failed = hasExportStatus(status, "not_saved");
+    if (status.matchMissing || pending || failed) finishedExports.set(matchId, status);
+    else finishedExports.delete(matchId);
+    showFinishedExports();
+    return pending || failed;
+  });
 }
 
 function invalidateLiveStatus() {
