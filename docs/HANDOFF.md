@@ -299,7 +299,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **T3 FERTIG `71e4fa4`** (Codex frisch, `t3-impl-1.md`; Manager-Diff + 8 App-Dateien seriell grün: logging 5, export 18, server_api 112, live501_tools 21, autostart 10, hw_sitzung_tools 4, confirmation_api 63, live_bridge 71). Root-/Uvicorn-Logs über begrenzte Queue; hängendes stderr blockiert weder Threads noch Prozessende.
 - **T4 FERTIG `6d1dbda`** (Codex frisch; Manager 14/14, Diff). Bestand: 0 Duplikate.
 - P1.3: Messung der Häufigkeit braucht gezielte Lichtwechsel → nach HW1 (A10–A13), nicht SIMULIERT vorziehen.
-- **Laufend:** S1 Codex frisch Sol high (`s1-impl-1.md`, Worktree `.local/worktrees/s1`, commitet im Worktree). Danach Review frische Session, Manager App-Suite + Node seriell. Dann wackelnde Browsertests, F3.x. HW1 wartet auf „HW1 bereit“.
+- **S1 IMPL fertig** (Codex Sol high, `s1-impl-1.md`): `2e65bce` Tests, `9367cd6` Umsetzung, Manager-Fix `2e2d271` (Echt-DB liegt unter `live501/app/`; Orakel mit temporärer Kopie der echten DB grün, Original unverändert). Bench 500×155: 53,7 → 4,8 s (SIMULIERT), Faktor 2×Events 4,01 → 1,98.
+- **Laufend:** S1-Review frische Session (`s1-review-1.md`), parallel Manager App-Suite + Node seriell im Worktree `s1` (`.local/verify-s1/`). HW1 wartet auf „HW1 bereit“.
 - Speicher (28.11.): C: 29 GB frei; Plan `docs/analysen/speicher-bereinigung-2026-11-28.md` (≈ 70 GB Test-Temp aus eigenem `--basetemp` je Datei, 13,4 GB `pk16j` audit-inputs). Gruppe 1 freigegeben und gelöscht (frei 99,8 GB); Rest bleibt bis Gesamtprüfung `.local`. Ab sofort kein eigenes `--basetemp`.
 - **Reihenfolge danach:** HW1-Werkzeug (Codex, `.local/prompts/hw1-tool-1.md`, Worktree `hw1`) → T2-Review frisch → HW1-Werkzeug Manager-Prüfung + Merge → T1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
