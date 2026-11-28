@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import random
 import sqlite3
 import subprocess
+from contextlib import closing
+from dataclasses import replace
 
 import pytest
 
 from helpers import GameDriver, config
-from localdarts.game import Source
+from localdarts.game import Match, Source
 from localdarts.storage import CorruptDatabaseError, EventStore, StorageError
 from test_storage_support import count_rows, norm, sha256, types_of
 import copy
@@ -49,6 +52,94 @@ def test_pk02_roundtrip_events_and_state(tmp_path):
         assert reopened.load_match("s-1").state() == game.view
     finally:
         reopened.close()
+
+
+def test_create_rejects_review_counterexample_without_writing(tmp_path):
+    cfg = replace(config(("Anna",)), profiles={"Anna": None})
+    started, = Match.start(cfg, 1.0).events
+    wrong = replace(started, data={**cfg.to_data(), "players": ["Anna", "Ben"]})
+    with closing(EventStore(tmp_path / "review.db")) as store:
+        with pytest.raises(StorageError, match="Startereignis"):
+            store.create_match(cfg, (wrong,))
+        assert store.match_ids() == ()
+        store.create_match(cfg, (started,))
+        assert store.load_match(cfg.match_id).events == (started,)
+
+
+def test_only_absent_profiles_means_legacy_guests(tmp_path):
+    cfg = config(("Anna",))
+    legacy, = Match.start(cfg, 1.0).events
+    explicit_null = replace(legacy, data={**cfg.to_data(), "profiles": None})
+    assert Match.replay((legacy,)).state().profiles is None
+    with pytest.raises(ValueError, match="Profil"):
+        Match.replay((explicit_null,))
+    with closing(EventStore(tmp_path / "legacy.db")) as store:
+        with pytest.raises(StorageError, match="Startereignis"):
+            store.create_match(cfg, (explicit_null,))
+        assert store.match_ids() == ()
+        store.create_match(cfg, (legacy,))
+        assert store.load_match(cfg.match_id).events == (legacy,)
+
+
+def test_property_accepted_initial_logs_reload_with_the_same_config(tmp_path):
+    """Variiert Teilnehmer, Zuordnungen, Konfiguration und mitgelieferte Folgeevents."""
+    rng = random.Random(20261129)
+    variants = ("original", "players_extra", "players_reordered", "players_text", "players_number",
+                "profiles_short", "profiles_null", "wrong_id", "wrong_score", "wrong_rule",
+                "wrong_legs", "wrong_type")
+    with closing(EventStore(tmp_path / "property.db")) as store:
+        profiles = {
+            name: store.create_profile({"name": name, "avatar": "target", "prefs": {}}, 1.0)["profile_id"]
+            for name in ("Anna", "Ben", "Cem", "Doro")
+        }
+        accepted = []
+        for index in range(120):
+            variant = variants[index % len(variants)]
+            players = tuple(rng.sample(list(profiles), rng.randint(2, 4)))
+            assigned = ({name: rng.choice([profiles[name], None]) for name in players}
+                        if (index // len(variants)) % 2 else None)
+            cfg = replace(config(players, match_id=f"match-{index}", start_score=rng.choice((301, 501, 701))),
+                          profiles=assigned)
+            game = GameDriver(cfg)
+            game.throws("S1", "T20")
+            started, *following = game.match.events
+            data = cfg.to_data()
+            match variant:
+                case "players_extra":
+                    data["players"].append("Gast")
+                case "players_reordered":
+                    data["players"].reverse()
+                case "players_text":
+                    data["players"] = "".join(players)
+                case "players_number":
+                    data["players"][0] = 3
+                case "profiles_short":
+                    data["profiles"] = {players[0]: None}
+                case "profiles_null":
+                    data["profiles"] = None
+                case "wrong_id":
+                    data["match_id"] = "anderes-match"
+                case "wrong_score":
+                    data["start_score"] = 301 if cfg.start_score != 301 else 501
+                case "wrong_rule":
+                    data["in_rule"] = "UNGÜLTIG"
+                case "wrong_legs":
+                    data["legs_to_win_set"] = 0
+                case "wrong_type":
+                    following[-1] = replace(following[-1], type="UNGÜLTIG")
+            events = (replace(started, data=data), *following)
+            try:
+                store.create_match(cfg, events)
+            except StorageError:
+                assert variant != "original"
+            else:
+                loaded = store.load_match(cfg.match_id)
+                assert loaded.events == events
+                assert loaded.state() == game.view
+                assert variant == "original"
+                accepted.append(cfg.match_id)
+        assert len(accepted) == 120 // len(variants)
+        assert store.match_ids() == tuple(accepted)
 
 
 def test_pk02_journal_mode_is_wal(tmp_path):
