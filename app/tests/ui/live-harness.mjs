@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import * as board from "../../src/localdarts/server/static/board.js";
 import * as logic from "../../src/localdarts/server/static/logic.js";
 import * as correction from "../../src/localdarts/server/static/correction.js";
+import * as profiles from "../../src/localdarts/server/static/profiles_ui.js";
 
 class Element {
   constructor(tag = "div") {
@@ -101,9 +102,10 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/board\.js["'];?/m,
     "const { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } = board;");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/correction\.js["'];?/m, "const $1 = correction;");
+  source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/profiles_ui\.js["'];?/m, "const $1 = profiles;");
   const search = `?match=m1${requestTimeoutMs === null ? "" : `&request_timeout_ms=${requestTimeoutMs}`}`;
   const context = {
-    logic, board, correction, document, location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
+    logic, board, correction, profiles, document, location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
     URL, URLSearchParams, AbortController, WebSocket: Socket,
     history: { replaceState() {} },
     crypto: { randomUUID },

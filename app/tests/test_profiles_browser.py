@@ -19,18 +19,26 @@ def set_field(page, selector, value):
     }})()""")
 
 
+def open_start(page, server, query=""):
+    url = f"{server}/{query}"
+    page.goto(url)
+    page.wait(f"""location.href === {json.dumps(url)} &&
+        !document.getElementById('start').hidden && !document.getElementById('profiles-open').disabled""")
+
+
 def started_config(page, server):
-    page.wait("!document.getElementById('game').hidden && document.querySelectorAll('#players .card').length > 0")
+    page.wait("""(!document.getElementById('game').hidden && document.querySelectorAll('#players .card').length > 0)
+                 || !document.getElementById('start-msg').hidden""")
+    assert not page.js("document.getElementById('game').hidden"), page.js("document.getElementById('start-msg').textContent")
     mid = page.js("new URLSearchParams(location.search).get('match')")
     return call(server, "GET", f"/api/matches/{mid}/config")
 
 
 def test_mobile_profile_creation_mixed_start_and_last_setup_after_rename(page, server):
     page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
-    page.goto(server + "/")
-    page.wait("!document.getElementById('profiles-open').disabled")
+    open_start(page, server)
     page.click("#profiles-open")
-    page.wait("document.getElementById('profiles-dialog').open")
+    page.wait("document.getElementById('profiles-dialog').open && !document.getElementById('profile-fields').disabled")
     set_field(page, "#profile-form [name=name]", "Anna")
     set_field(page, "#profile-form [name=avatar]", "star")
     set_field(page, "#profile-form [name=start_score]", "701")
@@ -41,7 +49,7 @@ def test_mobile_profile_creation_mixed_start_and_last_setup_after_rename(page, s
 
     [anna] = call(server, "GET", "/api/profiles")["profiles"]
     ben = call(server, "POST", "/api/profiles", {"name": "Ben"})
-    page.goto(server + "/?reload=players")
+    open_start(page, server, "?reload=players")
     page.wait("document.querySelectorAll('#new [name=profile1] option').length === 3")
     set_field(page, "#new [name=profile1]", anna["profile_id"])
     set_field(page, "#new [name=p2]", "Gast")
@@ -51,11 +59,12 @@ def test_mobile_profile_creation_mixed_start_and_last_setup_after_rename(page, s
     config = started_config(page, server)
     assert config["players"] == ["Anna", "Gast", "Ben"]
     assert config["profiles"] == {"Anna": anna["profile_id"], "Gast": None, "Ben": ben["profile_id"]}
-    page.wait("document.querySelectorAll('#players .profile-avatar').length === 2")
+    page.wait("[...document.querySelectorAll('#players .profile-avatar')].filter(n => n.textContent).length === 2")
+    assert page.js("document.querySelector('#players .profile-avatar').textContent") == "⭐"
     historical = page.js("location.href")
 
     call(server, "PATCH", f"/api/profiles/{anna['profile_id']}", {"name": "Annika"})
-    page.goto(server + "/?reload=last")
+    open_start(page, server, "?reload=last")
     page.wait("!document.getElementById('start-last').disabled")
     page.click("#start-last")
     recent = started_config(page, server)
@@ -64,7 +73,7 @@ def test_mobile_profile_creation_mixed_start_and_last_setup_after_rename(page, s
     assert recent["profiles"] == {"Annika": anna["profile_id"], "Gast": None, "Ben": ben["profile_id"]}
     assert recent["start_score"] == config["start_score"] == 501
     page.goto(historical)
-    page.wait("document.querySelectorAll('#players .profile-avatar').length === 2")
+    page.wait("[...document.querySelectorAll('#players .profile-avatar')].filter(n => n.textContent).length === 2")
     assert "Anna" in page.js("document.getElementById('players').textContent")
     assert "Annika" not in page.js("document.getElementById('players').textContent")
 
@@ -75,21 +84,22 @@ def test_tv_preference_quickstart_and_archive_check(page, server):
         "start_score": 701, "in_rule": "DOUBLE", "out_rule": "MASTER", "legs_to_win_set": 3,
         "sets_to_win_match": 2,
     }})
-    page.goto(server + "/")
+    open_start(page, server)
     page.wait("document.querySelectorAll('#new [name=profile1] option').length === 3")
     set_field(page, "#new [name=profile2]", ben["profile_id"])
     set_field(page, "#new [name=profile3]", anna["profile_id"])
     page.wait("!document.getElementById('start-preferred').disabled")
     page.js("document.getElementById('start-preferred').focus()")
-    page.cdp("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13)
+    assert page.js("document.activeElement.id") == "start-preferred"
+    page.cdp("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13, text="\r")
     page.cdp("Input.dispatchKeyEvent", type="keyUp", key="Enter", code="Enter", windowsVirtualKeyCode=13)
     config = started_config(page, server)
     assert config["players"] == ["Spieler 1", "Ben", "Anna"]
     assert {key: config[key] for key in ben["prefs"]} == ben["prefs"]
 
-    page.goto(server + "/?reload=archive")
-    page.wait("!document.getElementById('profiles-open').disabled")
+    open_start(page, server, "?reload=archive")
     page.click("#profiles-open")
+    page.wait("document.getElementById('profiles-dialog').open && !document.getElementById('profile-fields').disabled")
     set_field(page, "#profile-edit", ben["profile_id"])
     page.click("#profile-archive")
     page.wait("document.getElementById('profile-archive').textContent === 'Reaktivieren'")
