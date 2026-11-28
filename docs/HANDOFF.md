@@ -301,7 +301,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - P1.3: Messung der Häufigkeit braucht gezielte Lichtwechsel → nach HW1 (A10–A13), nicht SIMULIERT vorziehen.
 - **S1 IMPL fertig** (Codex Sol high, `s1-impl-1.md`): `2e65bce` Tests, `9367cd6` Umsetzung, Manager-Fix `2e2d271` (Echt-DB liegt unter `live501/app/`; Orakel mit temporärer Kopie der echten DB grün, Original unverändert). Bench 500×155: 53,7 → 4,8 s (SIMULIERT), Faktor 2×Events 4,01 → 1,98.
 - S1-Review 1 (`s1-review-1.md`): FREIGABE nein – Wertgleichheit bestätigt; Befund 1 (Remove-Schleife quadratisch, wie Basis) angenommen (DECISIONS E-76 Nachtrag); Befund 2 Testlücken → Nachbesserung `s1-impl-2.md` (Resume Impl-Session).
-- **Laufend:** S1-Nachbesserung + Manager App-Suite/Node seriell (`.local/verify-s1/`). Danach Review 2 frische Session. HW1 wartet auf „HW1 bereit“.
+- S1-Nachbesserung `9ffd26d` (Sammeltreiber 935 Logs, Fuzz-Pfadzähler); **Review 2 FREIGABE: ja** (`s1-review-2.md`, 36 525 eigene Präfixe wertgleich).
+- **Laufend:** Manager App-Suite/Node seriell (`.local/verify-s1/`), danach S1-Datei mit Echt-DB erneut, dann Merge. HW1 wartet auf „HW1 bereit“.
 - Speicher (28.11.): C: 29 GB frei; Plan `docs/analysen/speicher-bereinigung-2026-11-28.md` (≈ 70 GB Test-Temp aus eigenem `--basetemp` je Datei, 13,4 GB `pk16j` audit-inputs). Gruppe 1 freigegeben und gelöscht (frei 99,8 GB); Rest bleibt bis Gesamtprüfung `.local`. Ab sofort kein eigenes `--basetemp`.
 - **Reihenfolge danach:** HW1-Werkzeug (Codex, `.local/prompts/hw1-tool-1.md`, Worktree `hw1`) → T2-Review frisch → HW1-Werkzeug Manager-Prüfung + Merge → T1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
