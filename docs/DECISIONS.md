@@ -411,3 +411,13 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   erst, wenn ein zurückgelassener alter Schreiber beendet ist, und meldet danach alle Spiele erneut an (Status bis dahin
   `pending`, sichtbar). Prozessübergreifend endet der alte Schreiber mit seinem Prozess. WAL ist Voraussetzung der Entkopplung:
   Der Store prüft den tatsächlichen Journalmodus beim Öffnen und bricht sonst mit klarer Meldung ab (lokales NTFS unterstützt WAL).
+- Nachtrag 2, E-45-Ursachenanalyse nach drei negativen T2-Reviews (28.11., Manager): Buchungspfad (J1) war in allen drei Reviews
+  ohne Befund; die Befunde wachsen aus einem Szenario, das der Produktbetrieb nicht braucht – **mehrere Server-Instanzen auf
+  demselben Datenstamm** (überlappender Start, Nachfolger wartet auf hängenden Vorgänger). Ursache ist also nicht die
+  Entkopplung, sondern die zugelassene Mehrfachinstanz. Vereinfachung: **Exklusive Datenstamm-Sperre** (OS-Dateisperre auf einer
+  Sperrdatei im Datenstamm, gehalten für die Lebensdauer der App/des Prozesses). Eine zweite Instanz – anderer Prozess oder selber
+  Prozess, solange der alte Exporter noch lebt – startet nicht und meldet das klar (fail-closed). Damit entfallen Wartelogik und
+  Neuerfassung beim Übernehmen; der Start erfasst die Spiele einmal unter der Sperre. Prozessende gibt die Sperre frei. Kein
+  Logging im Stopp-Pfad nach Fristablauf (Status statt Log). Match-IDs, die sich nur in Groß-/Kleinschreibung unterscheiden,
+  lehnt die API beim Anlegen ab (Windows-Dateinamen). Verworfen: weitere Nachbesserung der Mehrinstanz-Übergabe (dritte Runde
+  ohne Konvergenz); Rückkehr zum synchronen Export (I/O-Hänger blockiert wieder die Buchung).
