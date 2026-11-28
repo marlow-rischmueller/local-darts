@@ -271,16 +271,15 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        exports.start()
         try:
-            exports.start()
             bridge.start()
             yield
         finally:
             try:
                 await run_in_threadpool(bridge.stop)  # Worker-Ausfall noch speichern und zum Export anmelden
-                await run_in_threadpool(exports.stop, EXPORT_DRAIN_TIMEOUT_S)
             finally:
-                store.close()
+                await run_in_threadpool(exports.stop, EXPORT_DRAIN_TIMEOUT_S)
 
     app = FastAPI(
         telemetry=_TELEMETRY_OFF,
@@ -387,7 +386,9 @@ def create_app(
             if exc.not_found:
                 raise HTTPException(404, exc.reason) from None
             return JSONResponse({"status": "REJECTED", "reason": exc.reason}, 409)
-        result = {"status": status, "confirmation": document, "export_saved": False, "export_status": "pending"}
+        export_status = exports.status(match_id)["confirmation"]
+        result = {"status": status, "confirmation": document, "export_saved": export_status == "saved",
+                  "export_status": export_status}
         headers = {"Cache-Control": "no-store"}
         if version is None:  # gespeichert, Ableitung gescheitert: die Oberfläche lädt nach
             result["notice"] = "gespeichert_anzeige_wird_nachgeladen"

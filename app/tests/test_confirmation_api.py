@@ -81,7 +81,8 @@ def test_meta_enables_mode_and_verdicts_are_recorded(client, tmp_path):
     saved = json.loads(export_file(tmp_path, mid).read_text(encoding="utf-8"))
     assert saved["schema"] == "localdarts.pk19a-confirmation/4"
     assert row(saved, "v0001-d1")["replay_truth_class"] == "bestaetigt"
-    assert r.json()["export_saved"] is False and r.json()["export_status"] == "pending"
+    assert r.json()["export_status"] in {"pending", "saved"}
+    assert r.json()["export_saved"] == (r.json()["export_status"] == "saved")
 
 
 def test_meta_partial_update_keeps_other_fields_and_null_clears(client):
@@ -695,7 +696,7 @@ def test_export_error_after_an_annotation_still_answers_ok_with_export_saved_fal
     r = post(client, mid, {"type": "meta", "confirmation_mode": True})
     assert r.status_code == 200, r.text
     assert r.json()["export_saved"] is False
-    assert r.json()["export_status"] == "pending"
+    assert r.json()["export_status"] in {"pending", "not_saved"}
     assert r.json()["confirmation"]["meta"]["confirmation_mode"] is True
     wait_for_export(client, mid, "confirmation", "not_saved")
 
@@ -763,6 +764,7 @@ def test_derivation_error_after_the_commit_reports_the_saved_entry_not_a_500(cli
     body = r.json()
     assert body["status"] == "ACCEPTED"
     assert body["export_saved"] is False
+    assert body["export_status"] in {"pending", "not_saved"}
     assert body["confirmation"] is None
     assert body["notice"] == "gespeichert_anzeige_wird_nachgeladen"
     monkeypatch.undo()
