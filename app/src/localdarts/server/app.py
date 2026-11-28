@@ -22,7 +22,7 @@ from pydantic import ValidationError
 from localdarts.game import MatchStatus, MatchView, OperatingMode
 from localdarts.live import LiveBridge
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
-from localdarts.storage.profiles import ProfileError
+from localdarts.storage.profiles import ProfileError, ProfileSlotError
 
 from .hub import Hub, Subscription
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
@@ -147,14 +147,23 @@ class Matches:
     def create(self, body: NewMatch) -> MatchView:
         match_id = body.match_id or uuid4().hex
         try:
-            config = body.to_config(match_id)
+            config = body.to_config(match_id) if body.lineup is None else None
         except ValueError:
             raise _invalid() from None
         with self._lock:
             existing = self.store.match_id_ignoring_case(match_id)
             if existing is not None:
                 raise HTTPException(409, "match_exists" if existing == match_id else "match_id_case_conflict")
-            session = GameSession.start(self.store, config, self.clock())
+            try:
+                if config is not None:
+                    session = GameSession.start(self.store, config, self.clock())
+                else:
+                    slots = [(place.slot, place.guest_name, place.profile_id) for place in body.lineup]
+                    match = self.store.create_lineup(match_id, slots, body.rule_data(), self.clock(),
+                                                     use_profile_prefs=body.use_profile_prefs)
+                    session = GameSession(self.store, match)
+            except ValueError:
+                raise _invalid() from None
             self._sessions[match_id] = session
             self.exports.request(match_id)
             return session.state()
@@ -330,6 +339,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.exception_handler(ProfileError)
     async def profile_failed(_request, exc: ProfileError) -> JSONResponse:
         reason = str(exc)
+        if isinstance(exc, ProfileSlotError):
+            return JSONResponse({"detail": reason, "slot": exc.slot, "reason": exc.reason}, 409)
         return JSONResponse({"detail": reason}, 404 if reason == "profile_not_found" else 409)
 
     @app.get("/api/health")

@@ -1,6 +1,7 @@
 """SQLite-Profilverwaltung. Zuordnungen stammen aus den unveränderlichen Startereignissen."""
 
 import json
+from math import isfinite
 from unicodedata import normalize
 from uuid import uuid4
 
@@ -29,7 +30,8 @@ SCHEMA = (
         BEGIN SELECT RAISE(ABORT, 'profile_log ist append-only'); END""",
 )
 
-_SELECT = "SELECT profile_id, name, avatar, prefs, created_at, archived FROM profiles"
+_PROFILE_COLUMNS = ("profile_id", "name", "avatar", "prefs", "created_at", "archived")
+_SELECT = f"SELECT {', '.join(_PROFILE_COLUMNS)} FROM profiles"
 # Die feste Join-Reihenfolge liest auch bei LIMIT nur das Startereignis je Match.
 MATCH_LINKS = (
     "SELECT m.match_id, p.key FROM matches AS m "
@@ -40,6 +42,13 @@ MATCH_LINKS = (
 
 class ProfileError(Exception):
     """Fachliche Ablehnung einer Profiloperation, ohne Schreibwirkung."""
+
+
+class ProfileSlotError(ProfileError):
+    def __init__(self, slot: int, reason: str) -> None:
+        super().__init__("profile_name_changed" if reason == "name_changed" else "profile_unavailable")
+        self.slot = slot
+        self.reason = reason
 
 
 def _name_key(name: str) -> str:
@@ -61,30 +70,86 @@ def list_profiles(read, include_archived: bool) -> list[dict]:
     return [_profile(row) for row in read(_SELECT + where + " ORDER BY name_key", ())]
 
 
+def _change_kind(old: dict, new: dict) -> str:
+    if old["archived"] == new["archived"]:
+        return "update"
+    return "archive" if new["archived"] else "unarchive"
+
+
+def _unique_object(pairs) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("doppelte JSON-Schlüssel")
+    return result
+
+
+def _snapshot(raw: str, pid: str) -> dict | None:
+    row = json.loads(raw, object_pairs_hook=_unique_object)
+    if row is None:
+        return None
+    if (not isinstance(row, dict) or row.keys() != set(_PROFILE_COLUMNS) or row["profile_id"] != pid
+            or not isinstance(row["name"], str) or not isinstance(row["avatar"], str)
+            or not isinstance(row["prefs"], dict) or type(row["archived"]) is not bool
+            or type(row["created_at"]) not in (int, float) or not isfinite(row["created_at"])):
+        raise ValueError("ungültiger oder unvollständiger Profilstand")
+    row["created_at"] = float(row["created_at"])
+    return row
+
+
 def check_profile_log(conn) -> list[str]:
-    """Vergleicht den aktuellen Bestand mit dem letzten protokollierten Zustand je UUID."""
-    current = {row[0]: _profile(row) for row in conn.execute(_SELECT)}
+    """Rekonstruiert alle Profilzeilen in der Reihenfolge der append-only Log-IDs."""
+    states: dict[str, dict | None] = {}
+    owners: dict[str, str] = {}
+    for log_id, pid, at, kind, old_json, new_json in conn.execute(
+        "SELECT log_id, profile_id, at, kind, old_json, new_json FROM profile_log ORDER BY log_id"
+    ):
+        try:
+            previous = states.get(pid)
+            if (pid in states) == (kind == "create"):
+                raise ValueError("genau der erste Eintrag muss eine Anlage sein")
+            if kind != "create" and previous is None:
+                raise ValueError("weiterer Eintrag nach Löschung")
+            old = _snapshot(old_json, pid)
+            new = _snapshot(new_json, pid)
+            if _json(old) != _json(previous):
+                raise ValueError("old_json stimmt nicht mit dem vorherigen Stand überein")
+            if kind == "create":
+                if new is None or new["archived"] or new["created_at"] != at:
+                    raise ValueError("Anlage braucht ein aktives Profil mit created_at gleich der Logzeit")
+            elif kind == "delete":
+                if new is not None:
+                    raise ValueError("Löscheintrag enthält weiterhin einen Profilstand")
+            elif (new is None or new["created_at"] != previous["created_at"]
+                  or kind != _change_kind(previous, new)):
+                raise ValueError("Änderung widerspricht created_at oder Archivstatus")
+
+            if previous is not None:
+                del owners[_name_key(previous["name"])]
+            if new is not None:
+                key = _name_key(new["name"])
+                if key in owners:
+                    raise ValueError("abgeleiteter name_key ist nicht eindeutig")
+                owners[key] = pid
+            states[pid] = new
+        except (TypeError, ValueError, OverflowError) as exc:
+            return [f"profile_log für {pid}, Eintrag {log_id}: {exc}"]
+
     problems = []
-    fields = ("name", "archived", "avatar", "prefs")
-    latest = conn.execute(
-        "SELECT profile_id, kind, new_json FROM profile_log "
-        "WHERE log_id IN (SELECT MAX(log_id) FROM profile_log GROUP BY profile_id)"
-    )
-    for pid, kind, snapshot in latest:
-        row = current.pop(pid, None)
-        expected = json.loads(snapshot)
-        if kind == "delete":
-            if row is not None or expected is not None:
-                problems.append(f"profile_log für {pid}: widersprüchlicher Löschstand")
-        elif row is None:
-            problems.append(f"profile_log für {pid}: fehlendes Profil")
-        elif not isinstance(expected, dict):
-            problems.append(f"profile_log für {pid}: letzter Profilstand fehlt")
-        else:
-            different = [field for field in fields if field not in expected or _json(expected[field]) != _json(row[field])]
-            if different:
-                problems.append(f"profile_log für {pid}: abweichende Felder {', '.join(different)}")
-    problems.extend(f"profile_log für {pid}: Eintrag fehlt" for pid in current)
+    columns = (*_PROFILE_COLUMNS, "name_key")
+    for stored in conn.execute(f"SELECT {', '.join(columns)} FROM profiles"):
+        actual = dict(zip(columns, stored, strict=True))
+        pid = actual["profile_id"]
+        expected = states.pop(pid, None)
+        if expected is None:
+            problems.append(f"profile_log für {pid}: Profil ohne gültigen Log-Endstand")
+            continue
+        actual["prefs"] = _json(json.loads(actual["prefs"], object_pairs_hook=_unique_object))
+        projected = {**expected, "prefs": _json(expected["prefs"]), "archived": int(expected["archived"]),
+                     "name_key": _name_key(expected["name"])}
+        different = [column for column in columns if projected[column] != actual[column]]
+        if different:
+            problems.append(f"profile_log für {pid}: abweichende Spalten {', '.join(different)}")
+    problems.extend(f"profile_log für {pid}: fehlendes Profil" for pid, row in states.items() if row is not None)
     return problems
 
 
@@ -125,10 +190,7 @@ def update_profile(conn, pid: str, changes: dict, at: float) -> dict:
     _require_free_name(conn, key, pid)
     conn.execute("UPDATE profiles SET name=?, name_key=?, avatar=?, prefs=?, archived=? WHERE profile_id=?",
                  (new["name"], key, new["avatar"], _json(new["prefs"]), new["archived"], pid))
-    kind = "update"
-    if new["archived"] != old["archived"]:
-        kind = "archive" if new["archived"] else "unarchive"
-    _log(conn, pid, at, kind, old, new)
+    _log(conn, pid, at, _change_kind(old, new), old, new)
     return new
 
 
@@ -140,12 +202,35 @@ def delete_profile(conn, pid: str, at: float) -> None:
     _log(conn, pid, at, "delete", old, None)
 
 
-def validate_assignments(conn, assignments) -> None:
-    for player, pid in assignments.items():
+def _active_profile(conn, pid: str, slot: int) -> tuple[str, str]:
+    row = conn.execute("SELECT name, archived, prefs FROM profiles WHERE profile_id=?", (pid,)).fetchone()
+    if row is None:
+        raise ProfileSlotError(slot, "missing")
+    name, archived, prefs = row
+    if archived:
+        raise ProfileSlotError(slot, "archived")
+    return name, prefs
+
+
+def validate_assignments(conn, players, assignments) -> None:
+    for slot, player in enumerate(players, start=1):
+        pid = assignments[player]
+        if pid is not None and _active_profile(conn, pid, slot)[0] != player:
+            raise ProfileSlotError(slot, "name_changed")
+
+
+def resolve_lineup(conn, slots) -> tuple[dict[str, str | None], dict | None]:
+    """Die Anfrage enthält Plätze. Anzeigenamen und Präferenzen stammen aus der Schreibtransaktion."""
+    assignments = {}
+    preferred = None
+    for slot, guest_name, pid in sorted(slots, key=lambda place: place[0]):
         if pid is None:
-            continue
-        row = conn.execute("SELECT name, archived FROM profiles WHERE profile_id=?", (pid,)).fetchone()
-        if row is None or row[1]:
-            raise ProfileError("profile_unavailable")
-        if row[0] != player:
-            raise ProfileError("profile_name_changed")
+            name = guest_name
+        else:
+            name, prefs = _active_profile(conn, pid, slot)
+            if preferred is None:
+                preferred = json.loads(prefs)
+        if name in assignments:
+            raise ValueError("Spielernamen müssen eindeutig sein")
+        assignments[name] = pid
+    return assignments, preferred

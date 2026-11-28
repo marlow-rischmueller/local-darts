@@ -20,7 +20,7 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
-from localdarts.game.config import START_SCORES
+from localdarts.game.config import MAX_PLAYERS, PROFILE_ID_PATTERN, START_SCORES
 
 from .profile_avatars import AVATAR_KEYS, DEFAULT_AVATAR
 
@@ -112,15 +112,39 @@ class ReferenceRecaptureRequest(_Body):
         return value
 
 
+class LineupSlot(_Body):
+    slot: Annotated[int, Field(ge=1, le=MAX_PLAYERS)]
+    guest_name: Player | None = None
+    profile_id: Annotated[str, Field(pattern=f"^{PROFILE_ID_PATTERN}$")] | None = None
+
+    @model_validator(mode="after")
+    def one_player(self):
+        if (len(self.model_fields_set & {"guest_name", "profile_id"}) != 1
+                or (self.guest_name is None and self.profile_id is None)):
+            raise ValueError("Je Platz ist genau ein Gastname oder eine Profil-ID erforderlich")
+        return self
+
+
 class NewMatch(_Body):
-    players: Annotated[list[Player], Field(min_length=1, max_length=4)]
+    players: Annotated[list[Player], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
     start_score: int = 501
     in_rule: InRule = InRule.STRAIGHT
     out_rule: OutRule = OutRule.DOUBLE
     legs_to_win_set: int = 1
     sets_to_win_match: int = 1
     match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
-    profiles: Annotated[dict[Player, str | None], Field(max_length=4)] | None = None
+    profiles: Annotated[dict[Player, str | None], Field(max_length=MAX_PLAYERS)] | None = None
+    lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
+    use_profile_prefs: bool = False
+
+    @model_validator(mode="after")
+    def one_lineup_format(self):
+        if self.lineup is None:
+            if self.players is None or self.model_fields_set & {"lineup", "use_profile_prefs"}:
+                raise ValueError("Spielerliste oder Aufstellung erforderlich")
+        elif self.model_fields_set & {"players", "profiles"} or len({place.slot for place in self.lineup}) != len(self.lineup):
+            raise ValueError("Aufstellung mit eindeutigen Plätzen erforderlich")
+        return self
 
     @field_validator("profiles")
     @classmethod
@@ -131,6 +155,8 @@ class NewMatch(_Body):
 
     def to_config(self, match_id: str) -> MatchConfig:
         """ValueError, wenn der Spielkern die Konfiguration ablehnt."""
+        if self.players is None:
+            raise ValueError("Aufstellung muss im Store aufgelöst werden")
         return MatchConfig(
             match_id=match_id,
             players=tuple(self.players),
@@ -141,6 +167,9 @@ class NewMatch(_Body):
             sets_to_win_match=self.sets_to_win_match,
             profiles=self.profiles if self.profiles is not None else dict.fromkeys(self.players),
         )
+
+    def rule_data(self) -> dict:
+        return self.model_dump(mode="json", include=set(ProfilePrefs.model_fields))
 
 
 class RecordDartBody(_Body):
