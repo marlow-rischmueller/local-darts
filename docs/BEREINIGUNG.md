@@ -102,3 +102,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 27.11.2026: Worktrees `p12b2` (Branch `feature/p12b2-veto-live`, `d7ce02f`) und `p12b2fix` (`fix/p12b2-tests`) nach Merge (`e94d116`, `df571ed`) entfernt.
   Restordner `.local/worktrees/p12b2fix` (nicht mehr registriert, enthält Codex-Vergleichsdaten `.local/p12b2fix-baseline-*`) bleibt vorerst liegen.
 - 28.11.2026: Worktree `p12c` (Branch `feature/p12c-kamerabilder`, `138eff1`) nach Merge `af29822` entfernt; Restordner `.local/worktrees/p12c` (Codex-Arbeitsdaten `.local/p12c-*`) bleibt vorerst liegen.
+- 28.11.2026: Worktree/Branch `a1` (`feature/a1-autofreigabe-messung`, `e592484`) nach Merge `849eabc` entfernt.
