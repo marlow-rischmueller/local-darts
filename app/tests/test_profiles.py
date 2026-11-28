@@ -276,18 +276,22 @@ def test_lineup_start_and_profile_mutation_are_atomic(client, monkeypatch, mutat
         return patch(client, pid, archived=True) if mutation == "archive" else delete(client, pid)
 
     first, second = (start, change) if first_operation == "start" else (change, start)
+    second_entry = ({"archive": "update_profile", "delete": "delete_profile"}[mutation]
+                    if first_operation == "start" else "match_id_ignoring_case")
+    original = getattr(store, second_entry)
 
-    def concurrent_request():
+    def observe_second_request(*args):
         attempted.set()
-        return second()
+        return original(*args)
 
     with monkeypatch.context() as changes:
         changes.setattr(store, "_conn", ConnProxy(store._conn, hook))
+        changes.setattr(store, second_entry, observe_second_request)
         with ThreadPoolExecutor(max_workers=2) as pool:
             first_result = pool.submit(first)
             try:
                 assert at_write.wait(5), first_result.result().text
-                second_result = pool.submit(concurrent_request)
+                second_result = pool.submit(second)
                 assert attempted.wait(5)
             finally:
                 release.set()

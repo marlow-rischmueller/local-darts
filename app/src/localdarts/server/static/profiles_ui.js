@@ -1,15 +1,13 @@
 const SLOTS = [1, 2, 3, 4];
 const RULE_FIELDS = ["start_score", "in_rule", "out_rule", "legs_to_win_set", "sets_to_win_match"];
 const NUMERIC_FIELDS = new Set(["start_score", "legs_to_win_set", "sets_to_win_match"]);
-const UNAVAILABLE_CHOICES = new Map([
-  ["archived", "Profil archiviert – bitte neu wählen"],
-  ["missing", "Profil nicht verfügbar – bitte neu wählen"],
-]);
+const PROFILE_SLOT_ERRORS = {
+  archived: "Profil archiviert – bitte neu wählen",
+  missing: "Profil nicht verfügbar – bitte neu wählen",
+};
 const PROFILE_MESSAGES = {
   profile_name_taken: "Dieser Profilname ist bereits vergeben.",
   profile_not_found: "Dieses Profil ist nicht mehr vorhanden.",
-  profile_unavailable: "Ein gewähltes Profil wurde archiviert oder gelöscht. Bitte prüfe die Spielerauswahl.",
-  profile_name_changed: "Ein Profil wurde umbenannt. Bitte prüfe die Spielerauswahl und starte erneut.",
 };
 
 const field = (form, name) => form.elements.namedItem(name);
@@ -37,9 +35,6 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
 
   const choice = (i) => field(startForm, `profile${i}`);
   const guest = (i) => field(startForm, `p${i}`);
-  const selected = (i) => profiles.get(choice(i).value);
-  const firstProfile = () => SLOTS.map(selected).find(Boolean);
-  const needsChoice = () => SLOTS.some((i) => UNAVAILABLE_CHOICES.has(choice(i).value));
   const editNotice = (message) => show($("profiles-msg"), message);
   const startNotice = (message) => show($("start-msg"), message);
   const avatar = (id) => icons.get(profiles.get(id)?.avatar)?.icon || "";
@@ -62,16 +57,15 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   }
 
   function syncChoices() {
-    for (const i of SLOTS) {
-      const select = choice(i);
-      guest(i).hidden = Boolean(select.value);
-      select.setAttribute("aria-invalid", String(UNAVAILABLE_CHOICES.has(select.value)));
-    }
-    const blocked = needsChoice();
-    $("lineup-notice").hidden = !blocked;
-    $("start-play").disabled = startBusy || blocked;
-    $("start-last").disabled = startBusy || blocked;
-    $("start-preferred").disabled = startBusy || blocked || !firstProfile();
+    for (const i of SLOTS) guest(i).hidden = Boolean(choice(i).value);
+    $("start-play").disabled = startBusy;
+    $("start-last").disabled = startBusy;
+    $("start-preferred").disabled = startBusy || !SLOTS.some((i) => choice(i).value);
+  }
+
+  function showSlotError(slot, message = "") {
+    choice(slot).setAttribute("aria-invalid", String(Boolean(message)));
+    show($(`profile-error-${slot}`), message);
   }
 
   function refreshChoices(values = SLOTS.map((i) => choice(i).value)) {
@@ -80,15 +74,11 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     const activeIds = new Set(active.map((row) => row.profile_id));
     for (const [index, i] of SLOTS.entries()) {
       const select = choice(i);
-      let value = values[index];
-      if (value && !activeIds.has(value) && !UNAVAILABLE_CHOICES.has(value)) {
-        value = profiles.get(value)?.archived ? "archived" : "missing";
-      }
+      const value = values[index];
       const options = [option("", "Gast"), ...active.map((row) => option(row.profile_id, row.name))];
-      if (UNAVAILABLE_CHOICES.has(value)) {
-        const placeholder = option(value, UNAVAILABLE_CHOICES.get(value));
-        placeholder.disabled = true;
-        options.unshift(placeholder);
+      if (value && !activeIds.has(value)) {
+        const name = profiles.get(value)?.name;
+        options.push(option(value, name ? `${name} (archiviert)` : "Gewähltes Profil"));
       }
       select.replaceChildren(...options);
       select.value = value;
@@ -162,70 +152,59 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   }
 
   function lineup() {
-    return SLOTS.map((i) => {
-      const profile = selected(i);
-      return [profile?.name ?? guest(i).value.trim(), profile?.profile_id ?? null];
-    }).filter(([name]) => name);
+    return SLOTS.flatMap((slot) => {
+      const id = choice(slot).value;
+      const name = guest(slot).value;
+      if (id) return [{ slot, profile_id: id }];
+      return name ? [{ slot, guest_name: name }] : [];
+    });
   }
 
   function applyLast(config) {
     const savedProfiles = config.profiles || {};
-    const assignments = [];
-    const ids = [];
-    for (const [index, i] of SLOTS.entries()) {
-      const name = config.players[index] ?? "";
+    const places = config.players.map((name, index) => {
       const id = Object.hasOwn(savedProfiles, name) ? savedProfiles[name] : null;
-      ids.push(id ?? "");
-      guest(i).value = id ? "" : name;
-      if (index < config.players.length) assignments.push([profiles.get(id)?.name ?? name, id]);
-    }
+      return id ? { slot: index + 1, profile_id: id } : { slot: index + 1, guest_name: name };
+    });
+    for (const [index, slot] of SLOTS.entries()) guest(slot).value = places[index]?.guest_name ?? "";
     writeRules(startForm, config);
-    refreshChoices(ids);
-    return needsChoice() ? null : assignments;
+    refreshChoices(SLOTS.map((_, index) => places[index]?.profile_id ?? ""));
+    return places;
   }
 
   async function start(mode) {
-    if (startBusy || needsChoice()) return;
+    if (startBusy) return;
     startBusy = true;
     syncChoices();
     startNotice("");
+    for (const slot of SLOTS) showSlotError(slot);
     try {
       let rules = readRules(startForm);
-      let assignments;
+      let places = lineup();
       if (mode === "last") {
         const result = await api("GET", "/api/match-setup/last");
         if (result.code === 404) return startNotice("Es gibt noch kein früheres Spiel.");
-        if (result.code !== 200 || !await loadCatalog()) return startNotice("Letzte Spielkonfiguration konnte nicht geladen werden.");
-        assignments = applyLast(result.data);
-        if (!assignments) {
-          return startNotice("Ein Profil des letzten Spiels wurde archiviert oder gelöscht. Bitte prüfe die übernommenen Spielerplätze.");
-        }
+        if (result.code !== 200) return startNotice("Letzte Spielkonfiguration konnte nicht geladen werden.");
+        places = applyLast(result.data);
         rules = Object.fromEntries(RULE_FIELDS.map((name) => [name, result.data[name]]));
-      } else if (mode === "preferred") {
-        if (!await loadCatalog()) return startNotice("Profilregeln konnten nicht geladen werden.");
-        refreshChoices();
-        if (needsChoice()) return startNotice(PROFILE_MESSAGES.profile_unavailable);
-        const profile = firstProfile();
-        if (!profile) return;
-        rules = profile.prefs;
-        writeRules(startForm, rules);
       }
-      assignments ??= lineup();
-      const players = assignments.map(([name]) => name);
-      if (!players.length) return startNotice("Mindestens ein Spielername nötig.");
-      if (new Set(players).size !== players.length) return startNotice("Spielernamen müssen verschieden sein.");
       const result = await api("POST", "/api/matches", {
-        ...rules, players, profiles: Object.fromEntries(assignments),
+        ...rules, lineup: places, use_profile_prefs: mode === "preferred",
       });
       if (result.code === 201) {
         enterMatch(result.data.match_id, result.data);
       } else if (result.code === 503) {
         startNotice("Spiel nicht gespeichert. Bitte erneut versuchen.");
       } else {
-        const detail = result.data?.detail;
-        startNotice(PROFILE_MESSAGES[detail] || "Spiel konnte nicht angelegt werden. Bitte prüfe die Eingaben.");
-        if (detail === "profile_unavailable" || detail === "profile_name_changed") {
-          if (await loadCatalog()) refreshChoices();
+        const { detail, slot, reason } = result.data || {};
+        const message = PROFILE_SLOT_ERRORS[reason];
+        if (result.code === 409 && detail === "profile_unavailable" && SLOTS.includes(slot) && message) {
+          const submitted = places.find((place) => place.slot === slot);
+          if (submitted?.profile_id === choice(slot).value) showSlotError(slot, message);
+          else startNotice(message);
+        } else {
+          startNotice(places.length ? "Spiel konnte nicht angelegt werden. Bitte prüfe die Eingaben."
+            : "Mindestens ein Spielername nötig.");
         }
       }
     } catch {
@@ -239,7 +218,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   function setup() {
     startForm.addEventListener("submit", (event) => { event.preventDefault(); return start("form"); });
     startForm.addEventListener("change", (event) => {
-      if (SLOTS.some((i) => event.target === choice(i))) {
+      const slot = SLOTS.find((i) => event.target === choice(i));
+      if (slot) {
+        showSlotError(slot);
         startNotice("");
         syncChoices();
       }

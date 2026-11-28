@@ -10,7 +10,8 @@ from .events import FrozenMapping
 
 START_SCORES = (301, 501, 701)
 MAX_PLAYERS = 4
-_PROFILE_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+PROFILE_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+_PROFILE_UUID = re.compile(PROFILE_ID_PATTERN)
 
 
 class _FieldRule(Enum):

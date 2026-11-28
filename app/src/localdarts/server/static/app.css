@@ -57,7 +57,7 @@ h2 { font-size: 1.1em; }
 .player-choice label, .profile-field { color: var(--dim); }
 .player-choice :is(select, input), .opts :is(select, input), .profile-field select { min-width: 0; width: 100%; }
 .player-choice select[aria-invalid="true"] { border-color: var(--warn); }
-#lineup-notice { margin-bottom: var(--gap); }
+.profile-error { margin: 0; color: var(--warn); }
 .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
 .opts label { display: flex; flex-direction: column; gap: 0.2em; color: var(--dim); }
 .setup-actions { display: flex; flex-wrap: wrap; gap: var(--gap); }

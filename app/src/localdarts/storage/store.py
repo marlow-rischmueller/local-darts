@@ -539,7 +539,7 @@ class EventStore:
             for e in events
         ]
 
-    def create_match(self, config: MatchConfig, events: Sequence[Event]) -> None:
+    def _prepare_match(self, config: MatchConfig, events: Sequence[Event]) -> tuple[str, list[tuple]]:
         events = tuple(events)
         if not events or events[0].type != EventType.MATCH_STARTED:
             raise StorageError("Erstes Event muss MATCH_STARTED sein")
@@ -559,17 +559,39 @@ class EventStore:
             Match.replay(stored_events)
         except (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError) as exc:
             raise StorageError(f"Startereignis oder initiales Eventlog ungültig: {exc}") from exc
+        return config_json, rows
+
+    @staticmethod
+    def _insert_match(conn, match_id: str, config_json: str, rows: list[tuple]) -> None:
+        conn.execute("INSERT INTO matches (match_id, config_json) VALUES (?,?)", (match_id, config_json))
+        conn.executemany(_INSERT, rows)
+
+    def create_match(self, config: MatchConfig, events: Sequence[Event]) -> None:
+        config_json, rows = self._prepare_match(config, events)
 
         def work(conn):
-            if started.profiles is not None:
-                profiles.validate_assignments(conn, started.profiles)
-            conn.execute(
-                "INSERT INTO matches (match_id, config_json) VALUES (?,?)",
-                (started.match_id, config_json),
-            )
-            conn.executemany(_INSERT, rows)
+            if config.profiles is not None:
+                profiles.validate_assignments(conn, config.players, config.profiles)
+            self._insert_match(conn, config.match_id, config_json, rows)
 
         self._transaction(work)
+
+    def create_lineup(self, match_id: str, slots: Sequence[tuple[int, str | None, str | None]],
+                      rules: dict, at: float, *, use_profile_prefs: bool) -> Match:
+        def work(conn):
+            assignments, preferred = profiles.resolve_lineup(conn, slots)
+            if use_profile_prefs and preferred is None:
+                raise ValueError("Für Profilregeln ist ein Profil erforderlich")
+            config = MatchConfig.from_data({
+                **(rules | preferred if use_profile_prefs else rules),
+                "match_id": match_id, "players": list(assignments), "profiles": assignments,
+            })
+            match = Match.start(config, at)
+            config_json, rows = self._prepare_match(config, match.events)
+            self._insert_match(conn, match_id, config_json, rows)
+            return match
+
+        return self._transaction(work)
 
     def create_profile(self, fields: dict, at: float) -> dict:
         return self._transaction(lambda conn: profiles.create_profile(conn, fields, at))
