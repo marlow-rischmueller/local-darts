@@ -281,6 +281,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Review 4 (Session-Log `p12c-review-4.log`): FREIGABE nein – B1 hängt der Bridge-Leser selbst, startet nach Exitcode 4 nichts neu (vorbestehend, → E-85-Abgrenzung, Task T2); W1 Ansichten behalten Standby-Status nach Bindung aus Standby. Rest aus Review 1–3 bestätigt behoben.
 - W1 behoben `138eff1` (Codex medium, `p12c-impl-5.md`). Review 4 fortgesetzt (`p12c-review-4b.md`): B1 zurückgezogen (vorbestehend, T2), W1 behoben, **FREIGABE ja**. Merge `af29822`.
 - Gesamtprüfung `af29822` (`.local/verify-af29822/`, 00:18–01:30): Vision 4763/0 rot/7 Skip, App 1959/0/4, Node 453/0 – **vollständig grün**. Worktree p12c entfernt.
-- **Laufend:** A1 Codex Sol high frisch, Worktree `.local/worktrees/a1` (Branch `feature/a1-autofreigabe-messung`), Auftrag `.local/prompts/a1-impl-1.md`, Ausgabe `.local/a1-autofreigabe/`. Danach Manager-Prüfung; dann T1 oder P1.3 (ohne Hardware), T2.
+- A1 fertig (Codex, `a1-impl-1.md`; Merge `849eabc`; Ergebnis in `docs/analysen/leerbild-automatik.md`): 112 Versuche, 0 Fehlannahmen/0 Fehlablehnungen nach Labels, aber nur 1 belegter Fall mit Ruhe → M1 mit vorhandenen Daten nicht entscheidbar; Veto 1,9 s. **Für Nutzer:** gezielte Aufnahmesitzung (Zonen, Hand, Licht) zusammen mit Lichtmessung P1.3.
+- **Laufend:** T2-Analyse Codex Sol high, nur lesend (`.local/prompts/t2-analyse-1.md` → `t2-analyse-1.md`). Danach Entscheidung T2, dann T1.
 - Lehre P1.2b2: Sicherheitsanforderung von Anfang an als Invariante am Entscheidungspunkt mit Garantieumfang
   formulieren (E-83/E-84), sonst jagen Reviews Zeitfenster Runde für Runde.
