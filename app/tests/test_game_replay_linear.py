@@ -7,6 +7,7 @@ import statistics
 import subprocess
 import sys
 import time
+from collections import Counter
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
@@ -15,7 +16,7 @@ from unittest.mock import patch
 import pytest
 
 from helpers import GameDriver, config, plan_darts, rich_config, rich_scenario
-from localdarts.game import BoardState, Match, MatchConfig, OperatingMode
+from localdarts.game import BoardState, Match, MatchConfig, MatchStatus, OperatingMode
 from localdarts.game.commands import RemoveDart, ResetDartCorrection, RestoreDart
 from localdarts.game.config import START_SCORES, InRule, OutRule
 from localdarts.game.events import EventType
@@ -46,14 +47,19 @@ class FullRescoreState(GameState):
             self.visits.append(visit)
 
 
-def assert_equal_replay(events):
+def assert_equal_replay(events, *, paths=None):
     cfg = MatchConfig.from_data(events[0].data)
     replay = GameState(cfg)
     reference = FullRescoreState(cfg)
+    previous = reference.view()
     for event in events:
         replay.apply(event)
         reference.apply(event)
-        assert replay.view() == reference.view(), (cfg.match_id, event.seq, event.type)
+        expected = reference.view()
+        assert replay.view() == expected, (cfg.match_id, event.seq, event.type)
+        if paths is not None:
+            paths.observe(event, previous, expected)
+        previous = expected
 
 
 def test_rich_scenario():
@@ -107,7 +113,7 @@ def test_existing_scenarios():
     print(run.stdout, end="")
 
 
-def finish_leg(game, start_score, winner, rng):
+def finish_leg(game, start_score, winner, rng, *, edit_checkout=False):
     """Schließt ein frisches Leg unter jeder getesteten In-/Out-Regel ab."""
     opening = rng.choice((18, 19, 20))
     darts = [f"D{opening}", *plan_darts(start_score - 2 * opening - 40), "D20"]
@@ -117,6 +123,8 @@ def finish_leg(game, start_score, winner, rng):
                 game.play("MISS")
             game.advance()
         thrown = game.throws(*darts[start : start + 3])
+        if edit_checkout and thrown[-1].checkout:
+            exercise_checkout_edits(game, thrown[-1].dart_id)
         game.advance()
     assert thrown[-1].checkout
     return thrown[-1].dart_id
@@ -124,6 +132,44 @@ def finish_leg(game, start_score, winner, rng):
 
 def edit_dart(game, edit, dart_id):
     return game.send(edit(game.new_id("edit"), game._tick(), dart_id, game.view.revision))
+
+
+def exercise_checkout_edits(game, dart_id):
+    """Bei Rest 40 kippt derselbe Dart zwischen Checkout, offen und Bust."""
+    assert game.view.provisional_checkout
+    assert edit_dart(game, RemoveDart, dart_id).status == "ACCEPTED"
+    assert not game.view.provisional_checkout
+    assert edit_dart(game, RestoreDart, dart_id).status == "ACCEPTED"
+    assert game.view.provisional_checkout
+
+    assert game.correct(dart_id, "T20").status == "ACCEPTED"
+    assert game.view.provisional_bust
+    assert edit_dart(game, RemoveDart, dart_id).status == "ACCEPTED"
+    assert not game.view.provisional_bust
+    assert edit_dart(game, RestoreDart, dart_id).status == "ACCEPTED"
+    assert game.view.provisional_bust
+    assert edit_dart(game, ResetDartCorrection, dart_id).status == "ACCEPTED"
+    assert game.view.provisional_checkout
+
+
+def exercise_match_end(game, cfg, rng):
+    winner = rng.choice(cfg.players)
+    for leg in range(1, cfg.legs_to_win_set + 1):
+        checkout_id = finish_leg(game, cfg.start_score, winner, rng,
+                                 edit_checkout=leg == cfg.legs_to_win_set)
+    assert game.view.status is MatchStatus.BEENDET
+    for edit in EDITS:
+        outcome = edit_dart(game, edit, checkout_id)
+        assert (outcome.status, outcome.reason) == ("REJECTED", "match_finished")
+
+    if rng.choice((True, False)):
+        assert game.correct(checkout_id, "D20", position=(1.0, 2.0)).status == "ACCEPTED"
+    else:
+        assert game.correct(checkout_id, "MISS").status == "ACCEPTED"
+        assert game.view.status is MatchStatus.LAEUFT
+        assert edit_dart(game, ResetDartCorrection, checkout_id).status == "ACCEPTED"
+        game.advance()
+    assert game.view.status is MatchStatus.BEENDET
 
 
 def exercise_old_leg(game, cfg, rng):
@@ -152,12 +198,43 @@ def exercise_old_leg(game, cfg, rng):
 
     dart_id = game.play("MISS").dart_id
     assert game.correct(dart_id, "S1").status == "ACCEPTED"
-    for edit in (RemoveDart, RestoreDart, ResetDartCorrection):
+    for edit in EDITS:
         assert edit_dart(game, edit, dart_id).status == "ACCEPTED"
 
 
 SEGMENTS = ("MISS", "S1", "S20", "D20", "T20", "T19", "T17", "D25")
 EDITS = (RemoveDart, RestoreDart, ResetDartCorrection)
+EDIT_EVENTS = {EventType.DART_REMOVED, EventType.DART_RESTORED, EventType.DART_CORRECTION_RESET}
+EDIT_COMMANDS = {command.__name__ for command in EDITS}
+
+
+class FuzzPaths:
+    def __init__(self):
+        self.events = Counter()
+        self.dart_legs = {}
+
+    def observe(self, event, before, after):
+        was_finished = before.status is MatchStatus.BEENDET
+        if not was_finished and after.status is MatchStatus.BEENDET:
+            self.events["Matchende"] += 1
+
+        leg = (before.set_number, before.leg_number)
+        if event.type == EventType.DART_RECORDED:
+            self.dart_legs[event.data["dart_id"]] = leg
+        elif event.type == EventType.DART_CORRECTED:
+            if was_finished:
+                self.events["Korrektur nach Ende"] += 1
+            if self.dart_legs[event.data["dart_id"]] < leg:
+                self.events["Korrektur altes Leg"] += 1
+        elif event.type in EDIT_EVENTS:
+            if before.provisional_checkout != after.provisional_checkout:
+                self.events["Edit mit Checkout"] += 1
+            if before.provisional_bust != after.provisional_bust:
+                self.events["Edit mit Bust"] += 1
+        elif event.type == EventType.COMMAND_REJECTED and was_finished:
+            data = event.data
+            if data["command"] in EDIT_COMMANDS and data["reason"] == "match_finished":
+                self.events["Edit nach Ende abgelehnt"] += 1
 
 
 def random_commands(game, rng):
@@ -185,24 +262,43 @@ def random_commands(game, rng):
 
 @pytest.mark.parametrize("batch", range(20))
 def test_fuzz_replay(batch):
+    matches_by_path = Counter()
+    events_by_path = Counter()
     for number in range(batch * 100, (batch + 1) * 100):
         rng = random.Random(20261128 + number)
         old_leg = number % 10 == 0
+        match_end = number % 10 in (1, 2)
         cfg = config(
             tuple("ABCD"[: rng.randint(1, 4)]),
             match_id=f"fuzz-{number}",
             start_score=rng.choice(START_SCORES),
             in_rule=rng.choice(list(InRule)),
             out_rule=rng.choice(list(OutRule)),
-            legs_to_win_set=rng.randint(1, 3),
-            sets_to_win_match=rng.randint(2 if old_leg else 1, 3),
+            legs_to_win_set=rng.randint(1, 2 if match_end else 3),
+            sets_to_win_match=1 if match_end else rng.randint(2 if old_leg else 1, 3),
         )
         with patch("localdarts.game.match.GameState", FullRescoreState):
             game = GameDriver(cfg)
             if old_leg:
                 exercise_old_leg(game, cfg, rng)
+            if match_end:
+                exercise_match_end(game, cfg, rng)
             random_commands(game, rng)
-        assert_equal_replay(game.match.events)
+        paths = FuzzPaths()
+        assert_equal_replay(game.match.events, paths=paths)
+        matches_by_path.update(paths.events.keys())
+        events_by_path.update(paths.events)
+
+    for path, minimum in (
+        ("Matchende", 20),
+        ("Korrektur nach Ende", 20),
+        ("Edit nach Ende abgelehnt", 20),
+        ("Edit mit Checkout", 20),
+        ("Edit mit Bust", 20),
+        ("Korrektur altes Leg", 10),
+    ):
+        assert matches_by_path[path] >= minimum, (path, matches_by_path)
+        print(f"Fuzz-Pfad {path}: {matches_by_path[path]} Matches, {events_by_path[path]} Events")
 
 
 def test_events_on_finished_visit():
@@ -296,10 +392,21 @@ if __name__ == "__main__":
     scenarios = [
         f"tests/test_{name}.py"
         for name in (
-            "board_finalization", "checkout_hint", "command_protocol", "config", "contract_shape",
-            "corrections", "in_out_rules", "invariants", "legs_sets", "pause_modes", "purity",
-            "replay_determinism", "stats", "stats_extended", "x01_cases", "x01_table",
+            "board_finalization", "checkout_hint", "command_protocol", "config", "confirmation_logic",
+            "contract_shape", "corrections", "in_out_rules", "invariants", "legs_sets",
+            "live501_end_to_end", "live501_report", "live501_requirements", "pause_modes", "purity",
+            "replay_determinism", "stats", "stats_extended", "storage_session", "x01_cases", "x01_table",
         )
+    ]
+    scenarios += [
+        "tests/test_backup.py::test_bkp_base_001_p_provisional_darts_corrections_config_calibration_restored",
+        "tests/test_backup.py::test_sys_04_open_visit_backup_restores_exact_snapshot_and_game_continues",
+        "tests/test_confirmation_api.py::test_unklar_survives_reset_of_the_correction_and_removal_restore",
+        "tests/test_confirmation_api.py::test_rows_carry_a_dart_revision_that_changes_with_every_edit",
+        "tests/test_server_api.py::test_three_darts_correction_next",
+        "tests/test_server_api.py::test_501_to_checkout",
+        "tests/test_storage_store.py::test_pk02_roundtrip_events_and_state",
+        "tests/test_storage_store.py::test_pk02_unfinished_matches_lists_only_running",
     ]
     status = pytest.main(["-q", *scenarios], plugins=[collector])
     assert collector.logs_checked, "Keine Spielkern-Logs gesammelt"
