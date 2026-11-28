@@ -271,15 +271,18 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        exports.start()
         try:
-            bridge.start()
-            yield
-        finally:
+            exports.start()
             try:
-                await run_in_threadpool(bridge.stop)  # Worker-Ausfall noch speichern und zum Export anmelden
+                bridge.start()
+                yield
             finally:
-                await run_in_threadpool(exports.stop, EXPORT_DRAIN_TIMEOUT_S)
+                try:
+                    await run_in_threadpool(bridge.stop)  # Worker-Ausfall noch speichern und zum Export anmelden
+                finally:
+                    await run_in_threadpool(exports.stop, EXPORT_DRAIN_TIMEOUT_S)
+        finally:
+            store.close()
 
     app = FastAPI(
         telemetry=_TELEMETRY_OFF,

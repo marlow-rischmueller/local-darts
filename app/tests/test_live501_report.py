@@ -50,7 +50,7 @@ def test_report_download_preserves_raw_corrected_and_append_only_audit(client, t
 def test_report_failure_does_not_claim_game_storage_failed(client, monkeypatch):
     state = new_match(client, players=["A"])
     wait_for_export(client, state["match_id"], "report")
-    def fail(*_args):
+    def fail(*_args, **_kwargs):
         raise OSError("disk full")
     monkeypatch.setattr(report_module, "save_report", fail)
     response = dart(client, state["match_id"], "T20")

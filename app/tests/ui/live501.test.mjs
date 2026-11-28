@@ -110,3 +110,29 @@ test("Testende zeigt Standby und lässt die Startseite für das nächste Spiel o
   assert.match(h.nodes.get("start-msg").textContent, /Test beendet.*Kameras im Standby/);
   assert.doesNotMatch(h.nodes.get("start-msg").textContent, /Strg\+C/);
 });
+
+test("Startseite meldet Exportfehler nach Testende und beendet die Statusabfrage", async () => {
+  let status = { report: "pending", confirmation: "pending" };
+  const h = await liveHarness(state({ status: "BEENDET", winner: "A" }), null, {
+    exportStatusResponse: () => status,
+    postResponse: async () => ({ status: 200, json: async () => ({ status: "stopped" }) }),
+  });
+  const reads = () => h.requests.filter((r) => r.url === "/api/matches/m1/export-status").length;
+  await h.advanceTime(1000);
+  const before = reads();
+  await h.click("end-test");
+  assert.equal(h.nodes.get("start").hidden, false);
+  await h.advanceTime(1000);
+  assert.ok(reads() > before, "Die Startseite fragt den Export des beendeten Spiels weiter ab");
+  status = { report: "not_saved", confirmation: "pending" };
+  await h.advanceTime(1000);
+  assert.match(h.text(), /Zusatzbericht nicht gespeichert/);
+  status = { report: "not_saved", confirmation: "not_saved" };
+  await h.advanceTime(1000);
+  const notice = h.nodes.get("start-export-notice");
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /Zusatzbericht nicht gespeichert.*Bestätigungsexport nicht gespeichert/);
+  const settled = reads();
+  await h.advanceTime(5000);
+  assert.equal(reads(), settled);
+});

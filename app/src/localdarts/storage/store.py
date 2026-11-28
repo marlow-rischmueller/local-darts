@@ -7,7 +7,8 @@ import os
 import sys
 import sqlite3
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -194,6 +195,62 @@ def _is_corruption(exc: sqlite3.Error, *, schema_error: bool = False) -> bool:
     return schema_error and name == "SQLITE_ERROR"
 
 
+def _read_rows(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list:
+    try:
+        return conn.execute(sql, args).fetchall()
+    except sqlite3.Error as exc:
+        if _is_corruption(exc):
+            raise CorruptDatabaseError(f"Datenbank beschädigt: {exc}") from exc
+        raise StorageError(f"Lesen fehlgeschlagen: {exc}") from exc
+
+
+class _MatchReader:
+    """Gemeinsame Abfragen und Dekodierung für Store und Lesetransaktion."""
+
+    def __init__(self, read: Callable[[str, tuple], list], lock: AbstractContextManager) -> None:
+        self._read = read
+        self._lock = lock
+
+    def _match_rows(self, match_id: str, query: str) -> list:
+        with self._lock:
+            if not self._read("SELECT 1 FROM matches WHERE match_id=?", (match_id,)):
+                raise StorageError(f"Unbekanntes Match: {match_id}")
+            return self._read(query, (match_id,))
+
+    def load_events(self, match_id: str) -> tuple[Event, ...]:
+        rows = self._match_rows(
+            match_id, "SELECT seq, type, at, command_id, data_json FROM events WHERE match_id=? ORDER BY seq",
+        )
+        events = []
+        for index, (seq, etype, at, command_id, data_json) in enumerate(rows):
+            if seq != index + 1:
+                raise CorruptDatabaseError(f"Lücke in seq von {match_id}: erwartet {index + 1}, gefunden {seq}")
+            try:
+                data = json.loads(data_json)
+            except ValueError as exc:
+                raise CorruptDatabaseError(f"Event {match_id}/{seq} nicht lesbar") from exc
+            events.append(Event(seq=seq, type=etype, at=at, command_id=command_id, data=data))
+        if not events:
+            raise CorruptDatabaseError(f"Match {match_id} ohne Events")
+        return tuple(events)
+
+    def load_annotations(self, match_id: str) -> tuple[Annotation, ...]:
+        rows = self._match_rows(
+            match_id, "SELECT seq, annotation_id, kind, key, at, event_seq, data_json FROM annotations "
+            "WHERE match_id=? ORDER BY seq",
+        )
+        result = []
+        for index, (seq, annotation_id, kind, key, at, event_seq, data_json) in enumerate(rows):
+            if seq != index + 1:
+                raise CorruptDatabaseError(f"Lücke in Annotationen von {match_id}: erwartet {index + 1}, gefunden {seq}")
+            try:
+                data = json.loads(data_json)
+            except ValueError as exc:
+                raise CorruptDatabaseError(f"Annotation {match_id}/{seq} nicht lesbar") from exc
+            result.append(Annotation(match_id, seq, annotation_id, kind, key, at, event_seq, data))
+        return tuple(result)
+
+
 class EventStore:
     """Eine Verbindung, ein Lock: sicher für gemeinsamen Zugriff mehrerer Threads."""
 
@@ -230,6 +287,13 @@ class EventStore:
             conn.close()
             raise
         self._conn = conn
+
+    @contextmanager
+    def read_snapshot(self) -> Iterator[_MatchReader]:
+        """Eigene Nur-Lese-Verbindung. Eine WAL-Lesetransaktion hält den Stand über alle Abfragen fest."""
+        with closing(sqlite3.connect(f"{self._path.as_uri()}?mode=ro", uri=True, isolation_level=None)) as conn, conn:
+            conn.execute("BEGIN")
+            yield _MatchReader(lambda sql, args: _read_rows(conn, sql, args), nullcontext())
 
     @staticmethod
     def _precheck(path: Path) -> None:
@@ -529,51 +593,13 @@ class EventStore:
     # --- Lesen ----------------------------------------------------------------------
     def _read(self, sql: str, args: tuple = ()) -> list:
         with self._lock:
-            try:
-                return self._db().execute(sql, args).fetchall()
-            except sqlite3.Error as exc:
-                if _is_corruption(exc):
-                    raise CorruptDatabaseError(f"Datenbank beschädigt: {exc}") from exc
-                raise StorageError(f"Lesen fehlgeschlagen: {exc}") from exc
+            return _read_rows(self._db(), sql, args)
 
     def load_events(self, match_id: str) -> tuple[Event, ...]:
-        with self._lock:
-            if not self._read("SELECT 1 FROM matches WHERE match_id=?", (match_id,)):
-                raise StorageError(f"Unbekanntes Match: {match_id}")
-            rows = self._read(
-                "SELECT seq, type, at, command_id, data_json FROM events WHERE match_id=? ORDER BY seq",
-                (match_id,),
-            )
-        events = []
-        for index, (seq, etype, at, command_id, data_json) in enumerate(rows):
-            if seq != index + 1:
-                raise CorruptDatabaseError(f"Lücke in seq von {match_id}: erwartet {index + 1}, gefunden {seq}")
-            try:
-                data = json.loads(data_json)
-            except ValueError as exc:
-                raise CorruptDatabaseError(f"Event {match_id}/{seq} nicht lesbar") from exc
-            events.append(Event(seq=seq, type=etype, at=at, command_id=command_id, data=data))
-        if not events:
-            raise CorruptDatabaseError(f"Match {match_id} ohne Events")
-        return tuple(events)
+        return _MatchReader(self._read, self._lock).load_events(match_id)
 
     def load_annotations(self, match_id: str) -> tuple[Annotation, ...]:
-        with self._lock:
-            if not self._read("SELECT 1 FROM matches WHERE match_id=?", (match_id,)):
-                raise StorageError(f"Unbekanntes Match: {match_id}")
-            rows = self._read(
-                "SELECT seq, annotation_id, kind, key, at, event_seq, data_json FROM annotations "
-                "WHERE match_id=? ORDER BY seq", (match_id,))
-        result = []
-        for index, (seq, annotation_id, kind, key, at, event_seq, data_json) in enumerate(rows):
-            if seq != index + 1:
-                raise CorruptDatabaseError(f"Lücke in Annotationen von {match_id}: erwartet {index + 1}, gefunden {seq}")
-            try:
-                data = json.loads(data_json)
-            except ValueError as exc:
-                raise CorruptDatabaseError(f"Annotation {match_id}/{seq} nicht lesbar") from exc
-            result.append(Annotation(match_id, seq, annotation_id, kind, key, at, event_seq, data))
-        return tuple(result)
+        return _MatchReader(self._read, self._lock).load_annotations(match_id)
 
     def match_versions(self, match_id: str) -> tuple[int, int]:
         """(letzte Event-Seq, letzte Annotations-Seq) eines Spiels, ohne die Daten zu laden (PK-19a: Dokumentversion)."""

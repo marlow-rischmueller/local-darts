@@ -594,12 +594,12 @@ def test_confirmation_export_notice_reports_pending_failure_and_recovery(page, i
     entered, release = threading.Event(), threading.Event()
     original = confirmation_module.save_report
 
-    def fail_once(directory, document):
+    def fail_once(directory, document, *, cancelled):
         if document["meta"]["dart_model"] == "disk-error":
             entered.set()
             assert release.wait(8)
             raise OSError("blockierter Bestätigungsexport")
-        original(directory, document)
+        return original(directory, document, cancelled=cancelled)
 
     monkeypatch.setattr(confirmation_module, "save_report", fail_once)
     try:

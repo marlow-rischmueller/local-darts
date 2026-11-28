@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -10,7 +11,7 @@ from contextlib import closing
 import pytest
 
 from localdarts.server import Settings, create_app
-from localdarts.server import report
+from localdarts.server import confirmation, report
 from localdarts.storage import EventStore
 from test_live_bridge import Spawner, Tick, wait_for
 from test_server_support import SAME, command, dart, get_state, make_client, new_match, ok
@@ -225,8 +226,7 @@ def test_export_deadline_also_bounds_snapshot_and_build(tmp_path, monkeypatch, s
         return blocked
 
     if stage == "snapshot":
-        store = app.state.matches.store
-        monkeypatch.setattr(store, "load_annotations", hold(store.load_annotations))
+        monkeypatch.setattr(json, "loads", hold(json.loads))
     else:
         monkeypatch.setattr(report, "build_report", hold(report.build_report))
 
@@ -249,3 +249,126 @@ def test_export_deadline_also_bounds_snapshot_and_build(tmp_path, monkeypatch, s
     exports._thread.join(2)
     assert not exports._thread.is_alive()
     assert not (tmp_path / "reports" / "missed.json").exists()
+
+
+def test_abandoned_writer_cannot_replace_the_new_instances_export(tmp_path, monkeypatch):
+    settings = Settings(data_dir=tmp_path)
+    app_module = importlib.import_module("localdarts.server.app")
+    monkeypatch.setattr(app_module, "EXPORT_DRAIN_TIMEOUT_S", 0.15)
+    old = create_app(settings)
+    old_exports = old.state.matches.exports
+    entered, release = threading.Event(), threading.Event()
+    original = report.os.fsync
+
+    def fsync(fd):
+        original(fd)
+        if threading.current_thread() is old_exports._thread:
+            entered.set()
+            assert release.wait(8)
+
+    monkeypatch.setattr(report.os, "fsync", fsync)
+    path = tmp_path / "reports" / "same.json"
+    try:
+        with make_client(old) as client:
+            mid = new_match(client, match_id="same", players=["A"])["match_id"]
+            assert entered.wait(2)
+        assert old_exports._thread.is_alive()
+        with make_client(create_app(settings)) as client:
+            response = client.post(f"/api/matches/{mid}/resume", json={}, headers=SAME)
+            assert response.status_code == 200
+            final = ok(command(client, mid, "abort"))
+            wait_for(lambda: export_status(client, mid).get("report") == "saved", what="neuer Schreiber")
+            newer = path.read_bytes()
+            assert json.loads(newer)["result"] == final
+            release.set()
+            old_exports._thread.join(2)
+            assert not old_exports._thread.is_alive()
+            assert path.read_bytes() == newer
+            assert export_status(client, mid)["report"] == "saved"
+            assert old_exports.status(mid)["report"] != "saved"
+            assert not list(path.parent.glob("*.tmp"))
+    finally:
+        release.set()
+        old_exports._thread.join(2)
+
+
+def test_blocked_export_read_leaves_bridge_and_http_free(tmp_path, monkeypatch):
+    spawner = Spawner()
+    app = create_app(Settings(data_dir=tmp_path, live_worker=["fake"]), clock=Tick(), live_spawn=spawner)
+    entered, release = threading.Event(), threading.Event()
+    original = json.loads
+    build = confirmation.build_confirmation
+    exported_darts = []
+
+    def decode(data, *args, **kwargs):
+        if threading.current_thread().name == "localdarts-export" and isinstance(data, str) and "blocked-read" in data:
+            entered.set()
+            assert release.wait(8)
+        return original(data, *args, **kwargs)
+
+    def remember(*args, **kwargs):
+        document = build(*args, **kwargs)
+        if threading.current_thread().name == "localdarts-export":
+            exported_darts.append([dart["final_field"] for dart in document["darts"]])
+        return document
+
+    monkeypatch.setattr(confirmation, "build_confirmation", remember)
+    with make_client(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        mid = new_match(client, players=["A"])["match_id"]
+        wait_for(lambda: spawner.procs and spawner.procs[-1].bindings(), what="Bindung")
+        proc = spawner.procs[-1]
+        proc.feed({"type": "hello", "protocol": 1, "worker": "fake"})
+        proc.feed({"type": "status", "ready": True, "binding": proc.binding()})
+        proc.feed({"type": "board", "seq": 1, "board": "LEER", "binding": proc.binding()})
+        wait_for(lambda: get_state(client, mid)["armed"], what="leeres Board")
+        monkeypatch.setattr(json, "loads", decode)
+        response = client.post(f"/api/matches/{mid}/confirmation", headers=SAME, json={
+            "type": "meta", "annotation_id": "meta", "confirmation_mode": True, "dart_model": "blocked-read",
+        })
+        assert response.status_code == 200
+
+        def book_and_correct():
+            proc.feed({"type": "dart", "seq": 2, "binding": proc.binding(), "segment": "T20",
+                       "quality": "SICHER", "x_mm": 0., "y_mm": 103.})
+            wait_for(lambda: len(get_state(client, mid)["darts"]) == 1, what="Bridge-Wurf")
+            state = get_state(client, mid)
+            assert state["scores"] == {"A": 441}
+            corrected = ok(command(client, mid, "correct_dart", dart_id=state["darts"][0]["dart_id"],
+                                   segment="D20", base_revision=state["revision"]))
+            assert corrected["scores"] == {"A": 461}
+            with closing(sqlite3.connect(tmp_path / "localdarts.db")) as conn:
+                [booked, correction] = conn.execute(
+                    "SELECT type FROM events WHERE match_id=? AND type LIKE 'DART_%' ORDER BY seq", (mid,)).fetchall()
+                assert booked == ("DART_RECORDED",)
+                assert correction == ("DART_CORRECTED",)
+
+        try:
+            assert entered.wait(2)
+            pool.submit(book_and_correct).result(timeout=3)
+            assert export_status(client, mid)["confirmation"] == "pending"
+        finally:
+            release.set()
+        wait_for(lambda: export_status(client, mid)["confirmation"] == "saved", what="Bestätigung nach Lesefreigabe")
+        assert exported_darts == [[], ["D20"]]
+
+
+def test_corrupt_annotation_only_fails_confirmation_export(tmp_path, caplog):
+    with make_client(create_app(Settings(data_dir=tmp_path))) as client:
+        mid = new_match(client, players=["A"])["match_id"]
+        enable_confirmation(client, mid)
+        wait_for(lambda: export_status(client, mid) == {"report": "saved", "confirmation": "saved"},
+                 what="erster Export")
+        path = tmp_path / "confirmations" / f"{mid}.json"
+        previous = path.read_bytes()
+        with closing(sqlite3.connect(tmp_path / "localdarts.db")) as conn, conn:
+            conn.execute(
+                "INSERT INTO annotations (match_id, seq, annotation_id, kind, key, at, event_seq, data_json) "
+                "VALUES (?, 2, 'broken', 'session_meta', '', 1, 1, '{')", (mid,))
+
+        state = ok(dart(client, mid, "T20"))
+        wait_for(lambda: export_status(client, mid)["confirmation"] == "not_saved", what="Bestätigung fehlerhaft")
+        assert export_status(client, mid)["report"] == "saved"
+        disk = json.loads((tmp_path / "reports" / f"{mid}.json").read_text(encoding="utf-8"))
+        assert disk["result"] == state
+        assert path.read_bytes() == previous
+        assert "Annotation" in caplog.text and "nicht lesbar" in caplog.text

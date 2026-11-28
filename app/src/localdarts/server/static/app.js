@@ -255,32 +255,40 @@ async function loadState() {
 }
 
 let exportTimer, exportWatch;
-function watchExports(matchId) {
+function watchExports(matchId, finished = false) {
   clearTimeout(exportTimer);
   const watch = exportWatch = Symbol();
-  app.exports = null;
+  if (!finished) app.exports = null;
   show($("export-notice"), "");
+  show($("start-export-notice"), "");
   if (!matchId) return;
+  const notice = $(finished ? "start-export-notice" : "export-notice");
+
+  function renderStatus() {
+    const notices = [];
+    for (const [kind, label] of [["report", "Zusatzbericht"], ["confirmation", "Bestätigungsexport"]]) {
+      if (app.exports?.[kind] === "pending") notices.push(`${label} steht aus.`);
+      if (app.exports?.[kind] === "not_saved") notices.push(`${label} nicht gespeichert. JSON-Download verfügbar.`);
+    }
+    const text = notices.join(" ");
+    if (notice.textContent !== text) show(notice, text);
+  }
 
   async function refresh() {
+    let repeat = true;
     try {
       const response = await api("GET", `/api/matches/${encodeURIComponent(matchId)}/export-status`);
       if (exportWatch !== watch || response.code !== 200) return;
       app.exports = response.data;
-      const notices = [];
-      for (const [kind, label] of [["report", "Zusatzbericht"], ["confirmation", "Bestätigungsexport"]]) {
-        if (app.exports?.[kind] === "pending") notices.push(`${label} steht aus.`);
-        if (app.exports?.[kind] === "not_saved") notices.push(`${label} nicht gespeichert. JSON-Download verfügbar.`);
-      }
-      const notice = $("export-notice");
-      const text = notices.join(" ");
-      if (notice.textContent !== text) show(notice, text);
+      renderStatus();
+      repeat = !finished || Object.values(app.exports).includes("pending");
     } catch { /* Beim nächsten Takt erneut versuchen. */ }
     finally {
-      if (exportWatch === watch) exportTimer = setTimeout(refresh, 1000);
+      if (repeat && exportWatch === watch) exportTimer = setTimeout(refresh, 1000);
     }
   }
 
+  renderStatus();
   exportTimer = setTimeout(refresh, 1000);
 }
 
@@ -1220,7 +1228,7 @@ function renderBoard() {
   reconcileCorrection();
 }
 
-function returnToStart() {
+function returnToStart(finishedMatchId = null) {
   clearTimeout(app.timer);
   syncReferenceSnapshot(null);
   const socket = app.socket;
@@ -1234,7 +1242,7 @@ function returnToStart() {
   app.vm = null;
   app.live = null;
   app.matchId = null;
-  watchExports(null);
+  watchExports(finishedMatchId, finishedMatchId !== null);
   app.correcting = null;
   app.inputVisit = null;
   history.replaceState(null, "", location.pathname || "/");
@@ -1261,7 +1269,7 @@ function buildPad() {
   }
   $("remove-dart").addEventListener("click", () => editDart("remove_dart", app.correcting));
   $("reset-correction").addEventListener("click", () => editDart("reset_dart_correction", app.correcting));
-  $("new-501").addEventListener("click", returnToStart);
+  $("new-501").addEventListener("click", () => returnToStart());
   $("end-test").addEventListener("click", async () => {
     if (!app.state) return;
     const id = app.matchId;
@@ -1272,10 +1280,9 @@ function buildPad() {
     try {
       const result = await api("POST", `/api/matches/${encodeURIComponent(id)}/end-test`, {});
       if (result.code !== 200) { show($("notice"), "Testende konnte nicht bestätigt werden."); return; }
-      const reportFailed = app.exports?.report === "not_saved";
       const standby = result.data?.live?.standby ? " Kameras im Standby." : "";
-      returnToStart();
-      show($("start-msg"), `Test beendet. Spieldaten sind lokal gespeichert.${standby}${reportFailed ? " Zusatzbericht nicht gespeichert; JSON-Download erneut versuchen." : ""}`);
+      returnToStart(id);
+      show($("start-msg"), `Test beendet. Spieldaten sind lokal gespeichert.${standby}`);
     } catch { show($("notice"), "Testende konnte nicht bestätigt werden."); }
   });
   const box = $("numbers");
