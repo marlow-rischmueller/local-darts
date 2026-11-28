@@ -5,6 +5,8 @@ from math import isfinite
 from unicodedata import normalize
 from uuid import uuid4
 
+from localdarts.profile_fields import DEFAULT_PROFILE_PREFS, InvalidProfile, validate_profile_fields
+
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS profiles (
         profile_id TEXT NOT NULL PRIMARY KEY,
@@ -49,6 +51,10 @@ class ProfileSlotError(ProfileError):
         super().__init__("profile_name_changed" if reason == "name_changed" else "profile_unavailable")
         self.slot = slot
         self.reason = reason
+
+
+class DuplicatePlayers(ValueError):
+    """Zwei Plätze ergeben denselben Anzeigenamen."""
 
 
 def _name_key(name: str) -> str:
@@ -96,6 +102,11 @@ def _snapshot(raw: str, pid: str) -> dict | None:
     return row
 
 
+def _require_canonical_fields(name: str, avatar: str, prefs: dict) -> None:
+    if validate_profile_fields(name, avatar, prefs) != name:
+        raise InvalidProfile("Name muss getrimmt gespeichert sein")
+
+
 def check_profile_log(conn) -> list[str]:
     """Rekonstruiert alle Profilzeilen in der Reihenfolge der append-only Log-IDs."""
     states: dict[str, dict | None] = {}
@@ -123,6 +134,8 @@ def check_profile_log(conn) -> list[str]:
                   or kind != _change_kind(previous, new)):
                 raise ValueError("Änderung widerspricht created_at oder Archivstatus")
 
+            if new is not None:
+                _require_canonical_fields(new["name"], new["avatar"], new["prefs"])
             if previous is not None:
                 del owners[_name_key(previous["name"])]
             if new is not None:
@@ -143,7 +156,13 @@ def check_profile_log(conn) -> list[str]:
         if expected is None:
             problems.append(f"profile_log für {pid}: Profil ohne gültigen Log-Endstand")
             continue
-        actual["prefs"] = _json(json.loads(actual["prefs"], object_pairs_hook=_unique_object))
+        try:
+            prefs = json.loads(actual["prefs"], object_pairs_hook=_unique_object)
+            _require_canonical_fields(actual["name"], actual["avatar"], prefs)
+            actual["prefs"] = _json(prefs)
+        except (TypeError, ValueError, OverflowError) as exc:
+            problems.append(f"profile_log für {pid}: ungültige Profilzeile: {exc}")
+            continue
         projected = {**expected, "prefs": _json(expected["prefs"]), "archived": int(expected["archived"]),
                      "name_key": _name_key(expected["name"])}
         different = [column for column in columns if projected[column] != actual[column]]
@@ -173,6 +192,8 @@ def _log(conn, pid: str, at: float, kind: str, old: dict | None, new: dict | Non
 def create_profile(conn, fields: dict, at: float) -> dict:
     pid = str(uuid4())
     row = {**fields, "profile_id": pid, "created_at": at, "archived": False}
+    row["prefs"] = DEFAULT_PROFILE_PREFS | row["prefs"]
+    row["name"] = validate_profile_fields(row["name"], row["avatar"], row["prefs"])
     key = _name_key(row["name"])
     _require_free_name(conn, key, pid)
     conn.execute("INSERT INTO profiles (profile_id, name, name_key, avatar, prefs, created_at, archived) "
@@ -184,6 +205,7 @@ def create_profile(conn, fields: dict, at: float) -> dict:
 def update_profile(conn, pid: str, changes: dict, at: float) -> dict:
     old = _require_profile(conn, pid)
     new = {**old, **changes, "prefs": {**old["prefs"], **changes.get("prefs", {})}}
+    new["name"] = validate_profile_fields(new["name"], new["avatar"], new["prefs"])
     if new == old:
         return old
     key = _name_key(new["name"])
@@ -231,6 +253,6 @@ def resolve_lineup(conn, slots) -> tuple[dict[str, str | None], dict | None]:
             if preferred is None:
                 preferred = json.loads(prefs)
         if name in assignments:
-            raise ValueError("Spielernamen müssen eindeutig sein")
+            raise DuplicatePlayers("Spielernamen müssen eindeutig sein")
         assignments[name] = pid
     return assignments, preferred

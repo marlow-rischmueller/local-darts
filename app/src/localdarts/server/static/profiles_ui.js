@@ -23,6 +23,12 @@ function writeRules(form, rules) {
   for (const name of RULE_FIELDS) field(form, name).value = rules[name];
 }
 
+function playerAt(slot, profileId, guestName) {
+  if (profileId) return { slot, profile_id: profileId };
+  const name = guestName.trim();
+  return name ? { slot, guest_name: name } : null;
+}
+
 export function createProfileUI({ $, api, el, show, enterMatch }) {
   const startForm = $("new");
   const editForm = $("profile-form");
@@ -152,24 +158,19 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   }
 
   function lineup() {
-    return SLOTS.flatMap((slot) => {
-      const id = choice(slot).value;
-      const name = guest(slot).value;
-      if (id) return [{ slot, profile_id: id }];
-      return name ? [{ slot, guest_name: name }] : [];
-    });
+    return SLOTS.map((slot) => playerAt(slot, choice(slot).value, guest(slot).value)).filter(Boolean);
   }
 
   function applyLast(config) {
     const savedProfiles = config.profiles || {};
     const places = config.players.map((name, index) => {
       const id = Object.hasOwn(savedProfiles, name) ? savedProfiles[name] : null;
-      return id ? { slot: index + 1, profile_id: id } : { slot: index + 1, guest_name: name };
+      return playerAt(index + 1, id, name);
     });
     for (const [index, slot] of SLOTS.entries()) guest(slot).value = places[index]?.guest_name ?? "";
     writeRules(startForm, config);
     refreshChoices(SLOTS.map((_, index) => places[index]?.profile_id ?? ""));
-    return places;
+    return places.filter(Boolean);
   }
 
   async function start(mode) {
@@ -202,6 +203,8 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
           const submitted = places.find((place) => place.slot === slot);
           if (submitted?.profile_id === choice(slot).value) showSlotError(slot, message);
           else startNotice(message);
+        } else if (result.code === 422 && detail === "duplicate_players") {
+          startNotice("Spielernamen müssen verschieden sein.");
         } else {
           startNotice(places.length ? "Spiel konnte nicht angelegt werden. Bitte prüfe die Eingaben."
             : "Mindestens ein Spielername nötig.");
