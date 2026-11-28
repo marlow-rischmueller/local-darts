@@ -14,6 +14,10 @@ PROFILE_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _PROFILE_UUID = re.compile(PROFILE_ID_PATTERN)
 
 
+def is_profile_id(value: object) -> bool:
+    return isinstance(value, str) and _PROFILE_UUID.fullmatch(value) is not None
+
+
 class _FieldRule(Enum):
     """Gemeinsame Feldprüfung: Straight jedes punktende Feld, Double, Master Double oder Triple."""
 
@@ -62,7 +66,7 @@ class MatchConfig:
             if not isinstance(self.profiles, Mapping) or self.profiles.keys() != set(self.players):
                 raise ValueError("Profilzuordnung muss alle Spieler enthalten")
             ids = [pid for pid in self.profiles.values() if pid is not None]
-            if any(not isinstance(pid, str) or not _PROFILE_UUID.fullmatch(pid) for pid in ids):
+            if any(not is_profile_id(pid) for pid in ids):
                 raise ValueError("Ungültige Profil-ID")
             if len(ids) != len(set(ids)):
                 raise ValueError("Ein Profil darf nur einmal pro Match vorkommen")

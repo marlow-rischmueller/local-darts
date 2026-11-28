@@ -30,7 +30,9 @@ from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, Confi
 from .data_dir_lock import lock_data_dir
 from .exports import Exports
 from .report import build_report, profile_statistics, report_filename, statistics_csv, statistics_from_events
-from .schemas import ANNOTATION, COMMAND, DeleteProfile, NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest
+from .schemas import (
+    ANNOTATION, COMMAND, DeleteProfile, EmptyGuestName, NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
+)
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
 from .settings import Settings
@@ -158,7 +160,7 @@ class Matches:
                 if config is not None:
                     session = GameSession.start(self.store, config, self.clock())
                 else:
-                    slots = [(place.slot, place.guest_name, place.profile_id) for place in body.lineup]
+                    slots = [place.to_values() for place in body.lineup]
                     match = self.store.create_lineup(match_id, slots, body.rule_data(), self.clock(),
                                                      use_profile_prefs=body.use_profile_prefs)
                     session = GameSession(self.store, match)
@@ -348,6 +350,10 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.exception_handler(InvalidProfile)
     async def invalid_profile(_request, _exc) -> JSONResponse:
         return JSONResponse({"detail": "invalid_request"}, 422)
+
+    @app.exception_handler(EmptyGuestName)
+    async def empty_guest_name(_request, exc: EmptyGuestName) -> JSONResponse:
+        return JSONResponse({"detail": "empty_guest_name", "slot": exc.slot}, 422)
 
     @app.get("/api/health")
     def health() -> dict:

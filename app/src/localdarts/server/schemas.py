@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal, Union
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from localdarts.game import (
     AbortMatch,
@@ -20,8 +20,8 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
-from localdarts.game.config import MAX_PLAYERS, PROFILE_ID_PATTERN
-from localdarts.profile_fields import DEFAULT_AVATAR, DEFAULT_PROFILE_PREFS
+from localdarts.game.config import MAX_PLAYERS
+from localdarts.profile_fields import DEFAULT_AVATAR, DEFAULT_PROFILE_PREFS, validate_profile_id
 
 _RESERVED_PREFIXES = ("resume:", "sys:", "live:")
 
@@ -46,13 +46,20 @@ _GUEST_WHITESPACE = (
 )
 
 
-def _trim_guest(value):
-    return value.strip(_GUEST_WHITESPACE) if isinstance(value, str) else value
+class EmptyGuestName(Exception):
+    def __init__(self, slot: int) -> None:
+        super().__init__("Gastname fehlt")
+        self.slot = slot
 
 
-GuestName = Annotated[Player, BeforeValidator(_trim_guest)]
-_GUEST_NAME = TypeAdapter(GuestName)
 _PLAYER_NAME = TypeAdapter(Player)
+
+
+def _guest_name(name: str, slot: int) -> str:
+    trimmed = name.strip(_GUEST_WHITESPACE)
+    if not trimmed:
+        raise EmptyGuestName(slot)
+    return _PLAYER_NAME.validate_python(trimmed)
 
 
 class _Body(BaseModel):
@@ -98,8 +105,8 @@ class ReferenceRecaptureRequest(_Body):
 
 class LineupSlot(_Body):
     slot: Annotated[int, Field(ge=1, le=MAX_PLAYERS)]
-    guest_name: GuestName | None = None
-    profile_id: Annotated[str, Field(pattern=f"^{PROFILE_ID_PATTERN}$")] | None = None
+    guest_name: str | None = None
+    profile_id: Annotated[str, AfterValidator(validate_profile_id)] | None = None
 
     @model_validator(mode="after")
     def one_player(self):
@@ -107,6 +114,10 @@ class LineupSlot(_Body):
                 or (self.guest_name is None and self.profile_id is None)):
             raise ValueError("Je Platz ist genau ein Gastname oder eine Profil-ID erforderlich")
         return self
+
+    def to_values(self) -> tuple[int, str | None, str | None]:
+        name = _guest_name(self.guest_name, self.slot) if self.guest_name is not None else None
+        return self.slot, name, self.profile_id
 
 
 class NewMatch(_Body):
@@ -144,8 +155,8 @@ class NewMatch(_Body):
         assignments = self.profiles if self.profiles is not None else dict.fromkeys(self.players)
         if assignments.keys() != set(self.players):
             raise ValueError("Profilzuordnung muss alle Spieler enthalten")
-        players = tuple((_GUEST_NAME if assignments[name] is None else _PLAYER_NAME).validate_python(name)
-                        for name in self.players)
+        players = tuple(_guest_name(name, slot) if assignments[name] is None else _PLAYER_NAME.validate_python(name)
+                        for slot, name in enumerate(self.players, start=1))
         return MatchConfig(
             match_id=match_id,
             players=players,

@@ -1,11 +1,12 @@
 """SQLite-Profilverwaltung. Zuordnungen stammen aus den unveränderlichen Startereignissen."""
 
 import json
-from math import isfinite
 from unicodedata import normalize
 from uuid import uuid4
 
-from localdarts.profile_fields import DEFAULT_PROFILE_PREFS, InvalidProfile, validate_profile_fields
+from localdarts.profile_fields import (
+    DEFAULT_PROFILE_PREFS, PROFILE_FIELDS, InvalidProfile, profile_timestamp, validate_profile, validate_profile_id,
+)
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS profiles (
@@ -32,8 +33,7 @@ SCHEMA = (
         BEGIN SELECT RAISE(ABORT, 'profile_log ist append-only'); END""",
 )
 
-_PROFILE_COLUMNS = ("profile_id", "name", "avatar", "prefs", "created_at", "archived")
-_SELECT = f"SELECT {', '.join(_PROFILE_COLUMNS)} FROM profiles"
+_SELECT = f"SELECT {', '.join(PROFILE_FIELDS)} FROM profiles"
 # Die feste Join-Reihenfolge liest auch bei LIMIT nur das Startereignis je Match.
 MATCH_LINKS = (
     "SELECT m.match_id, p.key FROM matches AS m "
@@ -89,22 +89,33 @@ def _unique_object(pairs) -> dict:
     return result
 
 
-def _snapshot(raw: str, pid: str) -> dict | None:
-    row = json.loads(raw, object_pairs_hook=_unique_object)
-    if row is None:
-        return None
-    if (not isinstance(row, dict) or row.keys() != set(_PROFILE_COLUMNS) or row["profile_id"] != pid
-            or not isinstance(row["name"], str) or not isinstance(row["avatar"], str)
-            or not isinstance(row["prefs"], dict) or type(row["archived"]) is not bool
-            or type(row["created_at"]) not in (int, float) or not isfinite(row["created_at"])):
-        raise ValueError("ungültiger oder unvollständiger Profilstand")
-    row["created_at"] = float(row["created_at"])
-    return row
+def _validate_log_id(log_id: int) -> None:
+    if type(log_id) is not int or log_id < 1:
+        raise InvalidProfile("log_id muss eine positive Ganzzahl sein")
 
 
-def _require_canonical_fields(name: str, avatar: str, prefs: dict) -> None:
-    if validate_profile_fields(name, avatar, prefs) != name:
-        raise InvalidProfile("Name muss getrimmt gespeichert sein")
+def _validate_log_entry(pid: str, at: float, kind: str, old: dict | None, new: dict | None,
+                        *, log_id: int | None = None) -> tuple[float, dict | None, dict | None]:
+    """Prüft die vollständige Logzeile außer der Verbindung zur bisherigen Historie."""
+    if log_id is not None:
+        _validate_log_id(log_id)
+    validate_profile_id(pid)
+    at = profile_timestamp("at", at)
+    old = validate_profile(old) if old is not None else None
+    new = validate_profile(new) if new is not None else None
+    if any(row is not None and row["profile_id"] != pid for row in (old, new)):
+        raise InvalidProfile("profile_id passt nicht zum Profilstand")
+
+    if kind == "create":
+        if old is not None or new is None or new["archived"] or new["created_at"] != at:
+            raise InvalidProfile("Anlage braucht ein aktives Profil mit created_at gleich der Logzeit")
+    elif kind == "delete":
+        if old is None or new is not None:
+            raise InvalidProfile("Löschung braucht einen alten und keinen neuen Profilstand")
+    elif (old is None or new is None or new["created_at"] != old["created_at"]
+          or kind != _change_kind(old, new)):
+        raise InvalidProfile("Änderungsart widerspricht den Profilständen, created_at oder Archivstatus")
+    return at, old, new
 
 
 def check_profile_log(conn) -> list[str]:
@@ -120,22 +131,10 @@ def check_profile_log(conn) -> list[str]:
                 raise ValueError("genau der erste Eintrag muss eine Anlage sein")
             if kind != "create" and previous is None:
                 raise ValueError("weiterer Eintrag nach Löschung")
-            old = _snapshot(old_json, pid)
-            new = _snapshot(new_json, pid)
+            _, old, new = _validate_log_entry(pid, at, kind, json.loads(old_json, object_pairs_hook=_unique_object),
+                                              json.loads(new_json, object_pairs_hook=_unique_object), log_id=log_id)
             if _json(old) != _json(previous):
                 raise ValueError("old_json stimmt nicht mit dem vorherigen Stand überein")
-            if kind == "create":
-                if new is None or new["archived"] or new["created_at"] != at:
-                    raise ValueError("Anlage braucht ein aktives Profil mit created_at gleich der Logzeit")
-            elif kind == "delete":
-                if new is not None:
-                    raise ValueError("Löscheintrag enthält weiterhin einen Profilstand")
-            elif (new is None or new["created_at"] != previous["created_at"]
-                  or kind != _change_kind(previous, new)):
-                raise ValueError("Änderung widerspricht created_at oder Archivstatus")
-
-            if new is not None:
-                _require_canonical_fields(new["name"], new["avatar"], new["prefs"])
             if previous is not None:
                 del owners[_name_key(previous["name"])]
             if new is not None:
@@ -148,20 +147,23 @@ def check_profile_log(conn) -> list[str]:
             return [f"profile_log für {pid}, Eintrag {log_id}: {exc}"]
 
     problems = []
-    columns = (*_PROFILE_COLUMNS, "name_key")
+    columns = (*PROFILE_FIELDS, "name_key")
     for stored in conn.execute(f"SELECT {', '.join(columns)} FROM profiles"):
         actual = dict(zip(columns, stored, strict=True))
         pid = actual["profile_id"]
+        try:
+            if type(actual["archived"]) is not int or actual["archived"] not in (0, 1):
+                raise InvalidProfile("archived muss als 0 oder 1 gespeichert sein")
+            row = {field: actual[field] for field in PROFILE_FIELDS}
+            row["archived"] = bool(row["archived"])
+            row["prefs"] = json.loads(row["prefs"], object_pairs_hook=_unique_object)
+            actual["prefs"] = _json(validate_profile(row)["prefs"])
+        except (TypeError, ValueError, OverflowError) as exc:
+            problems.append(f"profile_log für {pid}: ungültige Profilzeile: {exc}")
+            continue
         expected = states.pop(pid, None)
         if expected is None:
             problems.append(f"profile_log für {pid}: Profil ohne gültigen Log-Endstand")
-            continue
-        try:
-            prefs = json.loads(actual["prefs"], object_pairs_hook=_unique_object)
-            _require_canonical_fields(actual["name"], actual["avatar"], prefs)
-            actual["prefs"] = _json(prefs)
-        except (TypeError, ValueError, OverflowError) as exc:
-            problems.append(f"profile_log für {pid}: ungültige Profilzeile: {exc}")
             continue
         projected = {**expected, "prefs": _json(expected["prefs"]), "archived": int(expected["archived"]),
                      "name_key": _name_key(expected["name"])}
@@ -185,19 +187,21 @@ def _require_free_name(conn, key: str, pid: str) -> None:
 
 
 def _log(conn, pid: str, at: float, kind: str, old: dict | None, new: dict | None) -> None:
-    conn.execute("INSERT INTO profile_log (profile_id, at, kind, old_json, new_json) VALUES (?,?,?,?,?)",
-                 (pid, at, kind, _json(old), _json(new)))
+    at, old, new = _validate_log_entry(pid, at, kind, old, new)
+    cursor = conn.execute("INSERT INTO profile_log (profile_id, at, kind, old_json, new_json) VALUES (?,?,?,?,?)",
+                          (pid, at, kind, _json(old), _json(new)))
+    _validate_log_id(cursor.lastrowid)
 
 
 def create_profile(conn, fields: dict, at: float) -> dict:
     pid = str(uuid4())
     row = {**fields, "profile_id": pid, "created_at": at, "archived": False}
     row["prefs"] = DEFAULT_PROFILE_PREFS | row["prefs"]
-    row["name"] = validate_profile_fields(row["name"], row["avatar"], row["prefs"])
+    row = validate_profile(row, trim_name=True)
     key = _name_key(row["name"])
     _require_free_name(conn, key, pid)
     conn.execute("INSERT INTO profiles (profile_id, name, name_key, avatar, prefs, created_at, archived) "
-                 "VALUES (?,?,?,?,?,?,0)", (pid, row["name"], key, row["avatar"], _json(row["prefs"]), at))
+                 "VALUES (?,?,?,?,?,?,0)", (pid, row["name"], key, row["avatar"], _json(row["prefs"]), row["created_at"]))
     _log(conn, pid, at, "create", None, row)
     return row
 
@@ -205,7 +209,7 @@ def create_profile(conn, fields: dict, at: float) -> dict:
 def update_profile(conn, pid: str, changes: dict, at: float) -> dict:
     old = _require_profile(conn, pid)
     new = {**old, **changes, "prefs": {**old["prefs"], **changes.get("prefs", {})}}
-    new["name"] = validate_profile_fields(new["name"], new["avatar"], new["prefs"])
+    new = validate_profile(new, trim_name=True)
     if new == old:
         return old
     key = _name_key(new["name"])
