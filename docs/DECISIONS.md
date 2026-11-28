@@ -421,3 +421,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Logging im Stopp-Pfad nach Fristablauf (Status statt Log). Match-IDs, die sich nur in Groß-/Kleinschreibung unterscheiden,
   lehnt die API beim Anlegen ab (Windows-Dateinamen). Verworfen: weitere Nachbesserung der Mehrinstanz-Übergabe (dritte Runde
   ohne Konvergenz); Rückkehr zum synchronen Export (I/O-Hänger blockiert wieder die Buchung).
+- Nachtrag 3 nach T2-Review 4 (28.11., Manager): Befund „blockierte Log-Ausgabe verhindert Prozessende“ ist **vorbestehend und
+  durch T2 nicht verschlechtert** – vor T2 protokollierte derselbe Exportfehler synchron im Kommando-/Bridge-Pfad
+  (`app.py:94` auf `feature/mvp-auto-x01`) und blockierte damit zusätzlich die Buchung. Ein hängendes `stderr`/Log-Laufwerk ist
+  ein Systemausfall wie ein hängender SQLite-Commit (Wiederherstellung über Neustart; das OS gibt die Datenstamm-Sperre beim
+  Prozessende frei). Nicht T2-Umfang; als T3 (nicht blockierende Protokollierung, z. B. `QueueHandler`) vermerkt.
+  Kollidierende Alt-IDs (nur Groß-/Kleinschreibung): echter Datenbestand `live501` hat 14 Spiele, 0 Kollisionen (Manager-Prüfung,
+  nur lesend). Trotzdem fail-closed: Der Exporter schreibt für kollidierende IDs keine Datei und meldet `not_saved` mit Grund.
