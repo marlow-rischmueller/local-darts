@@ -42,6 +42,7 @@ async function setup(t, last = { players: ["Gast", "Anna"], profiles: { Gast: nu
   let profiles = [ANNA];
   let pendingCatalog = null;
   let running = [];
+  let unknown = [];
   const posted = [];
   const entered = [];
   const ui = createProfileUI({
@@ -66,6 +67,7 @@ async function setup(t, last = { players: ["Gast", "Anna"], profiles: { Gast: nu
       if (new Set(guests.map((place) => place.guest_name.trim())).size !== guests.length) {
         return { code: 422, data: { detail: "duplicate_players" } };
       }
+      if (unknown.length) return { code: 409, data: { detail: "match_status_unknown", matches: unknown } };
       if (running.length && running.some((match) => !body.replace_match_ids?.includes(match.match_id))) {
         return { code: 409, data: { detail: "match_in_progress", matches: running } };
       }
@@ -103,12 +105,23 @@ async function setup(t, last = { players: ["Gast", "Anna"], profiles: { Gast: nu
     },
     submit: () => start.events.submit({ preventDefault() {} }),
     setRunning(matches) { running = matches; },
+    setUnknown(matches) { unknown = matches; },
     posted,
     entered,
   };
 }
 
 const runningMatch = { match_id: "old", players: ["Anna", "Ben"], scores: { Anna: 441, Ben: 501 } };
+
+test("Unklarer Spielstatus meldet die Partie und bietet keinen Ersatzstart an", async (t) => {
+  const { $, submit, setUnknown, posted, entered } = await setup(t);
+  setUnknown([{ match_id: "alt-1", status: "STATUS_UNKLAR" }]);
+  await submit();
+  assert.match($("start-msg").textContent, /Spielstatus unklar.*alt-1/s);
+  assert.notEqual($("replace-confirm").open, true);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(entered, []);
+});
 
 test("Neustart warnt mit Namen und Restpunkten, Abbrechen sendet keinen Ersatzstart", async (t) => {
   const { $, submit, setRunning, posted, entered } = await setup(t);

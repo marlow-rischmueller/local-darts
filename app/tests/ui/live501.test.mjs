@@ -124,7 +124,7 @@ for (const failure of [409, 503, "Netzfehler"]) {
     await h.click("go-home");
     const list = h.nodes.get("resume-list");
     await list.children[0].children[0].listeners.click();
-    assert.equal(h.requests.filter(({ url }) => url === "/api/matches").length, 2);
+    assert.equal(h.requests.filter(({ url }) => url === "/api/matches?unfinished=true").length, 2);
     assert.equal(list.textContent, "Fortsetzen: Ben");
     assert.match(h.nodes.get("start-msg").textContent, /konnte nicht fortgesetzt werden/);
     assert.equal(h.nodes.get("start").hidden, false);
