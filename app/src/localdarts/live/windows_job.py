@@ -9,6 +9,15 @@ JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 
 
+def resume_process(proc) -> None:
+    # Popen closes the primary thread handle. Use the process handle, as in the vision Git helper.
+    resume = ct.WinDLL("ntdll").NtResumeProcess
+    resume.argtypes = (wt.HANDLE,)
+    resume.restype = ct.c_long
+    if resume(int(proc._handle)) != 0:
+        raise RuntimeError("Worker-Prozess konnte nicht fortgesetzt werden")
+
+
 class _BasicLimit(ct.Structure):
     _fields_ = [
         ("PerProcessUserTimeLimit", ct.c_int64), ("PerJobUserTimeLimit", ct.c_int64),
@@ -54,14 +63,8 @@ class WindowsWorkerJob:
             raise error
 
     def attach_and_resume(self, proc) -> None:
-        # Popen closes the primary thread handle. Resume by process handle, as in the vision Git helper.
-        resume = ct.WinDLL("ntdll").NtResumeProcess
-        resume.argtypes = (wt.HANDLE,)
-        resume.restype = ct.c_long
-        handle = int(proc._handle)
-        self._attach(handle)
-        if resume(handle) != 0:
-            raise OSError("Worker-Prozess konnte nicht fortgesetzt werden")
+        self._attach(int(proc._handle))
+        resume_process(proc)
 
     def attach_current_process(self) -> None:
         current_process = self._kernel.GetCurrentProcess

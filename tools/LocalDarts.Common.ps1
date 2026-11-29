@@ -60,7 +60,13 @@ function Invoke-LocalDartsPythonConsole {
     if (-not ('LocalDartsConsoleProcess' -as [type])) {
         Add-Type -Path (Join-Path $PSScriptRoot 'LocalDarts.ConsoleProcess.cs')
     }
-    [LocalDartsConsoleProcess]::Run($basePython, $Python, $PythonArguments)
+    $bootstrap = Join-Path $PSScriptRoot 'console_python.py'
+    $launcher = [LocalDartsConsoleProcess]::new()
+    try {
+        $launcher.Run($basePython, $Python, (@('-B', '-X', 'utf8', '-u', $bootstrap) + $PythonArguments))
+    } finally {
+        $launcher.Dispose()
+    }
 }
 
 function Wait-ServerThenOpenBrowser {

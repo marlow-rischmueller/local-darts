@@ -3,6 +3,7 @@
 import argparse
 import logging
 import os
+import traceback
 from pathlib import Path
 
 from localdarts.live import default_worker_command
@@ -40,8 +41,12 @@ def main() -> None:
         help="wiederholbar; Werte mit Bindestrich als --live-worker-arg=--wert angeben",
     )
     args = parser.parse_args()
-    listener = start_server_logging(log_file=args.log_file) if args.log_file else start_server_logging()
-    shutdown = Shutdown()
+    if args.log_file:
+        listener = start_server_logging(log_file=args.log_file, capture_stderr=True)
+        shutdown = Shutdown(listener.write_timeout)
+    else:
+        listener = start_server_logging()
+        shutdown = Shutdown()
     exit_code = 1
     with shutdown.handling_console():
         try:
@@ -53,7 +58,12 @@ def main() -> None:
         except SystemExit as exc:
             exit_code = exc.code if isinstance(exc.code, int) else int(exc.code is not None)
             raise
+        except Exception:
+            if not args.log_file:
+                raise
+            traceback.print_exc()
         finally:
+            shutdown.close_worker_fallback()
             drained = listener.stop()
             if shutdown.started is not None:
                 exit_code = 130

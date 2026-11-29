@@ -25,14 +25,14 @@ if (-not $PlanOnly) {
 
 $visionPython = Join-Path $projectRoot 'vision\.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $visionPython -PathType Leaf)) { throw 'Vision-venv fehlt.' }
-$arguments = @('-B', '-X', 'utf8', '-u', (Join-Path $projectRoot 'vision\tools\hw_sitzung.py'),
+$arguments = @((Join-Path $projectRoot 'vision\tools\hw_sitzung.py'),
     '--data-dir', $DataRoot, '--calibration-dir', $CalibrationDir)
 if ($PlanOnly) { $arguments += '--plan-only' }
 $previousEncoding = [Console]::OutputEncoding
 try {
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
     if ($PlanOnly) {
-        & $visionPython @arguments
+        & $visionPython -B -X utf8 -u @arguments
         $sessionExit = $LASTEXITCODE
     } else {
         $sessionExit = Invoke-LocalDartsPythonConsole -Python $visionPython -PythonArguments $arguments
