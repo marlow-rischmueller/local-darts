@@ -540,3 +540,13 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   bringt uns nichts.“ Jeder Implementierungsauftrag verlangt den einfachsten tragfähigen Ansatz; Erweiterungen nur mit Nachweis, dass der
   einfache nicht reicht. Bei Review-Befunden zuerst Vereinfachung/Umfangsbegrenzung prüfen (vgl. E-92, E-94).
 
+## E-96 (29.11.2026, Nutzer): Review-Befunde nach Eintrittswahrscheinlichkeit und Folgen gewichten
+- Anlass: L1 (4 Reviews) und T5 (3 Reviews) scheiterten überwiegend an konstruierten Randfällen; Nutzer: seltene Edge Cases sind „nicht so
+  schlimme Fehler“.
+- **Entscheidung:** Ein Befund blockiert nur, wenn (a) er im realistischen Betrieb am Dart-PC vorkommen kann ODER (b) seine Folge ein falscher
+  Treffer/falsches `SICHER`, eine übergangene Objektprüfung (Dart im Board), Verlust/Verfälschung bestätigter Spieldaten oder ein dauerhaft
+  blockiertes System ist. Seltene Randfälle ohne diese Folgen werden als Restrisiko im Paketbericht/STATUS dokumentiert, nicht nachgebessert.
+  Selbst eingeführte Regressionen gegenüber dem Vorstand blockieren immer.
+- Umsetzung: Jeder Review-Auftrag verlangt je Befund die Einstufung „realistisch/selten“ und die Folge; der Manager entscheidet danach.
+- Verworfen: jeden technisch reproduzierbaren Befund nachbessern (zu viele Runden, wachsende Komplexität, widerspricht E-95).
+
