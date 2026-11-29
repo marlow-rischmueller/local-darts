@@ -497,3 +497,20 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Codex-Wochenlimit:** abweichend von E-87 ohne Rückfrage Claude-Subagenten nach E-77 (Sonnet überschaubar, Opus kritisch/Review,
   Review getrennt) – vom Nutzer am 28.11. angekündigt und nicht widersprochen. Hardwaretests weiter nur nach Bereitschaftsmeldung.
 
+## E-92 (29.11.2026, Manager, E-45-Ansatzprüfung): L1 – Hintergrundtoleranz nur bei der manuellen Leerbildaufnahme
+- Anlass: zwei negative L1-Reviews (`.local/reviews/l1-review-1.md`, `l1-review-2.md`). Jede Bildfilterung außerhalb der
+  Board-Umgebung kann bei den steilen Kameras (≈ 54–56°) Objekte vor dem Board (unscharfer Flight/Arm, dunkle Silhouette)
+  ausblenden; im **Spielpfad** zieht das LEER vor bzw. verhindert das Entwerten einer bestätigten Leer-Referenz. Ein Filter,
+  der beides trennt, ist ohne 3D-Information nicht belegbar (E-90-Posenschätzung: Volumen vor dem Board = 92–94 % des Bildes).
+- Ursache des HW1-Problems liegt nur in der **manuellen Leerbildaufnahme** (16/18 Ablehnungen durch Wandbewegung S15); die
+  Spiel-Freigabezeit war in HW1 bereits besser als am 21.11. (Median 7,4 s gegenüber 11,3 s).
+- **Entscheidung:** Das Bewegungsmaß des Spielautomaten (`DetectionMachine.feed`/`_moving_cameras`, Ruhebarriere, Entwerten
+  bestätigter Referenzen) bleibt **exakt wie im Basisstand `3930803`** (Vollbild), Nachweis per Replay-Gleichheit. Nur die drei
+  Bewegungsprüfungen der manuellen Aufnahme (`ReferenceRecapture.feed`, Prüfung während des Objektvetos, Prüfung vor der
+  Installation) verwenden das E-90-Maß (Board-Umgebung voll, außerhalb Hochpass). Begründung der Restrisikoannahme: Der Nutzer
+  bestätigt das leere Board ausdrücklich (Pflicht), Objektveto und Vollauflösungs-Schlusstor (E-83/E-84) bleiben unverändert;
+  ein Objekt vor dem Board, das in die neue Referenz gerät, führt später zu „nicht leer“/Sperre (fail-closed), nie zu einem Treffer.
+  Maskenaufbau nur bei der Aufnahme (Cache je Kalibrierung/Bildgröße zulässig); die `_lock`-Freigabe und die
+  Generationsprüfung in `_arm` aus `2dbe858` entfallen wieder (nicht mehr nötig, Review-2-W veralteter Automat).
+- Verworfen: weitere Filterverfeinerung (dritter Flickversuch, E-45); 3D-Volumen (wirkungslos); Hintergrundtoleranz im Spiel.
+
