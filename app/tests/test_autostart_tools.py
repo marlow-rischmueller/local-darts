@@ -2,8 +2,7 @@
 
 No test starts a server, a camera or a browser. Shortcuts are created only below
 pytest tmp_path via -StartupDir; the real Startup folder is never touched.
-Start-Live501.ps1 is exercised only with -PlanOnly (prints planned actions as
-JSON, exits before any venv check or server start). The health probe is
+Start-Live501.ps1 is exercised in plan mode and with a stubbed launcher. The health probe is
 injected with the test-only environment variable LOCALDARTS_TEST_HEALTH
 (up|down), see tools/LocalDarts.Common.ps1.
 """
@@ -129,6 +128,40 @@ def test_plan_log_file_is_timestamped_in_logdir_and_not_created(tmp_path):
     assert not logs.exists()
     default = plan(tmp_path, "down", "-OpenBrowser", "-DataRoot", tmp_path / "data")
     assert Path(default["logFile"]).parent == tmp_path / "data" / "logs"
+
+
+@pytest.mark.parametrize("code,waits", [(0, False), (130, False), (23, True)])
+def test_server_exit_waits_only_on_errors(tmp_path, code, waits):
+    script = ("$ErrorActionPreference = 'Stop'\n. " + ps_literal(COMMON) + "\n"
+              "Complete-LocalDartsServer -ExitCode ([int]$args[0]) -LogFile $args[1] "
+              "-WaitForKey { Write-Output 'TASTENABFRAGE' }\n")
+    path = tmp_path / "server.log"
+    result = powershell(tmp_path, script, code, path)
+    assert_ok(result)
+    assert ("TASTENABFRAGE" in result.stdout) == waits
+    assert path.exists() == waits
+    if waits:
+        assert f"Exitcode {code}" in path.read_text(encoding="utf-8-sig")
+
+
+def test_start_script_reports_failed_launcher_without_keyboard(tmp_path):
+    script = r"""
+Add-Type @'
+using System;
+public class LocalDartsConsoleProcess : IDisposable {
+    public int Run(string python, string launcher, string[] arguments) { return 23; }
+    public void Dispose() {}
+}
+'@
+& START -DataRoot $args[0]
+exit $LASTEXITCODE
+""".replace("START", ps_literal(START))
+    root = tmp_path / "data"
+    result = powershell(tmp_path, script, root)
+    assert result.returncode == 23, result.stdout + result.stderr
+    assert "Fehler – Taste drücken" in result.stdout + result.stderr
+    log_file, = (root / "logs").glob("server-*.log")
+    assert "Exitcode 23" in log_file.read_text(encoding="utf-8-sig")
 
 
 def test_log_rotation_keeps_newest_ten_and_foreign_files(tmp_path):

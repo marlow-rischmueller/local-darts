@@ -1,5 +1,6 @@
 """Windows console shutdown through the CLI and the operator script, with no cameras."""
 
+import json
 import runpy
 import sys
 from pathlib import Path
@@ -35,6 +36,9 @@ for line in sys.stdin:
             if mode == "slow-worker":
                 time.sleep(3.3)
             (root / "released").touch()
+            if mode == "job-fallback":
+                # E-94 can only use taskkill while the root of this tree still exists.
+                time.sleep(60)
         break
 # Deliberately leave the descendant alive. Closing the worker job must remove it.
 '''
@@ -42,6 +46,8 @@ for line in sys.stdin:
 BLOCKED_SERVER = '''
 import threading
 import logging
+import json
+import subprocess
 import sys
 from pathlib import Path
 from localdarts.live.bridge import LiveBridge
@@ -69,6 +75,14 @@ elif mode in ("job-fallback", "fallback-hard"):
     def deny(*args):
         raise PermissionError(13, "simulierte Windows-Job-Beschränkung")
     WindowsWorkerJob._attach = deny
+    original_run = subprocess.run
+
+    def observe_taskkill(command, **kwargs):
+        if Path(command[0]).name.lower() == "taskkill.exe":
+            root = Path(sys.argv[-2].split("=", 1)[1])
+            (root / "taskkill.json").write_text(json.dumps(command[1:]))
+        return original_run(command, **kwargs)
+    subprocess.run = observe_taskkill
     if mode == "fallback-hard":
         LiveBridge.stop = lambda self, **_: threading.Event().wait()
 else:
@@ -96,6 +110,7 @@ main()
     ("powershell", "ctrl-c", "before-start"),
     ("powershell", "break", "before-start"),
     ("powershell", "break", "python-startup"),
+    ("powershell", "break", "python-startup-hung"),
 ])
 def test_shutdown_from_console(tmp_path, target, event, mode):
     (tmp_path / "fake_worker.py").write_text(FAKE_WORKER, encoding="utf-8")
@@ -113,9 +128,11 @@ def test_shutdown_from_console(tmp_path, target, event, mode):
     if mode in ("job-fallback", "fallback-hard"):
         assert "Live-Server startet ohne Job-Objekt" in result["log"], result
         assert "Live-Worker startet ohne Job-Objekt" in result["log"], result
+        launcher = (tmp_path / "worker-launcher.pid").read_text()
+        assert json.loads((tmp_path / "taskkill.json").read_text()) == ["/T", "/F", "/PID", launcher]
     if mode == "logging-lock":
         assert (tmp_path / "logging-lock-held").exists(), result
-    if mode in ("before-start", "python-startup"):
+    if mode in ("before-start", "python-startup", "python-startup-hung"):
         assert not (tmp_path / "started").exists(), result
     elif target == "powershell":
         assert "Beenden: Strg+C oder Fenster schließen" in result["log"]

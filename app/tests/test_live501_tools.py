@@ -33,7 +33,7 @@ def powershell(tmp_path, code, *arguments):
     return subprocess.run(
         [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
          str(wrapper), *map(str, arguments)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45,
     )
 
 

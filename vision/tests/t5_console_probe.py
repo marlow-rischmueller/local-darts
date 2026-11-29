@@ -32,6 +32,7 @@ try {
     }
     $env:PYTHONPATH = $Root
     $env:T5_LAUNCH_PROBE = $Root
+    $env:T5_LAUNCH_MODE = $Mode
     $code = $launcher.Run($Python, $Python, @($Bootstrap, (Join-Path $Root 'payload.py'),
         (Join-Path $Root 'started')))
     exit $code
@@ -42,15 +43,24 @@ PYTHON_STARTUP = """
 import _winapi
 import ctypes
 import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 callback = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_ulong)(lambda event: event in (0, 1))
 assert ctypes.windll.kernel32.SetConsoleCtrlHandler(callback, True)
 # Simulate a control event missed by the child during interpreter startup.
+hang = os.environ["T5_LAUNCH_MODE"] == "python-startup-hung"
+if hang:
+    subprocess.Popen([sys._base_executable, "-S", "-c", "import time; time.sleep(60)"],
+                     creationflags=subprocess.CREATE_NO_WINDOW)
 Path(os.environ["T5_LAUNCH_PROBE"], "launcher-ready").touch()
 event = _winapi.OpenEventW(_winapi.SYNCHRONIZE, False, os.environ["LOCALDARTS_CONSOLE_CANCEL"])
 _winapi.WaitForSingleObject(event, 10000)
 _winapi.CloseHandle(event)
+if hang:
+    time.sleep(6)
 """
 
 class JobAccounting(ctypes.Structure):
@@ -124,7 +134,7 @@ def probe(python, tmp_path, target, event, mode):
     tracked = {}
     child = None
     use_worker = mode in ("slow-worker", "hung-worker", "close-worker", *BLOCKED_MODES)
-    startup_case = mode in ("before-start", "python-startup")
+    startup_case = mode in ("before-start", "python-startup", "python-startup-hung")
 
     def track(name, pid):
         tracked[name] = _winapi.OpenProcess(SYNCHRONIZE, False, pid)
@@ -148,7 +158,7 @@ def probe(python, tmp_path, target, event, mode):
                 (tmp_path / "payload.py").write_text(
                     "from pathlib import Path\nimport sys\nPath(sys.argv[1]).touch()\n", encoding="ascii",
                 )
-                if mode == "python-startup":
+                if mode != "before-start":
                     (tmp_path / "sitecustomize.py").write_text(PYTHON_STARTUP, encoding="ascii")
                 cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(wrapper),
                        str(ROOT / "tools/LocalDarts.ConsoleProcess.cs"), str(ROOT / "tools/console_python.py"),
