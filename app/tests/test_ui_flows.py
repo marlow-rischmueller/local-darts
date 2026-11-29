@@ -192,11 +192,22 @@ def test_return_home_cancel_replacement_and_resume_on_mobile(page, server):
 
 def test_stale_resume_button_refreshes_the_list(page, server):
     old = new_match(server, ("Anna",))
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
+      const originalFetch = window.fetch;
+      window.matchListRequests = [];
+      window.fetch = (url, init) => {
+        if (init?.method === 'GET' && (url === '/api/matches' || url.startsWith('/api/matches?'))) {
+          window.matchListRequests.push(url);
+        }
+        return originalFetch(url, init);
+      };
+    """)
     page.goto(server + "/")
     page.wait("document.querySelector('.resume-btn')?.textContent.includes('Anna')")
     fresh = call(server, "POST", "/api/matches", {"players": ["Ben"], "replace_match_ids": [old["match_id"]]})
     page.click(".resume-btn")
     page.wait("document.querySelector('.resume-btn')?.textContent.includes('Ben')")
+    assert page.js("window.matchListRequests") == ["/api/matches?unfinished=true"] * 2
     assert not page.js("document.getElementById('start-msg').hidden")
     page.click(".resume-btn")
     page.wait(f"!document.getElementById('game').hidden && location.search === '?match={fresh['match_id']}'")

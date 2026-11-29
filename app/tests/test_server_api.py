@@ -135,7 +135,7 @@ def test_start_requires_confirmation_and_persists_abort_before_start(tmp_path, c
         assert refused.json()["reason"] == "match_finished"
 
 
-def test_start_check_skips_thousand_finished_legacy_matches(tmp_path, clock, monkeypatch):
+def test_resume_list_and_start_check_skip_thousand_indexed_legacy_matches(tmp_path, clock, monkeypatch):
     from helpers import GameDriver, config
     from localdarts.game import MatchStatus
     from localdarts.server.exports import Exports
@@ -174,10 +174,19 @@ def test_start_check_skips_thousand_finished_legacy_matches(tmp_path, clock, mon
         return load_match(store, mid)
 
     monkeypatch.setattr(EventStore, "load_match", track_replay)
+    expected = {"matches": [{"match_id": "running", "players": ["Anna", "Ben"], "status": "LAEUFT"}]}
+    resume_list = "/api/matches?unfinished=true"
     startup = perf_counter()
-    app = make_app(tmp_path, clock)
-    print(f"Erstes Öffnen der Datenbank mit {len(tail) + 1} Ereignissen je Altpartie: {perf_counter() - startup:.3f} s")
-    with make_client(app) as client:
+    with make_client(make_app(tmp_path, clock)) as client:
+        print(f"Serverstart mit 1000 Altpartien à {len(tail) + 1} Ereignissen: {perf_counter() - startup:.3f} s")
+        assert loaded == []
+        started_at = perf_counter()
+        response = client.get(resume_list)
+        print(f"Erste Fortsetzen-Liste mit Nachtrag: {perf_counter() - started_at:.3f} s")
+        assert response.status_code == 200, response.text
+        assert response.json() == expected
+        assert len({mid for mid in loaded if mid.startswith("archive-")}) == 1_000
+
         loaded.clear()
         start = perf_counter()
         response = client.post("/api/matches", json={"players": ["Cleo"]}, headers=SAME)
@@ -191,11 +200,47 @@ def test_start_check_skips_thousand_finished_legacy_matches(tmp_path, clock, mon
         assert set(loaded) <= {"running"}
 
     loaded.clear()
-    startup = perf_counter()
-    app = make_app(tmp_path, clock)
-    print(f"Erneutes Öffnen der Datenbank: {perf_counter() - startup:.3f} s")
-    with make_client(app):
+    with make_client(make_app(tmp_path, clock)) as restarted:
+        assert loaded == []
+        started_at = perf_counter()
+        response = restarted.get(resume_list)
+        elapsed = perf_counter() - started_at
+        print(f"Fortsetzen-Liste mit 1000 nachgetragenen Altpartien nach Neustart: {elapsed:.3f} s")
+        assert response.status_code == 200, response.text
+        assert response.json() == expected
+        assert elapsed < 1.5
         assert set(loaded) <= {"running"}
+
+
+def test_unplayable_legacy_match_warns_on_start_and_other_match_remains_resumable(tmp_path, clock, caplog):
+    from helpers import config
+    from localdarts.game import Event, EventType
+    from localdarts.storage import EventStore, GameSession
+
+    with closing(EventStore(tmp_path / "localdarts.db")) as store:
+        GameSession.start(store, config(match_id="broken"), clock())
+        store.append("broken", [Event(2, EventType.MODE_CHANGED, clock(), "old-mode", {"mode": "INVALID"})])
+        good = GameSession.start(store, config(("Anna",), match_id="good"), clock()).state()
+
+    with make_client(make_app(tmp_path, clock)) as client:
+        assert client.get("/api/health").status_code == 200
+        assert get_state(client, "good")["scores"] == dict(good.scores)
+        assert client.get("/api/matches/missing").status_code == 404
+        resumed = ok(client.post("/api/matches/good/resume", json={}, headers=SAME))
+        assert resumed["mode"] == "RECOVERY_PRUEFUNG"
+        response = client.get("/api/matches?unfinished=true")
+        assert response.status_code == 200, response.text
+        assert response.json() == {"matches": [{"match_id": "good", "players": ["Anna"], "status": "LAEUFT"}]}
+
+        for confirmation in ({}, {"replace_match_ids": ["broken", "good"]}):
+            result = client.post("/api/matches", json={"players": ["Ben"], **confirmation}, headers=SAME)
+            assert result.status_code == 409, result.text
+            assert result.json() == {"detail": "match_status_unknown", "matches": [
+                {"match_id": "broken", "status": "STATUS_UNKLAR"},
+            ]}
+            assert get_state(client, "good") == resumed
+        assert client.app.state.matches.store.match_ids() == ("broken", "good")
+        assert any("Status unklar" in record.message and "broken" in record.message for record in caplog.records)
 
 
 @pytest.mark.parametrize("replace", [False, True], ids=["first-start", "confirmed-replacement"])
@@ -267,7 +312,7 @@ def test_replacement_does_not_start_if_abort_cannot_be_saved(client, monkeypatch
 
     before = new_match(client)
 
-    def fail_append(*_args):
+    def fail_append(*_args, **_kwargs):
         raise StorageError("Schreibfehler im Test")
 
     monkeypatch.setattr(client.app.state.matches.store, "append", fail_append)
@@ -544,7 +589,7 @@ def test_not_saved_503_without_effect(client, monkeypatch):
     mid = new_match(client)["match_id"]
     before = get_state(client, mid)
 
-    def boom(self, match_id, events):
+    def boom(self, match_id, events, **_kwargs):
         raise StorageError("disk full at C:/geheim/pfad/darts.sqlite")
 
     with monkeypatch.context() as m:

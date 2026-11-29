@@ -307,6 +307,13 @@ def test_unfinished_matches_skip_terminal_events_and_follow_a_corrected_checkout
         assert aborted.abort().status == "ACCEPTED"
         assert aborted.record("MISS").reason == "match_aborted"
 
+        with closing(sqlite3.connect(tmp_path / "multi.db")) as conn:
+            rows = conn.execute("SELECT key, value FROM schema_meta WHERE key LIKE 'match_finished:%'").fetchall()
+        assert dict(rows) == {
+            "match_finished:normal": str(done.match.events[-1].seq),
+            "match_finished:aborted": str(aborted.match.events[-1].seq),
+        }
+
         loaded = []
         load_match = store.load_match
 
@@ -322,6 +329,27 @@ def test_unfinished_matches_skip_terminal_events_and_follow_a_corrected_checkout
         assert done.view.status is MatchStatus.LAEUFT
         assert store.unfinished_matches() == ("normal",)
         assert "aborted" not in loaded
+
+
+def test_terminal_marker_write_failure_rolls_back_abortion(tmp_path, monkeypatch):
+    with closing(EventStore(tmp_path / "multi.db")) as store:
+        session, game = start_session(store, config(match_id="running"))
+        initial = game.view
+
+        def fail_marker(kind, sql, _args):
+            if kind == "execute" and sql.startswith("INSERT INTO schema_meta"):
+                raise sqlite3.OperationalError("Testfehler beim Abschlussvermerk")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "_conn", ConnProxy(store._conn, fail_marker))
+            assert game.abort().status == "NOT_SAVED"
+
+        assert game.view == initial
+        assert session.write_failed
+        assert len(store.load_events("running")) == 1
+        assert store.unfinished_matches() == ("running",)
+        assert game.abort().status == "ACCEPTED"
+        assert not store.unfinished_matches()
 
 
 def test_pk02_corrupt_file_raises_and_is_untouched(tmp_path):
@@ -447,7 +475,7 @@ def test_f1_resume_raises_when_recovery_mode_not_saved(tmp_path, monkeypatch):
     driver.play_auto("S20")
     events = [norm(e) for e in store.load_events("r-1")]
 
-    def failing(self, match_id, evs):
+    def failing(self, match_id, evs, **_kwargs):
         raise StorageError("disk full")
 
     monkeypatch.setattr(EventStore, "append", failing)
@@ -640,9 +668,9 @@ def test_f8_no_deepcopy_and_duplicate_writes_nothing(tmp_path, monkeypatch):
     calls = []
     original = EventStore.append
 
-    def spy(self, match_id, evs):
+    def spy(self, match_id, evs, **kwargs):
         calls.append(evs)
-        return original(self, match_id, evs)
+        return original(self, match_id, evs, **kwargs)
 
     monkeypatch.setattr(EventStore, "append", spy)
     assert session.handle(command).status == "DUPLICATE"
@@ -657,7 +685,7 @@ def test_f8_failed_append_restores_observable_state_and_allows_retry(tmp_path, m
     driver.play_auto("S20")
     view, events = session.state(), session.events
 
-    def failing(self, match_id, evs):
+    def failing(self, match_id, evs, **_kwargs):
         raise StorageError("disk full")
 
     monkeypatch.setattr(EventStore, "append", failing)
