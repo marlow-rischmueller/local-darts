@@ -187,6 +187,40 @@ def test_file_keeps_draining_after_console_blocks(start_logging, tmp_path):
         assert listener.stop()
 
 
+def test_cli_starts_with_console_logging_when_file_open_is_denied(tmp_path):
+    path = tmp_path / "server.log"
+    script = """
+import logging
+import sys
+from localdarts.server import __main__ as cli
+
+original_stderr = sys.stderr
+
+def denied(handler):
+    raise PermissionError(13, "simulierter Öffnungsfehler", handler.baseFilename)
+
+def run(settings, *, log_config, shutdown):
+    assert sys.stderr is original_stderr
+    logging.getLogger("uvicorn.error").info("Serverstart erreicht")
+    shutdown._warn("Notfallwarnung auf der Konsole")
+
+logging.FileHandler._open = denied
+cli.run = run
+cli.main()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, "--data-dir", str(tmp_path), "--log-file", str(path)],
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+             "PYTHONIOENCODING": "utf-8"},
+        capture_output=True, timeout=8,
+    )
+    stderr = result.stderr.decode("utf-8", errors="replace")
+    assert result.returncode == 0, stderr
+    assert str(path) in stderr and "simulierter Öffnungsfehler" in stderr
+    assert "Serverstart erreicht" in stderr and "Notfallwarnung auf der Konsole" in stderr
+    assert not path.exists()
+
+
 def test_cli_saves_raw_stderr_and_uncaught_traceback(tmp_path):
     path = tmp_path / "server.log"
     script = """
