@@ -30,6 +30,7 @@ class ReferenceRecapture:
         self.preparing_masks = False
         self._unmeasured = []
         self.first = None
+        self.cumulative_blocked = False
         self.current = None
         self.quiet_since = None
         self.quiet_times = []
@@ -102,14 +103,19 @@ class ReferenceRecapture:
         return pair, first
 
     def _collect(self, frames, stamps, at):
-        if self.first is None:
+        pair = self.motion.measure(self.current, frames) if self.current is not None else {}
+        # E-93: Only the ordinary pair threshold starts a new anchor. Letting
+        # the 16-pixel limit re-anchor would absorb a weak dart into the reference.
+        reanchor = self.current is None or bool(self.motion.moving_cameras(pair, inside_limit=False))
+        if reanchor:
             self.first = frames
-            self.quiet_since = at
+            self.cumulative_blocked = False
         else:
-            pair, first = self.motion_comparisons(self.current, frames)
-            if self.motion.moving_cameras(pair) or self.motion.moving_cameras(first):
-                self.quiet_since = at
-                self.quiet_times = []
+            first = pair if self.first is self.current else self.motion.measure_first(self.first, frames)
+            self.cumulative_blocked = bool(self.motion.moving_cameras(first))
+        if reanchor or self.cumulative_blocked:
+            self.quiet_since = at
+            self.quiet_times = []
         self.quiet_times.append(at)
         self.current = frames
         self.count += 1
