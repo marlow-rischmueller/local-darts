@@ -12,6 +12,7 @@ from .detection.machine import DetectionMachine, Frames
 
 
 STRUCTURED_THRESHOLD_RATIO = 5 / 6  # Der Hochpass dämpft auch schmale, kontrastarme Objektkanten.
+RECAPTURE_INSIDE_MIN_PX = 16  # HW1: maximal 9 bei leeren Paaren, 5 gegenüber dem ersten Satz.
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,7 @@ class MotionCount:
     roi_px: int
     structured_outside_px: int = 0
     comparable: bool = True
+    masked: bool = False
 
 
 class RecaptureMotion:
@@ -32,9 +34,18 @@ class RecaptureMotion:
     def moving_cameras(self, counts: dict[str, MotionCount]) -> set[str]:
         minimum = self._config.motion_min_px
         return {cid for cid, count in counts.items()
-                if not count.comparable or count.changed_px + count.structured_outside_px >= minimum}
+                if not count.comparable or count.changed_px + count.structured_outside_px >= minimum
+                or count.masked and count.changed_px >= RECAPTURE_INSIDE_MIN_PX}
 
-    def measure(self, previous: Frames, current: Frames) -> dict[str, MotionCount]:
+    def prepare(self) -> None:
+        """Build the regions of the initially installed calibration without reading camera images."""
+        step = max(1, self._config.scale_divisor)
+        for cid, calibration in self._machine._calibrations.items():
+            if calibration is not None:
+                shape = calibration.image_size[::-1]
+                self._region(cid, shape, tuple(max(1, size // step) for size in shape))
+
+    def measure(self, previous: Frames, current: Frames, *, inside_only: bool = False) -> dict[str, MotionCount]:
         """Rohänderungen innen und strukturierte Änderungen außen. Unpassende Paare gelten als bewegt."""
         counts = {}
         for cid in self._machine._calibrations:
@@ -48,10 +59,31 @@ class RecaptureMotion:
             if region is None:
                 counts[cid] = MotionCount(int(np.count_nonzero(changed)), pixels)
                 continue
-            outside = changed & ~region
-            structured = self._structured_motion(before, after, outside) if outside.any() else 0
-            counts[cid] = MotionCount(int(np.count_nonzero(changed & region)), pixels, structured)
+            structured = 0
+            if not inside_only:
+                outside = changed & ~region
+                if outside.any():
+                    structured = self._structured_motion(before, after, outside)
+            counts[cid] = MotionCount(int(np.count_nonzero(changed & region)), pixels, structured, masked=True)
         return counts
+
+    def measure_first(self, first: Frames, current: Frames) -> dict[str, MotionCount]:
+        counts = self.measure(first, current, inside_only=True)
+        # Keep the first frame fixed. A synchronous brightening/dimming of all
+        # views may explain a broad change, but every local residual still counts.
+        if not all(count.masked and count.changed_px >= 0.5 * count.roi_px for count in counts.values()):
+            return counts
+        adjusted = {}
+        for cid, a in first.items():
+            if cid not in counts:
+                continue
+            b = current[cid]
+            samples = b[::16, ::16].astype(np.int16) - a[::16, ::16].astype(np.int16)
+            offset = int(np.median(samples))
+            if abs(offset) <= self._config.motion_threshold:
+                return counts
+            adjusted[cid] = cv2.add(a, (float(offset),) * 4)
+        return self.measure(adjusted, current, inside_only=True)
 
     def _structured_motion(self, before: np.ndarray, after: np.ndarray, outside: np.ndarray) -> int:
         signed = cv2.subtract(after, before, dtype=cv2.CV_32F)
@@ -68,10 +100,10 @@ class RecaptureMotion:
     def _region(self, cid: str, shape: tuple[int, int],
                 reduced_shape: tuple[int, int]) -> tuple[np.ndarray | None, int]:
         calibration = self._machine._calibrations[cid]
-        size = (shape, reduced_shape)
-        cached = self._regions.get(cid)
-        if cached is not None and cached[0] is calibration and cached[1] == size:
-            return cached[2]
+        key = cid, shape, reduced_shape
+        cached = self._regions.get(key)
+        if cached is not None and cached[0] is calibration:
+            return cached[1]
         # Ohne passende Geometrie bleibt das Vollbild die konservative Messfläche.
         region = None
         pixels = math.prod(reduced_shape)
@@ -84,7 +116,7 @@ class RecaptureMotion:
             except CalibrationError:
                 pass
         result = region, pixels
-        self._regions[cid] = (calibration, size, result)
+        self._regions[key] = (calibration, result)
         return result
 
     def _compensated(self, cid: str, calibration: CameraCalibration | SessionCalibration) -> CameraCalibration:

@@ -51,7 +51,6 @@ from .detection import object_veto
 from .recording.format import decode_png
 from .live_capture import CaptureError, CaptureStore, json_value
 from .reference_recapture import ReferenceRecapture, RecaptureRejected
-from .reference_recapture_motion import RecaptureMotion
 
 PROTOCOL = 1
 DEFAULT_DEVICES = (0, 1, 2)
@@ -107,7 +106,6 @@ class _ReferenceCandidate:
     at: float
     metadata: dict
     veto: Future[object_veto.ObjectVetoResult]
-    motion: RecaptureMotion
 
 
 def _parse_devices(text: str) -> list[int]:
@@ -216,6 +214,7 @@ class _Worker:
         self._veto_contexts: dict[str, object_veto.VetoContext] = {}
         self._veto_context_errors: dict[str, str] = {}
         self._veto_thread: threading.Thread | None = None
+        self._recapture_mask_thread: threading.Thread | None = None
         self._settle_since: float | None = None  # erster vollständiger Bildsatz seit letztem Generationswechsel
         self._settle_generations: dict = {}     # Kamera -> Generation beim Beginn der Einregelzeit
         self._calibration_text = "nicht geladen"
@@ -1032,6 +1031,8 @@ class _Worker:
             reason = "Live-Erkennung nicht bereit; Leerbild abgebrochen."
         elif self._capture is None:
             reason = "Capture-Archiv nicht aktiviert; Leerbild kann nicht sicher gesichert werden."
+        elif self._recapture_mask_thread is not None and self._recapture_mask_thread.is_alive():
+            reason = "Vorherige Bewegungsmaske wird noch aufgebaut. Bitte erneut aufnehmen."
         elif self._settle_since is None or self._clock() - self._settle_since < REFERENCE_SETTLE_S:
             reason = (f"Kameras regeln noch ein; Leerbild frühestens {REFERENCE_SETTLE_S:g} s nach dem "
                       "Kamerastart übernehmen.")
@@ -1052,9 +1053,41 @@ class _Worker:
             return
         if self._stop.is_set() or self._shutting_down.is_set():
             return
-        self._recapture = {"request_id": request_id, "binding": binding, "check": check}
+        pending = self._recapture = {"request_id": request_id, "binding": binding, "check": check}
         self._capture.journal("input", {**message, "context": self._context})
-        self._reference_event(request_id, binding, "checking", "Prüfe drei frische Kameras, Ruhe und Lagekompensation.")
+        self._prepare_recapture_masks(pending)
+
+    def _prepare_recapture_masks(self, pending):
+        check = pending["check"]
+        check.preparing_masks = True
+
+        def build():
+            error = None
+            try:
+                check.motion.prepare()
+            except Exception as exc:
+                error = exc
+            # Publish only to this still-active request, in order with any
+            # candidate event. All expensive geometry above runs off-lock.
+            with self._lock:
+                if self._recapture is not pending or self._stop.is_set() or self._shutting_down.is_set():
+                    return
+                try:
+                    self._recapture_timeout()
+                    if self._recapture is not pending:
+                        return
+                    if error is not None:
+                        self._end_recapture("failed", f"Bewegungsmaske konnte nicht vorbereitet werden: {error}")
+                        return
+                    self._reference_event(pending["request_id"], pending["binding"], "checking",
+                                          "Prüfe drei frische Kameras, Ruhe und Lagekompensation.")
+                    check.preparing_masks = False
+                except Exception as exc:
+                    self._control_failed(exc)
+
+        thread = threading.Thread(target=build, name="live-recapture-mask", daemon=True)
+        thread.start()
+        self._recapture_mask_thread = thread
 
     def _end_recapture(self, state, message, **extra):
         pending = self._recapture
@@ -1122,7 +1155,7 @@ class _Worker:
         return f"Objektprüfung nicht möglich ({'; '.join(details) or 'ungültiges Prüfergebnis'})."
 
     @staticmethod
-    def _recapture_motion_message(check, stage, counts):
+    def _recapture_motion_message(check, stage, counts, first=None):
         cameras = {}
         for cid in check.probe._calibrations:
             measured = counts.get(cid)
@@ -1132,6 +1165,10 @@ class _Worker:
                 cameras[cid] = {"changed_px": measured.changed_px, "roi_px": measured.roi_px,
                                 "structured_outside_px": measured.structured_outside_px}
         check.measurements = {**check.measurements, "motion": {"stage": stage, "cameras": cameras}}
+        if first is not None:
+            check.measurements["motion"]["first_quiet_changed_px"] = {
+                cid: measured.changed_px if measured.comparable else None for cid, measured in first.items()
+            }
         message = "Board während Leerbildaufnahme verändert. Bitte erneut aufnehmen."
         if counts and all(m.comparable and m.changed_px >= RECAPTURE_LIGHT_CHANGED_FRACTION * m.roi_px
                           for m in counts.values()):
@@ -1168,16 +1205,15 @@ class _Worker:
                 if self._stop.is_set() or self._shutting_down.is_set():
                     return
                 prepared = _ReferenceCandidate(candidate, compensation, drift, check.current, at, metadata,
-                                               self._start_object_veto(check.current),
-                                               RecaptureMotion(candidate, base_calibrations=self._calibrations))
+                                               self._start_object_veto(check.current))
                 pending["candidate"] = prepared
                 self._reference_event(pending["request_id"], pending["binding"], "checking", "Objektprüfung läuft")
                 pending["processing_s"] = max(0.0, self._clock() - at)
             else:
                 check.observe_freshness(metadata, at, processing_s=pending.pop("processing_s", 0.0))
-                counts = prepared.motion.measure(check.current, frames)
-                if prepared.motion.moving_cameras(counts):
-                    raise RecaptureRejected(self._recapture_motion_message(check, "during_object_veto", counts))
+                counts, first = check.motion_comparisons(check.current, frames)
+                if check.motion.moving_cameras(counts) or check.motion.moving_cameras(first):
+                    raise RecaptureRejected(self._recapture_motion_message(check, "during_object_veto", counts, first))
                 check.current = frames
             if not prepared.veto.done():
                 return
@@ -1198,7 +1234,7 @@ class _Worker:
             if rejection is not None and any(camera.insufficient_drift_evidence for camera in veto.cameras.values()):
                 rejection += RECAPTURE_LIGHT_HINT
             if rejection is None and not prepared.machine.refresh_confirmed_empty(frames, at):
-                counts = prepared.motion.measure(prepared.frames, frames)
+                counts = check.motion.measure(prepared.frames, frames)
                 rejection = "Leerbild nicht übernommen: " + self._recapture_motion_message(check, "before_archive", counts)
             if rejection is not None:
                 self._end_recapture("failed", rejection,
@@ -1280,9 +1316,10 @@ class _Worker:
 
     def _install_recapture(self, pending, prepared, frames, at, oldest_source_t):
         check = pending["check"]
-        counts = prepared.motion.measure(prepared.frames, frames)
-        if not prepared.machine.refresh_confirmed_empty(frames, at) or prepared.motion.moving_cameras(counts):
-            raise RecaptureRejected(self._recapture_motion_message(check, "before_install", counts))
+        counts, first = check.motion_comparisons(prepared.frames, frames)
+        if (not prepared.machine.refresh_confirmed_empty(frames, at) or check.motion.moving_cameras(counts)
+                or check.motion.moving_cameras(first)):
+            raise RecaptureRejected(self._recapture_motion_message(check, "before_install", counts, first))
         replacement, success, lines = pending["archive"]
         if not self._recapture_cameras_unchanged(check):
             return
