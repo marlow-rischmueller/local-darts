@@ -18,6 +18,21 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[2]
 CREATE_SUSPENDED = 4
 SYNCHRONIZE = 0x00100000
+BLOCKED_MODES = ("blocked-server", "logging-lock", "spawn-gap", "job-fallback", "fallback-hard")
+
+BEFORE_START = """
+param($Source, $Python, $Root)
+$ErrorActionPreference = 'Stop'
+Add-Type -Path $Source
+$launcher = [LocalDartsConsoleProcess]::new()
+try {
+    New-Item -ItemType File -Path (Join-Path $Root 'launcher-ready') | Out-Null
+    while (-not $launcher.CancellationRequested) { Start-Sleep -Milliseconds 10 }
+    $code = $launcher.Run($Python, $Python, @('-c', 'import pathlib,sys; pathlib.Path(sys.argv[1]).touch()',
+        (Join-Path $Root 'started')))
+    exit $code
+} finally { $launcher.Dispose() }
+"""
 
 
 class JobAccounting(ctypes.Structure):
@@ -90,7 +105,7 @@ def probe(python, tmp_path, target, event, mode):
     env.pop("LOCALDARTS_VISION_PYTHON", None)
     tracked = {}
     child = None
-    use_worker = mode in ("slow-worker", "hung-worker", "blocked-server", "spawn-gap")
+    use_worker = mode in ("slow-worker", "hung-worker", "close-worker", *BLOCKED_MODES)
 
     def track(name, pid):
         tracked[name] = _winapi.OpenProcess(SYNCHRONIZE, False, pid)
@@ -108,7 +123,12 @@ def probe(python, tmp_path, target, event, mode):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            if target == "powershell":
+            if mode == "before-start":
+                wrapper = tmp_path / "prelaunch.ps1"
+                wrapper.write_text(BEFORE_START, encoding="ascii")
+                cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(wrapper),
+                       str(ROOT / "tools/LocalDarts.ConsoleProcess.cs"), sys._base_executable, str(tmp_path)]
+            elif target == "powershell":
                 cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                        str(ROOT / "tools/Start-Live501.ps1"), "-Port", str(port),
                        "-DataRoot", str(data), "-LogDir", str(tmp_path / "logs")]
@@ -122,7 +142,7 @@ def probe(python, tmp_path, target, event, mode):
                 if interpreter != python:
                     env["__PYVENV_LAUNCHER__"] = python
                 entry = (["-c", (tmp_path / "blocked_server.py").read_text(encoding="utf-8")]
-                         if mode in ("blocked-server", "spawn-gap") else ["-m", "localdarts.server"])
+                         if mode in BLOCKED_MODES else ["-m", "localdarts.server"])
                 cmd = [interpreter, *entry, "--data-dir", str(data), "--port", str(port)]
                 if use_worker:
                     cmd += ["--live-worker-arg=" + value for value in
@@ -140,6 +160,8 @@ def probe(python, tmp_path, target, event, mode):
                 wait_for(lambda: marker in log(), child)
                 before = image_hashes(data)
                 assert before, "First attempt must have committed PNGs before the signal"
+            elif mode == "before-start":
+                wait_for((tmp_path / "launcher-ready").exists, child)
             else:
                 def healthy():
                     try:
