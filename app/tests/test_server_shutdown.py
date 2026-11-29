@@ -59,6 +59,8 @@ if mode == "spawn-gap":
 elif mode == "logging-lock":
     def stop(self, **kwargs):
         with logging._lock:
+            root = Path(sys.argv[-2].split("=", 1)[1])
+            (root / "logging-lock-held").touch()
             threading.Event().wait()
     LiveBridge.stop = stop
 elif mode in ("job-fallback", "fallback-hard"):
@@ -93,6 +95,7 @@ main()
     ("powershell", "break", "browser-wait"),
     ("powershell", "ctrl-c", "before-start"),
     ("powershell", "break", "before-start"),
+    ("powershell", "break", "python-startup"),
 ])
 def test_shutdown_from_console(tmp_path, target, event, mode):
     (tmp_path / "fake_worker.py").write_text(FAKE_WORKER, encoding="utf-8")
@@ -108,8 +111,11 @@ def test_shutdown_from_console(tmp_path, target, event, mode):
     if mode in ("hung-worker", "blocked-server", "spawn-gap"):
         assert "Stoppfrist" in result["log"], result
     if mode in ("job-fallback", "fallback-hard"):
-        assert "ohne Job-Objekt" in result["log"], result
-    if mode == "before-start":
+        assert "Live-Server startet ohne Job-Objekt" in result["log"], result
+        assert "Live-Worker startet ohne Job-Objekt" in result["log"], result
+    if mode == "logging-lock":
+        assert (tmp_path / "logging-lock-held").exists(), result
+    if mode in ("before-start", "python-startup"):
         assert not (tmp_path / "started").exists(), result
     elif target == "powershell":
         assert "Beenden: Strg+C oder Fenster schließen" in result["log"]
