@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
@@ -22,6 +22,14 @@ class MotionCount:
     structured_outside_px: int = 0
     comparable: bool = True
     masked: bool = False
+
+
+@dataclass(frozen=True)
+class MotionFrameSet:
+    """One camera snapshot and its lazily reduced images for later comparisons."""
+
+    images: Frames
+    reduced: Frames = field(default_factory=dict)
 
 
 class RecaptureMotion:
@@ -45,15 +53,23 @@ class RecaptureMotion:
                 shape = calibration.image_size[::-1]
                 self._region(cid, shape, tuple(max(1, size // step) for size in shape))
 
-    def measure(self, previous: Frames, current: Frames, *, inside_only: bool = False) -> dict[str, MotionCount]:
+    def _small(self, frames: MotionFrameSet, cid: str) -> np.ndarray:
+        if cid not in frames.reduced:
+            frames.reduced[cid] = self._machine._reduce(frames.images[cid])
+        return frames.reduced[cid]
+
+    def measure(self, previous: Frames | MotionFrameSet, current: Frames | MotionFrameSet, *,
+                inside_only: bool = False) -> dict[str, MotionCount]:
         """Rohänderungen innen und strukturierte Änderungen außen. Unpassende Paare gelten als bewegt."""
+        previous = previous if isinstance(previous, MotionFrameSet) else MotionFrameSet(previous)
+        current = current if isinstance(current, MotionFrameSet) else MotionFrameSet(current)
         counts = {}
         for cid in self._machine._calibrations:
-            a, b = previous.get(cid), current.get(cid)
+            a, b = previous.images.get(cid), current.images.get(cid)
             if a is None or b is None or a.shape != b.shape or a.dtype != b.dtype:
                 counts[cid] = MotionCount(0, 0, comparable=False)
                 continue
-            before, after = self._machine._reduce(a), self._machine._reduce(b)
+            before, after = self._small(previous, cid), self._small(current, cid)
             region, pixels = self._region(cid, b.shape[:2], after.shape[:2])
             changed = self._machine._difference(before, after) > self._config.motion_threshold
             if region is None:
@@ -67,17 +83,19 @@ class RecaptureMotion:
             counts[cid] = MotionCount(int(np.count_nonzero(changed & region)), pixels, structured, masked=True)
         return counts
 
-    def measure_first(self, first: Frames, current: Frames) -> dict[str, MotionCount]:
+    def measure_first(self, first: Frames | MotionFrameSet, current: Frames | MotionFrameSet) -> dict[str, MotionCount]:
+        first = first if isinstance(first, MotionFrameSet) else MotionFrameSet(first)
+        current = current if isinstance(current, MotionFrameSet) else MotionFrameSet(current)
         counts = self.measure(first, current, inside_only=True)
         # Keep the first frame fixed. A synchronous brightening/dimming of all
         # views may explain a broad change, but every local residual still counts.
         if not all(count.masked and count.changed_px >= 0.5 * count.roi_px for count in counts.values()):
             return counts
         adjusted = {}
-        for cid, a in first.items():
+        for cid, a in first.images.items():
             if cid not in counts:
                 continue
-            b = current[cid]
+            b = current.images[cid]
             samples = b[::16, ::16].astype(np.int16) - a[::16, ::16].astype(np.int16)
             offset = int(np.median(samples))
             if abs(offset) <= self._config.motion_threshold:

@@ -51,6 +51,7 @@ from .detection import object_veto
 from .recording.format import decode_png
 from .live_capture import CaptureError, CaptureStore, json_value
 from .reference_recapture import ReferenceRecapture, RecaptureRejected
+from .reference_recapture_motion import MotionFrameSet
 
 PROTOCOL = 1
 DEFAULT_DEVICES = (0, 1, 2)
@@ -102,7 +103,7 @@ class _ReferenceCandidate:
     machine: DetectionMachine
     compensation: dict
     drift: float
-    frames: dict
+    frames: MotionFrameSet
     at: float
     metadata: dict
     veto: Future[object_veto.ObjectVetoResult]
@@ -1195,10 +1196,12 @@ class _Worker:
                 if not check.feed(frames, metadata, at):
                     return
                 # Use one snapshot for the candidate, object veto and original images in the archive.
-                candidate, compensation, drift = self._prepare_machine(check.current)
+                snapshot = check.current
+                candidate_frames = snapshot.images
+                candidate, compensation, drift = self._prepare_machine(candidate_frames)
                 # Prime the new machine so its confirmed LEER can also be repeated after Weiter.
                 for quiet_at in check.quiet_times:
-                    candidate.feed(check.current, quiet_at)
+                    candidate.feed(candidate_frames, quiet_at)
                 if not candidate.confirmed_empty:
                     raise RecaptureRejected("Keine bestätigte Ruhe über mindestens 1 s.")
                 with self._rebind_lock:
@@ -1206,17 +1209,18 @@ class _Worker:
                         raise RecaptureRejected("Spielbindung geändert; Leerbild abgebrochen.")
                 if self._stop.is_set() or self._shutting_down.is_set():
                     return
-                prepared = _ReferenceCandidate(candidate, compensation, drift, check.current, at, metadata,
-                                               self._start_object_veto(check.current))
+                prepared = _ReferenceCandidate(candidate, compensation, drift, snapshot, at, metadata,
+                                               self._start_object_veto(candidate_frames))
                 pending["candidate"] = prepared
                 self._reference_event(pending["request_id"], pending["binding"], "checking", "Objektprüfung läuft")
                 pending["processing_s"] = max(0.0, self._clock() - at)
             else:
                 check.observe_freshness(metadata, at, processing_s=pending.pop("processing_s", 0.0))
-                counts, first = check.motion_comparisons(check.current, frames)
+                snapshot = MotionFrameSet(frames)
+                counts, first = check.motion_comparisons(check.current, snapshot)
                 if check.motion.moving_cameras(counts) or check.motion.moving_cameras(first):
                     raise RecaptureRejected(self._recapture_motion_message(check, "during_object_veto", counts, first))
-                check.current = frames
+                check.current = snapshot
             if not prepared.veto.done():
                 return
             try:
@@ -1236,7 +1240,7 @@ class _Worker:
             if rejection is not None and any(camera.insufficient_drift_evidence for camera in veto.cameras.values()):
                 rejection += RECAPTURE_LIGHT_HINT
             if rejection is None and not prepared.machine.refresh_confirmed_empty(frames, at):
-                counts = check.motion.measure(prepared.frames, frames)
+                counts = check.motion.measure(prepared.frames, snapshot)
                 rejection = "Leerbild nicht übernommen: " + self._recapture_motion_message(check, "before_archive", counts)
             if rejection is not None:
                 self._end_recapture("failed", rejection,
@@ -1257,7 +1261,7 @@ class _Worker:
         at, metadata = prepared.at, prepared.metadata
         self._seq += 1
         ref = self._capture.publish(
-            binding=self._binding, seq=self._seq, before=self._machine._empty, after=prepared.frames,
+            binding=self._binding, seq=self._seq, before=self._machine._empty, after=prepared.frames.images,
             detection={"kind": "reference_recapture", "request_id": pending["request_id"],
                        "previous_reference": self._active_reference,
                        "measurements": check.measurements, "object_veto": veto_measurements},
@@ -1318,7 +1322,7 @@ class _Worker:
 
     def _install_recapture(self, pending, prepared, frames, at, oldest_source_t):
         check = pending["check"]
-        counts, first = check.motion_comparisons(prepared.frames, frames)
+        counts, first = check.motion_comparisons(prepared.frames, MotionFrameSet(frames))
         if (not prepared.machine.refresh_confirmed_empty(frames, at) or check.motion.moving_cameras(counts)
                 or check.motion.moving_cameras(first)):
             raise RecaptureRejected(self._recapture_motion_message(check, "before_install", counts, first))
