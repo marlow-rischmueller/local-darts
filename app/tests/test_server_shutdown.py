@@ -24,6 +24,7 @@ subprocess.Popen([sys._base_executable, "-c",
     str(root / "grandchild.pid")], stdin=subprocess.DEVNULL,
     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 (root / "worker.pid").write_text(str(os.getpid()))
+(root / "worker-launcher.pid").write_text(str(os.getppid()))
 print(json.dumps({"type": "hello", "protocol": 1}), flush=True)
 for line in sys.stdin:
     if json.loads(line)["type"] == "stop":
@@ -39,34 +40,50 @@ for line in sys.stdin:
 
 BLOCKED_SERVER = '''
 import threading
+import sys
+from pathlib import Path
 from localdarts.live.bridge import LiveBridge
 from localdarts.server.__main__ import main
-LiveBridge.stop = lambda self: threading.Event().wait()
-threading.Thread(target=threading.Event().wait).start()
+
+if sys.argv[-1].endswith("spawn-gap"):
+    from localdarts.live.windows_job import WindowsWorkerJob
+
+    def block_before_attach(self, proc):
+        root = Path(sys.argv[-2].split("=", 1)[1])
+        (root / "worker-launcher.pid").write_text(str(proc.pid))
+        threading.Event().wait()
+    WindowsWorkerJob.attach_and_resume = block_before_attach
+else:
+    LiveBridge.stop = lambda self, **_: threading.Event().wait()
+    threading.Thread(target=threading.Event().wait).start()
 main()
 '''
 
 
 @pytest.mark.parametrize("target,event,mode", [
     ("server", "ctrl-c", "manual"),
+    ("server", "close", "manual"),
+    ("server", "break", "venv-manual"),
     ("server", "break", "slow-worker"),
     ("server", "break", "hung-worker"),
     ("server", "break", "blocked-server"),
+    ("server", "break", "spawn-gap"),
     ("powershell", "ctrl-c", "manual"),
     ("powershell", "break", "manual"),
+    ("powershell", "break", "browser-wait"),
 ])
 def test_shutdown_from_console(tmp_path, target, event, mode):
     (tmp_path / "fake_worker.py").write_text(FAKE_WORKER, encoding="utf-8")
     (tmp_path / "blocked_server.py").write_text(BLOCKED_SERVER, encoding="utf-8")
     result = runpy.run_path(str(PROBE))["run_probe"](tmp_path, target, event, mode)
     assert result["exit"] not in (None, 0) and result["elapsed"] < 5, result
-    assert not result["alive"], result
-    if mode in ("manual", "slow-worker"):
+    assert not result["alive"] and result["active"] == 0, result
+    if mode in ("manual", "venv-manual", "browser-wait", "slow-worker"):
         assert "Application shutdown complete." in result["log"], result
     if mode in ("slow-worker", "hung-worker"):
         assert result["stop"], result
         assert result["released"] == (mode == "slow-worker"), result
-    if mode in ("hung-worker", "blocked-server"):
+    if mode in ("hung-worker", "blocked-server", "spawn-gap"):
         assert "Stoppfrist" in result["log"], result
     if target == "powershell":
         assert "Beenden: Strg+C oder Fenster schlie" in result["log"]
