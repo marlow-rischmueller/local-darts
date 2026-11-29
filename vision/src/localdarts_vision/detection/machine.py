@@ -1,8 +1,7 @@
 """PK-05 Teil b: Zustandsautomat über Bildsätze. Deterministisch; Zeiten kommen vom Aufrufer.
 
 `feed` vergleicht Bildsätze wie die Aufnahmesitzung (PK-11, PK-05f): Kantenlänge geviertelt (Flächenmittel), Gaußfilter
-5×5, dann zählen Pixel, deren stärkster Farbkanal über `motion_threshold` abweicht. Außerhalb der Board-Umgebung
-muss die Änderung in demselben Kanal auch einen gleichgerichteten Hochpassrest haben. Das mittelt das Sensorrauschen
+5×5, dann zählen Pixel, deren stärkster Farbkanal über `motion_threshold` abweicht. Das mittelt das Sensorrauschen
 echter Kameras weg; Max-Pooling hätte es verstärkt und nie Ruhe zugelassen. Die Leerprüfung läuft in voller Auflösung bei jedem Bildsatz.
 Sie begrenzt Summe und größte zusammenhängende Fläche der Pixel um das Board, die außerhalb des Wertebereichs der Referenz in ihrer direkten
 Umgebung liegen: So bleibt eine Lageverschiebung der Kanten um bis zu `empty_tolerance_px` folgenlos, ein Dart oder
@@ -20,7 +19,7 @@ from enum import Enum
 import cv2
 import numpy as np
 
-from ..calibration import CalibrationError, CameraCalibration, SessionCalibration, segment_at, wire_distance_mm
+from ..calibration import CalibrationError, segment_at, wire_distance_mm
 from .config import DetectionConfig
 from .fuse import DartQuality, FusedDart, fuse
 from .observe import CameraObservation, _dart_length_px, observe_camera
@@ -30,7 +29,6 @@ Axis = tuple[tuple[float, float], tuple[float, float]]
 
 
 MOTION_MIN_PX = 40
-STRUCTURED_MOTION_THRESHOLD_RATIO = 5 / 6  # Der Hochpass dämpft auch schmale, kontrastarme Objektkanten.
 
 
 class BoardObservation(Enum):
@@ -38,17 +36,6 @@ class BoardObservation(Enum):
     BELEGT = "belegt"
     TEILENTNAHME = "teilentnahme"
     UNBEKANNT = "unbekannt"
-
-
-@dataclass(frozen=True)
-class _MotionCount:
-    changed_px: int
-    roi_px: int
-    structured_outside_px: int = 0
-    comparable: bool = True
-
-    def moved(self, minimum: int) -> bool:
-        return not self.comparable or self.changed_px + self.structured_outside_px >= minimum
 
 
 @dataclass(frozen=True)
@@ -148,8 +135,7 @@ def _axis_angle_deg(a: Axis, b: Axis) -> float:
 
 
 class DetectionMachine:
-    def __init__(self, calibrations, config: MachineConfig = MachineConfig(), *,
-                 motion_calibrations: dict[str, CameraCalibration] | None = None) -> None:
+    def __init__(self, calibrations, config: MachineConfig = MachineConfig()) -> None:
         self._calibrations = dict(sorted(calibrations.items()))
         self._config = config
         self._state = "GESPERRT"
@@ -165,8 +151,6 @@ class DetectionMachine:
         self._base_bounds: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         self._current: Frames | None = None    # letzter gültiger Bildsatz
         self._reduced: tuple[Frames, dict[str, np.ndarray]] | None = None   # verkleinerte Bilder von `_current`
-        self._motion_calibrations = motion_calibrations or {}
-        self._motion_regions: dict[str, tuple[tuple, np.ndarray, int]] = {}
         self._known: list[_KnownDart] = []
         self._empty_masks: dict[int, np.ndarray] = {}   # nur innerhalb eines Aufrufs gültig
         self._empty_checks: dict[str, tuple[np.ndarray, int, int | None]] = {}
@@ -219,10 +203,6 @@ class DetectionMachine:
         self._base = dict(self._empty)
         self._base_bounds = dict(self._empty_bounds)
         self._current = dict(self._empty)
-        reduced = self._reduced_of(self._current)
-        self._reduced = (self._current, reduced)
-        for cid, image in self._current.items():
-            self._motion_region(cid, image.shape[:2], reduced[cid].shape[:2])
         self._known = []
         self._state = "RUHE"
         self._board = None
@@ -392,91 +372,12 @@ class DetectionMachine:
 
     def _moving_cameras(self, previous: Frames, current: Frames) -> set[str]:
         """Normales Bewegungsmaß für die Ruhebarriere je Kamera."""
-        return {cid for cid, counts in self._motion_counts(previous, current).items()
-                if counts.moved(self._config.motion_min_px)}
-
-    def _motion_counts(self, previous: Frames, current: Frames) -> dict[str, _MotionCount]:
-        """Rohänderungen innen und strukturierte Änderungen außen im verkleinerten Bild."""
         before, after = self._reduced_of(previous), self._reduced_of(current)
         self._reduced = (current, after)
         threshold = self._config.motion_threshold
-        counts = {}
-        for cid in self._calibrations:
-            if previous[cid].shape != current[cid].shape:
-                counts[cid] = _MotionCount(0, 0, comparable=False)
-                continue
-            region, pixels = self._motion_region(cid, current[cid].shape[:2], after[cid].shape[:2])
-            changed = self._difference(before[cid], after[cid]) > threshold
-            if region is None:
-                counts[cid] = _MotionCount(int(np.count_nonzero(changed)), pixels)
-                continue
-            outside = changed & ~region
-            structured = self._structured_motion(before[cid], after[cid], outside) if outside.any() else 0
-            counts[cid] = _MotionCount(int(np.count_nonzero(changed & region)), pixels, structured)
-        return counts
-
-    def _structured_motion(self, before: np.ndarray, after: np.ndarray, outside: np.ndarray) -> int:
-        signed = cv2.subtract(after, before, dtype=cv2.CV_32F)
-        smooth = cv2.GaussianBlur(signed, (0, 0), self._config.detection.motion_background_sigma_px)
-        raw = signed[outside]
-        residual = raw - smooth[outside]
-        threshold = self._config.motion_threshold
-        structured = ((np.abs(raw) > threshold) & (raw * residual > 0)
-                      & (np.abs(residual) > threshold * STRUCTURED_MOTION_THRESHOLD_RATIO))
-        if structured.ndim == 2:
-            structured = structured.any(axis=1)
-        return int(np.count_nonzero(structured))
-
-    def _motion_region(self, cid: str, shape: tuple[int, int],
-                       reduced_shape: tuple[int, int]) -> tuple[np.ndarray | None, int]:
-        calibration = self._motion_calibrations.get(cid, self._calibrations[cid])
-        if calibration is None or calibration.image_size != shape[::-1]:
-            # Ohne passende Bildgeometrie bleibt das ganze Bild maßgeblich.
-            return None, math.prod(reduced_shape)
-        if isinstance(calibration, SessionCalibration):
-            calibration = calibration.calibration
-        h = calibration.mapping_homography
-        projection = calibration.projection
-        radial = (tuple(projection.center_px), projection.scale_px, projection.k1, projection.k2,
-                  calibration.image_size) if projection is not None else None
-        # Im Replay kann die Kalibrierung zwischen Bildsätzen wechseln oder als gleiche Kopie vorliegen.
-        key = (shape, h.tobytes(), radial)
-        cached = self._motion_regions.get(cid)
-        if cached is not None and cached[0] == key:
-            return cached[1], cached[2]
-
-        height, width = shape
-        y, x = np.ogrid[:height, :width]
-        inverse = calibration._inverse_homography
-        if projection is not None:
-            # Radial pixels at the same distance share one inverse fit, regardless of direction.
-            cx, cy = projection.center_px
-            dx, dy = x - cx, y - cy
-            squared_radii, indices = np.unique(dx**2 + dy**2, return_inverse=True)
-            radii = np.sqrt(squared_radii)
-            radial_points = np.column_stack((cx + radii, np.full_like(radii, cy)))
-            undistorted_radii = calibration.undistort(radial_points)[:, 0] - cx
-            factors = np.divide(undistorted_radii, radii, out=np.ones_like(radii), where=radii > 0)
-            factor = factors[indices].reshape(shape)
-            x, y = cx + dx * factor, cy + dy * factor
-        bx = inverse[0, 0] * x + inverse[0, 1] * y + inverse[0, 2]
-        by = inverse[1, 0] * x + inverse[1, 1] * y + inverse[1, 2]
-        scale = inverse[2, 0] * x + inverse[2, 1] * y + inverse[2, 2]
-        # Der inverse homogene Faktor hat auf der Board-Seite das Vorzeichen des Bull-Projektionsfaktors.
-        config = self._config.detection
-        inside = (scale * h[2, 2] > 0) & (np.hypot(bx, by) <= config.motion_roi_radius_mm * np.abs(scale))
-        full = inside.astype(np.uint8) * 255
-        if config.motion_roi_dilate_px:
-            size = 2 * config.motion_roi_dilate_px + 1
-            full = cv2.dilate(full, np.ones((size, size), np.uint8))
-        region = cv2.resize(full, reduced_shape[::-1], interpolation=cv2.INTER_AREA) > 0
-        pixels = int(np.count_nonzero(region))
-        if pixels < max(1, self._config.motion_min_px):
-            # Eine zu kleine oder fehlende Board-Projektion darf Bewegung nicht unmöglich machen.
-            region.fill(True)
-            pixels = region.size
-        self._motion_regions[cid] = (key, region, pixels)
-        return region, pixels
+        return {cid for cid in self._calibrations
+                if np.count_nonzero(self._difference(before[cid], after[cid]) > threshold)
+                >= self._config.motion_min_px}
 
     def _change_mask(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         return (self._difference(a, b) >= self._config.detection.diff_threshold).astype(np.uint8)

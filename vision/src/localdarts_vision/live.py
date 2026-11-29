@@ -51,6 +51,7 @@ from .detection import object_veto
 from .recording.format import decode_png
 from .live_capture import CaptureError, CaptureStore, json_value
 from .reference_recapture import ReferenceRecapture, RecaptureRejected
+from .reference_recapture_motion import RecaptureMotion
 
 PROTOCOL = 1
 DEFAULT_DEVICES = (0, 1, 2)
@@ -106,6 +107,7 @@ class _ReferenceCandidate:
     at: float
     metadata: dict
     veto: Future[object_veto.ObjectVetoResult]
+    motion: RecaptureMotion
 
 
 def _parse_devices(text: str) -> list[int]:
@@ -181,7 +183,6 @@ class _Worker:
         self._output_ready = threading.Condition()
         self._output_limit_reached = False
         self._lock = threading.RLock()          # schützt Automat, Marke und Zähler
-        self._frame_lock_thread: int | None = None
         self._rebind_lock = threading.Lock()
         self._rebinds = 0                       # zusammen mit der Marke unter _lock übernommen
         self._pending_rebinds = 0               # Eingaben, die noch auf den laufenden Schritt warten
@@ -839,11 +840,7 @@ class _Worker:
             started = time.monotonic()
             try:
                 with self._lock:
-                    self._frame_lock_thread = threading.get_ident()
-                    try:
-                        self._step(frames, at, gen)
-                    finally:
-                        self._frame_lock_thread = None
+                    self._step(frames, at, gen)
             except Exception as exc:  # noqa: BLE001 - ein Fehler darf den Prozess nicht beenden
                 if isinstance(exc, CaptureError):
                     raise
@@ -1043,7 +1040,8 @@ class _Worker:
             self._reference_event(request_id, binding, "failed", reason)
             return
         try:
-            check = ReferenceRecapture(self._machine, self._source_metadata(), self._clock())
+            check = ReferenceRecapture(self._machine, self._source_metadata(), self._clock(),
+                                       base_calibrations=self._calibrations)
         except CaptureError as exc:
             self._capture_failed(exc, reference_result={
                 "type": "reference_recapture", "request_id": request_id, "binding": binding,
@@ -1140,11 +1138,6 @@ class _Worker:
             message += RECAPTURE_LIGHT_HINT
         return message
 
-    def _recapture_reference_motion_message(self, check, stage, prepared, frames):
-        machine = prepared.machine
-        counts = machine._motion_counts(prepared.frames, frames) if machine._complete(frames) else {}
-        return self._recapture_motion_message(check, stage, counts)
-
     def _recapture_step(self, frames, at):
         self._recapture_timeout()
         pending = self._recapture
@@ -1164,9 +1157,6 @@ class _Worker:
                     return
                 # Use one snapshot for the candidate, object veto and original images in the archive.
                 candidate, compensation, drift = self._prepare_machine(check.current)
-                self._recapture_timeout()
-                if self._recapture is not pending:
-                    return
                 # Prime the new machine so its confirmed LEER can also be repeated after Weiter.
                 for quiet_at in check.quiet_times:
                     candidate.feed(check.current, quiet_at)
@@ -1178,14 +1168,15 @@ class _Worker:
                 if self._stop.is_set() or self._shutting_down.is_set():
                     return
                 prepared = _ReferenceCandidate(candidate, compensation, drift, check.current, at, metadata,
-                                               self._start_object_veto(check.current))
+                                               self._start_object_veto(check.current),
+                                               RecaptureMotion(candidate, base_calibrations=self._calibrations))
                 pending["candidate"] = prepared
                 self._reference_event(pending["request_id"], pending["binding"], "checking", "Objektprüfung läuft")
                 pending["processing_s"] = max(0.0, self._clock() - at)
             else:
                 check.observe_freshness(metadata, at, processing_s=pending.pop("processing_s", 0.0))
-                counts = prepared.machine._motion_counts(check.current, frames)
-                if any(m.moved(prepared.machine._config.motion_min_px) for m in counts.values()):
+                counts = prepared.motion.measure(check.current, frames)
+                if prepared.motion.moving_cameras(counts):
                     raise RecaptureRejected(self._recapture_motion_message(check, "during_object_veto", counts))
                 check.current = frames
             if not prepared.veto.done():
@@ -1207,8 +1198,8 @@ class _Worker:
             if rejection is not None and any(camera.insufficient_drift_evidence for camera in veto.cameras.values()):
                 rejection += RECAPTURE_LIGHT_HINT
             if rejection is None and not prepared.machine.refresh_confirmed_empty(frames, at):
-                rejection = "Leerbild nicht übernommen: " + self._recapture_reference_motion_message(
-                    check, "before_archive", prepared, frames)
+                counts = prepared.motion.measure(prepared.frames, frames)
+                rejection = "Leerbild nicht übernommen: " + self._recapture_motion_message(check, "before_archive", counts)
             if rejection is not None:
                 self._end_recapture("failed", rejection,
                                     measurements={**check.measurements, "object_veto": veto_measurements})
@@ -1218,8 +1209,6 @@ class _Worker:
             self._capture_failed(exc)  # includes rejection; old complete state remains installed
             return
         except Exception as exc:  # preparation never mutates the installed machine
-            if self._recapture is not pending:
-                return
             hint = RECAPTURE_LIGHT_HINT if isinstance(exc, InsufficientDriftEvidence) else ""
             self._end_recapture("failed", f"Leerbild nicht übernommen: {exc}{hint}")
             return
@@ -1291,8 +1280,9 @@ class _Worker:
 
     def _install_recapture(self, pending, prepared, frames, at, oldest_source_t):
         check = pending["check"]
-        if not prepared.machine.refresh_confirmed_empty(frames, at):
-            raise RecaptureRejected(self._recapture_reference_motion_message(check, "before_install", prepared, frames))
+        counts = prepared.motion.measure(prepared.frames, frames)
+        if not prepared.machine.refresh_confirmed_empty(frames, at) or prepared.motion.moving_cameras(counts):
+            raise RecaptureRejected(self._recapture_motion_message(check, "before_install", counts))
         replacement, success, lines = pending["archive"]
         if not self._recapture_cameras_unchanged(check):
             return
@@ -1375,51 +1365,31 @@ class _Worker:
     def _prepare_machine(self, frames: dict):
         """Build all three compensated calibrations and the machine before installation."""
         used = {}
-        motion_used = {}
         compensation = {}
         drift = 0.0
         for cid, base in self._calibrations.items():
             session = compensate(base, self._references[cid], frames[cid])
             used[cid] = dataclasses.replace(base, homography=session.homography)
-            if base.projection is not None:
-                # Das radiale Modell nutzt seine korrigierte Homographie in der unverzeichneten Domäne.
-                motion_used[cid] = session.calibration
             compensation[cid] = {"drift_px": float(session.drift_px),
                                  "homography": session.homography.tolist()}
             drift = max(drift, float(session.drift_px))
-        machine = DetectionMachine(used, motion_calibrations=motion_used)
-        # Der neue Automat ist noch unveröffentlicht. Sein Maskenaufbau hält die Steuerschleife frei.
-        unlock = self._frame_lock_thread == threading.get_ident()
-        if unlock:
-            self._lock.release()
-        try:
-            machine.set_empty_reference({cid: frames[cid] for cid in used})
-        finally:
-            if unlock:
-                self._lock.acquire()
+        machine = DetectionMachine(used)
+        machine.set_empty_reference({cid: frames[cid] for cid in used})
         return machine, compensation, drift
 
     def _arm(self, frames: dict, at: float) -> None:
         """Drift prüfen und den Automaten mit unbestätigter Leer-Referenz aufbauen."""
-        generation = self._rebinds
-        failure = None
         try:
             machine, compensation, drift = self._prepare_machine(frames)
             metadata = self._source_metadata()
         except Exception as exc:  # noqa: BLE001 - CalibrationError, cv2.error, ValueError
-            failure = exc
-        with self._rebind_lock:
-            if (self._rebinds != generation or self._pending_rebinds or self._capture_broken
-                    or self._shutting_down.is_set() or self._stop.is_set()):
-                return
-            if failure is None:
-                self._machine, self._compensation = machine, compensation
-        if failure is not None:
             self._next_arm = at + RETRY_ARM_S
             self._calibration_text = "Kompensation fehlgeschlagen"
-            self._status(False, f"Kompensation fehlgeschlagen: {failure}")
-            self._note(f"Kompensation fehlgeschlagen: {failure!r}")
+            self._status(False, f"Kompensation fehlgeschlagen: {exc}")
+            self._note(f"Kompensation fehlgeschlagen: {exc!r}")
             return
+        self._machine = machine
+        self._compensation = compensation
         if self._shutting_down.is_set():
             return
         self._track_base(at, metadata)
