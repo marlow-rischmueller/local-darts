@@ -155,12 +155,12 @@ class Blocked(logging.Handler):
 
 logging.getLogger().addHandler(Blocked())
 
-def run(app, **kwargs):
-    assert kwargs['log_config'] is None
+def run(self, *args, **kwargs):
+    assert self.config.log_config is None
     logging.error('Ausgabe blockiert')
     assert entered.wait(2)
 
-uvicorn.run = run
+uvicorn.Server.run = run
 main()
 """
     result = subprocess.run(
