@@ -550,3 +550,14 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Umsetzung: Jeder Review-Auftrag verlangt je Befund die Einstufung „realistisch/selten“ und die Folge; der Manager entscheidet danach.
 - Verworfen: jeden technisch reproduzierbaren Befund nachbessern (zu viele Runden, wachsende Komplexität, widerspricht E-95).
 
+## E-97 (29.11.2026, Manager, E-45 nach zwei U1-Reviews): Abschlussvermerk vereinfachen
+- Anlass: U1-Review 1 (Startprüfung spielte alle Altpartien nach, 10–15 s) und Review 2 (Vermerk-Nachtrag beim Serverstart bricht bei einer
+  defekten Altpartie den ganzen Start ab; „Fortsetzen“-Liste weiter 11,6 s; Abschlusslogik an drei Stellen).
+- **Entscheidung:** Ein einziger Vermerk je Partie: „terminal bei Sequenz N“, geschrieben in derselben Transaktion wie das Ereignis, wenn die
+  Partie danach BEENDET oder ABGEBROCHEN ist. Partie gilt als abgeschlossen genau dann, wenn N = letzte Ereignissequenz (eine spätere Korrektur
+  macht den Vermerk automatisch ungültig). Fehlende Vermerke werden **nicht** beim Serverstart, sondern bei Bedarf je Partie nachgetragen; eine
+  nicht abspielbare Partie wird protokolliert und als „Status unklar“ geführt (Startschutz warnt, Serverstart und andere Partien bleiben nutzbar).
+  Die „Fortsetzen“-Liste nutzt dieselbe Abfrage (nur offene Partien, serverseitig gefiltert).
+- Verworfen: Vermerk nur für BEENDET plus SQL-Sonderregel für Abbrüche (mehrere Stellen); reiner Speicher-Cache ohne Persistenz (erster Start nach
+  Neustart wieder langsam); Nachtrag beim Serverstart (Regression bei defekter Altpartie).
+
