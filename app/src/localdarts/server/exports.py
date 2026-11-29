@@ -38,7 +38,7 @@ class Exports:
             self.request(match_id)
         self._thread.start()
 
-    def stop(self, timeout: float) -> None:
+    def stop(self, timeout: float) -> bool:
         with self._changed:
             self._deadline = time.monotonic() + timeout
             self._changed.notify()
@@ -46,6 +46,7 @@ class Exports:
         with self._changed:
             # Ein Logger kann auf denselben Handler warten, in dem der Exporter festhängt.
             self._stop_timed_out = bool(self._thread.is_alive() or self._pending or self._active)
+            return not self._stop_timed_out
 
     def after_exit(self, release: Callable[[], None]) -> None:
         """Gibt die Datenstamm-Sperre erst nach Ende des Exportthreads frei."""

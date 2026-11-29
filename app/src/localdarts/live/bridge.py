@@ -45,6 +45,7 @@ CAPTURE_SKIPPED_LIMIT = "ambiguity_capture_limit"  # PK-19c: Worker-Zeile `captu
 _STOP_DELIVERY_SECONDS = 1.0
 _WORKER_STOP_GRACE_SECONDS = 4.0  # 0.75 s Kamerafreigabe + 3 s Schreibfrist (E-85)
 _TERMINATE_SECONDS = 2.0
+_TASKKILL_SECONDS = 0.60
 _POLL_SECONDS = 0.01
 _SNAPSHOT_TIMEOUT = 2.0
 _SNAPSHOT_EXPIRED = "Zeitüberschreitung beim Abrufen der Kamerabilder."
@@ -71,17 +72,73 @@ def default_worker_command(python: str | os.PathLike[str] | None = None) -> list
 
 
 def _popen(command: list[str]) -> subprocess.Popen:
-    return subprocess.Popen(
-        command,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-        env={**os.environ, "LOCALDARTS_LIVE_MANAGED": "1"},
+    options = dict(
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        encoding="utf-8", errors="replace", bufsize=1, env={**os.environ, "LOCALDARTS_LIVE_MANAGED": "1"},
     )
+    if os.name != "nt":
+        return subprocess.Popen(command, **options)
+
+    from .windows_job import CREATE_SUSPENDED, WindowsWorkerJob, resume_process
+
+    job = None
+    proc = None
+    try:
+        # Assign before the venv redirector can create the real worker. The console only
+        # signals the server, so the worker receives its JSONL stop even on CTRL_BREAK.
+        proc = subprocess.Popen(
+            command,
+            creationflags=subprocess.CREATE_NO_WINDOW | CREATE_SUSPENDED, **options,
+        )
+        try:
+            job = WindowsWorkerJob()
+            job.attach_and_resume(proc)
+        except OSError as exc:
+            if job is not None:
+                job.close()
+            log.warning("Live-Worker startet ohne Job-Objekt (%s). Beenden per taskkill. Enkel können verbleiben.", exc)
+            proc._localdarts_job_failed = True
+            resume_process(proc)
+        else:
+            proc._localdarts_job = job
+        return proc
+    except BaseException:
+        if job is not None:
+            job.close()
+        if proc is not None:
+            if proc.poll() is None:
+                proc.kill()
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                stream.close()
+        raise
+
+
+def _kill_without_job(proc, timeout: float = _TASKKILL_SECONDS) -> None:
+    if proc.poll() is not None:
+        return
+    taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
+    try:
+        result = subprocess.run(
+            [str(taskkill), "/T", "/F", "/PID", str(proc.pid)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW, timeout=timeout,
+        )
+        if result.returncode == 0:
+            return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if proc.poll() is None:
+        proc.kill()
+
+
+def _close_worker_tree(proc, taskkill_timeout: float = _TASKKILL_SECONDS) -> bool:
+    if job := getattr(proc, "_localdarts_job", None):
+        job.close()
+        return True
+    if getattr(proc, "_localdarts_job_failed", False):
+        _kill_without_job(proc, taskkill_timeout)
+        return True
+    return False
 
 
 def _sequence(message: dict) -> int:
@@ -229,18 +286,30 @@ def _await_exit(proc, seconds: float) -> bool:
     return True
 
 
-def _shut_down(run: _Run, grace: float) -> None:
+def _shut_down(run: _Run, grace: float, deadline: float | None = None) -> None:
     """`stop`, Frist, dann hart beenden: Es bleibt kein Prozess zurück."""
     proc = run.proc
     run.post_stop()
-    run.stop_written.wait(_STOP_DELIVERY_SECONDS)
-    if _await_exit(proc, grace):
-        return
+
+    def remaining(timeout: float) -> float:
+        return timeout if deadline is None else max(0, min(timeout, deadline - time.monotonic()))
+
+    run.stop_written.wait(remaining(_STOP_DELIVERY_SECONDS))
     try:
+        if deadline is not None and getattr(proc, "_localdarts_job_failed", False):
+            grace = min(grace, max(0, deadline - time.monotonic() - _TASKKILL_SECONDS))
+        exited = _await_exit(proc, remaining(grace))
+        if not exited:
+            log.warning("Stoppfrist für Live-Worker erreicht; Prozessbaum wird beendet.")
+        if _close_worker_tree(proc, remaining(_TASKKILL_SECONDS)):
+            _await_exit(proc, remaining(_TERMINATE_SECONDS))
+            return
+        if exited:
+            return
         proc.terminate()
-        if not _await_exit(proc, _TERMINATE_SECONDS):
+        if not _await_exit(proc, remaining(_TERMINATE_SECONDS)):
             proc.kill()
-            proc.wait(_TERMINATE_SECONDS)
+            proc.wait(remaining(_TERMINATE_SECONDS))
     except (OSError, subprocess.TimeoutExpired) as exc:
         log.warning("Worker ließ sich nicht beenden: %s", exc)
 
@@ -278,7 +347,9 @@ class LiveBridge:
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
         self._grace = _WORKER_STOP_GRACE_SECONDS
+        self._stop_deadline: float | None = None
         self._run: _Run | None = None
+        self._finishing_run: _Run | None = None
         self._run_number = 0
         self._attached: str | None = None
         self._standby = False  # explizites detach gilt auch für einen Ersatzprozess
@@ -488,26 +559,34 @@ class LiveBridge:
 
     def start(self) -> None:
         with self._lock:
-            if self._command is None or self._thread is not None:
+            if self._command is None or self._thread is not None or self._stopped.is_set():
                 return
-            self._stopped.clear()
             self._thread = threading.Thread(target=self._supervise, name="live-read", daemon=True)
             self._thread.start()
 
-    def stop(self, grace: float = _WORKER_STOP_GRACE_SECONDS) -> None:
+    def stop(self, grace: float = _WORKER_STOP_GRACE_SECONDS, *, deadline: float | None = None) -> None:
         with self._lock:
             self._grace = grace
+            self._stop_deadline = deadline
             self._stopped.set()
-            run, thread = self._run, self._thread
+            run, thread = self._run or self._finishing_run, self._thread
             self._thread = None
             self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
         self._cancel_reference("Live-Bridge beendet; Leerbildaufnahme abgebrochen.")
         if run is not None:
-            _shut_down(run, grace)
+            _shut_down(run, grace, deadline)
         if thread is not None:
-            thread.join(grace + _STOP_DELIVERY_SECONDS + 2 * _TERMINATE_SECONDS + 1)
+            timeout = (grace + _STOP_DELIVERY_SECONDS + 2 * _TERMINATE_SECONDS + 1
+                       if deadline is None else max(0, deadline - time.monotonic()))
+            thread.join(timeout)
             if thread.is_alive():
-                log.error("Lese-Thread der Live-Bridge endet nicht")
+                log.error("Stoppfrist erreicht; Lese-Thread der Live-Bridge endet nicht.")
+
+    def kill_worker_without_job(self) -> None:
+        # Der CLI-Wächter darf auch bei blockierter Bridge auf den aktuellen Lauf zugreifen.
+        run = self._run or self._finishing_run
+        if run is not None and getattr(run.proc, "_localdarts_job_failed", False):
+            _kill_without_job(run.proc)
 
     def attach(self, match_id: str) -> bool:
         session = self._session(match_id) if self._command is not None else None
@@ -739,6 +818,8 @@ class LiveBridge:
 
     def _launch(self) -> _Run | None:
         with self._lock:
+            if self._stopped.is_set():
+                return None
             self._run_number += 1
             number = self._run_number
         try:
@@ -764,7 +845,7 @@ class LiveBridge:
                 target=self._read_stderr, args=(run,), name=f"live-stderr-{number}", daemon=True)
             run.stderr_thread.start()
         if self._stopped.is_set():  # stop() lief vor der Anmeldung und kennt diesen Lauf nicht.
-            _shut_down(run, self._grace)
+            _shut_down(run, self._grace, self._stop_deadline)
         self._sync_visit()
         return run
 
@@ -798,18 +879,24 @@ class LiveBridge:
 
     def _finish(self, run: _Run) -> bool:
         """Räumt den Lauf ab. True bei geplantem Match-Wechsel."""
-        self._cancel_reference("Worker beendet; Leerbildaufnahme abgebrochen.")
         with self._lock:
+            # Anfragen sehen den Worker sofort als offline. Der Shutdown behält ihn bis zur Bereinigung.
+            self._finishing_run = run
+            self._run = None
             run.note_ready(False)
             retiring = run.retiring
-            self._run = None
             self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
             target = self._attached if run.match_id == self._attached else None
+        self._cancel_reference("Worker beendet; Leerbildaufnahme abgebrochen.")
         if run.proc.poll() is None:  # stdout zu, Prozess lebt noch
-            _shut_down(run, self._grace)
+            _shut_down(run, self._grace, self._stop_deadline)
+        else:
+            _close_worker_tree(run.proc)
         if run.stderr_thread is not None:
             run.stderr_thread.join(_TERMINATE_SECONDS)
         run.close()
+        with self._lock:
+            self._finishing_run = None
         if retiring:
             return True
         self._publish_status(reason="Worker beendet", cameras={}, notice="worker_ausfall")

@@ -1,6 +1,6 @@
 """P1.2c: Snapshot-HTTP und Standby-Status mit einem Fake-Worker."""
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 from time import monotonic
 
 from test_live_bridge import Spawner, _app, _server_line, wait_for
@@ -105,6 +105,42 @@ def test_snapshot_without_worker_is_unavailable_and_uses_live_security(tmp_path)
         assert response.json()["available"] is False and response.json()["reason"]
         assert client.get(URL, headers={"Host": "fremder-host"}).status_code == 403
         assert client.get("/api/live").json()["standby"] is False
+
+
+def test_snapshot_during_worker_cleanup_is_immediately_unavailable(tmp_path, monkeypatch):
+    from localdarts.live import bridge as bridge_module
+
+    draining, release = Event(), Event()
+    fallback_calls = []
+    monkeypatch.setattr(bridge_module, "_kill_without_job", lambda proc, *_: fallback_calls.append(proc))
+
+    class DelayedStderr:
+        def join(self, timeout):
+            draining.set()
+            release.wait(5)
+
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    live = app.state.live
+    with make_client(app) as client:
+        wait_for(lambda: live.status()["running"], what="Fake-Worker")
+        proc = spawner.procs[0]
+        proc._localdarts_job_failed = True
+        live._run.stderr_thread = DelayedStderr()
+        proc.end()
+        try:
+            assert draining.wait(2)
+            fallback_calls.clear()
+            started = monotonic()
+            response = client.get(URL)
+            assert response.json() == {"available": False, "reason": "Kein Live-Worker verfügbar."}
+            assert monotonic() - started < 1
+            assert client.get("/api/live").json()["running"] is False
+            live.kill_worker_without_job()
+            assert fallback_calls == [proc]
+            assert not requests(proc)
+        finally:
+            release.set()
 
 
 def test_standby_is_a_boolean_in_initial_and_updated_http_and_websocket_status(tmp_path):
