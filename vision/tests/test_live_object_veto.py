@@ -161,7 +161,10 @@ def test_r3_number_ring_dart_never_becomes_empty_reference(start_worker, board, 
     assert terminal(worker) is None, terminal(worker)
     assert "candidate" not in subject._recapture
     monkeypatch.setattr(live.ReferenceRecapture, "TIMEOUT_S", 0.0)
-    assert finish(worker, changed)["state"] == "failed"
+    done = finish(worker, changed)
+    assert done["state"] == "failed"
+    assert "Zeitüberschreitung" in done["message"]
+    assert "Board/Licht verändert sich während der Aufnahme – vom Board wegtreten" in done["message"]
     assert subject._machine is old and not subject._reference_confirmed
     no_new_empty(worker, before)
 
@@ -180,6 +183,33 @@ def test_r3_one_mask_per_calibration_for_the_entire_recapture(start_worker, boar
     assert finish(worker, board[1])["state"] == "succeeded"
     assert sorted(built) == sorted(CAMERAS)
     assert subject._reference_confirmed
+
+
+def test_r4_recapture_starts_new_quiet_interval_when_first_shadow_leaves(start_worker, board, blocked_veto):
+    worker, subject = start_worker()
+    old, before = subject._machine, len(worker.messages())
+    empty = board[1]
+    shadow = {**empty, "S15": empty["S15"].copy()}
+    patch = shadow["S15"][310:390, 600:690]
+    patch[:] = cv2.subtract(patch, (40, 40, 40, 0))
+    assert full_motion_counts(old, shadow, empty)["S15"] >= old._config.motion_min_px
+
+    entered, release, returned, candidates = blocked_veto
+    request(worker)
+    feed(worker, shadow, 3)
+    feed(worker, empty, 8)
+    assert not entered.is_set()
+    assert terminal(worker) is None
+    feed(worker, empty)
+    assert entered.wait(2), "Nach einer Sekunde Ruhe mit dem leeren Bild fehlt der Kandidat"
+    assert len(candidates) == 1 and all(np.array_equal(candidates[0][cid], empty[cid]) for cid in CAMERAS)
+    release.set()
+    assert returned.wait(2)
+    done = finish(worker, empty)
+    assert done["state"] == "succeeded"
+    assert done["measurements"]["quiet_s"] == 1.0
+    assert subject._machine is not old and subject._reference_confirmed
+    assert [event["board"] for event in worker.messages()[before:] if event.get("evidence") == "leerbild_neu"] == ["LEER"]
 
 
 @pytest.mark.parametrize("stage", ["during_object_veto", "before_install"])
