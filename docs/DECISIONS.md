@@ -502,3 +502,13 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Maskenaufbau nur bei der Aufnahme (Cache je Kalibrierung/Bildgröße zulässig); die `_lock`-Freigabe und die
   Generationsprüfung in `_arm` aus `2dbe858` entfallen wieder (nicht mehr nötig, Review-2-W veralteter Automat).
 - Verworfen: weitere Filterverfeinerung (dritter Flickversuch, E-45); 3D-Volumen (wirkungslos); Hintergrundtoleranz im Spiel.
+
+## E-93 (29.11.2026, Manager): L1 – Erstbild-Anker der Leerbildaufnahme nach Bewegung neu setzen
+- Anlass: L1-Review 4 (`.local/reviews/l1-review-4.md`, Freigabe mit Bedingung) W1: Steht der Nutzer im ersten Satz noch vor
+  dem Board, scheitert die Aufnahme dauerhaft an der kumulativen Prüfung (Zeitüberschreitung).
+- **Entscheidung:** Setzt die Paarprüfung der Aufnahme die Ruhe zurück (Bewegung erkannt), wird der Erstbild-Anker auf den Satz
+  gesetzt, mit dem die neue Ruhephase beginnt; die kumulative 16-px-Prüfung gilt ab dort bis zur Installation. Schwaches Auftauchen
+  ohne Paarbewegung (Review-3-B) bleibt erfasst; ein Dart, der mit erkannter Bewegung (Hand) gesteckt wird, ist nach der Bewegung
+  Teil der Ruhephase – das entspricht dem Basisstand (Objektveto/Schlusstor wie bisher). Zeitüberschreitung bei kumulativer
+  Abweichung nennt die Ursache („Board/Licht verändert sich während der Aufnahme – vom Board wegtreten“).
+- Verworfen: nur dokumentieren (häufiger Bedienfall: Nutzer steht nach Bestätigung am Board).
