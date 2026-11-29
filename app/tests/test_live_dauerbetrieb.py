@@ -7,7 +7,7 @@ import pytest
 
 from localdarts.game import BoardState, ManualNext, RecordDart, Source, parse_segment
 from test_live_bridge import Spawner, _app, _server_line, cfg, changed_binding, env, wait_for  # noqa: F401 - fixture
-from test_server_support import OWN_ORIGIN, SAME, WS_BASE, command, get_state, make_client, new_match, ok
+from test_server_support import OWN_ORIGIN, SAME, WS_BASE, command, get_state, make_client, new_match, ok, seed_legacy_match
 
 
 def test_b1_switch_and_late_board_or_dart_keep_one_process(env):
@@ -110,7 +110,8 @@ def test_delayed_empty_reference_confirmation_is_rejected_after_returning_to_sam
         # Ein Client ohne das Feld nutzt auf der Basis das bisherige Schema.
         delayed = {**payload, "reference_context_id": old_context_id} if old_context_id is not None else payload
 
-        other = new_match(client, match_id="B")["match_id"]
+        other = seed_legacy_match(client, "B", ("Anna", "Ben"))
+        assert client.post(f"/api/matches/{other}/resume", json={}, headers=SAME).status_code == 200
         other_binding = changed_binding(proc, other, first_binding)
         other_live = client.get("/api/live").json()
         assert client.post(f"/api/matches/{mid}/resume", json={}, headers=SAME).status_code == 200
@@ -160,7 +161,8 @@ def test_b3_end_test_new_match_and_resume_keep_worker_and_guard_existing_darts(t
             wait_for(lambda: get_state(client, a)["darts"], what="aktiver Dart für E-78")
         a_before = get_state(client, a)
         assert a_before["board"] == ("BELEGT_VERIFIZIERT" if with_dart else "LEER_VERIFIZIERT")
-        b = new_match(client)["match_id"]
+        b = seed_legacy_match(client, "B", ("Anna", "Ben"))
+        assert client.post(f"/api/matches/{b}/resume", json={}, headers=SAME).status_code == 200
         b_binding = changed_binding(proc, b, original_a)
         ok(command(client, b, "abort"))
         response = client.post(f"/api/matches/{b}/end-test", json={}, headers=SAME)
@@ -171,7 +173,8 @@ def test_b3_end_test_new_match_and_resume_keep_worker_and_guard_existing_darts(t
         standby = [m["binding"] for m in proc.sent if m["type"] == "standby"][-1]
         assert standby > b_binding
 
-        c = new_match(client)["match_id"]
+        c = seed_legacy_match(client, "C", ("Anna", "Ben"))
+        assert client.post(f"/api/matches/{c}/resume", json={}, headers=SAME).status_code == 200
         c_binding = changed_binding(proc, c, standby)
         assert not get_state(client, c)["armed"]
         assert client.post(f"/api/matches/{a}/resume", json={}, headers=SAME).status_code == 200

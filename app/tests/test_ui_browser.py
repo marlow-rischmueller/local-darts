@@ -14,6 +14,7 @@ import zlib
 from pathlib import Path
 
 import pytest
+from test_ui_flows import server as isolated_server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
@@ -159,8 +160,9 @@ def test_reference_size_renders_players_and_rest(edge, server, match, tmp_path, 
     assert distinct > 3, "Screenshot ist leer oder einfarbig"
 
 
-def test_checkout_hint_is_rendered_for_active_player(edge, server, tmp_path):
+def test_checkout_hint_is_rendered_for_active_player(edge, isolated_server, tmp_path):
     """PK-18c: Rest 121 im Double-Out-Spiel zeigt einen Checkout-Vorschlag, Rest 301 keinen."""
+    server = isolated_server
     st = post(server, "/api/matches", {
         "players": ["Solo"], "start_score": 301, "in_rule": "STRAIGHT", "out_rule": "DOUBLE",
         "legs_to_win_set": 1, "sets_to_win_match": 1,

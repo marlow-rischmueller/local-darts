@@ -793,8 +793,8 @@ def assert_busy(response):
 
 @pytest.mark.parametrize("first", ["version", "versioned"])
 def test_twenty_reads_share_two_slots_and_leave_game_routes_free(client, monkeypatch, first):
-    mid = new_match(client)["match_id"]
     other = new_match(client)["match_id"]
+    mid = new_match(client, replace_match_ids=[other])["match_id"]
     service = client.app.state.confirmations
     release, entered = threading.Event(), threading.Event()
     guard = threading.Lock()

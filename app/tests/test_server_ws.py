@@ -11,7 +11,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from test_server_support import (  # noqa: F401
     BASE, EVIL_ORIGIN, OWN_ORIGIN, PORT, WS_BASE, client, clock, command, dart, get_state,
-    new_match, ok, unwrap,
+    new_match, ok, seed_legacy_match, unwrap,
 )
 
 
@@ -82,7 +82,8 @@ def test_two_clients_receive_same_revision(client):
 
 def test_other_match_is_not_notified(client):
     watched = new_match(client)["match_id"]
-    other = new_match(client)["match_id"]
+    other = seed_legacy_match(client, "other", ("Anna", "Ben"))
+    assert client.post(f"/api/matches/{other}/resume", json={}, headers=SAME).status_code == 200
     with client.websocket_connect(url(watched), headers=OWN_ORIGIN) as ws:
         read_connect(ws)
         ok(dart(client, other, "T20"))

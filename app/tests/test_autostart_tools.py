@@ -22,7 +22,7 @@ from test_live501_tools import assert_ok, powershell, ps_literal
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
-INSTALL = TOOLS / "Install-Autostart.ps1"
+INSTALL = TOOLS / "Install-Verknuepfung.ps1"
 COMMON = TOOLS / "LocalDarts.Common.ps1"
 START = TOOLS / "Start-Live501.ps1"
 POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
@@ -35,10 +35,10 @@ ConvertTo-Json -Compress -InputObject ([ordered]@{ target = $s.TargetPath; argum
 """
 
 
-def run_install(tmp_path, startup, *flags):
+def run_install(tmp_path, target, *flags):
     code = ("$ErrorActionPreference = 'Stop'\n"
             "try { & " + ps_literal(INSTALL) + " @args; exit 0 } catch { [Console]::Error.WriteLine($_); exit 1 }\n")
-    return powershell(tmp_path, code, "-StartupDir", startup, *flags)
+    return powershell(tmp_path, code, "-ZielDir", target, *flags)
 
 
 def read_lnk(tmp_path, path):
@@ -56,12 +56,13 @@ def plan(tmp_path, health, *flags):
 
 
 @pytest.mark.parametrize("script", [INSTALL, COMMON, START], ids=["install", "common", "start"])
-def test_autostart_scripts_parse(tmp_path, script):
+def test_shortcut_scripts_parse(tmp_path, script):
     code = r"""
 $tokens = $null
 $parseErrors = $null
 [void][System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { $parseErrors | Out-String | Write-Error; exit 1 }
+if (-not (Test-Path -LiteralPath $args[0] -PathType Leaf)) { exit 1 }
 """
     assert_ok(powershell(tmp_path, code, script))
 
@@ -75,10 +76,12 @@ def test_whatif_creates_nothing(tmp_path):
     assert list(startup.iterdir()) == []
 
 
-def test_install_creates_exact_shortcut_and_is_idempotent(tmp_path):
-    startup = tmp_path / "startup"
-    assert_ok(run_install(tmp_path, startup))
-    lnk = startup / "LocalDarts.lnk"
+@pytest.mark.parametrize("flags", [(), ("-Ziel", "Desktop"), ("-Ziel", "Autostart")],
+                         ids=["default", "desktop", "autostart"])
+def test_install_creates_exact_shortcut_and_is_idempotent(tmp_path, flags):
+    target = tmp_path / "shortcuts"
+    assert_ok(run_install(tmp_path, target, *flags))
+    lnk = target / "LocalDarts.lnk"
     assert lnk.is_file()
     expected_args = ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File "'
                      + str(ROOT / "tools" / "Start-Live501.ps1") + '" -Live -OpenBrowser')
@@ -86,21 +89,24 @@ def test_install_creates_exact_shortcut_and_is_idempotent(tmp_path):
     assert first["target"].lower().endswith("powershell.exe")
     assert first["arguments"] == expected_args
     assert Path(first["workdir"]).resolve() == ROOT.resolve()
-    assert_ok(run_install(tmp_path, startup))
-    assert [p.name for p in startup.iterdir()] == ["LocalDarts.lnk"]
+    assert first["window"] == 7
+    assert_ok(run_install(tmp_path, target, *flags))
+    assert [p.name for p in target.iterdir()] == ["LocalDarts.lnk"]
     assert read_lnk(tmp_path, lnk) == first
 
 
-def test_remove_deletes_only_localdarts_shortcut(tmp_path):
+@pytest.mark.parametrize("destination", ["Desktop", "Autostart"])
+def test_remove_deletes_only_localdarts_shortcut(tmp_path, destination):
     startup = tmp_path / "startup"
     startup.mkdir()
     (startup / "Other.lnk").write_bytes(b"other")
     (startup / "notes.txt").write_bytes(b"keep")
-    assert_ok(run_install(tmp_path, startup, "-Remove"))  # nothing to remove: no error
-    assert_ok(run_install(tmp_path, startup))
-    assert_ok(run_install(tmp_path, startup, "-Remove", "-WhatIf"))
+    flags = ("-Ziel", destination)
+    assert_ok(run_install(tmp_path, startup, *flags, "-Remove"))  # nothing to remove: no error
+    assert_ok(run_install(tmp_path, startup, *flags))
+    assert_ok(run_install(tmp_path, startup, *flags, "-Remove", "-WhatIf"))
     assert (startup / "LocalDarts.lnk").exists()
-    assert_ok(run_install(tmp_path, startup, "-Remove"))
+    assert_ok(run_install(tmp_path, startup, *flags, "-Remove"))
     assert sorted(p.name for p in startup.iterdir()) == ["Other.lnk", "notes.txt"]
     assert (startup / "Other.lnk").read_bytes() == b"other"
 

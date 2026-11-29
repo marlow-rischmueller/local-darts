@@ -20,6 +20,9 @@ function control(textContent = "") {
     addEventListener(name, fn) { this.events[name] = fn; },
     setAttribute(name, value) { this.attributes.set(name, value); },
     removeAttribute(name) { this.attributes.delete(name); },
+    showModal() { this.open = true; },
+    close(value = this.returnValue) { this.open = false; this.returnValue = value; this.onclose?.(); },
+    focus() {},
   };
 }
 
@@ -38,6 +41,7 @@ async function setup(t, last = { players: ["Gast", "Anna"], profiles: { Gast: nu
   for (const [key, value] of Object.entries(RULES)) $(key).value = String(value);
   let profiles = [ANNA];
   let pendingCatalog = null;
+  let running = [];
   const posted = [];
   const entered = [];
   const ui = createProfileUI({
@@ -61,6 +65,9 @@ async function setup(t, last = { players: ["Gast", "Anna"], profiles: { Gast: nu
       if (empty) return { code: 422, data: { detail: "empty_guest_name", slot: empty.slot } };
       if (new Set(guests.map((place) => place.guest_name.trim())).size !== guests.length) {
         return { code: 422, data: { detail: "duplicate_players" } };
+      }
+      if (running.length && running.some((match) => !body.replace_match_ids?.includes(match.match_id))) {
+        return { code: 409, data: { detail: "match_in_progress", matches: running } };
       }
       return { code: 201, data: { match_id: "m" } };
     },
@@ -95,10 +102,43 @@ async function setup(t, last = { players: ["Gast", "Anna"], profiles: { Gast: nu
       return { done: ui.refreshStart(), resolve };
     },
     submit: () => start.events.submit({ preventDefault() {} }),
+    setRunning(matches) { running = matches; },
     posted,
     entered,
   };
 }
+
+const runningMatch = { match_id: "old", players: ["Anna", "Ben"], scores: { Anna: 441, Ben: 501 } };
+
+test("Neustart warnt mit Namen und Restpunkten, Abbrechen sendet keinen Ersatzstart", async (t) => {
+  const { $, submit, setRunning, posted, entered } = await setup(t);
+  setRunning([runningMatch]);
+  const submission = submit();
+  await Promise.resolve();
+  assert.equal($("replace-confirm").open, true);
+  assert.match($("replace-warning").textContent, /Es läuft noch ein Spiel.*Anna.*441.*Ben.*501/s);
+  assert.match($("replace-warning").textContent, /Das alte wird beendet/);
+  assert.equal($("start-play").disabled, true);
+  $("replace-confirm").close("no");
+  await submission;
+  assert.equal(posted.length, 1);
+  assert.equal("replace_match_ids" in posted[0], false);
+  assert.deepEqual(entered, []);
+  assert.equal($("start-play").disabled, false);
+});
+
+test("Bestätigung wiederholt dieselbe Aufstellung und nennt alle angezeigten Altspiele", async (t) => {
+  const { $, submit, setRunning, posted, entered } = await setup(t);
+  setRunning([runningMatch, { match_id: "older", players: ["Cleo"], scores: { Cleo: 301 } }]);
+  const submission = submit();
+  await Promise.resolve();
+  assert.equal($("replace-confirm").open, true);
+  assert.match($("replace-warning").textContent, /Anna.*441.*Cleo.*301/s);
+  $("replace-confirm").close("yes");
+  await submission;
+  assert.deepEqual(posted[1], { ...posted[0], replace_match_ids: ["old", "older"] });
+  assert.deepEqual(entered, ["m"]);
+});
 
 function assertRefused($, label) {
   const slot = $("profile2");
