@@ -41,12 +41,10 @@ def main() -> None:
         help="wiederholbar; Werte mit Bindestrich als --live-worker-arg=--wert angeben",
     )
     args = parser.parse_args()
-    if args.log_file:
-        listener = start_server_logging(log_file=args.log_file, capture_stderr=True)
-        shutdown = Shutdown(listener.write_timeout)
-    else:
-        listener = start_server_logging()
-        shutdown = Shutdown()
+    listener = (start_server_logging(log_file=args.log_file, capture_stderr=True)
+                if args.log_file else start_server_logging())
+    file_logging = args.log_file is not None and listener.file_listener is not None
+    shutdown = Shutdown(listener.write_timeout) if file_logging else Shutdown()
     exit_code = 1
     with shutdown.handling_console():
         try:
@@ -59,7 +57,7 @@ def main() -> None:
             exit_code = exc.code if isinstance(exc.code, int) else int(exc.code is not None)
             raise
         except Exception:
-            if not args.log_file:
+            if not file_logging:
                 raise
             traceback.print_exc()
         finally:
