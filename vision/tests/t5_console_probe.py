@@ -20,20 +20,38 @@ CREATE_SUSPENDED = 4
 SYNCHRONIZE = 0x00100000
 BLOCKED_MODES = ("blocked-server", "logging-lock", "spawn-gap", "job-fallback", "fallback-hard")
 
-BEFORE_START = """
-param($Source, $Python, $Root)
+LAUNCH_PROBE = """
+param($Source, $Bootstrap, $Python, $Root, $Mode)
 $ErrorActionPreference = 'Stop'
 Add-Type -Path $Source
 $launcher = [LocalDartsConsoleProcess]::new()
 try {
-    New-Item -ItemType File -Path (Join-Path $Root 'launcher-ready') | Out-Null
-    while (-not $launcher.CancellationRequested) { Start-Sleep -Milliseconds 10 }
-    $code = $launcher.Run($Python, $Python, @('-c', 'import pathlib,sys; pathlib.Path(sys.argv[1]).touch()',
+    if ($Mode -eq 'before-start') {
+        New-Item -ItemType File -Path (Join-Path $Root 'launcher-ready') | Out-Null
+        while (-not $launcher.CancellationRequested) { Start-Sleep -Milliseconds 10 }
+    }
+    $env:PYTHONPATH = $Root
+    $env:T5_LAUNCH_PROBE = $Root
+    $code = $launcher.Run($Python, $Python, @($Bootstrap, (Join-Path $Root 'payload.py'),
         (Join-Path $Root 'started')))
     exit $code
 } finally { $launcher.Dispose() }
 """
 
+PYTHON_STARTUP = """
+import _winapi
+import ctypes
+import os
+from pathlib import Path
+
+callback = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_ulong)(lambda event: event in (0, 1))
+assert ctypes.windll.kernel32.SetConsoleCtrlHandler(callback, True)
+# Simulate a control event missed by the child during interpreter startup.
+Path(os.environ["T5_LAUNCH_PROBE"], "launcher-ready").touch()
+event = _winapi.OpenEventW(_winapi.SYNCHRONIZE, False, os.environ["LOCALDARTS_CONSOLE_CANCEL"])
+_winapi.WaitForSingleObject(event, 10000)
+_winapi.CloseHandle(event)
+"""
 
 class JobAccounting(ctypes.Structure):
     _fields_ = [(name, ctypes.c_int64) for name in ("user_time", "kernel_time", "period_user_time",
@@ -106,6 +124,7 @@ def probe(python, tmp_path, target, event, mode):
     tracked = {}
     child = None
     use_worker = mode in ("slow-worker", "hung-worker", "close-worker", *BLOCKED_MODES)
+    startup_case = mode in ("before-start", "python-startup")
 
     def track(name, pid):
         tracked[name] = _winapi.OpenProcess(SYNCHRONIZE, False, pid)
@@ -123,11 +142,17 @@ def probe(python, tmp_path, target, event, mode):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            if mode == "before-start":
+            if startup_case:
                 wrapper = tmp_path / "prelaunch.ps1"
-                wrapper.write_text(BEFORE_START, encoding="ascii")
+                wrapper.write_text(LAUNCH_PROBE, encoding="ascii")
+                (tmp_path / "payload.py").write_text(
+                    "from pathlib import Path\nimport sys\nPath(sys.argv[1]).touch()\n", encoding="ascii",
+                )
+                if mode == "python-startup":
+                    (tmp_path / "sitecustomize.py").write_text(PYTHON_STARTUP, encoding="ascii")
                 cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(wrapper),
-                       str(ROOT / "tools/LocalDarts.ConsoleProcess.cs"), sys._base_executable, str(tmp_path)]
+                       str(ROOT / "tools/LocalDarts.ConsoleProcess.cs"), str(ROOT / "tools/console_python.py"),
+                       sys._base_executable, str(tmp_path), mode]
             elif target == "powershell":
                 cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                        str(ROOT / "tools/Start-Live501.ps1"), "-Port", str(port),
@@ -160,7 +185,7 @@ def probe(python, tmp_path, target, event, mode):
                 wait_for(lambda: marker in log(), child)
                 before = image_hashes(data)
                 assert before, "First attempt must have committed PNGs before the signal"
-            elif mode == "before-start":
+            elif startup_case:
                 wait_for((tmp_path / "launcher-ready").exists, child)
             else:
                 def healthy():
