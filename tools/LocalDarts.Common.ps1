@@ -49,6 +49,34 @@ function Remove-OldServerLogs {
     foreach ($file in $old) { Remove-Item -LiteralPath $file.FullName }
 }
 
+function Write-LocalDartsConsoleLine {
+    param([string]$Message)
+    $previousEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.Encoding]::UTF8
+        [Console]::WriteLine($Message)
+    } finally { [Console]::OutputEncoding = $previousEncoding }
+}
+
+function Complete-LocalDartsServer {
+    param(
+        [int]$ExitCode,
+        [string]$LogFile,
+        [scriptblock]$WaitForKey = {
+            if (-not [Console]::IsInputRedirected) { [void][Console]::ReadKey($true) }
+        }
+    )
+    if ($ExitCode -in @(0, 130)) { return }
+    try {
+        $directory = Split-Path -Parent $LogFile
+        if ($directory) { New-Item -ItemType Directory -Force -Path $directory | Out-Null }
+        $line = '{0:yyyy-MM-dd HH:mm:ss} Start-Live501 Exitcode {1}' -f (Get-Date), $ExitCode
+        [IO.File]::AppendAllText($LogFile, $line + [Environment]::NewLine)
+    } catch { [Console]::Error.WriteLine($_.Exception.Message) }
+    Write-LocalDartsConsoleLine ('Fehler ' + [char]0x2013 + ' Taste dr' + [char]0x00FC + "cken (Exitcode $ExitCode)")
+    & $WaitForKey
+}
+
 function Invoke-LocalDartsPythonConsole {
     param([string]$Python, [string[]]$PythonArguments)
     # Das venv-Startprogramm ist ein eigener Prozess und wartet bei CTRL_BREAK nicht
