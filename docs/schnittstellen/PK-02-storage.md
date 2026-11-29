@@ -10,7 +10,7 @@ class EventStore:
     def __init__(self, path: Path)     # öffnet oder legt an; WAL, synchronous=FULL, foreign_keys=ON
     def close(self) -> None
     def create_match(self, config: MatchConfig, events: Sequence[Event]) -> None
-    def append(self, match_id: str, events: Sequence[Event]) -> None   # atomar, alles oder nichts
+    def append(self, match_id: str, events: Sequence[Event], *, match_finished: bool = False) -> None
     def load_events(self, match_id: str) -> tuple[Event, ...]
     def load_match(self, match_id: str) -> Match
     def unfinished_matches(self) -> tuple[str, ...]
@@ -62,3 +62,10 @@ class GameSession:
 - `_transaction()` und `probe()` nutzen dieselbe Fehlerklassifikation (`SQLITE_CORRUPT`/`NOTADB` gleich `CorruptDatabaseError`). `GameSession` behandelt das wie `NOT_SAVED` mit `write_failed`, bleibt aber bis zum Neustart gesperrt.
 - Beim Öffnen werden Spalten, Typen und Primärschlüssel aller Tabellen per `PRAGMA table_info` geprüft; Abweichung gleich `CorruptDatabaseError`.
 - Review 3 (ersetzt die Neuverbindung aus Review 2): Es gibt keine Neuverbindung. Scheitert `ROLLBACK`, wird der Store dauerhaft gesperrt (`_poisoned`, Ursache gemerkt), die Verbindung bestmöglich geschlossen (Fehler dabei nur vermerkt, Bereinigung bei `close()` erneut). Jede weitere Operation einschließlich `probe()` löst `StorageError` aus, bei Korruption `CorruptDatabaseError`. `GameSession` liefert dann dauerhaft `NOT_SAVED` (`write_failed` bleibt wahr) bis zum Prozessneustart; SQLite/WAL stellt dabei den letzten bestätigten Stand her.
+
+## U1 – Abschlussvermerke für die Spielstartprüfung
+
+Die Startprüfung erkennt Abbrüche am letzten wirksamen Ereignis. Bei einem regulären Ende speichert `append` mit
+`match_finished=True` die Abschlusssequenz in `schema_meta` in derselben Transaktion wie das Ereignis. Abgelehnte
+Kommandos ändern den gültigen Vermerk nicht. Nach einer Korrektur entscheidet die neue Ereignisfolge. Fehlende
+Abschlussvermerke für Altspiele werden beim ersten Öffnen durch den Server aus dem Ereignislog abgeleitet.

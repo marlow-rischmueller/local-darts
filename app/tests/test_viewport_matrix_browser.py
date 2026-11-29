@@ -37,6 +37,7 @@ CHECK = """(() => {
   };
   need('.card', 4); need('.dartboard', 1); need('#numbers button', 20); need('#mult button', 3);
   need('#bull', 1); need('#miss', 1); need('#next', 1); need('.slot', 3);
+  need('#go-home', 1);
   const critical = CRITICAL_SELECTORS.flatMap((s) => [...document.querySelectorAll(s)]);
   for (let i = 0; i < critical.length; i++) for (let j = i + 1; j < critical.length; j++) {
     const a = box(critical[i]), b = box(critical[j]);
@@ -75,6 +76,7 @@ def test_start_screen_fits_viewport(page, server, name, width, height, factor, m
     page.goto(f"{server}/")
     page.wait("!document.getElementById('start').hidden")
     assert page.js("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), name
+    assert page.js("document.getElementById('go-home').getClientRects().length === 0"), name
     assert page.js("""(() => [...document.querySelectorAll('#new input, #new select, #new button, #rules-open, #display-open')]
       .every((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.left >= -0.5 && r.right <= innerWidth + 0.5; }))()"""), name
 

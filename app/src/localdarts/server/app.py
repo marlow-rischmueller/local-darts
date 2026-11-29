@@ -288,6 +288,8 @@ def create_app(
     try:
         store = EventStore(settings.data_dir / _DB_FILE)
         try:
+            # Abschlussvermerke alter Partien vor der ersten Spielstartanfrage ergänzen.
+            store.unfinished_matches()
             return _create_app(settings, clock, live_spawn, store, data_dir_lock)
         except BaseException:
             store.close()
