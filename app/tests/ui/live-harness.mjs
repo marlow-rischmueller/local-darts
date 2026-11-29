@@ -69,9 +69,6 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     for (const attr of match[2].matchAll(/(data-[\w-]+)="([^"]*)"/g)) node.setAttribute(attr[1], attr[2]);
     nodes.set(match[3], node);
   }
-  if (nodes.has("go-home")) {
-    nodes.get("go-home").textContent = /id="go-home"[^>]*>([^<]+)/.exec(html)?.[1] ?? "";
-  }
   const mult = [1, 2, 3].map((m) => Object.assign(new Element("button"), { dataset: { m: String(m) } }));
   const document = {
     getElementById: (id) => nodes.get(id) ?? null,

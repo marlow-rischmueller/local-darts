@@ -69,9 +69,16 @@
     </form>
     <p id="start-msg" class="notice" role="alert" hidden></p>
     <section id="resume" hidden>
-      <h2>Unterbrochene Spiele fortsetzen</h2>
+      <h2 id="resume-title">Laufendes Spiel</h2>
       <ul id="resume-list"></ul>
     </section>
+    <dialog id="replace-confirm" class="confirm" aria-label="Neues Spiel starten" aria-describedby="replace-warning">
+      <p id="replace-warning"></p>
+      <form method="dialog" class="replace-actions">
+        <button type="submit" id="replace-confirm-no" value="no" autofocus>Abbrechen</button>
+        <button type="submit" id="replace-confirm-yes" value="yes" class="danger">Neues Spiel starten</button>
+      </form>
+    </dialog>
   </main>
 
   <main id="game" hidden>
@@ -129,6 +136,7 @@
       <button type="button" id="end-test" hidden>Test beenden</button>
       <a id="report-download" download>Spielbericht herunterladen</a>
       <a id="stats-csv" download hidden>Statistik als CSV</a>
+      <button type="button" id="go-home">Zur Startseite</button>
     </section>
     <p id="export-notice" class="notice" role="status" hidden></p>
     <div class="details-area">

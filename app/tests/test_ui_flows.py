@@ -172,6 +172,7 @@ def test_return_home_cancel_replacement_and_resume_on_mobile(page, server):
     })["state"]
     page.goto(f"{server}/?match={mid}")
     page.wait("!document.getElementById('game').hidden")
+    assert page.js("document.getElementById('go-home').textContent") == "Zur Startseite"
     page.click("#go-home")
     page.wait("document.querySelectorAll('#resume-list button').length === 1")
     assert page.js("document.getElementById('resume-title').textContent") == "Laufendes Spiel"

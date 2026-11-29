@@ -95,7 +95,7 @@ def test_export_filenames_are_distinct_on_windows(tmp_path, monkeypatch, first_i
         if create_during_export:
             try:
                 assert entered.wait(2)
-                assert new_match(client, match_id=second_id, players=["B"])["match_id"] == second_id
+                assert new_match(client, match_id=second_id, players=["B"], replace_match_ids=[first_id])["match_id"] == second_id
                 enable_confirmation(client, second_id)
             finally:
                 release.set()
@@ -286,7 +286,8 @@ def test_coalesces_by_match_while_one_writer_is_blocked(tmp_path, monkeypatch):
             first.result(timeout=2)
 
             def book():
-                second = new_match(client, match_id="second", players=["B"])["match_id"]
+                second = seed_legacy_match(client, "second", ("B",))
+                assert client.post(f"/api/matches/{second}/resume", json={}, headers=SAME).status_code == 200
                 for mid in ("first", second):
                     for segment in ("S1", "S2", "S3"):
                         ok(dart(client, mid, segment))
@@ -299,7 +300,7 @@ def test_coalesces_by_match_while_one_writer_is_blocked(tmp_path, monkeypatch):
             wait_for(lambda: export_status(client, mid).get("report") == "saved", what=f"Export {mid}")
             disk = json.loads((tmp_path / "reports" / f"{mid}.json").read_text(encoding="utf-8"))
             assert disk == client.get(f"/api/matches/{mid}/report").json()
-        assert [(mid, seq) for mid, seq, _ in written] == [("first", 1), ("second", 4), ("first", 4)]
+        assert [(mid, seq) for mid, seq, _ in written] == [("first", 1), ("second", 5), ("first", 4)]
         assert len({writer for _, _, writer in written}) == 1
 
 
@@ -349,7 +350,7 @@ def test_stop_is_bounded_and_restart_rebuilds_pending_exports(tmp_path, monkeypa
                     first = pool.submit(new_match, client, match_id="held")
                     assert entered.wait(2)
                     first.result(timeout=2)
-                    mid = new_match(client, match_id="pending", players=["A"])["match_id"]
+                    mid = new_match(client, match_id="pending", players=["A"], replace_match_ids=["held"])["match_id"]
                     enable_confirmation(client, mid)
                     ok(dart(client, mid, "T20"))
                 except BaseException:
@@ -510,7 +511,7 @@ def test_hanging_replace_keeps_data_root_locked_until_exporter_has_ended(tmp_pat
                 pass
         assert old.state.matches.exports.status(mid)["stop_timed_out"] is True
         assert not path.exists() and writes == []
-        assert scans == [old.state.matches.store]
+        assert scans == [old.state.matches.store] * 2  # Startscan des Exporters und Prüfung beim Spielstart
         release.set()
         second = reopen_after_exporter_exit(old, Settings(data_dir=alias / ".."))
         with make_client(second) as client:
@@ -525,7 +526,7 @@ def test_hanging_replace_keeps_data_root_locked_until_exporter_has_ended(tmp_pat
             assert writes[0] == (old_thread, "same.json")
             assert set(writes[1:]) == {(new_thread, "same.json"), (new_thread, "late.json")}
             assert writes.count((new_thread, "late.json")) == 1
-            assert scans == [old.state.matches.store, second.state.matches.store]
+            assert scans == [old.state.matches.store, old.state.matches.store, second.state.matches.store]
     finally:
         release.set()
         old_thread.join(2)
