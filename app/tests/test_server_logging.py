@@ -212,3 +212,44 @@ cli.main()
     for line in ("raw stderr", "Python stderr", "Traceback (most recent call last):",
                  "RuntimeError: Unbehandelter Startfehler"):
         assert line in saved
+
+
+def test_file_write_error_uses_original_stderr_only(tmp_path):
+    script = """
+import logging
+import sys
+import threading
+from pathlib import Path
+from localdarts.server.log_queue import start_server_logging
+
+attempts = []
+entered = threading.Event()
+repeated = threading.Event()
+
+def broken_file(self, record):
+    attempts.append(record.getMessage())
+    if len(attempts) > 1:
+        repeated.set()
+        return
+    try:
+        raise OSError('simulierter Dateischreibfehler')
+    except OSError:
+        self.handleError(record)
+    entered.set()
+
+logging.FileHandler.emit = broken_file
+listener = start_server_logging(log_file=Path(sys.argv[1]), capture_stderr=True)
+logging.getLogger("uvicorn.error").error("originaler Eintrag")
+assert entered.wait(2)
+repeated.wait(0.4)
+assert listener.stop()
+assert attempts == ["originaler Eintrag"], attempts
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "server.log")],
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
+        capture_output=True, timeout=8,
+    )
+    stderr = result.stderr.decode(errors="replace")
+    assert result.returncode == 0, stderr
+    assert stderr.count("simulierter Dateischreibfehler") == 1, stderr
