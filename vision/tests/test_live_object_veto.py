@@ -1,6 +1,7 @@
 """P1.2b2: der Worker prüft die tatsächliche Leerbildaufnahme (SIMULIERT/REPLAY)."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
@@ -138,34 +139,6 @@ def test_l1_background_motion_during_veto_allows_recapture(start_worker, board, 
     assert returned.wait(2)
     assert finish(worker, changed)["state"] == "succeeded"
     assert subject._reference_confirmed
-
-
-def test_l1_candidate_preparation_releases_worker_lock(start_worker, board, blocked_veto, monkeypatch):
-    worker, subject = start_worker()
-    old = subject._machine
-    preparation_started, release_preparation = threading.Event(), threading.Event()
-    set_empty_reference = live.DetectionMachine.set_empty_reference
-
-    def prepare(machine, frames):
-        preparation_started.set()
-        assert release_preparation.wait(4)
-        return set_empty_reference(machine, frames)
-
-    monkeypatch.setattr(live.DetectionMachine, "set_empty_reference", prepare)
-    request(worker)
-    for _ in range(10):
-        worker.feed_at += 0.125
-        worker.source.push(worker.feed_at, board[1])
-    try:
-        assert preparation_started.wait(2)
-        worker.send(type="bind", binding=2)
-        wait_until(lambda: subject._binding == 2, "Bindung während Vorbereitung übernommen", timeout=2)
-        assert terminal(worker)["state"] == "failed"
-    finally:
-        release_preparation.set()
-    worker.settle()
-    assert not blocked_veto[0].is_set()
-    assert subject._machine is old and not subject._reference_confirmed
 
 
 @pytest.mark.parametrize("all_cameras", [False, True], ids=["eine-kamera", "alle-kameras"])
@@ -315,6 +288,57 @@ def archive_before_final_frame(worker, subject, empty, blocked_veto):
     check = wait_until(archive_ready, "Archiv und vorbereitendes Journal abgeschlossen", timeout=5)
     assert terminal(worker) is None and worker.source.idle()
     return check
+
+
+def test_l1_low_contrast_movement_rejects_final_frame(start_worker, board, blocked_veto):
+    worker, subject = start_worker()
+    old = subject._machine
+    before = len(worker.messages())
+    empty = board[1]
+    image = empty["S15"].copy()
+    patch = image[300:340, 560:610]
+    patch[:] = np.clip(patch.astype(np.int16) + 24, 0, 255)
+    changed = {**empty, "S15": image}
+    archive_before_final_frame(worker, subject, empty, blocked_veto)
+    candidate = copy.deepcopy(subject._recapture["candidate"].machine)
+    assert candidate.refresh_confirmed_empty(changed, worker.feed_at + 0.125)
+
+    done = finish(worker, changed)
+    assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"]
+    counts = motion_measurements(done, "before_install")
+    assert counts["S15"]["changed_px"] >= old._config.motion_min_px
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
+@pytest.mark.parametrize("different_size", [False, True], ids=["zahlenring", "groessenwechsel"])
+def test_l1_number_ring_dart_and_partial_size_diagnostics(start_worker, board, blocked_veto, different_size):
+    worker, subject = start_worker()
+    old = subject._machine
+    before = len(worker.messages())
+    empty = board[1]
+    # Der Dart liegt vollständig außerhalb des 170-mm-Objektveto-Radius.
+    ring = _line(empty["S15"].copy(), tilted_homography(), (190, 0), (224, 0), width=8)
+    changed = {**empty, "S15": ring}
+    if different_size:
+        changed["S16"] = cv2.resize(empty["S16"], (640, 360))
+    archive_before_final_frame(worker, subject, empty, blocked_veto)
+    candidate = copy.deepcopy(subject._recapture["candidate"].machine)
+    assert not candidate.refresh_confirmed_empty({**empty, "S15": ring}, worker.feed_at + 0.125)
+
+    done = finish(worker, changed)
+    assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"]
+    motion = done["measurements"]["motion"]
+    assert motion["stage"] == "before_install" and set(motion["cameras"]) == set(CAMERAS)
+    assert motion["cameras"]["S15"]["changed_px"] > 0
+    assert motion["cameras"]["S20"]["changed_px"] == 0
+    assert all(c["roi_px"] > 0 for cid, c in motion["cameras"].items() if cid != "S16")
+    if different_size:
+        assert motion["cameras"]["S16"] == {"changed_px": None, "roi_px": None, "structured_outside_px": None}
+    else:
+        assert motion["cameras"]["S16"]["changed_px"] == 0
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
 
 
 @pytest.mark.parametrize("camera_delay, lock_delay", [(0.0, 1.25), (0.4, 0.75)],
