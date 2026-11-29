@@ -180,12 +180,26 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     return places;
   }
 
+  function confirmReplacement(matches) {
+    const dialog = $("replace-confirm");
+    const scores = matches.map(({ players, scores }) => players.map((name) => `${name} ${scores[name]}`).join(", "));
+    $("replace-warning").textContent = scores.length === 1
+      ? `Es läuft noch ein Spiel (${scores[0]}). Wirklich ein neues starten? Das alte wird beendet.`
+      : `Es laufen noch Spiele (${scores.join(" · ")}). Wirklich ein neues starten? Die alten werden beendet.`;
+    dialog.returnValue = "";
+    return new Promise((resolve) => {
+      dialog.onclose = () => resolve(dialog.returnValue === "yes");
+      dialog.showModal();
+    });
+  }
+
   async function start(mode) {
     if (startBusy) return;
     startBusy = true;
     syncChoices();
     startNotice("");
     for (const slot of SLOTS) showSlotError(slot);
+    let cancelled = false;
     try {
       let rules = readRules(startForm);
       let places = SLOTS.map(selectedPlace).filter(Boolean);
@@ -196,9 +210,18 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         places = applyLast(result.data);
         rules = Object.fromEntries(RULE_FIELDS.map((name) => [name, result.data[name]]));
       }
-      const result = await api("POST", "/api/matches", {
+      const body = {
         ...rules, lineup: places, use_profile_prefs: mode === "preferred",
-      });
+      };
+      let result = await api("POST", "/api/matches", body);
+      while (result.code === 409 && result.data?.detail === "match_in_progress") {
+        const matches = result.data.matches;
+        if (!await confirmReplacement(matches)) {
+          cancelled = true;
+          return;
+        }
+        result = await api("POST", "/api/matches", { ...body, replace_match_ids: matches.map((m) => m.match_id) });
+      }
       if (result.code === 201) {
         enterMatch(result.data.match_id, result.data);
       } else if (result.code === 503) {
@@ -225,6 +248,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     } finally {
       startBusy = false;
       syncChoices();
+      if (cancelled) $("start-play").focus();
     }
   }
 

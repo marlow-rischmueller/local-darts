@@ -19,12 +19,18 @@ python -m localdarts.server --data-dir <Pfad> [--port N]
 |---|---|---|
 | GET | `/api/health` | `{"status":"ok","write_failed":false}` |
 | GET | `/api/matches` | Liste der Matches |
-| POST | `/api/matches` | Body: `players`, `start_score`, `in_rule`, `out_rule`, `legs_to_win_set`, `sets_to_win_match`, optional `match_id`; Ergebnis Zustand, 201 |
+| POST | `/api/matches` | Spielaufstellung (`players` oder `lineup`), Regeln, optional `match_id` und `replace_match_ids`; Ergebnis Zustand, 201 |
 | GET | `/api/matches/{id}` | Zustand |
 | POST | `/api/matches/{id}/commands` | Kommando, siehe unten |
 | POST | `/api/matches/{id}/resume` | lädt ein unterbrochenes Match, Modus `RECOVERY_PRUEFUNG` |
 | WS | `/ws/matches/{id}` | sendet beim Verbinden und nach jeder Änderung den Zustand |
 | GET | `/` und `/static/*` | statische UI aus `localdarts/server/static/` (PK-07), lokal, keine externen URLs |
+
+Wenn ein Spiel läuft, antwortet `POST /api/matches` mit HTTP 409 und
+`{"detail":"match_in_progress","matches":[{"match_id":...,"players":[...],"scores":{...}}]}`.
+Zur Bestätigung sendet der Client dieselbe Aufstellung mit den angezeigten Spiel-IDs in `replace_match_ids`.
+Der Server vergleicht die IDs mit dem aktuellen Bestand. Er speichert `MATCH_ABORTED` für jedes laufende Spiel,
+bevor er das neue anlegt.
 
 **Kommando:** `{"type":"record_dart"|"correct_dart"|"manual_next"|"observe_board"|"set_mode"|"abort","command_id":str, ...Felder wie Spielkern...}`. Die Zeit setzt der Server über `clock`. Automatische Quellen sind über HTTP nicht erlaubt: `source` darf nur `MANUELL` sein; die Erkennung bindet PK-08 prozessintern an. `observe_board` ist über HTTP ebenfalls verboten, damit ein Browser keine Board-Leer-Beobachtung erfinden kann (I5).
 

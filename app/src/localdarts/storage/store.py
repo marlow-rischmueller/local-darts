@@ -576,22 +576,21 @@ class EventStore:
 
         self._transaction(work)
 
-    def create_lineup(self, match_id: str, slots: Sequence[tuple[int, str | None, str | None]],
-                      rules: dict, at: float, *, use_profile_prefs: bool) -> Match:
-        def work(conn):
-            assignments, preferred = profiles.resolve_lineup(conn, slots)
+    def validate_match_profiles(self, config: MatchConfig) -> None:
+        with self._lock:
+            if config.profiles is not None:
+                profiles.validate_assignments(self._db(), config.players, config.profiles)
+
+    def lineup_config(self, match_id: str, slots: Sequence[tuple[int, str | None, str | None]],
+                      rules: dict, *, use_profile_prefs: bool) -> MatchConfig:
+        with self._lock:
+            assignments, preferred = profiles.resolve_lineup(self._db(), slots)
             if use_profile_prefs and preferred is None:
                 raise ValueError("Für Profilregeln ist ein Profil erforderlich")
-            config = MatchConfig.from_data({
+            return MatchConfig.from_data({
                 **(rules | preferred if use_profile_prefs else rules),
                 "match_id": match_id, "players": list(assignments), "profiles": assignments,
             })
-            match = Match.start(config, at)
-            config_json, rows = self._prepare_match(config, match.events)
-            self._insert_match(conn, match_id, config_json, rows)
-            return match
-
-        return self._transaction(work)
 
     def create_profile(self, fields: dict, at: float) -> dict:
         return self._transaction(lambda conn: profiles.create_profile(conn, fields, at))

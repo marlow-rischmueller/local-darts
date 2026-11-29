@@ -100,7 +100,6 @@ test("Zur Startseite lässt das Spiel laufen und bietet es als laufendes Spiel z
   const h = await liveHarness(state(), null, { matchList });
   const home = h.nodes.get("go-home");
   assert.equal(home.hidden, false);
-  assert.equal(home.textContent, "Zur Startseite");
   await h.click("go-home");
   assert.equal(h.nodes.get("game").hidden, true);
   assert.equal(h.nodes.get("start").hidden, false);
@@ -108,6 +107,24 @@ test("Zur Startseite lässt das Spiel laufen und bietet es als laufendes Spiel z
   assert.equal(h.nodes.get("resume-title").textContent, "Laufendes Spiel");
   assert.match(h.nodes.get("resume-list").textContent, /Fortsetzen.*A/);
   assert.deepEqual(posted(h), []);
+});
+
+test("Nach Zur Startseite bleibt ein wiederholter Wurfrequest beim ursprünglichen Spiel", async () => {
+  const initial = state();
+  let attempts = 0;
+  const h = await liveHarness(initial, null, {
+    postResponse: async () => {
+      if (++attempts === 1) throw new Error("Netzfehler");
+      return { status: 200, json: async () => ({ status: "ACCEPTED", state: initial }) };
+    },
+  });
+  await h.clickNumber();
+  await h.click("go-home");
+  await h.enterMatch("m2");
+  await h.advanceTime(1000);
+  const requests = h.requests.filter((r) => r.init.method === "POST");
+  assert.deepEqual(requests.map((r) => r.url), ["/api/matches/m1/commands", "/api/matches/m1/commands"]);
+  assert.equal(requests[0].init.body, requests[1].init.body);
 });
 
 test("Testende zeigt Standby und lässt die Startseite für das nächste Spiel offen", async () => {

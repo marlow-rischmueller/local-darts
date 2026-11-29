@@ -1,11 +1,17 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
+    [ValidateSet('Desktop', 'Autostart')]
+    [string]$Ziel = 'Desktop',
     [switch]$Remove,
-    [string]$StartupDir = [Environment]::GetFolderPath('Startup')
+    [string]$ZielDir
 )
 $ErrorActionPreference = 'Stop'
+if (-not $ZielDir) {
+    $folder = if ($Ziel -eq 'Autostart') { 'Startup' } else { 'DesktopDirectory' }
+    $ZielDir = [Environment]::GetFolderPath($folder)
+}
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$shortcut = Join-Path $StartupDir 'LocalDarts.lnk'
+$shortcut = Join-Path $ZielDir 'LocalDarts.lnk'
 if ($Remove) {
     if ((Test-Path -LiteralPath $shortcut -PathType Leaf) -and $PSCmdlet.ShouldProcess($shortcut, 'Verknuepfung entfernen')) {
         Remove-Item -LiteralPath $shortcut
@@ -17,15 +23,15 @@ $startScript = Join-Path $projectRoot 'tools\Start-Live501.ps1'
 $powershellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$startScript`" -Live -OpenBrowser"
 if ($PSCmdlet.ShouldProcess($shortcut, 'Verknuepfung anlegen')) {
-    if (-not (Test-Path -LiteralPath $StartupDir -PathType Container)) {
-        New-Item -ItemType Directory -Path $StartupDir | Out-Null
+    if (-not (Test-Path -LiteralPath $ZielDir -PathType Container)) {
+        New-Item -ItemType Directory -Path $ZielDir | Out-Null
     }
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     $link.TargetPath = $powershellExe
     $link.Arguments = $arguments
     $link.WorkingDirectory = $projectRoot
     $link.WindowStyle = 7
-    $link.Description = 'LocalDarts Autostart'
+    $link.Description = 'LocalDarts'
     $link.Save()
     Write-Host "Angelegt: $shortcut"
 }

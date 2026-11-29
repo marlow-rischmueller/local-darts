@@ -246,7 +246,7 @@ def validate_assignments(conn, players, assignments) -> None:
 
 
 def resolve_lineup(conn, slots) -> tuple[dict[str, str | None], dict | None]:
-    """Die Anfrage enthält Plätze. Anzeigenamen und Präferenzen stammen aus der Schreibtransaktion."""
+    """Die Anfrage enthält Plätze. Anzeigenamen und Präferenzen stammen aus dem Store."""
     assignments = {}
     preferred = None
     for slot, guest_name, pid in sorted(slots, key=lambda place: place[0]):

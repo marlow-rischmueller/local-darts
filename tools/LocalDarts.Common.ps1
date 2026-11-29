@@ -16,7 +16,7 @@ function Test-ServerHealthy {
 
 function Get-StartPlan {
     param([int]$Port, [bool]$OpenBrowser, [string]$LogDir, [string]$Stamp)
-    # Einzelinstanz nur mit -OpenBrowser (Autostart); sonst bleibt das bisherige Verhalten.
+    # Beim Start per Verknuepfung nutzt -OpenBrowser einen bereits laufenden Server.
     $running = $OpenBrowser -and (Test-ServerHealthy -Port $Port)
     $logFile = $null
     if (($OpenBrowser -or $LogDir) -and -not $running) {
