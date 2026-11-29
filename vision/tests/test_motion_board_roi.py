@@ -147,6 +147,26 @@ def test_recapture_quiet_interval_with_alternating_frames(accepted):
     assert results == [False, False, False, False, accepted]
 
 
+def test_recapture_reduces_each_snapshot_only_once(monkeypatch):
+    machine, empty = motion_scene()
+    images = []
+    reduce = DetectionMachine._reduce
+
+    def count(machine, image):
+        images.append(image)
+        return reduce(machine, image)
+
+    def metadata(at):
+        return {cid: {"source_t": at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
+
+    monkeypatch.setattr(DetectionMachine, "_reduce", count)
+    check = ReferenceRecapture(machine, metadata(0), 0)
+    results = [check.feed(empty, metadata(i / 4), i / 4) for i in range(1, 6)]
+    assert results == [False, False, False, False, True]
+    assert len(images) == len(CAMERAS) * len(results)
+    assert len(set(map(id, images))) == len(images)
+
+
 @pytest.fixture(scope="module")
 def steep_camera_scene():
     # Originalgeometrie aus Review 1, Gegenprobe mit 3930803.
