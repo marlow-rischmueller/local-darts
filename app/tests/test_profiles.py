@@ -168,7 +168,7 @@ def test_two_profiles_guest_resume_and_rename_keep_historical_names(tmp_path, cl
         assert [p["profile_id"] for p in setup_info(second)["profiles"]] == [anna]
         assert second.get(f"/api/profiles/{ben}/stats").json()["matches"] == 0
         assert delete(second, ben).status_code == 409
-        newer = new_match(second, players=["Gast"], match_id="last-config")
+        newer = new_match(second, players=["Gast"], match_id="last-config", replace_match_ids=[mid])
         assert second.get("/api/matches/last-config").json() == newer
         latest = second.get("/api/match-setup/last").json()
         assert latest["match_id"] == newer["match_id"] and latest["profiles"] == {"Gast": None}
@@ -411,9 +411,9 @@ def test_profile_statistics_weighted_from_three_finished_matches(client):
     aborted = new_match(client, players=[name], profiles={name: pid})["match_id"]
     ok(dart(client, aborted, "T20"))
     ok(command(client, aborted, "abort"))
-    new_match(client, players=[name], profiles={name: pid})
     guest = new_match(client, players=[name], start_score=301, out_rule="STRAIGHT")["match_id"]
     finish(client, guest, scenarios[0][0])
+    new_match(client, players=[name], profiles={name: pid})
     assert patch(client, pid, archived=True).status_code == 200
     response = client.get(f"/api/profiles/{pid}/stats")
     assert response.status_code == 200, response.text

@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from test_server_support import (  # noqa: F401
-    DART_KEYS, SAME, STATE_KEYS, client, clock, command, dart, get_state, make_app,
+    DART_KEYS, OWN_ORIGIN, SAME, STATE_KEYS, WS_BASE, client, clock, command, dart, get_state, make_app,
     make_client, new_match, next_visit, ok, unwrap,
 )
 import asyncio
@@ -12,6 +12,8 @@ import importlib.metadata
 import importlib.util
 import socket
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 
 # --- Ablauf ---------------------------------------------------------------
@@ -80,7 +82,134 @@ def test_explicit_settings_and_match_id(client):
 
 
 def test_generated_match_ids_differ(client):
-    assert new_match(client)["match_id"] != new_match(client)["match_id"]
+    first = new_match(client)["match_id"]
+    ok(command(client, first, "abort"))
+    assert first != new_match(client)["match_id"]
+
+
+def test_start_requires_confirmation_and_persists_abort_before_start(tmp_path, clock):
+    from localdarts.game import EventType
+    from localdarts.storage import EventStore
+
+    with make_client(make_app(tmp_path, clock)) as client:
+        mid = new_match(client)["match_id"]
+        before = ok(dart(client, mid, "T20"))
+        body = {"lineup": [{"slot": 1, "guest_name": "Cleo"}]}
+        refused = client.post("/api/matches", json=body, headers=SAME)
+        assert refused.status_code == 409, refused.text
+        assert refused.json() == {"detail": "match_in_progress", "matches": [
+            {"match_id": mid, "players": ["Anna", "Ben"], "scores": {"Anna": 441, "Ben": 501}},
+        ]}
+        assert get_state(client, mid) == before
+        assert len(client.get("/api/matches").json()["matches"]) == 1
+
+        with client.websocket_connect(f"{WS_BASE}/ws/matches/{mid}", headers=OWN_ORIGIN) as ws:
+            assert ws.receive_json()["state"] == before
+            assert ws.receive_json()["type"] == "live"
+            created = client.post("/api/matches", json={**body, "replace_match_ids": [mid]}, headers=SAME)
+            assert created.status_code == 201, created.text
+            current = created.json()
+            assert current["status"] == "LAEUFT"
+            assert current["scores"] == {"Cleo": 501}
+            stopped = ws.receive_json()["state"]
+            assert stopped["status"] == "ABGEBROCHEN"
+            assert stopped["scores"] == before["scores"]
+            assert stopped["revision"] == before["revision"] + 1
+
+    with closing(EventStore(tmp_path / "localdarts.db")) as store:
+        old_events = store.load_events(mid)
+        new_events = store.load_events(current["match_id"])
+        assert [event.type for event in old_events] == [
+            EventType.MATCH_STARTED, EventType.DART_RECORDED, EventType.MATCH_ABORTED,
+        ]
+        assert old_events[-1].at < new_events[0].at
+
+    with make_client(make_app(tmp_path, clock)) as restarted:
+        assert get_state(restarted, mid) == stopped
+        assert get_state(restarted, current["match_id"]) == current
+        refused = restarted.post(f"/api/matches/{mid}/resume", json={}, headers=SAME)
+        assert refused.status_code == 409
+        assert refused.json()["reason"] == "match_finished"
+
+
+@pytest.mark.parametrize("replace", [False, True], ids=["first-start", "confirmed-replacement"])
+def test_two_concurrent_starts_leave_only_one_running_match(client, replace):
+    body = {}
+    if replace:
+        body["replace_match_ids"] = [new_match(client)["match_id"]]
+    gate = threading.Barrier(2, timeout=5)
+
+    def start(name):
+        gate.wait()
+        return client.post("/api/matches", json={**body, "players": [name]}, headers=SAME)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(start, ["Cleo", "Dirk"]))
+    refused, created = sorted(results, key=lambda r: -r.status_code)
+    assert (refused.status_code, created.status_code) == (409, 201), [r.text for r in results]
+    mid = created.json()["match_id"]
+    assert refused.json()["matches"][0]["match_id"] == mid
+    assert [m["match_id"] for m in client.get("/api/matches").json()["matches"] if m["status"] != "ABGEBROCHEN"] == [mid]
+
+
+def test_legacy_unfinished_matches_remain_resumable_and_are_replaced_together(tmp_path, clock):
+    from localdarts.game import EventType, MatchConfig
+    from localdarts.storage import EventStore, GameSession
+
+    with closing(EventStore(tmp_path / "localdarts.db")) as store:
+        GameSession.start(store, MatchConfig(match_id="anna", players=("Anna",)), clock())
+        GameSession.start(store, MatchConfig(match_id="ben", players=("Ben",)), clock())
+
+    with make_client(make_app(tmp_path, clock)) as client:
+        assert [(m["match_id"], m["status"]) for m in client.get("/api/matches").json()["matches"]] == [
+            ("anna", "LAEUFT"), ("ben", "LAEUFT"),
+        ]
+        state = ok(client.post("/api/matches/anna/resume", json={}, headers=SAME))
+        assert state["mode"] == "RECOVERY_PRUEFUNG"
+        assert state["scores"] == {"Anna": 501}
+        body = {"players": ["Cleo"]}
+        for confirmation in ({}, {"replace_match_ids": ["anna"]}):
+            refused = client.post("/api/matches", json={**body, **confirmation}, headers=SAME)
+            assert refused.status_code == 409, refused.text
+            assert {m["match_id"] for m in refused.json()["matches"]} == {"anna", "ben"}
+            assert get_state(client, "anna") == state
+            assert get_state(client, "ben")["status"] == "LAEUFT"
+        new = new_match(client, **body, replace_match_ids=["ben", "anna"])
+        assert new["status"] == "LAEUFT"
+
+    with closing(EventStore(tmp_path / "localdarts.db")) as store:
+        assert store.unfinished_matches() == (new["match_id"],)
+        assert [event.type for event in store.load_events("anna")] == [
+            EventType.MATCH_STARTED, EventType.MODE_CHANGED, EventType.MATCH_ABORTED,
+        ]
+        assert [event.type for event in store.load_events("ben")] == [EventType.MATCH_STARTED, EventType.MATCH_ABORTED]
+
+
+def test_invalid_confirmed_lineup_keeps_running_match(client):
+    before = new_match(client)
+    result = client.post("/api/matches", json={
+        "lineup": [{"slot": 1, "guest_name": "Anna"}, {"slot": 2, "guest_name": "Anna"}],
+        "replace_match_ids": [before["match_id"]],
+    }, headers=SAME)
+    assert result.status_code == 422, result.text
+    assert result.json()["detail"] == "duplicate_players"
+    assert get_state(client, before["match_id"]) == before
+
+
+def test_replacement_does_not_start_if_abort_cannot_be_saved(client, monkeypatch):
+    from localdarts.storage import StorageError
+
+    before = new_match(client)
+
+    def fail_append(*_args):
+        raise StorageError("Schreibfehler im Test")
+
+    monkeypatch.setattr(client.app.state.matches.store, "append", fail_append)
+    result = client.post("/api/matches", json={"players": ["Cleo"],
+                         "replace_match_ids": [before["match_id"]]}, headers=SAME)
+    assert result.status_code == 503, result.text
+    assert get_state(client, before["match_id"]) == before
+    assert len(client.get("/api/matches").json()["matches"]) == 1
 
 
 def test_create_rejects_match_id_differing_only_in_case_after_restart(tmp_path, clock):

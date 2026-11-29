@@ -82,6 +82,16 @@ def new_match(client: TestClient, **body: Any) -> dict:
     return r.json()
 
 
+def seed_legacy_match(client: TestClient, match_id: str, players: tuple[str, ...]) -> str:
+    """Erzeugt einen Altbestand, der über die aktuelle Start-API nicht mehr entstehen kann."""
+    from localdarts.game import MatchConfig
+    from localdarts.storage import GameSession
+
+    matches = client.app.state.matches
+    GameSession.start(matches.store, MatchConfig(match_id=match_id, players=players), matches.clock())
+    return match_id
+
+
 def get_state(client: TestClient, match_id: str) -> dict:
     r = client.get(f"/api/matches/{match_id}")
     assert r.status_code == 200, r.text

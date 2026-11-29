@@ -306,9 +306,11 @@ def test_new_501_match_preserves_old_match_and_starts_with_clear_state(tmp_path)
     with make_client(make_app(tmp_path, FakeClock())) as client:
         old = new_match(client, players=["A", "B"])["match_id"]
         old_state = ok(dart(client, old, "T20"))
-        fresh = new_match(client, players=["A", "B"], start_score=501)["match_id"]
+        fresh = new_match(client, players=["A", "B"], start_score=501, replace_match_ids=[old])["match_id"]
         assert fresh != old
         state = get_state(client, fresh)
         assert state["scores"] == {"A": 501, "B": 501} and state["darts"] == []
         assert state["winner"] is None and not state["provisional_checkout"] and not state["provisional_bust"]
-        assert get_state(client, old) == old_state
+        stopped = get_state(client, old)
+        assert stopped["status"] == "ABGEBROCHEN" and stopped["revision"] == old_state["revision"] + 1
+        assert stopped["darts"] == old_state["darts"] and stopped["scores"] == old_state["scores"]

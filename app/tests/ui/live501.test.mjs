@@ -95,6 +95,21 @@ test("new 501 returns to the default form only after a deliberate action", async
   assert.equal(h.nodes.get("start").hidden, false);
 });
 
+test("Zur Startseite lässt das Spiel laufen und bietet es als laufendes Spiel zum Fortsetzen an", async () => {
+  const matchList = [{ match_id: "m1", status: "LAEUFT", players: ["A"] }];
+  const h = await liveHarness(state(), null, { matchList });
+  const home = h.nodes.get("go-home");
+  assert.equal(home.hidden, false);
+  assert.equal(home.textContent, "Zur Startseite");
+  await h.click("go-home");
+  assert.equal(h.nodes.get("game").hidden, true);
+  assert.equal(h.nodes.get("start").hidden, false);
+  assert.equal(h.nodes.get("resume").hidden, false);
+  assert.equal(h.nodes.get("resume-title").textContent, "Laufendes Spiel");
+  assert.match(h.nodes.get("resume-list").textContent, /Fortsetzen.*A/);
+  assert.deepEqual(posted(h), []);
+});
+
 test("Testende zeigt Standby und lässt die Startseite für das nächste Spiel offen", async () => {
   const standby = { enabled: true, running: true, ready: false, standby: true, reason: "wartet", attached_match: null };
   const h = await liveHarness(state({ status: "BEENDET", winner: "A" }), standby, {

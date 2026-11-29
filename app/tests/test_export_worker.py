@@ -24,7 +24,7 @@ from localdarts.server.exports import Exports
 from helpers import config
 from localdarts.storage import EventStore, GameSession, StorageError
 from test_live_bridge import Spawner, Tick, wait_for
-from test_server_support import SAME, command, dart, get_state, make_client, new_match, ok
+from test_server_support import SAME, command, dart, get_state, make_client, new_match, ok, seed_legacy_match
 
 
 def export_status(client, mid):
@@ -500,7 +500,8 @@ def test_hanging_replace_keeps_data_root_locked_until_exporter_has_ended(tmp_pat
         with make_client(old) as client:
             mid = new_match(client, match_id="same", players=["A"])["match_id"]
             assert entered.wait(2)
-            late = new_match(client, match_id="late", players=["B"])["match_id"]
+            late = seed_legacy_match(client, "late", ("B",))
+            old.state.matches.exports.request(late)
         assert old_thread.is_alive()
         alias = tmp_path / "sub"
         alias.mkdir()

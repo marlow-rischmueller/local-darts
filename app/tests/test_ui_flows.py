@@ -163,6 +163,32 @@ def state(base: str, mid: str) -> dict:
 SLOT0 = "document.querySelector('.slot .slot-v').textContent"
 
 
+def test_return_home_cancel_replacement_and_resume_on_mobile(page, server):
+    page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
+    start = new_match(server)
+    mid = start["match_id"]
+    before = call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "record_dart", "command_id": "u1-throw", "visit_id": start["current_visit_id"], "segment": "T20",
+    })["state"]
+    page.goto(f"{server}/?match={mid}")
+    page.wait("!document.getElementById('game').hidden")
+    page.click("#go-home")
+    page.wait("document.querySelectorAll('#resume-list button').length === 1")
+    assert page.js("document.getElementById('resume-title').textContent") == "Laufendes Spiel"
+    assert page.js("location.search") == ""
+    page.click("#start-play")
+    page.wait("document.getElementById('replace-confirm').open")
+    warning = page.js("document.getElementById('replace-warning').textContent")
+    assert all(text in warning for text in ("Anna", "441", "Ben", "501"))
+    page.click("#replace-confirm-no")
+    page.wait("!document.getElementById('replace-confirm').open && !document.getElementById('start-play').disabled")
+    assert state(server, mid) == before
+    assert len(call(server, "GET", "/api/matches")["matches"]) == 1
+    page.click("#resume-list button")
+    page.wait(f"!document.getElementById('game').hidden && location.search === '?match={mid}'")
+    assert state(server, mid) == before
+
+
 def test_start_game_and_enter_dart(page, server):
     page.goto(server + "/")
     page.js("(() => { const f = document.getElementById('new'); f.p1.value = 'Anna'; f.p2.value = 'Ben'; })()")
