@@ -35,3 +35,16 @@ def make_recording(data_root: Path):
         return session_dir, source
 
     return _make
+
+
+@pytest.fixture(autouse=True)
+def _restore_opencv_threads():
+    """Werkzeuge wie ``autofreigabe_replay.run`` setzen ``cv2.setNumThreads(1)`` prozessweit.
+
+    Ohne Rücksetzen laufen alle späteren Tests der Sitzung einthreadig; zeitgebundene Live-Tests
+    (Maskenaufbau der Leerbildaufnahme) überschreiten dann ihre Frist nur in der Gesamtsuite.
+    """
+    previous = cv2.getNumThreads()
+    yield
+    if cv2.getNumThreads() != previous:
+        cv2.setNumThreads(previous)

@@ -1,6 +1,7 @@
 """P1.2b2: der Worker prüft die tatsächliche Leerbildaufnahme (SIMULIERT/REPLAY)."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
@@ -17,12 +18,14 @@ from localdarts_vision.calibration import compensate
 from localdarts_vision.detection import object_veto
 from localdarts_vision.live_capture import CaptureStore
 from localdarts_vision.recording.format import decode_png
+from localdarts_vision.reference_recapture_motion import RecaptureMotion
 from test_live_worker import Worker, isolated, wait_until  # noqa: F401 - fixture
-from test_object_veto import REAL, RUN, _line
+from test_object_veto import REAL, RUN, _line, _to_px
 
 
 CAMERAS = ("S15", "S16", "S20")
 REQUEST = "c" * 32
+LIGHT_HINT = "Starke Helligkeitsänderung – Lichtring / Board-Licht prüfen."
 
 
 @pytest.fixture(scope="module")
@@ -49,8 +52,9 @@ def start_worker(tmp_path, monkeypatch, board):
 
     monkeypatch.setattr(live._Worker, "_run", observe)
 
-    def start(*, reference=None, calibration=None, confirmed=False, binding=1):
+    def start(*, reference=None, calibration=None, confirmed=False, binding=1, real_sleep=False):
         worker = Worker(monkeypatch, calibration or board[0], confirmed=confirmed,
+                        real_sleep=real_sleep,
                         extra_args=["--test-data-dir", str(tmp_path / "captures")])
         workers.append(worker)
         worker.start()
@@ -108,6 +112,245 @@ def no_new_empty(worker, since):
                 if m.get("board") == "LEER" or m.get("evidence") == "leerbild_neu"]
 
 
+def number_ring_change(empty, *, contrast=46, width=3, wall=False):
+    image = empty["S15"]
+    mask = np.zeros(image.shape[:2], np.uint8)
+    tip, flight = np.rint(_to_px(tilted_homography(), [(185, 0), (215, 0)])).astype(int)
+    cv2.line(mask, tuple(tip), tuple(flight), 255, width, cv2.LINE_AA)
+    delta = np.rint(mask * (contrast / 255)).astype(np.uint8)
+    ring = cv2.add(image, np.broadcast_to(delta[..., None], image.shape))
+    changed = dict.fromkeys(CAMERAS, ring)
+    if wall:
+        y, x = np.ogrid[:image.shape[0], :image.shape[1]]
+        light = np.rint(33 * np.exp(-(x**2 + y**2) / (2 * 47**2))).astype(np.uint8)
+        changed["S15"] = cv2.add(ring, np.broadcast_to(light[..., None], image.shape))
+    return changed
+
+
+def full_motion_counts(machine, previous, current):
+    return {cid: np.count_nonzero(machine._difference(machine._reduce(previous[cid]), machine._reduce(current[cid]))
+                                  > machine._config.motion_threshold) for cid in CAMERAS}
+
+
+@pytest.mark.parametrize("wall,contrast,width,pixels,gradual", [
+    (True, 46, 3, 36, False),
+    (False, 46, 3, 36, False),
+    (True, 33, 3, 16, True),
+], ids=["wand-und-dart", "dart-ohne-wand", "schwaecherer-dart-schleichend"])
+def test_r3_number_ring_dart_never_becomes_empty_reference(start_worker, board, monkeypatch,
+                                                          wall, contrast, width, pixels, gradual):
+    worker, subject = start_worker()
+    old, before = subject._machine, len(worker.messages())
+    empty = board[1]
+    ring = number_ring_change(empty, contrast=contrast, width=width)
+    changed = number_ring_change(empty, contrast=contrast, width=width, wall=wall)
+    assert full_motion_counts(old, empty, ring) == dict.fromkeys(CAMERAS, pixels)
+    if wall:
+        assert full_motion_counts(old, empty, changed)["S15"] == pixels + 220
+
+    request(worker)
+    feed(worker, empty, 3)
+    if gradual:
+        previous = empty
+        for level in range(4, contrast, 4):
+            step = number_ring_change(empty, contrast=level, width=width)
+            assert full_motion_counts(old, previous, step) == dict.fromkeys(CAMERAS, 0)
+            feed(worker, step, dt=0.0625)
+            previous = step
+        assert full_motion_counts(old, previous, ring) == dict.fromkeys(CAMERAS, 0)
+    feed(worker, changed, 18)
+    assert terminal(worker) is None, terminal(worker)
+    assert "candidate" not in subject._recapture
+    monkeypatch.setattr(live.ReferenceRecapture, "TIMEOUT_S", 0.0)
+    done = finish(worker, changed)
+    assert done["state"] == "failed"
+    assert "Zeitüberschreitung" in done["message"]
+    assert "Board/Licht verändert sich während der Aufnahme – vom Board wegtreten" in done["message"]
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
+def test_r3_one_mask_per_calibration_for_the_entire_recapture(start_worker, board, blocked_veto, monkeypatch):
+    worker, subject = start_worker()
+    built = []
+    build = RecaptureMotion._build_region
+
+    def count(motion, calibration, shape, reduced_shape):
+        built.append(calibration.camera_id)
+        return build(motion, calibration, shape, reduced_shape)
+
+    monkeypatch.setattr(RecaptureMotion, "_build_region", count)
+    archive_before_final_frame(worker, subject, board[1], blocked_veto)
+    assert finish(worker, board[1])["state"] == "succeeded"
+    assert sorted(built) == sorted(CAMERAS)
+    assert subject._reference_confirmed
+
+
+def test_r4_recapture_starts_new_quiet_interval_when_first_shadow_leaves(start_worker, board, blocked_veto):
+    worker, subject = start_worker()
+    old, before = subject._machine, len(worker.messages())
+    empty = board[1]
+    shadow = {**empty, "S15": empty["S15"].copy()}
+    patch = shadow["S15"][310:390, 600:690]
+    patch[:] = cv2.subtract(patch, (40, 40, 40, 0))
+    assert full_motion_counts(old, shadow, empty)["S15"] >= old._config.motion_min_px
+
+    entered, release, returned, candidates = blocked_veto
+    request(worker)
+    feed(worker, shadow, 3)
+    feed(worker, empty, 8)
+    assert not entered.is_set()
+    assert terminal(worker) is None
+    feed(worker, empty)
+    assert entered.wait(2), "Nach einer Sekunde Ruhe mit dem leeren Bild fehlt der Kandidat"
+    assert len(candidates) == 1 and all(np.array_equal(candidates[0][cid], empty[cid]) for cid in CAMERAS)
+    release.set()
+    assert returned.wait(2)
+    done = finish(worker, empty)
+    assert done["state"] == "succeeded"
+    assert done["measurements"]["quiet_s"] == 1.0
+    assert subject._machine is not old and subject._reference_confirmed
+    assert [event["board"] for event in worker.messages()[before:] if event.get("evidence") == "leerbild_neu"] == ["LEER"]
+
+
+@pytest.mark.parametrize("stage", ["during_object_veto", "before_install"])
+def test_r3_cumulative_number_ring_change_rejects_at_the_later_gates(start_worker, board, blocked_veto, stage):
+    worker, subject = start_worker()
+    old, before = subject._machine, len(worker.messages())
+    empty = board[1]
+    partial = number_ring_change(empty, contrast=27)
+    dart = number_ring_change(empty, contrast=33)
+    assert all(n < 16 for n in full_motion_counts(old, empty, partial).values())
+    assert full_motion_counts(old, partial, dart) == dict.fromkeys(CAMERAS, 0)
+
+    entered, release, returned, _ = blocked_veto
+    request(worker)
+    feed(worker, empty, 3)
+    feed(worker, partial, 10)
+    assert entered.wait(2)
+    candidate = copy.deepcopy(subject._recapture["candidate"].machine)
+    assert candidate.refresh_confirmed_empty(dart, worker.feed_at + 0.125)
+    if stage == "before_install":
+        release.set()
+        assert returned.wait(2)
+
+        def archived():
+            if "archive" not in subject._recapture:
+                feed(worker, partial)
+            return "archive" in subject._recapture
+
+        wait_until(archived, "Archiv und vorbereitendes Journal abgeschlossen", timeout=5)
+
+    done = finish(worker, dart)
+    assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"]
+    assert all(c["changed_px"] == 0 for c in motion_measurements(done, stage).values())
+    assert done["measurements"]["motion"]["first_quiet_changed_px"] == dict.fromkeys(CAMERAS, 16)
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
+def test_r3_mask_build_keeps_camera_reads_and_rebind_available(start_worker, board, monkeypatch):
+    worker, subject = start_worker()
+    old, before = subject._machine, len(worker.messages())
+    entered, release = threading.Event(), threading.Event()
+    build = RecaptureMotion._build_region
+
+    def slow(motion, calibration, shape, reduced_shape):
+        entered.set()
+        assert release.wait(5)
+        return build(motion, calibration, shape, reduced_shape)
+
+    monkeypatch.setattr(RecaptureMotion, "_build_region", slow)
+    try:
+        worker.send(type="reference_recapture", binding=1, request_id=REQUEST, confirmed=True)
+        wait_until(lambda: subject._recapture is not None, "Aufnahme zur Maskenberechnung angenommen", timeout=2)
+        for _ in range(3):
+            worker.feed_at += 0.125
+            worker.source.push(worker.feed_at, board[1])
+        assert entered.wait(2)
+        taken = len(worker.source.taken)
+        for _ in range(3):
+            worker.feed_at += 0.125
+            worker.source.push(worker.feed_at, board[1])
+        wait_until(lambda: len(worker.source.taken) >= taken + 3, "Kamerasätze während Maskenaufbau", timeout=1)
+        worker.send(type="bind", binding=2)
+        wait_until(lambda: subject._binding == 2, "Bindung während Maskenaufbau übernommen", timeout=1)
+        assert terminal(worker)["state"] == "failed"
+        assert subject._machine is old and not subject._reference_confirmed
+        no_new_empty(worker, before)
+    finally:
+        release.set()
+
+
+def motion_measurements(done, stage):
+    motion = done["measurements"]["motion"]
+    assert motion["stage"] == stage
+    cameras = motion["cameras"]
+    assert set(cameras) == set(CAMERAS)
+    for counts in cameras.values():
+        assert 0 <= counts["changed_px"] <= counts["roi_px"]
+        assert counts["roi_px"] > 0
+    return cameras
+
+
+def test_l1_background_motion_during_veto_allows_recapture(start_worker, board, blocked_veto):
+    worker, subject = start_worker()
+    empty = board[1]
+    image = empty["S15"]
+    y, x = np.ogrid[:image.shape[0], :image.shape[1]]
+    delta = np.rint(36 * np.exp(-(x**2 + y**2) / (2 * 45**2))).astype(np.uint8)
+    image = cv2.add(image, np.broadcast_to(delta[:, :, None], image.shape))
+    changed = {**empty, "S15": image}
+    entered, release, returned, _ = blocked_veto
+    request(worker)
+    feed(worker, empty, 10)
+    assert entered.wait(2)
+    feed(worker, changed)
+    assert terminal(worker) is None
+    release.set()
+    assert returned.wait(2)
+    assert finish(worker, changed)["state"] == "succeeded"
+    assert subject._reference_confirmed
+
+
+@pytest.mark.parametrize("all_cameras", [False, True], ids=["eine-kamera", "alle-kameras"])
+def test_l1_board_motion_during_veto_reports_counts_and_light_hint(start_worker, board, blocked_veto, all_cameras):
+    worker, subject = start_worker()
+    old = subject._machine
+    empty = board[1]
+    affected = CAMERAS if all_cameras else ("S15",)
+    changed = {**empty, **{cid: 255 - empty[cid] for cid in affected}}
+    entered, _, _, _ = blocked_veto
+    request(worker)
+    feed(worker, empty, 10)
+    assert entered.wait(2)
+    done = finish(worker, changed)
+    assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"]
+    counts = motion_measurements(done, "during_object_veto")
+    for cid, observed in counts.items():
+        if cid in affected:
+            assert 4 * observed["changed_px"] >= observed["roi_px"]
+        else:
+            assert observed["changed_px"] == 0
+    assert (LIGHT_HINT in done["message"]) is all_cameras
+    assert subject._machine is old and not subject._reference_confirmed
+
+
+@pytest.mark.parametrize("during_preparation", [True, False], ids=["vorbereitung", "objektpruefung"])
+def test_l1_unsupported_drift_reports_light_hint(start_worker, board, monkeypatch, during_preparation):
+    worker, subject = start_worker()
+    old = subject._machine
+    if during_preparation:
+        monkeypatch.setattr(live, "compensate", compensate)
+    dark = {cid: np.zeros_like(image) for cid, image in board[1].items()}
+    request(worker)
+    feed(worker, dark, 10)
+    done = finish(worker, dark)
+    assert done["state"] == "failed"
+    assert "zu wenige Merkmale" in done["message"] and LIGHT_HINT in done["message"]
+    assert subject._machine is old and not subject._reference_confirmed
+
+
 @pytest.fixture
 def thin_change(board):
     empty = board[1]
@@ -141,6 +384,10 @@ def test_b1_thin_change_during_veto_prevents_installation(start_worker, board, b
     assert returned.wait(2)
     done = finish(worker, changed)
     assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"], done
+    motion = motion_measurements(done, "before_archive")
+    assert motion["S15"]["changed_px"] == motion["S20"]["changed_px"] == 0
+    assert motion["S16"]["changed_px"] < old._config.motion_min_px
+    assert LIGHT_HINT not in done["message"]
     veto = done["measurements"]["object_veto"]
     assert veto["decision"] == "ok" and set(veto["cameras"]) == set(CAMERAS)
     for camera in veto["cameras"].values():
@@ -188,6 +435,10 @@ def test_b2_dart_arriving_during_archive_prevents_installation(start_worker, boa
               for m in worker.messages()[before:] if m["type"] in ("board", "dart")]
     assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"], (
         done["state"], done["message"], events)
+    motion = motion_measurements(done, "before_install")
+    if not thin:
+        assert all(c["changed_px"] >= old._config.motion_min_px for c in motion.values())
+    assert LIGHT_HINT not in done["message"]
     assert subject._machine is old and not subject._reference_confirmed
     no_new_empty(worker, before)
 
@@ -209,6 +460,57 @@ def archive_before_final_frame(worker, subject, empty, blocked_veto):
     check = wait_until(archive_ready, "Archiv und vorbereitendes Journal abgeschlossen", timeout=5)
     assert terminal(worker) is None and worker.source.idle()
     return check
+
+
+def test_l1_low_contrast_movement_rejects_final_frame(start_worker, board, blocked_veto):
+    worker, subject = start_worker()
+    old = subject._machine
+    before = len(worker.messages())
+    empty = board[1]
+    image = empty["S15"].copy()
+    patch = image[300:340, 560:610]
+    patch[:] = np.clip(patch.astype(np.int16) + 24, 0, 255)
+    changed = {**empty, "S15": image}
+    archive_before_final_frame(worker, subject, empty, blocked_veto)
+    candidate = copy.deepcopy(subject._recapture["candidate"].machine)
+    assert candidate.refresh_confirmed_empty(changed, worker.feed_at + 0.125)
+
+    done = finish(worker, changed)
+    assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"]
+    counts = motion_measurements(done, "before_install")
+    assert counts["S15"]["changed_px"] >= old._config.motion_min_px
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
+@pytest.mark.parametrize("different_size", [False, True], ids=["zahlenring", "groessenwechsel"])
+def test_l1_number_ring_dart_and_partial_size_diagnostics(start_worker, board, blocked_veto, different_size):
+    worker, subject = start_worker()
+    old = subject._machine
+    before = len(worker.messages())
+    empty = board[1]
+    # Der Dart liegt vollständig außerhalb des 170-mm-Objektveto-Radius.
+    ring = _line(empty["S15"].copy(), tilted_homography(), (190, 0), (224, 0), width=8)
+    changed = {**empty, "S15": ring}
+    if different_size:
+        changed["S16"] = cv2.resize(empty["S16"], (640, 360))
+    archive_before_final_frame(worker, subject, empty, blocked_veto)
+    candidate = copy.deepcopy(subject._recapture["candidate"].machine)
+    assert not candidate.refresh_confirmed_empty({**empty, "S15": ring}, worker.feed_at + 0.125)
+
+    done = finish(worker, changed)
+    assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"]
+    motion = done["measurements"]["motion"]
+    assert motion["stage"] == "before_install" and set(motion["cameras"]) == set(CAMERAS)
+    assert motion["cameras"]["S15"]["changed_px"] > 0
+    assert motion["cameras"]["S20"]["changed_px"] == 0
+    assert all(c["roi_px"] > 0 for cid, c in motion["cameras"].items() if cid != "S16")
+    if different_size:
+        assert motion["cameras"]["S16"] == {"changed_px": None, "roi_px": None, "structured_outside_px": None}
+    else:
+        assert motion["cameras"]["S16"]["changed_px"] == 0
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
 
 
 @pytest.mark.parametrize("camera_delay, lock_delay", [(0.0, 1.25), (0.4, 0.75)],
@@ -351,7 +653,7 @@ def test_v1_confirmed_request_with_steckenden_darts_blocks_weiter(start_worker, 
         env.dart(2, "T20")
         _crash_and_restart(env)
         assert env.bridge.status()["visit_guard"]
-        worker, subject = start_worker(reference=board[2], binding=env.binding())
+        worker, subject = start_worker(reference=board[2], binding=env.binding(), real_sleep=True)
         old = subject._machine, subject._machine._empty, subject._reference_confirmed, subject._active_reference
         assert old[2] is False
         cursor = before = len(worker.messages())
@@ -482,7 +784,8 @@ def test_v2_empty_board_archives_exact_checked_candidate(start_worker, board, mo
 
 
 def test_v3_one_camera_veto_keeps_previously_confirmed_reference(start_worker, board):
-    worker, subject = start_worker(confirmed=True)
+    # Match the live cadence while running the actual Veto on another thread.
+    worker, subject = start_worker(confirmed=True, real_sleep=True)
     wait_until(lambda: any(m.get("board") == "LEER" and m.get("binding") == 1
                            for m in worker.messages("board")), "LEER vor der neuen Aufnahme")
     old = subject._machine, subject._machine._empty, subject._reference_at
@@ -688,7 +991,8 @@ def frames_for_case(calibration, frames, replay_case):
 
 def test_v1_occupied_capture_never_installs_as_reference(start_worker, board, occupied_case):
     calibration, occupied = frames_for_case(board[0], board[2], occupied_case)
-    worker, subject = start_worker(reference=occupied, calibration=calibration)
+    # Das echte Veto läuft parallel zu den Kameravergleichen. Der synthetische Fall nutzt den Live-Takt.
+    worker, subject = start_worker(reference=occupied, calibration=calibration, real_sleep=occupied_case is None)
     machine, before = subject._machine, len(worker.messages())
     request(worker)
     feed(worker, occupied, 10)

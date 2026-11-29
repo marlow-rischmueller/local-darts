@@ -26,6 +26,10 @@ MIN_QUADRANT_RADIUS_MM = 40.0  # nur Inlier abseits des Bull zählen: ein lokale
 RANSAC_THRESHOLD_PX = 3.0
 
 
+class InsufficientDriftEvidence(CalibrationError):
+    """Zu wenig passende Boardmerkmale für eine belastbare Driftbestimmung."""
+
+
 @dataclass(frozen=True)
 class DriftConfig:
     max_drift_px: float = 12.0
@@ -39,7 +43,8 @@ class SessionCalibration:
     drift_px: float
 
     @cached_property
-    def _mapping(self) -> CameraCalibration:
+    def calibration(self) -> CameraCalibration:
+        """Kalibrierung mit der Korrektur in der Domäne des jeweiligen Modells."""
         projection = self.base.projection
         if projection is not None:
             projection = replace(projection, homography_undistorted=self.correction @ self.base.mapping_homography)
@@ -54,16 +59,16 @@ class SessionCalibration:
         return self.base.image_size
 
     def to_image(self, points_mm) -> np.ndarray:
-        return self._mapping.to_image(points_mm)
+        return self.calibration.to_image(points_mm)
 
     def to_board(self, points_px) -> np.ndarray:
-        return self._mapping.to_board(points_px)
+        return self.calibration.to_board(points_px)
 
     def mm_per_px(self, point_mm) -> float:
-        return self._mapping.mm_per_px(point_mm)
+        return self.calibration.mm_per_px(point_mm)
 
     def cropped(self, offset_px, image_size) -> CameraCalibration:
-        return self._mapping.cropped(offset_px, image_size)
+        return self.calibration.cropped(offset_px, image_size)
 
 
 def _board_mask(shape: tuple[int, int], base: CameraCalibration) -> np.ndarray:
@@ -91,7 +96,7 @@ def compensate(
     kp1, d1 = sift.detectAndCompute(ref, _board_mask(ref.shape, base))
     kp2, d2 = sift.detectAndCompute(cur, _board_mask(cur.shape, base))
     if d1 is None or d2 is None or len(kp1) < MIN_MATCHES or len(kp2) < MIN_MATCHES:
-        raise CalibrationError("zu wenige Merkmale im Board-Bereich für die Driftbestimmung")
+        raise InsufficientDriftEvidence("zu wenige Merkmale im Board-Bereich für die Driftbestimmung")
     pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(d1, d2, k=2)
     best: dict[int, cv2.DMatch] = {}  # jedes Framemerkmal höchstens einmal (Mehrfachtreffer begrenzen)
     for m in pairs:
@@ -100,17 +105,17 @@ def compensate(
                 best[m[0].trainIdx] = m[0]
     good = list(best.values())
     if len(good) < MIN_MATCHES:
-        raise CalibrationError(f"zu wenige Merkmalspaare ({len(good)}) für die Driftbestimmung")
+        raise InsufficientDriftEvidence(f"zu wenige Merkmalspaare ({len(good)}) für die Driftbestimmung")
     src = np.float32([kp1[m.queryIdx].pt for m in good])
     dst = np.float32([kp2[m.trainIdx].pt for m in good])
     # RANSAC threshold is measured in undistorted pixels for radial models.
     fit_src, fit_dst = (src, dst) if base.projection is None else (base.undistort(src), base.undistort(dst))
     corr, inl = cv2.findHomography(fit_src, fit_dst, cv2.RANSAC, RANSAC_THRESHOLD_PX)
     if corr is None or inl is None:
-        raise CalibrationError("Driftbestimmung nicht belastbar (keine Korrektur gefunden)")
+        raise InsufficientDriftEvidence("Driftbestimmung nicht belastbar (keine Korrektur gefunden)")
     inliers = inl.ravel().astype(bool)
     if int(inliers.sum()) < MIN_INLIERS or inliers.sum() / len(good) < MIN_INLIER_RATIO:
-        raise CalibrationError(f"Driftbestimmung nicht belastbar ({int(inliers.sum())} von {len(good)} Inliern)")
+        raise InsufficientDriftEvidence(f"Driftbestimmung nicht belastbar ({int(inliers.sum())} von {len(good)} Inliern)")
     rel = base.to_board(src[inliers])  # Board-mm um den Bull
     rel = rel[np.hypot(rel[:, 0], rel[:, 1]) >= MIN_QUADRANT_RADIUS_MM]
     quadrants = [
@@ -119,7 +124,7 @@ def compensate(
         for qy in (False, True)
     ]
     if sum(q >= MIN_INLIERS_PER_QUADRANT for q in quadrants) < MIN_QUADRANTS:
-        raise CalibrationError(f"Inlier nicht über die Scheibe verteilt (je Quadrant {quadrants})")
+        raise InsufficientDriftEvidence(f"Inlier nicht über die Scheibe verteilt (je Quadrant {quadrants})")
     if not np.all(np.isfinite(corr)) or abs(corr[2, 2]) < 1e-12:
         raise CalibrationError("Driftbestimmung ergab ungültige Korrektur")
     corr = corr / corr[2, 2]
