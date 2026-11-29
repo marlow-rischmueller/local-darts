@@ -11,6 +11,7 @@ from localdarts.storage import StorageError
 from .app import run
 from .log_queue import start_server_logging
 from .settings import Settings
+from .shutdown import Shutdown
 
 
 def _live_worker(args: argparse.Namespace) -> list[str] | None:
@@ -24,6 +25,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m localdarts.server")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--port", type=int, default=Settings.port)
+    parser.add_argument("--log-file", type=Path, help="Serverprotokoll zusätzlich in diese Datei schreiben")
     parser.add_argument("--live", action="store_true", help="Live-Worker mit Standardbefehl starten")
     parser.add_argument(
         "--live-python",
@@ -38,23 +40,26 @@ def main() -> None:
         help="wiederholbar; Werte mit Bindestrich als --live-worker-arg=--wert angeben",
     )
     args = parser.parse_args()
-    listener = start_server_logging()
+    listener = start_server_logging(log_file=args.log_file) if args.log_file else start_server_logging()
+    shutdown = Shutdown()
     exit_code = 1
-    try:
-        run(Settings(data_dir=args.data_dir, port=args.port, live_worker=_live_worker(args)), log_config=None)
-        exit_code = 0
-    except (ValueError, StorageError) as exc:
-        logging.getLogger("localdarts.server").error("Start abgebrochen: %s", exc)
-    except SystemExit as exc:
-        exit_code = exc.code if isinstance(exc.code, int) else int(exc.code is not None)
-        raise
-    except KeyboardInterrupt:
-        exit_code = 130
-        raise
-    finally:
-        if not listener.stop():
-            # logging.shutdown() würde beim Interpreterende auf die Sperre des Ziel-Handlers warten.
-            os._exit(exit_code)
+    with shutdown.handling_console():
+        try:
+            run(Settings(data_dir=args.data_dir, port=args.port, live_worker=_live_worker(args)),
+                log_config=None, shutdown=shutdown)
+            exit_code = 0
+        except (ValueError, StorageError) as exc:
+            logging.getLogger("localdarts.server").error("Start abgebrochen: %s", exc)
+        except SystemExit as exc:
+            exit_code = exc.code if isinstance(exc.code, int) else int(exc.code is not None)
+            raise
+        finally:
+            drained = listener.stop()
+            if shutdown.started is not None:
+                exit_code = 130
+            if not drained:
+                # logging.shutdown() könnte an der Sperre des Ziel-Handlers hängen.
+                os._exit(exit_code)
     if exit_code:
         raise SystemExit(exit_code)
 
