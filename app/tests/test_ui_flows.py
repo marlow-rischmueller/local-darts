@@ -190,6 +190,18 @@ def test_return_home_cancel_replacement_and_resume_on_mobile(page, server):
     assert state(server, mid) == before
 
 
+def test_stale_resume_button_refreshes_the_list(page, server):
+    old = new_match(server, ("Anna",))
+    page.goto(server + "/")
+    page.wait("document.querySelector('.resume-btn')?.textContent.includes('Anna')")
+    fresh = call(server, "POST", "/api/matches", {"players": ["Ben"], "replace_match_ids": [old["match_id"]]})
+    page.click(".resume-btn")
+    page.wait("document.querySelector('.resume-btn')?.textContent.includes('Ben')")
+    assert not page.js("document.getElementById('start-msg').hidden")
+    page.click(".resume-btn")
+    page.wait(f"!document.getElementById('game').hidden && location.search === '?match={fresh['match_id']}'")
+
+
 def test_start_game_and_enter_dart(page, server):
     page.goto(server + "/")
     page.js("(() => { const f = document.getElementById('new'); f.p1.value = 'Anna'; f.p2.value = 'Ben'; })()")

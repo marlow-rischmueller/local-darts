@@ -10,10 +10,13 @@ from test_server_support import (  # noqa: F401
 import asyncio
 import importlib.metadata
 import importlib.util
+import json
 import socket
+import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from time import perf_counter
 
 
 # --- Ablauf ---------------------------------------------------------------
@@ -130,6 +133,69 @@ def test_start_requires_confirmation_and_persists_abort_before_start(tmp_path, c
         refused = restarted.post(f"/api/matches/{mid}/resume", json={}, headers=SAME)
         assert refused.status_code == 409
         assert refused.json()["reason"] == "match_finished"
+
+
+def test_start_check_skips_thousand_finished_legacy_matches(tmp_path, clock, monkeypatch):
+    from helpers import GameDriver, config
+    from localdarts.game import MatchStatus
+    from localdarts.server.exports import Exports
+    from localdarts.storage import EventStore, GameSession
+
+    game = GameDriver(config())
+    for _ in range(36):
+        game.throws("MISS", "MISS", "MISS")
+        game.advance()
+    game.reach_rest(40)
+    game.play("D20")
+    game.advance()
+    assert game.view.status is MatchStatus.BEENDET
+    assert game.record("MISS").reason == "match_finished"
+
+    path = tmp_path / "localdarts.db"
+    with closing(EventStore(path)) as store:
+        GameSession.start(store, config(("Anna", "Ben"), match_id="running"), clock())
+    started = game.match.events[0].to_dict()["data"]
+    tail = [(e.seq, str(e.type), e.at, e.command_id, json.dumps(e.to_dict()["data"])) for e in game.match.events[1:]]
+    with closing(sqlite3.connect(path)) as conn, conn:
+        for i in range(1_000):
+            mid = f"archive-{i}"
+            config_json = json.dumps({**started, "match_id": mid})
+            conn.execute("INSERT INTO matches VALUES (?, ?)", (mid, config_json))
+            conn.execute("INSERT INTO events VALUES (?, 1, 'MATCH_STARTED', 0.0, ?, ?)", (mid, f"start:{mid}", config_json))
+            conn.executemany("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)", ((mid, *row) for row in tail))
+
+    # Der freiwillige Berichtsexport läuft getrennt von der Startprüfung.
+    monkeypatch.setattr(Exports, "_drain", lambda self: None)
+    loaded = []
+    load_match = EventStore.load_match
+
+    def track_replay(store, mid):
+        loaded.append(mid)
+        return load_match(store, mid)
+
+    monkeypatch.setattr(EventStore, "load_match", track_replay)
+    startup = perf_counter()
+    app = make_app(tmp_path, clock)
+    print(f"Erstes Öffnen der Datenbank mit {len(tail) + 1} Ereignissen je Altpartie: {perf_counter() - startup:.3f} s")
+    with make_client(app) as client:
+        loaded.clear()
+        start = perf_counter()
+        response = client.post("/api/matches", json={"players": ["Cleo"]}, headers=SAME)
+        elapsed = perf_counter() - start
+        print(f"Startprüfung mit 1000 regulär abgeschlossenen Altpartien: {elapsed:.3f} s")
+        assert response.status_code == 409, response.text
+        assert response.json() == {"detail": "match_in_progress", "matches": [
+            {"match_id": "running", "players": ["Anna", "Ben"], "scores": {"Anna": 501, "Ben": 501}},
+        ]}
+        assert elapsed < 1.5
+        assert set(loaded) <= {"running"}
+
+    loaded.clear()
+    startup = perf_counter()
+    app = make_app(tmp_path, clock)
+    print(f"Erneutes Öffnen der Datenbank: {perf_counter() - startup:.3f} s")
+    with make_client(app):
+        assert set(loaded) <= {"running"}
 
 
 @pytest.mark.parametrize("replace", [False, True], ids=["first-start", "confirmed-replacement"])

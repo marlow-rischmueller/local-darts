@@ -109,6 +109,28 @@ test("Zur Startseite lässt das Spiel laufen und bietet es als laufendes Spiel z
   assert.deepEqual(posted(h), []);
 });
 
+for (const failure of [409, 503, "Netzfehler"]) {
+  test(`Fortsetzen lädt die Spielliste nach ${failure} erneut`, async () => {
+    const matchList = [{ match_id: "m1", status: "LAEUFT", players: ["A"] }];
+    const h = await liveHarness(state(), null, {
+      matchList,
+      postResponse: async (url) => {
+        assert.equal(url, "/api/matches/m1/resume");
+        matchList.splice(0, 1, { match_id: "m2", status: "LAEUFT", players: ["Ben"] });
+        if (failure === "Netzfehler") throw new Error(failure);
+        return { status: failure, json: async () => ({}) };
+      },
+    });
+    await h.click("go-home");
+    const list = h.nodes.get("resume-list");
+    await list.children[0].children[0].listeners.click();
+    assert.equal(h.requests.filter(({ url }) => url === "/api/matches").length, 2);
+    assert.equal(list.textContent, "Fortsetzen: Ben");
+    assert.match(h.nodes.get("start-msg").textContent, /konnte nicht fortgesetzt werden/);
+    assert.equal(h.nodes.get("start").hidden, false);
+  });
+}
+
 test("Nach Zur Startseite bleibt ein wiederholter Wurfrequest beim ursprünglichen Spiel", async () => {
   const initial = state();
   let attempts = 0;

@@ -511,7 +511,7 @@ def test_hanging_replace_keeps_data_root_locked_until_exporter_has_ended(tmp_pat
                 pass
         assert old.state.matches.exports.status(mid)["stop_timed_out"] is True
         assert not path.exists() and writes == []
-        assert scans == [old.state.matches.store] * 2  # Startscan des Exporters und Prüfung beim Spielstart
+        assert scans == [old.state.matches.store]
         release.set()
         second = reopen_after_exporter_exit(old, Settings(data_dir=alias / ".."))
         with make_client(second) as client:
@@ -526,7 +526,7 @@ def test_hanging_replace_keeps_data_root_locked_until_exporter_has_ended(tmp_pat
             assert writes[0] == (old_thread, "same.json")
             assert set(writes[1:]) == {(new_thread, "same.json"), (new_thread, "late.json")}
             assert writes.count((new_thread, "late.json")) == 1
-            assert scans == [old.state.matches.store, old.state.matches.store, second.state.matches.store]
+            assert scans == [old.state.matches.store, second.state.matches.store]
     finally:
         release.set()
         old_thread.join(2)

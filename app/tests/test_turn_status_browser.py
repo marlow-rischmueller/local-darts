@@ -9,6 +9,16 @@ from test_ui_flows import call, edge, page, server  # noqa: F401
 pytestmark = pytest.mark.browser
 
 
+def test_replaced_match_announces_abortion_on_its_open_screen(page, server):
+    old = call(server, "POST", "/api/matches", {"players": ["Anna"]})
+    page.goto(f"{server}/?match={old['match_id']}")
+    page.wait("document.getElementById('conn').textContent === 'Verbunden'")
+    call(server, "POST", "/api/matches", {"players": ["Ben"], "replace_match_ids": [old["match_id"]]})
+    status = "document.getElementById('turn-status').textContent"
+    page.wait(f"{status}.includes('Spiel abgebrochen')")
+    assert not page.js(f"{status}.includes('Test beendet')")
+
+
 @pytest.mark.parametrize("width,height", [(1280, 720), (1080, 1920)])
 def test_visible_turn_instruction_tracks_engine_without_claiming_manual_takeout(page, server, width, height):
     page.cdp("Emulation.setDeviceMetricsOverride", width=width, height=height,
