@@ -182,6 +182,42 @@ def test_r3_one_mask_per_calibration_for_the_entire_recapture(start_worker, boar
     assert subject._reference_confirmed
 
 
+@pytest.mark.parametrize("stage", ["during_object_veto", "before_install"])
+def test_r3_cumulative_number_ring_change_rejects_at_the_later_gates(start_worker, board, blocked_veto, stage):
+    worker, subject = start_worker()
+    old, before = subject._machine, len(worker.messages())
+    empty = board[1]
+    partial = number_ring_change(empty, contrast=27)
+    dart = number_ring_change(empty, contrast=33)
+    assert all(n < 16 for n in full_motion_counts(old, empty, partial).values())
+    assert full_motion_counts(old, partial, dart) == dict.fromkeys(CAMERAS, 0)
+
+    entered, release, returned, _ = blocked_veto
+    request(worker)
+    feed(worker, empty, 3)
+    feed(worker, partial, 10)
+    assert entered.wait(2)
+    candidate = copy.deepcopy(subject._recapture["candidate"].machine)
+    assert candidate.refresh_confirmed_empty(dart, worker.feed_at + 0.125)
+    if stage == "before_install":
+        release.set()
+        assert returned.wait(2)
+
+        def archived():
+            if "archive" not in subject._recapture:
+                feed(worker, partial)
+            return "archive" in subject._recapture
+
+        wait_until(archived, "Archiv und vorbereitendes Journal abgeschlossen", timeout=5)
+
+    done = finish(worker, dart)
+    assert done["state"] == "failed" and "Board während Leerbildaufnahme verändert" in done["message"]
+    assert all(c["changed_px"] == 0 for c in motion_measurements(done, stage).values())
+    assert done["measurements"]["motion"]["first_quiet_changed_px"] == dict.fromkeys(CAMERAS, 16)
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
 def test_r3_mask_build_keeps_camera_reads_and_rebind_available(start_worker, board, monkeypatch):
     worker, subject = start_worker()
     old, before = subject._machine, len(worker.messages())
