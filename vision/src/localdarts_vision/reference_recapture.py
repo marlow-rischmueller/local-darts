@@ -9,6 +9,8 @@ import copy
 import math
 import time
 
+from .reference_recapture_motion import MotionFrameSet, RecaptureMotion
+
 
 class RecaptureRejected(ValueError):
     pass
@@ -17,12 +19,18 @@ class RecaptureRejected(ValueError):
 class ReferenceRecapture:
     TIMEOUT_S = 12.0
     MIN_FRAMES = 3
+    MAX_MASK_BACKLOG = 32
 
-    def __init__(self, machine, metadata, at):
+    def __init__(self, machine, metadata, at, *, base_calibrations=None):
         self.started = time.monotonic()
         if len(machine._calibrations) != 3:
             raise RecaptureRejected("Leerbild benötigt genau drei Kameras.")
         self.probe = copy.deepcopy(machine)
+        self.motion = RecaptureMotion(self.probe, base_calibrations=base_calibrations)
+        self.preparing_masks = False
+        self._unmeasured = []
+        self.first = None
+        self.cumulative_blocked = False
         self.current = None
         self.quiet_since = None
         self.quiet_times = []
@@ -77,13 +85,40 @@ class ReferenceRecapture:
         if not self.probe._complete(frames):
             raise RecaptureRejected("Bildsatz unvollständig: drei frische Kamerabilder erforderlich.")
         stamps = self.observe_freshness(metadata, at)
-        # Use exactly the machine's motion measure, without running dart/empty
-        # recognition against either obsolete reference.
-        if self.current is None or self.probe._moved(self.current, frames):
+        snapshot = MotionFrameSet({cid: frames[cid].copy() for cid in stamps})
+        self._unmeasured.append((snapshot, stamps, at))
+        if self.preparing_masks:
+            if len(self._unmeasured) >= self.MAX_MASK_BACKLOG:
+                raise RecaptureRejected("Bewegungsmaske nicht rechtzeitig verfügbar; Leerbild abgebrochen.")
+            return False
+        # Check all frames received while the masks were prepared, including the
+        # first frame after the request. No older buffered set can authorize LEER.
+        for received, times, received_at in self._unmeasured:
+            ready = self._collect(received, times, received_at)
+        self._unmeasured.clear()
+        return ready
+
+    def motion_comparisons(self, previous, frames):
+        pair = self.motion.measure(previous, frames)
+        first = pair if self.first is previous else self.motion.measure_first(self.first, frames)
+        return pair, first
+
+    def _collect(self, frames, stamps, at):
+        pair = self.motion.measure(self.current, frames) if self.current is not None else {}
+        # E-93: Only the ordinary pair threshold starts a new anchor. Letting
+        # the 16-pixel limit re-anchor would absorb a weak dart into the reference.
+        reanchor = self.current is None or bool(self.motion.moving_cameras(pair, inside_limit=False))
+        if reanchor:
+            self.first = frames
+            self.cumulative_blocked = False
+        else:
+            first = pair if self.first is self.current else self.motion.measure_first(self.first, frames)
+            self.cumulative_blocked = bool(self.motion.moving_cameras(first))
+        if reanchor or self.cumulative_blocked:
             self.quiet_since = at
             self.quiet_times = []
         self.quiet_times.append(at)
-        self.current = {cid: frames[cid].copy() for cid in stamps}
+        self.current = frames
         self.count += 1
         self.measurements = {
             "frames": self.count, "started_at": self.started_at, "last_at": at,
