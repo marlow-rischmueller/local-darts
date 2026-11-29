@@ -65,6 +65,19 @@ def test_unique_match_exports_load_as_before(tmp_path, label_dir):
     assert labels == ({}, confirmed, reports, replay.load_rules(rules_path))
 
 
+@pytest.mark.parametrize("ending", [b"", b"\n"])
+def test_capture_journal_only_tolerates_unfinished_final_line(tmp_path, capsys, ending):
+    path = tmp_path / "events.jsonl"
+    item = {"message": {"capture_ref": {"run_id": tmp_path.name, "capture_id": "capture"}}}
+    path.write_bytes((json.dumps(item) + "\n").encode() + b'{"incomplete":' + ending)
+    if ending:
+        with pytest.raises(ValueError):
+            replay.read_journal(path, replay.Sources())
+    else:
+        assert replay.read_journal(path, replay.Sources()) == {"capture": [item]}
+        assert "events.jsonl:2" in capsys.readouterr().err
+
+
 def make_point(at, generation=0, source_delay=0.0):
     return replay.Point(at, (at - source_delay,) * 3, (generation,) * 3, {})
 

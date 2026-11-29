@@ -27,6 +27,10 @@ subprocess.Popen([sys._base_executable, "-c",
 (root / "worker.pid").write_text(str(os.getpid()))
 (root / "worker-launcher.pid").write_text(str(os.getppid()))
 print(json.dumps({"type": "hello", "protocol": 1}), flush=True)
+if mode == "fallback-closed-stdout":
+    sys.stdout.close()
+    os.close(1)
+    time.sleep(60)
 for line in sys.stdin:
     if json.loads(line)["type"] == "stop":
         (root / "stop").touch()
@@ -69,12 +73,23 @@ elif mode == "logging-lock":
             (root / "logging-lock-held").touch()
             threading.Event().wait()
     LiveBridge.stop = stop
-elif mode in ("job-fallback", "fallback-hard"):
+elif mode in ("job-fallback", "fallback-hard", "fallback-closed-stdout"):
     from localdarts.live.windows_job import WindowsWorkerJob
 
     def deny(*args):
         raise PermissionError(13, "simulierte Windows-Job-Beschränkung")
     WindowsWorkerJob._attach = deny
+    if mode == "fallback-closed-stdout":
+        from localdarts.live import bridge
+
+        bridge._Run._write = lambda self: threading.Event().wait()
+        original_shut_down = bridge._shut_down
+
+        def observe_finish(*args, **kwargs):
+            root = Path(sys.argv[-2].split("=", 1)[1])
+            (root / "finishing").touch()
+            return original_shut_down(*args, **kwargs)
+        bridge._shut_down = observe_finish
     original_run = subprocess.run
 
     def observe_taskkill(command, **kwargs):
@@ -104,7 +119,9 @@ main()
     ("server", "break", "spawn-gap"),
     ("server", "break", "job-fallback"),
     ("server", "break", "fallback-hard"),
+    ("server", "break", "fallback-closed-stdout"),
     ("powershell", "ctrl-c", "manual"),
+    ("powershell", "ctrl-c", "live-worker"),
     ("powershell", "break", "manual"),
     ("powershell", "break", "browser-wait"),
     ("powershell", "ctrl-c", "before-start"),
@@ -118,17 +135,18 @@ def test_shutdown_from_console(tmp_path, target, event, mode):
     result = runpy.run_path(str(PROBE))["run_probe"](tmp_path, target, event, mode)
     assert result["exit"] == (0xC000013A if event == "close" else 130) and result["elapsed"] < 5, result
     assert not result["alive"] and result["active"] == 0, result
-    if mode in ("manual", "venv-manual", "browser-wait", "slow-worker", "close-worker", "job-fallback"):
+    if mode in ("manual", "venv-manual", "browser-wait", "slow-worker", "close-worker", "job-fallback", "live-worker"):
         assert "Application shutdown complete." in result["log"], result
-    if mode in ("slow-worker", "hung-worker", "close-worker", "job-fallback"):
+    if mode in ("slow-worker", "hung-worker", "close-worker", "job-fallback", "live-worker"):
         assert result["stop"], result
         assert result["released"] == (mode != "hung-worker"), result
     if mode in ("hung-worker", "blocked-server", "spawn-gap"):
         assert "Stoppfrist" in result["log"], result
-    if mode in ("job-fallback", "fallback-hard"):
+    if mode in ("job-fallback", "fallback-hard", "fallback-closed-stdout"):
         assert "Live-Server startet ohne Job-Objekt" in result["log"], result
         assert "Live-Worker startet ohne Job-Objekt" in result["log"], result
-        launcher = (tmp_path / "worker-launcher.pid").read_text()
+        pid_file = "worker.pid" if mode == "fallback-closed-stdout" else "worker-launcher.pid"
+        launcher = (tmp_path / pid_file).read_text()
         assert json.loads((tmp_path / "taskkill.json").read_text()) == ["/T", "/F", "/PID", launcher]
     if mode == "logging-lock":
         assert (tmp_path / "logging-lock-held").exists(), result
