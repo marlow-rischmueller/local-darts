@@ -475,3 +475,14 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - **Start per Desktop-Verknüpfung** (`Desktop\LocalDarts.lnk`, erzeugt mit `tools\Install-Autostart.ps1 -StartupDir <Desktop>`);
   Autostart nicht gewünscht, HW1 Teil C entfällt. F3.7: Werkzeug auf „Verknüpfung anlegen“ (Desktop als Standard) umstellen.
 - HW1 B7/B8 (Kamera abziehen) entfallen: Kabel nicht zugänglich und gesichert; Kameraausfall nur per Fake/Replay prüfen.
+
+## E-94 (29.11.2026, Manager, E-45 nach zwei T5-Reviews): T5 vereinfachen statt Ersatz-Prozessbaum
+- Anlass: T5-Review 1 und 2 (`.local/reviews/t5-review-1.md`, `t5-review-2.md`) negativ; die Nachbesserung erzeugte einen
+  Snapshot-basierten Ersatz-Prozessbaum (`windows_tree.py`) mit eigenen Lücken (Enkel nach Zwischenprozess) und Daueraufwand.
+- **Entscheidung:** (1) Regulärer Pfad bleibt das Job-Objekt (Worker angehalten erzeugt, zugewiesen, fortgesetzt). (2) Schlägt die
+  Zuweisung fehl (nur bei inkompatiblen Fremd-Jobs, auf dem Dart-PC nicht zu erwarten), startet Live mit deutlicher Warnung im Log; beim
+  Beenden `taskkill /T /F` auf den Worker. Verbleibende Enkel in diesem Sonderfall sind ein dokumentiertes Restrisiko. Der Snapshot-Tracker
+  entfällt. (3) Launcher: nach gespeichertem Abbruch höchstens bis zur Gesamtfrist warten, dann Prozessbaum per `taskkill /T /F` beenden,
+  Exit 130. (4) Logging: Fehler des Datei-Handlers gehen an das ursprüngliche stderr, nie zurück in die Umleitung. (5) Frühe Startfehler:
+  Startskript hält das Fenster bei Exitcode ≠ 0 und ≠ 130 offen („Fehler – Taste drücken“) und schreibt den Exitcode in die Logdatei.
+- Verworfen: weiterer Ausbau der Prozessbaum-Rekonstruktion (Komplexität, prinzipiell lückenhaft); Live-Start bei Job-Fehler verweigern (W2 Review 1).
