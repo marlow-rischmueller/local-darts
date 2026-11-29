@@ -653,7 +653,7 @@ def test_v1_confirmed_request_with_steckenden_darts_blocks_weiter(start_worker, 
         env.dart(2, "T20")
         _crash_and_restart(env)
         assert env.bridge.status()["visit_guard"]
-        worker, subject = start_worker(reference=board[2], binding=env.binding())
+        worker, subject = start_worker(reference=board[2], binding=env.binding(), real_sleep=True)
         old = subject._machine, subject._machine._empty, subject._reference_confirmed, subject._active_reference
         assert old[2] is False
         cursor = before = len(worker.messages())
@@ -784,7 +784,8 @@ def test_v2_empty_board_archives_exact_checked_candidate(start_worker, board, mo
 
 
 def test_v3_one_camera_veto_keeps_previously_confirmed_reference(start_worker, board):
-    worker, subject = start_worker(confirmed=True)
+    # Match the live cadence while running the actual Veto on another thread.
+    worker, subject = start_worker(confirmed=True, real_sleep=True)
     wait_until(lambda: any(m.get("board") == "LEER" and m.get("binding") == 1
                            for m in worker.messages("board")), "LEER vor der neuen Aufnahme")
     old = subject._machine, subject._machine._empty, subject._reference_at
