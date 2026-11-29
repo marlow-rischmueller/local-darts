@@ -31,8 +31,12 @@ if ($PlanOnly) { $arguments += '--plan-only' }
 $previousEncoding = [Console]::OutputEncoding
 try {
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
-    & $visionPython @arguments
-    $sessionExit = $LASTEXITCODE
+    if ($PlanOnly) {
+        & $visionPython @arguments
+        $sessionExit = $LASTEXITCODE
+    } else {
+        $sessionExit = Invoke-LocalDartsPythonConsole -Python $visionPython -PythonArguments $arguments
+    }
 } finally {
     [Console]::OutputEncoding = $previousEncoding
 }

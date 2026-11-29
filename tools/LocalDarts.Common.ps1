@@ -49,6 +49,20 @@ function Remove-OldServerLogs {
     foreach ($file in $old) { Remove-Item -LiteralPath $file.FullName }
 }
 
+function Invoke-LocalDartsPythonConsole {
+    param([string]$Python, [string[]]$PythonArguments)
+    # Das venv-Startprogramm ist ein eigener Prozess und wartet bei CTRL_BREAK nicht
+    # zuverlässig auf den Interpreter. Die venv-Konfiguration bleibt für Python aktiv.
+    $config = Join-Path (Split-Path -Parent (Split-Path -Parent $Python)) 'pyvenv.cfg'
+    $homeEntry = Select-String -LiteralPath $config -Pattern '^home\s*=\s*(.+)$' | Select-Object -First 1
+    if (-not $homeEntry) { throw "Python-Pfad fehlt in $config." }
+    $basePython = Join-Path $homeEntry.Matches[0].Groups[1].Value.Trim() 'python.exe'
+    if (-not ('LocalDartsConsoleProcess' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'LocalDarts.ConsoleProcess.cs')
+    }
+    [LocalDartsConsoleProcess]::Run($basePython, $Python, $PythonArguments)
+}
+
 function Wait-ServerThenOpenBrowser {
     param([int]$Port, [int]$TimeoutSec = 60)
     $deadline = (Get-Date).AddSeconds($TimeoutSec)

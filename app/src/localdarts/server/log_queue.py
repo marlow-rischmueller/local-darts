@@ -3,6 +3,7 @@
 import copy
 import logging
 from logging.handlers import QueueHandler, QueueListener
+from pathlib import Path
 from queue import Empty, Full, Queue, ShutDown
 
 from uvicorn.config import LOGGING_CONFIG
@@ -74,16 +75,21 @@ class _ServerLogListener(QueueListener):
         return not self._thread.is_alive()
 
 
-def start_server_logging(*, capacity: int = 10_000) -> _ServerLogListener:
+def start_server_logging(*, capacity: int = 10_000, log_file: Path | None = None) -> _ServerLogListener:
     queue: Queue[_QueuedRecord] = Queue(maxsize=capacity)
     root = logging.getLogger()
     root_targets = tuple(root.handlers) or ((logging.lastResort,) if logging.lastResort else ())
-    root_queue = _QueuedHandler(queue, root_targets)
-
     # Die Uvicorn-Standardausgabe für Fehler und Start-/Stoppmeldungen geht weiterhin auf stderr.
     target = logging.StreamHandler()
     target.setFormatter(DefaultFormatter(LOGGING_CONFIG["formatters"]["default"]["fmt"]))
-    uvicorn_queue = _QueuedHandler(queue, (target,))
+    uvicorn_targets: tuple[logging.Handler, ...] = (target,)
+    if log_file is not None:
+        file_target = logging.FileHandler(log_file, encoding="utf-8")
+        file_target.setFormatter(DefaultFormatter(LOGGING_CONFIG["formatters"]["default"]["fmt"], use_colors=False))
+        root_targets += (file_target,)
+        uvicorn_targets += (file_target,)
+    root_queue = _QueuedHandler(queue, root_targets)
+    uvicorn_queue = _QueuedHandler(queue, uvicorn_targets)
     uvicorn = logging.getLogger("uvicorn")
     uvicorn.handlers = [uvicorn_queue]
     uvicorn.setLevel(logging.INFO)

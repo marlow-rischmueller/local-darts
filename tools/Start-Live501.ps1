@@ -39,7 +39,7 @@ if ($Live) {
 }
 Write-Host "Browser: http://127.0.0.1:$Port/"
 Write-Host "Testdaten: $DataRoot"
-Write-Host 'Beenden: erst Test beenden im Browser, dann hier Strg+C.'
+Write-Host ('Beenden: Strg+C oder Fenster schlie' + [char]0x00DF + 'en')
 if (-not $startPlan.startServer) {
     Write-Host "Server laeuft bereits auf Port $Port; es wird kein zweiter gestartet."
     if ($OpenBrowser) { Wait-ServerThenOpenBrowser -Port $Port -TimeoutSec 5 }
@@ -59,22 +59,9 @@ try {
     if ($startPlan.logFile) {
         New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
         Remove-OldServerLogs -LogDir $LogDir -Keep 9
-        # stderr wird nicht als Fehler behandelt; $LASTEXITCODE bleibt der Exitcode des Servers.
-        $ErrorActionPreference = 'Continue'
-        # Pipe-Ausgabe als UTF-8 und ungepuffert, damit Umlaute und letzte Zeilen vor einem Absturz im Log landen.
-        $env:PYTHONIOENCODING = 'utf-8'; $env:PYTHONUNBUFFERED = '1'
-        [Console]::OutputEncoding = [Text.Encoding]::UTF8
-        & $appPython @arguments 2>&1 | ForEach-Object {
-            $line = "$_"
-            Write-Host $line
-            Add-Content -LiteralPath $startPlan.logFile -Value $line -Encoding UTF8
-        }
-        $serverExit = $LASTEXITCODE
-        $ErrorActionPreference = 'Stop'
-    } else {
-        & $appPython @arguments
-        $serverExit = $LASTEXITCODE
+        $arguments += @('--log-file', $startPlan.logFile)
     }
+    $serverExit = Invoke-LocalDartsPythonConsole -Python $appPython -PythonArguments $arguments
 } finally {
     if ($browserJob) { Stop-Job $browserJob; Remove-Job $browserJob -Force }
     $env:PYTHONPATH = $previousPythonPath
