@@ -138,7 +138,13 @@ class _StderrCapture:
 
 def start_server_logging(*, capacity: int = 10_000, log_file: Path | None = None,
                          capture_stderr: bool = False) -> _ServerLogListener:
-    file_target = _LogFileHandler(log_file, encoding="utf-8") if log_file is not None else None
+    file_target = None
+    file_error = None
+    if log_file is not None:
+        try:
+            file_target = _LogFileHandler(log_file, encoding="utf-8")
+        except OSError as exc:
+            file_error = exc
     queue: Queue[_QueuedRecord] = Queue(maxsize=capacity)
     root = logging.getLogger()
     capture = _StderrCapture() if capture_stderr and file_target is not None else None
@@ -175,6 +181,9 @@ def start_server_logging(*, capacity: int = 10_000, log_file: Path | None = None
 
     root.handlers = [*file_handlers, root_queue]
     listener.start()
+    if file_error is not None:
+        uvicorn_error.warning("Logdatei %s konnte nicht geöffnet werden (%s). Protokollausgabe auf der Konsole.",
+                              log_file, file_error)
     if capture is not None:
         listener.stderr_capture = capture
         capture.start(uvicorn_queue, file_queue)

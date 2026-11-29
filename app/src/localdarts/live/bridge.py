@@ -349,6 +349,7 @@ class LiveBridge:
         self._grace = _WORKER_STOP_GRACE_SECONDS
         self._stop_deadline: float | None = None
         self._run: _Run | None = None
+        self._finishing_run: _Run | None = None
         self._run_number = 0
         self._attached: str | None = None
         self._standby = False  # explizites detach gilt auch für einen Ersatzprozess
@@ -568,7 +569,7 @@ class LiveBridge:
             self._grace = grace
             self._stop_deadline = deadline
             self._stopped.set()
-            run, thread = self._run, self._thread
+            run, thread = self._run or self._finishing_run, self._thread
             self._thread = None
             self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
         self._cancel_reference("Live-Bridge beendet; Leerbildaufnahme abgebrochen.")
@@ -583,7 +584,7 @@ class LiveBridge:
 
     def kill_worker_without_job(self) -> None:
         # Der CLI-Wächter darf auch bei blockierter Bridge auf den aktuellen Lauf zugreifen.
-        run = self._run
+        run = self._run or self._finishing_run
         if run is not None and getattr(run.proc, "_localdarts_job_failed", False):
             _kill_without_job(run.proc)
 
@@ -878,12 +879,15 @@ class LiveBridge:
 
     def _finish(self, run: _Run) -> bool:
         """Räumt den Lauf ab. True bei geplantem Match-Wechsel."""
-        self._cancel_reference("Worker beendet; Leerbildaufnahme abgebrochen.")
         with self._lock:
+            # Anfragen sehen den Worker sofort als offline. Der Shutdown behält ihn bis zur Bereinigung.
+            self._finishing_run = run
+            self._run = None
             run.note_ready(False)
             retiring = run.retiring
             self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
             target = self._attached if run.match_id == self._attached else None
+        self._cancel_reference("Worker beendet; Leerbildaufnahme abgebrochen.")
         if run.proc.poll() is None:  # stdout zu, Prozess lebt noch
             _shut_down(run, self._grace, self._stop_deadline)
         else:
@@ -892,7 +896,7 @@ class LiveBridge:
             run.stderr_thread.join(_TERMINATE_SECONDS)
         run.close()
         with self._lock:
-            self._run = None
+            self._finishing_run = None
         if retiring:
             return True
         self._publish_status(reason="Worker beendet", cameras={}, notice="worker_ausfall")
