@@ -1115,6 +1115,8 @@ class _Worker:
                 message = "Zeitüberschreitung nach Archivierung. Kein frischer Bildsatz zur abschließenden Leerbildprüfung."
             elif "candidate" in pending:
                 message = "Zeitüberschreitung während Objektprüfung. Leerbild abgebrochen."
+            elif pending["check"].cumulative_blocked:
+                message = "Zeitüberschreitung: Board/Licht verändert sich während der Aufnahme – vom Board wegtreten."
             else:
                 message = "Zeitüberschreitung: Bewegung oder keine frischen Bilder aller Kameras; mindestens 1 s Ruhe erforderlich."
             self._end_recapture("failed", message)

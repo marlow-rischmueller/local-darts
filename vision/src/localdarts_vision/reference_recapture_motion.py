@@ -31,11 +31,11 @@ class RecaptureMotion:
         self._base_calibrations = base_calibrations or {}
         self._regions = {}
 
-    def moving_cameras(self, counts: dict[str, MotionCount]) -> set[str]:
+    def moving_cameras(self, counts: dict[str, MotionCount], *, inside_limit: bool = True) -> set[str]:
         minimum = self._config.motion_min_px
         return {cid for cid, count in counts.items()
                 if not count.comparable or count.changed_px + count.structured_outside_px >= minimum
-                or count.masked and count.changed_px >= RECAPTURE_INSIDE_MIN_PX}
+                or (inside_limit and count.masked and count.changed_px >= RECAPTURE_INSIDE_MIN_PX)}
 
     def prepare(self) -> None:
         """Build the regions of the initially installed calibration without reading camera images."""
