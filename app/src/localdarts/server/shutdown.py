@@ -7,34 +7,57 @@ import signal
 import threading
 import time
 
+_log = logging.getLogger(__name__)
+
 
 class Shutdown:
     # Leave time for the Windows launcher and process handles to finish within 5 s.
     LIMIT = 4.65
     WARNING_AT = 4.30
 
-    def __init__(self) -> None:
+    def __init__(self, warn=_log.error) -> None:
         self.started: float | None = None
         self.server = None
         self._changed = threading.Event()
         self._finished = threading.Event()
+        self._forcing = threading.Event()
         self._lock = threading.RLock()
         self._process_job = None
+        self._worker_fallback = None
+        self._warn = warn
 
     def contain_worker_startup(self) -> None:
         if os.name != "nt":
             return
+        import _winapi
+
         from localdarts.live.windows_job import WindowsWorkerJob
+        from localdarts.live.windows_tree import WindowsProcessTree
 
         # Children belong to this job from creation, even before the bridge assigns
         # the suspended worker to its own job. Windows closes this handle at process exit.
-        job = WindowsWorkerJob()
+        job = None
         try:
+            job = WindowsWorkerJob()
             job.attach_current_process()
-        except OSError:
-            job.close()
-            raise
-        self._process_job = job
+        except OSError as exc:
+            if job is not None:
+                job.close()
+            self._worker_fallback = WindowsProcessTree(os.getpid(), _winapi.GetCurrentProcess(),
+                                                       terminate_root=False)
+            _log.warning("Live-Server startet ohne Job-Objekt: %s", exc)
+        else:
+            self._process_job = job
+
+    def close_worker_fallback(self) -> None:
+        if self._worker_fallback is not None:
+            self._worker_fallback.close()
+
+    def _before_forced_exit(self) -> None:
+        self._forcing.wait()
+        if self.started is not None:
+            self.close_worker_fallback()
+            self._warn("Stoppfrist erreicht; Server wird zwangsweise beendet.")
 
     @property
     def deadline(self) -> float | None:
@@ -56,18 +79,17 @@ class Shutdown:
     def _watch(self) -> None:
         self._changed.wait()
         started = self.started
-        if started is None:
-            return
-        if not self._finished.wait(max(0, started + self.WARNING_AT - time.monotonic())):
-            # The output itself may be blocked. Keep the deadline independent of logging.
-            threading.Thread(target=logging.getLogger(__name__).error,
-                             args=("Stoppfrist erreicht; Server wird zwangsweise beendet.",),
-                             daemon=True).start()
-        time.sleep(max(0, started + self.LIMIT - time.monotonic()))
-        os._exit(130)
+        if started is not None:
+            time.sleep(max(0, started + self.WARNING_AT - time.monotonic()))
+        # This thread never calls logging or process-tree cleanup, even to report a timeout.
+        self._forcing.set()
+        if started is not None:
+            time.sleep(max(0, started + self.LIMIT - time.monotonic()))
+            os._exit(130)
 
     @contextmanager
     def handling_console(self):
+        threading.Thread(target=self._before_forced_exit, name="server-shutdown-notice", daemon=True).start()
         watchdog = threading.Thread(target=self._watch, name="server-shutdown", daemon=True)
         watchdog.start()
         with self._console_handler():

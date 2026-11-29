@@ -39,7 +39,11 @@ if ($Live) {
 }
 Write-Host "Browser: http://127.0.0.1:$Port/"
 Write-Host "Testdaten: $DataRoot"
-Write-Host ('Beenden: Strg+C oder Fenster schlie' + [char]0x00DF + 'en')
+$previousEncoding = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    [Console]::WriteLine('Beenden: Strg+C oder Fenster schlie' + [char]0x00DF + 'en')
+} finally { [Console]::OutputEncoding = $previousEncoding }
 if (-not $startPlan.startServer) {
     Write-Host "Server laeuft bereits auf Port $Port; es wird kein zweiter gestartet."
     if ($OpenBrowser) { Wait-ServerThenOpenBrowser -Port $Port -TimeoutSec 5 }

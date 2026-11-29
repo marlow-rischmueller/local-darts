@@ -78,9 +78,10 @@ def _popen(command: list[str]) -> subprocess.Popen:
     if os.name != "nt":
         return subprocess.Popen(command, **options)
 
-    from .windows_job import CREATE_SUSPENDED, WindowsWorkerJob
+    from .windows_job import CREATE_SUSPENDED, WindowsWorkerJob, resume_process
+    from .windows_tree import WindowsProcessTree
 
-    job = WindowsWorkerJob()
+    tree = None
     proc = None
     try:
         # Assign before the venv redirector can create the real worker. The console only
@@ -89,11 +90,20 @@ def _popen(command: list[str]) -> subprocess.Popen:
             command,
             creationflags=subprocess.CREATE_NO_WINDOW | CREATE_SUSPENDED, **options,
         )
-        job.attach_and_resume(proc)
-        proc._localdarts_job = job
+        try:
+            tree = WindowsWorkerJob()
+            tree.attach_and_resume(proc)
+        except OSError as exc:
+            if tree is not None:
+                tree.close()
+            log.warning("Live-Worker startet ohne Job-Objekt: %s", exc)
+            tree = WindowsProcessTree(proc.pid, int(proc._handle), terminate_root=True)
+            resume_process(proc)
+        proc._localdarts_tree = tree
         return proc
     except BaseException:
-        job.close()
+        if tree is not None:
+            tree.close()
         if proc is not None:
             if proc.poll() is None:
                 proc.kill()
@@ -103,8 +113,8 @@ def _popen(command: list[str]) -> subprocess.Popen:
 
 
 def _close_worker_tree(proc) -> bool:
-    if job := getattr(proc, "_localdarts_job", None):
-        job.close()
+    if tree := getattr(proc, "_localdarts_tree", None):
+        tree.close()
         return True
     return False
 
@@ -524,9 +534,8 @@ class LiveBridge:
 
     def start(self) -> None:
         with self._lock:
-            if self._command is None or self._thread is not None:
+            if self._command is None or self._thread is not None or self._stopped.is_set():
                 return
-            self._stopped.clear()
             self._thread = threading.Thread(target=self._supervise, name="live-read", daemon=True)
             self._thread.start()
 
@@ -778,6 +787,8 @@ class LiveBridge:
 
     def _launch(self) -> _Run | None:
         with self._lock:
+            if self._stopped.is_set():
+                return None
             self._run_number += 1
             number = self._run_number
         try:
