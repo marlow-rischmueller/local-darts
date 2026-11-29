@@ -535,3 +535,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Startskript hält das Fenster bei Exitcode ≠ 0 und ≠ 130 offen („Fehler – Taste drücken“) und schreibt den Exitcode in die Logdatei.
 - Verworfen: weiterer Ausbau der Prozessbaum-Rekonstruktion (Komplexität, prinzipiell lückenhaft); Live-Start bei Job-Fehler verweigern (W2 Review 1).
 
+## E-95 (29.11.2026, Nutzer): Einfacher Ansatz zuerst
+- „Für zukünftige Implementationen sollte auch immer erst ein einfacher Ansatz versucht werden zu implementieren. Unnötige Komplexität
+  bringt uns nichts.“ Jeder Implementierungsauftrag verlangt den einfachsten tragfähigen Ansatz; Erweiterungen nur mit Nachweis, dass der
+  einfache nicht reicht. Bei Review-Befunden zuerst Vereinfachung/Umfangsbegrenzung prüfen (vgl. E-92, E-94).
+
