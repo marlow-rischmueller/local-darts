@@ -38,10 +38,10 @@ def start_logging(monkeypatch):
         for attr in ("handlers", "propagate"):
             monkeypatch.setattr(logger, attr, getattr(logger, attr))
 
-    def start(*handlers, capacity=10_000):
+    def start(*handlers, capacity=10_000, log_file=None):
         root.handlers = list(handlers)
         root.setLevel(logging.INFO)
-        return start_server_logging(capacity=capacity)
+        return start_server_logging(capacity=capacity, log_file=log_file)
 
     try:
         yield start
@@ -169,3 +169,46 @@ main()
         capture_output=True, timeout=5,
     )
     assert result.returncode == 0, result.stderr.decode(errors="replace")
+
+
+def test_file_keeps_draining_after_console_blocks(start_logging, tmp_path):
+    blocked = BlockingHandler()
+    path = tmp_path / "server.log"
+    listener = start_logging(blocked, log_file=path)
+    try:
+        logging.error("erste Meldung")
+        assert blocked.entered.wait(2)
+        logging.getLogger("uvicorn.error").error("zweite Meldung")
+        logging.error("dritte Meldung")
+        wait_for(lambda: "dritte Meldung" in path.read_text(encoding="utf-8"), what="Logdatei")
+        assert "zweite Meldung" in path.read_text(encoding="utf-8")
+    finally:
+        blocked.release.set()
+        assert listener.stop()
+
+
+def test_cli_saves_raw_stderr_and_uncaught_traceback(tmp_path):
+    path = tmp_path / "server.log"
+    script = """
+import os
+import sys
+from localdarts.server import __main__ as cli
+
+def fail(*args, **kwargs):
+    os.write(2, b'raw stderr\\n')
+    print('Python stderr', file=sys.stderr)
+    raise RuntimeError('Unbehandelter Startfehler')
+
+cli.run = fail
+cli.main()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, "--data-dir", str(tmp_path), "--log-file", str(path)],
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
+        capture_output=True, timeout=8,
+    )
+    assert result.returncode == 1, result.stderr.decode(errors="replace")
+    saved = path.read_text(encoding="utf-8")
+    for line in ("raw stderr", "Python stderr", "Traceback (most recent call last):",
+                 "RuntimeError: Unbehandelter Startfehler"):
+        assert line in saved

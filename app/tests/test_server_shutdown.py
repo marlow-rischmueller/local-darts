@@ -32,7 +32,8 @@ for line in sys.stdin:
         if mode == "hung-worker":
             time.sleep(60)
         else:
-            time.sleep(3.3)
+            if mode == "slow-worker":
+                time.sleep(3.3)
             (root / "released").touch()
         break
 # Deliberately leave the descendant alive. Closing the worker job must remove it.
@@ -40,12 +41,14 @@ for line in sys.stdin:
 
 BLOCKED_SERVER = '''
 import threading
+import logging
 import sys
 from pathlib import Path
 from localdarts.live.bridge import LiveBridge
 from localdarts.server.__main__ import main
 
-if sys.argv[-1].endswith("spawn-gap"):
+mode = sys.argv[-1].split("=", 1)[-1]
+if mode == "spawn-gap":
     from localdarts.live.windows_job import WindowsWorkerJob
 
     def block_before_attach(self, proc):
@@ -53,6 +56,19 @@ if sys.argv[-1].endswith("spawn-gap"):
         (root / "worker-launcher.pid").write_text(str(proc.pid))
         threading.Event().wait()
     WindowsWorkerJob.attach_and_resume = block_before_attach
+elif mode == "logging-lock":
+    def stop(self, **kwargs):
+        with logging._lock:
+            threading.Event().wait()
+    LiveBridge.stop = stop
+elif mode in ("job-fallback", "fallback-hard"):
+    from localdarts.live.windows_job import WindowsWorkerJob
+
+    def deny(*args):
+        raise PermissionError(13, "simulierte Windows-Job-Beschränkung")
+    WindowsWorkerJob._attach = deny
+    if mode == "fallback-hard":
+        LiveBridge.stop = lambda self, **_: threading.Event().wait()
 else:
     LiveBridge.stop = lambda self, **_: threading.Event().wait()
     threading.Thread(target=threading.Event().wait).start()
@@ -63,29 +79,39 @@ main()
 @pytest.mark.parametrize("target,event,mode", [
     ("server", "ctrl-c", "manual"),
     ("server", "close", "manual"),
+    ("server", "close", "close-worker"),
     ("server", "break", "venv-manual"),
     ("server", "break", "slow-worker"),
     ("server", "break", "hung-worker"),
     ("server", "break", "blocked-server"),
+    ("server", "break", "logging-lock"),
     ("server", "break", "spawn-gap"),
+    ("server", "break", "job-fallback"),
+    ("server", "break", "fallback-hard"),
     ("powershell", "ctrl-c", "manual"),
     ("powershell", "break", "manual"),
     ("powershell", "break", "browser-wait"),
+    ("powershell", "ctrl-c", "before-start"),
+    ("powershell", "break", "before-start"),
 ])
 def test_shutdown_from_console(tmp_path, target, event, mode):
     (tmp_path / "fake_worker.py").write_text(FAKE_WORKER, encoding="utf-8")
     (tmp_path / "blocked_server.py").write_text(BLOCKED_SERVER, encoding="utf-8")
     result = runpy.run_path(str(PROBE))["run_probe"](tmp_path, target, event, mode)
-    assert result["exit"] not in (None, 0) and result["elapsed"] < 5, result
+    assert result["exit"] == (0xC000013A if event == "close" else 130) and result["elapsed"] < 5, result
     assert not result["alive"] and result["active"] == 0, result
-    if mode in ("manual", "venv-manual", "browser-wait", "slow-worker"):
+    if mode in ("manual", "venv-manual", "browser-wait", "slow-worker", "close-worker", "job-fallback"):
         assert "Application shutdown complete." in result["log"], result
-    if mode in ("slow-worker", "hung-worker"):
+    if mode in ("slow-worker", "hung-worker", "close-worker", "job-fallback"):
         assert result["stop"], result
-        assert result["released"] == (mode == "slow-worker"), result
+        assert result["released"] == (mode != "hung-worker"), result
     if mode in ("hung-worker", "blocked-server", "spawn-gap"):
         assert "Stoppfrist" in result["log"], result
-    if target == "powershell":
-        assert "Beenden: Strg+C oder Fenster schlie" in result["log"]
+    if mode in ("job-fallback", "fallback-hard"):
+        assert "ohne Job-Objekt" in result["log"], result
+    if mode == "before-start":
+        assert not (tmp_path / "started").exists(), result
+    elif target == "powershell":
+        assert "Beenden: Strg+C oder Fenster schließen" in result["log"]
         log_file, = (tmp_path / "logs").glob("server-*.log")
         assert "Application shutdown complete." in log_file.read_text(encoding="utf-8-sig")
