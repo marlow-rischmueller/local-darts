@@ -9,7 +9,7 @@ import copy
 import math
 import time
 
-from .reference_recapture_motion import RecaptureMotion
+from .reference_recapture_motion import MotionFrameSet, RecaptureMotion
 
 
 class RecaptureRejected(ValueError):
@@ -85,7 +85,8 @@ class ReferenceRecapture:
         if not self.probe._complete(frames):
             raise RecaptureRejected("Bildsatz unvollständig: drei frische Kamerabilder erforderlich.")
         stamps = self.observe_freshness(metadata, at)
-        self._unmeasured.append(({cid: frames[cid].copy() for cid in stamps}, stamps, at))
+        snapshot = MotionFrameSet({cid: frames[cid].copy() for cid in stamps})
+        self._unmeasured.append((snapshot, stamps, at))
         if self.preparing_masks:
             if len(self._unmeasured) >= self.MAX_MASK_BACKLOG:
                 raise RecaptureRejected("Bewegungsmaske nicht rechtzeitig verfügbar; Leerbild abgebrochen.")
