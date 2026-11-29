@@ -292,6 +292,38 @@ def test_pk02_unfinished_matches_lists_only_running(tmp_path):
     store.close()
 
 
+def test_unfinished_matches_skip_terminal_events_and_follow_a_corrected_checkout(tmp_path, monkeypatch):
+    from localdarts.game import MatchStatus
+
+    with closing(EventStore(tmp_path / "multi.db")) as store:
+        _, done = start_session(store, config(match_id="normal"))
+        _, aborted = start_session(store, config(match_id="aborted"))
+        done.reach_rest(40)
+        assert store.unfinished_matches() == ("normal", "aborted")
+        checkout = done.play("D20")
+        done.advance()
+        assert done.view.status is MatchStatus.BEENDET
+        assert done.record("MISS").reason == "match_finished"
+        assert aborted.abort().status == "ACCEPTED"
+        assert aborted.record("MISS").reason == "match_aborted"
+
+        loaded = []
+        load_match = store.load_match
+
+        def track_replay(mid):
+            loaded.append(mid)
+            return load_match(mid)
+
+        monkeypatch.setattr(store, "load_match", track_replay)
+        assert store.unfinished_matches() == ()
+        assert loaded == []
+
+        assert done.correct(checkout.dart_id, "MISS").status == "ACCEPTED"
+        assert done.view.status is MatchStatus.LAEUFT
+        assert store.unfinished_matches() == ("normal",)
+        assert "aborted" not in loaded
+
+
 def test_pk02_corrupt_file_raises_and_is_untouched(tmp_path):
     """Beschädigte Datei: CorruptDatabaseError, Datei bleibt unverändert."""
     db = tmp_path / "bad.db"
