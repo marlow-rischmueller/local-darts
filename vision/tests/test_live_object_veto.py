@@ -18,8 +18,9 @@ from localdarts_vision.calibration import compensate
 from localdarts_vision.detection import object_veto
 from localdarts_vision.live_capture import CaptureStore
 from localdarts_vision.recording.format import decode_png
+from localdarts_vision.reference_recapture_motion import RecaptureMotion
 from test_live_worker import Worker, isolated, wait_until  # noqa: F401 - fixture
-from test_object_veto import REAL, RUN, _line
+from test_object_veto import REAL, RUN, _line, _to_px
 
 
 CAMERAS = ("S15", "S16", "S20")
@@ -108,6 +109,109 @@ def finish(worker, frames):
 def no_new_empty(worker, since):
     assert not [m for m in worker.messages()[since:]
                 if m.get("board") == "LEER" or m.get("evidence") == "leerbild_neu"]
+
+
+def number_ring_change(empty, *, contrast=46, width=3, wall=False):
+    image = empty["S15"]
+    mask = np.zeros(image.shape[:2], np.uint8)
+    tip, flight = np.rint(_to_px(tilted_homography(), [(185, 0), (215, 0)])).astype(int)
+    cv2.line(mask, tuple(tip), tuple(flight), 255, width, cv2.LINE_AA)
+    delta = np.rint(mask * (contrast / 255)).astype(np.uint8)
+    ring = cv2.add(image, np.broadcast_to(delta[..., None], image.shape))
+    changed = dict.fromkeys(CAMERAS, ring)
+    if wall:
+        y, x = np.ogrid[:image.shape[0], :image.shape[1]]
+        light = np.rint(33 * np.exp(-(x**2 + y**2) / (2 * 47**2))).astype(np.uint8)
+        changed["S15"] = cv2.add(ring, np.broadcast_to(light[..., None], image.shape))
+    return changed
+
+
+def full_motion_counts(machine, previous, current):
+    return {cid: np.count_nonzero(machine._difference(machine._reduce(previous[cid]), machine._reduce(current[cid]))
+                                  > machine._config.motion_threshold) for cid in CAMERAS}
+
+
+@pytest.mark.parametrize("wall,contrast,width,pixels,gradual", [
+    (True, 46, 3, 36, False),
+    (False, 46, 3, 36, False),
+    (True, 33, 3, 16, True),
+], ids=["wand-und-dart", "dart-ohne-wand", "schwaecherer-dart-schleichend"])
+def test_r3_number_ring_dart_never_becomes_empty_reference(start_worker, board, monkeypatch,
+                                                          wall, contrast, width, pixels, gradual):
+    worker, subject = start_worker()
+    old, before = subject._machine, len(worker.messages())
+    empty = board[1]
+    ring = number_ring_change(empty, contrast=contrast, width=width)
+    changed = number_ring_change(empty, contrast=contrast, width=width, wall=wall)
+    assert full_motion_counts(old, empty, ring) == dict.fromkeys(CAMERAS, pixels)
+    if wall:
+        assert full_motion_counts(old, empty, changed)["S15"] == pixels + 220
+
+    request(worker)
+    feed(worker, empty, 3)
+    if gradual:
+        previous = empty
+        for level in range(4, contrast, 4):
+            step = number_ring_change(empty, contrast=level, width=width)
+            assert full_motion_counts(old, previous, step) == dict.fromkeys(CAMERAS, 0)
+            feed(worker, step)
+            previous = step
+        assert full_motion_counts(old, previous, ring) == dict.fromkeys(CAMERAS, 0)
+    feed(worker, changed, 18)
+    assert terminal(worker) is None, terminal(worker)
+    assert "candidate" not in subject._recapture
+    monkeypatch.setattr(live.ReferenceRecapture, "TIMEOUT_S", 0.0)
+    assert finish(worker, changed)["state"] == "failed"
+    assert subject._machine is old and not subject._reference_confirmed
+    no_new_empty(worker, before)
+
+
+def test_r3_one_mask_per_calibration_for_the_entire_recapture(start_worker, board, blocked_veto, monkeypatch):
+    worker, subject = start_worker()
+    built = []
+    build = RecaptureMotion._build_region
+
+    def count(motion, calibration, shape, reduced_shape):
+        built.append(calibration.camera_id)
+        return build(motion, calibration, shape, reduced_shape)
+
+    monkeypatch.setattr(RecaptureMotion, "_build_region", count)
+    archive_before_final_frame(worker, subject, board[1], blocked_veto)
+    assert finish(worker, board[1])["state"] == "succeeded"
+    assert sorted(built) == sorted(CAMERAS)
+    assert subject._reference_confirmed
+
+
+def test_r3_mask_build_keeps_camera_reads_and_rebind_available(start_worker, board, monkeypatch):
+    worker, subject = start_worker()
+    old, before = subject._machine, len(worker.messages())
+    entered, release = threading.Event(), threading.Event()
+    build = RecaptureMotion._build_region
+
+    def slow(motion, calibration, shape, reduced_shape):
+        entered.set()
+        assert release.wait(5)
+        return build(motion, calibration, shape, reduced_shape)
+
+    monkeypatch.setattr(RecaptureMotion, "_build_region", slow)
+    try:
+        request(worker)
+        for _ in range(3):
+            worker.feed_at += 0.125
+            worker.source.push(worker.feed_at, board[1])
+        assert entered.wait(2)
+        taken = len(worker.source.taken)
+        for _ in range(3):
+            worker.feed_at += 0.125
+            worker.source.push(worker.feed_at, board[1])
+        wait_until(lambda: len(worker.source.taken) >= taken + 3, "Kamerasätze während Maskenaufbau", timeout=1)
+        worker.send(type="bind", binding=2)
+        wait_until(lambda: subject._binding == 2, "Bindung während Maskenaufbau übernommen", timeout=1)
+        assert terminal(worker)["state"] == "failed"
+        assert subject._machine is old and not subject._reference_confirmed
+        no_new_empty(worker, before)
+    finally:
+        release.set()
 
 
 def motion_measurements(done, stage):
