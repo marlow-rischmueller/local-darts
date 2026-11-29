@@ -882,7 +882,6 @@ class LiveBridge:
         with self._lock:
             run.note_ready(False)
             retiring = run.retiring
-            self._run = None
             self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
             target = self._attached if run.match_id == self._attached else None
         if run.proc.poll() is None:  # stdout zu, Prozess lebt noch
@@ -892,6 +891,8 @@ class LiveBridge:
         if run.stderr_thread is not None:
             run.stderr_thread.join(_TERMINATE_SECONDS)
         run.close()
+        with self._lock:
+            self._run = None
         if retiring:
             return True
         self._publish_status(reason="Worker beendet", cameras={}, notice="worker_ausfall")

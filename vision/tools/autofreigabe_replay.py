@@ -22,6 +22,7 @@ from pk16j_replay import associate, digest, load_rules, read_json, safe_child, t
 from localdarts_vision.calibration import CalibrationError, compensate
 from localdarts_vision.detection.machine import DetectionMachine, MachineConfig
 from localdarts_vision.live import REFERENCE_SETTLE_S
+from localdarts_vision.live_capture import read_capture_journal
 from localdarts_vision.reference_recapture import ReferenceRecapture
 
 CONFIG = MachineConfig()
@@ -154,12 +155,10 @@ def combine_labels(labels):
 def read_journal(path, sources):
     sources.record(path)
     events = defaultdict(list)
-    with path.open(encoding="utf-8") as stream:
-        for line in stream:
-            item = json.loads(line)
-            ref = item.get("message", {}).get("capture_ref") or {}
-            if ref.get("run_id") == path.parent.name and ref.get("capture_id"):
-                events[ref["capture_id"]].append(item)
+    for _, _, item in read_capture_journal(path):
+        ref = item.get("message", {}).get("capture_ref") or {}
+        if ref.get("run_id") == path.parent.name and ref.get("capture_id"):
+            events[ref["capture_id"]].append(item)
     return events
 
 
