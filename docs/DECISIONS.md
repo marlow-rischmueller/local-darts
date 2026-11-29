@@ -485,3 +485,15 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   HW1-Ursache) zählen dort nicht. Vorversuch `.local/hw1/bewegung_hochpass.py` (σ = 6 px im Viertelbild): A14 S15 39 % → 0 %.
   Objekte mit Kanten (Flight, Hand, Arm) zählen außerhalb weiter; Nachweis per synthetischem Flight-Test des Reviewers.
 - Verworfen: reine Maske (Review-B); 3D-Volumen (wirkungslos, Posenschätzung unsicher); Hochpass überall (ändert Verhalten auf dem Board ohne Bedarf).
+
+## E-91 (29.11.2026, Nutzer/Manager): HW1-Folgerungen und Arbeitsweise während der Abwesenheit des Nutzers
+- **M1 abgelehnt** (Leerbild ohne Nutzerbestätigung automatisch freigeben): Objektveto übersieht Darts im Zahlenring/Surround
+  (HW1 A7/A8 0 % gesperrt, `docs/analysen/bericht-2026-11-28-hw1.md`). Manuelle Leerbildbestätigung bleibt Pflicht (Nutzerfreigabe 28.11.).
+- **P1.3 ohne eigenes Paket:** Raumlicht stört nicht, Board-Licht aus sperrt sicher; nur der Licht-Hinweis ist Teil von L1.
+- **L1-Grundansatz:** Bewegung für die Ruhebarriere nur in Board-Umgebung (260 mm + 30 px) voll, außerhalb nach E-90. Verworfen:
+  nur das Vergleichsintervall ändern (HW1-Hintergrundbewegung bleibt bei 2,6 s in 4–39 % der Paare).
+- **Bis zur Rückkehr des Nutzers (Abend 29.11.):** Entwicklung eigenständig nach Plan (L1 → T5 → U1 → F3.4/B2.5 → hardwarefreie
+  Teile F3.5b/F3.6/F3.7b → F3.1b/F3.2b/F3.9/F3.10). Codex-5h-Limit: abwarten, gleiche Session fortsetzen. **Erneutes
+  Codex-Wochenlimit:** abweichend von E-87 ohne Rückfrage Claude-Subagenten nach E-77 (Sonnet überschaubar, Opus kritisch/Review,
+  Review getrennt) – vom Nutzer am 28.11. angekündigt und nicht widersprochen. Hardwaretests weiter nur nach Bereitschaftsmeldung.
+
