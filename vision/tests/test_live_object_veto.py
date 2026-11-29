@@ -154,7 +154,7 @@ def test_r3_number_ring_dart_never_becomes_empty_reference(start_worker, board, 
         for level in range(4, contrast, 4):
             step = number_ring_change(empty, contrast=level, width=width)
             assert full_motion_counts(old, previous, step) == dict.fromkeys(CAMERAS, 0)
-            feed(worker, step)
+            feed(worker, step, dt=0.0625)
             previous = step
         assert full_motion_counts(old, previous, ring) == dict.fromkeys(CAMERAS, 0)
     feed(worker, changed, 18)
@@ -195,7 +195,8 @@ def test_r3_mask_build_keeps_camera_reads_and_rebind_available(start_worker, boa
 
     monkeypatch.setattr(RecaptureMotion, "_build_region", slow)
     try:
-        request(worker)
+        worker.send(type="reference_recapture", binding=1, request_id=REQUEST, confirmed=True)
+        wait_until(lambda: subject._recapture is not None, "Aufnahme zur Maskenberechnung angenommen", timeout=2)
         for _ in range(3):
             worker.feed_at += 0.125
             worker.source.push(worker.feed_at, board[1])
