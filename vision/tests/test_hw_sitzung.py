@@ -386,7 +386,8 @@ def test_interrupt_signal_during_drain(fake, monkeypatch):
     assert attempts[0]["image_count"] == 15
 
 
-def test_drain_timeout_leaves_session_closed_to_late_writers(fake, monkeypatch):
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_drain_timeout_leaves_session_closed_to_late_writers(fake, monkeypatch, interrupted):
     entered = threading.Event()
     release = threading.Event()
     done = threading.Event()
@@ -405,11 +406,16 @@ def test_drain_timeout_leaves_session_closed_to_late_writers(fake, monkeypatch):
     monkeypatch.setattr(hw.SampleWriter, "_write", stuck)
     monkeypatch.setattr(hw, "DRAIN_TIMEOUT_S", 0.2)
     try:
-        assert fake.run("") == 1
+        if interrupted:
+            fake.rig.interrupt_at = 100.6
+        assert fake.run("") == (130 if interrupted else 1)
         assert entered.is_set()
         session, metadata, attempts = read_session(fake)
-        assert metadata["status"] == "incomplete"
-        assert attempts[0]["status"] == "failed" and "nicht geleert" in attempts[0]["error"]
+        if interrupted:
+            assert metadata["status"] == attempts[0]["status"] == "interrupted"
+        else:
+            assert metadata["status"] == "incomplete"
+            assert attempts[0]["status"] == "failed" and "nicht geleert" in attempts[0]["error"]
         assert 1 not in {sample["index"] for sample in attempts[0]["samples"]}
     finally:
         release.set()

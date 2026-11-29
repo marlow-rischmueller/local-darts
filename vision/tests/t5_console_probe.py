@@ -12,11 +12,27 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from ctypes import wintypes
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 CREATE_SUSPENDED = 4
 SYNCHRONIZE = 0x00100000
+
+
+class JobAccounting(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_int64) for name in ("user_time", "kernel_time", "period_user_time",
+                                                    "period_kernel_time")] + [
+        (name, wintypes.DWORD) for name in ("page_faults", "total", "active", "terminated")
+    ]
+
+
+def active_processes(job):
+    query = job.kernel.QueryInformationJobObject
+    query.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p)
+    counts = JobAccounting()
+    assert query(job.handle, 1, ctypes.byref(counts), ctypes.sizeof(counts), None)
+    return counts.active
 
 
 def run_probe(tmp_path, target, event, mode):
@@ -46,6 +62,19 @@ def image_hashes(root):
             for p in root.glob("hw1/*/images/A1/*/*/*/*.png")}
 
 
+def send_control(kernel, child, event):
+    if event == "close":
+        kernel.GetConsoleWindow.restype = wintypes.HWND
+        window = kernel.GetConsoleWindow()
+        assert window and kernel.FreeConsole()
+        post_message = ctypes.WinDLL("user32", use_last_error=True).PostMessageW
+        post_message.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        assert post_message(window, 0x10, 0, 0)  # WM_CLOSE on the isolated console
+    else:
+        assert kernel.GenerateConsoleCtrlEvent(1 if event == "break" else 0,
+                                               child.pid if event == "break" else 0)
+
+
 def probe(python, tmp_path, target, event, mode):
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     handler = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_ulong)(lambda _: 1)
@@ -61,6 +90,7 @@ def probe(python, tmp_path, target, event, mode):
     env.pop("LOCALDARTS_VISION_PYTHON", None)
     tracked = {}
     child = None
+    use_worker = mode in ("slow-worker", "hung-worker", "blocked-server", "spawn-gap")
 
     def track(name, pid):
         tracked[name] = _winapi.OpenProcess(SYNCHRONIZE, False, pid)
@@ -82,14 +112,19 @@ def probe(python, tmp_path, target, event, mode):
                 cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                        str(ROOT / "tools/Start-Live501.ps1"), "-Port", str(port),
                        "-DataRoot", str(data), "-LogDir", str(tmp_path / "logs")]
+                if mode == "browser-wait":
+                    env["LOCALDARTS_TEST_HEALTH"] = "down"
+                    cmd.append("-OpenBrowser")
             else:
                 # Run the interpreter itself so CTRL_BREAK targets the CLI, independent of the
                 # venv redirector's signal behavior. The worker still uses the venv redirector.
-                env["__PYVENV_LAUNCHER__"] = python
+                interpreter = python if mode == "venv-manual" else sys._base_executable
+                if interpreter != python:
+                    env["__PYVENV_LAUNCHER__"] = python
                 entry = (["-c", (tmp_path / "blocked_server.py").read_text(encoding="utf-8")]
-                         if mode == "blocked-server" else ["-m", "localdarts.server"])
-                cmd = [sys._base_executable, *entry, "--data-dir", str(data), "--port", str(port)]
-                if mode != "manual":
+                         if mode in ("blocked-server", "spawn-gap") else ["-m", "localdarts.server"])
+                cmd = [interpreter, *entry, "--data-dir", str(data), "--port", str(port)]
+                if use_worker:
                     cmd += ["--live-worker-arg=" + value for value in
                             (python, str(tmp_path / "fake_worker.py"), str(tmp_path), mode)]
 
@@ -115,23 +150,30 @@ def probe(python, tmp_path, target, event, mode):
 
                 server = wait_for(healthy, child)
                 track("server", int(server[1]))
-                if mode != "manual":
-                    for name in ("worker", "grandchild"):
+                if use_worker:
+                    worker_processes = ("worker-launcher",) if mode == "spawn-gap" else (
+                        "worker-launcher", "worker", "grandchild"
+                    )
+                    for name in worker_processes:
                         pid_file = tmp_path / f"{name}.pid"
                         pid = wait_for(lambda: pid_file.read_text() if pid_file.exists() else "", child)
                         track(name, int(pid))
 
             start = time.monotonic()
-            assert kernel.GenerateConsoleCtrlEvent(1 if event == "break" else 0,
-                                                   child.pid if event == "break" else 0)
+            send_control(kernel, child, event)
             try:
                 code = child.wait(timeout=4.99 if target != "hw1" else 2)
             except subprocess.TimeoutExpired:
                 code = None
+            alive = [name for name, handle in tracked.items()
+                     if _winapi.WaitForSingleObject(handle, max(0, int((start + 4.99 - time.monotonic()) * 1000)))
+                     != _winapi.WAIT_OBJECT_0]
+            active = active_processes(job)
+            while active and code is not None and time.monotonic() < start + 4.98:
+                time.sleep(0.01)
+                active = active_processes(job)
             result = {
-                "exit": code, "elapsed": time.monotonic() - start, "log": log(),
-                "alive": [name for name, handle in tracked.items()
-                          if _winapi.WaitForSingleObject(handle, 0) != _winapi.WAIT_OBJECT_0],
+                "exit": code, "elapsed": time.monotonic() - start, "log": log(), "alive": alive, "active": active,
                 "stop": (tmp_path / "stop").exists(), "released": (tmp_path / "released").exists(),
             }
             if target == "hw1":
