@@ -52,8 +52,9 @@ def start_worker(tmp_path, monkeypatch, board):
 
     monkeypatch.setattr(live._Worker, "_run", observe)
 
-    def start(*, reference=None, calibration=None, confirmed=False, binding=1):
+    def start(*, reference=None, calibration=None, confirmed=False, binding=1, real_sleep=False):
         worker = Worker(monkeypatch, calibration or board[0], confirmed=confirmed,
+                        real_sleep=real_sleep,
                         extra_args=["--test-data-dir", str(tmp_path / "captures")])
         workers.append(worker)
         worker.start()
@@ -989,7 +990,8 @@ def frames_for_case(calibration, frames, replay_case):
 
 def test_v1_occupied_capture_never_installs_as_reference(start_worker, board, occupied_case):
     calibration, occupied = frames_for_case(board[0], board[2], occupied_case)
-    worker, subject = start_worker(reference=occupied, calibration=calibration)
+    # Das echte Veto läuft parallel zu den Kameravergleichen. Der synthetische Fall nutzt den Live-Takt.
+    worker, subject = start_worker(reference=occupied, calibration=calibration, real_sleep=occupied_case is None)
     machine, before = subject._machine, len(worker.messages())
     request(worker)
     feed(worker, occupied, 10)
