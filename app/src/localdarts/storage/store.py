@@ -123,6 +123,10 @@ _INSERT_ANNOTATION = (
 )
 _MAX_ANNOTATION_JSON = 65_536
 _INSERT ="INSERT INTO events (match_id, seq, type, at, command_id, data_json) VALUES (?,?,?,?,?,?)"
+_FINISHED_MATCH_PREFIX = "match_finished:"
+_SAVE_FINISHED_MATCH = (
+    "INSERT INTO schema_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+)
 
 
 class StorageError(Exception):
@@ -601,7 +605,7 @@ class EventStore:
     def delete_profile(self, profile_id: str, at: float) -> None:
         self._transaction(lambda conn: profiles.delete_profile(conn, profile_id, at))
 
-    def append(self, match_id: str, events: Sequence[Event]) -> None:
+    def append(self, match_id: str, events: Sequence[Event], *, match_finished: bool = False) -> None:
         if not events:
             # Store-Zustand und Match-Existenz gelten auch fuer den leeren Stapel.
             self._db()
@@ -618,6 +622,8 @@ class EventStore:
                 if event.seq != last + 1 + index:
                     raise StorageError(f"seq {event.seq} passt nicht (erwartet {last + 1 + index})")
             conn.executemany(_INSERT, rows)
+            if match_finished:
+                conn.execute(_SAVE_FINISHED_MATCH, (_FINISHED_MATCH_PREFIX + match_id, str(events[-1].seq)))
 
         self._transaction(work)
 
@@ -717,5 +723,29 @@ class EventStore:
         return tuple(result)
 
     def unfinished_matches(self) -> tuple[str, ...]:
-        done = (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN)
-        return tuple(s.match_id for s in self.list_matches() if s.status not in done)
+        with self._lock:
+            candidates = self._read(
+                """
+                SELECT m.match_id, e.seq
+                FROM matches m
+                LEFT JOIN events e ON e.match_id = m.match_id AND e.seq = (
+                    SELECT seq FROM events
+                    WHERE match_id = m.match_id AND type <> ?
+                    ORDER BY seq DESC LIMIT 1
+                )
+                LEFT JOIN schema_meta finished ON finished.key = ? || m.match_id
+                WHERE e.seq IS NULL OR (e.type <> ? AND finished.value IS NOT CAST(e.seq AS TEXT))
+                ORDER BY m.rowid
+                """,
+                (EventType.COMMAND_REJECTED, _FINISHED_MATCH_PREFIX, EventType.MATCH_ABORTED),
+            )
+            unfinished, finished = [], []
+            for match_id, seq in candidates:
+                status = self.load_match(match_id).state().status
+                if status is MatchStatus.BEENDET:
+                    finished.append((_FINISHED_MATCH_PREFIX + match_id, str(seq)))
+                elif status is not MatchStatus.ABGEBROCHEN:
+                    unfinished.append(match_id)
+            if finished:
+                self._transaction(lambda conn: conn.executemany(_SAVE_FINISHED_MATCH, finished))
+            return tuple(unfinished)

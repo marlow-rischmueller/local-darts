@@ -258,6 +258,7 @@ async function loadState() {
   else if (r.code === 404) {
     $("game").hidden = false;
     $("start").hidden = true;
+    $("go-home").hidden = false;
     show($("notice"), "Spiel nicht gefunden");
   }
   return r.code;
@@ -626,6 +627,7 @@ function render() {
   app.vm = vm;
   $("start").hidden = true;
   $("game").hidden = false;
+  $("go-home").hidden = false;
   // PK-19a: angezeigte Spielrevision für den Bestätigungsbereich (Abgleich nach Spieländerungen); nur Anzeige.
   $("game").dataset.revision = String(app.state.revision);
   // Avoid re-announcing unchanged instructions when a duplicate state arrives.
@@ -1349,6 +1351,7 @@ function returnToStart(finishedMatchId = null) {
   history.replaceState(null, "", location.pathname || "/");
   $("game").hidden = true;
   $("start").hidden = false;
+  $("go-home").hidden = true;
   setConn(true, "Bereit");
   profilesUI.refreshStart();
   loadResumable();
@@ -1608,9 +1611,16 @@ async function loadResumable() {
       const b = el("button", "resume-btn", `Fortsetzen: ${m.players.join(", ")}`);
       b.type = "button";
       b.addEventListener("click", async () => {
-        const rr = await api("POST", `/api/matches/${encodeURIComponent(m.match_id)}/resume`, {});
-        if (rr.code === 200) enterMatch(m.match_id);
-        else show($("start-msg"), "Spiel konnte nicht fortgesetzt werden.");
+        try {
+          const rr = await api("POST", `/api/matches/${encodeURIComponent(m.match_id)}/resume`, {});
+          if (rr.code === 200) {
+            show($("start-msg"), "");
+            enterMatch(m.match_id);
+            return;
+          }
+        } catch { /* Die Liste auch nach einem Transportfehler neu laden. */ }
+        show($("start-msg"), "Spiel konnte nicht fortgesetzt werden.");
+        await loadResumable();
       });
       li.append(b);
       list.append(li);
