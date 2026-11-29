@@ -45,6 +45,7 @@ CAPTURE_SKIPPED_LIMIT = "ambiguity_capture_limit"  # PK-19c: Worker-Zeile `captu
 _STOP_DELIVERY_SECONDS = 1.0
 _WORKER_STOP_GRACE_SECONDS = 4.0  # 0.75 s Kamerafreigabe + 3 s Schreibfrist (E-85)
 _TERMINATE_SECONDS = 2.0
+_TASKKILL_SECONDS = 0.60
 _POLL_SECONDS = 0.01
 _SNAPSHOT_TIMEOUT = 2.0
 _SNAPSHOT_EXPIRED = "Zeitüberschreitung beim Abrufen der Kamerabilder."
@@ -79,9 +80,8 @@ def _popen(command: list[str]) -> subprocess.Popen:
         return subprocess.Popen(command, **options)
 
     from .windows_job import CREATE_SUSPENDED, WindowsWorkerJob, resume_process
-    from .windows_tree import WindowsProcessTree
 
-    tree = None
+    job = None
     proc = None
     try:
         # Assign before the venv redirector can create the real worker. The console only
@@ -91,19 +91,20 @@ def _popen(command: list[str]) -> subprocess.Popen:
             creationflags=subprocess.CREATE_NO_WINDOW | CREATE_SUSPENDED, **options,
         )
         try:
-            tree = WindowsWorkerJob()
-            tree.attach_and_resume(proc)
+            job = WindowsWorkerJob()
+            job.attach_and_resume(proc)
         except OSError as exc:
-            if tree is not None:
-                tree.close()
-            log.warning("Live-Worker startet ohne Job-Objekt: %s", exc)
-            tree = WindowsProcessTree(proc.pid, int(proc._handle), terminate_root=True)
+            if job is not None:
+                job.close()
+            log.warning("Live-Worker startet ohne Job-Objekt (%s). Beenden per taskkill. Enkel können verbleiben.", exc)
+            proc._localdarts_job_failed = True
             resume_process(proc)
-        proc._localdarts_tree = tree
+        else:
+            proc._localdarts_job = job
         return proc
     except BaseException:
-        if tree is not None:
-            tree.close()
+        if job is not None:
+            job.close()
         if proc is not None:
             if proc.poll() is None:
                 proc.kill()
@@ -112,9 +113,30 @@ def _popen(command: list[str]) -> subprocess.Popen:
         raise
 
 
-def _close_worker_tree(proc) -> bool:
-    if tree := getattr(proc, "_localdarts_tree", None):
-        tree.close()
+def _kill_without_job(proc, timeout: float = _TASKKILL_SECONDS) -> None:
+    if proc.poll() is not None:
+        return
+    taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
+    try:
+        result = subprocess.run(
+            [str(taskkill), "/T", "/F", "/PID", str(proc.pid)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW, timeout=timeout,
+        )
+        if result.returncode == 0:
+            return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if proc.poll() is None:
+        proc.kill()
+
+
+def _close_worker_tree(proc, taskkill_timeout: float = _TASKKILL_SECONDS) -> bool:
+    if job := getattr(proc, "_localdarts_job", None):
+        job.close()
+        return True
+    if getattr(proc, "_localdarts_job_failed", False):
+        _kill_without_job(proc, taskkill_timeout)
         return True
     return False
 
@@ -274,10 +296,12 @@ def _shut_down(run: _Run, grace: float, deadline: float | None = None) -> None:
 
     run.stop_written.wait(remaining(_STOP_DELIVERY_SECONDS))
     try:
+        if deadline is not None and getattr(proc, "_localdarts_job_failed", False):
+            grace = min(grace, max(0, deadline - time.monotonic() - _TASKKILL_SECONDS))
         exited = _await_exit(proc, remaining(grace))
         if not exited:
             log.warning("Stoppfrist für Live-Worker erreicht; Prozessbaum wird beendet.")
-        if _close_worker_tree(proc):
+        if _close_worker_tree(proc, remaining(_TASKKILL_SECONDS)):
             _await_exit(proc, remaining(_TERMINATE_SECONDS))
             return
         if exited:
@@ -556,6 +580,12 @@ class LiveBridge:
             thread.join(timeout)
             if thread.is_alive():
                 log.error("Stoppfrist erreicht; Lese-Thread der Live-Bridge endet nicht.")
+
+    def kill_worker_without_job(self) -> None:
+        # Der CLI-Wächter darf auch bei blockierter Bridge auf den aktuellen Lauf zugreifen.
+        run = self._run
+        if run is not None and getattr(run.proc, "_localdarts_job_failed", False):
+            _kill_without_job(run.proc)
 
     def attach(self, match_id: str) -> bool:
         session = self._session(match_id) if self._command is not None else None

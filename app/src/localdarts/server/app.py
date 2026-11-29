@@ -311,6 +311,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     bridge = LiveBridge(settings.live_worker, matches.live_session, clock, spawn=live_spawn, on_change=live_changed,
                         on_capture=confirmations.link_capture)
+    if shutdown is not None:
+        shutdown.worker_cleanup = bridge.kill_worker_without_job
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):

@@ -1,8 +1,11 @@
 using System;
 using System.Diagnostics;
+using System.ComponentModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 public sealed class LocalDartsConsoleProcess : IDisposable
 {
@@ -18,6 +21,19 @@ public sealed class LocalDartsConsoleProcess : IDisposable
     private readonly object gate = new object();
     private bool disposed;
     private int explicitAbort;
+    private long cancelledAt;
+
+    // Leave time for taskkill and for the calling PowerShell script to exit within five seconds.
+    private const int ForceTreeAtMs = 4450;
+    private const int ExitByMs = 4750;
+
+    private sealed class ProcessExit : WaitHandle
+    {
+        public ProcessExit(Process process)
+        {
+            SafeWaitHandle = new SafeWaitHandle(process.Handle, false);
+        }
+    }
 
     public LocalDartsConsoleProcess()
     {
@@ -44,10 +60,11 @@ public sealed class LocalDartsConsoleProcess : IDisposable
                 return false;
             if (!closing)
                 Interlocked.Exchange(ref explicitAbort, 1);
+            Interlocked.CompareExchange(ref cancelledAt, Stopwatch.GetTimestamp(), 0);
             cancellation.Set();
         }
         if (closing)
-            finished.Wait(4700);
+            finished.Wait(ExitByMs);
         return true;
     }
 
@@ -56,6 +73,41 @@ public sealed class LocalDartsConsoleProcess : IDisposable
         // Windows CommandLineToArgvW escaping, including a trailing backslash.
         string escapedQuotes = Regex.Replace(value, @"(\\*)""", "$1$1\\\"");
         return "\"" + Regex.Replace(escapedQuotes, @"(\\+)$", "$1$1") + "\"";
+    }
+
+    private int Remaining(int limitMs)
+    {
+        long elapsed = Stopwatch.GetTimestamp() - Interlocked.Read(ref cancelledAt);
+        return Math.Max(0, limitMs - (int)(elapsed * 1000 / Stopwatch.Frequency));
+    }
+
+    private void KillTree(Process process)
+    {
+        if (process.HasExited)
+            return;
+        var command = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"),
+                                           "/T /F /PID " + process.Id);
+        command.UseShellExecute = false;
+        command.CreateNoWindow = true;
+        command.RedirectStandardOutput = true;
+        command.RedirectStandardError = true;
+        try
+        {
+            using (var killer = Process.Start(command))
+            {
+                if (!killer.WaitForExit(Remaining(ExitByMs)))
+                    killer.Kill();
+            }
+        }
+        catch (Win32Exception) { }
+        catch (InvalidOperationException) { }
+        if (!process.HasExited)
+        {
+            try { process.Kill(); }
+            catch (Win32Exception) { }
+            catch (InvalidOperationException) { }
+            process.WaitForExit(Remaining(ExitByMs));
+        }
     }
 
     public int Run(string python, string venvLauncher, string[] arguments)
@@ -70,8 +122,14 @@ public sealed class LocalDartsConsoleProcess : IDisposable
             return 130;
         // The event remains set even if the console signal arrived before Python attached.
         using (var process = Process.Start(start))
+        using (var exited = new ProcessExit(process))
         {
-            process.WaitForExit();
+            WaitHandle.WaitAny(new WaitHandle[] { exited, cancellation });
+            if (CancellationRequested && !process.WaitForExit(Remaining(ForceTreeAtMs)))
+            {
+                KillTree(process);
+                return 130;
+            }
             return Volatile.Read(ref explicitAbort) == 0 ? process.ExitCode : 130;
         }
     }

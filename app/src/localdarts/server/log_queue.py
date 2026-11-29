@@ -16,6 +16,16 @@ from uvicorn.logging import DefaultFormatter
 _QueuedRecord = tuple[logging.LogRecord, tuple[logging.Handler, ...]]
 
 
+class _LogFileHandler(logging.FileHandler):
+    def handleError(self, record: logging.LogRecord) -> None:
+        # Diagnose the write failure on the original stderr, outside the captured pipe.
+        try:
+            print(f"Schreibfehler im Serverprotokoll {self.baseFilename}: {sys.exception()}",
+                  file=self.error_stream, flush=True)
+        except (OSError, ValueError):
+            pass
+
+
 class _QueuedHandler(QueueHandler):
     def __init__(self, queue: Queue[_QueuedRecord], targets: tuple[logging.Handler, ...]) -> None:
         super().__init__(queue)
@@ -128,7 +138,7 @@ class _StderrCapture:
 
 def start_server_logging(*, capacity: int = 10_000, log_file: Path | None = None,
                          capture_stderr: bool = False) -> _ServerLogListener:
-    file_target = logging.FileHandler(log_file, encoding="utf-8") if log_file is not None else None
+    file_target = _LogFileHandler(log_file, encoding="utf-8") if log_file is not None else None
     queue: Queue[_QueuedRecord] = Queue(maxsize=capacity)
     root = logging.getLogger()
     capture = _StderrCapture() if capture_stderr and file_target is not None else None
@@ -147,6 +157,7 @@ def start_server_logging(*, capacity: int = 10_000, log_file: Path | None = None
     listener = _ServerLogListener(queue, root_queue, uvicorn_queue)
     file_queue = None
     if file_target is not None:
+        file_target.error_stream = console_stream if capture else sys.stderr
         file_target.setFormatter(DefaultFormatter(LOGGING_CONFIG["formatters"]["default"]["fmt"], use_colors=False))
         records = Queue(maxsize=capacity)
         file_queue = _QueuedHandler(records, (file_target,))
