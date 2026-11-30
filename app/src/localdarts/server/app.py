@@ -34,7 +34,7 @@ from .backups import CHECK_INTERVAL_S, Backups
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
 from .data_dir_lock import lock_data_dir
 from .exports import Exports
-from .report import build_report, profile_statistics, report_filename, statistics_csv, statistics_from_events
+from .report import camera_assignment_path, profile_statistics, report_filename, statistics_csv, statistics_from_events
 from .schemas import (
     ANNOTATION, COMMAND, CalibrationActivateRequest, CalibrationCaptureRequest, DeleteProfile, EmptyGuestName,
     NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
@@ -119,7 +119,7 @@ class Matches:
         with self._lock:
             self.view(match_id)  # Unknown match returns 404, never an empty report.
             events = self.store.load_events(match_id)
-        return build_report(events)
+        return self.exports.build_report(events)
 
     def statistics(self, match_id: str) -> dict:
         with self._lock:
@@ -374,7 +374,8 @@ def create_app(
 def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Callable | None,
                 store: EventStore, data_dir_lock: BinaryIO, shutdown: Shutdown | None,
                 backups: Backups, backup_interval: float) -> FastAPI:
-    exports = Exports(store, clock, settings.data_dir / "reports", settings.data_dir / EXPORT_DIR)
+    exports = Exports(store, clock, settings.data_dir / "reports", settings.data_dir / EXPORT_DIR,
+                      camera_assignment=camera_assignment_path(settings.live_worker))
     matches = Matches(store, Hub(), clock, exports)
     confirmations = Confirmations(store, clock, lambda match_id: exports.request(match_id, report_changed=False))
 
@@ -382,7 +383,7 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         if match_id is not None and (not live["enabled"] or live["attached_match"] == match_id):
             return live
         fields = ("enabled", "running", "ready", "standby", "reason", "cameras", "calibration",
-                  "calibration_job", "previous_calibration_dir")
+                  "metrics", "server_metrics", "calibration_job", "previous_calibration_dir")
         return {field: live[field] for field in fields}
 
     def live_changed(kind: str, match_id: str | None) -> None:
@@ -395,6 +396,7 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
                 public_live = live_for_match(live, None)
                 # Fremde Ansichten erhalten nach der Bindung keine weiteren Kamera-Updates.
                 public_live["cameras"] = {}
+                public_live["metrics"] = None
                 matches.hub.publish(None, {"type": "live", "live": public_live}, exclude_match_id=match_id)
             elif match_id is not None or live["standby"]:
                 matches.hub.publish(match_id, {"type": "live", "live": live_for_match(live, match_id)})

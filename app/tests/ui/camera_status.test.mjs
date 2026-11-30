@@ -40,6 +40,21 @@ test("FPS fehlend oder ungültig ergibt Strich", () => {
   assert.deepEqual(rows.map((r) => r.fps), ["–", "–", "–"]);
 });
 
+test("Aussetzer werden je Kamera als ganze Zahl einschließlich Null angezeigt", () => {
+  const live = { cameras: { a: {}, b: {}, c: {}, d: {}, e: {} }, metrics: { cameras: {
+    a: { dropouts: 0 }, b: { dropouts: 3 }, c: { dropouts: null }, d: { dropouts: -1 }, e: { dropouts: 1.1 },
+  } } };
+  assert.deepEqual(cameraRows(live, {}, 0).map((row) => row.dropouts), ["0", "3", "–", "–", "–"]);
+  assert.equal(cameraRows({ cameras: { a: {} } }, {}, 0)[0].dropouts, "–");
+});
+
+test("Worker und Server zeigen CPU und RAM mit fehlenden Werten als Strich", () => {
+  const live = { metrics: { cpu_percent: 125.5, rss_mb: 0 }, server_metrics: { cpu_percent: null, rss_mb: 48.75 } };
+  assert.deepEqual(logic.cameraProcessRows(live), ["Worker · CPU 125,5 % · RAM 0 MB", "Server · CPU – · RAM 48,8 MB"]);
+  assert.deepEqual(logic.cameraProcessRows({ metrics: { cpu_percent: -1, rss_mb: Infinity } }),
+    ["Worker · CPU – · RAM –", "Server · CPU – · RAM –"]);
+});
+
 test("Zeit seit letzter Statusänderung", () => {
   let since = trackCameras({}, { cameras: { a: { status: "FRISCH" } } }, 1000);
   assert.equal(cameraRows({ cameras: { a: { status: "FRISCH" } } }, since, 1000)[0].since, "gerade eben");

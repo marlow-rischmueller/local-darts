@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 
 import numpy as np
 
@@ -48,6 +49,8 @@ class IdentifiedRigSource:
         self._last_identify: float | None = None
         self._seen_generations: dict[int, int | None] | None = None  # Stand der letzten Auslieferung
         self.identity_note = ""
+        # Letzter bestätigter Stand. Jede Bestätigung ersetzt das Dict, auch bei gleichen Indizes.
+        self.camera_assignment: dict[str, dict] | None = None
 
     def start(self) -> None:
         self._rig.start()
@@ -86,6 +89,12 @@ class IdentifiedRigSource:
                                 and (self._last_stamp is None or generations != seen or
                                      all(t > old for t, old in zip(stamp, self._last_stamp))))
                     if advances and not self._stop.is_set():
+                        if generations != seen:
+                            at = datetime.now(UTC).isoformat()
+                            self.camera_assignment = {
+                                camera: {"device_index": device, "device_name": None, "source": "identity", "at": at}
+                                for camera, device in self._assignment.items()
+                            }
                         self._last_stamp = stamp
                         self._seen_generations = generations
                         if outage:
@@ -105,7 +114,8 @@ class IdentifiedRigSource:
                 state = UNCONFIRMED
             fps = entry.get("fps")
             result[names.get(device, f"device_{device}")] = {
-                "status": state, "fps": float(fps) if isinstance(fps, (int, float)) else 0.0}
+                "status": state, "fps": float(fps) if isinstance(fps, (int, float)) else 0.0,
+                "dropouts": entry.get("dropouts")}
         return result
 
     def _check_identity(self, raw: dict[int, tuple[np.ndarray, float]], generations: dict[int, int | None]) -> bool:

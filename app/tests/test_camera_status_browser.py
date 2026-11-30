@@ -38,6 +38,9 @@ def test_camera_panel_collapsed_by_default_and_shows_simulated_live(page, server
     assert page.js("document.getElementById('diagnostics').open") is False
     live = {"enabled": True, "ready": False, "automation": "gestoppt", "reason": "Kamera cam2 liefert kein Bild",
             "calibration": "kal-1",
+            "metrics": {"cpu_percent": 125.5, "rss_mb": None,
+                        "cameras": {"cam1": {"dropouts": 0}, "cam2": {"dropouts": 2}}},
+            "server_metrics": {"cpu_percent": 0, "rss_mb": 48.5},
             "cameras": {"cam1": {"status": "FRISCH", "fps": 29.9}, "cam2": {"status": "SCHWARZ", "fps": 0},
                         "cam3": {"status": "Wunder", "fps": 12}}}
     _deliver(page, {"type": "live", "live": live})
@@ -47,6 +50,10 @@ def test_camera_panel_collapsed_by_default_and_shows_simulated_live(page, server
     assert texts[0].startswith("cam1: OK (frisches Bild) · 29.9 FPS")
     assert texts[1].startswith("cam2: Schwarzes Bild · 0.0 FPS")
     assert texts[2].startswith("cam3: Unbekannt: Wunder")
+    assert [row.rsplit(" · ", 1)[1] for row in texts] == ["Aussetzer 0", "Aussetzer 2", "Aussetzer –"]
+    diagnostic = page.js("document.getElementById('camera-status').innerText")
+    assert "Worker · CPU 125,5 % · RAM –" in diagnostic
+    assert "Server · CPU 0 % · RAM 48,5 MB" in diagnostic
     overall = page.js("document.getElementById('camera-overall').textContent")
     assert overall == "Erkennung gesperrt: Kamera cam2 liefert kein Bild · Kalibrierung: kal-1"
     assert page.js("document.getElementById('camera-overall').getClientRects().length > 0")
@@ -65,7 +72,7 @@ def test_collapsed_camera_panel_does_not_shift_layout_when_cameras_change(page, 
     page.cdp("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
     probe = "[...document.querySelectorAll('.card, .dartboard, #turn-status, #camera-status')].map(n => { const r = n.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; })"
     before = page.js(probe)
-    _deliver(page, {"type": "live", "live": {**base, "cameras": {
+    _deliver(page, {"type": "live", "live": {**base, "metrics": {"cpu_percent": 100, "rss_mb": 128}, "cameras": {
         "cam1": {"status": "FRISCH", "fps": 30}, "cam2": {"status": "SCHWARZ", "fps": 0},
         "cam3": {"status": "AUSGEFALLEN", "fps": 0}}}})
     page.wait("document.querySelectorAll('#camera-list li').length === 3")

@@ -396,15 +396,28 @@ export function cameraRows(live, tracked, nowMs) {
     const known = CAMERA_TEXT[status];
     const fps = entry && typeof entry.fps === "number" && Number.isFinite(entry.fps) && entry.fps >= 0
       ? entry.fps.toFixed(1) : "–";
+    const dropouts = live?.metrics?.cameras?.[id]?.dropouts;
     const seen = tracked && tracked[id];
     return {
       id,
       text: known ? known[0] : `Unbekannt: ${status || "(kein Status)"}`,
       ok: known ? known[1] : false,
       fps,
+      dropouts: Number.isInteger(dropouts) && dropouts >= 0 ? String(dropouts) : "–",
       since: seen && seen.status === status ? sinceText(nowMs - seen.at) : "–",
     };
   });
+}
+
+const PROCESS_NUMBER = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
+
+function processValue(value, unit) {
+  return Number.isFinite(value) && value >= 0 ? `${PROCESS_NUMBER.format(value)} ${unit}` : "–";
+}
+
+export function cameraProcessRows(live) {
+  return [["Worker", live?.metrics], ["Server", live?.server_metrics]].map(([label, metrics]) =>
+    `${label} · CPU ${processValue(metrics?.cpu_percent, "%")} · RAM ${processValue(metrics?.rss_mb, "MB")}`);
 }
 
 export function cameraOverall(live) {
