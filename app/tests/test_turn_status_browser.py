@@ -9,6 +9,30 @@ from test_ui_flows import call, edge, page, server  # noqa: F401
 pytestmark = pytest.mark.browser
 
 
+def test_manual_next_sits_under_visit_and_advances_the_turn(page, server):
+    initial = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})
+    mid = initial["match_id"]
+    for number in range(1, 4):
+        call(server, "POST", f"/api/matches/{mid}/commands", {
+            "type": "record_dart", "command_id": f"manual-next-dart-{number}",
+            "visit_id": initial["current_visit_id"], "segment": "S20",
+        })
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.getElementById('turn-status').textContent.includes('Bitte Darts entfernen')")
+    assert page.js("""(() => {
+        const next = document.getElementById('next');
+        const visit = document.getElementById('visit');
+        const box = next.getBoundingClientRect();
+        const slots = document.getElementById('slots').getBoundingClientRect();
+        const sum = document.getElementById('sum').getBoundingClientRect();
+        return visit.contains(next) && !next.disabled && box.height > 0
+            && box.top >= Math.max(slots.bottom, sum.bottom);
+    })()""")
+    page.click("#next")
+    page.wait("document.querySelector('.card.active .name').textContent.includes('Ben')")
+    assert call(server, "GET", f"/api/matches/{mid}")["scores"]["Anna"] == 441
+
+
 def test_replaced_match_announces_abortion_on_its_open_screen(page, server):
     old = call(server, "POST", "/api/matches", {"players": ["Anna"]})
     page.goto(f"{server}/?match={old['match_id']}")

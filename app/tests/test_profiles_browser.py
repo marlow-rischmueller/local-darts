@@ -35,6 +35,36 @@ def started_config(page, server):
     return call(server, "GET", f"/api/matches/{mid}/config")
 
 
+def test_start_actions_prioritize_the_last_lineup_and_hide_unavailable_profile_rules(page, server):
+    anna = call(server, "POST", "/api/profiles", {"name": "Anna"})
+    open_start(page, server)
+    visible_actions = """[...document.querySelectorAll('.setup-actions button')]
+        .filter(button => button.getClientRects().length)
+        .map(button => [button.id, button.classList.contains('primary')])"""
+    assert page.js(visible_actions) == [["start-play", True], ["profiles-open", False]]
+
+    set_field(page, "#new [name=profile1]", "bot:60")
+    assert page.js(visible_actions) == [["start-play", True], ["profiles-open", False]]
+    set_field(page, "#new [name=profile1]", anna["profile_id"])
+    assert page.js(visible_actions) == [
+        ["start-play", True], ["start-preferred", False], ["profiles-open", False],
+    ]
+    set_field(page, "#new [name=p2]", "Ben")
+    page.click("#start-play")
+    started_config(page, server)
+
+    page.click("#go-home")
+    page.wait("!document.getElementById('start').hidden && document.getElementById('start-last').getClientRects().length")
+    assert page.js(visible_actions)[:2] == [["start-last", True], ["start-play", False]]
+    assert page.js("""(() => {
+        const button = document.getElementById('start-last');
+        const summary = document.getElementById(button.getAttribute('aria-describedby'));
+        const buttonRect = button.getBoundingClientRect();
+        const summaryRect = summary.getBoundingClientRect();
+        return summaryRect.height > 0 && summaryRect.top >= buttonRect.bottom && summary.textContent.trim();
+    })()""") == "Anna, Ben · 501 · Double Out"
+
+
 def test_team_cards_share_score_and_last_setup_restores_membership_after_rename(page, server):
     anna = call(server, "POST", "/api/profiles", {"name": "Anna"})
     open_start(page, server)
