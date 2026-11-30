@@ -164,6 +164,33 @@ exit $LASTEXITCODE
     assert "Exitcode 23" in log_file.read_text(encoding="utf-8-sig")
 
 
+def test_start_passes_backup_paths_alongside_t5_log_file(tmp_path):
+    script = r"""
+Add-Type @'
+using System;
+public class LocalDartsConsoleProcess : IDisposable {
+    public int Run(string python, string launcher, string[] arguments) {
+        Console.WriteLine(String.Join("\n", arguments));
+        return 0;
+    }
+    public void Dispose() {}
+}
+'@
+& START -DataRoot $args[0] -LogDir $args[1] -CalibrationDir $args[2]
+exit $LASTEXITCODE
+""".replace("START", ps_literal(START))
+    live = tmp_path / "live501"
+    logs = tmp_path / "logs"
+    calibration = tmp_path / "calibration" / "active"
+    result = powershell(tmp_path, script, live, logs, calibration)
+    assert_ok(result)
+    args = result.stdout.splitlines()
+    assert args[args.index("--data-dir") + 1] == str(live / "app")
+    assert args[args.index("--data-root") + 1] == str(tmp_path)
+    assert args[args.index("--calibration-dir") + 1] == str(calibration)
+    assert Path(args[args.index("--log-file") + 1]).parent == logs
+
+
 def test_log_rotation_keeps_newest_ten_and_foreign_files(tmp_path):
     logs = tmp_path / "logs"
     logs.mkdir()

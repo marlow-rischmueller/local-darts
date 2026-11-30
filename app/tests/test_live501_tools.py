@@ -19,6 +19,10 @@ POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
 pytestmark = pytest.mark.skipif(os.name != "nt" or not POWERSHELL, reason="Windows PowerShell tools")
 
 
+def ps_literal(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def powershell(tmp_path, code, *arguments):
     wrapper = tmp_path / f"probe-{uuid4().hex}.ps1"
     wrapper.write_text(code, encoding="utf-8-sig")
@@ -163,6 +167,29 @@ def test_defective_source_publishes_no_batch_and_valid_retry_succeeds(tmp_path, 
     manifest.write_bytes(original)
     assert_ok(run_backup(tmp_path, data, "-Transfer"))
     assert len(batches(tmp_path)) == 1
+
+
+def test_copy_failure_after_first_object_keeps_chain_and_retry_works(tmp_path, data, monkeypatch):
+    from localdarts.storage import transfer
+
+    assert_ok(run_backup(tmp_path, data, "-Transfer"))
+    first, = batches(tmp_path)
+    before = file_hashes(first)
+    save(data, 29)
+    copy = transfer._copy_checked
+
+    def interrupted(*args):
+        copy(*args)
+        raise OSError("Schreibfehler nach der ersten Datei")
+
+    monkeypatch.setattr(transfer, "_copy_checked", interrupted)
+    with pytest.raises(OSError, match="erste Datei"):
+        transfer._publish_transfer(data, first.parent, transfer._read_archive(first.parent))
+    assert batches(tmp_path) == [first]
+    assert file_hashes(first) == before
+    assert not list(first.parent.glob(".pending-transfer-*"))
+    assert_ok(run_backup(tmp_path, data, "-Transfer"))
+    assert len(batches(tmp_path)) == 2
 
 
 @pytest.mark.parametrize("relationship", ["equal", "target_inside_source", "source_inside_target"])
