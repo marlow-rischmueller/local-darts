@@ -44,7 +44,7 @@ Danach: gezielten Hardwaretest vorbereiten (Ablauf, Prüfmenge, Abbruchkriterien
 |---|---|---|
 | P1.1 | Dauerhafter Kamerabetrieb (E-68): Worker bleibt über Spielwechsel und Testende aktiv; Spielwechsel = neue Marke + Neuanlauf des Automaten (wie Prozessstart ohne Kamera-Neustart); ohne Spiel Bereitschaftsmodus ohne Auswertung | FERTIG `9e177fe` (E-81: `rearm` immer unbestätigt; E-82: Bestätigung an Live-Anlauf gebunden) |
 | P1.2 | PK-18e: neue Leer-Referenz nur nach Nutzerbestätigung mit drei frischen Bildern + automatisches Objektveto (E-63) | P1.2a FERTIG `4f0d67f` (E-79); P1.2b Schritt 1 FERTIG `bb6cbfb` (E-80); Schritt 2 FERTIG `e94d116` (E-83/E-84); P1.2c FERTIG `af29822` (E-85) |
-| P1.3 | PK-18f: globale Helligkeits-/Farbänderung (Start-Weißabgleich) ohne Dauersperre erholen; Ursache Sperre 19:06 | OFFEN |
+| P1.3 | PK-18f: globale Helligkeits-/Farbänderung (Start-Weißabgleich) ohne Dauersperre erholen; Ursache Sperre 19:06 | ERLEDIGT ohne eigenes Paket (E-91: Raumlicht stört nicht, Board-Licht aus sperrt sicher; Licht-Hinweis in L1) |
 | P1.4 | I1: LEER nach Worker-Ausfall darf keinen Durchgang schließen (zuerst auf Hauptlinie reproduzieren) | FERTIG `e47b794` (E-78) |
 
 ## Phase 2 – Bereinigung (verhaltensneutral)
