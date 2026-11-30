@@ -119,3 +119,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 30.11.2026: `feature/f31b-bouncer` nach Merge `5968f51` gelöscht, Worktree abgemeldet; Restordner `.local/worktrees/f31b` (Löschen durch Nutzer).
 - 30.11.2026: `feature/f32b-teams` nach Merge `9a647e4` gelöscht, Worktree abgemeldet; Restordner `.local/worktrees/f32b` (Löschen durch Nutzer).
 - 30.11.2026: `feature/f36b-recalibrate` nach Merge `6c597d1` gelöscht, Worktree abgemeldet; Restordner `.local/worktrees/f36b` (Löschen durch Nutzer).
+- 30.11.: Worktree/Branch `f35b`/`feature/f35b-diagnose` nach Merge `10f4146` entfernt (Restordner ggf. `.local/worktrees/f35b` vom Nutzer löschbar).
