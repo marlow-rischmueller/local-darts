@@ -114,4 +114,5 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 29.11.2026: `feature/t5-beenden` nach Merge `244ed2c` gelöscht, Worktree `.local/worktrees/t5` abgemeldet (venv-Junctions gelöst, Berichte nach `.local/t5/` kopiert); Restordner bleibt (gesperrte Testcaches), Löschen durch Nutzer.
 - 30.11.2026: `feature/u1-bedienung` nach Merge `4e6227d` gelöscht, Worktree `.local/worktrees/u1` abgemeldet (Junctions gelöst, Berichte nach `.local/u1/`); Restordner bleibt, Löschen durch Nutzer.
 - 30.11.2026: `feature/f34-backup` nach Merge `d4f2e52` gelöscht, Worktree `.local/worktrees/f34` abgemeldet (Junctions gelöst, Berichte nach `.local/f34/`); Restordner bleibt, Löschen durch Nutzer.
+- 30.11.2026: `feature/f39-bots` (Merge `8600059`) und `feature/f36a-kalibrierung` (Merge `fc8965f`) gelöscht, Worktrees abgemeldet (Junctions gelöst, Berichte nach `.local/f39/`, `.local/f36a/`); Restordner bleiben, Löschen durch Nutzer.
 
