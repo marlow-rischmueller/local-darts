@@ -73,7 +73,7 @@ kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Detail
 | F3.8 | UI: TV/Mobil-Feinschliff, S/D/T-Kürzel, Barrierefreiheit (UI-001/002/005/007/008/011/014) | Normal | F3.8a Tastatur FERTIG `234158c`; F3.8b FERTIG (Hilfe, Anzeigeoptionen, kompakte Karten, Viewport-Matrix, E-75); F3.8c Konfig vom Server FERTIG `d340e7c`; offen: Touch-Ziele Kopfzeile (Phase 4) |
 | F3.9 | Bots (BOT-001) | Kritisch (Buchung) | FERTIG `8600059` (E-101) |
 | F3.10 | SOLL/KANN-Modi (Cricket, Around the Clock u. a.) und weitere Statistiken – nach MVP-Abnahme, Pflicht bis zur endgültigen Fertigstellung (E-73) | Kritisch (Spielzustand) | SPEZ `docs/pakete/F3.10-spielmodi.md`; nach MVP |
-| U2 | Oberfläche überarbeiten: intuitiv, wenige Klicks, Apple-Designprinzipien (Nutzerauftrag 30.11., E-108) | Normal (UI) | FERTIG: U2a `2c2bd29`-Vorgänger-Merge, U2b `95b3bd0` (Screenshots `.local/u2/`) |
+| U2 | Oberfläche überarbeiten: intuitiv, wenige Klicks, Apple-Designprinzipien (Nutzerauftrag 30.11., E-108) | Normal (UI) | FERTIG: U2a `d59b029`, U2b `95b3bd0` (Screenshots `.local/u2/`) |
 
 Hardwareabhängige MUSS-Nachweise (Latenz, Dauerbetrieb, Offline am Dell; PERF-001/004/005, REL-001, NFR-001, OFF-002)
 werden in Phase 4 gemessen.
