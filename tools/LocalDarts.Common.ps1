@@ -6,6 +6,13 @@ function Get-LocalDartsDataRoot {
     Join-Path $env:USERPROFILE 'LocalDartsData'
 }
 
+function Get-LocalDartsInstallRoot {
+    param([string]$InstallRoot)
+    if (-not $InstallRoot) { $InstallRoot = $env:LOCALDARTS_INSTALL_ROOT }
+    if (-not $InstallRoot) { $InstallRoot = Join-Path $env:LOCALAPPDATA 'LocalDarts' }
+    $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallRoot)
+}
+
 function Get-LiveCalibrationDirectory {
     param([string]$Pointer, [string]$Fallback)
     # Pfad für die lokale Sicherung. Die verbindliche Prüfung vor Kamerazugriff macht der Worker.
