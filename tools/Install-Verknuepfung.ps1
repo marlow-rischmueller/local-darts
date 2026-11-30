@@ -3,7 +3,8 @@ param(
     [ValidateSet('Desktop', 'Autostart')]
     [string]$Ziel = 'Desktop',
     [switch]$Remove,
-    [string]$ZielDir
+    [string]$ZielDir,
+    [string]$InstallRoot = ''
 )
 $ErrorActionPreference = 'Stop'
 if (-not $ZielDir) {
@@ -19,9 +20,17 @@ if ($Remove) {
     }
     return
 }
+. (Join-Path $PSScriptRoot 'LocalDarts.Common.ps1')
+$current = Join-Path (Get-LocalDartsInstallRoot $InstallRoot) 'current'
+if (Test-Path -LiteralPath $current -PathType Container) {
+    $projectRoot = $current
+}
 $startScript = Join-Path $projectRoot 'tools\Start-Live501.ps1'
 $powershellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$startScript`" -Live -OpenBrowser"
+if ($projectRoot -eq $current) {
+    $arguments += ' -InstallRoot "{0}"' -f (Split-Path -Parent $current)
+}
 if ($PSCmdlet.ShouldProcess($shortcut, 'Verknuepfung anlegen')) {
     if (-not (Test-Path -LiteralPath $ZielDir -PathType Container)) {
         New-Item -ItemType Directory -Path $ZielDir | Out-Null

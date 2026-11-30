@@ -6,11 +6,14 @@ param(
     [string]$CalibrationDir = '',
     [switch]$OpenBrowser,
     [string]$LogDir = '',
-    [switch]$PlanOnly
+    [switch]$PlanOnly,
+    [string]$InstallRoot = ''
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'LocalDarts.Common.ps1')
+$InstallRoot = Get-LocalDartsInstallRoot $InstallRoot
+$current = Join-Path $InstallRoot 'current'
 if (-not $DataRoot) {
     $DataRoot = Join-Path (Get-LocalDartsDataRoot) 'live501'
 }
@@ -24,10 +27,24 @@ $startPlan = Get-StartPlan -Port $Port -OpenBrowser ([bool]$OpenBrowser) -LogDir
 if ($PlanOnly) { $startPlan | ConvertTo-Json -Compress; exit 0 }
 $serverExit = 1
 $browserJob = $null
+$releaseLock = $null
 $previousPythonPath = $env:PYTHONPATH
 try {
-    $appPython = Join-Path $projectRoot 'app\.venv\Scripts\python.exe'
-    $visionPython = Join-Path $projectRoot 'vision\.venv\Scripts\python.exe'
+    if (Test-Path -LiteralPath $current -PathType Container) {
+        try {
+            $releaseLock = [IO.File]::Open((Join-Path $InstallRoot 'install.lock'), 'Open', 'Read', 'Read')
+        } catch {
+            throw 'LocalDarts-Installation ist gesperrt. Update oder Rollback abwarten.'
+        }
+        $projectRoot = [string]((Get-Item -LiteralPath $current).Target | Select-Object -First 1)
+        . (Join-Path $projectRoot 'tools\LocalDarts.Common.ps1')
+        $sharedVenv = Join-Path $InstallRoot 'venv'
+        $appPython = Join-Path $sharedVenv 'app\Scripts\python.exe'
+        $visionPython = Join-Path $sharedVenv 'vision\Scripts\python.exe'
+    } else {
+        $appPython = Join-Path $projectRoot 'app\.venv\Scripts\python.exe'
+        $visionPython = Join-Path $projectRoot 'vision\.venv\Scripts\python.exe'
+    }
     if (-not (Test-Path -LiteralPath $appPython -PathType Leaf)) { throw 'App-venv fehlt.' }
     if ($Port -lt 1 -or $Port -gt 65535) { throw 'Ungueltiger Port.' }
     $arguments = @('-m', 'localdarts.server', '--data-dir', (Join-Path $DataRoot 'app'),
@@ -56,7 +73,7 @@ try {
         exit 0
     }
     if ($OpenBrowser) {
-        $browserJob = Start-Job -ArgumentList $PSScriptRoot, $Port -ScriptBlock {
+        $browserJob = Start-Job -ArgumentList (Join-Path $projectRoot 'tools'), $Port -ScriptBlock {
             param($toolsDir, $jobPort)
             . (Join-Path $toolsDir 'LocalDarts.Common.ps1')
             Wait-ServerThenOpenBrowser -Port $jobPort -TimeoutSec 60
@@ -77,6 +94,7 @@ try {
         Remove-Job $browserJob -Force -ErrorAction SilentlyContinue
     }
     $env:PYTHONPATH = $previousPythonPath
+    if ($releaseLock) { $releaseLock.Dispose() }
 }
 if ($serverExit -notin @(0, 130)) {
     $exitLog = if ($startPlan.logFile) { $startPlan.logFile } else { Join-Path $LogDir "server-$stamp.log" }
