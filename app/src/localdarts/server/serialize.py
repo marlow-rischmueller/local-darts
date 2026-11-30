@@ -28,4 +28,9 @@ def state_json(view: MatchView) -> dict:
         state.pop("bot_levels")
     if view.teams is None:
         state.pop("teams")
+    if view.rounds is None:
+        state.pop("rounds")
+        state.pop("round_number")
+        for dart in state["darts"]:
+            dart.pop("effect")
     return state

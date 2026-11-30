@@ -1,4 +1,4 @@
-"""Konfiguration einer X01-Partie, Teil der Historie jedes Matches."""
+"""Konfiguration einer Partie, Teil der Historie jedes Matches."""
 
 import re
 from collections.abc import Mapping, Sequence
@@ -14,6 +14,10 @@ MAX_TEAMS = 4
 MAX_TEAM_SIZE = 2
 MAX_TEAM_PLAYERS = MAX_TEAMS * MAX_TEAM_SIZE
 BOT_LEVELS = tuple(range(20, 101, 10))
+X01_VERSION = "x01-v1"
+COUNT_UP_VERSION = "count-up-v1"
+DEFAULT_COUNT_UP_ROUNDS = 8
+MAX_COUNT_UP_ROUNDS = 20
 PROFILE_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _PROFILE_UUID = re.compile(PROFILE_ID_PATTERN)
 
@@ -54,12 +58,19 @@ class MatchConfig:
     out_rule: OutRule = OutRule.DOUBLE
     legs_to_win_set: int = 1
     sets_to_win_match: int = 1
-    rules_version: str = "x01-v1"
+    rules_version: str = X01_VERSION
     profiles: Mapping[str, str | None] | None = None
     bots: Mapping[str, Mapping[str, int]] | None = None
     teams: Sequence[Mapping] | None = None
+    rounds: int = DEFAULT_COUNT_UP_ROUNDS
 
     def __post_init__(self) -> None:
+        if self.rules_version not in (X01_VERSION, COUNT_UP_VERSION):
+            raise ValueError(f"Unbekannte Spielregeln: {self.rules_version!r}")
+        if type(self.rounds) is not int or not 1 <= self.rounds <= MAX_COUNT_UP_ROUNDS:
+            raise ValueError(f"Runden müssen zwischen 1 und {MAX_COUNT_UP_ROUNDS} liegen")
+        if self.rules_version == COUNT_UP_VERSION and self.bots:
+            raise ValueError("Count Up unterstützt keine Bots")
         limit = MAX_PLAYERS if self.teams is None else MAX_TEAM_PLAYERS
         if not 1 <= len(self.players) <= limit:
             raise ValueError(f"1 bis {limit} Spieler erforderlich")
@@ -149,6 +160,8 @@ class MatchConfig:
             data["bots"] = {name: dict(bot) for name, bot in self.bots.items()}
         if self.teams is not None:
             data["teams"] = thaw(self.teams)
+        if self.rules_version == COUNT_UP_VERSION:
+            data["rounds"] = self.rounds
         return data
 
     @classmethod

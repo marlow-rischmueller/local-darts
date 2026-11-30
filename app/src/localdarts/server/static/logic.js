@@ -3,6 +3,7 @@
 const MAX_POLL_DELAY_MS = 10000;
 const FIRST_POLL_DELAY_MS = 500;
 const MODIFIER = { 1: "S", 2: "D", 3: "T" };
+export const COUNT_UP = "count-up-v1";
 
 export function segmentFromInput(multiplier, number) {
   if (!Number.isInteger(multiplier) || multiplier < 1 || multiplier > 3) {
@@ -48,6 +49,7 @@ function checkoutFor(s) {
 function bannerFor(s) {
   if (s.status === "HISTORISCH_KONFLIKT") return "HISTORISCHER_KONFLIKT";
   if (s.status === "BEENDET" && s.winner) return "SIEGER";
+  if (s.status === "BEENDET" && s.rules_version === COUNT_UP) return "UNENTSCHIEDEN";
   if (s.mode === "RECOVERY_PRUEFUNG") return "RECOVERY";
   if (s.mode === "PAUSE") return "PAUSE";
   if (s.provisional_bust) return "BUST_VORLAEUFIG";
@@ -62,10 +64,11 @@ function visitNumber(id, phases = {}) {
   return index >= 0 ? index + 1 : "?";
 }
 
-function turnStatusFor(s, previous, live, capabilities) {
+function turnStatusFor(s, previous, live, capabilities, roundLabel) {
   const number = visitNumber(s.current_visit_id, s.visit_phases);
   const phase = s.phase || (s.visit_phases || {})[s.current_visit_id];
-  const heading = `Aufnahme ${number} · ${phase === "FINAL" ? "bestätigt" : "vorläufig"}`;
+  const heading = `${roundLabel ? `${roundLabel} · ` : ""}Aufnahme ${number} · ${phase === "FINAL" ? "bestätigt" : "vorläufig"}`;
+  if (s.status === "BEENDET" && roundLabel && !s.winner) return `${heading}. Unentschieden.`;
   if (s.status === "BEENDET") return `${heading}. Spiel gewonnen${s.winner ? `: ${s.winner}` : ""}.`;
   if (s.status === "ABGEBROCHEN") return `${heading}. Spiel abgebrochen.`;
   if (s.status === "HISTORISCH_KONFLIKT") return `${heading}. Historischer Konflikt – Spielverlauf prüfen.`;
@@ -139,6 +142,8 @@ function turnStatusFor(s, previous, live, capabilities) {
 
 export function viewModel(state, previousState = null, live = null, capabilities = {}) {
   const s = state || {};
+  const countUp = s.rules_version === COUNT_UP;
+  const roundLabel = countUp ? `Runde ${s.round_number} von ${s.rounds}` : null;
   const scores = s.scores || {};
   const legs = s.legs || {};
   const sets = s.sets || {};
@@ -176,14 +181,17 @@ export function viewModel(state, previousState = null, live = null, capabilities
     };
   });
   // The effective visit result comes from the engine, including Bust/In rules.
-  const sum = Number.isFinite(s.visit_start_score) && Number.isFinite(scores[currentTeam])
-    ? s.visit_start_score - scores[currentTeam]
+  const score = scores[currentTeam];
+  const start = s.visit_start_score;
+  const sum = Number.isFinite(start) && Number.isFinite(score)
+    ? (countUp ? score - start : start - score)
     : slots.reduce((acc, x) => acc + (x.voided ? 0 : segmentValue(x.segment)), 0);
   return {
     players,
     visit: { slots, sum, darts: mine, removed: mine.filter((d) => d.removed) },
     banner: bannerFor(s),
-    checkout: checkoutFor(s),
+    checkout: countUp ? null : checkoutFor(s),
+    ...(countUp ? { roundLabel, scoreLabel: "Summe" } : {}),
     warnings: Array.isArray(s.warnings) ? [...s.warnings] : [],
     armed: Boolean(s.armed),
     board: s.board ?? null,
@@ -193,11 +201,13 @@ export function viewModel(state, previousState = null, live = null, capabilities
     revision: s.revision ?? null,
     status: s.status ?? null,
     mode: s.mode ?? null,
-    turnStatus: turnStatusFor(s, previousState, live, capabilities),
-    statsRows: statsBlock(stats),
-    statsTiming: timingLabel(stats),
-    statsExtras: statsExtras(stats),
-    statsHeatmaps: statsHeatmaps(stats),
+    turnStatus: turnStatusFor(s, previousState, live, capabilities, roundLabel),
+    statsRows: countUp ? statisticEntries(stats).map(([name, row]) => ({
+      name, average: decimal(row.average), progress: row.progress?.join(" · ") || DASH,
+    })) : statsBlock(stats),
+    statsTiming: countUp ? "" : timingLabel(stats),
+    statsExtras: countUp ? [] : statsExtras(stats),
+    statsHeatmaps: countUp ? [] : statsHeatmaps(stats),
   };
 }
 
@@ -544,8 +554,22 @@ function exampleLines(c) {
 }
 
 export function rulesHelp(config) {
-  const c = validConfig(config);
   const section = (heading, text) => ({ heading, text });
+  if (config?.rules_version === COUNT_UP) {
+    const format = config.rounds === 1 ? "Das Spiel läuft über eine Runde." : `Das Spiel läuft über ${config.rounds} Runden.`;
+    return {
+      known: true,
+      title: "Count Up (Vorschau)",
+      sections: [
+        section("Ziel", "Die höchste Summe gewinnt. Bei gleicher Höchstsumme endet das Spiel unentschieden."),
+        section("Ablauf", `${format} Pro Runde hat jeder Spieler eine Aufnahme mit bis zu drei Darts. Die Punkte eines Teams werden addiert.`),
+        section("Korrektur", "Eine Feldkorrektur nach Spielende öffnet die letzte Aufnahme zur erneuten Bestätigung."),
+      ],
+      example: ["T20, D25 und S25 ergeben zusammen 135 Punkte."],
+      note: "",
+    };
+  }
+  const c = validConfig(config);
   if (!c) {
     const list = (labels) => Object.values(labels).join(", ");
     return {

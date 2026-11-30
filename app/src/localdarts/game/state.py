@@ -4,11 +4,10 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from .commands import Source
-from .checkout_hint import checkout_hint
 from .config import MatchConfig, OutRule
 from .dart import Segment, parse_segment
 from .events import REVISION_EVENTS, Event, EventType, thaw
-from .scoring import SLOTS_PER_VISIT, Scoreboard, Visit
+from .scoring import SLOTS_PER_VISIT, Visit, rules_for
 
 VIA_TAKEOUT = "TAKEOUT"
 VIA_MANUAL_NEXT = "MANUAL_NEXT"
@@ -61,6 +60,7 @@ class DartView:
     voided: bool = False
     corrected_position: tuple[float, ...] | None = None
     removed: bool = False
+    effect: int | None = None
 
 
 @dataclass(frozen=True)
@@ -81,19 +81,21 @@ class MatchView:
     scores: dict[str, int]
     legs: dict[str, int]
     sets: dict[str, int]
-    leg_number: int
-    set_number: int
+    leg_number: int | None
+    set_number: int | None
     winner: str | None
     provisional_checkout: bool
     provisional_bust: bool
     warnings: tuple[str, ...]
     conflict_visit_ids: tuple[str, ...] = ()
     visit_phases: dict[str, VisitPhase] = field(default_factory=dict)
-    out_rule: OutRule = OutRule.DOUBLE
+    out_rule: OutRule | None = OutRule.DOUBLE
     checkout_hint: tuple[str, ...] | None = None
     profiles: dict[str, str | None] | None = None
     bot_levels: dict[str, int] | None = None
     teams: list[dict] | None = None
+    round_number: int | None = None
+    rounds: int | None = None
 
     @property
     def current_team(self) -> str:
@@ -127,7 +129,7 @@ class GameState:
         self._visit_count = 0
         # Der letzte Visit kann nach Matchende geschlossen sein. Auch dann
         # beginnt seine Neuwertung beim Stand unmittelbar vor diesem Visit.
-        self._before_current = Scoreboard(config)
+        self._before_current = rules_for(config)
         self._rescore()
 
     @property
@@ -223,9 +225,14 @@ class GameState:
             for index, dart in enumerate(visit.darts):
                 if dart.dart_id == data["dart_id"]:
                     position = _position(data["position"])
+                    segment = parse_segment(data["segment"])
+                    if (self.finished and not self.aborted and self.scoreboard.reopen_on_correction
+                            and not dart.removed and segment != dart.segment):
+                        # Die letzte Aufnahme erneut bestätigen; die Wurfhistorie bleibt erhalten.
+                        self.current.closed = False
                     visit.darts[index] = replace(
                         dart,
-                        segment=parse_segment(data["segment"]),
+                        segment=segment,
                         corrected=True,
                         corrected_position=position,
                     )
@@ -283,7 +290,7 @@ class GameState:
 
     def _rescore(self, reconcile: bool = False) -> None:
         if reconcile:
-            scoreboard = Scoreboard(self.config)
+            scoreboard = rules_for(self.config)
             visits = self.visits
         else:
             scoreboard = self._before_current.copy()
@@ -336,20 +343,11 @@ class GameState:
         )
         return tuple(text for active, text in flagged if active)
 
-    def _checkout_hint(self, visit: Visit, team: str, running: bool) -> tuple[str, ...] | None:
-        """Anzeigehilfe aus dem aktuell angezeigten Rest; nie bei Bust, Checkout oder Konflikt."""
-        if not running or visit.closed or visit.bust or visit.checkout or self.conflicts:
-            return None
-        if not self.scoreboard.in_open[team]:
-            return None
-        left = SLOTS_PER_VISIT - sum(not dart.removed for dart in visit.darts)
-        return checkout_hint(self.scoreboard.scores[team], left, self.config.out_rule)
-
     def view(self) -> MatchView:
         visit = self.current
         scoreboard = self.scoreboard
-        team = self.config.team_for(visit.player)
         running = not (self.aborted or self.finished)
+        rules = scoreboard.view(visit, show_hint=running and not self.conflicts)
         profiles = self.config.profiles
         return MatchView(
             match_id=self.config.match_id,
@@ -363,22 +361,24 @@ class GameState:
             current_visit_id=visit.visit_id,
             phase=self.phase,
             visit_start_score=visit.start_score,
-            in_open=scoreboard.in_open[team],
+            in_open=rules.in_open,
             darts=tuple(dart for each in self.visits for dart in each.darts),
-            scores=dict(scoreboard.scores),
-            legs=dict(scoreboard.legs),
-            sets=dict(scoreboard.sets),
-            leg_number=scoreboard.leg_number,
-            set_number=scoreboard.set_number,
+            scores=rules.scores,
+            legs=rules.legs,
+            sets=rules.sets,
+            leg_number=rules.leg_number,
+            set_number=rules.set_number,
             winner=None if self.conflicts else scoreboard.winner,
             provisional_checkout=visit.checkout and not visit.closed,
             provisional_bust=visit.bust and not visit.closed,
             warnings=self._warnings(),
             conflict_visit_ids=tuple(self.conflicts),
             visit_phases={each.visit_id: self._visit_phase(each) for each in self.visits},
-            out_rule=self.config.out_rule,
-            checkout_hint=self._checkout_hint(visit, team, running),
+            out_rule=rules.out_rule,
+            checkout_hint=rules.checkout_hint,
             profiles=dict(profiles) if profiles and any(profiles.values()) else None,
             bot_levels={name: bot["level"] for name, bot in self.config.bots.items()} if self.config.bots else None,
             teams=thaw(self.config.teams),
+            round_number=rules.round_number,
+            rounds=rules.rounds,
         )
