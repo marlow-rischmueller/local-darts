@@ -627,3 +627,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Grenzwert „Güte ausreichend“ (CAL-010) = bestehende Fit-Grenzen in `calibration/fit.py` (Kreuzvalidierung und Trainings-RMS
   ≤ 1,5 mm, Bild-RMS ≤ 1,8 mm); Produktivkalibrierung 2026-11-06_abend liegt bei 0,55–0,68 mm Trainings-RMS (fit-report.json,
   HISTORISCH_BERICHTET). Verworfen: neue, strengere Grenze ohne Messreihe.
+
+## E-105 (30.11.2026, Manager, E-96/E-100): F3.6b1 nach zwei Reviews integriert
+- Review 1: B1/B2/W1/W2 nachgebessert (Codex `a7f1151`/`9dd92b0`). Review 2: B1, W1 behoben; W2 (gleiche ID nach Abschluss)
+  per Manager-Fix mit Test (vorher rot).
+- Restrisiken (selten): B2-Rest – Kamera-Wiederverbindung genau während der Aktivierung prüft die neue Generation noch mit alten
+  Identitätsreferenzen (Folge: Zuordnung erst beim nächsten Generationswechsel neu geprüft); W1-Rest – Stopp unmittelbar vor dem
+  Umbenennen hinterlässt einen vollständigen, nicht aktivierten Ordner ohne Ergebnisnachricht. Beides ohne falsche Treffer.
