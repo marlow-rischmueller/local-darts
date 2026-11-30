@@ -356,3 +356,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Weiter: F3.2b Teams (Codex, Prompt `.local/prompts/f32b-impl-1.md`).
 - F3.2b: Codex impl `641b7a4`/`af5f631`/`01dd916` (Session `01a22ccd-b207-7ab0-9cd3-412f3e737d9e`), Review 1 (`01a22cda-ed08-7d22-aa78-5550d0745cfd`) B1 realistisch (Leg 2 falscher Werfer) → Manager-Fix `a585c82` (Test vorher rot, E-104). App ohne Browser 2048/5 Skip mit Echtdaten, Node 484. **Merge `9a647e4`**; Browserdateien seriell laufen (`.local/verify-9a647e4/`).
 - Weiter: F3.6b1 Worker-Neukalibrierung (Prompt `.local/prompts/f36b1-impl-1.md`), danach F3.6b2 App/UI.
+- Browser seriell auf `9a647e4`: alle grün außer Viewport 8 rot (ausgeblendete Teamwahl hat Breite 0) → Test filtert `[hidden]` und prüft zusätzlich Teammodus (`83187c5`), 19/19.
