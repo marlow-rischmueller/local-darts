@@ -593,3 +593,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   einzelne Befunde nachbessern zu lassen.
 - Verworfen: zwei parallele Codex-Sessions (Limitverbrauch); unbegrenzte Reviewrunden.
 
+## E-101 (30.11.2026, Manager, E-100/E-96): F3.9 nach zwei Reviews integriert
+- Review 1 (`01a22c4b…`): B1 Doppelwurf nach Entfernen eines Bot-Darts, B2 Korrekturziffer landet nach Visitwechsel beim Menschen → Codex-Nachbesserung
+  `00cdb17`/`9b37573`. Review 2: B1 behoben, B2 nur teilweise (Restziffer nach dem Wechsel).
+- **Entscheidung:** Rest B2 per Manager-Fix `660cd0a` (nach Visitwechsel mit offener Ziffer werden weitere Ziffern bis 600 ms nach der letzten Taste
+  verworfen); Regressionstest vor dem Fix rot, danach grün. Kein drittes Codex-Review (E-100).
+- Verworfen: Tastatur während Bot-Visits ganz sperren (verhindert Korrekturen per Tastatur); Bot wartet auf UI-Zustand (Server kennt ihn nicht).
+
