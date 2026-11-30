@@ -736,6 +736,11 @@ class EventStore:
     def diagnostic_capture_history(self, match_id: str, visit_id: str | None = None) -> list[dict]:
         return _MatchReader(self._read, self._lock).diagnostic_capture_history(match_id, visit_id)
 
+    def last_diagnostic_capture_visit(self, match_id: str) -> str | None:
+        rows = self._read("SELECT key FROM annotations WHERE match_id=? AND kind=? ORDER BY seq DESC LIMIT 1",
+                          (match_id, DIAGNOSTIC_CAPTURE_BINDING))
+        return rows[0][0] if rows else None
+
     def record_diagnostic_capture_binding(self, match_id: str, visit_id: str, mode: str, at: float) -> None:
         self.add_annotation(match_id, annotation_id=f"sys:diagnostic_capture:{uuid4().hex}",
                             kind=DIAGNOSTIC_CAPTURE_BINDING, key=visit_id, at=at, data={"mode": mode})

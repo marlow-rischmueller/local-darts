@@ -387,12 +387,14 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         forced = captures_available and confirmations.mode_on(match_id)
         mode = "forced_by_test_mode" if forced else previous or "off"
         try:
+            reopened = False
             if previous is None:
                 history = store.diagnostic_capture_history(match_id, visit_id)
                 previous = history[-1]["mode"] if history else None
+                reopened = bool(history) and store.last_diagnostic_capture_visit(match_id) != visit_id
                 if not forced and captures_available:
                     mode = previous or ("on" if store.diagnostic_captures() else "off")
-            if mode != previous:
+            if mode != previous or reopened:
                 store.record_diagnostic_capture_binding(match_id, visit_id, mode, clock())
                 exports.request(match_id)
         except _STORE_ERRORS:
@@ -653,7 +655,7 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         mode_change = (captures_available and parsed.type == "meta"
                        and "confirmation_mode" in parsed.model_fields_set)
         try:
-            # Keine alte Bindung zwischen dem Aktivieren und dem Senden der neuen akzeptieren.
+            # Testmodus und Capture-Flag vor dem nächsten Spielkommando gemeinsam übernehmen.
             with matches._lock if mode_change else nullcontext():
                 status, document, version = confirmations.apply(match_id, parsed)
                 if mode_change:

@@ -834,8 +834,16 @@ class LiveBridge:
             with self._lock:
                 run = self._run if self._attached == match_id else None
             view = session.state()
-            if run is not None and not run.retiring:
-                self._sync_binding(run, view, refresh_captures=refresh_captures)
+            if refresh_captures:
+                # Ein zuvor entstandener Revisionswechsel gehört zum normalen Bindungspfad.
+                if (run is not None and not run.retiring and run.sent_visit == view.current_visit_id
+                        and view.status not in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN)):
+                    previous = run.capture_mode
+                    run.capture_mode = self._capture_mode(match_id, run.sent_visit, previous)
+                    if previous == "off" and run.capture_mode == "forced_by_test_mode":
+                        run.post({"type": "captures", "enabled": True})
+            elif run is not None and not run.retiring:
+                self._sync_binding(run, view)
             else:
                 self._reference_guarded(match_id, view)
 
@@ -843,14 +851,11 @@ class LiveBridge:
         return {"match_id": run.match_id, "visit_id": visit_id, "command_prefix": self._command_id(run, ""),
                 "captures": run.capture_mode in ("on", "forced_by_test_mode")}
 
-    def _sync_binding(self, run: _Run, view, *, refresh_captures: bool = False) -> bool:
+    def _sync_binding(self, run: _Run, view) -> bool:
         """Unter Sitzungs- und Sync-Lock; eigene Revisionen werden in _forward übernommen."""
         self._reference_guarded(run.match_id, view)
         changed_visit = run.sent_visit != view.current_visit_id
-        capture_mode = run.capture_mode
-        if changed_visit or (refresh_captures and view.status not in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN)):
-            capture_mode = self._capture_mode(run.match_id, view.current_visit_id, None if changed_visit else capture_mode)
-        changed = changed_visit or run.revision != view.revision or capture_mode != run.capture_mode
+        changed = changed_visit or run.revision != view.revision
         if changed:
             if changed_visit:
                 self._publish_status(board_evidence=None)
@@ -869,9 +874,9 @@ class LiveBridge:
             run.binding += 1
             run.revision = view.revision
             run.sent_visit = view.current_visit_id
-            run.capture_mode = capture_mode
             message = {"type": "reset_visit" if changed_visit else "bind", "binding": run.binding}
             if changed_visit:
+                run.capture_mode = self._capture_mode(run.match_id, run.sent_visit, None)
                 message["visit_id"] = run.sent_visit
             message["context"] = self._worker_context(run, run.sent_visit)
             run.post(message)
