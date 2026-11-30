@@ -305,7 +305,7 @@ class GameState:
         del self.visits[index + 1 :]  # F-7a: Folgevisits ohne Darts entfallen
         visit.closed = visit.won = visit.checkout
 
-    def _status(self) -> MatchStatus:
+    def status(self) -> MatchStatus:
         if self.aborted:
             return MatchStatus.ABGEBROCHEN
         if self.conflicts:
@@ -337,7 +337,7 @@ class GameState:
         profiles = self.config.profiles
         return MatchView(
             match_id=self.config.match_id,
-            status=self._status(),
+            status=self.status(),
             revision=self.revision,
             rules_version=self.config.rules_version,
             mode=self.mode,

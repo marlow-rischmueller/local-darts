@@ -84,7 +84,7 @@ class GameSession:
                 if outcome.status == DUPLICATE or not outcome.events:
                     return outcome
                 try:
-                    self._store.append(self._match_id, outcome.events)
+                    self._store.append(self._match_id, outcome.events, match_status=self._match.status())
                 except BaseException:
                     self._rebuild(saved)
                     raise

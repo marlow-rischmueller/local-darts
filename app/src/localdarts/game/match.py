@@ -24,6 +24,7 @@ from .state import (
     VIA_TAKEOUT,
     BoardState,
     GameState,
+    MatchStatus,
     MatchView,
     OperatingMode,
     VisitPhase,
@@ -74,6 +75,9 @@ class Match:
 
     def state(self) -> MatchView:
         return self._game.view()
+
+    def status(self) -> MatchStatus:
+        return self._game.status()
 
     def handle(self, command: Command) -> Outcome:
         if command.command_id in self._game.seen:

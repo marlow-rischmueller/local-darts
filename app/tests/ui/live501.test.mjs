@@ -95,6 +95,60 @@ test("new 501 returns to the default form only after a deliberate action", async
   assert.equal(h.nodes.get("start").hidden, false);
 });
 
+test("Zur Startseite lässt das Spiel laufen und bietet es als laufendes Spiel zum Fortsetzen an", async () => {
+  const matchList = [{ match_id: "m1", status: "LAEUFT", players: ["A"] }];
+  const h = await liveHarness(state(), null, { matchList });
+  const home = h.nodes.get("go-home");
+  assert.equal(home.hidden, false);
+  await h.click("go-home");
+  assert.equal(h.nodes.get("game").hidden, true);
+  assert.equal(h.nodes.get("start").hidden, false);
+  assert.equal(h.nodes.get("resume").hidden, false);
+  assert.equal(h.nodes.get("resume-title").textContent, "Laufendes Spiel");
+  assert.match(h.nodes.get("resume-list").textContent, /Fortsetzen.*A/);
+  assert.deepEqual(posted(h), []);
+});
+
+for (const failure of [409, 503, "Netzfehler"]) {
+  test(`Fortsetzen lädt die Spielliste nach ${failure} erneut`, async () => {
+    const matchList = [{ match_id: "m1", status: "LAEUFT", players: ["A"] }];
+    const h = await liveHarness(state(), null, {
+      matchList,
+      postResponse: async (url) => {
+        assert.equal(url, "/api/matches/m1/resume");
+        matchList.splice(0, 1, { match_id: "m2", status: "LAEUFT", players: ["Ben"] });
+        if (failure === "Netzfehler") throw new Error(failure);
+        return { status: failure, json: async () => ({}) };
+      },
+    });
+    await h.click("go-home");
+    const list = h.nodes.get("resume-list");
+    await list.children[0].children[0].listeners.click();
+    assert.equal(h.requests.filter(({ url }) => url === "/api/matches?unfinished=true").length, 2);
+    assert.equal(list.textContent, "Fortsetzen: Ben");
+    assert.match(h.nodes.get("start-msg").textContent, /konnte nicht fortgesetzt werden/);
+    assert.equal(h.nodes.get("start").hidden, false);
+  });
+}
+
+test("Nach Zur Startseite bleibt ein wiederholter Wurfrequest beim ursprünglichen Spiel", async () => {
+  const initial = state();
+  let attempts = 0;
+  const h = await liveHarness(initial, null, {
+    postResponse: async () => {
+      if (++attempts === 1) throw new Error("Netzfehler");
+      return { status: 200, json: async () => ({ status: "ACCEPTED", state: initial }) };
+    },
+  });
+  await h.clickNumber();
+  await h.click("go-home");
+  await h.enterMatch("m2");
+  await h.advanceTime(1000);
+  const requests = h.requests.filter((r) => r.init.method === "POST");
+  assert.deepEqual(requests.map((r) => r.url), ["/api/matches/m1/commands", "/api/matches/m1/commands"]);
+  assert.equal(requests[0].init.body, requests[1].init.body);
+});
+
 test("Testende zeigt Standby und lässt die Startseite für das nächste Spiel offen", async () => {
   const standby = { enabled: true, running: true, ready: false, standby: true, reason: "wartet", attached_match: null };
   const h = await liveHarness(state({ status: "BEENDET", winner: "A" }), standby, {

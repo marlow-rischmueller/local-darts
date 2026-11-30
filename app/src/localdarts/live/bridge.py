@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
-from localdarts.game import BoardState, ObserveBoard, Outcome, RecordDart, Source, parse_segment
+from localdarts.game import BoardState, MatchStatus, ObserveBoard, Outcome, RecordDart, Source, parse_segment
 
 log = logging.getLogger(__name__)
 
@@ -594,6 +594,8 @@ class LiveBridge:
             return False
         with getattr(session, "_lock", self._sync_lock), self._sync_lock:
             view = session.state()
+            if view.status in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN):
+                return False
             with self._lock:
                 previous = self._attached
                 if previous != match_id:

@@ -131,6 +131,7 @@ class NewMatch(_Body):
     profiles: Annotated[dict[str, str | None], Field(max_length=MAX_PLAYERS)] | None = None
     lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
     use_profile_prefs: bool = False
+    replace_match_ids: list[Id] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def one_lineup_format(self):

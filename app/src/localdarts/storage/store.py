@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import sqlite3
@@ -123,6 +124,17 @@ _INSERT_ANNOTATION = (
 )
 _MAX_ANNOTATION_JSON = 65_536
 _INSERT ="INSERT INTO events (match_id, seq, type, at, command_id, data_json) VALUES (?,?,?,?,?,?)"
+_FINISHED_MATCH_PREFIX = "match_finished:"
+_SAVE_FINISHED_MATCH = (
+    "INSERT INTO schema_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+)
+_logger = logging.getLogger(__name__)
+
+
+def _terminal_marker(match_id: str, seq: int, status: MatchStatus | None) -> tuple[str, str] | None:
+    if status in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN):
+        return _FINISHED_MATCH_PREFIX + match_id, str(seq)
+    return None
 
 
 class StorageError(Exception):
@@ -539,7 +551,7 @@ class EventStore:
             for e in events
         ]
 
-    def _prepare_match(self, config: MatchConfig, events: Sequence[Event]) -> tuple[str, list[tuple]]:
+    def _prepare_match(self, config: MatchConfig, events: Sequence[Event]) -> tuple[str, list[tuple], tuple[str, str] | None]:
         events = tuple(events)
         if not events or events[0].type != EventType.MATCH_STARTED:
             raise StorageError("Erstes Event muss MATCH_STARTED sein")
@@ -556,10 +568,11 @@ class EventStore:
             started_json = json.dumps(started.to_data(), ensure_ascii=False, allow_nan=False, sort_keys=True)
             if config_json != started_json:
                 raise ValueError("Konfiguration weicht ab")
-            Match.replay(stored_events)
+            status = Match.replay(stored_events).status()
+            marker = _terminal_marker(config.match_id, stored_events[-1].seq, status)
         except (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError) as exc:
             raise StorageError(f"Startereignis oder initiales Eventlog ungültig: {exc}") from exc
-        return config_json, rows
+        return config_json, rows, marker
 
     @staticmethod
     def _insert_match(conn, match_id: str, config_json: str, rows: list[tuple]) -> None:
@@ -567,31 +580,32 @@ class EventStore:
         conn.executemany(_INSERT, rows)
 
     def create_match(self, config: MatchConfig, events: Sequence[Event]) -> None:
-        config_json, rows = self._prepare_match(config, events)
+        config_json, rows, marker = self._prepare_match(config, events)
 
         def work(conn):
             if config.profiles is not None:
                 profiles.validate_assignments(conn, config.players, config.profiles)
             self._insert_match(conn, config.match_id, config_json, rows)
+            if marker:
+                conn.execute(_SAVE_FINISHED_MATCH, marker)
 
         self._transaction(work)
 
-    def create_lineup(self, match_id: str, slots: Sequence[tuple[int, str | None, str | None]],
-                      rules: dict, at: float, *, use_profile_prefs: bool) -> Match:
-        def work(conn):
-            assignments, preferred = profiles.resolve_lineup(conn, slots)
+    def validate_match_profiles(self, config: MatchConfig) -> None:
+        with self._lock:
+            if config.profiles is not None:
+                profiles.validate_assignments(self._db(), config.players, config.profiles)
+
+    def lineup_config(self, match_id: str, slots: Sequence[tuple[int, str | None, str | None]],
+                      rules: dict, *, use_profile_prefs: bool) -> MatchConfig:
+        with self._lock:
+            assignments, preferred = profiles.resolve_lineup(self._db(), slots)
             if use_profile_prefs and preferred is None:
                 raise ValueError("Für Profilregeln ist ein Profil erforderlich")
-            config = MatchConfig.from_data({
+            return MatchConfig.from_data({
                 **(rules | preferred if use_profile_prefs else rules),
                 "match_id": match_id, "players": list(assignments), "profiles": assignments,
             })
-            match = Match.start(config, at)
-            config_json, rows = self._prepare_match(config, match.events)
-            self._insert_match(conn, match_id, config_json, rows)
-            return match
-
-        return self._transaction(work)
 
     def create_profile(self, fields: dict, at: float) -> dict:
         return self._transaction(lambda conn: profiles.create_profile(conn, fields, at))
@@ -602,7 +616,7 @@ class EventStore:
     def delete_profile(self, profile_id: str, at: float) -> None:
         self._transaction(lambda conn: profiles.delete_profile(conn, profile_id, at))
 
-    def append(self, match_id: str, events: Sequence[Event]) -> None:
+    def append(self, match_id: str, events: Sequence[Event], *, match_status: MatchStatus | None = None) -> None:
         if not events:
             # Store-Zustand und Match-Existenz gelten auch fuer den leeren Stapel.
             self._db()
@@ -619,6 +633,8 @@ class EventStore:
                 if event.seq != last + 1 + index:
                     raise StorageError(f"seq {event.seq} passt nicht (erwartet {last + 1 + index})")
             conn.executemany(_INSERT, rows)
+            if marker := _terminal_marker(match_id, last + len(rows), match_status):
+                conn.execute(_SAVE_FINISHED_MATCH, marker)
 
         self._transaction(work)
 
@@ -682,7 +698,7 @@ class EventStore:
     def load_match(self, match_id: str) -> Match:
         try:
             return Match.replay(self.load_events(match_id))
-        except (ValueError, KeyError, TypeError) as exc:
+        except (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError) as exc:
             raise CorruptDatabaseError(f"Replay von {match_id} scheitert: {exc}") from exc
 
     def match_ids(self) -> tuple[str, ...]:
@@ -718,5 +734,35 @@ class EventStore:
         return tuple(result)
 
     def unfinished_matches(self) -> tuple[str, ...]:
-        done = (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN)
-        return tuple(s.match_id for s in self.list_matches() if s.status not in done)
+        return tuple(self.load_unfinished_matches())
+
+    def load_unfinished_matches(self) -> dict[str, Match | None]:
+        """Lädt offene Partien und trägt fehlende Abschlussvermerke nach. None bedeutet Status unklar."""
+        with self._lock:
+            candidates = self._read(
+                """
+                SELECT m.match_id
+                FROM matches m
+                LEFT JOIN schema_meta finished ON finished.key = ? || m.match_id
+                WHERE finished.value IS NULL OR finished.value IS NOT CAST(
+                    (SELECT MAX(seq) FROM events WHERE match_id = m.match_id) AS TEXT
+                )
+                ORDER BY m.rowid
+                """,
+                (_FINISHED_MATCH_PREFIX,),
+            )
+            unfinished, finished = {}, []
+            for (match_id,) in candidates:
+                try:
+                    match = self.load_match(match_id)
+                except CorruptDatabaseError as exc:
+                    _logger.warning("Spiel %s: Status unklar (%s)", match_id, exc)
+                    unfinished[match_id] = None
+                    continue
+                if marker := _terminal_marker(match_id, match.events[-1].seq, match.status()):
+                    finished.append(marker)
+                else:
+                    unfinished[match_id] = match
+            if finished:
+                self._transaction(lambda conn: conn.executemany(_SAVE_FINISHED_MATCH, finished))
+            return unfinished

@@ -67,7 +67,7 @@ function turnStatusFor(s, previous, live, capabilities) {
   const phase = s.phase || (s.visit_phases || {})[s.current_visit_id];
   const heading = `Aufnahme ${number} · ${phase === "FINAL" ? "bestätigt" : "vorläufig"}`;
   if (s.status === "BEENDET") return `${heading}. Spiel gewonnen${s.winner ? `: ${s.winner}` : ""}.`;
-  if (s.status === "ABGEBROCHEN") return `${heading}. Test beendet.`;
+  if (s.status === "ABGEBROCHEN") return `${heading}. Spiel abgebrochen.`;
   if (s.status === "HISTORISCH_KONFLIKT") return `${heading}. Historischer Konflikt – Spielverlauf prüfen.`;
   if (s.mode === "PAUSE") return `${heading}. Pause – zum Weiterspielen fortsetzen.`;
   if (s.mode === "RECOVERY_PRUEFUNG") return `${heading}. Board prüfen – Wiederherstellung bestätigen.`;

@@ -4,7 +4,7 @@ from threading import Barrier, Event
 from time import monotonic
 
 from test_live_bridge import Spawner, _app, _server_line, wait_for
-from test_server_support import OWN_ORIGIN, WS_BASE, get_state, make_client, new_match, wait_for_export
+from test_server_support import OWN_ORIGIN, SAME, WS_BASE, get_state, make_client, new_match, seed_legacy_match, wait_for_export
 
 
 URL = "/api/live/snapshot"
@@ -220,8 +220,10 @@ def test_direct_match_switch_notifies_previous_match_without_new_match_data(tmp_
     app = _app(tmp_path, spawner)
     bridge = app.state.live
     with make_client(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
-        new = new_match(client)["match_id"]
-        old = new_match(client)["match_id"]
+        new = seed_legacy_match(client, "new", ("Anna", "Ben"))
+        assert client.post(f"/api/matches/{new}/resume", json={}, headers=SAME).status_code == 200
+        old = seed_legacy_match(client, "old", ("Anna", "Ben"))
+        assert client.post(f"/api/matches/{old}/resume", json={}, headers=SAME).status_code == 200
         wait_for(lambda: spawner.procs, what="Fake-Worker")
         proc = spawner.procs[0]
         wait_for(lambda: proc.bindings() and proc.bindings()[-1]["context"]["match_id"] == old,
@@ -253,8 +255,10 @@ def test_leaving_standby_updates_another_open_match_view_without_match_data(tmp_
     app = _app(tmp_path, spawner)
     bridge = app.state.live
     with make_client(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
-        new = new_match(client)["match_id"]
-        old = new_match(client)["match_id"]
+        new = seed_legacy_match(client, "new", ("Anna", "Ben"))
+        assert client.post(f"/api/matches/{new}/resume", json={}, headers=SAME).status_code == 200
+        old = seed_legacy_match(client, "old", ("Anna", "Ben"))
+        assert client.post(f"/api/matches/{old}/resume", json={}, headers=SAME).status_code == 200
         wait_for(lambda: spawner.procs, what="Fake-Worker")
         proc = spawner.procs[0]
         proc.binding()

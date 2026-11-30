@@ -258,6 +258,7 @@ async function loadState() {
   else if (r.code === 404) {
     $("game").hidden = false;
     $("start").hidden = true;
+    $("go-home").hidden = false;
     show($("notice"), "Spiel nicht gefunden");
   }
   return r.code;
@@ -420,7 +421,7 @@ function connect() {
     const delay = nextPollDelay(app.attempt++);
     app.timer = setTimeout(async () => {
       try { await loadState(); } catch { /* weiter versuchen */ }
-      connect();
+      if (app.socket === ws) connect();
     }, delay);
   };
   ws.onerror = () => ws.close();
@@ -434,6 +435,7 @@ async function send(build, lockKey, cooldownMs = 0) {
   if (app.inflight.has(lockKey)) return;
   if (Date.now() < (app.cooldown.get(lockKey) || 0)) return;
   const command = build(uuid());
+  const matchId = app.matchId;
   const gen = app.inputGen;
   app.inflight.add(lockKey);
   render();
@@ -447,17 +449,19 @@ async function send(build, lockKey, cooldownMs = 0) {
       const left = TOTAL_LIMIT_MS - (Date.now() - start);
       if (attempt >= MAX_ATTEMPTS || left <= 0) break;
       try {
-        res = await api("POST", `/api/matches/${encodeURIComponent(app.matchId)}/commands`, command,
+        res = await api("POST", `/api/matches/${encodeURIComponent(matchId)}/commands`, command,
           Math.min(REQUEST_TIMEOUT_MS, left));
       } catch {
         if (attempt + 1 >= MAX_ATTEMPTS) break;
-        setConn(false, "Keine Verbindung, sende erneut ...");
+        if (app.matchId === matchId) setConn(false, "Keine Verbindung, sende erneut ...");
         await new Promise((ok) => setTimeout(ok, Math.min(nextPollDelay(attempt), Math.max(0, left))));
       }
     }
   } finally {
     app.inflight.delete(lockKey);
+    if (app.matchId !== matchId) render();
   }
+  if (app.matchId !== matchId) return;
   if (res === null) {
     setConn(false, "Keine Antwort vom Server");
     show($("notice"), "Keine Antwort vom Server. Bitte Stand prüfen und erneut versuchen.");
@@ -480,6 +484,7 @@ async function send(build, lockKey, cooldownMs = 0) {
     show($("notice"), "Aktion nicht gespeichert. Bitte erneut versuchen.");
   } else if (d.status === "CONFLICT") {
     await loadState();
+    if (app.matchId !== matchId) return;
     show($("notice"), "Der Stand hat sich geändert. Bitte Eingabe prüfen und wiederholen.");
   } else if (res.code === 409 && d.reason === "resume_required") {
     show($("notice"), "Spiel muss zuerst fortgesetzt werden.");
@@ -622,6 +627,7 @@ function render() {
   app.vm = vm;
   $("start").hidden = true;
   $("game").hidden = false;
+  $("go-home").hidden = false;
   // PK-19a: angezeigte Spielrevision für den Bestätigungsbereich (Abgleich nach Spieländerungen); nur Anzeige.
   $("game").dataset.revision = String(app.state.revision);
   // Avoid re-announcing unchanged instructions when a duplicate state arrives.
@@ -1319,6 +1325,13 @@ function renderBoard() {
 function returnToStart(finishedMatchId = null) {
   watchFinishedExport(finishedMatchId);
   clearTimeout(app.timer);
+  clearKeyTimer();
+  finishSequence("cancel");
+  app.gesture = createCorrection();
+  app.preview = null;
+  app.keys = keyEntryInit();
+  app.multiplier = 1;
+  app.inputGen++;
   syncReferenceSnapshot(null);
   const socket = app.socket;
   app.socket = null;
@@ -1338,6 +1351,8 @@ function returnToStart(finishedMatchId = null) {
   history.replaceState(null, "", location.pathname || "/");
   $("game").hidden = true;
   $("start").hidden = false;
+  $("go-home").hidden = true;
+  setConn(true, "Bereit");
   profilesUI.refreshStart();
   loadResumable();
 }
@@ -1361,6 +1376,7 @@ function buildPad() {
   $("remove-dart").addEventListener("click", () => editDart("remove_dart", app.correcting));
   $("reset-correction").addEventListener("click", () => editDart("reset_dart_correction", app.correcting));
   $("new-501").addEventListener("click", () => returnToStart(app.matchId));
+  $("go-home").addEventListener("click", () => returnToStart());
   $("end-test").addEventListener("click", async () => {
     if (!app.state) return;
     const id = app.matchId;
@@ -1585,9 +1601,9 @@ function setupHelpAndDisplay() {
 
 async function loadResumable() {
   try {
-    const r = await api("GET", "/api/matches");
+    const r = await api("GET", "/api/matches?unfinished=true");
     if (r.code !== 200) return;
-    const open = r.data.matches.filter((m) => m.status === "LAEUFT" || m.status === "HISTORISCH_KONFLIKT");
+    const open = r.data.matches;
     const list = $("resume-list");
     list.replaceChildren();
     for (const m of open) {
@@ -1595,13 +1611,21 @@ async function loadResumable() {
       const b = el("button", "resume-btn", `Fortsetzen: ${m.players.join(", ")}`);
       b.type = "button";
       b.addEventListener("click", async () => {
-        const rr = await api("POST", `/api/matches/${encodeURIComponent(m.match_id)}/resume`, {});
-        if (rr.code === 200) enterMatch(m.match_id);
-        else show($("start-msg"), "Spiel konnte nicht fortgesetzt werden.");
+        try {
+          const rr = await api("POST", `/api/matches/${encodeURIComponent(m.match_id)}/resume`, {});
+          if (rr.code === 200) {
+            show($("start-msg"), "");
+            enterMatch(m.match_id);
+            return;
+          }
+        } catch { /* Die Liste auch nach einem Transportfehler neu laden. */ }
+        show($("start-msg"), "Spiel konnte nicht fortgesetzt werden.");
+        await loadResumable();
       });
       li.append(b);
       list.append(li);
     }
+    $("resume-title").textContent = open.length === 1 ? "Laufendes Spiel" : "Laufende Spiele";
     $("resume").hidden = open.length === 0;
   } catch { /* Server nicht erreichbar */ }
 }
