@@ -867,7 +867,8 @@ class _Worker:
         activate = message["type"] == "activate_calibration"
         request_id = message["request_id"]
         job = self._calibration_job
-        if not activate and job is not None and request_id == job.request_id:
+        seen = self.__dict__.setdefault("_calibration_request_ids", set())
+        if not activate and (request_id in seen or (job is not None and request_id == job.request_id)):
             self._note(f"Doppelte calibrate-Anfrage {request_id!r} ignoriert.")
             return
         name = message.get("dir")
@@ -896,6 +897,7 @@ class _Worker:
                     out = Path(pointer).parent.resolve() / datetime.now().strftime("%Y-%m-%d_%H%M%S")
                     if out.exists():
                         raise CalibrationError(f"Kalibrierordner existiert bereits: {out.name}")
+                    seen.add(request_id)  # Wiederholung derselben ID nach Abschluss löst keine zweite Aufnahme aus
                     self._calibration_job = CalibrationCapture(
                         request_id, Path(self._args.calibration_dir), out, tuple(self._calibrations))
                     return

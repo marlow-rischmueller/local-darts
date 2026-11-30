@@ -391,3 +391,19 @@ def test_duplicate_request_id_during_calibration_only_emits_original_result(setu
         worker.settle()
     assert result(worker, "capture")["ok"] is True
     assert [m["request_id"] for m in worker.messages("calibration_result")].count("capture") == 1
+
+
+def test_repeated_request_id_after_completion_starts_no_second_capture(setup, monkeypatch):
+    _, _, _, start = setup
+    monkeypatch.setattr(fit_cli, "calibrate_fit", lambda **args: write_camera(args["start"], args["out"]))
+    worker = start()
+    worker.send(type="calibrate", request_id="capture", confirm_board_empty=True)
+    for index in range(9):
+        worker.source.push(float(index), images(index))
+        worker.settle()
+    assert result(worker, "capture")["ok"] is True
+    worker.send(type="calibrate", request_id="capture", confirm_board_empty=True)
+    for index in range(9, 18):
+        worker.source.push(float(index), images(index))
+        worker.settle()
+    assert [m["request_id"] for m in worker.messages("calibration_result")].count("capture") == 1
