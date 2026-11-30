@@ -211,6 +211,40 @@ exit $LASTEXITCODE
     assert Path(args[args.index("--log-file") + 1]).parent == logs
 
 
+@pytest.mark.parametrize("valid", [True, False])
+def test_live_start_passes_pointer_and_keeps_server_available_without_legacy_directory(tmp_path, valid):
+    script = r"""
+Add-Type @'
+using System;
+public class LocalDartsConsoleProcess : IDisposable {
+    public int Run(string python, string launcher, string[] arguments) {
+        Console.WriteLine(String.Join("\n", arguments));
+        return 0;
+    }
+    public void Dispose() {}
+}
+'@
+$env:USERPROFILE = $args[1]
+& START -DataRoot $args[0] -Live
+exit $LASTEXITCODE
+""".replace("START", ps_literal(START))
+    live = tmp_path / "data" / "live501"
+    profile = tmp_path / "profile"
+    pointer = live.parent / "calibration" / "active.json"
+    selected = pointer.parent / "selected"
+    selected.mkdir(parents=True)
+    pointer.write_text(json.dumps({"dir": "selected", "sha256": {"S15/board.json": "a" * 64}})
+                       if valid else "{", encoding="utf-8")
+    result = powershell(tmp_path, script, live, profile)
+    assert_ok(result)
+    args = result.stdout.splitlines()
+    assert "--live-worker-arg=--calibration-pointer" in args
+    assert f"--live-worker-arg={pointer}" in args
+    legacy = profile / "LocalDartsData" / "calibration" / "2026-11-06_abend"
+    assert f"--live-worker-arg={legacy}" in args
+    assert args[args.index("--calibration-dir") + 1] == str(selected if valid else legacy)
+
+
 def test_log_rotation_keeps_newest_ten_and_foreign_files(tmp_path):
     logs = tmp_path / "logs"
     logs.mkdir()
@@ -227,3 +261,32 @@ def test_log_rotation_keeps_newest_ten_and_foreign_files(tmp_path):
     assert all(name in remaining for name in names[1:])
     assert {"other.log", "server-notes.txt", "sub"} <= set(remaining)
     assert len(remaining) == 13
+
+
+def test_live_start_resolves_relative_calibration_dir_against_current_location(tmp_path):
+    # F3.6a Review 1 B3: ein relatives -CalibrationDir wird wie auf der Hauptlinie absolut weitergereicht.
+    script = r"""
+Add-Type @'
+using System;
+public class LocalDartsConsoleProcess : IDisposable {
+    public int Run(string python, string launcher, string[] arguments) {
+        Console.WriteLine(String.Join("\n", arguments));
+        return 0;
+    }
+    public void Dispose() {}
+}
+'@
+$env:USERPROFILE = $args[1]
+Set-Location -LiteralPath $args[2]
+& START -DataRoot $args[0] -CalibrationDir 'calib' -Live
+exit $LASTEXITCODE
+""".replace("START", ps_literal(START))
+    live = tmp_path / "data" / "live501"
+    workdir = tmp_path / "work"
+    calibration = workdir / "calib"
+    calibration.mkdir(parents=True)
+    result = powershell(tmp_path, script, live, tmp_path / "profile", workdir)
+    assert_ok(result)
+    args = result.stdout.splitlines()
+    assert f"--live-worker-arg={calibration}" in args
+    assert args[args.index("--calibration-dir") + 1] == str(calibration)

@@ -105,6 +105,7 @@ class GameState:
     def __init__(self, config: MatchConfig) -> None:
         self.config = config
         self.revision = 0
+        self.calibration = None
         self.mode = OperatingMode.AUTOMATIK_FREI
         self.board = BoardState.UNBEKANNT
         self.armed = False
@@ -182,6 +183,8 @@ class GameState:
                 self._suspend_automation()
             case EventType.MATCH_ABORTED:
                 self.aborted = True
+            case EventType.CALIBRATION_BOUND:
+                self.calibration = data["calibration"]
             case EventType.MATCH_STARTED | EventType.COMMAND_REJECTED:
                 pass
             case _:

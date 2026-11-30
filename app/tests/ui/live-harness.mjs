@@ -98,8 +98,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   let source = readFileSync(new URL("../../src/localdarts/server/static/app.js", import.meta.url), "utf8");
   // Nur den ESM-Import ersetzen; der komplette Anwendungscode einschließlich
   // main(), connect(), ws.onmessage und render() läuft unverändert.
-  source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/logic\.js["'];?/m,
-    "const { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } = logic;");
+  source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/logic\.js["'];?/m, "const $1 = logic;");
   source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/board\.js["'];?/m,
     "const { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } = board;");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/correction\.js["'];?/m, "const $1 = correction;");

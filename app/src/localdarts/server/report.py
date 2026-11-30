@@ -11,6 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import MatchConfig, EventType, MatchStatus
+from localdarts.game.events import thaw
 from localdarts.game.state import GameState
 from localdarts.game.stats import aggregate_profile_statistics, match_statistics, match_timing
 
@@ -70,6 +71,7 @@ def build_report(events) -> dict:
             "last_event_at": events[-1].at, "rules": events[0].to_dict()["data"],
             "result": final, "statistics": _statistics(game, events), "events": [event.to_dict() for event in events],
             "score_timeline": timeline, "acceptances": acceptances,
+            **({"calibration": thaw(game.calibration)} if game.calibration is not None else {}),
             "position_contract": {"position": "raw_board_mm", "corrected_position": "user_board_click_mm_or_null",
                                   "corrections_are_independent_ground_truth": False}}
 

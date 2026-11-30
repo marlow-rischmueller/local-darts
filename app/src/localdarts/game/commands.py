@@ -96,5 +96,15 @@ class AbortMatch:
     at: float
 
 
+@dataclass(frozen=True)
+class BindCalibration:
+    """Internes Live-Kommando für die Herkunft der erkannten Würfe."""
+
+    command_id: str
+    at: float
+    dir: str
+    sha256: str
+
+
 Command = (RecordDart | CorrectDart | RemoveDart | RestoreDart | ResetDartCorrection
-           | ObserveBoard | ManualNext | SetMode | AbortMatch)
+           | ObserveBoard | ManualNext | SetMode | AbortMatch | BindCalibration)
