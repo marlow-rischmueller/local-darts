@@ -373,3 +373,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **HW2 geplant 02.12.2026 abends** (E-110): Ablauf/Skript bis 02.12. nachmittags, vorher volle Suiten grün.
 - F3.10a Erstfassung `5cfa25c`/`3e7e89d`/`2850aef` (Count Up Vorschau, X01 bitgleich, 1047 Py/495 Node/28 Edge). Umbau auf Modulstruktur (E-111) läuft in derselben Session (Prompt `.local/prompts/f310a-impl-3.md`); danach Review 1.
 - 30.11. abends, AKTUELLE_HARDWARE (Nutzerbericht): Desktop-Verknüpfung Live-Start + U2-Oberfläche angesehen; Strg+C beendet den Server in der Konsole sauber (T5 bestätigt). UI-Rückmeldung → U3 (E-112).
+- F3.10a Modulumbau `8cef20c`/`e496bf2`; Review 1 (`01a22e9a-c2fa-78e2-b1e6-d66e7f15c0b7`) FREIGABE nein: B3 altes Tab öffnet beendetes Match neben neuem (fix generisch), W1 Vertragstests/Basistyp (fix), B1/B2 Korrektur nach Ende/Neustart → nur falls nicht X01-gleich. Nachbesserung läuft (`f310a-impl-4.md`).
