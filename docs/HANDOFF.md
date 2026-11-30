@@ -351,4 +351,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   F3.9: Codex `9b37573`, Reviews 1/2 (`01a22c4b…`), Manager-Fix `660cd0a` → **Merge `8600059`** (E-101).
   F3.6a: Codex `e1f4596`, Review 1, Manager-Fix `f13f671` → **Merge `fc8965f`** (E-102). Gesamtsuiten laufen (`.local/verify-fc8965f/`).
 - Verifikation `fc8965f` (`.local/verify-fc8965f/`): App 2206 + 2 rot (Profil-Browser zählte Bot-Optionen mit), Node 483, Vision 4850 + 4 rot (Rearm-Vergleichsworker ohne Kalibrierstatus). Beide Testanpassungen ohne Abschwächung (`> option` = nur Profile; Vergleichsworker erhält denselben Status), Dateien allein grün 7/7, 15/15. Weiter: F3.7b (E-103) Codex.
+- F3.7b (E-103): Codex `0f4b200`/`a4e1bc0` (Effort medium), Manager-Fix `28e2b93` (PS-5.1-Einzelelement-Array in history.json), Manager-Diff → **Merge `a1a3eee`**; Werkzeugtests 11/22/26 auf Hauptlinie. Hinweis: existiert `%LOCALAPPDATA%\LocalDarts\current`, startet `Start-Live501.ps1` das installierte Release (bisher keine Installation auf dem Dell). Restrisiko: harter Abbruch zwischen Junction-Wechsel und Verlauf. Worktree-Rest `.local/worktrees/f37b` (Löschen durch Nutzer).
 
