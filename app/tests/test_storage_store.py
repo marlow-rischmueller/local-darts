@@ -11,7 +11,7 @@ from dataclasses import replace
 import pytest
 
 from helpers import GameDriver, config
-from localdarts.game import Match, Source
+from localdarts.game import Event, Match, Source
 from localdarts.storage import CorruptDatabaseError, EventStore, StorageError
 from test_storage_support import count_rows, norm, sha256, types_of
 import copy
@@ -52,6 +52,24 @@ def test_pk02_roundtrip_events_and_state(tmp_path):
         assert reopened.load_match("s-1").state() == game.view
     finally:
         reopened.close()
+
+
+def test_calibration_event_replays_without_changing_legacy_game_state(tmp_path):
+    game = played()
+    starting = game.match.events
+    identity = {"dir": "selected", "sha256": "b" * 64}
+    last = starting[-1]
+    calibrated = Event(last.seq + 1, "CALIBRATION_BOUND", last.at + 1, "binding",
+                       {"calibration": identity})
+    path = tmp_path / "calibration.db"
+    with closing(EventStore(path)) as store:
+        store.create_match(game.cfg, starting)
+        assert store.load_match("s-1").events == starting
+        store.append("s-1", (calibrated,))
+    with closing(EventStore(path)) as store:
+        loaded = store.load_match("s-1")
+        assert loaded.events == (*starting, calibrated)
+        assert loaded.state() == game.view
 
 
 def test_create_rejects_review_counterexample_without_writing(tmp_path):

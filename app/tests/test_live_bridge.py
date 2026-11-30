@@ -1385,6 +1385,67 @@ def test_api_live_reports_status_and_attach_on_create(tmp_path):
     assert proc.stops() == 1 and proc.returncode is not None   # Lifespan-Ende beendet den Worker
 
 
+@pytest.mark.parametrize("bind_first", [False, True])
+def test_live_calibration_is_persisted_at_binding_and_exported(tmp_path, bind_first):
+    from test_server_support import get_state, new_match, wait_for_export
+
+    spawner = Spawner()
+    identity = {"dir": "2026-11-06_abend", "sha256": "a" * 64}
+    status = {**identity, "created_at": "2026-11-06T17:49:33Z", "cameras": {"S15": {"cv_rms_mm": 0.7}}}
+    with _client(_app(tmp_path, spawner)) as client:
+        wait_for(lambda: spawner.procs)
+        proc = spawner.procs[0]
+        proc.feed({"type": "hello", "protocol": 1, "worker": "t"})
+        if bind_first:
+            state = new_match(client)
+        message = {"type": "status", "ready": False, "reason": "", "calibration": status}
+        proc.feed(message)
+        wait_for(lambda: client.get("/api/live").json()["calibration"] == status)
+        if not bind_first:
+            state = new_match(client)
+        mid = state["match_id"]
+        path = f"/api/matches/{mid}/report"
+        wait_for(lambda: client.get(path).json().get("calibration") == identity)
+        proc.feed({**message, "ready": True})
+        wait_for(lambda: client.get("/api/live").json()["ready"])
+        report = client.get(path).json()
+        assert [e["data"]["calibration"] for e in report["events"] if e["type"] == "CALIBRATION_BOUND"] == [identity]
+        assert get_state(client, mid) == state
+        wait_for_export(client, mid, "report")
+        assert json.loads((tmp_path / "reports" / f"{mid}.json").read_text(encoding="utf-8")) == report
+
+    with _client(_app(tmp_path, spawner, worker=None)) as client:
+        assert client.get(path).json()["calibration"] == identity
+        assert get_state(client, mid) == state
+
+
+def test_bad_calibration_survives_stale_worker_binding_and_manual_play_remains_possible(tmp_path):
+    from test_server_support import dart, new_match, ok
+
+    spawner = Spawner()
+    reason = "Kalibrierung nicht verwendbar: active.json: SHA256 stimmt nicht"
+    with _client(_app(tmp_path, spawner)) as client:
+        wait_for(lambda: spawner.procs)
+        proc = spawner.procs[0]
+        first = new_match(client)
+        first_binding = proc.binding()
+        second = new_match(client, replace_match_ids=[first["match_id"]])
+        changed_binding(proc, second["match_id"], first_binding)
+        proc.feed({"type": "status", "binding": 0, "ready": False, "reason": reason,
+                   "calibration": {"error": reason}})
+        wait_for(lambda: client.get("/api/live").json()["reason"] == reason)
+        third = new_match(client, replace_match_ids=[second["match_id"]])
+        blocked = client.get("/api/live").json()
+        assert blocked["ready"] is False and blocked["reason"] == reason
+        assert blocked["calibration"] == {"error": reason}
+        assert ok(dart(client, third["match_id"], "T20"))["scores"]["Anna"] == 441
+        for state in (first, second, third):
+            mid = state["match_id"]
+            report = client.get(f"/api/matches/{mid}/report").json()
+            assert "calibration" not in report
+            assert not any(e["type"] == "CALIBRATION_BOUND" for e in report["events"])
+
+
 def test_live_darts_reach_the_match_over_the_bridge(tmp_path):
     from test_server_support import dart, get_state, new_match, ok
 

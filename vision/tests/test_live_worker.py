@@ -10,10 +10,12 @@ Angenommene Quelle (siehe Bericht, Vertragslücke): `start()`, `stop()`, `frames
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import math
 import queue
+import shutil
 import subprocess
 import sys
 import threading
@@ -468,7 +470,8 @@ def test_ready_status_reports_cameras_and_calibration(make_worker) -> None:
     worker.wait_ready()
     status = [m for m in worker.messages("status") if m["ready"] is True][-1]
     assert status["cameras"] == CAM_OK
-    assert isinstance(status["reason"], str) and isinstance(status["calibration"], str) and status["calibration"]
+    assert isinstance(status["reason"], str)
+    assert status["calibration"]["cameras"] == {cid: {"rms_px": 1.0} for cid in CAMERAS}
     worker.finish()
 
 
@@ -726,6 +729,67 @@ def _not_ready_without_output(worker: Worker) -> None:
 
 def test_missing_calibration_dir_gives_not_ready(make_worker, tmp_path) -> None:
     _not_ready_without_output(make_worker(calibration_dir=tmp_path / "gibt_es_nicht"))
+
+
+@pytest.fixture
+def active_calibration(tmp_path, calibration_dir):
+    root = tmp_path / "activations"
+    selected = shutil.copytree(calibration_dir, root / "selected")
+    board = next(selected.glob("*/board.json"))
+    artifact = json.loads(board.read_text(encoding="utf-8"))
+    artifact["fit"] = {"cross_validation": {"rms_mm": 0.125}, "normal_rms_mm": 0.25}
+    board.write_text(json.dumps(artifact), encoding="utf-8")
+    (selected / "kalibrierung.json").write_text('{"created_at":"2026-11-06T17:49:33Z"}', encoding="utf-8")
+    hashes = {file.relative_to(selected).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest()
+              for file in selected.rglob("*") if file.is_file()}
+    return root / "active.json", selected, {"dir": selected.name, "sha256": hashes}, artifact["camera_id"]
+
+
+@pytest.mark.parametrize("with_pointer", [False, True])
+def test_active_calibration_identity_and_quality(make_worker, calibration_dir, active_calibration, with_pointer):
+    pointer, selected, manifest, camera_id = active_calibration
+    if with_pointer:
+        pointer.write_text(json.dumps(manifest), encoding="utf-8")
+    chosen = selected if with_pointer else calibration_dir
+    hashes = {file.relative_to(chosen).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest()
+              for file in chosen.rglob("*") if file.is_file()}
+    expected = hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    before = tree_state(chosen)
+    worker = make_worker(extra_args=["--calibration-pointer", str(pointer)])
+    worker.arm()
+    status = next(line for line in worker.messages("status") if line["ready"])
+    assert status["calibration"]["dir"] == chosen.name
+    assert status["calibration"]["sha256"] == expected
+    expected_date = "2026-11-06T17:49:33Z" if with_pointer else "2026-11-05T00:00:00+00:00"
+    assert status["calibration"]["created_at"] == expected_date
+    assert status["calibration"]["cameras"][camera_id] == (
+        {"rms_px": 1.0, "cv_rms_mm": 0.125, "fit_rms_mm": 0.25} if with_pointer else {"rms_px": 1.0})
+    assert "recommendation" not in status["calibration"]
+    assert tree_state(chosen) == before
+
+
+@pytest.mark.parametrize("problem", ["changed", "unlisted", "invalid_json", "outside", "missing_target"])
+def test_invalid_active_calibration_does_not_fall_back_or_open_source(make_worker, active_calibration, problem):
+    pointer, selected, manifest, _ = active_calibration
+    reference = next(selected.glob("*/board_reference.png"))
+    if problem == "changed":
+        reference.write_bytes(reference.read_bytes() + b"changed")
+    elif problem == "unlisted":
+        del manifest["sha256"][reference.relative_to(selected).as_posix()]
+    elif problem == "outside":
+        manifest["dir"] = "../selected"
+    elif problem == "missing_target":
+        manifest["dir"] = "missing"
+    pointer.write_text("{" if problem == "invalid_json" else json.dumps(manifest), encoding="utf-8")
+    worker = make_worker(extra_args=["--calibration-pointer", str(pointer)])
+    blocked = wait_until(lambda: worker.messages("status"), "Kalibrierung gesperrt")[-1]
+    assert blocked["ready"] is False
+    assert "active.json" in blocked["reason"]
+    assert blocked["calibration"] == {"error": blocked["reason"]}
+    worker.finish()
+    assert worker.source.devices is None
+    assert not worker.source.started
+    assert not worker.messages("dart")
 
 
 def test_empty_calibration_dir_gives_not_ready(make_worker, tmp_path) -> None:
