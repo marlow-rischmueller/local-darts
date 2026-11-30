@@ -68,6 +68,8 @@ def test_mobile_profile_creation_mixed_start_and_last_setup_after_rename(page, s
     open_start(page, server, "?reload=last")
     page.wait("!document.getElementById('start-last').disabled")
     page.click("#start-last")
+    page.wait("document.getElementById('replace-confirm').open")
+    page.click("#replace-confirm-yes")
     recent = started_config(page, server)
     assert recent["match_id"] != config["match_id"]
     assert recent["players"] == ["Annika", "Gast", "Ben"]
@@ -120,6 +122,8 @@ def test_tv_preference_quickstart_and_archive_check(page, server):
     set_field(page, "#new [name=profile2]", "")
     set_field(page, "#new [name=p2]", "Ersatz")
     page.click("#start-play")
+    page.wait("document.getElementById('replace-confirm').open")
+    page.click("#replace-confirm-yes")
     replacement = started_config(page, server)
     assert replacement["players"] == ["Spieler 1", "Ersatz", "Anna"]
     assert replacement["profiles"] == {"Spieler 1": None, "Ersatz": None, "Anna": anna["profile_id"]}
@@ -242,6 +246,8 @@ def test_remove_inherited_guest_after_returning_with_new_501(page, server):
     open_start(page, server)
     watch_match_posts(page)
     page.click("#start-last")
+    page.wait("document.getElementById('replace-confirm').open")
+    page.click("#replace-confirm-yes")
     copied = started_config(page, server)
     assert copied["match_id"] != previous["match_id"]
     assert copied["players"] == ["Anna", "Ben"]
@@ -254,9 +260,9 @@ def test_remove_inherited_guest_after_returning_with_new_501(page, server):
     assert page.js("document.forms.new.p2.value") == "Ben"
     set_field(page, "#new [name=p2]", "")
     page.click("#start-play")
-    page.wait("window.matchPosts.length === 2")
-    assert page.js("window.matchPosts[1].status") == 201
-    assert page.js("window.matchPosts[1].sent.lineup") == [{"slot": 1, "guest_name": "Anna"}]
+    page.wait("window.matchPosts.length === 3")
+    assert page.js("window.matchPosts[2].status") == 201
+    assert page.js("window.matchPosts[2].sent.lineup") == [{"slot": 1, "guest_name": "Anna"}]
     solo = started_config(page, server)
     assert solo["match_id"] != copied["match_id"]
     assert solo["players"] == ["Anna"]

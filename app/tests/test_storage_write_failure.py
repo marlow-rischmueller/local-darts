@@ -18,7 +18,7 @@ ERRORS = [
 
 
 def _failing(exc):
-    def append(self, match_id, events):
+    def append(self, match_id, events, **_kwargs):
         raise exc
 
     return append

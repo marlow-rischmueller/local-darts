@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from localdarts.game import MatchStatus, MatchView, OperatingMode
+from localdarts.game import AbortMatch, MatchStatus, MatchView, OperatingMode
 from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
@@ -131,7 +131,7 @@ class Matches:
         except CorruptDatabaseError:
             raise
         except StorageError:  # Der Store unterscheidet "unbekannt" und Lesefehler nicht per Typ.
-            if any(item.match_id == match_id for item in self.store.list_matches()):
+            if self.store.match_id_ignoring_case(match_id) == match_id:
                 raise
             return None
 
@@ -148,7 +148,7 @@ class Matches:
     def write_failed(self) -> bool:
         return any(session.write_failed for session in tuple(self._sessions.values()))
 
-    def create(self, body: NewMatch) -> MatchView:
+    def create(self, body: NewMatch) -> MatchView | JSONResponse:
         match_id = body.match_id or uuid4().hex
         try:
             config = body.to_config(match_id) if body.lineup is None else None
@@ -158,18 +158,40 @@ class Matches:
             existing = self.store.match_id_ignoring_case(match_id)
             if existing is not None:
                 raise HTTPException(409, "match_exists" if existing == match_id else "match_id_case_conflict")
-            try:
-                if config is not None:
-                    session = GameSession.start(self.store, config, self.clock())
-                else:
-                    slots = [place.to_values() for place in body.lineup]
-                    match = self.store.create_lineup(match_id, slots, body.rule_data(), self.clock(),
-                                                     use_profile_prefs=body.use_profile_prefs)
-                    session = GameSession(self.store, match)
-            except DuplicatePlayers:
-                raise HTTPException(422, "duplicate_players") from None
-            except ValueError:
-                raise _invalid() from None
+            # Profilprüfung und Spielstart verwenden denselben Profilstand.
+            with self.store.lock:
+                try:
+                    if config is None:
+                        slots = [place.to_values() for place in body.lineup]
+                        config = self.store.lineup_config(match_id, slots, body.rule_data(),
+                                                         use_profile_prefs=body.use_profile_prefs)
+                    else:
+                        self.store.validate_match_profiles(config)
+                except DuplicatePlayers:
+                    raise HTTPException(422, "duplicate_players") from None
+                except ValueError:
+                    raise _invalid() from None
+
+                unfinished = self.store.load_unfinished_matches()
+                unknown = [{"match_id": old_id, "status": "STATUS_UNKLAR"}
+                           for old_id, match in unfinished.items() if match is None]
+                if unknown:
+                    return JSONResponse({"detail": "match_status_unknown", "matches": unknown}, 409)
+                if unfinished and set(unfinished) != set(body.replace_match_ids):
+                    summaries = [
+                        {"match_id": view.match_id, "players": list(view.scores), "scores": dict(view.scores)}
+                        for view in (match.state() for match in unfinished.values())
+                    ]
+                    return JSONResponse({"detail": "match_in_progress", "matches": summaries}, 409)
+
+                for old_id, match in unfinished.items():
+                    old = self._sessions.get(old_id) or GameSession(self.store, match)
+                    outcome = old.handle(AbortMatch(f"sys:replace:{uuid4().hex}", self.clock()))
+                    if outcome.status != "ACCEPTED":
+                        raise StorageError("Spielabbruch vor Neustart fehlgeschlagen")
+                    self._publish(old_id, old.state())
+
+                session = GameSession.start(self.store, config, self.clock())
             self._sessions[match_id] = session
             self.exports.request(match_id)
             return session.state()
@@ -376,7 +398,13 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         return {"status": "ok", "write_failed": matches.write_failed()}
 
     @app.get("/api/matches")
-    def list_matches() -> dict:
+    def list_matches(unfinished: bool = False) -> dict:
+        if unfinished:
+            open_matches = store.load_unfinished_matches()
+            return {"matches": [
+                {"match_id": view.match_id, "players": list(view.scores), "status": view.status.name}
+                for view in (match.state() for match in open_matches.values() if match is not None)
+            ]}
         return {"matches": to_json(store.list_matches())}
 
     @app.get("/api/match-setup/last")
@@ -416,10 +444,12 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.post("/api/matches")
     def create_match(body: Body) -> JSONResponse:
-        state = state_json(matches.create(_parse_body(NewMatch, body)))
+        result = matches.create(_parse_body(NewMatch, body))
+        if isinstance(result, JSONResponse):
+            return result
         bridge.start()
-        bridge.attach(state["match_id"])
-        return JSONResponse(state, 201)
+        bridge.attach(result.match_id)
+        return JSONResponse(state_json(result), 201)
 
     @app.get("/api/matches/{match_id}")
     def get_match(match_id: str) -> dict:

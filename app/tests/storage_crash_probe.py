@@ -60,15 +60,15 @@ def install_fault(kind: str) -> None:
 
     if kind == "visit_skip_append":
 
-        def append(self, match_id, events):
+        def append(self, match_id, events, **kwargs):
             if contains_finalize(events):
                 os._exit(77)
-            return original(self, match_id, events)
+            return original(self, match_id, events, **kwargs)
 
     elif kind == "visit_after_append":
 
-        def append(self, match_id, events):
-            result = original(self, match_id, events)
+        def append(self, match_id, events, **kwargs):
+            result = original(self, match_id, events, **kwargs)
             if contains_finalize(events):
                 os._exit(78)
             return result
@@ -122,10 +122,10 @@ def install_fault(kind: str) -> None:
 
         sqlite3.connect = lambda *a, **k: Proxy(real_connect(*a, **k))
 
-        def append(self, match_id, events):
+        def append(self, match_id, events, **kwargs):
             armed["on"] = contains_finalize(events)
             try:
-                return original(self, match_id, events)
+                return original(self, match_id, events, **kwargs)
             finally:
                 armed["on"] = False
 

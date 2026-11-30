@@ -10,10 +10,11 @@ class EventStore:
     def __init__(self, path: Path)     # öffnet oder legt an; WAL, synchronous=FULL, foreign_keys=ON
     def close(self) -> None
     def create_match(self, config: MatchConfig, events: Sequence[Event]) -> None
-    def append(self, match_id: str, events: Sequence[Event]) -> None   # atomar, alles oder nichts
+    def append(self, match_id: str, events: Sequence[Event], *, match_status: MatchStatus | None = None) -> None
     def load_events(self, match_id: str) -> tuple[Event, ...]
     def load_match(self, match_id: str) -> Match
     def unfinished_matches(self) -> tuple[str, ...]
+    def load_unfinished_matches(self) -> dict[str, Match | None]
     def list_matches(self) -> tuple[MatchSummary, ...]
     def schema_version(self) -> int
 
@@ -62,3 +63,11 @@ class GameSession:
 - `_transaction()` und `probe()` nutzen dieselbe Fehlerklassifikation (`SQLITE_CORRUPT`/`NOTADB` gleich `CorruptDatabaseError`). `GameSession` behandelt das wie `NOT_SAVED` mit `write_failed`, bleibt aber bis zum Neustart gesperrt.
 - Beim Öffnen werden Spalten, Typen und Primärschlüssel aller Tabellen per `PRAGMA table_info` geprüft; Abweichung gleich `CorruptDatabaseError`.
 - Review 3 (ersetzt die Neuverbindung aus Review 2): Es gibt keine Neuverbindung. Scheitert `ROLLBACK`, wird der Store dauerhaft gesperrt (`_poisoned`, Ursache gemerkt), die Verbindung bestmöglich geschlossen (Fehler dabei nur vermerkt, Bereinigung bei `close()` erneut). Jede weitere Operation einschließlich `probe()` löst `StorageError` aus, bei Korruption `CorruptDatabaseError`. `GameSession` liefert dann dauerhaft `NOT_SAVED` (`write_failed` bleibt wahr) bis zum Prozessneustart; SQLite/WAL stellt dabei den letzten bestätigten Stand her.
+
+## U1 – Abschlussvermerke nach E-97
+
+`GameSession` übergibt beim Speichern den Spielstatus nach dem Kommando. Bei `BEENDET` und `ABGEBROCHEN` speichert
+`append` die letzte Ereignissequenz in `schema_meta` in derselben Transaktion wie die Ereignisse. Der Vermerk gilt
+genau bei Gleichheit mit der letzten Sequenz. Das schließt nach Spielende gespeicherte Ablehnungen ein.
+`load_unfinished_matches` lädt Partien ohne gültigen Vermerk bei Bedarf, trägt erkannte Abschlüsse nach und liefert
+für nicht abspielbare Partien `None`. `unfinished_matches` liefert die IDs dieser offenen und unklaren Partien.

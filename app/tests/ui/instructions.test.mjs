@@ -106,13 +106,13 @@ test("only observed empty-board transition confirms the previous visit", () => {
     "manual next from a board that was already empty is not an observed takeout");
 });
 
-test("confirmed match end names winner; aborted test clearly ends", () => {
+test("confirmed match end names winner; abortion reports the end of the match", () => {
   const won = instruction(state({ status: "BEENDET", winner: "Anna", phase: "FINAL" }));
   assert.match(won, /Anna/);
   assert.match(won, /gewonnen|sieger/i);
   const stopped = instruction(state({ status: "ABGEBROCHEN", armed: false }));
-  assert.match(stopped, /test.*beendet|beendet.*test/i);
-  assert.doesNotMatch(stopped, /weiterwerfen|bereit.*dart/i);
+  assert.match(stopped, /Spiel abgebrochen/i);
+  assert.doesNotMatch(stopped, /Test beendet|weiterwerfen|bereit.*dart/i);
 });
 
 test("actual UI displays accessible turn status and duplicate state keeps completion text stable", async () => {

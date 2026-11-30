@@ -10,6 +10,7 @@
   <header id="bar">
     <span class="brand">Local Darts</span>
     <span class="bar-tools">
+      <button type="button" id="go-home" class="bar-btn" hidden>Zur Startseite</button>
       <button type="button" id="rules-open" class="bar-btn">Regeln</button>
       <button type="button" id="display-open" class="bar-btn">Anzeige</button>
       <span id="conn" class="conn" role="status">Verbinde ...</span>
@@ -69,9 +70,16 @@
     </form>
     <p id="start-msg" class="notice" role="alert" hidden></p>
     <section id="resume" hidden>
-      <h2>Unterbrochene Spiele fortsetzen</h2>
+      <h2 id="resume-title">Laufendes Spiel</h2>
       <ul id="resume-list"></ul>
     </section>
+    <dialog id="replace-confirm" class="confirm" aria-label="Neues Spiel starten" aria-describedby="replace-warning">
+      <p id="replace-warning"></p>
+      <form method="dialog" class="replace-actions">
+        <button type="submit" id="replace-confirm-no" value="no" autofocus>Abbrechen</button>
+        <button type="submit" id="replace-confirm-yes" value="yes" class="danger">Neues Spiel starten</button>
+      </form>
+    </dialog>
   </main>
 
   <main id="game" hidden>

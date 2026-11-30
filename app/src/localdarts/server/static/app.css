@@ -140,6 +140,7 @@ h2 { font-size: 1.1em; }
   padding: calc(var(--gap) * 3); text-align: center; font-size: 1.3em;
 }
 .confirm button { min-width: 12em; }
+.replace-actions { display: flex; flex-wrap: wrap; gap: var(--gap); }
 
 /* Querformat: links Spielstand, rechts Eingabe; nur CSS, DOM bleibt erhalten */
 @media (orientation: landscape) {
