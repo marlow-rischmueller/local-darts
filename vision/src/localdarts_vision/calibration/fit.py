@@ -19,6 +19,9 @@ from .model import CalibrationError, CameraCalibration, RadialProjection
 CENTER_PX = (640.0, 360.0)
 SCALE_PX = 640.0
 HUBER_MM = 1.5
+MAX_CV_RMS_MM = 1.5
+MAX_TRAIN_RMS_MM = 1.5
+MAX_IMAGE_RMS_MM = 1.8
 
 
 class FitStatus(Enum):
@@ -263,8 +266,8 @@ def _optimize(start, data):
 
 def fit_projection(images, start: CameraCalibration, geometry: BoardGeometry, *,
                    max_start_shift_mm=20.0, min_sectors=14,
-                   max_cv_rms_mm=1.5, max_train_rms_mm=1.5,
-                   max_image_rms_mm=1.8) -> FitResult:
+                   max_cv_rms_mm=MAX_CV_RMS_MM, max_train_rms_mm=MAX_TRAIN_RMS_MM,
+                   max_image_rms_mm=MAX_IMAGE_RMS_MM) -> FitResult:
     """Fit H_u und k1, feste c/s, k2=0; kein Dateizugriff und keine Kameras."""
     report = {"image_hashes": [], "parameters": {"center_px": list(CENTER_PX), "scale_px": SCALE_PX,
               "k2": 0.0, "huber_mm": HUBER_MM, "max_start_shift_mm": max_start_shift_mm,

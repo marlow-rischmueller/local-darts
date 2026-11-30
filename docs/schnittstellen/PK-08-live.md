@@ -385,3 +385,34 @@ Die Protokollversion bleibt 1.
   gehört zu ihrer `match_id` und `reference_context_id`.
 - Die Vorschau ist lesend. Die Leerbildaufnahme prüft frische Bilder weiterhin über
   `reference_recapture` mit Objektveto und Schlusstor nach E-83/E-84.
+
+## Geführte Neukalibrierung (F3.6b1)
+
+| Richtung | `type` | Felder |
+|---|---|---|
+| Server an Worker | `calibrate` | `request_id`, `confirm_board_empty` |
+| Worker an Server | `calibration_result` | `request_id`, `ok`, `dir`, `cameras`, `reason` |
+| Server an Worker | `activate_calibration` | `request_id`, `dir` |
+| Worker an Server | `calibration_activated` | `request_id`, `ok`, `dir`, `reason` |
+
+- Beide Kommandos setzen Standby und einen mit `--calibration-pointer` konfigurierten Zeiger voraus.
+  `request_id` ist eine Zeichenkette mit 1 bis 128 Zeichen und wird in der Antwort zurückgegeben.
+  `reason` ist bei Erfolg `null` und bei einer Ablehnung eine Erklärungszeichenkette.
+- `calibrate` verlangt den JSON-Wert `true` für `confirm_board_empty`. Die laufende Quelle liefert
+  acht frische, unterschiedliche Bildsätze im Abstand von mindestens einer Sekunde. Die Ruheprüfung
+  vergleicht jedes Bild mit dem ersten Bild seiner Kamera. Bewegung, fehlende frische Bilder oder
+  ein Wechsel der Kamerageneration brechen die Aufnahme ab. Eine Spielbindung während der Aufnahme
+  bricht diese ebenfalls ab. Während eines laufenden Fits verarbeitet der Worker weiterhin
+  Kamerabilder und Kommandos, die Erkennung bleibt bis zum Ergebnis pausiert.
+- Der Fit schreibt in einen neuen direkten Unterordner `JJJJ-MM-TT_HHMMSS` neben dem Zeiger und
+  verwendet die aktive Kalibrierung als Startwert. Existiert der Zielordner bereits, schlägt der
+  Auftrag fehl. `dir` enthält den Namen des angelegten Ordners oder `null`. `cameras` enthält je
+  Kamera `{ok, normal_rms_mm, cv_rms_mm, reason}`. Fehlende Messwerte sind `null`, bei einem
+  Abbruch vor dem Fit ist `cameras` leer. `ok` erfordert für alle Kameras höchstens 1,5 mm
+  Normal-RMS und CV-RMS sowie höchstens 1,8 mm RMS für jedes Eingabebild (CAL-010).
+- `activate_calibration` nimmt den Ordnernamen aus `dir` entgegen. Der direkte Unterordner muss
+  die Kalibrierung, das Referenzbild und einen bestandenen `fit-report.json` für jede laufende
+  Kamera enthalten. Der Worker prüft die Artefakte wie beim Start, ersetzt den Zeiger mit den
+  SHA256-Hashes atomar und meldet die neue `calibration` im Status. Bei Fehlern bleibt die
+  bisherige Kalibrierung aktiv. Ein früherer gültiger Ordner lässt sich mit demselben Kommando
+  wieder aktivieren. Die Kalibrierordner bleiben erhalten.
