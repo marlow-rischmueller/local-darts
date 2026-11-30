@@ -37,6 +37,8 @@ def game(server, players=("Anna", "Ben"), **cfg):
 
 def test_rules_dialog_on_start_screen_follows_form(page, server):
     page.goto(f"{server}/")
+    page.click("#new-game")
+    page.wait("!document.getElementById('profiles-open').disabled")
     page.js("""(() => { const f = document.getElementById('new'); f.start_score.value = '301'; f.in_rule.value = 'DOUBLE';
       f.out_rule.value = 'MASTER'; f.legs_to_win_set.value = '3'; })()""")
     page.click("#rules-open")
@@ -52,7 +54,7 @@ def test_rules_dialog_in_game_has_no_layout_shift(page, server):
     page.goto(f"{server}/?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     before = stable_layout(page)
-    page.click("#rules-open")
+    page.open_game_menu("#rules-open")
     page.wait("document.getElementById('rules-dialog').open")
     assert page.js(LAYOUT) == before
     body = page.js("document.getElementById('rules-body').textContent")
@@ -64,11 +66,13 @@ def test_rules_dialog_in_game_has_no_layout_shift(page, server):
 
 def test_rules_in_game_use_config_from_start_form(page, server):
     page.goto(f"{server}/")
+    page.click("#new-game")
+    page.wait("!document.getElementById('profiles-open').disabled")
     page.js("""(() => { const f = document.getElementById('new'); f.p1.value = 'Anna'; f.p2.value = 'Ben';
       f.start_score.value = '701'; f.in_rule.value = 'MASTER'; })()""")
     page.click("#new button[type=submit]")
     page.wait("!document.getElementById('game').hidden")
-    page.click("#rules-open")
+    page.open_game_menu("#rules-open")
     page.wait("document.getElementById('rules-dialog').open")
     body = page.js("document.getElementById('rules-body').textContent")
     assert "701" in body and "Master In" in body and "521" in body
@@ -79,7 +83,7 @@ def test_rules_in_game_come_from_server_in_fresh_profile(page, server):
     page.goto(f"{server}/?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     assert page.js("localStorage.getItem('localdarts.matchconfigs.v1')") is None
-    page.click("#rules-open")
+    page.open_game_menu("#rules-open")
     page.wait("document.getElementById('rules-dialog').open")
     body = page.js("document.getElementById('rules-body').textContent")
     assert "301" in body and "Double In" in body and "Master Out" in body
@@ -92,7 +96,7 @@ def test_display_options_apply_and_survive_reload(page, server):
     page.wait("document.querySelectorAll('.card').length === 2")
     base = page.js("parseFloat(getComputedStyle(document.querySelector('.name')).fontSize)")
     before_state = call(server, "GET", f"/api/matches/{mid}")
-    page.click("#display-open")
+    page.open_game_menu("#display-open")
     page.wait("document.getElementById('display-dialog').open")
     page.js("""(() => { const s = document.getElementById('opt-font'); s.value = '150'; s.dispatchEvent(new Event('change', {bubbles: true}));
       const c = document.getElementById('opt-contrast'); c.checked = true; c.dispatchEvent(new Event('change', {bubbles: true}));
@@ -104,7 +108,7 @@ def test_display_options_apply_and_survive_reload(page, server):
     page.goto(f"{server}/?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     assert page.js(classes) == "fs-150 hc rm"
-    page.click("#display-open")
+    page.open_game_menu("#display-open")
     assert page.js("document.getElementById('opt-font').value") == "150"
     assert page.js("document.getElementById('opt-contrast').checked") is True
     assert page.js("document.getElementById('opt-motion').value") == "on"
@@ -126,7 +130,7 @@ def test_header_contrast_toggle_shares_the_saved_display_setting(page, server):
     assert page.js(f"{contrast} && !{dialog_open} && {pressed} === 'true'")
     page.goto(f"{server}/?reload=contrast")
     page.wait(f"location.search === '?reload=contrast' && {contrast} && {pressed} === 'true'")
-    page.click("#display-open")
+    page.click("#overview-display")
     assert page.js(f"{dialog_open} && {checked}")
     page.click("#opt-contrast")
     assert page.js(f"!{contrast} && {pressed} === 'false'")

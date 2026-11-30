@@ -7,15 +7,15 @@ def test_overview_opens_setup_and_lists_server_modes(page, server):
     page.goto(server + "/")
     page.wait("!document.querySelector('#overview').hidden")
     assert page.js("document.querySelector('#start').hidden")
-    page.wait("document.querySelectorAll('#overview-modes button').length === 2")
     modes = call(server, "GET", "/api/modes")["modes"]
+    page.wait(f"document.querySelectorAll('#overview-modes button').length === {len(modes)}")
     assert page.js("Array.from(document.querySelectorAll('#overview-modes button'), b => b.dataset.mode)") == [
         mode["rules_version"] for mode in modes
     ]
     page.click("#overview-modes button[data-mode='count-up-v1']")
     page.wait("!document.querySelector('#start').hidden")
     assert page.js("document.querySelector('#new [name=rules_version]').value") == "count-up-v1"
-    page.click("#go-home")
+    page.click("#setup-back")
     page.wait("!document.querySelector('#overview').hidden")
     page.click("#new-game")
     page.wait("!document.querySelector('#start').hidden")

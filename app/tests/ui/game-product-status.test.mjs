@@ -3,9 +3,9 @@ import test from "node:test";
 import { viewModel } from "../../src/localdarts/server/static/logic.js";
 
 const state = {
-  status: "LAEUFT", mode: "AUTOMATIK", current_player: "Anna", current_visit_id: "v1",
+  status: "LAEUFT", mode: "AUTOMATIK_FREI", current_player: "Anna", current_visit_id: "v1",
   phase: "OFFEN", board: "BELEGT_VERIFIZIERT", armed: true,
-  darts: [{ visit_id: "v1", slot: 1, segment: "T20", source: "AUTOMATIK" }],
+  darts: [{ visit_id: "v1", slot: 1, segment: "T20", source: "AUTOMATISCH" }],
 };
 const ready = { enabled: true, ready: true, automation: "aktiv" };
 

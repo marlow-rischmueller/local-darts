@@ -71,6 +71,7 @@ function setup() {
   }
 
   button.addEventListener("click", () => {
+    document.getElementById("menu-dialog").close();
     dialog.showModal();
     void load();
   });

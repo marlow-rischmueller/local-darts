@@ -19,6 +19,7 @@ def test_start_form_adds_bot_with_level_and_remembers_it(page, server):
     page.wait("document.querySelector('#players .card:nth-child(2) .bot-level')?.textContent === 'Bot 40'")
 
     page.click("#go-home")
+    page.click("#new-game")
     page.wait("document.getElementById('start-last').getClientRects().length && !document.getElementById('start-last').disabled")
     page.click("#start-last")
     page.wait("document.getElementById('replace-confirm').open")

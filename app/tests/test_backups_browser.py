@@ -15,7 +15,7 @@ def test_backup_dialog_shows_generation_restore_hint_and_warning(page, server, t
     """)
     page.goto(server)
     page.wait("document.querySelector('#backup-warning')?.hidden === false")
-    page.js("document.querySelector('#backups-open').click()")
+    page.click("#overview-backups")
     page.wait("document.querySelector('#backup-list li')?.textContent.includes('Geprüft')")
     assert page.js("document.querySelector('#backups-dialog').open") is True
     command = page.js("document.querySelector('#backups-dialog code').textContent")
