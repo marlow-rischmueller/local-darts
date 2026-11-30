@@ -54,7 +54,7 @@ Danach: gezielten Hardwaretest vorbereiten (Ablauf, Prüfmenge, Abbruchkriterien
 | B2.2 | Werkzeuge: ein Replay-/Auswertungswerkzeug statt vier; einmalige Analysewerkzeuge (`pk10_*`) entfernen | Normal | FERTIG: Einmalwerkzeuge entfernt `da5e787`; Replay-Werkzeuge bleiben getrennt (E-71) |
 | B2.3 | Entwicklungsmodule (`dataset`, `evaluation`) vom Live-Pfad trennen, Abhängigkeiten prüfen | Normal | ENTFÄLLT (nicht im Live-Pfad geladen) |
 | B2.4 | Teststruktur: Dateien nach Verhalten statt Review-Runde, Marker (`realdata`, `sweep`, `browser`), schnelle Kernsuite; keine Assertion entfällt (Testliste-Vergleich) | Normal | FERTIG `23d1826` + B2.4b; Echtdaten-Marker = vorhandener `replay` (alle 123 Echtdatentests markiert) |
-| B2.5 | Ein Backup-Weg (DB, Kalibrierung, Captures, inkrementell nach Hash; E-62) | Kritisch | SPEZ mit F3.4 |
+| B2.5 | Ein Backup-Weg (DB, Kalibrierung, Captures, inkrementell nach Hash; E-62) | Kritisch | FERTIG mit F3.4 `d4f2e52` (inkrementell → späteres Paket, E-99) |
 | B2.6 | Doku vereinheitlichen: `CLAUDE.md`, `STATUS`, `TASKS`, `HANDOFF` kompakt; Architektur-Ist-Stand; überholte Pläne ins Archiv | Doku | FERTIG (Basis; laufend pflegen) |
 
 ## Phase 3 – Fertigstellung
@@ -66,7 +66,7 @@ kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Detail
 | F3.1 | Korrektur-Rest: Nachtrag per virtuellem Board (ex PK-18d), Testmodus-Zähler (ex PK-18h), Knopftexte | Normal/Buchung kritisch | F3.1a Nachtrag FERTIG `321fbce`; F3.1b SPEZ `docs/pakete/F3.1b-testmodus-bouncer.md` (kritisch, Codex) |
 | F3.2 | Profile und Gäste, Spielerauswahl, Schnellstart, Teams (GAME-014, PROF-001, RULE-003, DATA-001) | Kritisch (Datenmodell) | F3.2a FERTIG `772d241` (E-88; Reviews 1–5, Rest UI per Manager-Diff; App 2102/0, Node 471/0); F3.2b Teams nach E-73 offen |
 | F3.3 | Statistik: Average, First-9, Checkout-Quote, Verlauf; Export CSV/JSON (STAT-001/002, GAME-015, DATA-004..006) | Normal (aus Ereignissen berechnet) | FERTIG Basis `84bb004`; F3.3b Dauer/Heatmap FERTIG `1fe8570`; F3.3c erweitert (First 12/15, Doppelquote, Trefferhäufigkeit) FERTIG `70fdaa2` |
-| F3.4 | Backup im Server verdrahtet, inkrementell, Wiederherstellung im UI; Aufbewahrung/Löschung (BKP-001, PRIV-002/003) – zusammen mit B2.5 | Kritisch | SPEZ `docs/pakete/F3.4-backup.md` (Codex) |
+| F3.4 | Backup im Server verdrahtet, inkrementell, Wiederherstellung im UI; Aufbewahrung/Löschung (BKP-001, PRIV-002/003) – zusammen mit B2.5 | Kritisch | FERTIG `d4f2e52` (E-99: lokale geprüfte Generationen, Restore-CLI, Hauptlinien-Transfer; Reviews 1–4, letzte Punkte per Manager-Diff); PRIV-002-Bereinigung und inkrementeller Transfer später |
 | F3.5 | Kamera-Diagnose und -Zuordnung im UI (CAM-003/004/006, DET-008, PERF-003) | Normal (a) / Kritisch (b) | SPEZ `docs/pakete/F3.5-kameradiagnose.md`; a FERTIG `a247132`, b nach P1.1 |
 | F3.6 | Kalibrierung im UI geführt, Versionierung, Kalibrierversion im Match (CAL-001..010, DATA-BASE-002) | Kritisch (Erkennung) | SPEZ `docs/pakete/F3.6-kalibrierung.md` (a/b, nach P1.1/P1.2a) |
 | F3.7 | Betrieb: Autostart, Update/Rollback lokal, Pause/Unterbrechung, Regelhilfe (OPS-001/002/003/005, GAME-012/013, RULE-002) | Normal | F3.7a Autostart FERTIG `db2a78b` (Einrichten nach Bereitschaftsmeldung); F3.7b SPEZ `docs/pakete/F3.7b-installation-update.md` (nach F3.4); F3.7c Diagnose-Export FERTIG `2f06eca` |
