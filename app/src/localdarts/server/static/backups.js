@@ -17,6 +17,7 @@ function setup() {
   const dialog = document.getElementById("backups-dialog");
   const list = document.getElementById("backup-list");
   const message = document.getElementById("backups-message");
+  const restore = document.getElementById("backup-restore-command");
   const button = document.getElementById("backups-open");
   const warning = document.getElementById("backup-warning");
   const headers = { "X-LocalDarts": "1" };
@@ -39,11 +40,12 @@ function setup() {
     if (loading) return;
     loading = true;
     list.replaceChildren();
-    message.textContent = "Sicherungen werden geprüft …";
+    message.textContent = "Sicherungen werden geladen …";
     try {
       const response = await fetch("/api/backups", { headers, signal: AbortSignal.timeout(30000) });
       if (!response.ok) throw new Error("backup list");
-      const { generations } = await response.json();
+      const { generations, restore_command } = await response.json();
+      restore.textContent = restore_command;
       for (const entry of generations) {
         const item = document.createElement("li");
         item.textContent = describeBackup(entry);

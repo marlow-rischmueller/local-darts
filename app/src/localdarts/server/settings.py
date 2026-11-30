@@ -1,6 +1,7 @@
 """Servereinstellungen. Der Server bindet ausschließlich an Loopback."""
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 
 _LOOPBACK = ("127.0.0.1", "::1")
@@ -19,7 +20,7 @@ class Settings:
 
     @property
     def backup_root(self) -> Path:
-        return (self.data_root or self.data_dir).absolute()
+        return Path(os.path.abspath(self.data_root or self.data_dir))
 
     @property
     def active_calibration(self) -> Path:

@@ -15,7 +15,7 @@ if (-not $DataRoot) {
     $DataRoot = Join-Path $dataHome 'live501'
 }
 $dataHome = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($DataRoot).TrimEnd('\', '/'))
-if (-not $CalibrationDir) { $CalibrationDir = Join-Path $dataHome 'calibration\2026-11-06_abend' }
+if (-not $CalibrationDir) { $CalibrationDir = Join-Path $env:USERPROFILE 'LocalDartsData\calibration\2026-11-06_abend' }
 . (Join-Path $PSScriptRoot 'LocalDarts.Common.ps1')
 if (-not $LogDir) { $LogDir = Join-Path $DataRoot 'logs' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'

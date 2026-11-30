@@ -321,15 +321,15 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        stop_backups = asyncio.Event()
-        backup_task = asyncio.create_task(backups.run(stop_backups, backup_interval))
+        deadline = None
         try:
             exports.start()
             try:
                 bridge.start()
+                backups.start(backup_interval)
                 yield
             finally:
-                stop_backups.set()
+                backups.request_stop()
                 deadline = shutdown.deadline if shutdown else None
                 try:
                     # Worker-Ausfall noch speichern und zum Export anmelden.
@@ -345,14 +345,14 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
                     if deadline is not None and not drained:
                         logging.getLogger(__name__).warning("Stoppfrist für Exporte erreicht; Neuaufbau beim Start.")
         finally:
-            stop_backups.set()
             try:
-                await backup_task
+                timeout = 1.0 if deadline is None else max(0, min(1.0, deadline - time.monotonic() - 0.25))
+                await run_in_threadpool(backups.join, timeout)
             finally:
                 try:
                     store.close()
                 finally:
-                    exports.after_exit(data_dir_lock.close)
+                    exports.after_exit(lambda: backups.after_exit(data_dir_lock.close))
 
     app = FastAPI(
         telemetry=_TELEMETRY_OFF,
@@ -389,7 +389,7 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.get("/api/backups")
     def backups_status() -> dict:
-        return {"generations": backups.listing()}
+        return {"generations": backups.listing(), "restore_command": backups.restore_command()}
 
     @app.get("/api/matches")
     def list_matches() -> dict:

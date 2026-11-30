@@ -1,9 +1,10 @@
-"""Manueller Transport geprüfter Generationen und Captures mit SHA-256-Objekten."""
+"""Manueller Transfer von Sicherungen, Captures und Datensätzen mit SHA-256-Objekten."""
 
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -15,6 +16,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 from localdarts.server.data_dir_lock import lock_data_dir
+from localdarts.server.backups import backup_extras
+from localdarts.server.settings import Settings
 
 from . import backup
 from .backup_paths import is_link, plain_path, tree_files
@@ -32,6 +35,7 @@ class Archive:
     objects: dict[str, Path] = field(default_factory=dict)
     generations: dict[str, dict] = field(default_factory=dict)
     captures: dict[str, dict] = field(default_factory=dict)
+    datasets: dict[str, dict] = field(default_factory=dict)
 
     def check_object(self, metadata: dict) -> Path:
         digest, size = metadata["sha256"], metadata["size"]
@@ -53,7 +57,7 @@ def _version_file(path: Path) -> dict:
 
 
 def _read_archive(destination: Path) -> Archive:
-    plain_path(destination)
+    destination = plain_path(destination)
     archive = Archive()
     for index, directory in enumerate(sorted(destination.glob("transfer-*")), 1):
         if directory.name != f"transfer-{index:08d}":
@@ -97,13 +101,14 @@ def _read_archive(destination: Path) -> Archive:
                     referenced.add(metadata["sha256"])
                 archive.generations[name] = files
 
-            for entry in index_data["captures"]:
-                relative = entry["path"]
-                if not all(map(backup._safe_name, relative.split("/"))):
-                    raise backup.BackupError(f"Ungültiger Capture-Pfad: {relative}")
-                archive.check_object(entry)
-                archive.captures[relative] = {"sha256": entry["sha256"], "size": entry["size"]}
-                referenced.add(entry["sha256"])
+            for section, prior in (("captures", archive.captures), ("datasets", archive.datasets)):
+                for entry in index_data.get(section, []):
+                    relative = entry["path"]
+                    if not all(map(backup._safe_name, relative.split("/"))):
+                        raise backup.BackupError(f"Ungültiger Pfad in {section}: {relative}")
+                    archive.check_object(entry)
+                    prior[relative] = {"sha256": entry["sha256"], "size": entry["size"]}
+                    referenced.add(entry["sha256"])
             if not own_objects <= referenced:
                 raise backup.BackupError("Nicht zugeordnete SHA256-Objekte")
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -113,10 +118,11 @@ def _read_archive(destination: Path) -> Archive:
     return archive
 
 
-def _generation_files(path: Path) -> dict:
-    verdict, manifest = backup._inspect(path)
-    if not verdict.ok or manifest is None:
-        raise backup.BackupError(f"Lokale Generation defekt: {path.name}. {'; '.join(verdict.problems)}")
+def _generation_files(path: Path, manifest: dict | None = None) -> dict:
+    if manifest is None:
+        manifest, problems = backup._manifest_check(path)
+        if problems or manifest is None:
+            raise backup.BackupError(f"Lokale Generation defekt: {path.name}. {'; '.join(problems)}")
     raw = (path / _MANIFEST).read_bytes()
     if json.loads(raw) != manifest:
         raise backup.BackupError(f"Manifest während des Transfers verändert: {path.name}")
@@ -124,19 +130,17 @@ def _generation_files(path: Path) -> dict:
 
 
 def _copy_checked(source: Path, destination: Path, metadata: dict) -> None:
-    plain_path(source)
+    source = plain_path(source)
     shutil.copyfile(source, destination)
     backup._fsync_file(destination)
     if _version_file(destination) != metadata:
         raise backup.BackupError(f"SHA256 der Kopie weicht ab: {source}")
 
 
-def _publish_transfer(data_root: Path, destination: Path, archive: Archive) -> bool:
-    sources = data_root / backup.BACKUP_DIR
-    captures = data_root / "live501" / "captures"
-    plain_path(sources)
-    plain_path(captures)
-    new_generations, new_captures = [], []
+def _publish_transfer(data_root: Path, destination: Path, archive: Archive,
+                      fresh: backup.BackupResult | None = None) -> bool:
+    sources = plain_path(data_root / backup.BACKUP_DIR)
+    new_generations = []
     blocks: dict[str, tuple[Path, dict]] = {}
 
     def require_object(path: Path, metadata: dict) -> None:
@@ -146,6 +150,11 @@ def _publish_transfer(data_root: Path, destination: Path, archive: Archive) -> b
         else:
             blocks.setdefault(digest, (path, metadata))
 
+    def add_generation(generation: Path, files: dict) -> None:
+        new_generations.append({"name": generation.name, "files": files})
+        for relative, metadata in files.items():
+            require_object(generation / relative, metadata)
+
     for generation in sorted(sources.glob("backup-*")):
         if generation.name in archive.generations:
             manifest = generation / _MANIFEST
@@ -153,27 +162,33 @@ def _publish_transfer(data_root: Path, destination: Path, archive: Archive) -> b
             if archive.generations[generation.name][_MANIFEST] != _version_file(manifest):
                 raise backup.BackupError(f"Lokales Manifest wurde nach dem Transfer verändert: {generation.name}")
             continue
-        files = _generation_files(generation)
-        new_generations.append({"name": generation.name, "files": files})
-        for relative, metadata in files.items():
-            require_object(generation / relative, metadata)
+        add_generation(generation, _generation_files(generation))
+    if fresh is not None:
+        if fresh.path.name in archive.generations or (sources / fresh.path.name).exists():
+            raise backup.BackupError(f"Name des neuen Snapshots bereits vergeben: {fresh.path.name}")
+        add_generation(fresh.path, _generation_files(fresh.path, fresh.manifest))
 
-    if captures.exists():
-        for path in tree_files(captures):
-            relative = path.relative_to(captures).as_posix()
+    def files_since(directory: Path, prior: dict) -> list[dict]:
+        directory = plain_path(directory)
+        rows = []
+        for path in tree_files(directory) if directory.exists() else ():
+            relative = path.relative_to(directory).as_posix()
             if not all(map(backup._safe_name, relative.split("/"))):
-                raise backup.BackupError(f"Ungültiger Capture-Pfad: {relative}")
+                raise backup.BackupError(f"Ungültiger Pfad in {directory.name}: {relative}")
             metadata = _version_file(path)
-            if archive.captures.get(relative) != metadata:
-                new_captures.append({"path": relative, **metadata})
+            if prior.get(relative) != metadata:
+                rows.append({"path": relative, **metadata})
                 require_object(path, metadata)
+        return rows
 
-    if not new_generations and not new_captures:
+    new_captures = files_since(data_root / "live501" / "captures", archive.captures)
+    new_datasets = files_since(data_root / "datasets", archive.datasets)
+    if not (new_generations or new_captures or new_datasets):
         return False
 
     name = f"transfer-{archive.count + 1:08d}"
     manifest = {"format": 1, "name": name, "previous": archive.tip,
-                "generations": new_generations, "captures": new_captures}
+                "generations": new_generations, "captures": new_captures, "datasets": new_datasets}
     manifest[backup.SELF_HASH_KEY] = backup._self_hash(manifest)
     with TemporaryDirectory(prefix=".pending-transfer-", dir=destination) as temporary:
         staged = Path(temporary)
@@ -189,11 +204,12 @@ def _publish_transfer(data_root: Path, destination: Path, archive: Archive) -> b
         staged.rename(destination / name)
         backup._fsync_dir(destination)
     print(f"{name}: {len(new_generations)} Generation(en), {len(new_captures)} Capture-Datei(en), "
-          f"{len(blocks)} neue SHA256-Objekte.")
+          f"{len(new_datasets)} Dataset-Datei(en), {len(blocks)} neue SHA256-Objekte.")
     return True
 
 
 def _disjoint(first: Path, second: Path) -> None:
+    first, second = first.resolve(strict=False), second.resolve(strict=False)
     if first.is_relative_to(second) or second.is_relative_to(first):
         raise backup.BackupError(f"Quelle und Ziel überlappen: {first} / {second}")
 
@@ -230,28 +246,33 @@ def main() -> int:
     if bool(args.extract_generation) != bool(args.extract_to) or (args.extract_to and args.mode != "verify"):
         parser.error("Extraktion erfordert verify, --extract-generation und --extract-to.")
 
-    destination = Path(os.path.abspath(args.destination))
-    data_root = Path(os.path.abspath(args.data_root))
     try:
-        _disjoint(data_root, destination)
-        plain_path(destination)
+        destination = plain_path(args.destination)
+        data_root = Path(os.path.abspath(args.data_root))
         if args.mode == "transfer":
-            plain_path(data_root)
+            data_root = plain_path(data_root)
+        _disjoint(data_root, destination)
+        if args.mode == "transfer":
             if not data_root.is_dir():
                 raise backup.BackupError(f"Datenstamm fehlt: {data_root}")
             with lock_data_dir(destination, name="transfer.lock"):
-                if not _publish_transfer(data_root, destination, _read_archive(destination)):
-                    print("Keine neuen Generationen oder Capture-Dateien.")
+                archive = _read_archive(destination)
+                data_dir = data_root / "live501" / "app"
+                settings = Settings(data_dir, data_root=data_root)
+                with TemporaryDirectory(prefix="localdarts-transfer-") as temporary:
+                    fresh = backup.create_backup(data_dir / backup.DB_NAME, Path(temporary).resolve(strict=False),
+                                                 now=datetime.now(), reason="manual-transfer",
+                                                 extra_files=lambda: backup_extras(settings))
+                    _publish_transfer(data_root, destination, archive, fresh)
         else:
             archive = _read_archive(destination)
             if not archive.count:
                 raise backup.BackupError("Keine abgeschlossene Übertragung gefunden.")
             print(f"SHA256 geprüft: {archive.count} Übertragung(en), {len(archive.objects)} Objekte.")
             if args.extract_to:
-                output = Path(os.path.abspath(args.extract_to))
+                output = plain_path(args.extract_to)
                 _disjoint(output, destination)
                 _disjoint(output, data_root)
-                plain_path(output)
                 print(f"Generation extrahiert: {_extract(archive, args.extract_generation, output)}")
     except (OSError, StorageError, ValueError) as exc:
         print(f"Sicherungsarchiv: {exc}", file=sys.stderr)
