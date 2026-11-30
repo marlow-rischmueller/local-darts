@@ -64,8 +64,10 @@ def camera_assignment_reference(path: Path | None) -> dict | None:
         cameras = json.loads(path.read_text(encoding="utf-8"))["cameras"]
         timestamps = [entry["at"] for entry in cameras.values()]
         at = max(timestamps, key=datetime.fromisoformat)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except FileNotFoundError:
         return None
+    except Exception:  # Die optionale Diagnose darf den Bericht auch bei defektem JSON nicht verhindern.
+        return {"file": str(path), "error": "unlesbar"}
     return {"file": str(path), "at": at}
 
 
