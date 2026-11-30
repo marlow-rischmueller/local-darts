@@ -1,4 +1,4 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, calibrationView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules } from "./profiles_ui.js";
 import {
@@ -1217,6 +1217,16 @@ function renderDiagnostics() {
   const node = $("diagnostic-json");
   if (node) node.textContent = JSON.stringify({ match: app.state, live: app.live, exports: app.exports }, null, 2);
   renderCameras();
+  renderCalibration();
+}
+
+function renderCalibration() {
+  const overall = $("calibration-overall");
+  const list = $("calibration-list");
+  if (!overall || !list) return;
+  const { summary, rows } = calibrationView(app.live);
+  overall.textContent = summary;
+  list.replaceChildren(...rows.map((text) => el("li", "", text)));
 }
 
 // F3.5a: nur lesende Kameraanzeige aus app.live; ändert keinen Ablauf.

@@ -392,7 +392,8 @@ export function cameraRows(live, tracked, nowMs) {
 
 export function cameraOverall(live) {
   if (!live || !live.enabled) return "Keine Live-Erkennung aktiv.";
-  const calibration = live.calibration ? ` · Kalibrierung: ${live.calibration}` : "";
+  const text = typeof live.calibration === "string" ? live.calibration : live.calibration?.status;
+  const calibration = text ? ` · Kalibrierung: ${text}` : "";
   if (live.standby) {
     const problems = cameraRows(live, {}, 0)
       .filter((row) => !row.ok)
@@ -402,6 +403,28 @@ export function cameraOverall(live) {
   }
   if (live.ready) return `Erkennung bereit${calibration}`;
   return `Erkennung gesperrt: ${live.reason || "Grund unbekannt"}${calibration}`;
+}
+
+export function calibrationView(live) {
+  if (!live?.enabled) return { summary: "Keine Live-Erkennung aktiv.", rows: [] };
+  const calibration = live.calibration;
+  if (!calibration?.dir) {
+    return { summary: calibration?.error || "Kalibrierung noch nicht verfügbar.", rows: [] };
+  }
+  const date = calibration.created_at?.slice(0, 10) || "Datum unbekannt";
+  const format = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 3 });
+  const metrics = [
+    ["cv_rms_mm", "RMS Kreuzvalidierung", "mm"],
+    ["fit_rms_mm", "RMS Fit", "mm"],
+    ["rms_px", "RMS Bild", "px"],
+  ];
+  const rows = Object.keys(calibration.cameras || {}).sort().map((id) => {
+    const quality = calibration.cameras[id];
+    const values = metrics.filter(([key]) => Number.isFinite(quality[key]))
+      .map(([key, label, unit]) => `${label} ${format.format(quality[key])} ${unit}`);
+    return `${id} · ${values.join(" · ") || "RMS nicht verfügbar"}`;
+  });
+  return { summary: `${calibration.dir} · ${date}`, rows };
 }
 
 /* F3.8b: Regelhilfe X01 (RULE-002). Reine Texterzeugung aus der Konfiguration, keine Spiellogik. */

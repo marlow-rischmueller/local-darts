@@ -185,7 +185,7 @@ h2 { font-size: 1.1em; }
 .details-area { grid-area: details; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); }
 .details-area > details { flex: 1 1 18em; }
 #diagnostics { min-width: 0; font-size: .8em; }
-#camera-status ul { margin: 0; padding-left: 1.2em; }
+#camera-status ul, #calibration-status ul { margin: 0; padding-left: 1.2em; }
 #camera-status li[data-ok="0"] { font-weight: 600; }
 #diagnostic-json { max-height: 45vh; max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .removed-darts { grid-column: 1 / -1; font-size: .7em; }
