@@ -43,8 +43,10 @@ Lauf nicht weiter (Exitcode 1); die betroffene Board-Zeile wird nicht gesendet.
 `bind` und `rearm`. Mit `--test-data-dir` speichert der Worker automatische
 Dart- und Boardaufnahmen bei `true` sowie bei fehlendem Feld (ältere Bridge).
 Die ausdrückliche Leerbildaufnahme verwendet ihr Prüfarchiv. Der Server übernimmt
-die Diagnoseeinstellung ab dem nächsten Durchgang und bindet beim Einschalten des
-Bestätigungsmodus sofort neu. Der Match-Bericht enthält den letzten Bindungszustand
+die Diagnoseeinstellung ab dem nächsten Durchgang. Beim Einschalten des
+Bestätigungsmodus setzt die Bridge bei Bedarf `{"type":"captures","enabled":true}`.
+Das Flag gilt für folgende Bildsätze bei gleicher Bindung und laufender Leerbildprüfung.
+Der Match-Bericht enthält den letzten Aufnahmezustand
 (`off`, `on`, `forced_by_test_mode`) und die protokollierten Bindungszustände je Durchgang.
 
 Server an Worker:

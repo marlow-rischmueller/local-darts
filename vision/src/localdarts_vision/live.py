@@ -546,6 +546,14 @@ class _Worker:
             else:
                 with self._lock:
                     self._calibration_command(message)
+        elif kind == "captures":
+            enabled = message.get("enabled")
+            if not isinstance(enabled, bool):
+                self._note("captures ohne boolesches enabled ignoriert")
+            elif self._async_input:
+                self._commands.put((kind, enabled))
+            else:
+                self._set_captures(enabled)
         elif kind == "reset_visit":
             binding, visit = message.get("binding"), message.get("visit_id")
             if not _is_int(binding) or not isinstance(visit, str):
@@ -611,6 +619,8 @@ class _Worker:
                 elif command[0] in ("calibrate", "activate_calibration"):
                     with self._lock:
                         self._calibration_command(command[1])
+                elif command[0] == "captures":
+                    self._set_captures(command[1])
                 else:
                     binding, reset, context, mode = command
                     self._rebind(binding, reset=reset, context=context, mode=mode, announced=True)
@@ -619,6 +629,10 @@ class _Worker:
             finally:
                 if reference_input:
                     self._finish_reference_input()
+
+    def _set_captures(self, enabled: bool) -> None:
+        with self._lock:
+            self._context["captures"] = enabled
 
     def _finish_reference_input(self) -> None:
         with self._rebind_lock:
