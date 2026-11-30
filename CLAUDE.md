@@ -44,7 +44,7 @@ geometrisch; kompaktes ML zulässig nach ADR-0001), X01 mit Korrektur, Persisten
   Doku → Manager. Tests nie abschwächen, um eine Freigabe zu erreichen. Nach zwei erfolglosen Nachbesserungen Ansatz
   grundsätzlich prüfen statt weiter zu flicken (E-45).
 - Kleinste sinnvolle Änderung; Schnittstellen explizit; verhaltensneutrale Bereinigung per Replay-/Testvergleich belegen.
-- Höchstens zwei parallele Implementierungen; ressourcenintensive Tests seriell (E-46: max. zwei Testdateien parallel bei
+- E-100: nur eine Codex-Session gleichzeitig, höchstens zwei Codex-Reviews je Paket (danach Manager-Diff/Umfang reduzieren); ressourcenintensive Tests seriell (E-46: max. zwei Testdateien parallel bei
   ≥ 6 GB frei; Safety-Sweep, Edge-Browsertests und App-Suite allein).
 
 ## Git
