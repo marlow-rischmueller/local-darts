@@ -39,7 +39,8 @@ try {
     $serverLock = Open-LocalDartsServerLock $serverData
     $history = @()
     if (Test-Path -LiteralPath $historyPath) {
-        $history = @(Get-Content -LiteralPath $historyPath -Raw -Encoding UTF8 | ConvertFrom-Json)
+        # PowerShell 5.1 gibt ein JSON-Array als ein Objekt aus; ForEach-Object zählt die Einträge einzeln auf.
+        $history = @(Get-Content -LiteralPath $historyPath -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
     }
 
     if ($Rollback) {
