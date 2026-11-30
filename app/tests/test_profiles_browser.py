@@ -129,7 +129,7 @@ def test_mobile_profile_creation_mixed_start_and_last_setup_after_rename(page, s
 
     call(server, "PATCH", f"/api/profiles/{anna['profile_id']}", {"name": "Annika"})
     open_start(page, server, "?reload=last")
-    page.wait("!document.getElementById('start-last').disabled")
+    page.wait("document.getElementById('start-last').getClientRects().length && !document.getElementById('start-last').disabled")
     page.click("#start-last")
     page.wait("document.getElementById('replace-confirm').open")
     page.click("#replace-confirm-yes")
@@ -154,7 +154,7 @@ def test_tv_preference_quickstart_and_archive_check(page, server):
     page.wait("document.querySelectorAll('#new [name=profile1] > option').length === 3")
     set_field(page, "#new [name=profile2]", ben["profile_id"])
     set_field(page, "#new [name=profile3]", anna["profile_id"])
-    page.wait("!document.getElementById('start-preferred').disabled")
+    page.wait("document.getElementById('start-preferred').getClientRects().length && !document.getElementById('start-preferred').disabled")
     page.js("document.getElementById('start-preferred').focus()")
     assert page.js("document.activeElement.id") == "start-preferred"
     page.cdp("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13, text="\r")
@@ -277,15 +277,15 @@ def assert_empty_guest_slot(page, request_index):
 
 
 def test_last_setup_with_whitespace_guest_is_rejected_at_the_original_slot(page, server):
-    open_start(page, server)
     # Der GET liefert dieselbe Aufstellung wie ein Altlog. Der POST geht an den echten lokalen Server.
     legacy_setup = {"players": ["Anna ", "   ", "Ben"], "start_score": 501, "in_rule": "STRAIGHT",
                     "out_rule": "DOUBLE", "legs_to_win_set": 1, "sets_to_win_match": 1}
-    page.js("""(() => {
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""(() => {
       const fetchServer = window.fetch;
       window.fetch = (url, init) => url === '/api/match-setup/last'
         ? Promise.resolve(new Response(JSON.stringify(LEGACY))) : fetchServer(url, init);
     })()""".replace("LEGACY", json.dumps(legacy_setup)))
+    open_start(page, server)
     watch_match_posts(page)
     page.click("#start-last")
     assert_empty_guest_slot(page, 0)
