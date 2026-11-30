@@ -77,8 +77,14 @@ def test_start_screen_fits_viewport(page, server, name, width, height, factor, m
     page.wait("!document.getElementById('start').hidden")
     assert page.js("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), name
     assert page.js("document.getElementById('go-home').getClientRects().length === 0"), name
-    assert page.js("""(() => [...document.querySelectorAll('#new input, #new select, #new button, #rules-open, #display-open')]
-      .every((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.left >= -0.5 && r.right <= innerWidth + 0.5; }))()"""), name
+    fits = """(() => [...document.querySelectorAll('#new input, #new select, #new button, #rules-open, #display-open')]
+      .filter((e) => !e.closest('[hidden]'))  // ausgeblendete Teamwahl (F3.2b) zählt nicht
+      .every((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.left >= -0.5 && r.right <= innerWidth + 0.5; }))()"""
+    assert page.js(fits), name
+    page.js("document.getElementById('team-mode').click()")
+    page.wait("!document.getElementById('team-choice-1').hidden")
+    assert page.js(fits), f"{name} Teams"
+    assert page.js("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), f"{name} Teams"
 
 
 def test_resize_during_leg_keeps_game_state(page, server):
