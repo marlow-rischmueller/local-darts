@@ -51,7 +51,7 @@ _POLL_SECONDS = 0.01
 _SNAPSHOT_TIMEOUT = 2.0
 _SNAPSHOT_EXPIRED = "Zeitüberschreitung beim Abrufen der Kamerabilder."
 _SNAPSHOT_OFFLINE = "Kein Live-Worker verfügbar."
-_CALIBRATION_TIMEOUT = 120.0  # Acht Bildsätze im Sekundentakt plus Zeit für den Fit.
+_CALIBRATION_TIMEOUT = 600.0  # Acht Bildsätze im Sekundentakt plus Zeit für den Fit.
 _MAX_TEXT = 500
 _STDERR_BYTES = 65_536
 _COUNTERS = (
@@ -372,6 +372,7 @@ class LiveBridge:
         self._calibration = ""
         self._calibration_job: dict | None = None
         self._calibration_request: _CalibrationRequest | None = None
+        self._last_successful_fit_dir: str | None = None
         self._previous_calibration_dir: str | None = None
         self._notice: str | None = None
         self._stderr = ""
@@ -445,12 +446,20 @@ class LiveBridge:
     def activate_calibration(self, dir: str) -> dict:
         return self._start_calibration("activate_calibration", "calibration_activated", dir=dir)
 
+    def calibration_in_progress(self) -> bool:
+        with self._lock:
+            return self._calibration_request is not None
+
     def _start_calibration(self, kind: str, reply_type: str, **fields) -> dict:
         with self._lock:
             if self._attached is not None:
                 raise ValueError("Kalibrierung ist nur ohne gebundenes Spiel möglich.")
             if self._calibration_request is not None or self._reference_in_progress():
                 raise ValueError("Eine Kalibrierung oder Leerbildaufnahme läuft bereits.")
+            if kind == "activate_calibration" and (
+                    not fields["dir"] or fields["dir"] not in (self._last_successful_fit_dir,
+                                                               self._previous_calibration_dir)):
+                raise ValueError("Nur die letzte erfolgreiche Neukalibrierung oder der bisherige Ordner ist freigegeben.")
             run = self._run
             if run is None or run.retiring or self._stopped.is_set():
                 raise ValueError("Kein Live-Worker verfügbar.")
@@ -673,6 +682,8 @@ class LiveBridge:
             if view.status in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN):
                 return False
             with self._lock:
+                if self._calibration_request is not None:
+                    return False
                 previous = self._attached
                 if previous != match_id:
                     self._cancel_reference("Spielbindung geändert; Leerbildaufnahme abgebrochen.")
@@ -1072,6 +1083,8 @@ class LiveBridge:
                     for key in ("normal_rms_mm", "cv_rms_mm"):
                         camera[key] = None if quality.get(key) is None else _millimetres(quality, key)
                     cameras[name] = camera
+                if ok:
+                    self._last_successful_fit_dir = directory
             elif ok:
                 if directory != self._calibration_job["dir"]:
                     raise _ProtocolError("calibration_activated.dir")
