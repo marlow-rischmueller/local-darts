@@ -24,4 +24,6 @@ def state_json(view: MatchView) -> dict:
     state = to_json(view)
     if view.profiles is None:
         state.pop("profiles")
+    if view.bot_levels is None:
+        state.pop("bot_levels")
     return state

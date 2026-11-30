@@ -597,14 +597,36 @@ class EventStore:
                 profiles.validate_assignments(self._db(), config.players, config.profiles)
 
     def lineup_config(self, match_id: str, slots: Sequence[tuple[int, str | None, str | None]],
-                      rules: dict, *, use_profile_prefs: bool) -> MatchConfig:
+                      rules: dict, *, use_profile_prefs: bool, bots_by_slot: dict[int, dict[str, int]]) -> MatchConfig:
         with self._lock:
-            assignments, preferred = profiles.resolve_lineup(self._db(), slots)
+            assignments, preferred = profiles.resolve_lineup(
+                self._db(), [place for place in slots if place[0] not in bots_by_slot],
+            )
             if use_profile_prefs and preferred is None:
                 raise ValueError("Für Profilregeln ist ein Profil erforderlich")
+            bots = {}
+            if bots_by_slot:
+                reserved = set(assignments)
+                humans = iter(assignments.items())
+                assignments = {}
+                for slot, _, _ in sorted(slots):
+                    bot = bots_by_slot.get(slot)
+                    if bot is None:
+                        name, profile_id = next(humans)
+                        assignments[name] = profile_id
+                        continue
+                    label = name = f"Bot {bot['level']}"
+                    suffix = 2
+                    while name in reserved:
+                        name = f"{label} ({suffix})"
+                        suffix += 1
+                    reserved.add(name)
+                    assignments[name] = None
+                    bots[name] = bot
             return MatchConfig.from_data({
                 **(rules | preferred if use_profile_prefs else rules),
                 "match_id": match_id, "players": list(assignments), "profiles": assignments,
+                **({"bots": bots} if bots else {}),
             })
 
     def create_profile(self, fields: dict, at: float) -> dict:

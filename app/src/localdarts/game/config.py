@@ -10,6 +10,7 @@ from .events import FrozenMapping
 
 START_SCORES = (301, 501, 701)
 MAX_PLAYERS = 4
+BOT_LEVELS = tuple(range(20, 101, 10))
 PROFILE_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _PROFILE_UUID = re.compile(PROFILE_ID_PATTERN)
 
@@ -52,6 +53,7 @@ class MatchConfig:
     sets_to_win_match: int = 1
     rules_version: str = "x01-v1"
     profiles: Mapping[str, str | None] | None = None
+    bots: Mapping[str, Mapping[str, int]] | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= len(self.players) <= MAX_PLAYERS:
@@ -71,6 +73,19 @@ class MatchConfig:
             if len(ids) != len(set(ids)):
                 raise ValueError("Ein Profil darf nur einmal pro Match vorkommen")
             object.__setattr__(self, "profiles", FrozenMapping(self.profiles))
+        if self.bots is not None:
+            if not isinstance(self.bots, Mapping) or not self.bots.keys() <= set(self.players):
+                raise ValueError("Bot-Zuordnung enthält unbekannte Spieler")
+            for name, bot in self.bots.items():
+                if self.profiles and self.profiles[name] is not None:
+                    raise ValueError("Bot kann kein Spielerprofil verwenden")
+                if not isinstance(bot, Mapping) or bot.keys() != {"level", "seed"}:
+                    raise ValueError("Bot benötigt Stufe und Seed")
+                if type(bot["level"]) is not int or bot["level"] not in BOT_LEVELS:
+                    raise ValueError("Ungültige Bot-Stufe")
+                if type(bot["seed"]) is not int or not 0 <= bot["seed"] < 2**64:
+                    raise ValueError("Ungültiger Bot-Seed")
+            object.__setattr__(self, "bots", FrozenMapping(self.bots))
 
     def to_data(self) -> dict:
         data = {
@@ -85,6 +100,8 @@ class MatchConfig:
         }
         if self.profiles is not None:
             data["profiles"] = dict(self.profiles)
+        if self.bots is not None:
+            data["bots"] = {name: dict(bot) for name, bot in self.bots.items()}
         return data
 
     @classmethod
@@ -93,8 +110,10 @@ class MatchConfig:
         players = values["players"]
         if "profiles" in values and values["profiles"] is None:
             raise ValueError("Profilzuordnung muss ein Objekt sein")
+        if "bots" in values and values["bots"] is None:
+            raise ValueError("Bot-Zuordnung muss ein Objekt sein")
         # Neue Startereignisse brauchen eine Spielerliste. Altdaten behalten ihre bisherige Dekodierung.
-        if (validate_players or "profiles" in values) and (
+        if (validate_players or "profiles" in values or "bots" in values) and (
             not isinstance(players, (tuple, list)) or any(not isinstance(name, str) for name in players)
         ):
             raise ValueError("Spielerliste muss Spielernamen enthalten")
