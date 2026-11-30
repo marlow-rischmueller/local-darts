@@ -397,7 +397,7 @@ def test_repeated_request_id_after_completion_starts_no_second_capture(setup, mo
     _, _, _, start = setup
     monkeypatch.setattr(fit_cli, "calibrate_fit", lambda **args: write_camera(args["start"], args["out"]))
     worker = start()
-    worker.send(type="calibrate", request_id="capture", confirm_board_empty=True)
+    begin_capture(worker)  # wartet, bis der Auftrag angenommen ist
     for index in range(9):
         worker.source.push(float(index), images(index))
         worker.settle()
