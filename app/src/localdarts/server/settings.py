@@ -17,6 +17,7 @@ class Settings:
     data_root: Path | None = None
     calibration_dir: Path | None = None
     config_file: Path | None = None
+    bot_interval: float = 0.8
 
     @property
     def backup_root(self) -> Path:
@@ -35,3 +36,5 @@ class Settings:
             raise ValueError("max_body_bytes muss positiv sein")
         if self.live_worker is not None and not self.live_worker:
             raise ValueError("live_worker darf nicht leer sein")
+        if not self.bot_interval >= 0:
+            raise ValueError("bot_interval darf nicht negativ sein")

@@ -68,7 +68,7 @@ def test_bot_versus_human_via_api_through_finish_and_replay_after_two_darts(tmp_
             before = get_state(client, mid)
             assert len(before["darts"]) == (0 if prefix == 1 else 2)
             assert len(get_state(client, mid)["darts"]) == len(before["darts"])
-            assert client.post(f"/api/matches/{mid}/resume", headers=SAME).status_code == 200
+            assert client.post(f"/api/matches/{mid}/resume", json={}, headers=SAME).status_code == 200
             resumed = _finish_with_human_passing(client, mid)
             assert resumed["darts"] == finished["darts"]
             assert resumed["scores"] == finished["scores"]

@@ -653,7 +653,11 @@ function render() {
       avatar.setAttribute("aria-hidden", "true");
       head.append(avatar);
     }
-    head.append(p.name);
+    if (app.state.bot_levels && Object.hasOwn(app.state.bot_levels, p.name)) {
+      head.append(el("span", "bot-level", p.name));
+    } else {
+      head.append(p.name);
+    }
     if (p.active) head.append(el("span", "turn", " am Wurf"));
     card.append(head, el("div", "rest", String(p.rest)));
     card.append(el("div", "legs", `Legs ${p.legs} · Sets ${p.sets} · ${p.average || "Ø –"}`)); // Platz von Anfang an reserviert (kein Layoutsprung)

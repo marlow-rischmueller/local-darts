@@ -106,6 +106,8 @@ class Match:
         if game.conflicts and self._evaluates(command):
             return REJECTED, "historischer_konflikt"
         if isinstance(command, RecordDart):
+            if command.source is Source.AUTOMATISCH and game.bot_turn:
+                return CONFLICT, "bot_visit"
             if game.phase is not VisitPhase.OFFEN:
                 return REJECTED, "visit_locked"
             if command.source is Source.AUTOMATISCH and not game.armed:
@@ -140,6 +142,7 @@ class Match:
         return (
             command.board is BoardState.LEER_VERIFIZIERT
             and game.mode is not OperatingMode.PAUSE
+            and not game.bot_turn
             and game.occupied
             and any(not d.removed for d in game.current.darts)
         )

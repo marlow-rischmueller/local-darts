@@ -70,6 +70,13 @@ function turnStatusFor(s, previous, live, capabilities) {
   if (s.status === "ABGEBROCHEN") return `${heading}. Spiel abgebrochen.`;
   if (s.status === "HISTORISCH_KONFLIKT") return `${heading}. Historischer Konflikt – Spielverlauf prüfen.`;
   if (s.mode === "PAUSE") return `${heading}. Pause – zum Weiterspielen fortsetzen.`;
+  if (s.bot_levels && Object.hasOwn(s.bot_levels, s.current_player)) {
+    if (phase === "VORLAEUFIG_GESPERRT") {
+      const result = s.provisional_bust ? "Überworfen. " : s.provisional_checkout ? "Checkout. " : "";
+      return `${heading}. ${result}Bot-Aufnahme wird bestätigt.`;
+    }
+    return `${heading}. ${s.current_player} wirft.`;
+  }
   if (s.mode === "RECOVERY_PRUEFUNG") return `${heading}. Board prüfen – Wiederherstellung bestätigen.`;
   const manual = live?.enabled === false || s.mode === "MANUELL";
   if (!manual && s.board === "UNBEKANNT" && live?.board_evidence === "referenz_veraltet"

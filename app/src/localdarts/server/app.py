@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import secrets
 import sqlite3
 import threading
 import time
@@ -20,7 +21,9 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from localdarts.game import AbortMatch, MatchStatus, MatchView, OperatingMode
+from localdarts.bots import throw
+from localdarts.game import AbortMatch, ManualNext, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase
+from localdarts.game.config import InRule
 from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
@@ -102,6 +105,7 @@ class Matches:
         self.hub = hub
         self.clock = clock
         self._sessions: dict[str, GameSession] = {}
+        self._bot_match_id: str | None = None
         self.exports = exports
         self._lock = threading.RLock()
 
@@ -164,8 +168,13 @@ class Matches:
                 try:
                     if config is None:
                         slots = [place.to_values() for place in body.lineup]
+                        bots_by_slot = {
+                            place.slot: {"level": place.bot_level, "seed": secrets.randbits(64)}
+                            for place in body.lineup if place.bot_level is not None
+                        }
                         config = self.store.lineup_config(match_id, slots, body.rule_data(),
-                                                         use_profile_prefs=body.use_profile_prefs)
+                                                         use_profile_prefs=body.use_profile_prefs,
+                                                         bots_by_slot=bots_by_slot)
                     else:
                         self.store.validate_match_profiles(config)
                 except DuplicatePlayers:
@@ -194,6 +203,7 @@ class Matches:
 
                 session = GameSession.start(self.store, config, self.clock())
             self._sessions[match_id] = session
+            self._bot_match_id = match_id if config.bots else None
             self.exports.request(match_id)
             return session.state()
 
@@ -235,7 +245,54 @@ class Matches:
                     raise RuntimeError(f"Resume von {match_id} ohne Recovery-Modus")
                 self._sessions[match_id] = session
                 self._publish(match_id, view)
+            self._bot_match_id = match_id if view.bot_levels else None
         return _envelope(200, "ACCEPTED", "", view)
+
+    def play_bot(self) -> str | None:
+        """Prüft und bucht genau einen Bot-Schritt unter demselben Lock wie HTTP und Live."""
+        with self._lock:
+            mid = self._bot_match_id
+            if mid is None:
+                return None
+            session = self._sessions[mid]
+            view = session.state()
+            if (view.status is not MatchStatus.LAEUFT or view.mode is OperatingMode.PAUSE
+                    or view.current_player not in view.bot_levels):
+                return None
+
+            visit = view.current_visit_id
+            command_id = f"sys:bot:{uuid4().hex}"
+            at = self.clock()
+            if view.phase is VisitPhase.VORLAEUFIG_GESPERRT:
+                command = ManualNext(command_id, at, visit)
+            else:
+                config = session.events[0].data
+                bot = config["bots"][view.current_player]
+                slot = 1 + sum(d.visit_id == visit and not d.removed for d in view.darts)
+                segment, position = throw(bot["seed"], bot["level"], int(visit[1:]), slot,
+                                          view.scores[view.current_player], InRule[config["in_rule"]],
+                                          view.in_open, view.out_rule)
+                command = RecordDart(command_id, at, visit, segment, Source.BOT, view.revision, position)
+            outcome = session.handle(command)
+            if outcome.status == "ACCEPTED":
+                self._publish(mid, session.state())
+                return mid
+            if outcome.events:
+                self.exports.request(mid)
+            return None
+
+    async def drive_bots(self, interval: float, notify_changed: Callable[[str], None]) -> None:
+        def tick() -> str | None:
+            mid = self.play_bot()
+            if mid is not None:
+                notify_changed(mid)
+            return mid
+
+        delay = interval
+        while True:
+            await asyncio.sleep(delay)
+            played = self._bot_match_id is not None and await run_in_threadpool(tick) is not None
+            delay = interval or (0 if played else 0.01)
 
     def subscribe(self, subscription: Subscription) -> dict | None:
         """Zustand und Anmeldung sind atomar: Keine Änderung geht dazwischen verloren."""
@@ -349,7 +406,12 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             try:
                 bridge.start()
                 backups.start(backup_interval)
-                yield
+                async with anyio.create_task_group() as tasks:
+                    tasks.start_soon(matches.drive_bots, settings.bot_interval, bridge.notify_changed)
+                    try:
+                        yield
+                    finally:
+                        tasks.cancel_scope.cancel()
             finally:
                 backups.request_stop()
                 deadline = shutdown.deadline if shutdown else None

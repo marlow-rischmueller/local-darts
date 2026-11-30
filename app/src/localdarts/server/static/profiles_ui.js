@@ -1,6 +1,8 @@
 const SLOTS = [1, 2, 3, 4];
 const RULE_FIELDS = ["start_score", "in_rule", "out_rule", "legs_to_win_set", "sets_to_win_match"];
 const NUMERIC_FIELDS = new Set(["start_score", "legs_to_win_set", "sets_to_win_match"]);
+const BOT_LEVELS = [20, 30, 40, 50, 60, 70, 80, 90, 100];
+const isBot = (value) => value.startsWith("bot:");
 const PROFILE_SLOT_ERRORS = {
   archived: "Profil archiviert – bitte neu wählen",
   missing: "Profil nicht verfügbar – bitte neu wählen",
@@ -62,7 +64,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     for (const i of SLOTS) guest(i).hidden = Boolean(choice(i).value);
     $("start-play").disabled = startBusy;
     $("start-last").disabled = startBusy;
-    $("start-preferred").disabled = startBusy || !SLOTS.some((i) => choice(i).value);
+    $("start-preferred").disabled = startBusy || !SLOTS.some((i) => choice(i).value && !isBot(choice(i).value));
   }
 
   function showSlotError(slot, message = "") {
@@ -80,11 +82,14 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       const select = choice(i);
       const value = values[index];
       const options = [option("", "Gast"), ...active.map((row) => option(row.profile_id, row.name))];
-      if (value && !activeIds.has(value)) {
+      if (value && !isBot(value) && !activeIds.has(value)) {
         const name = profiles.get(value)?.name;
         options.push(option(value, name ? `${name} (archiviert)` : "Gewähltes Profil"));
       }
-      select.replaceChildren(...options);
+      const bots = el("optgroup");
+      bots.label = "Bot hinzufügen";
+      bots.replaceChildren(...BOT_LEVELS.map((level) => option(`bot:${level}`, `Bot ${level}`)));
+      select.replaceChildren(...options, bots);
       select.value = value;
     }
     syncChoices();
@@ -157,6 +162,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
 
   function selectedPlace(slot) {
     const id = choice(slot).value;
+    if (isBot(id)) return { slot, bot_level: Number(id.slice(4)) };
     if (id) return { slot, profile_id: id };
     const name = savedGuests.get(slot) ?? guest(slot).value;
     return name || savedGuests.has(slot) ? { slot, guest_name: name } : null;
@@ -164,9 +170,11 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
 
   function applyLast(config) {
     const savedProfiles = config.profiles || {};
+    const savedBots = config.bots || {};
     const places = config.players.map((name, index) => {
       const id = Object.hasOwn(savedProfiles, name) ? savedProfiles[name] : null;
       const slot = index + 1;
+      if (Object.hasOwn(savedBots, name)) return { slot, bot_level: savedBots[name].level };
       return id ? { slot, profile_id: id } : { slot, guest_name: name };
     });
     savedGuests.clear();
@@ -176,7 +184,10 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       if (name !== undefined) savedGuests.set(slot, name);
     }
     writeRules(startForm, config);
-    refreshChoices(SLOTS.map((_, index) => places[index]?.profile_id ?? ""));
+    refreshChoices(SLOTS.map((_, index) => {
+      const place = places[index];
+      return place?.bot_level ? `bot:${place.bot_level}` : place?.profile_id ?? "";
+    }));
     return places;
   }
 
