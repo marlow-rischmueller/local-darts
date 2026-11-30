@@ -35,6 +35,52 @@ def started_config(page, server):
     return call(server, "GET", f"/api/matches/{mid}/config")
 
 
+def test_count_up_profile_start_correction_and_last_setup(page, server):
+    open_start(page, server)
+    assert page.js("document.querySelector('#new [name=rules_version]').value") == "x01-v1"
+    page.click("#profiles-open")
+    page.wait("document.getElementById('profiles-dialog').open && !document.getElementById('profile-fields').disabled")
+    set_field(page, "#profile-form [name=name]", "Anna")
+    page.click("#profile-form [name=segment-profile-form-rules_version][value='count-up-v1']")
+    set_field(page, "#profile-form [name=rounds]", "1")
+    page.click("#profile-form button[type=submit]")
+    page.wait("document.querySelector('#profile-edit option:checked').textContent === 'Anna'")
+    page.click("#profiles-close")
+
+    [anna] = call(server, "GET", "/api/profiles")["profiles"]
+    page.click("#new [name=segment-new-rules_version][value='count-up-v1']")
+    assert page.js("document.querySelector('#start-x01-options').hidden")
+    assert not page.js("document.querySelector('#start-count-up-options').hidden")
+    assert page.js("document.querySelectorAll('#new [name=profile1] optgroup').length") == 0
+    set_field(page, "#new [name=profile1]", anna["profile_id"])
+    page.click("#start-preferred")
+    first = started_config(page, server)
+    assert (first["rules_version"], first["rounds"]) == ("count-up-v1", 1)
+    assert "Runde 1 von 1" in page.js("document.querySelector('#turn-status').textContent")
+    assert "Summe" in page.js("document.querySelector('#players .card').textContent")
+
+    page.click("#numbers button:nth-child(20)")
+    page.wait("document.querySelector('#players .rest').textContent === '20'")
+    page.click("#next")
+    page.wait("document.querySelector('#banner').textContent === 'Sieger: Anna'")
+    page.click("#slots button[data-slot='0']")
+    page.click("#numbers button:nth-child(5)")
+    page.wait("document.querySelector('#players .rest').textContent === '5' && !document.querySelector('#next').disabled")
+    match_path = f"/api/matches/{first['match_id']}"
+    reopened = call(server, "GET", match_path)
+    call(server, "POST", f"{match_path}/commands", {
+        "type": "manual_next", "command_id": "count-up-refinalize", "visit_id": reopened["current_visit_id"],
+    })
+    page.wait("document.querySelector('#banner').textContent === 'Sieger: Anna'")
+
+    page.click("#go-home")
+    page.wait("document.querySelector('#last-setup-summary').textContent.includes('Count Up')")
+    page.click("#start-last")
+    replay = started_config(page, server)
+    assert replay["match_id"] != first["match_id"]
+    assert (replay["rules_version"], replay["rounds"]) == ("count-up-v1", 1)
+
+
 def test_start_actions_prioritize_the_last_lineup_and_hide_unavailable_profile_rules(page, server):
     anna = call(server, "POST", "/api/profiles", {"name": "Anna"})
     open_start(page, server)
