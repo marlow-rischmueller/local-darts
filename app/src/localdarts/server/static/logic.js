@@ -425,6 +425,32 @@ export function diagnosticCaptureView(settings) {
   return { checked: available && settings.diagnostic_captures === true, disabled: !available, hint };
 }
 
+const CALIBRATION_LIMITS_MM = { fit_rms_mm: 1.5, cv_rms_mm: 1.5, image_rms_mm: 1.8 };
+const calibrationErrorIsMeasured = (value) => Number.isFinite(value) && value >= 0;
+
+export function calibrationQuality(live) {
+  const action = "Board leeren, Kamera und Lichtring prüfen und neu kalibrieren.";
+  if (!live) return { tone: "neutral", summary: "Kalibrierstatus nicht verfügbar." };
+  if (!live.enabled) return { tone: "neutral", summary: "Kalibrierung inaktiv." };
+  const calibration = live.calibration;
+  if (calibration?.error) return { tone: "bad", summary: "Kalibrierung nicht verwendbar.", action };
+  if (!calibration?.dir) return { tone: "warn", summary: "Kalibrierung fehlt." };
+  const cameras = Object.entries(calibration.cameras ?? {});
+  const limits = Object.entries(CALIBRATION_LIMITS_MM);
+  const failed = cameras.filter(([, quality]) => limits.some(([key, limit]) =>
+    calibrationErrorIsMeasured(quality?.[key]) && quality[key] > limit));
+  if (failed.length) {
+    return { tone: "bad", summary: `Kalibrierung zu ungenau (${failed.map(([id]) => id).join(", ")}).`, action };
+  }
+  if (!cameras.length || cameras.some(([, quality]) =>
+    limits.some(([key]) => !calibrationErrorIsMeasured(quality?.[key])))) {
+    return { tone: "warn", summary: "Kalibrierung geladen, Messwerte unvollständig." };
+  }
+  const fit = Math.max(...cameras.map(([, quality]) => quality.fit_rms_mm));
+  const value = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 }).format(fit);
+  return { tone: "ok", summary: `Kalibrierung gut · Fit-Abweichung ca. ${value} mm` };
+}
+
 export function calibrationView(live) {
   if (!live?.enabled) return { summary: "Keine Live-Erkennung aktiv.", rows: [] };
   const calibration = live.calibration;
@@ -437,6 +463,7 @@ export function calibrationView(live) {
     ["cv_rms_mm", "RMS Kreuzvalidierung", "mm"],
     ["fit_rms_mm", "RMS Fit", "mm"],
     ["rms_px", "RMS Bild", "px"],
+    ["image_rms_mm", "RMS Bild (größte Abweichung je Bild)", "mm"],
   ];
   const rows = Object.keys(calibration.cameras || {}).sort().map((id) => {
     const quality = calibration.cameras[id];

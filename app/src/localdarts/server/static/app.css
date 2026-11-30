@@ -159,6 +159,11 @@ h2 { font-size: var(--type-heading); line-height: 1.2; }
 #history-list { list-style: none; padding: 0; }
 #history-list li { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-1); }
 #calibration-home { display: grid; gap: var(--space-1); margin-block-end: var(--space-2); }
+#calibration-quality { font-weight: 700; margin-block: 0 var(--space-1); }
+#calibration-explanation { margin-block-end: var(--space-2); }
+.calibration-explanation { margin-block: 0 var(--space-2); }
+.calibration-explanation dt { font-weight: 650; margin-top: var(--space-1); }
+.calibration-explanation dd { margin: 0; color: var(--dim); }
 @media (max-width: 670px) {
   .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
   .overview-system { grid-column: auto; }

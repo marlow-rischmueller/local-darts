@@ -2,6 +2,7 @@ import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, k
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules, syncSegments } from "./profiles_ui.js";
 import { modeLabel } from "./modes/index.js";
+import { calibrationQuality } from "./logic.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
   sequenceRunning, startSequence, claimClick, OWNER_GESTURE, OWNER_CLICK,
@@ -1317,10 +1318,12 @@ function renderCalibration() {
   const live = calibrationLive();
   const active = calibrationView(live);
   $("calibration-overall").textContent = active.summary;
-  const calibration = live?.calibration;
-  systemStatus("calibration", !live ? "Unbekannt" : !live.enabled ? "Inaktiv"
-    : calibration?.error ? "Prüfen" : calibration?.dir ? "Vorhanden" : "Fehlt",
-    !live?.enabled ? "neutral" : calibration?.error || !calibration?.dir ? "warn" : "ok");
+  const quality = calibrationQuality(live);
+  const label = { neutral: live ? "Inaktiv" : "Unbekannt", ok: "Gut", warn: "Prüfen", bad: "Handlungsbedarf" };
+  systemStatus("calibration", label[quality.tone], quality.tone);
+  $("calibration-quality").textContent = quality.summary;
+  $("calibration-quality").dataset.tone = quality.tone;
+  show($("calibration-action"), quality.action);
   $("calibration-list").replaceChildren(...active.rows.map((text) => el("li", "", text)));
   const { blocked, message, rows, activateDir, previousDir } = calibrationJobView(live);
   const status = $("calibration-job-status");
