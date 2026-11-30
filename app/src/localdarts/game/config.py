@@ -124,11 +124,12 @@ class MatchConfig:
             return player
         return next(team["name"] for team in self.teams if player in team["players"])
 
-    def player_at(self, turn: int) -> str:
+    def player_at(self, turn: int, leg_start: int = 0) -> str:
         if self.teams is None:
             return self.players[turn % len(self.players)]
-        round_index, team_index = divmod(turn, len(self.teams))
-        members = self.teams[team_index]["players"]
+        # Startteam rotiert je Leg; innerhalb des Teams beginnt jedes Leg mit dem ersten Spieler.
+        round_index = (turn - leg_start) // len(self.teams)
+        members = self.teams[turn % len(self.teams)]["players"]
         return members[round_index % len(members)]
 
     def to_data(self) -> dict:
