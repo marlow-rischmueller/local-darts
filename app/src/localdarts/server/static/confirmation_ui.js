@@ -2,8 +2,8 @@
 // Adresse, beobachtet Änderungen der Spielanzeige und nutzt nur die zusätzliche Schnittstelle
 // GET/POST /api/matches/<id>/confirmation. Das Spiel bleibt davon unberührt und läuft auch bei Fehlern weiter.
 import {
-  FURTHER, THROW_MODES, DART_MODELS, actionsFor, ambiguityTitle, answerBody, createBackoff, createReadGate, createSync,
-  dartTitle, docIsStale, metaBody,
+  FURTHER, THROW_MODES, DART_MODELS, actionsFor, ambiguityTitle, answerBody, bouncerBody, createBackoff, createReadGate,
+  createSync, dartTitle, docIsStale, metaBody,
   metaFields, reasonText, reportBody, summaryText, tipBody, tipFromPointer, tipStillValid, verdictBody, verdictLine,
   visibleRows,
 } from "./confirmation.js";
@@ -268,7 +268,7 @@ async function send(id, body) {
         ? "Gespeichert, die Exportdatei konnte aber nicht geschrieben werden." : "";
       if (id === ui.matchId) { ui.doc = r.data.confirmation; ui.version = r.version; }  // nie ein fremdes Spiel
     } else {
-      text = r.code === 409 || r.code === 404 ? reasonText(r.data?.reason ?? r.data?.detail) : "Angabe nicht gespeichert.";
+      text = reasonText(r.data?.reason ?? r.data?.detail);
     }
   } catch {
     text = "Keine Verbindung. Angabe nicht gespeichert.";
@@ -364,6 +364,8 @@ function createDart() {
   li.right_.dataset.action = "richtig";
   li.unclear_ = button("Unklar", () => post(verdictBody(li.row_, "unklar", uuid)));
   li.unclear_.dataset.action = "unklar";
+  li.bouncer_ = button("Bouncer", () => post(bouncerBody(li.row_, uuid)));
+  li.bouncer_.dataset.action = "bouncer";
   li.tip_ = button("Spitze setzen", () => {
     ui.tipFor = ui.tipFor === li.row_.dart_id ? null : li.row_.dart_id;
     render();
@@ -372,7 +374,7 @@ function createDart() {
   li.clear_ = button("Spitze löschen", () => post(tipBody(li.row_.dart_id, null, uuid)));
   li.clear_.dataset.action = "clear-tip";
   const tools = el("div", "confirm-tools");
-  tools.append(li.right_, li.unclear_, li.tip_, li.clear_);
+  tools.append(li.right_, li.unclear_, li.bouncer_, li.tip_, li.clear_);
   li.append(text, tools);
   return li;
 }
@@ -387,6 +389,8 @@ function updateDart(li, row, meta) {
   setText(li.state_, verdictLine(row));
   setFlag(li.right_, "disabled", !act.richtig);
   setFlag(li.unclear_, "disabled", !act.unklar);
+  setFlag(li.bouncer_, "hidden", !meta.mode || row.final_field !== "MISS");
+  setPressed(li.bouncer_, row.bouncer === true);
   setText(li.tip_, tipActive ? "Spitze: aufs Board klicken" : "Spitze setzen");
   setFlag(li.tip_, "disabled", !act.tip);
   setPressed(li.tip_, tipActive);
