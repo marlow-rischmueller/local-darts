@@ -53,7 +53,7 @@ class Scoreboard:
 
     @property
     def current_player(self) -> str:
-        return self.config.player_at(self.turn)
+        return self.config.player_at(self.turn, self.legs_played)
 
     def play(self, visit: Visit) -> None:
         """Wertet alle Darts des Visits; Rest und In-Status gelten danach vorläufig."""
