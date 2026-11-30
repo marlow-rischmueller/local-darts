@@ -634,3 +634,11 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Restrisiken (selten): B2-Rest – Kamera-Wiederverbindung genau während der Aktivierung prüft die neue Generation noch mit alten
   Identitätsreferenzen (Folge: Zuordnung erst beim nächsten Generationswechsel neu geprüft); W1-Rest – Stopp unmittelbar vor dem
   Umbenennen hinterlässt einen vollständigen, nicht aktivierten Ordner ohne Ergebnisnachricht. Beides ohne falsche Treffer.
+
+## E-106 (30.11.2026, Manager, E-96/E-100): F3.6b2 nach zwei Reviews integriert
+- Review 1: B1 (Spielstart während Kalibrierung) und B2 (Aktivierung beliebiger Ordner per API) nachgebessert (`a265f4a`/`672c2b5`);
+  Review 2: B2 behoben, B1 bewusst so: nach dem Timeout (600 s) ist Binden wieder erlaubt, der Worker pausiert die Erkennung bis
+  Fit-Ende (keine falschen Treffer, nur Pause).
+- Restrisiken (selten): Worker antwortet nicht → Spielstart bis 600 s gesperrt (Worker-Ende setzt sofort `failed`); späte
+  Aktivierungsantwort nach Timeout → Zeiger gewechselt, Auftrag `failed`, kein „Zurück“-Ziel gemerkt (R1).
+- Merge `6c597d1`.
