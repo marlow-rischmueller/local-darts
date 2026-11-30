@@ -1,13 +1,14 @@
 """Spielzustand als Faltung über die Events, dazu die unveränderlichen Sichten."""
 
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from enum import Enum
 
 from .commands import Source
-from .config import MatchConfig, OutRule
+from .config import MatchConfig
 from .dart import Segment, parse_segment
 from .events import REVISION_EVENTS, Event, EventType, thaw
-from .scoring import SLOTS_PER_VISIT, Visit, rules_for
+from .modes.base import DartView, MatchView, SLOTS_PER_VISIT, Visit
+from .modes.registry import rules_for
 
 VIA_TAKEOUT = "TAKEOUT"
 VIA_MANUAL_NEXT = "MANUAL_NEXT"
@@ -40,68 +41,6 @@ class MatchStatus(Enum):
     BEENDET = "BEENDET"
     ABGEBROCHEN = "ABGEBROCHEN"
     HISTORISCH_KONFLIKT = "HISTORISCH_KONFLIKT"
-
-
-@dataclass(frozen=True)
-class DartView:
-    dart_id: str
-    slot: int
-    visit_id: str
-    player: str
-    raw_segment: Segment
-    segment: Segment
-    source: Source
-    position: tuple[float, ...] | None
-    uncertain: bool
-    corrected: bool = False
-    score_after: int = 0
-    bust: bool = False
-    checkout: bool = False
-    voided: bool = False
-    corrected_position: tuple[float, ...] | None = None
-    removed: bool = False
-    effect: int | None = None
-
-
-@dataclass(frozen=True)
-class MatchView:
-    match_id: str
-    status: MatchStatus
-    revision: int
-    rules_version: str
-    mode: OperatingMode
-    board: BoardState
-    armed: bool
-    current_player: str
-    current_visit_id: str
-    phase: VisitPhase
-    visit_start_score: int
-    in_open: bool
-    darts: tuple[DartView, ...]
-    scores: dict[str, int]
-    legs: dict[str, int]
-    sets: dict[str, int]
-    leg_number: int | None
-    set_number: int | None
-    winner: str | None
-    provisional_checkout: bool
-    provisional_bust: bool
-    warnings: tuple[str, ...]
-    conflict_visit_ids: tuple[str, ...] = ()
-    visit_phases: dict[str, VisitPhase] = field(default_factory=dict)
-    out_rule: OutRule | None = OutRule.DOUBLE
-    checkout_hint: tuple[str, ...] | None = None
-    profiles: dict[str, str | None] | None = None
-    bot_levels: dict[str, int] | None = None
-    teams: list[dict] | None = None
-    round_number: int | None = None
-    rounds: int | None = None
-
-    @property
-    def current_team(self) -> str:
-        if self.teams is None:
-            return self.current_player
-        return next(team["name"] for team in self.teams if self.current_player in team["players"])
 
 
 def _position(value) -> tuple[float, ...] | None:
@@ -157,7 +96,7 @@ class GameState:
             if visit.visit_id in self.conflicts:
                 return VisitPhase.HISTORISCH_KONFLIKT
             return VisitPhase.FINAL
-        if visit.checkout or visit.bust or sum(not d.removed for d in visit.darts) >= SLOTS_PER_VISIT:
+        if visit.goal_reached or visit.stopped or sum(not d.removed for d in visit.darts) >= SLOTS_PER_VISIT:
             return VisitPhase.VORLAEUFIG_GESPERRT
         return VisitPhase.OFFEN
 
@@ -253,7 +192,7 @@ class GameState:
     def _on_finalized(self, data: dict) -> None:
         visit = self.current
         visit.closed = True
-        visit.won = visit.checkout
+        visit.won = visit.goal_reached
         self.may_resume = False
         if data["via"] == VIA_MANUAL_NEXT:
             self.armed = False  # EVT-09: Next ist kein Boardnachweis
@@ -303,7 +242,7 @@ class GameState:
                 self._before_current = scoreboard.copy()
             scoreboard.play(visit)
             if reconcile and visit.closed:
-                if visit.checkout != visit.won:
+                if visit.goal_reached != visit.won:
                     self._reconcile(index, visit)
                 elif visit.visit_id in self.conflicts:
                     self.conflicts.remove(visit.visit_id)  # Widerspruch durch Korrektur aufgelöst
@@ -318,14 +257,14 @@ class GameState:
             self.visits.append(visit)
 
     def _reconcile(self, index: int, visit: Visit) -> None:
-        """Korrektur ändert einen Leg-Sieg: mit Folgespiel Konflikt, sonst regulär neu."""
+        """Korrektur ändert einen Wertungsabschluss und prüft nachfolgende Aufnahmen."""
         if visit.visit_id in self.conflicts:
             return
         if any(later.darts for later in self.visits[index + 1 :]):
             self.conflicts.append(visit.visit_id)  # EVT-13: Legs bleiben der letzte Stand
             return
         del self.visits[index + 1 :]  # F-7a: Folgevisits ohne Darts entfallen
-        visit.closed = visit.won = visit.checkout
+        visit.closed = visit.won = visit.goal_reached
 
     def status(self) -> MatchStatus:
         if self.aborted:
@@ -349,7 +288,7 @@ class GameState:
         running = not (self.aborted or self.finished)
         rules = scoreboard.view(visit, show_hint=running and not self.conflicts)
         profiles = self.config.profiles
-        return MatchView(
+        return self.config.spec.view_type(
             match_id=self.config.match_id,
             status=self.status(),
             revision=self.revision,
@@ -361,24 +300,15 @@ class GameState:
             current_visit_id=visit.visit_id,
             phase=self.phase,
             visit_start_score=visit.start_score,
-            in_open=rules.in_open,
             darts=tuple(dart for each in self.visits for dart in each.darts),
             scores=rules.scores,
-            legs=rules.legs,
-            sets=rules.sets,
-            leg_number=rules.leg_number,
-            set_number=rules.set_number,
             winner=None if self.conflicts else scoreboard.winner,
-            provisional_checkout=visit.checkout and not visit.closed,
-            provisional_bust=visit.bust and not visit.closed,
             warnings=self._warnings(),
             conflict_visit_ids=tuple(self.conflicts),
             visit_phases={each.visit_id: self._visit_phase(each) for each in self.visits},
-            out_rule=rules.out_rule,
-            checkout_hint=rules.checkout_hint,
             profiles=dict(profiles) if profiles and any(profiles.values()) else None,
             bot_levels={name: bot["level"] for name, bot in self.config.bots.items()} if self.config.bots else None,
             teams=thaw(self.config.teams),
-            round_number=rules.round_number,
-            rounds=rules.rounds,
+            presentation=rules.presentation,
+            **rules.fields,
         )

@@ -12,10 +12,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import MatchConfig, EventType, MatchStatus
-from localdarts.game.config import X01_VERSION
+from localdarts.game.modes.base import ModeSpec
+from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.game.events import thaw
 from localdarts.game.state import GameState
-from localdarts.game.stats import aggregate_profile_statistics, match_statistics, match_timing
+from localdarts.game.stats import match_statistics, match_timing
 
 from .serialize import state_json
 
@@ -32,14 +33,18 @@ def _game_from_events(events) -> GameState:
 
 
 def profile_statistics(store, profile_id: str) -> dict:
+    aggregate = mode_for(DEFAULT_MODE).profile_statistics
+    if aggregate is None:
+        return {"profile_id": profile_id}
+
     def rows(reader):
         for match_id, player in reader.profile_matches(profile_id):
             game = _game_from_events(reader.load_events(match_id))
-            if game.config.rules_version == X01_VERSION and game.status() is MatchStatus.BEENDET:
+            if game.config.spec.profile_statistics is aggregate and game.status() is MatchStatus.BEENDET:
                 yield match_statistics(game, include_first9_totals=True)["match"][player]
 
     with store.read_snapshot() as reader:
-        return {"profile_id": profile_id, **aggregate_profile_statistics(rows(reader))}
+        return {"profile_id": profile_id, **aggregate(rows(reader))}
 
 
 def _statistics(game, events) -> dict:
@@ -104,47 +109,22 @@ def build_report(events) -> dict:
                                   "corrections_are_independent_ground_truth": False}}
 
 
-STATS_CSV_COLUMNS = ("average", "first9_average", "darts", "points", "visits", "highest_visit", "count_100",
-                     "count_140", "count_180", "legs_won", "highest_finish", "best_leg_darts",
-                     "checkout_chances", "checkout_rate")
-MATCH_ONLY_CSV_COLUMNS = ("active_s",)
-# F3.3c: nur am Ende ergänzt; Objekte (Zielfelder, Feldhäufigkeit) als JSON-Text.
-EXTENDED_CSV_COLUMNS = ("first12_average", "first15_average", "single_dart_average", "checkout_attempts",
-                        "checkout_hits", "checkout_dart_rate", "checkout_targets", "segment_counts")
-_JSON_CSV_COLUMNS = ("checkout_targets", "segment_counts")
-
-
-def _extended_cells(row: dict) -> list[str]:
-    return [json.dumps(row[key], ensure_ascii=False, sort_keys=True) if key in _JSON_CSV_COLUMNS
-            and key in row else _cell(row.get(key)) for key in EXTENDED_CSV_COLUMNS]
-
-
 _FORMULA_START = ("=", "+", "-", "@", chr(9), chr(13))
 
 
 def _cell(value) -> str:
     if value is None:
         return ""
-    text = str(value)
+    text = json.dumps(value, ensure_ascii=False, sort_keys=True) if isinstance(value, dict) else str(value)
     return "'" + text if text[:1] in _FORMULA_START else text  # CSV-Formelinjektion
 
 
-def statistics_csv(stats: dict) -> str:
-    """Kennzahlen je Leg und Match mit zusätzlichen Zeilen für explizite Teams."""
+def statistics_csv(stats: dict, spec: ModeSpec | None = None) -> str:
+    """Schreibt die vom Modus gelieferten Zeilen, standardmäßig im bisherigen Format."""
+    rows = (spec.statistics_rows if spec else None) or mode_for(DEFAULT_MODE).statistics_rows
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
-    writer.writerow(("scope", "leg", "set", "player") + STATS_CSV_COLUMNS + MATCH_ONLY_CSV_COLUMNS + EXTENDED_CSV_COLUMNS)
-    def write_rows(scope, leg, set_number, rows, active=None):
-        for name, row in rows:
-            writer.writerow([_cell(v) for v in (scope, leg, set_number, name)]
-                            + [_cell(row.get(key)) for key in STATS_CSV_COLUMNS] + [_cell(active)] + _extended_cells(row))
-
-    for leg in stats["legs"]:
-        write_rows("leg", leg["leg"], leg["set"], ((name, leg["players"][name]) for name in stats["players"]))
-        write_rows("team_leg", leg["leg"], leg["set"], leg.get("teams", {}).items())
-    active = stats.get("timing", {}).get("active_s")
-    write_rows("match", "", "", ((name, stats["match"][name]) for name in stats["players"]), active)
-    write_rows("team_match", "", "", stats.get("teams", {}).items(), active)
+    writer.writerows(map(_cell, row) for row in rows(stats))
     return out.getvalue()
 
 

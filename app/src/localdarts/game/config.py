@@ -3,21 +3,17 @@
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import Enum
 
-from .dart import Segment
 from .events import FrozenMapping, freeze, thaw
+from .modes.base import ModeSpec
+from .modes.registry import DEFAULT_MODE, mode_for
+from .modes.x01 import START_SCORES, InRule, OutRule  # bisherige öffentliche Importe
 
-START_SCORES = (301, 501, 701)
 MAX_PLAYERS = 4
 MAX_TEAMS = 4
 MAX_TEAM_SIZE = 2
 MAX_TEAM_PLAYERS = MAX_TEAMS * MAX_TEAM_SIZE
 BOT_LEVELS = tuple(range(20, 101, 10))
-X01_VERSION = "x01-v1"
-COUNT_UP_VERSION = "count-up-v1"
-DEFAULT_COUNT_UP_ROUNDS = 8
-MAX_COUNT_UP_ROUNDS = 20
 PROFILE_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _PROFILE_UUID = re.compile(PROFILE_ID_PATTERN)
 
@@ -26,60 +22,50 @@ def is_profile_id(value: object) -> bool:
     return isinstance(value, str) and _PROFILE_UUID.fullmatch(value) is not None
 
 
-class _FieldRule(Enum):
-    """Gemeinsame Feldprüfung: Straight jedes punktende Feld, Double, Master Double oder Triple."""
-
-    def accepts(self, segment: Segment) -> bool:
-        if self.name == "DOUBLE":
-            return segment.multiplier == 2
-        if self.name == "MASTER":
-            return segment.multiplier >= 2
-        return segment.multiplier >= 1
-
-
-class InRule(_FieldRule):
-    STRAIGHT = "STRAIGHT"
-    DOUBLE = "DOUBLE"
-    MASTER = "MASTER"
-
-
-class OutRule(_FieldRule):
-    STRAIGHT = "STRAIGHT"
-    DOUBLE = "DOUBLE"
-    MASTER = "MASTER"
-
-
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class MatchConfig:
     match_id: str
     players: tuple[str, ...]
-    start_score: int = 501
-    in_rule: InRule = InRule.STRAIGHT
-    out_rule: OutRule = OutRule.DOUBLE
-    legs_to_win_set: int = 1
-    sets_to_win_match: int = 1
-    rules_version: str = X01_VERSION
-    profiles: Mapping[str, str | None] | None = None
-    bots: Mapping[str, Mapping[str, int]] | None = None
-    teams: Sequence[Mapping] | None = None
-    rounds: int = DEFAULT_COUNT_UP_ROUNDS
+    rules_version: str
+    profiles: Mapping[str, str | None] | None
+    bots: Mapping[str, Mapping[str, int]] | None
+    teams: Sequence[Mapping] | None
+    options: Mapping
 
-    def __post_init__(self) -> None:
-        if self.rules_version not in (X01_VERSION, COUNT_UP_VERSION):
-            raise ValueError(f"Unbekannte Spielregeln: {self.rules_version!r}")
-        if type(self.rounds) is not int or not 1 <= self.rounds <= MAX_COUNT_UP_ROUNDS:
-            raise ValueError(f"Runden müssen zwischen 1 und {MAX_COUNT_UP_ROUNDS} liegen")
-        if self.rules_version == COUNT_UP_VERSION and self.bots:
-            raise ValueError("Count Up unterstützt keine Bots")
+    def __init__(self, match_id, players, *, rules_version=DEFAULT_MODE,
+                 profiles=None, bots=None, teams=None, options=None, **fields):
+        spec = mode_for(rules_version)
+        if bots and not spec.bots:
+            raise ValueError(f"{spec.name} unterstützt keine Bots")
+        if teams is not None and not spec.teams:
+            raise ValueError(f"{spec.name} unterstützt keine Teams")
+        object.__setattr__(self, "match_id", match_id)
+        object.__setattr__(self, "players", players)
+        object.__setattr__(self, "rules_version", rules_version)
+        object.__setattr__(self, "options", FrozenMapping(spec.validate(dict(options or {}) | fields)))
+        object.__setattr__(self, "profiles", profiles)
+        object.__setattr__(self, "bots", bots)
+        object.__setattr__(self, "teams", teams)
+        self._validate_lineup()
+
+    @property
+    def spec(self) -> ModeSpec:
+        return mode_for(self.rules_version)
+
+    def __getattr__(self, name):
+        # Bestehende Aufrufer lesen Regeloptionen als Attribute.
+        options = object.__getattribute__(self, "options")
+        try:
+            return options[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def _validate_lineup(self) -> None:
         limit = MAX_PLAYERS if self.teams is None else MAX_TEAM_PLAYERS
         if not 1 <= len(self.players) <= limit:
             raise ValueError(f"1 bis {limit} Spieler erforderlich")
         if len(set(self.players)) != len(self.players):
             raise ValueError("Spielernamen müssen eindeutig sein")
-        if self.start_score not in START_SCORES:
-            raise ValueError(f"Startwert muss in {START_SCORES} liegen")
-        if self.legs_to_win_set < 1 or self.sets_to_win_match < 1:
-            raise ValueError("Leg- und Set-Ziel müssen positiv sein")
         if self.profiles is not None:
             if not isinstance(self.profiles, Mapping) or self.profiles.keys() != set(self.players):
                 raise ValueError("Profilzuordnung muss alle Spieler enthalten")
@@ -135,11 +121,10 @@ class MatchConfig:
             return player
         return next(team["name"] for team in self.teams if player in team["players"])
 
-    def player_at(self, turn: int, leg_start: int = 0) -> str:
+    def player_at(self, turn: int, order_start: int = 0) -> str:
         if self.teams is None:
             return self.players[turn % len(self.players)]
-        # Startteam rotiert je Leg; innerhalb des Teams beginnt jedes Leg mit dem ersten Spieler.
-        round_index = (turn - leg_start) // len(self.teams)
+        round_index = (turn - order_start) // len(self.teams)
         members = self.teams[turn % len(self.teams)]["players"]
         return members[round_index % len(members)]
 
@@ -147,11 +132,7 @@ class MatchConfig:
         data = {
             "match_id": self.match_id,
             "players": list(self.players),
-            "start_score": self.start_score,
-            "in_rule": self.in_rule.name,
-            "out_rule": self.out_rule.name,
-            "legs_to_win_set": self.legs_to_win_set,
-            "sets_to_win_match": self.sets_to_win_match,
+            **self.spec.encode(self.options),
             "rules_version": self.rules_version,
         }
         if self.profiles is not None:
@@ -160,13 +141,18 @@ class MatchConfig:
             data["bots"] = {name: dict(bot) for name, bot in self.bots.items()}
         if self.teams is not None:
             data["teams"] = thaw(self.teams)
-        if self.rules_version == COUNT_UP_VERSION:
-            data["rounds"] = self.rounds
         return data
 
     @classmethod
     def from_data(cls, data: Mapping, *, validate_players: bool = False) -> "MatchConfig":
         values = dict(data)
+        spec = mode_for(values.get("rules_version", DEFAULT_MODE))
+        for key in spec.required_event_fields:
+            if key not in values:
+                raise ValueError(f"Regelfeld fehlt: {key}")
+        if spec.accept_legacy_default_fields:
+            for key in mode_for(DEFAULT_MODE).defaults().keys() - spec.defaults().keys():
+                values.pop(key, None)
         players = values["players"]
         if "profiles" in values and values["profiles"] is None:
             raise ValueError("Profilzuordnung muss ein Objekt sein")
@@ -180,6 +166,6 @@ class MatchConfig:
         ):
             raise ValueError("Spielerliste muss Spielernamen enthalten")
         values["players"] = tuple(players)
-        values["in_rule"] = InRule[data["in_rule"]]
-        values["out_rule"] = OutRule[data["out_rule"]]
+        if "options" in values:
+            raise ValueError("Regelfelder müssen einzeln angegeben werden")
         return cls(**values)
