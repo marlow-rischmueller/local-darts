@@ -7,7 +7,7 @@ from .commands import Source
 from .checkout_hint import checkout_hint
 from .config import MatchConfig, OutRule
 from .dart import Segment, parse_segment
-from .events import REVISION_EVENTS, Event, EventType
+from .events import REVISION_EVENTS, Event, EventType, thaw
 from .scoring import SLOTS_PER_VISIT, Scoreboard, Visit
 
 VIA_TAKEOUT = "TAKEOUT"
@@ -93,6 +93,13 @@ class MatchView:
     checkout_hint: tuple[str, ...] | None = None
     profiles: dict[str, str | None] | None = None
     bot_levels: dict[str, int] | None = None
+    teams: list[dict] | None = None
+
+    @property
+    def current_team(self) -> str:
+        if self.teams is None:
+            return self.current_player
+        return next(team["name"] for team in self.teams if self.current_player in team["players"])
 
 
 def _position(value) -> tuple[float, ...] | None:
@@ -329,18 +336,19 @@ class GameState:
         )
         return tuple(text for active, text in flagged if active)
 
-    def _checkout_hint(self, visit: Visit, scoreboard: Scoreboard, running: bool) -> tuple[str, ...] | None:
+    def _checkout_hint(self, visit: Visit, team: str, running: bool) -> tuple[str, ...] | None:
         """Anzeigehilfe aus dem aktuell angezeigten Rest; nie bei Bust, Checkout oder Konflikt."""
         if not running or visit.closed or visit.bust or visit.checkout or self.conflicts:
             return None
-        if not scoreboard.in_open[visit.player]:
+        if not self.scoreboard.in_open[team]:
             return None
         left = SLOTS_PER_VISIT - sum(not dart.removed for dart in visit.darts)
-        return checkout_hint(scoreboard.scores[visit.player], left, self.config.out_rule)
+        return checkout_hint(self.scoreboard.scores[team], left, self.config.out_rule)
 
     def view(self) -> MatchView:
         visit = self.current
         scoreboard = self.scoreboard
+        team = self.config.team_for(visit.player)
         running = not (self.aborted or self.finished)
         profiles = self.config.profiles
         return MatchView(
@@ -355,7 +363,7 @@ class GameState:
             current_visit_id=visit.visit_id,
             phase=self.phase,
             visit_start_score=visit.start_score,
-            in_open=scoreboard.in_open[visit.player],
+            in_open=scoreboard.in_open[team],
             darts=tuple(dart for each in self.visits for dart in each.darts),
             scores=dict(scoreboard.scores),
             legs=dict(scoreboard.legs),
@@ -369,7 +377,8 @@ class GameState:
             conflict_visit_ids=tuple(self.conflicts),
             visit_phases={each.visit_id: self._visit_phase(each) for each in self.visits},
             out_rule=self.config.out_rule,
-            checkout_hint=self._checkout_hint(visit, scoreboard, running),
+            checkout_hint=self._checkout_hint(visit, team, running),
             profiles=dict(profiles) if profiles and any(profiles.values()) else None,
             bot_levels={name: bot["level"] for name, bot in self.config.bots.items()} if self.config.bots else None,
+            teams=thaw(self.config.teams),
         )

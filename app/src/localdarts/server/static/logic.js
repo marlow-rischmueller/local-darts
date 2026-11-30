@@ -144,14 +144,20 @@ export function viewModel(state, previousState = null, live = null, capabilities
   const sets = s.sets || {};
   const running = s.status !== "BEENDET" && s.status !== "ABGEBROCHEN";
   const stats = capabilities.stats || null; // F3.3: optional, nur Anzeige
-  const players = Object.keys(scores).map((name) => ({
-    name,
-    rest: scores[name],
-    legs: legs[name] ?? 0,
-    sets: sets[name] ?? 0,
-    active: running && name === s.current_player,
-    ...(averageLabel(stats, name) ? { average: averageLabel(stats, name) } : {}),
-  }));
+  const cards = s.teams || Object.keys(scores).map((name) => ({ name, players: [name] }));
+  const currentTeam = cards.find((card) => card.players.includes(s.current_player))?.name;
+  const players = cards.map(({ name, players: members }) => {
+    const average = averageLabel(stats, name, s.teams ? "teams" : "match");
+    return {
+      name,
+      rest: scores[name],
+      legs: legs[name] ?? 0,
+      sets: sets[name] ?? 0,
+      active: running && name === currentTeam,
+      ...(s.teams ? { members } : {}),
+      ...(average ? { average } : {}),
+    };
+  });
   const mine = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id);
   const slots = [1, 2, 3].map((n) => {
     const d = mine.find((x) => !x.removed && x.slot === n);
@@ -170,8 +176,8 @@ export function viewModel(state, previousState = null, live = null, capabilities
     };
   });
   // The effective visit result comes from the engine, including Bust/In rules.
-  const sum = Number.isFinite(s.visit_start_score) && Number.isFinite(scores[s.current_player])
-    ? s.visit_start_score - scores[s.current_player]
+  const sum = Number.isFinite(s.visit_start_score) && Number.isFinite(scores[currentTeam])
+    ? s.visit_start_score - scores[currentTeam]
     : slots.reduce((acc, x) => acc + (x.voided ? 0 : segmentValue(x.segment)), 0);
   return {
     players,
@@ -199,15 +205,21 @@ export function viewModel(state, previousState = null, live = null, capabilities
 const DASH = "–";
 const decimal = (value) => (Number.isFinite(value) ? value.toFixed(2).replace(".", ",") : DASH);
 
-export function averageLabel(stats, name) {
-  const row = stats && stats.match ? stats.match[name] : null;
+export function averageLabel(stats, name, scope = "match") {
+  const row = stats?.[scope]?.[name];
   return row ? `Ø ${decimal(row.average)}` : "";
 }
 
-export function statsBlock(stats) {
+function statisticEntries(stats) {
   if (!stats || !stats.match || !Array.isArray(stats.players)) return [];
-  return stats.players.filter((name) => stats.match[name]).map((name) => {
-    const m = stats.match[name];
+  return [
+    ...stats.players.filter((name) => stats.match[name]).map((name) => [name, stats.match[name]]),
+    ...Object.entries(stats.teams || {}),
+  ];
+}
+
+export function statsBlock(stats) {
+  return statisticEntries(stats).map(([name, m]) => {
     return {
       name,
       average: decimal(m.average),
@@ -226,9 +238,7 @@ export function statsBlock(stats) {
 
 /* F3.3c: Doppelquote und häufigstes Feld je Spieler (Ausgabe ergänzt statsBlock, ändert es nicht). */
 export function statsExtras(stats) {
-  if (!stats || !stats.match || !Array.isArray(stats.players)) return [];
-  return stats.players.filter((name) => stats.match[name]).map((name) => {
-    const m = stats.match[name];
+  return statisticEntries(stats).map(([name, m]) => {
     const attempts = m.checkout_attempts;
     const doubles = attempts > 0
       ? `Doppel: ${m.checkout_hits}/${attempts} · ${Math.round(m.checkout_dart_rate * 100)} %` : "Doppel: –";

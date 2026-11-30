@@ -624,6 +624,23 @@ function applyCompact(count) {
   box.classList.toggle("compact", compact);
 }
 
+function appendPlayerName(node, name, active) {
+  const assignments = app.state.profiles;
+  const profileId = assignments && Object.hasOwn(assignments, name) ? assignments[name] : null;
+  if (profileId) {
+    const avatar = el("span", "profile-avatar", profilesUI.avatar(profileId));
+    avatar.dataset.profileId = profileId;
+    avatar.setAttribute("aria-hidden", "true");
+    node.append(avatar);
+  }
+  if (app.state.bot_levels && Object.hasOwn(app.state.bot_levels, name)) {
+    node.append(el("span", "bot-level", name));
+  } else {
+    node.append(name);
+  }
+  if (active) node.append(el("span", "turn", " am Wurf"));
+}
+
 function render() {
   if (!app.state) return;
   renderLive(); // Update control availability before computing the status instruction.
@@ -651,20 +668,16 @@ function render() {
     const card = el("article", p.active ? "card active" : "card");
     if (p.active) card.setAttribute("aria-current", "true");
     const head = el("div", "name");
-    const assignments = app.state.profiles;
-    const profileId = assignments && Object.hasOwn(assignments, p.name) ? assignments[p.name] : null;
-    if (profileId) {
-      const avatar = el("span", "profile-avatar", profilesUI.avatar(profileId));
-      avatar.dataset.profileId = profileId;
-      avatar.setAttribute("aria-hidden", "true");
-      head.append(avatar);
-    }
-    if (app.state.bot_levels && Object.hasOwn(app.state.bot_levels, p.name)) {
-      head.append(el("span", "bot-level", p.name));
-    } else {
+    if (p.members) {
       head.append(p.name);
+      for (const name of p.members) {
+        const member = el("div", "team-member");
+        appendPlayerName(member, name, p.active && name === vm.currentPlayer);
+        head.append(member);
+      }
+    } else {
+      appendPlayerName(head, p.name, p.active);
     }
-    if (p.active) head.append(el("span", "turn", " am Wurf"));
     card.append(head, el("div", "rest", String(p.rest)));
     card.append(el("div", "legs", `Legs ${p.legs} · Sets ${p.sets} · ${p.average || "Ø –"}`)); // Platz von Anfang an reserviert (kein Layoutsprung)
     if (p.active && vm.checkout) {
@@ -774,7 +787,9 @@ function renderStats(ended, vm) {
   $("stats-extras").replaceChildren();
   if (!rows.length) return;
   const head = el("tr");
-  for (const [label] of STATS_COLUMNS) head.append(el("th", "", label));
+  for (const [label, key] of STATS_COLUMNS) {
+    head.append(el("th", "", key === "name" && app.state.teams ? "Spieler / Team" : label));
+  }
   table.append(head);
   for (const row of rows) {
     const tr = el("tr");

@@ -35,6 +35,39 @@ def started_config(page, server):
     return call(server, "GET", f"/api/matches/{mid}/config")
 
 
+def test_team_cards_share_score_and_last_setup_restores_membership_after_rename(page, server):
+    anna = call(server, "POST", "/api/profiles", {"name": "Anna"})
+    open_start(page, server)
+    page.click("#team-mode")
+    set_field(page, "[name=profile1]", anna["profile_id"])
+    set_field(page, "[name=p2]", "Ben")
+    set_field(page, "[name=p5]", "Cem")
+    set_field(page, "[name=team5]", "A")
+    page.click("#start-play")
+    first = started_config(page, server)
+    assert first["teams"] == [
+        {"name": "Team A", "players": ["Anna", "Cem"]}, {"name": "Team B", "players": ["Ben"]},
+    ]
+    assert page.js("document.querySelectorAll('#players .card').length") == 2
+    active = page.js("document.querySelector('#players .card.active').textContent")
+    assert all(label in active for label in ("Team A", "Anna", "Cem"))
+    state = call(server, "GET", f"/api/matches/{first['match_id']}")
+    call(server, "POST", f"/api/matches/{first['match_id']}/commands", {
+        "type": "record_dart", "command_id": "team-dart", "segment": "T20",
+        "visit_id": state["current_visit_id"],
+    })
+    page.wait("document.querySelector('#players .card.active .rest').textContent === '441'")
+
+    call(server, "PATCH", f"/api/profiles/{anna['profile_id']}", {"name": "Annika"})
+    open_start(page, server, "?reload=teams")
+    page.click("#start-last")
+    page.wait("document.getElementById('replace-confirm').open")
+    page.click("#replace-confirm-yes")
+    assert started_config(page, server)["teams"] == [
+        {"name": "Team A", "players": ["Annika", "Cem"]}, {"name": "Team B", "players": ["Ben"]},
+    ]
+
+
 def test_mobile_profile_creation_mixed_start_and_last_setup_after_rename(page, server):
     page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
     open_start(page, server)

@@ -174,7 +174,9 @@ class Matches:
                         }
                         config = self.store.lineup_config(match_id, slots, body.rule_data(),
                                                          use_profile_prefs=body.use_profile_prefs,
-                                                         bots_by_slot=bots_by_slot)
+                                                         bots_by_slot=bots_by_slot,
+                                                         teams=[team.model_dump() for team in body.teams]
+                                                         if body.teams is not None else None)
                     else:
                         self.store.validate_match_profiles(config)
                 except DuplicatePlayers:
@@ -272,7 +274,7 @@ class Matches:
                 slot = 1 + sum(not dart.removed for dart in darts)
                 draw_slot = 1 + sum(dart.source is Source.BOT for dart in darts)
                 segment, position = throw(bot["seed"], bot["level"], int(visit[1:]), slot,
-                                          view.scores[view.current_player], InRule[config["in_rule"]],
+                                          view.scores[view.current_team], InRule[config["in_rule"]],
                                           view.in_open, view.out_rule, draw_slot=draw_slot)
                 command = RecordDart(command_id, at, visit, segment, Source.BOT, view.revision, position)
             outcome = session.handle(command)
@@ -482,7 +484,10 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         if unfinished:
             open_matches = store.load_unfinished_matches()
             return {"matches": [
-                {"match_id": view.match_id, "players": list(view.scores), "status": view.status.name}
+                {"match_id": view.match_id,
+                 "players": list(view.scores) if view.teams is None else
+                 [player for team in view.teams for player in team["players"]],
+                 "status": view.status.name}
                 for view in (match.state() for match in open_matches.values() if match is not None)
             ]}
         return {"matches": to_json(store.list_matches())}
