@@ -60,3 +60,29 @@ def test_calibration_explains_units_and_limits(page, server):
     explanation = page.js("document.querySelector('#calibration-explanation').innerText")
     for text in ("RMS Fit", "RMS Kreuzvalidierung", "RMS Bild", "1,5 mm", "1,8 mm", "Pixel", "0,55–0,68 mm"):
         assert text in explanation
+
+
+def test_game_menu_service_and_tappable_turn_details(page, server):
+    match = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})
+    page.goto(f"{server}/?match={match['match_id']}")
+    page.wait("document.querySelector('#turn-instruction')?.innerText.includes('Dart 1')")
+    assert not page.js("document.querySelector('#turn-instruction').innerText.includes('Aufnahme')")
+    assert page.js("document.querySelector('#game-details').hidden")
+    assert page.js("document.querySelector('#flags').hidden")
+    page.click("#turn-details-toggle")
+    assert page.js("document.querySelector('#turn-technical').innerText.includes('Aufnahme 1')")
+    page.click("#turn-details-toggle")
+    page.click("#header-menu")
+    page.wait("document.querySelector('#menu-dialog').open")
+    assert page.js("document.querySelector('#report-download').getClientRects().length > 0")
+    page.click("#service-open")
+    page.wait("!document.querySelector('#game-details').hidden")
+    for selector in ("#diagnostics > summary", "#camera-status > summary", "#calibration-status > summary",
+                     "#confirm-panel > summary", "#end-test"):
+        assert page.js(f"document.querySelector('{selector}').getClientRects().length > 0")
+    page.click("#confirm-panel > summary")
+    page.click("#confirm-mode")
+    page.wait("!document.querySelector('#confirm-body').hidden")
+    page.goto(f"{server}/?match={match['match_id']}")
+    page.wait("""!document.querySelector('#game-details').hidden &&
+                 document.querySelector('#confirm-panel').open && document.querySelector('#confirm-mode').checked""")
