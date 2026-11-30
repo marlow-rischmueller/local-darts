@@ -10,6 +10,7 @@ from localdarts.live import default_worker_command
 from localdarts.storage import StorageError
 
 from .app import run
+from .backups import create_pre_update_backup
 from .log_queue import start_server_logging
 from .settings import Settings
 from .shutdown import Shutdown
@@ -22,9 +23,26 @@ def _live_worker(args: argparse.Namespace) -> list[str] | None:
     return default_worker_command(args.live_python) + args.live_worker_arg
 
 
+def _worker_calibration(command: list[str] | None) -> Path | None:
+    if command is None:
+        return None
+    for index in range(len(command) - 1, -1, -1):
+        name, separator, value = command[index].partition("=")
+        if name == "--calibration-dir":
+            if separator:
+                return Path(value)
+            if index + 1 < len(command):
+                return Path(command[index + 1])
+    return None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m localdarts.server")
     parser.add_argument("--data-dir", type=Path, required=True)
+    parser.add_argument("--data-root", type=Path, help="Gemeinsamer Datenstamm für Kalibrierung und Konfiguration")
+    parser.add_argument("--calibration-dir", type=Path, help="Aktive Kalibrierung für die Sicherung")
+    parser.add_argument("--config-file", type=Path, help="Serverkonfiguration für die Sicherung")
+    parser.add_argument("--pre-update-backup", action="store_true", help="Offline sichern und beenden")
     parser.add_argument("--port", type=int, default=Settings.port)
     parser.add_argument("--log-file", type=Path, help="Serverprotokoll zusätzlich in diese Datei schreiben")
     parser.add_argument("--live", action="store_true", help="Live-Worker mit Standardbefehl starten")
@@ -48,8 +66,17 @@ def main() -> None:
     exit_code = 1
     with shutdown.handling_console():
         try:
-            run(Settings(data_dir=args.data_dir, port=args.port, live_worker=_live_worker(args)),
-                log_config=None, shutdown=shutdown)
+            worker = None if args.pre_update_backup else _live_worker(args)
+            worker_calibration = _worker_calibration(worker)
+            if args.live and worker is not None and args.calibration_dir and worker_calibration is None:
+                worker += ["--calibration-dir", str(args.calibration_dir)]
+            settings = Settings(data_dir=args.data_dir, port=args.port, live_worker=worker,
+                                data_root=args.data_root, calibration_dir=worker_calibration or args.calibration_dir,
+                                config_file=args.config_file)
+            if args.pre_update_backup:
+                print(create_pre_update_backup(settings).path)
+            else:
+                run(settings, log_config=None, shutdown=shutdown)
             exit_code = 0
         except (ValueError, StorageError) as exc:
             logging.getLogger("localdarts.server").error("Start abgebrochen: %s", exc)

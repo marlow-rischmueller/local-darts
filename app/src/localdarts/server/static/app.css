@@ -48,6 +48,8 @@ main { flex: 1; min-height: 0; padding: var(--gap) calc(var(--gap) * 2); }
 h1 { margin: 0 0 var(--gap); font-size: 1.6em; }
 h2 { font-size: 1.1em; }
 .notice { background: #4a2a10; border: 0.1em solid var(--warn); border-radius: 0.4em; padding: 0.3em 0.6em; margin: 0; font-weight: 700; }
+#backups-open.backup-failed { color: var(--warn); }
+#backups-dialog { overflow-wrap: anywhere; }
 
 /* Startbildschirm */
 #start { max-width: 60em; margin-inline: auto; width: 100%; }

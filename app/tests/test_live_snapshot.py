@@ -47,6 +47,9 @@ def test_snapshot_is_shared_and_never_saved_or_broadcast(tmp_path):
         proc.binding()
         wait_for_export(client, mid, "report")
         wait_for_export(client, mid, "confirmation", None)
+        wait_for(lambda: any(entry["status"] == "verified"
+                             for entry in client.get("/api/backups").json()["generations"]),
+                 what="veröffentlichte Start-Sicherung")
         state, files = get_state(client, mid), data_files(tmp_path)
         assert files
         start = Barrier(4)

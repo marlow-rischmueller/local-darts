@@ -12,12 +12,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from uuid import uuid4
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKUP = ROOT / "tools" / "Backup-Live501.ps1"
+COMMON = ROOT / "tools" / "LocalDarts.Common.ps1"
 START = ROOT / "tools" / "Start-Live501.ps1"
 POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
 pytestmark = pytest.mark.skipif(os.name != "nt" or not POWERSHELL, reason="Windows PowerShell tools")
@@ -38,8 +40,8 @@ def powershell(tmp_path, code, *arguments):
 
 
 def run_backup(tmp_path, inputs, *, destination=None, generation="test-generation", transfer=True,
-               prelude="", omit_destination=False):
-    code = ("$ErrorActionPreference = 'Stop'\n" + prelude + "\ntry { & " + ps_literal(BACKUP)
+               prelude="", omit_destination=False, script=BACKUP):
+    code = ("$ErrorActionPreference = 'Stop'\n" + prelude + "\ntry { & " + ps_literal(script)
             + " @args; exit 0 } catch { [Console]::Error.WriteLine($_); exit 1 }\n")
     arguments = ["-DataRoot", inputs["data"], "-CalibrationDir", inputs["calibration"],
                  "-Generation", generation, "-LogDirectory", tmp_path / "logs"]
@@ -50,9 +52,10 @@ def run_backup(tmp_path, inputs, *, destination=None, generation="test-generatio
     return powershell(tmp_path, code, *arguments)
 
 
-def hashes(directory):
+def hashes(directory, *, exclude=()):
     return {str(path.relative_to(directory)): hashlib.sha256(path.read_bytes()).hexdigest()
-            for path in directory.rglob("*") if path.is_file()}
+            for path in directory.rglob("*")
+            if path.is_file() and not any(path.is_relative_to(ignored) for ignored in exclude)}
 
 
 def assert_ok(result):
@@ -143,6 +146,7 @@ def test_plan_does_not_create_or_modify_local_destination(tmp_path, inputs):
 
 
 def test_unreachable_drive_persists_each_failure_locally_without_contacting_z(tmp_path, inputs):
+    make_closed_game_database(inputs)
     prelude = r"""
 function global:Test-Path {
     param([string]$LiteralPath, [string]$PathType)
@@ -199,6 +203,96 @@ def make_closed_game_database(inputs):
     return database
 
 
+def assert_closed_sources_unchanged(tmp_path, inputs, database, before):
+    wal = database.with_name(database.name + "-wal")
+    shm = database.with_name(database.name + "-shm")
+    # SQLite may leave read-side bookkeeping after opening a closed WAL database.
+    assert not wal.exists() or wal.stat().st_size == 0
+    assert hashes(tmp_path / "input", exclude=(inputs["data"] / "backup-staging", wal, shm)) == before
+
+
+def test_transfer_refuses_missing_game_database_before_creating_target(tmp_path, inputs):
+    result = run_backup(tmp_path, inputs)
+    assert result.returncode != 0
+    assert "localdarts.db" in result.stderr and "-DataRoot" in result.stderr
+    assert not inputs["destination"].exists()
+
+
+@pytest.mark.parametrize("interpreter_exists", [False, True], ids=["missing", "unstartable"])
+def test_transfer_fails_when_python_cannot_start(tmp_path, inputs, interpreter_exists):
+    make_closed_game_database(inputs)
+    checkout = tmp_path / "checkout"
+    script = checkout / "tools" / BACKUP.name
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(BACKUP, script)
+    shutil.copyfile(COMMON, script.parent / COMMON.name)
+    interpreter = checkout / "app" / ".venv" / "Scripts" / "python.exe"
+    if interpreter_exists:
+        interpreter.parent.mkdir(parents=True)
+        interpreter.write_bytes(b"not an executable")
+    result = run_backup(tmp_path, inputs, script=script, prelude="$global:LASTEXITCODE = 0")
+    assert result.returncode != 0
+    assert "Python der App-venv" in (result.stdout + result.stderr)
+    assert not (inputs["destination"] / "test-generation" / "manifest.json").exists()
+
+
+def test_transfer_snapshot_is_allowed_below_server_reserve(tmp_path, inputs):
+    from localdarts.storage.backup import verify_backup
+
+    make_closed_game_database(inputs)
+    checkout = tmp_path / "checkout"
+    script = checkout / "tools" / BACKUP.name
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(BACKUP, script)
+    shutil.copyfile(COMMON, script.parent / COMMON.name)
+    source = checkout / "app" / "src"
+    shutil.copytree(ROOT / "app" / "src", source)
+    (source / "sitecustomize.py").write_text(
+        "from pathlib import Path\nfrom types import SimpleNamespace\nimport shutil\n"
+        "Path(__file__).with_name('space-probe').touch()\n"
+        "shutil.disk_usage = lambda path: SimpleNamespace(free=150_000_000)\n", encoding="utf-8")
+    result = powershell(tmp_path, "New-Item -ItemType Junction -Path $args[0] -Target $args[1] | Out-Null",
+                        checkout / "app" / ".venv", Path(sys.executable).parents[1].resolve())
+    assert_ok(result)
+    result = run_backup(tmp_path, inputs, script=script)
+    assert (source / "space-probe").is_file()
+    assert_ok(result)
+    target = inputs["destination"] / "test-generation"
+    check_manifest(target)
+    assert verify_backup(target / "database_snapshot").ok
+
+
+def test_start_and_transfer_share_default_data_root(tmp_path, inputs):
+    profile = tmp_path / "profile"
+    fallback_data = profile / "LocalDartsData" / "datasets"
+    fallback_data.mkdir(parents=True)
+    (fallback_data / "old.txt").write_text("historical")
+    result = powershell(tmp_path, r"""
+$env:LOCALDARTS_DATA_DIR = $args[2]
+$env:USERPROFILE = $args[3]
+Add-Type @'
+using System;
+public class LocalDartsConsoleProcess : IDisposable {
+    public int Run(string python, string launcher, string[] arguments) {
+        Console.WriteLine(String.Join("\n", arguments));
+        return 0;
+    }
+    public void Dispose() {}
+}
+'@
+& $args[0]
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $args[1] -CalibrationDir $args[4] -Destination $args[5]
+exit $LASTEXITCODE
+""", START, BACKUP, inputs["data"], profile, inputs["calibration"], inputs["destination"])
+    assert_ok(result)
+    lines = result.stdout.splitlines()
+    assert lines[lines.index("--data-root") + 1] == str(inputs["data"])
+    assert lines[lines.index("--data-dir") + 1] == str(inputs["data"] / "live501" / "app")
+    assert f"datasets: {inputs['data'] / 'datasets'}" in lines
+    assert not inputs["destination"].exists()
+
+
 def test_native_copy_includes_all_optional_files_and_consistent_gamesession_snapshot(tmp_path, inputs):
     from helpers import config
     from localdarts.storage import EventStore
@@ -239,6 +333,7 @@ def test_native_copy_includes_all_optional_files_and_consistent_gamesession_snap
 
 
 def test_native_failure_has_no_completed_manifest_and_same_generation_resumes(tmp_path, inputs):
+    database = make_closed_game_database(inputs)
     prelude = r"""
 function global:robocopy.exe {
     New-Item -ItemType Directory -Force -Path $args[1] | Out-Null
@@ -251,13 +346,14 @@ function global:robocopy.exe {
     target = inputs["destination"] / "test-generation"
     assert not (target / "manifest.json").exists()
     assert "INCOMPLETE" in (target / "incomplete.txt").read_text(encoding="utf-8-sig")
-    assert hashes(tmp_path / "input") == before
+    assert_closed_sources_unchanged(tmp_path, inputs, database, before)
     assert_ok(run_backup(tmp_path, inputs))
     check_manifest(target)
-    assert hashes(tmp_path / "input") == before
+    assert_closed_sources_unchanged(tmp_path, inputs, database, before)
 
 
 def test_hash_failure_never_publishes_completed_manifest_and_retry_succeeds(tmp_path, inputs):
+    database = make_closed_game_database(inputs)
     prelude = r"""
 Import-Module Microsoft.PowerShell.Utility
 function global:Get-FileHash {
@@ -275,10 +371,10 @@ function global:Get-FileHash {
     target = inputs["destination"] / "test-generation"
     assert not (target / "manifest.json").exists()
     assert "INCOMPLETE" in (target / "incomplete.txt").read_text(encoding="utf-8-sig")
-    assert hashes(tmp_path / "input") == before
+    assert_closed_sources_unchanged(tmp_path, inputs, database, before)
     assert_ok(run_backup(tmp_path, inputs))
     check_manifest(target)
-    assert hashes(tmp_path / "input") == before
+    assert_closed_sources_unchanged(tmp_path, inputs, database, before)
 
 
 def test_retry_snapshots_latest_committed_game_instead_of_reusing_failed_attempt(tmp_path, inputs):
@@ -318,6 +414,7 @@ function global:robocopy.exe { $global:LASTEXITCODE = 8 }
 
 @pytest.mark.parametrize("relationship", ["equal", "target_inside_source", "source_inside_target"])
 def test_transfer_rejects_overlapping_paths_without_writing(tmp_path, inputs, relationship):
+    make_closed_game_database(inputs)
     if relationship == "equal":
         destination, generation = inputs["data"], "datasets"
     elif relationship == "target_inside_source":
@@ -331,6 +428,7 @@ def test_transfer_rejects_overlapping_paths_without_writing(tmp_path, inputs, re
 
 
 def test_unknown_existing_generation_is_not_adopted_or_written(tmp_path, inputs):
+    make_closed_game_database(inputs)
     target = inputs["destination"] / "test-generation"
     target.mkdir(parents=True)
     (target / "owner.txt").write_bytes(b"unrelated generation, never adopt")
@@ -342,6 +440,7 @@ def test_unknown_existing_generation_is_not_adopted_or_written(tmp_path, inputs)
 
 @pytest.mark.parametrize("junction_at", ["generation", "destination"])
 def test_transfer_refuses_target_junction_and_preserves_its_referent(tmp_path, inputs, junction_at):
+    make_closed_game_database(inputs)
     innocent = tmp_path / "innocent"
     innocent.mkdir()
     (innocent / "keep.txt").write_bytes(b"never write through this junction")
@@ -362,6 +461,7 @@ def test_transfer_refuses_target_junction_and_preserves_its_referent(tmp_path, i
 
 
 def test_completed_generation_is_never_overwritten(tmp_path, inputs):
+    make_closed_game_database(inputs)
     assert_ok(run_backup(tmp_path, inputs))
     target = inputs["destination"] / "test-generation"
     check_manifest(target)

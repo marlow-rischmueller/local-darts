@@ -2,7 +2,7 @@
 param(
     [switch]$Live,
     [int]$Port = 8765,
-    [string]$DataRoot = (Join-Path $env:USERPROFILE 'LocalDartsData\live501'),
+    [string]$DataRoot = '',
     [string]$CalibrationDir = '',
     [switch]$OpenBrowser,
     [string]$LogDir = '',
@@ -10,8 +10,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-if (-not $CalibrationDir) { $CalibrationDir = Join-Path $env:USERPROFILE 'LocalDartsData\calibration\2026-11-06_abend' }
 . (Join-Path $PSScriptRoot 'LocalDarts.Common.ps1')
+if (-not $DataRoot) {
+    $DataRoot = Join-Path (Get-LocalDartsDataRoot) 'live501'
+}
+$dataHome = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($DataRoot).TrimEnd('\', '/'))
+if (-not $CalibrationDir) { $CalibrationDir = Join-Path $env:USERPROFILE 'LocalDartsData\calibration\2026-11-06_abend' }
 if (-not $LogDir) { $LogDir = Join-Path $DataRoot 'logs' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $startPlan = Get-StartPlan -Port $Port -OpenBrowser ([bool]$OpenBrowser) -LogDir $(if ($OpenBrowser -or $PSBoundParameters.ContainsKey('LogDir')) { $LogDir } else { '' }) -Stamp $stamp
@@ -24,7 +28,8 @@ try {
     $visionPython = Join-Path $projectRoot 'vision\.venv\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $appPython -PathType Leaf)) { throw 'App-venv fehlt.' }
     if ($Port -lt 1 -or $Port -gt 65535) { throw 'Ungueltiger Port.' }
-    $arguments = @('-m', 'localdarts.server', '--data-dir', (Join-Path $DataRoot 'app'), '--port', "$Port")
+    $arguments = @('-m', 'localdarts.server', '--data-dir', (Join-Path $DataRoot 'app'),
+        '--data-root', $dataHome, '--port', "$Port")
     if ($Live) {
         if (-not (Test-Path -LiteralPath $visionPython -PathType Leaf)) { throw 'Vision-venv fehlt.' }
         $CalibrationDir = (Resolve-Path -LiteralPath $CalibrationDir).Path
@@ -41,6 +46,9 @@ try {
         Write-Host 'LIVE: Nur nach Bereitschaftsmeldung, Lichtring an und Board leer verwenden.'
     } else {
         Write-Host 'Manueller Oberflaechentest; Kameras bleiben geschlossen. Fuer Hardwaretest -Live verwenden.'
+    }
+    if ($Live -or $PSBoundParameters.ContainsKey('CalibrationDir')) {
+        $arguments += @('--calibration-dir', $CalibrationDir)
     }
     Write-Host "Browser: http://127.0.0.1:$Port/"
     Write-Host "Testdaten: $DataRoot"
