@@ -71,7 +71,7 @@ def main() -> None:
             if args.live and worker is not None and args.calibration_dir and worker_calibration is None:
                 worker += ["--calibration-dir", str(args.calibration_dir)]
             settings = Settings(data_dir=args.data_dir, port=args.port, live_worker=worker,
-                                data_root=args.data_root, calibration_dir=worker_calibration or args.calibration_dir,
+                                data_root=args.data_root, calibration_dir=args.calibration_dir or worker_calibration,
                                 config_file=args.config_file)
             if args.pre_update_backup:
                 print(create_pre_update_backup(settings).path)

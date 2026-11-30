@@ -6,6 +6,21 @@ function Get-LocalDartsDataRoot {
     Join-Path $env:USERPROFILE 'LocalDartsData'
 }
 
+function Get-LiveCalibrationDirectory {
+    param([string]$Pointer, [string]$Fallback)
+    # Pfad für die lokale Sicherung. Die verbindliche Prüfung vor Kamerazugriff macht der Worker.
+    try {
+        $selection = Get-Content -LiteralPath $Pointer -Raw -Encoding UTF8 | ConvertFrom-Json
+        $name = $selection.dir
+        if ($name -is [string] -and $name -match '^[^<>:"/\\|?*\x00-\x1f]+$' -and $name -notmatch '[. ]$') {
+            return Join-Path (Split-Path -Parent $Pointer) $name
+        }
+    } catch {
+        # Der Worker erhält den Zeiger auch bei einem Lesefehler und meldet die Sperre.
+    }
+    return $Fallback
+}
+
 function Test-ServerHealthy {
     param([int]$Port)
     # Nur fuer Tests: LOCALDARTS_TEST_HEALTH=up|down ersetzt die echte Abfrage.

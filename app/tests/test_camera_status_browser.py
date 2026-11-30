@@ -71,3 +71,26 @@ def test_collapsed_camera_panel_does_not_shift_layout_when_cameras_change(page, 
     page.wait("document.querySelectorAll('#camera-list li').length === 3")
     assert page.js("document.getElementById('camera-status').open") is False
     assert page.js(probe) == before
+
+
+def test_calibration_panel_shows_quality_and_then_a_block(page, server):
+    _open(page, server)
+    assert page.js("document.getElementById('calibration-status')?.open") is False
+    live = {"enabled": True, "ready": True, "automation": "aktiv", "cameras": {}}
+    calibration = {"dir": "2026-11-06_abend", "created_at": "2026-11-06T17:49:33Z",
+                   "cameras": {"S15": {"cv_rms_mm": 0.72}, "S16": {"rms_px": 0.5}, "S20": {}}}
+    _deliver(page, {"type": "live", "live": {**live, "calibration": calibration}})
+    page.wait("document.querySelectorAll('#calibration-list li').length === 3")
+    page.js("document.getElementById('calibration-status').open = true")
+    assert "2026-11-06_abend" in page.js("document.querySelector('#calibration-overall').textContent")
+    assert "2026-11-06" in page.js("document.querySelector('#calibration-overall').textContent")
+    rows = page.js("[...document.querySelectorAll('#calibration-list li')].map(el => el.textContent)")
+    assert "S15" in rows[0] and "0,72 mm" in rows[0]
+    assert "S16" in rows[1] and "0,5 px" in rows[1]
+    assert "S20" in rows[2] and "nicht verfügbar" in rows[2]
+    reason = "Kalibrierung nicht verwendbar: SHA256 stimmt nicht"
+    _deliver(page, {"type": "live", "live": {**live, "ready": False, "reason": reason,
+                                             "calibration": {"error": reason}}})
+    page.wait("document.querySelector('#calibration-overall').textContent.includes('SHA256')")
+    assert page.js("document.querySelectorAll('#calibration-list li').length") == 0
+    assert "Manuell weiterspielen" in page.js("document.querySelector('#live-status').textContent")

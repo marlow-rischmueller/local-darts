@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .commands import (
     AbortMatch,
+    BindCalibration,
     Command,
     CorrectDart,
     RemoveDart,
@@ -82,6 +83,8 @@ class Match:
     def handle(self, command: Command) -> Outcome:
         if command.command_id in self._game.seen:
             return Outcome(DUPLICATE, "duplicate_command")
+        if isinstance(command, BindCalibration) and self._game.calibration == command_payload(command):
+            return Outcome(DUPLICATE, "calibration_unchanged")
         refusal = self._refusal(command)
         if refusal is not None:
             return self._refuse(command, *refusal)
@@ -179,6 +182,9 @@ class Match:
                 return (self._append(EventType.MODE_CHANGED, command, command_payload(command)),)
             case AbortMatch():
                 return (self._append(EventType.MATCH_ABORTED, command, {}),)
+            case BindCalibration():
+                return (self._append(EventType.CALIBRATION_BOUND, command,
+                                     {"calibration": command_payload(command)}),)
         raise TypeError(f"Unbekanntes Kommando: {command!r}")
 
     def _record_dart(self, command: RecordDart) -> Event:
