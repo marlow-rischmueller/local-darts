@@ -6,8 +6,10 @@ import json
 import os
 import shutil
 import threading
+from contextlib import contextmanager
 from datetime import datetime
 
+import cv2
 import numpy as np
 import pytest
 
@@ -49,6 +51,13 @@ def setup(tmp_path, calibration_dir, make_worker, monkeypatch):
     monkeypatch.setattr(FakeSource, "frame_metadata", lambda source: {
         camera: {"source_t": source.at, "generation": 1, "identity_valid": True} for camera in CAMERAS
     }, raising=False)
+
+    @contextmanager
+    def identity_reference_update(source, references):
+        yield
+        source.identity_references = references
+
+    monkeypatch.setattr(FakeSource, "identity_reference_update", identity_reference_update, raising=False)
 
     def start():
         worker = make_worker(extra_args=["--calibration-pointer", str(pointer)], confirmed=False)
@@ -273,3 +282,112 @@ def test_activation_failure_preserves_pointer_and_loaded_calibration(setup, tmp_
     worker.source.push(1., images(1))
     status = wait_until(lambda: worker.messages("status"), "alter Status", timeout=5)[-1]
     assert status["calibration"]["dir"] == old.name
+
+
+def test_activation_with_unusable_veto_reference_preserves_loaded_contexts(setup, monkeypatch):
+    root, old, pointer, start = setup
+    previous = pointer.read_bytes()
+    candidate = shutil.copytree(old, root / "kandidat")
+    ok, png = cv2.imencode(".png", np.zeros((8, 8, 3), dtype=np.uint8))
+    assert ok
+    (candidate / FIRST_CAMERA / "board_reference.png").write_bytes(png.tobytes())
+    instances = []
+    install = live._Worker._install_calibration
+
+    def observe_install(subject, directory, prepared):
+        install(subject, directory, prepared)
+        instances.append(subject)
+
+    monkeypatch.setattr(live._Worker, "_install_calibration", observe_install)
+    worker = start()
+    subject = instances[0]
+    calibrations, references, contexts = subject._calibrations, subject._references, subject._veto_contexts
+    assert set(contexts) == set(CAMERAS)
+    worker.send(type="activate_calibration", request_id="bad-context", dir=candidate.name)
+    answer = result(worker, "bad-context", "calibration_activated")
+    assert answer["ok"] is False and FIRST_CAMERA in answer["reason"]
+    assert pointer.read_bytes() == previous
+    assert subject._calibrations is calibrations and subject._references is references
+    assert subject._veto_contexts is contexts and len(instances) == 1
+
+
+def test_activation_updates_identity_references_on_running_source(setup):
+    root, old, pointer, start = setup
+    candidate = shutil.copytree(old, root / "kandidat")
+    board_file = candidate / FIRST_CAMERA / "board.json"
+    board = json.loads(board_file.read_text(encoding="utf-8"))
+    board["points"]["bull"] = [635.0, 355.0]
+    board_file.write_text(json.dumps(board), encoding="utf-8")
+    reference_file = board_file.with_name("board_reference.png")
+    image = cv2.imdecode(np.frombuffer(reference_file.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+    image[0, 0] = (1, 2, 3)
+    ok, png = cv2.imencode(".png", image)
+    assert ok
+    reference_file.write_bytes(png.tobytes())
+    worker = start()
+    source = worker.source
+    worker.send(type="activate_calibration", request_id="new-identity", dir=candidate.name)
+    assert result(worker, "new-identity", "calibration_activated")["ok"] is True
+    assert source.started and not source.stopped
+    references = getattr(source, "identity_references", {})
+    assert references.keys() == CAMERAS.keys()
+    np.testing.assert_array_equal(references[FIRST_CAMERA].points, [[635.0, 355.0]])
+    np.testing.assert_array_equal(references[FIRST_CAMERA].image, image)
+    assert json.loads(pointer.read_bytes()) == manifest(candidate)
+
+
+def test_stop_during_fit_leaves_only_inactive_staging_directory(setup, monkeypatch):
+    root, old, pointer, start = setup
+    previous = pointer.read_bytes()
+    running, release = threading.Event(), threading.Event()
+    fit_threads = []
+    target = root / "2026-11-30_123456"
+    pending = root / f".{target.name}.tmp"
+
+    class FixedClock:
+        @staticmethod
+        def now():
+            return datetime(2026, 11, 30, 12, 34, 56)
+
+    def fit(*, camera, images, start, out, confirm_board_empty):
+        write_camera(start, out)
+        if len(list(out.parent.glob("*/fit-report.json"))) == len(CAMERAS):
+            fit_threads.append(threading.current_thread())
+            running.set()
+            assert release.wait(5)
+
+    monkeypatch.setattr(live, "datetime", FixedClock)
+    monkeypatch.setattr(fit_cli, "calibrate_fit", fit)
+    worker = start()
+    begin_capture(worker)
+    try:
+        assert running.wait(5)
+        visible_during_fit = target.exists()
+        worker.send(type="stop")
+        worker.finish()
+    finally:
+        release.set()
+    fit_threads[0].join(5)
+    assert not fit_threads[0].is_alive()
+    assert not visible_during_fit and not target.exists()
+    assert pending.is_dir()
+    restarted = start()
+    restarted.send(type="activate_calibration", request_id="staged", dir=pending.name)
+    assert result(restarted, "staged", "calibration_activated")["ok"] is False
+    assert pointer.read_bytes() == previous
+
+
+def test_duplicate_request_id_during_calibration_only_emits_original_result(setup, monkeypatch):
+    _, _, _, start = setup
+    monkeypatch.setattr(fit_cli, "calibrate_fit", lambda **args: write_camera(args["start"], args["out"]))
+    worker = start()
+    for request_id in ("capture", "capture", "different"):
+        worker.send(type="calibrate", request_id=request_id, confirm_board_empty=True)
+    assert result(worker, "different")["ok"] is False
+    assert [m["request_id"] for m in worker.messages("calibration_result")] == ["different"]
+    assert "capture" in worker.err.getvalue()
+    for index in range(9):
+        worker.source.push(float(index), images(index))
+        worker.settle()
+    assert result(worker, "capture")["ok"] is True
+    assert [m["request_id"] for m in worker.messages("calibration_result")].count("capture") == 1
