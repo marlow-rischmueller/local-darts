@@ -26,6 +26,7 @@ from uuid import uuid4
 
 from localdarts.game import BoardState, MatchStatus, ObserveBoard, Outcome, RecordDart, Source, parse_segment
 from localdarts.game.commands import BindCalibration
+from localdarts.process_metrics import ProcessMetrics
 
 log = logging.getLogger(__name__)
 
@@ -162,6 +163,20 @@ def _text(message: dict, key: str) -> str:
     if not isinstance(value, str):
         raise _ProtocolError(key)
     return value[:_MAX_TEXT]
+
+
+def _worker_metrics(raw: dict) -> dict:
+    metrics = {}
+    for key in ("cpu_percent", "rss_mb"):
+        value = raw.get(key)
+        metrics[key] = value if type(value) in (int, float) and 0 <= value < math.inf else None
+    cameras = raw.get("cameras")
+    metrics["cameras"] = {}
+    if isinstance(cameras, dict):
+        for camera, info in cameras.items():
+            count = info.get("dropouts") if isinstance(info, dict) else None
+            metrics["cameras"][camera] = {"dropouts": count if type(count) is int and count >= 0 else None}
+    return metrics
 
 
 # E-78: one visible text for every protected (manual-only) visit.
@@ -369,6 +384,9 @@ class LiveBridge:
         self._counters = dict.fromkeys(_COUNTERS, 0)
         self._reason = ""
         self._cameras: dict = {}
+        self._metrics: dict | None = None
+        self._server_sampler = ProcessMetrics()
+        self._server_metrics: dict = {}
         self._calibration = ""
         self._calibration_job: dict | None = None
         self._calibration_request: _CalibrationRequest | None = None
@@ -391,6 +409,9 @@ class LiveBridge:
     def status(self) -> dict:
         with self._lock:
             run = self._run
+            sample = self._server_sampler.sample(time.monotonic())
+            if sample is not None:
+                self._server_metrics = sample
             return {
                 "enabled": self._command is not None,
                 "running": run is not None,
@@ -398,6 +419,8 @@ class LiveBridge:
                 "standby": self._command is not None and self._attached is None,
                 "reason": self._reason,
                 "cameras": dict(self._cameras),
+                "metrics": copy.deepcopy(self._metrics),
+                "server_metrics": dict(self._server_metrics),
                 "calibration": copy.deepcopy(self._calibration),
                 "calibration_job": copy.deepcopy(self._calibration_job),
                 "previous_calibration_dir": self._previous_calibration_dir,
@@ -974,6 +997,7 @@ class LiveBridge:
             # Anfragen sehen den Worker sofort als offline. Der Shutdown behält ihn bis zur Bereinigung.
             self._finishing_run = run
             self._run = None
+            self._metrics = None
             run.note_ready(False)
             retiring = run.retiring
             self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
@@ -1151,6 +1175,8 @@ class LiveBridge:
         cameras = message.get("cameras", {})
         if not isinstance(ready, bool) or not isinstance(cameras, dict):
             raise _ProtocolError("status")
+        metrics = message.get("metrics")
+        metrics_fields = {"metrics": _worker_metrics(metrics)} if isinstance(metrics, dict) else {}
         reason = _text(message, "reason")
         calibration = message.get("calibration", "")
         loaded = isinstance(calibration, dict) and "error" not in calibration
@@ -1172,7 +1198,7 @@ class LiveBridge:
             if failed:
                 # Auswahl und Prüfung gehören zum Prozess, auch wenn die Spielmarke inzwischen weiter ist.
                 run.blocked = True
-                self._publish_status(reason=reason, cameras={}, calibration=calibration)
+                self._publish_status(reason=reason, cameras={}, calibration=calibration, **metrics_fields)
             elif not current_mode:
                 if not loaded or isinstance(self._calibration, dict):
                     return
@@ -1187,7 +1213,7 @@ class LiveBridge:
                     if match_id is not None:
                         run.calibration_refresh_needed = False
                 ready = ready and not run.calibration_refresh_needed
-                fields = dict(reason=reason, cameras=cameras, calibration=calibration)
+                fields = dict(reason=reason, cameras=cameras, calibration=calibration, **metrics_fields)
                 if ready and not (run.blocked or run.standby) and self._notice in ("worker_ausfall", "worker_fehler"):
                     fields["notice"] = None
                 self._publish_status(**fields)

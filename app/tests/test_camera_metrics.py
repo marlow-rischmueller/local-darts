@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from localdarts.server import Settings, create_app
 from test_live_bridge import Spawner, wait_for
-from test_server_support import make_client, new_match
+from test_server_support import OWN_ORIGIN, WS_BASE, make_client, new_match
 
 
 def test_live_api_retains_worker_sample_between_status_lines(tmp_path):
@@ -24,7 +24,7 @@ def test_live_api_retains_worker_sample_between_status_lines(tmp_path):
             return response.json()
 
         wait_for(lambda: status().get("metrics") == metrics, what="Worker-Messwerte in /api/live")
-        with client.websocket_connect(f"/ws/matches/{match_id}") as ws:
+        with client.websocket_connect(f"{WS_BASE}/ws/matches/{match_id}", headers=OWN_ORIGIN) as ws:
             assert ws.receive_json()["type"] == "state"
             message = ws.receive_json()
             assert message["type"] == "live"

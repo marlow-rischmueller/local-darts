@@ -77,6 +77,8 @@ class FrameHealth:
         self._status = FrameStatus.NICHT_FRISCH
         self._frames = 0
         self._failures = 0
+        self._dropouts = 0
+        self._read_failed = False
         self._repeats = 0
         self._last_received_at: float | None = None  # letzter erfolgreicher Empfang
         self._last_content_at: float | None = None   # letzter neuer Inhalt
@@ -97,6 +99,7 @@ class FrameHealth:
             if frame.size == 0 or frame.dtype != np.uint8:
                 return self._fail(FrameStatus.BESCHAEDIGT)
 
+            self._read_failed = False
             now = self._clock()
             self._frames += 1
             self._last_received_at = now
@@ -129,7 +132,7 @@ class FrameHealth:
         """`last_age_s`: Alter des letzten NEUEN Inhalts; `received_age_s`: des letzten Empfangs."""
         with self._lock:
             now = self._clock()
-            return {"frames": self._frames, "failures": self._failures,
+            return {"frames": self._frames, "failures": self._failures, "dropouts": self._dropouts,
                     "repeats": self._repeats, "fps": self._measured_fps(now),
                     "last_age_s": self._age(now, self._last_content_at),
                     "received_age_s": self._age(now, self._last_received_at),
@@ -142,6 +145,9 @@ class FrameHealth:
 
     def _fail(self, status: FrameStatus) -> Observation:
         self._failures += 1
+        if not self._read_failed:
+            self._dropouts += 1
+            self._read_failed = True
         self._status = status
         self._restart_cold_start()
         return Observation(status, False, self._last_content_at, True)

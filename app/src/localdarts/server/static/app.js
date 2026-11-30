@@ -1,4 +1,4 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules } from "./profiles_ui.js";
 import {
@@ -1368,11 +1368,12 @@ function renderCameras() {
   const now = Date.now();
   cameraSeen = trackCameras(cameraSeen, app.live, now);
   overall.textContent = cameraOverall(app.live);
+  $("camera-process-list").replaceChildren(...cameraProcessRows(app.live).map((text) => el("li", "", text)));
   list.replaceChildren(...cameraRows(app.live, cameraSeen, now).map((row) => {
     const item = document.createElement("li");
     item.dataset.camera = row.id;
     item.dataset.ok = row.ok ? "1" : "0";
-    item.textContent = `${row.id}: ${row.text} · ${row.fps} FPS · ${row.since}`;
+    item.textContent = `${row.id}: ${row.text} · ${row.fps} FPS · ${row.since} · Aussetzer ${row.dropouts}`;
     return item;
   }));
 }
