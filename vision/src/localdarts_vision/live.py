@@ -48,7 +48,7 @@ from . import __version__
 from .calibration import CalibrationError, compensate, load_calibrations
 from .calibration.active import calibration_status, select_calibration, staged_pointer
 from .calibration.session import InsufficientDriftEvidence
-from .cameras.identity import REFERENCE_IMAGE
+from .cameras.identity import REFERENCE_IMAGE, load_references
 from .detection import BoardChanged, BoardObservation, DartDetected, DartQuality, DetectionMachine
 from .detection import object_veto
 from .recording.format import decode_png
@@ -865,9 +865,14 @@ class _Worker:
         if self._stop.is_set():
             return
         activate = message["type"] == "activate_calibration"
+        request_id = message["request_id"]
+        job = self._calibration_job
+        if not activate and job is not None and request_id == job.request_id:
+            self._note(f"Doppelte calibrate-Anfrage {request_id!r} ignoriert.")
+            return
         name = message.get("dir")
         answer = {"type": "calibration_activated" if activate else "calibration_result",
-                  "request_id": message["request_id"], "ok": False, "dir": None, "reason": None}
+                  "request_id": request_id, "ok": False, "dir": None, "reason": None}
         if activate:
             answer["dir"] = name if isinstance(name, str) else None
         else:
@@ -875,7 +880,7 @@ class _Worker:
         pointer = getattr(self._args, "calibration_pointer", None)
         if not self._standby:
             answer["reason"] = "Nur im Standby ohne gebundenes Spiel verfügbar."
-        elif self._calibration_job is not None:
+        elif job is not None:
             answer["reason"] = "Neukalibrierung läuft bereits."
         elif not activate and message.get("confirm_board_empty") is not True:
             answer["reason"] = "Leeres Board ausdrücklich bestätigen."
@@ -892,7 +897,7 @@ class _Worker:
                     if out.exists():
                         raise CalibrationError(f"Kalibrierordner existiert bereits: {out.name}")
                     self._calibration_job = CalibrationCapture(
-                        message["request_id"], Path(self._args.calibration_dir), out, tuple(self._calibrations))
+                        request_id, Path(self._args.calibration_dir), out, tuple(self._calibrations))
                     return
             except (CalibrationError, OSError, ValueError, RuntimeError, cv2.error) as exc:
                 answer["reason"] = str(exc)
@@ -905,28 +910,38 @@ class _Worker:
         with staged_pointer(pointer, name) as pending:
             directory, digest = select_calibration(Path(self._args.calibration_dir), pending)
             prepared = self._read_calibration(directory, digest)
-            if prepared[1].keys() != self._calibrations.keys():
+            _, calibrations, _, contexts, errors = prepared
+            if calibrations.keys() != self._calibrations.keys():
                 raise CalibrationError("Kalibrierordner enthält nicht genau die laufenden Kameras.")
-            for cid in prepared[1]:
+            if missing := calibrations.keys() - contexts.keys():
+                cid = min(missing)
+                raise CalibrationError(f"{cid}: Prüfkontext nicht verfügbar ({errors.get(cid, 'Kontext fehlt')}).")
+            for cid in calibrations:
                 result = camera_fit_result(directory / cid)
                 if not result["ok"]:
                     raise CalibrationError(f"{cid}: {result['reason']}")
-            if self._stop.is_set():
-                raise CalibrationError("Worker wird beendet.")
-            os.replace(pending, pointer)
+            update_identity = getattr(self._source, "identity_reference_update", None)
+            if not callable(update_identity):
+                raise CalibrationError("Live-Bildquelle kann ihre Identitätsreferenzen nicht aktualisieren.")
+            identity_references = load_references(directory)
+            with update_identity(identity_references):
+                if self._stop.is_set():
+                    raise CalibrationError("Worker wird beendet.")
+                os.replace(pending, pointer)
             self._install_calibration(directory, prepared)
         self._calibration_text = f"{len(self._calibrations)} Kameras geladen, Drift noch nicht geprüft"
 
     def _poll_calibration(self) -> None:
         job = self._calibration_job
-        if job is None:
+        if job is None or self._stop.is_set():
             return
         if job.fit is None:
             if time.monotonic() >= job.deadline:
                 self._end_calibration(reason="Zeitüberschreitung: keine frischen, neuen Bilder aller Kameras.")
-        elif job.fit.done():
+        elif job.fit.done() and not self._stop.is_set():
             try:
                 cameras = job.fit.result()
+                job.publish()
             except Exception as exc:
                 self._end_calibration(reason=str(exc))
             else:
@@ -1610,7 +1625,6 @@ class _Worker:
 def default_source_factory(calibration_dir: str | Path) -> SourceFactory:
     """Echte Quelle: CameraRig (DSHOW) mit Identitätsprüfung gegen die Referenzen der Kalibrierung (E-03)."""
     def factory(devices: Sequence[int]) -> Any:
-        from .cameras.identity import load_references
         from .cameras.source import IdentifiedRigSource
 
         class LiveSource(IdentifiedRigSource):

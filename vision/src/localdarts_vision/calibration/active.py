@@ -19,6 +19,8 @@ def calibration_directory(pointer: Path, name: str) -> Path:
     if (not isinstance(name, str) or not name or name.endswith((".", " "))
             or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)):
         raise CalibrationError("dir muss ein Ordnername im Kalibrierstamm sein")
+    if name.startswith(".") and name.lower().endswith(".tmp"):
+        raise CalibrationError("Temporärer Fit-Ordner kann nicht aktiviert werden.")
     root = pointer.parent.resolve()
     directory = root / name
     if directory.resolve() != directory or not directory.is_dir():

@@ -14,6 +14,7 @@ import math
 import threading
 import time
 from collections.abc import Callable, Sequence
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -50,6 +51,12 @@ class IdentifiedRigSource:
 
     def start(self) -> None:
         self._rig.start()
+
+    @contextmanager
+    def identity_reference_update(self, references: dict[str, Reference]):
+        """Übergibt der nächsten Identitätsprüfung die neuen Referenzen nach erfolgreichem Zeigerwechsel."""
+        yield
+        self._references = references
 
     def stop(self) -> None:
         self._stop.set()

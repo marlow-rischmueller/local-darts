@@ -53,6 +53,7 @@ def camera_fit_result(folder: Path) -> dict:
 class CalibrationCapture:
     def __init__(self, request_id: str, start: Path, out: Path, cameras: tuple[str, ...]):
         self.request_id, self.start, self.out = request_id, start, out
+        self._pending = out.with_name(f".{out.name}.tmp")
         self.images = {cid: [] for cid in cameras}
         self._seen = {cid: set() for cid in cameras}
         self._last_stamps: dict[str, float] = {}
@@ -110,15 +111,14 @@ class CalibrationCapture:
         _check_stable(self.images, CaptureConfig())
         if stop.is_set():
             raise CalibrationError("Worker wird beendet.")
-        self.out.mkdir()
-        self.created = True
-        folder = self.out / IMAGES_DIR
+        self._pending.mkdir()
+        folder = self._pending / IMAGES_DIR
         write_empty_set(folder, self.images)
         cameras = {}
         for cid in self.images:
             if stop.is_set():
                 raise CalibrationError("Worker wird beendet.")
-            target = self.out / cid
+            target = self._pending / cid
             try:
                 fit_cli.calibrate_fit(camera=cid, images=folder / cid, start=self.start / cid / BOARD_FILE,
                                       out=target, confirm_board_empty=True)
@@ -127,8 +127,16 @@ class CalibrationCapture:
                 cameras[cid] = _camera_result(exc.report, str(exc))
             except (CalibrationError, OSError, ValueError, cv2.error) as exc:
                 cameras[cid] = _camera_result({}, str(exc))
+        if stop.is_set():
+            raise CalibrationError("Worker wird beendet.")
         summary = {"created_at": format_utc(utc_now()), "images": IMAGE_COUNT, "start": str(self.start),
                    "cameras": cameras}
-        (self.out / "kalibrierung.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False),
-                                                  encoding="utf-8")
+        (self._pending / "kalibrierung.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False),
+                                                       encoding="utf-8")
         return cameras
+
+    def publish(self) -> None:
+        if self.out.exists() or self.out.is_symlink():
+            raise CalibrationError(f"Kalibrierordner existiert bereits: {self.out.name}")
+        self._pending.rename(self.out)
+        self.created = True
