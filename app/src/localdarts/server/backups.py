@@ -19,7 +19,7 @@ _FREE_SPACE_RESERVE = 200_000_000
 _LOG = logging.getLogger(__name__)
 
 
-def _backup_extras(settings: Settings, backup_dir: Path) -> dict[str, Path]:
+def _backup_extras(settings: Settings, backup_dir: Path, *, require_calibration: bool = False) -> dict[str, Path]:
     calibration = plain_path(settings.active_calibration)
     config = plain_path(settings.config_file or settings.backup_root / "server.json")
     directory = plain_path(backup_dir).resolve(strict=False)
@@ -33,7 +33,9 @@ def _backup_extras(settings: Settings, backup_dir: Path) -> dict[str, Path]:
         files.update({f"calibration/{calibration.name}/{p.relative_to(calibration).as_posix()}": p
                       for p in tree_files(calibration)})
     elif settings.calibration_dir is not None or calibration.exists():
-        raise backup.BackupError(f"Kalibrierordner fehlt: {calibration}")
+        raise backup.BackupError(f"Aktive Kalibrierung fehlt unter {calibration}. --calibration-dir prüfen.")
+    if require_calibration and not files:
+        raise backup.BackupError(f"Keine aktive Kalibrierung unter {calibration}. --calibration-dir angeben.")
     if config.is_file():
         files["server.json"] = config
     elif settings.config_file is not None or config.exists():
@@ -59,12 +61,14 @@ class Backups:
         self.directory = data_dir / backup.BACKUP_DIR
         self.database = data_dir / backup.DB_NAME
         self.failed = False
+        self._known_defective: frozenset[Path] = frozenset()
         self._rotation_pending = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def create(self, now: datetime, reason: str) -> backup.BackupResult:
-        sources = _backup_extras(self.settings, self.directory)
+        require_calibration = reason == "pre-update"
+        sources = _backup_extras(self.settings, self.directory, require_calibration=require_calibration)
         sizes = [path.stat().st_size for path in sources.values()]
         db_size = plain_path(self.database).stat().st_size
         wal = self.database.with_name(f"{self.database.name}-wal")
@@ -79,7 +83,7 @@ class Backups:
             raise backup.BackupError(f"Zu wenig freier Platz auf {volume}: {available} Byte frei, {required} benötigt")
 
         def checked_extras() -> dict[str, Path]:
-            files = _backup_extras(self.settings, self.directory)
+            files = _backup_extras(self.settings, self.directory, require_calibration=require_calibration)
             if files != sources or [path.stat().st_size for path in sources.values()] != sizes:
                 raise backup.BackupError("Nebendateien seit der Platzprüfung verändert")
             return files
@@ -103,7 +107,9 @@ class Backups:
             _LOG.exception("Zeit für die Sicherung nicht verfügbar")
             return
         try:
-            valid = backup.list_backups(self.directory, cancelled=self._stop.is_set).valid
+            listing = backup.list_backups(self.directory, cancelled=self._stop.is_set)
+            self._known_defective = frozenset(entry.path for entry in listing.defective)
+            valid = listing.valid
 
             def changed() -> bool:
                 return not valid or backup.changed_since_backup(
@@ -156,8 +162,10 @@ class Backups:
 
     def listing(self) -> list[dict]:
         listing = backup.list_backups(self.directory, full_check=False)
+        known_defective = self._known_defective
         return [
-            {"name": entry.path.name, "status": status, "reason": entry.reason,
+            {"name": entry.path.name, "status": "defective" if entry.path in known_defective else status,
+             "reason": entry.reason,
              "created_at": entry.created_at.isoformat() if entry.created_at else None}
             for status, entries in (("verified", listing.valid), ("defective", listing.defective),
                                     ("failed", listing.failed))
