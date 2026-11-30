@@ -71,6 +71,12 @@ test("Mehrdeutigkeit und Zusammenfassung", () => {
   assert.equal(summaryText(null), "");
 });
 
+test("Übersicht zählt auch bestätigte Korrekturen", () => {
+  const counts = { richtig: 1, korrigiert: 0, korrigiert_gesamt: 1, unklar: 0, offen: 0, ambiguities: 0 };
+  assert.equal(summaryText({ counts }),
+    "Darts: 1 richtig, 1 korrigiert (gesamt), 0 unklar, 0 offen · 0 Mehrdeutigkeiten");
+});
+
 test("Meta-Anzeige und Fehlertexte", () => {
   assert.deepEqual(metaFields(null), { mode: false, throwMode: "", dartModel: "" });
   assert.deepEqual(metaFields({ meta: { confirmation_mode: true, throw_mode: "wurf", dart_model: "silber" } }),
