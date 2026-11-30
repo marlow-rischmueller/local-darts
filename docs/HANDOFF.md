@@ -350,4 +350,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 30.11. 13:20: **E-100** (Nutzer): eine Codex-Session gleichzeitig, max. 2 Reviews/Paket, danach Auftrag schärfen/Manager-Diff.
   F3.9: Codex `9b37573`, Reviews 1/2 (`01a22c4b…`), Manager-Fix `660cd0a` → **Merge `8600059`** (E-101).
   F3.6a: Codex `e1f4596`, Review 1, Manager-Fix `f13f671` → **Merge `fc8965f`** (E-102). Gesamtsuiten laufen (`.local/verify-fc8965f/`).
+- Verifikation `fc8965f` (`.local/verify-fc8965f/`): App 2206 + 2 rot (Profil-Browser zählte Bot-Optionen mit), Node 483, Vision 4850 + 4 rot (Rearm-Vergleichsworker ohne Kalibrierstatus). Beide Testanpassungen ohne Abschwächung (`> option` = nur Profile; Vergleichsworker erhält denselben Status), Dateien allein grün 7/7, 15/15. Weiter: F3.7b (E-103) Codex.
 
