@@ -70,27 +70,29 @@ function turnStatusFor(s, previous, live, capabilities, display) {
   const number = visitNumber(s.current_visit_id, s.visit_phases);
   const phase = s.phase || (s.visit_phases || {})[s.current_visit_id];
   const heading = `${display.progress ? `${display.progress} · ` : ""}Aufnahme ${number} · ${phase === "FINAL" ? "bestätigt" : "vorläufig"}`;
-  if (s.status === "BEENDET" && display.draw_label && !s.winner) return `${heading}. ${display.draw_label}.`;
-  if (s.status === "BEENDET") return `${heading}. Spiel gewonnen${s.winner ? `: ${s.winner}` : ""}.`;
-  if (s.status === "ABGEBROCHEN") return `${heading}. Spiel abgebrochen.`;
-  if (s.status === "HISTORISCH_KONFLIKT") return `${heading}. Historischer Konflikt – Spielverlauf prüfen.`;
-  if (s.mode === "PAUSE") return `${heading}. Pause – zum Weiterspielen fortsetzen.`;
+  const status = (instruction, detail = "", prefix = "") =>
+    ({ instruction, detail: `${prefix}${heading}.${detail ? ` ${detail}` : ""}` });
+  if (s.status === "BEENDET" && display.draw_label && !s.winner) return status(`${display.draw_label}.`);
+  if (s.status === "BEENDET") return status(`Spiel gewonnen${s.winner ? `: ${s.winner}` : ""}.`);
+  if (s.status === "ABGEBROCHEN") return status("Spiel abgebrochen.");
+  if (s.status === "HISTORISCH_KONFLIKT") return status("Spielverlauf prüfen. Eine Korrektur widerspricht dem gespeicherten Stand.");
+  if (s.mode === "PAUSE") return status("Spiel pausiert. Zum Weiterspielen „Fortsetzen“ wählen.", "Pause.");
   if (s.bot_levels && Object.hasOwn(s.bot_levels, s.current_player)) {
     if (phase === "VORLAEUFIG_GESPERRT") {
       const result = display.provisional ? `${display.provisional.text}. ` : "";
-      return `${heading}. ${result}Bot-Aufnahme wird bestätigt.`;
+      return status(`${result}Bot-Aufnahme wird bestätigt.`);
     }
-    return `${heading}. ${s.current_player} wirft.`;
+    return status(`${s.current_player} wirft.`);
   }
-  if (s.mode === "RECOVERY_PRUEFUNG") return `${heading}. Board prüfen – Wiederherstellung bestätigen.`;
+  if (s.mode === "RECOVERY_PRUEFUNG") return status("Board prüfen – Wiederherstellung bestätigen.");
   const manual = live?.enabled === false || s.mode === "MANUELL";
   if (!manual && s.board === "UNBEKANNT" && live?.board_evidence === "referenz_veraltet"
       && capabilities.canRecaptureEmpty) {
-    return `${heading}. Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen`;
+    return status("Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen.");
   }
   // P1.2a: Nach Worker-Start ist die Leer-Referenz unbestätigt. Bitte, kein Fehler; der Text nennt den echten Knopf.
   if (!manual && live?.board_evidence === "leerbild_bestaetigen" && capabilities.canRecaptureEmpty) {
-    return `${heading}. Board leer? Darts entfernen, Hand weg, dann „Leerbild neu aufnehmen“.`;
+    return status("Board leer? Darts entfernen, Hand weg, dann „Leerbild neu aufnehmen“.");
   }
   const recovery = capabilities.canRecaptureEmpty
     ? 'Leerbild neu aufnehmen oder Aufnahme mit „Nächster Spieler · manuell bestätigen“ bestätigen.'
@@ -102,13 +104,13 @@ function turnStatusFor(s, previous, live, capabilities, display) {
     || (!s.armed && live?.notice === "dart_verworfen"))) {
     const reason = s.board === "TEILENTNAHME" ? "Teilentnahme. "
       : live?.notice === "dart_verworfen" ? "Dart verworfen; Wurf manuell nachtragen. " : "";
-    return `${heading}. ${reason}${removalHint}`;
+    return status("Board leer? Bitte alle Darts ziehen.", `${reason}${removalHint}`);
   }
 
   const darts = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id && !d.removed);
   if (display.provisional || darts.length >= 3 || phase === "VORLAEUFIG_GESPERRT") {
-    const result = display.provisional ? `${display.provisional.text} (vorläufig). ` : "";
-    return `${heading}. ${result}Bitte Darts entfernen.`;
+    const result = display.provisional ? `${display.provisional.text}. ` : "";
+    return status(`${result}Bitte Darts entfernen.`);
   }
 
   const waiting = !manual && (!s.armed || !live?.ready || live.automation !== "aktiv"
@@ -125,9 +127,11 @@ function turnStatusFor(s, previous, live, capabilities, display) {
     const next = waiting ? `Position prüfen. ${waitHint}`
       : manual ? `Position prüfen. Manueller Betrieb: Dart ${darts.length + 1} manuell eingeben.`
       : `Position prüfen oder weiterwerfen: bereit für Dart ${darts.length + 1}.`;
-    return `${heading}. Dart ${darts.length} ${quality}. ${next}`;
+    const instruction = waiting ? "Position prüfen und den nächsten Dart manuell eingeben."
+      : manual ? `Dart ${darts.length + 1} manuell eingeben.` : `Dart ${darts.length + 1} bitte werfen.`;
+    return status(instruction, `Dart ${darts.length} ${quality}. ${next}`);
   }
-  if (waiting) return `${heading}. ${waitHint}`;
+  if (waiting) return status("Dart 1 manuell eingeben.", waitHint);
 
   // A manual next may retain a previously empty board. Only an observed new
   // empty-board transition can announce acceptance of the preceding visit.
@@ -138,12 +142,37 @@ function turnStatusFor(s, previous, live, capabilities, display) {
     && (s.visit_phases || {})[previous.current_visit_id] === "FINAL";
   const accepted = tookOut
     ? `Board leer – Aufnahme ${visitNumber(previous.current_visit_id, s.visit_phases)} bestätigt. ` : "";
-  return `${accepted}${heading}. ${manual ? "Manueller Betrieb: Bereit für Dart 1 – Wurf manuell eingeben." : "Bereit für Dart 1."}`;
+  return status(manual ? "Dart 1 manuell eingeben." : "Dart 1 bitte werfen.",
+    manual ? "Manueller Betrieb: Bereit für Dart 1 – Wurf manuell eingeben." : "Bereit für Dart 1.", accepted);
+}
+
+function gameActionFlags(s, live) {
+  const flags = [];
+  if (s.warnings?.includes("historischer_konflikt")) flags.push("Spielverlauf prüfen · Korrektur kontrollieren.");
+  if (s.warnings?.includes("darts_entwertet")) flags.push("Darts entwertet · Aufnahme prüfen.");
+  if (s.warnings?.includes("next_bei_belegtem_board")) flags.push("Vor dem nächsten Wurf · Alle Darts ziehen.");
+  if (s.status !== "LAEUFT" || ["MANUELL", "PAUSE", "RECOVERY_PRUEFUNG"].includes(s.mode) || !live?.enabled
+      || (s.bot_levels && Object.hasOwn(s.bot_levels, s.current_player))) return flags;
+
+  const actions = {
+    dart_verworfen: "Dart verworfen · Wurf manuell nachtragen.",
+    kein_treffer: "Kein Treffer erkannt · Wurf prüfen.",
+    abgelehnt: "Wurf nicht übernommen · Spielstand prüfen.",
+    automatik_gestoppt: "Aktion nicht gespeichert · Spielstand prüfen.",
+    protokollfehler: "Kameraerkennung prüfen · Wurf manuell eingeben.",
+  };
+  if (Object.hasOwn(actions, live.notice)) flags.push(actions[live.notice]);
+  if (live.visit_guard) flags.push("Aufnahme geschützt · Darts manuell eingeben.");
+  else if (!live.standby && (!live.ready || live.automation === "gestoppt")) {
+    flags.push("Automatik gesperrt · Wurf manuell eingeben.");
+  }
+  return flags;
 }
 
 export function viewModel(state, previousState = null, live = null, capabilities = {}) {
   const s = state || {};
   const display = presentationFor(s);
+  const turn = turnStatusFor(s, previousState, live, capabilities, display);
   const scores = s.scores || {};
   const legs = s.legs || {};
   const sets = s.sets || {};
@@ -207,7 +236,10 @@ export function viewModel(state, previousState = null, live = null, capabilities
     revision: s.revision ?? null,
     status: s.status ?? null,
     mode: s.mode ?? null,
-    turnStatus: turnStatusFor(s, previousState, live, capabilities, display),
+    turnStatus: `${turn.detail} ${turn.instruction}`,
+    turnDetail: turn.detail,
+    turnInstruction: turn.instruction,
+    actionFlags: gameActionFlags(s, live),
     statsColumns: display.stats_columns ?? (display.legacy_stats ? legacyStatistics.statsColumns : []),
     statsRows: display.legacy_stats ? legacyStatistics.statsBlock(stats) : describedStatsRows(stats, display.stats_columns),
     statsTiming: display.legacy_stats ? timingLabel(stats) : "",

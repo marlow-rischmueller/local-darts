@@ -1,8 +1,7 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationQuality, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules, syncSegments } from "./profiles_ui.js";
 import { modeLabel } from "./modes/index.js";
-import { calibrationQuality } from "./logic.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
   sequenceRunning, startSequence, claimClick, OWNER_GESTURE, OWNER_CLICK,
@@ -15,16 +14,6 @@ const BANNERS = {
   SIEGER: "Sieger",
   RECOVERY: "Wiederherstellung: Board prüfen, dann fortsetzen",
   PAUSE: "Pause: Automatik angehalten",
-};
-const WARNINGS = {
-  historischer_konflikt: "Historischer Konflikt",
-  darts_entwertet: "Darts entwertet: Besuch prüfen",
-};
-const BOARD = {
-  LEER_VERIFIZIERT: "Board leer",
-  BELEGT_VERIFIZIERT: "Board belegt",
-  TEILENTNAHME: "Darts werden gezogen",
-  UNBEKANNT: "Board unbekannt",
 };
 
 const app = {
@@ -259,7 +248,9 @@ function applyState(state) {
 }
 
 async function loadState() {
-  const r = await api("GET", `/api/matches/${encodeURIComponent(app.matchId)}`);
+  const id = app.matchId;
+  const r = await api("GET", `/api/matches/${encodeURIComponent(id)}`);
+  if (app.matchId !== id) return r.code;
   if (r.code === 200) applyState(r.data);
   else if (r.code === 404) {
     $("game").hidden = false;
@@ -353,6 +344,7 @@ function watchExports(matchId) {
 // Erfolgreiche Exporte verlassen die Liste. Fehlermeldungen bleiben für diese Seite sichtbar.
 const finishedExports = new Map();
 function showFinishedExports() {
+  if (!$("stopped").hidden) return;
   const messages = [];
   for (const [matchId, status] of finishedExports) {
     const text = exportNotice(status);
@@ -385,6 +377,7 @@ function invalidateLiveStatus() {
 }
 
 function connect() {
+  if (!app.matchId) return;
   clearTimeout(app.timer);
   const url = new URL(`/ws/matches/${encodeURIComponent(app.matchId)}`, location.href);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -589,8 +582,8 @@ function renderLive() {
     && ((!button.disabled && live.board_evidence === "leerbild_bestaetigen")
       || ["checking", "failed"].includes(recapture?.state));
   syncReferenceSnapshot(showSnapshot ? live.reference_context_id ?? null : null);
-  if (!live || !live.enabled) { show($("live-status"), ""); return; }
-  if (live.standby) { show($("live-status"), cameraOverall(live)); return; }
+  if (!live || !live.enabled) { showLiveDetails(""); return; }
+  if (live.standby) { showLiveDetails(cameraOverall(live)); return; }
   const active = live.ready && live.automation === "aktiv";
   const parts = [active ? "Live-Erkennung bereit" : "Live-Erkennung ausgefallen oder nicht bereit. Manuell weiterspielen."];
   if (live.reason) parts.push(live.reason);
@@ -604,7 +597,19 @@ function renderLive() {
   if (notices[live.notice]) parts.push(notices[live.notice]);
   // E-78: protected visit is manual only (server text, shown as is).
   if (typeof live.visit_guard === "string" && live.visit_guard) parts.push(live.visit_guard);
-  show($("live-status"), parts.join(" "));
+  showLiveDetails(parts.join(" "));
+}
+
+function showLiveDetails(text) {
+  const node = $("live-status");
+  if (node.textContent !== text) node.textContent = text;
+  node.hidden = $("turn-technical").hidden || !text;
+}
+
+function toggleTurnDetails(open) {
+  $("turn-technical").hidden = !open;
+  $("turn-details-toggle").setAttribute("aria-expanded", String(open));
+  showLiveDetails($("live-status").textContent);
 }
 
 /* F3.8b: Kompaktansicht der Spielerkarten (nur Klasse, kein Eingriff in den Spielzustand). Einmal kompakt bleibt
@@ -658,7 +663,8 @@ function render() {
   // PK-19a: angezeigte Spielrevision für den Bestätigungsbereich (Abgleich nach Spieländerungen); nur Anzeige.
   $("game").dataset.revision = String(app.state.revision);
   // Avoid re-announcing unchanged instructions when a duplicate state arrives.
-  if ($("turn-status").textContent !== vm.turnStatus) $("turn-status").textContent = vm.turnStatus;
+  if ($("turn-instruction").textContent !== vm.turnInstruction) $("turn-instruction").textContent = vm.turnInstruction;
+  if ($("turn-technical").textContent !== vm.turnDetail) $("turn-technical").textContent = vm.turnDetail;
 
   const banner = $("banner");
   const text = vm.banner === "SIEGER" ? `Sieger: ${vm.winner}`
@@ -746,10 +752,8 @@ function render() {
   $("sum").textContent = String(vm.visit.sum);
 
   const flags = $("flags");
-  flags.replaceChildren();
-  flags.append(el("span", "flag", BOARD[vm.board] || ""));
-  flags.append(el("span", vm.armed ? "flag" : "flag bad", vm.armed ? "Automatik bereit" : "Automatik gesperrt"));
-  for (const w of vm.warnings) flags.append(el("span", "flag bad", WARNINGS[w] || w));
+  flags.replaceChildren(...vm.actionFlags.map((text) => el("span", "flag bad", text)));
+  flags.hidden = vm.actionFlags.length === 0;
 
   const idx = app.correcting ? vm.visit.slots.findIndex((s) => s.dartId === app.correcting) : -1;
   if (app.correcting && idx < 0) app.correcting = null;
@@ -766,7 +770,8 @@ function render() {
   $("game").setAttribute("aria-busy", String(app.inflight.size > 0));
   $("next").disabled = ended || app.inflight.has("next");
   $("pause").disabled = ended || app.inflight.has("mode");
-  $("pause").textContent = vm.mode === "PAUSE" ? "Fortsetzen" : "Pause";
+  $("pause-label").textContent = vm.mode === "PAUSE" ? "Fortsetzen" : "Pause";
+  $("pause").dataset.paused = String(vm.mode === "PAUSE");
   $("abort").disabled = ended;
   const selected = (app.state.darts || []).find((d) => d.dart_id === app.correcting);
   const editable = !ended && vm.mode !== "PAUSE" && selected && !selected.removed
@@ -1180,12 +1185,12 @@ function enterTargetOk(target) {
 }
 
 function onKeyDown(ev) {
-  if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  if (!$("stopped").hidden || ev.ctrlKey || ev.altKey || ev.metaKey) return;
   if (!app.pointerCtx) app.seq = null;  // Tastaturbedienung: ein folgendes click gehört keiner Zeigerfolge mehr
   const target = ev.target;
   const tag = target && target.tagName ? String(target.tagName).toLowerCase() : "";
   if (tag === "input" || tag === "select" || tag === "textarea" || (target && target.isContentEditable)) return;
-  if ($("confirm").open || $("reference-confirm").open) return;
+  if ($("confirm").open || $("reference-confirm").open || document.querySelectorAll("dialog[open]").length) return;
   if (ev.key === "Enter" && !enterTargetOk(target)) return;
   const wantsCorrection = ev.key.startsWith("Arrow") || (ev.key === "Enter" && app.gesture.mode === "adjusting");
   if (wantsCorrection && app.gesture.selection && correctionBusy()) {
@@ -1370,7 +1375,9 @@ function moveCalibrationPanel() {
   const container = $(app.matchId ? "game-details" : "calibration-home");
   for (const id of ["camera-status", "calibration-status"]) {
     const panel = $(id);
-    if (panel.parentElement && panel.parentElement !== container) container.append(panel);
+    if (panel.parentElement && panel.parentElement !== container) {
+      container.insertBefore(panel, app.matchId ? $("end-test").parentElement : null);
+    }
   }
   calibrationPollVersion++;
   standbyCalibrationLive = null;
@@ -1378,6 +1385,26 @@ function moveCalibrationPanel() {
   renderCameras();
   renderCalibration();
   pollStandbyCalibration();
+}
+
+function updateGameNavigation() {
+  const match = Boolean(app.matchId);
+  const settings = $("header-settings");
+  if (match) $("menu-settings").append(settings);
+  else $("header-menu").before(settings);
+  $("game-menu-actions").hidden = !match;
+  closeService();
+  delete $("game-details").dataset.testMode;
+  $("service-close").hidden = false;
+  toggleTurnDetails(false);
+}
+
+function closeService() {
+  $("game-details").hidden = true;
+  $("service-open").setAttribute("aria-expanded", "false");
+  for (const id of ["confirm-panel", "diagnostics", "camera-status", "calibration-status", "calibration-explanation"]) {
+    $(id).open = false;
+  }
 }
 
 function setupCalibration() {
@@ -1565,6 +1592,7 @@ function returnToStart(finishedMatchId = null) {
   $("overview").hidden = false;
   $("play-title").parentElement.after($("resume"));
   moveCalibrationPanel();
+  updateGameNavigation();
   $("go-home").hidden = true;
   setConn(true, "Bereit");
   refreshStartProfiles();
@@ -1596,7 +1624,6 @@ function buildPad() {
   });
   $("go-home").addEventListener("click", () => {
     if (app.matchId) returnToStart();
-    else showOverview();
   });
   $("end-test").addEventListener("click", async () => {
     if (!app.state) return;
@@ -1642,11 +1669,25 @@ function buildPad() {
     send((cid) => newCommand("set_mode", { mode }, () => cid), "mode");
   });
   const dlg = $("confirm");
-  $("abort").addEventListener("click", () => { dlg.showModal(); $("confirm-no").focus(); });
-  dlg.addEventListener("close", () => $("abort").focus());
+  const menu = $("menu-dialog");
+  $("abort").addEventListener("click", () => {
+    menu.close();
+    dlg.returnValue = "";
+    dlg.showModal();
+    $("confirm-no").focus();
+  });
+  dlg.addEventListener("close", () => {
+    const abort = $("abort");
+    if (dlg.returnValue !== "abort" && !abort.disabled) {
+      menu.showModal();
+      abort.focus();
+    } else {
+      $("header-menu").focus();
+    }
+  });
   $("confirm-no").addEventListener("click", () => dlg.close());
   $("confirm-yes").addEventListener("click", () => {
-    dlg.close();
+    dlg.close("abort");
     send((cid) => newCommand("abort", {}, () => cid), "abort");
   });
   const referenceDialog = $("reference-confirm");
@@ -1741,6 +1782,7 @@ function enterMatch(id, initialState = null) {
   app.matchId = id;
   show($("overview-msg"), "");
   moveCalibrationPanel();
+  updateGameNavigation();
   app.state = null;
   app.previousState = null;
   app.stats = null;
@@ -1780,6 +1822,7 @@ async function matchConfig(id) {
 }
 
 async function openRules() {
+  $("menu-dialog").close();
   const id = app.matchId;
   const config = id ? await matchConfig(id) : readRules($("new"));
   const help = rulesHelp(config, config && profilesUI.modeFor(config.rules_version));
@@ -1796,6 +1839,7 @@ async function openRules() {
 }
 
 function openDisplay() {
+  $("menu-dialog").close();
   $("opt-font").value = String(displayOptions.fontPercent);
   $("opt-motion").value = displayOptions.reducedMotion === null ? "auto" : displayOptions.reducedMotion ? "on" : "off";
   syncSegments($("opt-font"));
@@ -1890,7 +1934,6 @@ function openSetup(mode) {
   $("overview").hidden = true;
   $("setup-resume").append($("resume"));
   $("start").hidden = false;
-  $("go-home").hidden = false;
   if (mode) {
     const select = $("new").elements.rules_version;
     select.value = mode;
@@ -1951,6 +1994,7 @@ async function openHistory() {
 
 function setupOverview() {
   $("new-game").addEventListener("click", () => openSetup());
+  $("setup-back").addEventListener("click", showOverview);
   $("overview-profiles").addEventListener("click", () => $("profiles-open").click());
   $("overview-rules").addEventListener("click", openRules);
   $("overview-display").addEventListener("click", openDisplay);
@@ -1973,6 +2017,17 @@ function setupOverview() {
   const menu = $("menu-dialog");
   $("header-menu").addEventListener("click", () => menu.showModal());
   $("menu-close").addEventListener("click", () => menu.close());
+  $("service-open").addEventListener("click", () => {
+    menu.close();
+    $("game-details").hidden = false;
+    $("service-open").setAttribute("aria-expanded", "true");
+    $("service-title").focus();
+  });
+  $("service-close").addEventListener("click", () => {
+    closeService();
+    $("header-menu").focus();
+  });
+  $("turn-details-toggle").addEventListener("click", () => toggleTurnDetails($("turn-technical").hidden));
   const dialog = $("shutdown-dialog");
   for (const id of ["shutdown-open", "overview-shutdown"]) {
     $(id).addEventListener("click", () => {
@@ -1996,6 +2051,10 @@ function setupOverview() {
       const socket = app.socket;
       app.socket = null;
       socket?.close();
+      app.matchId = null;
+      app.state = null;
+      history.replaceState(null, "", location.pathname || "/");
+      clearKeyTimer();
       clearTimeout(app.timer);
       clearTimeout(calibrationPoll);
       syncReferenceSnapshot(null);
@@ -2020,6 +2079,7 @@ async function main() {
   profilesUI.setup();
   if (app.matchId) {
     $("overview").hidden = true;
+    updateGameNavigation();
     profilesUI.loadModes();
     watchExports(app.matchId);
     try { await loadState(); } catch { setConn(false, "Keine Verbindung"); }

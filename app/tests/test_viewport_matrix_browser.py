@@ -21,7 +21,7 @@ VIEWPORTS = [
     ("390x844", 390, 844, 3, True),
 ]
 
-CRITICAL = ("#numbers button", "#mult button", "#bull", "#miss", "#next", "#pause", "#abort")
+CRITICAL = ("#numbers button", "#mult button", "#bull", "#miss", "#next", "#pause", "#header-menu")
 
 CHECK = """(() => {
   const vw = innerWidth, de = document.documentElement;
@@ -37,12 +37,19 @@ CHECK = """(() => {
   };
   need('.card', 4); need('.dartboard', 1); need('#numbers button', 20); need('#mult button', 3);
   need('#bull', 1); need('#miss', 1); need('#next', 1); need('.slot', 3);
-  need('#go-home', 1); need('#contrast-toggle', 1);
-  const critical = CRITICAL_SELECTORS.flatMap((s) => [...document.querySelectorAll(s)]);
-  for (let i = 0; i < critical.length; i++) for (let j = i + 1; j < critical.length; j++) {
-    const a = box(critical[i]), b = box(critical[j]);
-    const overlap = Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1;
-    if (overlap) problems.push('Überlappung: ' + (critical[i].id || critical[i].textContent) + ' / ' + (critical[j].id || critical[j].textContent));
+  need('#go-home', 1); need('#header-menu', 1);
+  const noOverlap = (controls) => {
+    for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {
+      const a = box(controls[i]), b = box(controls[j]);
+      const overlap = Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1;
+      if (overlap) problems.push('Überlappung: ' + (controls[i].id || controls[i].textContent) + ' / ' + (controls[j].id || controls[j].textContent));
+    }
+  };
+  noOverlap(CRITICAL_SELECTORS.flatMap((s) => [...document.querySelectorAll(s)]));
+  const menu = document.querySelector('#menu-dialog');
+  if (menu.open) {
+    need('#contrast-toggle', 1); need('#abort', 1);
+    noOverlap([...menu.querySelectorAll('button, a')].filter(shown));
   }
   return JSON.stringify(problems);
 })()""".replace("CRITICAL_SELECTORS", json.dumps(list(CRITICAL)))
@@ -68,12 +75,15 @@ def test_game_screen_fits_viewport(page, server, name, width, height, factor, mo
     page.goto(f"{server}/?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 4 && document.querySelectorAll('#numbers button').length >= 20")
     assert json.loads(page.js(CHECK)) == [], name
+    page.click("#header-menu")
+    assert json.loads(page.js(CHECK)) == [], name
 
 
 @pytest.mark.parametrize("name,width,height,factor,mobile", VIEWPORTS, ids=[v[0] for v in VIEWPORTS])
 def test_start_screen_fits_viewport(page, server, name, width, height, factor, mobile):
     viewport(page, width, height, factor, mobile)
     page.goto(f"{server}/")
+    page.click("#new-game")
     page.wait("!document.getElementById('start').hidden")
     assert page.js("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), name
     assert page.js("document.getElementById('go-home').getClientRects().length === 0"), name

@@ -11,10 +11,12 @@
     <span class="brand"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Local Darts</span>
     <span class="bar-tools">
       <button type="button" id="go-home" class="bar-btn" hidden>Zur Startseite</button>
+      <span id="header-settings">
       <button type="button" id="rules-open" class="bar-btn">Regeln</button>
       <button type="button" id="display-open" class="bar-btn">Anzeige</button>
       <button type="button" id="contrast-toggle" class="bar-btn" aria-pressed="false">Hoher Kontrast</button>
       <button type="button" id="backups-open" class="bar-btn">Sicherungen</button>
+      </span>
       <button type="button" id="header-menu" class="bar-btn" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Menü</button>
       <span id="conn" class="conn" role="status">Verbinde ...</span>
     </span>
@@ -53,12 +55,6 @@
         <h2>Statistik &amp; Verlauf</h2>
         <button type="button" id="history-open">Spielverlauf öffnen</button>
       </section>
-      <section class="overview-card overview-system">
-        <h2>System</h2>
-        <button type="button" id="overview-cameras"><span>Kameras</span><span class="system-state" id="overview-camera-status">Wird geprüft</span></button>
-        <button type="button" id="overview-calibration"><span>Kalibrierung</span><span class="system-state" id="overview-calibration-status">Wird geprüft</span></button>
-        <button type="button" id="overview-backups"><span>Sicherungen</span><span class="system-state" id="overview-backup-status">Wird geprüft</span></button>
-      </section>
       <section class="overview-card">
         <h2>Einstellungen</h2>
         <div class="overview-actions">
@@ -66,11 +62,18 @@
           <button type="button" id="overview-display">Anzeige</button>
         </div>
       </section>
+      <section class="overview-card overview-system">
+        <h2>System</h2>
+        <button type="button" id="overview-cameras"><span>Kameras</span><span class="system-state" id="overview-camera-status">Wird geprüft</span></button>
+        <button type="button" id="overview-calibration"><span>Kalibrierung</span><span class="system-state" id="overview-calibration-status">Wird geprüft</span></button>
+        <button type="button" id="overview-backups"><span>Sicherungen</span><span class="system-state" id="overview-backup-status">Wird geprüft</span></button>
+      </section>
     </div>
     <div class="overview-footer"><button type="button" id="overview-shutdown">Beenden</button></div>
   </main>
 
   <main id="start" hidden>
+    <button type="button" id="setup-back" class="back-button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>Übersicht</button>
     <h1 tabindex="-1">Neues Spiel</h1>
     <form id="new" autocomplete="off">
       <div class="mode-choice" hidden>
@@ -172,13 +175,21 @@
 
   <main id="game" hidden>
     <div class="turn-panel">
-      <p id="turn-status" class="turn-status" role="status" aria-live="polite" aria-atomic="true"></p>
+      <div class="turn-line">
+        <div id="turn-status" class="turn-status" role="status" aria-live="polite" aria-atomic="true">
+          <span id="turn-instruction"></span>
+          <div id="turn-technical" hidden></div>
+        </div>
+        <button type="button" id="turn-details-toggle" title="Statusdetails" aria-label="Statusdetails" aria-expanded="false" aria-controls="turn-technical live-status">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
+        </button>
+        <p id="live-status" class="hint" role="status" hidden></p>
+      </div>
       <p id="reference-status" class="notice" role="status" aria-live="polite" hidden></p>
       <section id="reference-snapshot" aria-label="Kamerabilder zur Leerbild-Bestätigung" hidden></section>
     </div>
     <div id="banner" class="banner" role="status" hidden></div>
     <p id="notice" class="notice" role="alert" hidden></p>
-    <p id="live-status" class="notice" role="status" hidden></p>
     <section id="board-panel" aria-label="Dartpositionen">
       <div id="board-host"></div>
       <div class="board-notes">
@@ -199,7 +210,7 @@
       <ol id="slots" class="slots"></ol>
       <div class="sum">Summe <strong id="sum">0</strong></div>
       <button type="button" id="next" class="primary">Nächster Spieler · manuell bestätigen</button>
-      <div id="flags" class="flags"></div>
+      <div id="flags" class="flags" hidden></div>
       <div id="removed-darts" class="removed-darts"></div>
     </section>
     <section id="pad" class="pad" aria-label="Manuelle Eingabe" title="Tasten: S/D/T = Single/Double/Triple, Ziffern = Zahl (z. B. T 2 0), B = Bull, M oder 0 = Miss, Rücktaste = Eingabe löschen">
@@ -216,19 +227,19 @@
       </div>
     </section>
     <section class="actions" aria-label="Aktionen">
-      <button type="button" id="pause">Pause</button>
+      <button type="button" id="pause"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg><span id="pause-label">Pause</span></button>
       <button type="button" id="reference-recapture" data-action="recapture-empty" hidden>Leerbild neu aufnehmen</button>
-      <button type="button" id="abort" class="danger">Abbrechen</button>
       <button type="button" id="cancel-correct" hidden>Auswahl aufheben</button>
       <button type="button" id="remove-dart" class="danger" hidden>Falsches Ereignis entfernen</button>
       <button type="button" id="reset-correction" hidden>Korrektur rückgängig</button>
       <button type="button" id="new-501" hidden>Neues 501</button>
-      <button type="button" id="end-test" class="danger" hidden>Test beenden</button>
-      <a id="report-download" download>Spielbericht herunterladen</a>
-      <a id="stats-csv" download hidden>Statistik als CSV</a>
     </section>
     <p id="export-notice" class="notice" role="status" hidden></p>
-    <div class="details-area" id="game-details">
+    <section class="details-area" id="game-details" aria-labelledby="service-title" hidden>
+    <div class="service-header">
+      <h2 id="service-title" tabindex="-1">Service</h2>
+      <button type="button" id="service-close">Service schließen</button>
+    </div>
     <details id="confirm-panel" class="confirm-panel">
       <summary>Testmodus / Bestätigung</summary>
       <div class="confirm-inner">
@@ -295,7 +306,8 @@
       <button type="button" id="calibration-activate" aria-describedby="calibration-blocked" hidden disabled>Aktivieren</button>
       <button type="button" id="calibration-rollback" aria-describedby="calibration-blocked" hidden disabled></button>
     </details>
-    </div>
+    <div class="service-actions"><button type="button" id="end-test" class="danger" hidden>Test beenden</button></div>
+    </section>
     <dialog id="confirm" class="confirm" aria-label="Spiel abbrechen">
       <p>Spiel wirklich abbrechen?</p>
       <button type="button" id="confirm-yes" class="danger">Ja, abbrechen</button>
@@ -320,6 +332,13 @@
   <dialog id="menu-dialog" class="sheet" aria-labelledby="menu-title">
     <h2 id="menu-title">Menü</h2>
     <div class="menu-items">
+      <div id="game-menu-actions" hidden>
+        <a id="report-download" download>Spielbericht herunterladen</a>
+        <a id="stats-csv" download hidden>Statistik als CSV</a>
+        <button type="button" id="service-open" aria-expanded="false" aria-controls="game-details">Service</button>
+        <button type="button" id="abort" class="danger">Abbrechen</button>
+      </div>
+      <div id="menu-settings"></div>
       <button type="button" id="shutdown-open">Beenden</button>
     </div>
     <button type="button" id="menu-close">Schließen</button>

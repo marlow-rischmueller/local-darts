@@ -45,6 +45,7 @@ def test_camera_panel_collapsed_by_default_and_shows_simulated_live(page, server
                         "cam3": {"status": "Wunder", "fps": 12}}}
     _deliver(page, {"type": "live", "live": live})
     page.wait("document.querySelectorAll('#camera-list li').length === 3")
+    page.open_game_menu("#service-open")
     page.js("document.getElementById('camera-status').open = true")
     texts = page.js("[...document.querySelectorAll('#camera-list li')].map(n => n.textContent)")
     assert texts[0].startswith("cam1: OK (frisches Bild) · 29.9 FPS")
@@ -88,7 +89,9 @@ def test_calibration_panel_shows_quality_and_then_a_block(page, server):
                    "cameras": {"S15": {"cv_rms_mm": 0.72}, "S16": {"rms_px": 0.5}, "S20": {}}}
     _deliver(page, {"type": "live", "live": {**live, "calibration": calibration}})
     page.wait("document.querySelectorAll('#calibration-list li').length === 3")
+    page.open_game_menu("#service-open")
     page.js("document.getElementById('calibration-status').open = true")
+    page.click("#calibration-explanation > summary")
     assert "2026-11-06_abend" in page.js("document.querySelector('#calibration-overall').textContent")
     assert "2026-11-06" in page.js("document.querySelector('#calibration-overall').textContent")
     rows = page.js("[...document.querySelectorAll('#calibration-list li')].map(el => el.textContent)")
@@ -100,4 +103,5 @@ def test_calibration_panel_shows_quality_and_then_a_block(page, server):
                                              "calibration": {"error": reason}}})
     page.wait("document.querySelector('#calibration-overall').textContent.includes('SHA256')")
     assert page.js("document.querySelectorAll('#calibration-list li').length") == 0
+    page.click("#turn-details-toggle")
     assert "Manuell weiterspielen" in page.js("document.querySelector('#live-status').textContent")
