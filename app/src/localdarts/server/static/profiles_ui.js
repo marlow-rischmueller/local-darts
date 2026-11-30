@@ -1,10 +1,12 @@
-import { OUT_RULES } from "./logic.js";
+import { COUNT_UP, OUT_RULES } from "./logic.js";
 
 const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
 const TEAM_KEYS = ["A", "B", "C", "D"];
 const DEFAULT_TEAMS = ["A", "B", "A", "B", "C", "D", "C", "D"];
 const RULE_FIELDS = ["start_score", "in_rule", "out_rule", "legs_to_win_set", "sets_to_win_match"];
 const NUMERIC_FIELDS = new Set(["start_score", "legs_to_win_set", "sets_to_win_match"]);
+const X01 = "x01-v1";
+const DEFAULT_ROUNDS = 8;
 const BOT_LEVELS = [20, 30, 40, 50, 60, 70, 80, 90, 100];
 const isBot = (value) => value.startsWith("bot:");
 const PROFILE_SLOT_ERRORS = {
@@ -61,6 +63,9 @@ export function syncSegments(select, optionsChanged = false) {
 }
 
 export function readRules(form) {
+  if (field(form, "rules_version").value === COUNT_UP) {
+    return { rules_version: COUNT_UP, rounds: Number(field(form, "rounds").value) };
+  }
   return Object.fromEntries(RULE_FIELDS.map((name) => {
     const value = field(form, name).value;
     return [name, NUMERIC_FIELDS.has(name) ? Number(value) : value];
@@ -69,10 +74,8 @@ export function readRules(form) {
 
 function writeRules(form, rules) {
   for (const name of RULE_FIELDS) field(form, name).value = rules[name];
-}
-
-function syncRuleSegments(form) {
-  for (const name of RULE_FIELDS) syncSegments(field(form, name));
+  field(form, "rules_version").value = rules.rules_version ?? X01;
+  field(form, "rounds").value = rules.rounds ?? DEFAULT_ROUNDS;
 }
 
 export function createProfileUI({ $, api, el, show, enterMatch }) {
@@ -96,6 +99,21 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   const editNotice = (message) => show($("profiles-msg"), message);
   const startNotice = (message) => show($("start-msg"), message);
   const avatar = (id) => icons.get(profiles.get(id)?.avatar)?.icon || "";
+
+  function syncRuleOptions(form) {
+    const mode = field(form, "rules_version");
+    const countUp = mode.value === COUNT_UP;
+    const prefix = form === startForm ? "start" : "profile";
+    syncSegments(mode);
+    $(`${prefix}-x01-options`).hidden = countUp;
+    $(`${prefix}-count-up-options`).hidden = !countUp;
+    for (const name of RULE_FIELDS) {
+      const input = field(form, name);
+      input.disabled = countUp;
+      syncSegments(input);
+    }
+    field(form, "rounds").disabled = !countUp;
+  }
 
   function loadCatalog() {
     if (catalogRequest) return catalogRequest;
@@ -161,6 +179,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   }
 
   function refreshChoices(values = SLOTS.map((i) => choice(i).value)) {
+    const botsAllowed = field(startForm, "rules_version").value !== COUNT_UP;
     const active = [...profiles.values()].filter((row) => !row.archived)
       .sort((a, b) => a.name.localeCompare(b.name, "de"));
     const activeIds = new Set(active.map((row) => row.profile_id));
@@ -172,11 +191,14 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         const name = profiles.get(value)?.name;
         options.push(option(value, name ? `${name} (archiviert)` : "Gewähltes Profil"));
       }
-      const bots = el("optgroup");
-      bots.label = "Bot hinzufügen";
-      bots.replaceChildren(...BOT_LEVELS.map((level) => option(`bot:${level}`, `Bot ${level}`)));
-      select.replaceChildren(...options, bots);
-      select.value = value;
+      if (botsAllowed) {
+        const bots = el("optgroup");
+        bots.label = "Bot hinzufügen";
+        bots.replaceChildren(...BOT_LEVELS.map((level) => option(`bot:${level}`, `Bot ${level}`)));
+        options.push(bots);
+      }
+      select.replaceChildren(...options);
+      select.value = !botsAllowed && isBot(value) ? "" : value;
     }
     syncChoices();
   }
@@ -189,7 +211,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       field(editForm, "avatar").value = row.avatar;
       writeRules(editForm, row.prefs);
     }
-    syncRuleSegments(editForm);
+    syncRuleOptions(editForm);
     $("profile-archive").hidden = !row;
     $("profile-archive").classList.toggle("danger", Boolean(row && !row.archived));
     $("profile-archive").textContent = row?.archived ? "Reaktivieren" : "Archivieren";
@@ -274,7 +296,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       if (name !== undefined) savedGuests.set(slot, name);
     }
     writeRules(startForm, config);
-    syncRuleSegments(startForm);
+    syncRuleOptions(startForm);
     refreshChoices(SLOTS.map((_, index) => {
       const place = places[index];
       return place?.bot_level ? `bot:${place.bot_level}` : place?.profile_id ?? "";
@@ -306,7 +328,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     for (const slot of SLOTS) showSlotError(slot);
     let cancelled = false;
     try {
-      let rules = readRules(startForm);
+      let rules = mode === "preferred" ? {} : readRules(startForm);
       let places = availableSlots().map(selectedPlace).filter(Boolean);
       let teams = teamMode.checked ? selectedTeams(places) : undefined;
       if (mode === "last") {
@@ -314,7 +336,12 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         if (result.code === 404) return startNotice("Es gibt noch kein früheres Spiel.");
         if (result.code !== 200) return startNotice("Letzte Spielkonfiguration konnte nicht geladen werden.");
         ({ places, teams } = applyLast(result.data));
-        rules = Object.fromEntries(RULE_FIELDS.map((name) => [name, result.data[name]]));
+        rules = readRules(startForm);
+      }
+      const preferred = mode === "preferred"
+        ? places.map((place) => profiles.get(place.profile_id)).find(Boolean) : null;
+      if (preferred?.prefs.rules_version === COUNT_UP && places.some((place) => place.bot_level)) {
+        return startNotice("Count Up unterstützt keine Bots. Bitte wähle Gäste oder Profile.");
       }
       if (teams && (teams.length < 2 || teams.some((team) => team.players.length > 2))) {
         return startNotice("Bitte 2–4 Teams mit je 1–2 Spielern bilden.");
@@ -370,6 +397,11 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   function setup() {
     startForm.addEventListener("submit", (event) => { event.preventDefault(); return start("form"); });
     startForm.addEventListener("change", (event) => {
+      if (event.target === field(startForm, "rules_version")) {
+        syncRuleOptions(startForm);
+        refreshChoices();
+        startNotice("");
+      }
       if (event.target === teamMode || SLOTS.some((i) => event.target === teamChoice(i))) {
         startNotice("");
         syncChoices();
@@ -394,11 +426,18 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     $("profiles-open").addEventListener("click", openEditor);
     $("profiles-close").addEventListener("click", () => $("profiles-dialog").close());
     editor.addEventListener("change", () => { editNotice(""); showEditProfile(); });
+    editForm.addEventListener("change", (event) => {
+      if (event.target.name === "rules_version") syncRuleOptions(editForm);
+    });
     editForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const name = field(editForm, "name").value.trim();
       if (!name || [...name].length > 24) return editNotice("Der Profilname muss 1 bis 24 Zeichen lang sein.");
-      return saveProfile({ name, avatar: field(editForm, "avatar").value, prefs: readRules(editForm) });
+      const prefs = readRules(editForm);
+      if (!prefs.rules_version && profiles.get(editor.value)?.prefs.rules_version === COUNT_UP) {
+        prefs.rules_version = X01;
+      }
+      return saveProfile({ name, avatar: field(editForm, "avatar").value, prefs });
     });
     $("profile-archive").addEventListener("click", () => {
       const row = profiles.get(editor.value);
@@ -414,8 +453,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     const config = last?.code === 200 && last.data?.players?.length ? last.data : null;
     $("last-setup").hidden = !config;
     $("start-play").classList.toggle("primary", !config);
-    $("last-setup-summary").textContent = config
-      ? `${config.players.join(", ")} · ${config.start_score} · ${OUT_RULES[config.out_rule]}` : "";
+    const rules = config?.rules_version === COUNT_UP ? `Count Up (Vorschau) · ${config.rounds} Runden`
+      : config && `${config.start_score} · ${OUT_RULES[config.out_rule]}`;
+    $("last-setup-summary").textContent = config ? `${config.players.join(", ")} · ${rules}` : "";
     if (loaded) refreshChoices();
     $("profiles-open").disabled = false;
   }

@@ -20,8 +20,11 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
-from localdarts.game.config import BOT_LEVELS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE
-from localdarts.profile_fields import DEFAULT_AVATAR, DEFAULT_PROFILE_PREFS, validate_profile_id
+from localdarts.game.config import (
+    BOT_LEVELS, COUNT_UP_VERSION, DEFAULT_COUNT_UP_ROUNDS, MAX_COUNT_UP_ROUNDS,
+    MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE, X01_VERSION,
+)
+from localdarts.profile_fields import DEFAULT_AVATAR, DEFAULT_PROFILE_PREFS, MODE_PROFILE_PREFS, validate_profile_id
 
 _RESERVED_PREFIXES = ("resume:", "sys:", "live:")
 
@@ -160,6 +163,8 @@ class NewMatch(_Body):
     out_rule: OutRule = OutRule.DOUBLE
     legs_to_win_set: int = 1
     sets_to_win_match: int = 1
+    rules_version: Literal[X01_VERSION, COUNT_UP_VERSION] = X01_VERSION
+    rounds: Annotated[int, Field(ge=1, le=MAX_COUNT_UP_ROUNDS)] = DEFAULT_COUNT_UP_ROUNDS
     match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
     profiles: Annotated[dict[str, str | None], Field(max_length=MAX_TEAM_PLAYERS)] | None = None
     lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_TEAM_PLAYERS)] | None = None
@@ -213,12 +218,14 @@ class NewMatch(_Body):
             out_rule=self.out_rule,
             legs_to_win_set=self.legs_to_win_set,
             sets_to_win_match=self.sets_to_win_match,
+            rules_version=self.rules_version,
             profiles={name: assignments[original] for name, original in zip(players, self.players, strict=True)},
             teams=teams,
+            rounds=self.rounds,
         )
 
     def rule_data(self) -> dict:
-        return self.model_dump(mode="json", include=set(DEFAULT_PROFILE_PREFS))
+        return self.model_dump(mode="json", include=DEFAULT_PROFILE_PREFS.keys() | MODE_PROFILE_PREFS.keys())
 
 
 class RecordDartBody(_Body):

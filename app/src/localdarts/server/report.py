@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import MatchConfig, EventType, MatchStatus
+from localdarts.game.config import X01_VERSION
 from localdarts.game.events import thaw
 from localdarts.game.state import GameState
 from localdarts.game.stats import aggregate_profile_statistics, match_statistics, match_timing
@@ -34,7 +35,7 @@ def profile_statistics(store, profile_id: str) -> dict:
     def rows(reader):
         for match_id, player in reader.profile_matches(profile_id):
             game = _game_from_events(reader.load_events(match_id))
-            if game.view().status is MatchStatus.BEENDET:
+            if game.config.rules_version == X01_VERSION and game.status() is MatchStatus.BEENDET:
                 yield match_statistics(game, include_first9_totals=True)["match"][player]
 
     with store.read_snapshot() as reader:
@@ -115,7 +116,7 @@ _JSON_CSV_COLUMNS = ("checkout_targets", "segment_counts")
 
 def _extended_cells(row: dict) -> list[str]:
     return [json.dumps(row[key], ensure_ascii=False, sort_keys=True) if key in _JSON_CSV_COLUMNS
-            else _cell(row[key]) for key in EXTENDED_CSV_COLUMNS]
+            and key in row else _cell(row.get(key)) for key in EXTENDED_CSV_COLUMNS]
 
 
 _FORMULA_START = ("=", "+", "-", "@", chr(9), chr(13))
@@ -136,7 +137,7 @@ def statistics_csv(stats: dict) -> str:
     def write_rows(scope, leg, set_number, rows, active=None):
         for name, row in rows:
             writer.writerow([_cell(v) for v in (scope, leg, set_number, name)]
-                            + [_cell(row[key]) for key in STATS_CSV_COLUMNS] + [_cell(active)] + _extended_cells(row))
+                            + [_cell(row.get(key)) for key in STATS_CSV_COLUMNS] + [_cell(active)] + _extended_cells(row))
 
     for leg in stats["legs"]:
         write_rows("leg", leg["leg"], leg["set"], ((name, leg["players"][name]) for name in stats["players"]))

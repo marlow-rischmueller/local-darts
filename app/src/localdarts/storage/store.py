@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
+from localdarts.profile_fields import MODE_PROFILE_PREFS
 
 from . import profiles
 
@@ -645,7 +646,7 @@ class EventStore:
                     assignments[name] = None
                     bots[name] = bot
             data = {
-                **(rules | preferred if use_profile_prefs else rules),
+                **(rules | MODE_PROFILE_PREFS | preferred if use_profile_prefs else rules),
                 "match_id": match_id, "players": list(assignments), "profiles": assignments,
                 **({"bots": bots} if bots else {}),
             }

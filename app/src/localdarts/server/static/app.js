@@ -1,4 +1,4 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
+import { COUNT_UP, viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules, syncSegments } from "./profiles_ui.js";
 import {
@@ -11,6 +11,7 @@ const profilesUI = createProfileUI({ $, api, el, show, enterMatch });
 const BANNERS = {
   HISTORISCHER_KONFLIKT: "Historischer Konflikt: Korrektur widerspricht dem Spielverlauf",
   SIEGER: "Sieger",
+  UNENTSCHIEDEN: "Unentschieden",
   RECOVERY: "Wiederherstellung: Board prüfen, dann fortsetzen",
   PAUSE: "Pause: Automatik angehalten",
   BUST_VORLAEUFIG: "Überworfen (vorläufig)",
@@ -647,6 +648,8 @@ function render() {
   const canRecaptureEmpty = [...document.querySelectorAll('[data-action="recapture-empty"]')]
     .some((node) => node.tagName.toLowerCase() === "button" && !node.hidden && !node.disabled);
   const vm = viewModel(app.state, app.previousState, app.live, { canRecaptureEmpty, stats: app.stats });
+  const ended = vm.status === "BEENDET" || vm.status === "ABGEBROCHEN";
+  const canCorrectAtEnd = ended && correctionAllowed();
   app.vm = vm;
   $("start").hidden = true;
   $("game").hidden = false;
@@ -679,7 +682,8 @@ function render() {
       appendPlayerName(head, p.name, p.active);
     }
     card.append(head, el("div", "rest", String(p.rest)));
-    card.append(el("div", "legs", `Legs ${p.legs} · Sets ${p.sets} · ${p.average || "Ø –"}`)); // Platz von Anfang an reserviert (kein Layoutsprung)
+    const scoreLabel = vm.scoreLabel || `Legs ${p.legs} · Sets ${p.sets}`;
+    card.append(el("div", "legs", `${scoreLabel} · ${p.average || "Ø –"}`)); // Platz von Anfang an reserviert (kein Layoutsprung)
     if (p.active && vm.checkout) {
       const hint = el("div", "checkout", `Checkout: ${vm.checkout.text}`);
       hint.dataset.checkout = vm.checkout.segments.join(" ");
@@ -693,7 +697,7 @@ function render() {
   const focusedSlot = document.activeElement && document.activeElement.dataset
     ? document.activeElement.dataset.slot : undefined;
   slots.replaceChildren();
-  const addInfo = manualAddInfo(vm.visit.slots, correctionAllowed() && !app.correcting, app.manualAdd);
+  const addInfo = manualAddInfo(vm.visit.slots, !ended && correctionAllowed() && !app.correcting, app.manualAdd);
   app.manualAdd = addInfo.selected;
   vm.visit.slots.forEach((s, i) => {
     const li = el("li");
@@ -738,13 +742,12 @@ function render() {
   flags.append(el("span", vm.armed ? "flag" : "flag bad", vm.armed ? "Automatik bereit" : "Automatik gesperrt"));
   for (const w of vm.warnings) flags.append(el("span", "flag bad", WARNINGS[w] || w));
 
-  const ended = vm.status === "BEENDET" || vm.status === "ABGEBROCHEN";
   const idx = app.correcting ? vm.visit.slots.findIndex((s) => s.dartId === app.correcting) : -1;
   if (app.correcting && idx < 0) app.correcting = null;
   const keyText = keyEntryText({ ...app.keys, multiplier: app.multiplier });
   $("pad-hint").textContent = (idx >= 0 ? `Dart ${idx + 1} korrigieren: neues Feld wählen` : app.manualAdd !== null ? manualAddHint(app.manualAdd) : "Dart eingeben") + (keyText ? ` · ${keyText}` : "");
   $("cancel-correct").hidden = idx < 0 && app.manualAdd === null;
-  const lock = ended;
+  const lock = ended && !(canCorrectAtEnd && idx >= 0);
   for (const b of document.querySelectorAll("#mult button")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.m) === app.multiplier));
     b.disabled = lock;
@@ -752,16 +755,17 @@ function render() {
   for (const b of document.querySelectorAll("#numbers button, #miss")) b.disabled = lock;
   $("bull").disabled = lock || app.multiplier === 3;
   $("game").setAttribute("aria-busy", String(app.inflight.size > 0));
-  $("next").disabled = lock || app.inflight.has("next");
-  $("pause").disabled = lock || app.inflight.has("mode");
+  $("next").disabled = ended || app.inflight.has("next");
+  $("pause").disabled = ended || app.inflight.has("mode");
   $("pause").textContent = vm.mode === "PAUSE" ? "Fortsetzen" : "Pause";
-  $("abort").disabled = lock;
+  $("abort").disabled = ended;
   const selected = (app.state.darts || []).find((d) => d.dart_id === app.correcting);
   const editable = !ended && vm.mode !== "PAUSE" && selected && !selected.removed
     && selected.visit_id === app.state.current_visit_id && app.state.phase !== "FINAL";
   $("remove-dart").hidden = !editable;
   $("reset-correction").hidden = !editable || !selected.corrected;
   $("new-501").hidden = !ended;
+  $("new-501").textContent = vm.roundLabel ? "Neues Spiel" : "Neues 501";
   $("end-test").hidden = false;
   $("report-download").href = `/api/matches/${encodeURIComponent(app.matchId)}/report`;
   $("stats-csv").href = `/api/matches/${encodeURIComponent(app.matchId)}/stats.csv`;
@@ -774,6 +778,7 @@ function render() {
 const STATS_COLUMNS = [["Spieler", "name"], ["Average", "average"], ["First 9", "first9"], ["Darts", "darts"],
   ["Höchster Besuch", "highestVisit"], ["100+", "c100"], ["140+", "c140"], ["180", "c180"],
   ["Legs", "legsWon"], ["Höchstes Finish", "highestFinish"], ["Checkout-Quote", "checkout"]];
+const COUNT_UP_STATS_COLUMNS = [["Spieler", "name"], ["Average", "average"], ["Verlauf", "progress"]];
 
 /* F3.3: Statistikblock am Spielende (nur Anzeige). */
 function renderStats(ended, vm) {
@@ -786,14 +791,15 @@ function renderStats(ended, vm) {
   $("stats-heatmaps").replaceChildren();
   $("stats-extras").replaceChildren();
   if (!rows.length) return;
+  const columns = vm.roundLabel ? COUNT_UP_STATS_COLUMNS : STATS_COLUMNS;
   const head = el("tr");
-  for (const [label, key] of STATS_COLUMNS) {
+  for (const [label, key] of columns) {
     head.append(el("th", "", key === "name" && app.state.teams ? "Spieler / Team" : label));
   }
   table.append(head);
   for (const row of rows) {
     const tr = el("tr");
-    for (const [, key] of STATS_COLUMNS) tr.append(el("td", "", String(row[key])));
+    for (const [, key] of columns) tr.append(el("td", "", String(row[key])));
     table.append(tr);
   }
   for (const extra of vm.statsExtras) {
@@ -848,7 +854,9 @@ const samePoint = (a, b) => Array.isArray(a) && Array.isArray(b) && a[0] === b[0
 
 function correctionAllowed() {
   const st = app.state;
-  return !!st && st.mode !== "PAUSE" && !["BEENDET", "ABGEBROCHEN"].includes(st.status) && st.phase !== "FINAL";
+  if (!st || st.mode === "PAUSE" || st.status === "ABGEBROCHEN") return false;
+  if (st.status === "BEENDET") return st.rules_version === COUNT_UP;
+  return st.phase !== "FINAL";
 }
 
 function visitDart(id) {
@@ -1148,9 +1156,7 @@ function endPointer(ev, kind) {
 // Korrektur der gewählten Dart auf einen Boardpunkt (alter Klickweg), aus click oder aus dem pointerup eines Tippens.
 function correctAt(clientX, clientY) {
   const svg = boardSvg();
-  if (!svg || (!app.correcting && app.manualAdd === null) || !app.state || app.state.mode === "PAUSE"
-    || ["BEENDET", "ABGEBROCHEN"].includes(app.state.status)
-    || app.state.phase === "FINAL") return;
+  if (!svg || (!app.correcting && app.manualAdd === null) || !correctionAllowed()) return;
   const p = clickToBoard(clientX, clientY, svg.getBoundingClientRect(), svg.getAttribute("viewBox"));
   const segment = segmentAt(p.x_mm, p.y_mm);
   if (segment) Promise.resolve(submitSegment(segment, [p.x_mm, p.y_mm])).finally(clearBusyNotice);
@@ -1203,7 +1209,7 @@ function onKeyDown(ev) {
    Vorrang haben Spielende, laufende Korrekturgeste und laufende Korrektur. */
 function keyEntryAllowed(ev) {
   if (ev.repeat || !app.state) return false;
-  if (["BEENDET", "ABGEBROCHEN"].includes(app.state.status)) return false;
+  if (["BEENDET", "ABGEBROCHEN"].includes(app.state.status) && !(app.correcting && correctionAllowed())) return false;
   if (app.gesture.mode !== "idle" && app.gesture.mode !== "selected") return false;
   return !correctionBusy();
 }
@@ -1837,7 +1843,7 @@ async function loadResumable() {
 }
 
 async function main() {
-  for (const select of document.querySelectorAll("#new .opts select, #profile-form .profile-prefs select")) syncSegments(select);
+  for (const select of document.querySelectorAll("#new .opts select, #new .mode-choice select, #profile-form .profile-prefs select")) syncSegments(select);
   setupHelpAndDisplay();
   setupCalibration();
   setupDiagnosticCaptures();

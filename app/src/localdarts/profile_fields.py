@@ -3,7 +3,7 @@
 from math import isfinite
 
 from localdarts.game import MatchConfig
-from localdarts.game.config import is_profile_id
+from localdarts.game.config import DEFAULT_COUNT_UP_ROUNDS, X01_VERSION, is_profile_id
 
 AVATARS = (
     ("target", "Zielscheibe", "🎯"),
@@ -25,6 +25,7 @@ AVATAR_KEYS = frozenset(key for key, _, _ in AVATARS)
 _RULE_FIELDS = ("start_score", "in_rule", "out_rule", "legs_to_win_set", "sets_to_win_match")
 _DEFAULT_CONFIG = MatchConfig("profile", ("Profil",)).to_data()
 DEFAULT_PROFILE_PREFS = {field: _DEFAULT_CONFIG[field] for field in _RULE_FIELDS}
+MODE_PROFILE_PREFS = {"rules_version": X01_VERSION, "rounds": DEFAULT_COUNT_UP_ROUNDS}
 _TARGET_FIELDS = ("legs_to_win_set", "sets_to_win_match")
 PROFILE_FIELDS = ("profile_id", "name", "avatar", "prefs", "created_at", "archived")
 
@@ -72,7 +73,8 @@ def validate_profile(row: dict, *, trim_name: bool = False) -> dict:
         raise InvalidProfile("Name enthält ungültige Unicode-Zeichen") from exc
     if not isinstance(avatar, str) or avatar not in AVATAR_KEYS:
         raise InvalidProfile("Unbekannter Avatar")
-    if not isinstance(prefs, dict) or prefs.keys() != DEFAULT_PROFILE_PREFS.keys():
+    if (not isinstance(prefs, dict) or not DEFAULT_PROFILE_PREFS.keys() <= prefs.keys()
+            or not prefs.keys() <= (DEFAULT_PROFILE_PREFS.keys() | MODE_PROFILE_PREFS.keys())):
         raise InvalidProfile("prefs müssen genau die vorgesehenen Spielregeln enthalten")
     for field in ("start_score", *_TARGET_FIELDS):
         if type(prefs[field]) is not int:

@@ -30,9 +30,10 @@ F3.3b (Version 2): Heatmap und Spieldauer.
 """
 
 from collections.abc import Iterable
+from itertools import accumulate
 
 from .checkout_hint import checkout_hint
-from .config import MatchConfig
+from .config import COUNT_UP_VERSION, MatchConfig
 from .scoring import SLOTS_PER_VISIT
 from .state import GameState, MatchStatus, OperatingMode
 
@@ -156,9 +157,41 @@ def entries_first_visits(entries: list[dict], visits: int) -> list[dict]:
     return chosen
 
 
+def _count_up_statistics(state: GameState) -> dict:
+    config = state.config
+    visits_by_player = {name: [] for name in config.players}
+    visits_by_team = {name: [] for name in config.team_names}
+    for visit in state.visits:
+        counted = _counted(visit)
+        if visit.closed or counted:
+            points = counted[-1].score_after - visit.start_score if counted else 0
+            visits_by_player[visit.player].append(points)
+            visits_by_team[config.team_for(visit.player)].append(points)
+
+    def scope(visits):
+        return {
+            name: {"average": round(sum(points) / len(points), 2) if points else None,
+                   "progress": list(accumulate(points))}
+            for name, points in visits.items()
+        }
+
+    result = {
+        "stats_version": STATS_VERSION,
+        "match_id": config.match_id,
+        "players": list(config.players),
+        "match": scope(visits_by_player),
+        "legs": [],
+    }
+    if config.teams is not None:
+        result["teams"] = scope(visits_by_team)
+    return result
+
+
 def match_statistics(state, *, include_first9_totals: bool = False) -> dict:
     """Statistik für Match und je Leg aus einem `GameState`; verändert den Zustand nicht."""
     config = state.config
+    if config.rules_version == COUNT_UP_VERSION:
+        return _count_up_statistics(state)
     players = list(config.players)
     leg, set_number, leg_in_set = 1, 1, 1
     set_legs = dict.fromkeys(config.team_names, 0)
