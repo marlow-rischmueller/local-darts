@@ -36,7 +36,8 @@ from .data_dir_lock import lock_data_dir
 from .exports import Exports
 from .report import build_report, profile_statistics, report_filename, statistics_csv, statistics_from_events
 from .schemas import (
-    ANNOTATION, COMMAND, DeleteProfile, EmptyGuestName, NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
+    ANNOTATION, COMMAND, CalibrationActivateRequest, CalibrationCaptureRequest, DeleteProfile, EmptyGuestName,
+    NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
 )
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
@@ -380,7 +381,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def live_for_match(live: dict, match_id: str | None) -> dict:
         if match_id is not None and (not live["enabled"] or live["attached_match"] == match_id):
             return live
-        fields = ("enabled", "running", "ready", "standby", "reason", "cameras", "calibration")
+        fields = ("enabled", "running", "ready", "standby", "reason", "cameras", "calibration",
+                  "calibration_job", "previous_calibration_dir")
         return {field: live[field] for field in fields}
 
     def live_changed(kind: str, match_id: str | None) -> None:
@@ -652,6 +654,29 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.get("/api/live/snapshot")
     def live_snapshot() -> dict:
         return bridge.snapshot()
+
+    @app.post("/api/calibration/capture")
+    def calibration_capture(body: Body) -> JSONResponse:
+        try:
+            parsed = CalibrationCaptureRequest.model_validate_json(body)
+        except ValidationError:
+            raise HTTPException(400, "Bitte bestätigen, dass das Board leer ist.") from None
+        if not parsed.confirm_board_empty:
+            raise HTTPException(400, "Bitte bestätigen, dass das Board leer ist.")
+        try:
+            result = bridge.calibrate()
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return JSONResponse(result, 202)
+
+    @app.post("/api/calibration/activate")
+    def calibration_activate(body: Body) -> JSONResponse:
+        parsed = _parse_body(CalibrationActivateRequest, body)
+        try:
+            result = bridge.activate_calibration(parsed.dir)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return JSONResponse(result, 202)
 
     @app.post("/api/matches/{match_id}/reference-recapture")
     def reference_recapture(match_id: str, body: Body) -> JSONResponse:

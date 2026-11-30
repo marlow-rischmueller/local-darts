@@ -90,6 +90,21 @@ class DeleteProfile(_Body):
     """Leeres JSON-Objekt, wie bei weiteren schreibenden Aktionen ohne Parameter."""
 
 
+class CalibrationCaptureRequest(_Body):
+    confirm_board_empty: bool
+
+
+class CalibrationActivateRequest(_Body):
+    dir: Annotated[str, Field(min_length=1, max_length=255, pattern=r'^[^./\\:<>"|?*\x00-\x1f][^/\\:<>"|?*\x00-\x1f]*$')]
+
+    @field_validator("dir")
+    @classmethod
+    def direct_folder(cls, value: str) -> str:
+        if value.endswith((".", " ")):
+            raise ValueError("Ungültiger Ordnername")
+        return value
+
+
 class ReferenceRecaptureRequest(_Body):
     confirmed: bool
     base_revision: Revision
