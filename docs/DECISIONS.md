@@ -611,9 +611,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 
 ## E-103 (30.11.2026, Manager, E-95): F3.7b vereinfacht – Releases ohne eigene venvs
 - Statt je Release neue venvs aus einem Offline-Wheel-Ordner: **Release = `git archive` des Commits** nach
-  `%LOCALAPPDATA%\LocalDartseleases\<yyyyMMdd-commit>`; **gemeinsame venvs** `%LOCALAPPDATA%\LocalDartsenv\{app,vision}`, beim ersten
+  `%LOCALAPPDATA%\LocalDarts\releases\<yyyyMMdd-commit>`; **gemeinsame venvs** `%LOCALAPPDATA%\LocalDarts\venv\{app,vision}`, beim ersten
   Install einmalig aus den bestehenden Repo-venvs kopiert (offline). Unterscheiden sich `requirements.txt` des neuen Releases von denen, mit
-  denen die venvs gebaut wurden (Hash in `venvequirements.sha256`), bricht Update mit Hinweis ab (manueller Schritt, selten).
+  denen die venvs gebaut wurden (Hash in `venv\requirements.sha256`), bricht Update mit Hinweis ab (manueller Schritt, selten).
 - Rest wie Spezifikation: `current`-Junction, Update nur bei gestopptem Server, Pre-Update-Sicherung über F3.4
   (`--pre-update-backup`), `history.json`, Rollback = Junction zurück; bei Schemaänderung nur mit `-RestoreData` (F3.4-Restore).
   Selbsttest vor Aktivierung: Import-/Start-Smoke (`python -m localdarts.server --help` bzw. Kernmodule importieren), keine Testsuite im Release.
