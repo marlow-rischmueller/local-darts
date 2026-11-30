@@ -320,6 +320,7 @@ def test_default_source_metadata_belongs_to_returned_frame_and_identity(monkeypa
         original(self, devices, references, rig=rig, identify_fn=Identify(identified))
     monkeypatch.setattr(source.IdentifiedRigSource, "__init__", inject)
     monkeypatch.setattr(identity, "load_references", lambda path: REFS)
+    monkeypatch.setattr(live, "load_references", lambda path: REFS)  # F3.6b1: direkter Import
     images = live.default_source_factory("unused-fake-path")([0, 1, 2])
     images.start()
     try:
