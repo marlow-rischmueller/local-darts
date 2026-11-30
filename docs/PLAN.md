@@ -64,7 +64,7 @@ kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Detail
 | ID | Inhalt (Anforderungen) | Klasse | Stand |
 |---|---|---|---|
 | F3.1 | Korrektur-Rest: Nachtrag per virtuellem Board (ex PK-18d), Testmodus-Zähler (ex PK-18h), Knopftexte | Normal/Buchung kritisch | F3.1a Nachtrag FERTIG `321fbce`; F3.1b FERTIG `5968f51` |
-| F3.2 | Profile und Gäste, Spielerauswahl, Schnellstart, Teams (GAME-014, PROF-001, RULE-003, DATA-001) | Kritisch (Datenmodell) | F3.2a FERTIG `772d241` (E-88; Reviews 1–5, Rest UI per Manager-Diff; App 2102/0, Node 471/0); F3.2b Teams nach E-73 offen |
+| F3.2 | Profile und Gäste, Spielerauswahl, Schnellstart, Teams (GAME-014, PROF-001, RULE-003, DATA-001) | Kritisch (Datenmodell) | F3.2a FERTIG `772d241` (E-88; Reviews 1–5, Rest UI per Manager-Diff; App 2102/0, Node 471/0); F3.2b Teams FERTIG `9a647e4` (E-104) |
 | F3.3 | Statistik: Average, First-9, Checkout-Quote, Verlauf; Export CSV/JSON (STAT-001/002, GAME-015, DATA-004..006) | Normal (aus Ereignissen berechnet) | FERTIG Basis `84bb004`; F3.3b Dauer/Heatmap FERTIG `1fe8570`; F3.3c erweitert (First 12/15, Doppelquote, Trefferhäufigkeit) FERTIG `70fdaa2` |
 | F3.4 | Backup im Server verdrahtet, inkrementell, Wiederherstellung im UI; Aufbewahrung/Löschung (BKP-001, PRIV-002/003) – zusammen mit B2.5 | Kritisch | FERTIG `d4f2e52` (E-99: lokale geprüfte Generationen, Restore-CLI, Hauptlinien-Transfer; Reviews 1–4, letzte Punkte per Manager-Diff); PRIV-002-Bereinigung und inkrementeller Transfer später |
 | F3.5 | Kamera-Diagnose und -Zuordnung im UI (CAM-003/004/006, DET-008, PERF-003) | Normal (a) / Kritisch (b) | SPEZ `docs/pakete/F3.5-kameradiagnose.md`; a FERTIG `a247132`, b nach P1.1 |
