@@ -23,7 +23,7 @@
   <main id="start">
     <h1>Neues Spiel</h1>
     <form id="new" autocomplete="off">
-      <p><label><input id="team-mode" type="checkbox"> In Teams spielen</label></p>
+      <p class="team-toggle"><label><input id="team-mode" type="checkbox"> In Teams spielen</label></p>
       <fieldset class="names">
         <legend id="lineup-legend">Spieler (1 bis 4)</legend>
         <div class="player-choice">
@@ -125,10 +125,12 @@
     <p id="live-status" class="notice" role="status" hidden></p>
     <section id="board-panel" aria-label="Dartpositionen">
       <div id="board-host"></div>
-      <p id="correction-readout" class="readout" hidden></p>
-      <p id="correction-announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
-      <p id="board-hint" class="hint">Dart 1–3 auswählen, dann zur Korrektur auf das Board klicken.</p>
-      <p class="hint">Punkt: aktuelle Position · Kreuz: Rohposition bei Korrektur. Ohne Position kein Marker.</p>
+      <div class="board-notes">
+        <p id="correction-readout" class="readout" hidden></p>
+        <p id="correction-announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p id="board-hint" class="hint">Dart 1–3 auswählen, dann zur Korrektur auf das Board klicken.</p>
+        <p class="hint">Punkt: aktuelle Position · Kreuz: Rohposition bei Korrektur. Ohne Position kein Marker.</p>
+      </div>
     </section>
     <section id="players" class="players" aria-label="Spieler"></section>
     <section id="stats-block" class="stats-block" aria-label="Statistik" hidden>
@@ -163,10 +165,10 @@
       <button type="button" id="reference-recapture" data-action="recapture-empty" hidden>Leerbild neu aufnehmen</button>
       <button type="button" id="abort" class="danger">Abbrechen</button>
       <button type="button" id="cancel-correct" hidden>Auswahl aufheben</button>
-      <button type="button" id="remove-dart" hidden>Falsches Ereignis entfernen</button>
+      <button type="button" id="remove-dart" class="danger" hidden>Falsches Ereignis entfernen</button>
       <button type="button" id="reset-correction" hidden>Korrektur rückgängig</button>
       <button type="button" id="new-501" hidden>Neues 501</button>
-      <button type="button" id="end-test" hidden>Test beenden</button>
+      <button type="button" id="end-test" class="danger" hidden>Test beenden</button>
       <a id="report-download" download>Spielbericht herunterladen</a>
       <a id="stats-csv" download hidden>Statistik als CSV</a>
     </section>

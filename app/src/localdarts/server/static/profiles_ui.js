@@ -16,6 +16,48 @@ const PROFILE_MESSAGES = {
 
 const field = (form, name) => form.elements.namedItem(name);
 
+// Das Select bleibt die Schnittstelle für Formularwerte und bestehende Change-Handler.
+export function syncSegments(select, optionsChanged = false) {
+  const source = select.parentElement;
+  if (!source || !select.options?.length) return;
+  let group = source.nextElementSibling;
+  if (!select.hidden) {
+    group = document.createElement("fieldset");
+    group.className = "segment-field";
+    const legend = document.createElement("legend");
+    legend.textContent = source.firstChild.textContent.trim();
+    if (select.hasAttribute("aria-label")) group.setAttribute("aria-label", select.getAttribute("aria-label"));
+    group.append(legend, document.createElement("div"));
+    group.lastElementChild.className = "segments";
+    source.after(group);
+    source.classList.add("segment-source");
+    select.hidden = true;
+    select.addEventListener("change", () => syncSegments(select));
+    optionsChanged = true;
+  }
+  const track = group.lastElementChild;
+  if (optionsChanged) {
+    const name = `segment-${select.form?.id || "ui"}-${select.id || select.name}`;
+    track.replaceChildren(...Array.from(select.options, (option) => {
+      const label = document.createElement("label");
+      const radio = document.createElement("input");
+      const text = document.createElement("span");
+      radio.type = "radio";
+      radio.name = name;
+      radio.value = option.value;
+      radio.disabled = option.disabled;
+      radio.addEventListener("change", () => {
+        select.value = radio.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      text.textContent = option.label;
+      label.append(radio, text);
+      return label;
+    }));
+  }
+  for (const radio of track.querySelectorAll("input")) radio.checked = radio.value === select.value;
+}
+
 export function readRules(form) {
   return Object.fromEntries(RULE_FIELDS.map((name) => {
     const value = field(form, name).value;
@@ -25,6 +67,10 @@ export function readRules(form) {
 
 function writeRules(form, rules) {
   for (const name of RULE_FIELDS) field(form, name).value = rules[name];
+}
+
+function syncRuleSegments(form) {
+  for (const name of RULE_FIELDS) syncSegments(field(form, name));
 }
 
 export function createProfileUI({ $, api, el, show, enterMatch }) {
@@ -93,6 +139,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       const membership = teams.findIndex((team) => team.players.includes(players[index]));
       select.replaceChildren(...TEAM_KEYS.map((key, i) => option(key, teamNames[i])));
       select.value = TEAM_KEYS[membership] ?? DEFAULT_TEAMS[index];
+      syncSegments(select, true);
     }
   }
 
@@ -138,7 +185,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       field(editForm, "avatar").value = row.avatar;
       writeRules(editForm, row.prefs);
     }
+    syncRuleSegments(editForm);
     $("profile-archive").hidden = !row;
+    $("profile-archive").classList.toggle("danger", Boolean(row && !row.archived));
     $("profile-archive").textContent = row?.archived ? "Reaktivieren" : "Archivieren";
   }
 
@@ -221,6 +270,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       if (name !== undefined) savedGuests.set(slot, name);
     }
     writeRules(startForm, config);
+    syncRuleSegments(startForm);
     refreshChoices(SLOTS.map((_, index) => {
       const place = places[index];
       return place?.bot_level ? `bot:${place.bot_level}` : place?.profile_id ?? "";

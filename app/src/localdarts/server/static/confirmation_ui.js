@@ -7,6 +7,7 @@ import {
   metaFields, reasonText, reportBody, summaryText, tipBody, tipFromPointer, tipStillValid, verdictBody, verdictLine,
   visibleRows,
 } from "./confirmation.js";
+import { syncSegments } from "./profiles_ui.js";
 
 const $ = (id) => document.getElementById(id);
 const REFRESH_DELAY_MS = 300;
@@ -343,8 +344,10 @@ function renderMeta(meta) {
   // danach wieder den Serverstand.
   setFlag($("confirm-mode"), "checked", ui.modeWish ?? meta.mode);  // eigene Angabe unterwegs: kein Zurückspringen
   if (!busy()) {
-    if (document.activeElement !== $("confirm-throw") && $("confirm-throw").value !== meta.throwMode) {
-      $("confirm-throw").value = meta.throwMode;
+    const throwChoice = $("confirm-throw");
+    if (throwChoice.value !== meta.throwMode) {
+      throwChoice.value = meta.throwMode;
+      syncSegments(throwChoice);
     }
     if (document.activeElement !== $("confirm-model") && $("confirm-model").value !== meta.dartModel) {
       $("confirm-model").value = meta.dartModel;
@@ -508,6 +511,7 @@ function init() {
     o.value = value;
     $("confirm-throw").append(o);
   }
+  syncSegments($("confirm-throw"));
   for (const name of DART_MODELS) $("confirm-model-list").append(Object.assign(el("option"), { value: name }));
   $("confirm-mode").addEventListener("change", (ev) => {
     const wanted = ev.target.checked;
