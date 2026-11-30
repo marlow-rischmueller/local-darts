@@ -39,3 +39,24 @@ def test_shutdown_sheet_cancel_then_exit(page, tmp_path):
     finally:
         if proc.poll() is None:
             stop(proc)
+
+
+def test_calibration_explains_units_and_limits(page, server):
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
+      const request = fetch.bind(window);
+      window.fetch = (url, init) => url === "/api/live" ? Promise.resolve(Response.json({
+        enabled: true, running: true, standby: true,
+        calibration: { dir: "simuliert", cameras: {
+          S15: { fit_rms_mm: .62, cv_rms_mm: .78, image_rms_mm: .89, rms_px: 4.2 },
+        } },
+      })) : request(url, init);
+    """)
+    page.goto(server + "/")
+    page.wait("document.querySelector('#overview-calibration-status').dataset.tone === 'ok'")
+    page.click("#overview-calibration")
+    page.wait("document.querySelector('#calibration-quality').innerText.includes('0,6 mm')")
+    assert not page.js("document.querySelector('#calibration-explanation').open")
+    page.click("#calibration-explanation > summary")
+    explanation = page.js("document.querySelector('#calibration-explanation').innerText")
+    for text in ("RMS Fit", "RMS Kreuzvalidierung", "RMS Bild", "1,5 mm", "1,8 mm", "Pixel", "0,55–0,68 mm"):
+        assert text in explanation
