@@ -117,3 +117,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 30.11.2026: `feature/f39-bots` (Merge `8600059`) und `feature/f36a-kalibrierung` (Merge `fc8965f`) gelöscht, Worktrees abgemeldet (Junctions gelöst, Berichte nach `.local/f39/`, `.local/f36a/`); Restordner bleiben, Löschen durch Nutzer.
 - 30.11.2026: `feature/f37b-update` nach Merge `a1a3eee` gelöscht, Worktree abgemeldet; Restordner `.local/worktrees/f37b` bleibt (Löschen durch Nutzer).
 - 30.11.2026: `feature/f31b-bouncer` nach Merge `5968f51` gelöscht, Worktree abgemeldet; Restordner `.local/worktrees/f31b` (Löschen durch Nutzer).
+- 30.11.2026: `feature/f32b-teams` nach Merge `9a647e4` gelöscht, Worktree abgemeldet; Restordner `.local/worktrees/f32b` (Löschen durch Nutzer).
