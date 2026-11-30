@@ -51,7 +51,7 @@ def test_report_download_preserves_raw_corrected_and_append_only_audit(client, t
     assert client.get("/api/matches/missing/report").status_code == 404
 
 
-@pytest.mark.parametrize("assignment", ["missing", "present", "present_equals", "invalid"])
+@pytest.mark.parametrize("assignment", ["missing", "present", "present_equals", "invalid", "deeply_nested"])
 def test_report_references_worker_camera_assignment_in_download_and_export(tmp_path, assignment):
     app_dir = tmp_path / "app"
     target = tmp_path / "camera_assignment.json"
@@ -61,6 +61,11 @@ def test_report_references_worker_camera_assignment_in_download_and_export(tmp_p
                                                          "source": "identity", "at": timestamp}}}), encoding="utf-8")
     elif assignment == "invalid":
         target.write_text("{", encoding="utf-8")
+    elif assignment == "deeply_nested":
+        payload = "[" * 10_000 + "0" + "]" * 10_000
+        with pytest.raises(RecursionError):
+            json.loads(payload)
+        target.write_text(payload, encoding="utf-8")
     captures = tmp_path / "captures"
     worker = ["fake-worker", f"--test-data-dir={captures}"] if assignment == "present_equals" else [
         "fake-worker", "--test-data-dir", str(captures)]
@@ -72,8 +77,10 @@ def test_report_references_worker_camera_assignment_in_download_and_export(tmp_p
         report = response.json()
         if assignment.startswith("present"):
             assert report["camera_assignment"] == {"file": str(target), "at": timestamp}
-        else:
+        elif assignment == "missing":
             assert "camera_assignment" not in report
+        else:
+            assert report["camera_assignment"] == {"file": str(target), "error": "unlesbar"}
         wait_for_export(client, match_id, "report")
         saved = json.loads((app_dir / "reports" / f"{match_id}.json").read_text(encoding="utf-8"))
         assert saved["match_id"] == match_id

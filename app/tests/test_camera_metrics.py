@@ -1,8 +1,26 @@
 from types import SimpleNamespace
 
+from localdarts.live import LiveBridge
 from localdarts.server import Settings, create_app
 from test_live_bridge import Spawner, wait_for
 from test_server_support import OWN_ORIGIN, WS_BASE, make_client, new_match
+
+
+def test_metrics_only_update_waits_for_next_live_broadcast():
+    sent = []
+    bridge = LiveBridge(None, lambda _: None, lambda: 0.0,
+                        on_change=lambda kind, _: sent.append((kind, bridge.status()["metrics"])))
+    sample = {"cpu_percent": 10.0, "rss_mb": None, "cameras": {}}
+    bridge._publish_status(reason="Warten", metrics=sample)
+    assert sent == [("live", sample)]
+
+    updated = {**sample, "cpu_percent": 20.0}
+    bridge._publish_status(reason="Warten", metrics=updated)
+    assert bridge.status()["metrics"] == updated
+    assert sent == [("live", sample)]
+
+    bridge._publish_status(reason="Kamera ausgefallen")
+    assert sent == [("live", sample), ("live", updated)]
 
 
 def test_live_api_retains_worker_sample_between_status_lines(tmp_path):

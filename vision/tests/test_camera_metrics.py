@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from localdarts_vision import live
-from localdarts_vision.cameras.health import FrameHealth
+from localdarts_vision.cameras.health import FrameHealth, FrameStatus
 from localdarts_vision.cameras.rig import CameraRig
 from localdarts_vision.cameras.source import IdentifiedRigSource
 from test_live_source import ASSIGN, DEVICES, PERMUTED, REFS, FakeRig, Identify, make, result
@@ -27,11 +27,46 @@ def messages(worker):
     return [json.loads(line) for line in worker._stdout.getvalue().splitlines()]
 
 
+def test_loss_of_freshness_counts_once_until_the_camera_recovers():
+    now = 100.0
+    health = FrameHealth(freeze_after_frames=2, clock=lambda: now)
+
+    def observe(value):
+        return health.observe(np.full((8, 8, 3), value, np.uint8))
+
+    for value in (40, 41, 42):
+        status = observe(value)
+    assert status is FrameStatus.FRISCH
+    assert health.snapshot()["dropouts"] == 0
+
+    assert observe(42) is FrameStatus.FRISCH
+    assert observe(42) is FrameStatus.NICHT_FRISCH
+    assert health.snapshot()["dropouts"] == 1
+    assert observe(42) is FrameStatus.NICHT_FRISCH
+    assert health.snapshot()["dropouts"] == 1
+    assert observe(43) is FrameStatus.FRISCH
+
+    now += 1.0
+    snapshot = health.snapshot()
+    assert snapshot["status"] == "NICHT_FRISCH"
+    assert snapshot["dropouts"] == health.snapshot()["dropouts"] == 2
+    assert observe(44) is FrameStatus.FRISCH
+
+    now += 1.0
+    assert observe(45) is FrameStatus.FRISCH
+    assert health.snapshot()["dropouts"] == 3
+
+    now += 1.0
+    assert health.status() is FrameStatus.NICHT_FRISCH
+    assert health.observe(None) is FrameStatus.AUSGEFALLEN
+    assert health.snapshot()["dropouts"] == 4
+
+
 def test_dropout_and_return_are_counted_once_from_camera_health(monkeypatch):
     now = 100.0
     monkeypatch.setattr(live, "time", SimpleNamespace(monotonic=lambda: now))
     rig = CameraRig(DEVICES, lambda _: pytest.fail("Kein Treiberzugriff"),
-                    health_factory=lambda: FrameHealth(clock=lambda: now))
+                    health_factory=lambda: FrameHealth(stale_after_s=2.0, clock=lambda: now))
     rig._started = True
     source = IdentifiedRigSource(DEVICES, REFS, rig=rig, identify_fn=Identify(result(ASSIGN)),
                                  clock=lambda: now, frame_wait_s=0, identify_interval_s=0)
