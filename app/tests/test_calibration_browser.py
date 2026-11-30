@@ -1,13 +1,14 @@
 """F3.6b2, SIMULIERT: geführte Neukalibrierung im Edge mit Fake-Live."""
 import pytest
 
-from test_ui_flows import edge, page, server  # noqa: F401
+from test_ui_flows import call, edge, page, server  # noqa: F401
 
 
 pytestmark = pytest.mark.browser
 
 
 def test_calibration_from_standby_with_confirmation_failure_activation_and_rollback(page, server):
+    call(server, "POST", "/api/matches", {"players": ["Anna"]})
     page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
       const nativeFetch = window.fetch.bind(window);
       const old = "2026-11-06_abend", next = "2026-11-30_123456";
@@ -23,6 +24,11 @@ def test_calibration_from_standby_with_confirmation_failure_activation_and_rollb
       };
       window.fetch = async (path, init) => {
         if (path === "/api/live") return Response.json(fakeLive);
+        if (init.method === "POST" && (path === "/api/matches" || path.endsWith("/resume"))
+            && fakeLive.calibration_job?.state === "running") {
+          return Response.json({ detail: "calibration_in_progress",
+            message: "Ein Kalibrierauftrag läuft. Bitte warte, bis er abgeschlossen ist." }, { status: 409 });
+        }
         if (!path.startsWith("/api/calibration/")) return nativeFetch(path, init);
         const body = JSON.parse(init.body);
         calibrationPosts.push({ path, body, method: init.method, marker: init.headers["X-LocalDarts"] });
@@ -55,6 +61,11 @@ def test_calibration_from_standby_with_confirmation_failure_activation_and_rollb
         "path": "/api/calibration/capture", "body": {"confirm_board_empty": True},
         "method": "POST", "marker": "1",
     }
+    page.click("#start-play")
+    page.wait("document.querySelector('#start-msg').textContent.includes('Kalibrierauftrag läuft')")
+    page.js("document.querySelector('#start-msg').textContent = ''")
+    page.click("#resume-list button")
+    page.wait("document.querySelector('#start-msg').textContent.includes('Kalibrierauftrag läuft')")
     page.js("completeFit(false)")
     page.wait("document.querySelector('#calibration-job-list').textContent.includes('CV zu hoch')")
     assert page.js("document.querySelector('#calibration-activate').hidden")
