@@ -24,6 +24,7 @@ pytestmark = pytest.mark.skipif(
 FAKE_SERVER = """
 import json
 from pathlib import Path
+import sqlite3
 import sys
 
 args = sys.argv[1:]
@@ -31,9 +32,12 @@ if args == ["--help"]:
     sys.exit(SMOKE_STATUS)
 assert "--pre-update-backup" in args, args
 data = Path(args[args.index("--data-dir") + 1])
-generation = data / "backups" / "backup-fixture"
-generation.mkdir(parents=True, exist_ok=True)
-(generation / "manifest.json").write_text(json.dumps({"schema_version": 3, "reason": "pre-update"}))
+backups = data / "backups"
+generation = backups / f"backup-fixture-{len(list(backups.glob('backup-*')))}"
+generation.mkdir(parents=True)
+with sqlite3.connect(data / "localdarts.db") as db:
+    schema, = db.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+(generation / "manifest.json").write_text(json.dumps({"schema_version": int(schema), "reason": "pre-update"}))
 print(generation)
 """
 FAKE_RESTORE = """
@@ -44,7 +48,7 @@ import sys
 args = sys.argv[1:]
 data = Path(args[args.index("--data-dir") + 1])
 assert "--overwrite" in args, args
-assert str(data / "backups" / "backup-fixture") in args, args
+assert Path(args[-2]).parent == data / "backups", args
 with sqlite3.connect(data / "localdarts.db") as db:
     db.execute("UPDATE schema_meta SET value = '3' WHERE key = 'schema_version'")
 (data / "restore-called").write_text("yes")
@@ -71,12 +75,14 @@ class Releases:
             self.write(f"{component}/requirements.txt", "")
         self.write(".gitignore", ".venv/\n")
         self.write("app/src/localdarts/server.py", "SMOKE_STATUS = 0\n" + FAKE_SERVER)
+        self.write("app/src/localdarts/storage/store.py", "SCHEMA_VERSION = 3\n")
         self.write("app/src/localdarts/storage/restore.py", FAKE_RESTORE)
         self.write("vision/src/localdarts_vision/__init__.py", "")
         for script in ("Start-Live501.ps1", "LocalDarts.Common.ps1"):
             self.write(f"tools/{script}", (TOOLS / script).read_text(encoding="utf-8-sig"))
         self.old = self.commit("old")
         self.write("product.txt", "new")
+        self.write("app/src/localdarts/storage/store.py", "SCHEMA_VERSION = 4\n")
         self.new = self.commit("new")
         self.write("product.txt", "uncommitted")
         self.write("untracked.txt", "untracked")
@@ -107,6 +113,7 @@ class Releases:
             "$ErrorActionPreference = 'Stop'\n"
             f"$env:LOCALDARTS_INSTALL_ROOT = {ps_literal(self.base)}\n"
             f"$env:LOCALDARTS_DATA_DIR = {ps_literal(self.data)}\n"
+            f"$env:USERPROFILE = {ps_literal(self.tmp / 'profile')}\n"
             f"Set-Location -LiteralPath {ps_literal(self.repo)}\n"
         )
         if confirm:
@@ -118,8 +125,8 @@ class Releases:
     def install(self, *args):
         return self.run("Install-LocalDarts.ps1", "-Ref", self.old, *args)
 
-    def update(self, *args):
-        return self.run("Update-LocalDarts.ps1", *args)
+    def update(self, *args, confirm=False):
+        return self.run("Update-LocalDarts.ps1", *args, confirm=confirm)
 
     def history(self):
         return json.loads((self.base / "history.json").read_text(encoding="utf-8-sig"))
@@ -203,6 +210,8 @@ def test_rollback_checks_actual_db_and_requires_confirmed_restore(releases, migr
     new = releases.current.resolve()
     if migrated:
         releases.migrate()
+        assert releases.update("-Ref", releases.old).returncode != 0
+        assert releases.current.resolve() == new
         assert releases.update("-Rollback").returncode != 0
         assert releases.current.resolve() == new
         assert releases.update("-Rollback", "-RestoreData").returncode != 0
@@ -235,3 +244,42 @@ def test_shortcut_uses_stable_current_path(releases):
     shortcut = read_lnk(releases.tmp, destination / "LocalDarts.lnk")
     assert f'"{releases.current / "tools" / "Start-Live501.ps1"}"' in shortcut["arguments"]
     assert Path(shortcut["workdir"]) == releases.current
+
+
+def test_second_update_appends_history_and_rolls_back_one_step(releases):
+    assert_ok(releases.install())
+    assert_ok(releases.update("-Ref", releases.new))
+    second = releases.current.resolve()
+    releases.write("product.txt", "third")
+    third = releases.commit("third")
+    assert_ok(releases.update("-Ref", third))
+    history = releases.history()
+    assert len(history) == 2
+    assert Path(history[0]["new"]) == Path(history[1]["old"]) == second
+    assert Path(history[1]["new"]) == releases.current.resolve()
+    assert_ok(releases.update("-Rollback"))
+    assert releases.current.resolve() == second
+
+
+def test_start_loads_active_source_with_the_shared_app_venv(releases):
+    assert_ok(releases.install())
+    assert_ok(releases.update("-Ref", releases.new))
+    code = """
+Add-Type @'
+using System;
+public class LocalDartsConsoleProcess : IDisposable {
+    public int Run(string python, string launcher, string[] arguments) {
+        Console.WriteLine(launcher);
+        Console.WriteLine(Environment.GetEnvironmentVariable("PYTHONPATH"));
+        return 0;
+    }
+    public void Dispose() {}
+}
+'@
+& START -InstallRoot $args[0] -DataRoot $args[1]
+exit $LASTEXITCODE
+""".replace("START", ps_literal(TOOLS / "Start-Live501.ps1"))
+    result = powershell(releases.tmp, code, releases.base, releases.data / "live501")
+    assert_ok(result)
+    assert str(releases.base / "venv" / "app" / "Scripts" / "python.exe") in result.stdout
+    assert str(releases.current.resolve() / "app" / "src") in result.stdout
