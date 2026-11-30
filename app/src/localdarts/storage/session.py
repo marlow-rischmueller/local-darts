@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 
-from localdarts.game import EventType, MatchConfig, MatchStatus, Match, OperatingMode, Outcome, SetMode
+from localdarts.game import MatchConfig, MatchStatus, Match, OperatingMode, Outcome, SetMode
 from localdarts.game.commands import Command
 from localdarts.game.match import DUPLICATE
 
@@ -84,11 +84,7 @@ class GameSession:
                 if outcome.status == DUPLICATE or not outcome.events:
                     return outcome
                 try:
-                    if (outcome.events[-1].type in (EventType.VISIT_FINALIZED, EventType.DART_CORRECTED)
-                            and self._match.state().status is MatchStatus.BEENDET):
-                        self._store.append(self._match_id, outcome.events, match_finished=True)
-                    else:
-                        self._store.append(self._match_id, outcome.events)
+                    self._store.append(self._match_id, outcome.events, match_status=self._match.status())
                 except BaseException:
                     self._rebuild(saved)
                     raise

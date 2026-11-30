@@ -129,7 +129,7 @@ class Matches:
         except CorruptDatabaseError:
             raise
         except StorageError:  # Der Store unterscheidet "unbekannt" und Lesefehler nicht per Typ.
-            if any(item.match_id == match_id for item in self.store.list_matches()):
+            if self.store.match_id_ignoring_case(match_id) == match_id:
                 raise
             return None
 
@@ -170,16 +170,20 @@ class Matches:
                 except ValueError:
                     raise _invalid() from None
 
-                unfinished = self.store.unfinished_matches()
+                unfinished = self.store.load_unfinished_matches()
+                unknown = [{"match_id": old_id, "status": "STATUS_UNKLAR"}
+                           for old_id, match in unfinished.items() if match is None]
+                if unknown:
+                    return JSONResponse({"detail": "match_status_unknown", "matches": unknown}, 409)
                 if unfinished and set(unfinished) != set(body.replace_match_ids):
                     summaries = [
                         {"match_id": view.match_id, "players": list(view.scores), "scores": dict(view.scores)}
-                        for view in (self.view(old_id) for old_id in unfinished)
+                        for view in (match.state() for match in unfinished.values())
                     ]
                     return JSONResponse({"detail": "match_in_progress", "matches": summaries}, 409)
 
-                for old_id in unfinished:
-                    old = self._sessions.get(old_id) or GameSession(self.store, self.store.load_match(old_id))
+                for old_id, match in unfinished.items():
+                    old = self._sessions.get(old_id) or GameSession(self.store, match)
                     outcome = old.handle(AbortMatch(f"sys:replace:{uuid4().hex}", self.clock()))
                     if outcome.status != "ACCEPTED":
                         raise StorageError("Spielabbruch vor Neustart fehlgeschlagen")
@@ -288,8 +292,6 @@ def create_app(
     try:
         store = EventStore(settings.data_dir / _DB_FILE)
         try:
-            # Abschlussvermerke alter Partien vor der ersten Spielstartanfrage ergänzen.
-            store.unfinished_matches()
             return _create_app(settings, clock, live_spawn, store, data_dir_lock)
         except BaseException:
             store.close()
@@ -380,7 +382,13 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         return {"status": "ok", "write_failed": matches.write_failed()}
 
     @app.get("/api/matches")
-    def list_matches() -> dict:
+    def list_matches(unfinished: bool = False) -> dict:
+        if unfinished:
+            open_matches = store.load_unfinished_matches()
+            return {"matches": [
+                {"match_id": view.match_id, "players": list(view.scores), "status": view.status.name}
+                for view in (match.state() for match in open_matches.values() if match is not None)
+            ]}
         return {"matches": to_json(store.list_matches())}
 
     @app.get("/api/match-setup/last")

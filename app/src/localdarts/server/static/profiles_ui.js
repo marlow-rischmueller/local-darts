@@ -224,6 +224,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       }
       if (result.code === 201) {
         enterMatch(result.data.match_id, result.data);
+      } else if (result.code === 409 && result.data?.detail === "match_status_unknown") {
+        const ids = result.data.matches.map((match) => match.match_id).join(", ");
+        startNotice(`Spielstatus unklar (${ids}). Der Start eines neuen Spiels ist gesperrt.`);
       } else if (result.code === 503) {
         startNotice("Spiel nicht gespeichert. Bitte erneut versuchen.");
       } else {

@@ -1601,9 +1601,9 @@ function setupHelpAndDisplay() {
 
 async function loadResumable() {
   try {
-    const r = await api("GET", "/api/matches");
+    const r = await api("GET", "/api/matches?unfinished=true");
     if (r.code !== 200) return;
-    const open = r.data.matches.filter((m) => m.status === "LAEUFT" || m.status === "HISTORISCH_KONFLIKT");
+    const open = r.data.matches;
     const list = $("resume-list");
     list.replaceChildren();
     for (const m of open) {
