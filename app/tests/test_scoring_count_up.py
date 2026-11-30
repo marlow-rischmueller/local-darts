@@ -175,3 +175,14 @@ def test_profile_preferences_and_last_setup_preserve_mode_and_rounds(client):
     for _ in range(4):
         assert next_visit(client, "preferred").status_code == 200
     assert client.get(f"/api/profiles/{profile_id}/stats").json()["matches"] == 0
+
+
+def test_empty_final_visit_still_allows_correcting_the_previous_visit():
+    game = GameDriver(config(rounds=1))
+    first = game.play("S1")
+    game.advance()
+    game.advance()  # B wirft nichts: leere Schlussaufnahme beendet das Spiel
+    assert game.view.status is MatchStatus.BEENDET and game.view.winner == "A"
+    assert game.correct(first.dart_id, "MISS").status == "ACCEPTED"
+    game.advance()
+    assert game.view.status is MatchStatus.BEENDET and game.view.winner is None
