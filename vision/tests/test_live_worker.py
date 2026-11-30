@@ -491,6 +491,80 @@ def test_sure_dart_carries_binding_and_measurements(armed) -> None:
     armed.finish()
 
 
+@pytest.mark.parametrize(("has_directory", "context", "saved"), [
+    (True, {"captures": False}, False),
+    (True, {"captures": True}, True),
+    (True, {}, True),
+    (False, {"captures": True}, False),
+])
+def test_diagnostic_capture_depends_on_bind_and_directory(make_worker, tmp_path, has_directory, context, saved):
+    output = tmp_path / "captures"
+    worker = make_worker(extra_args=["--test-data-dir", str(output)] if has_directory else [])
+    worker.arm()
+    worker.wait_ready()
+    worker.send(type="reset_visit", visit_id="v1", binding=1, context=context)
+    wait_until(lambda: SpyMachine.instances[-1].reset_calls == 1, "Bindung angewendet")
+    worker.show(EMPTY, 2 * DT)
+    worker.settle()
+    worker.show(Scene((S20,)), SETTLE_WAIT)
+    message = wait_until(lambda: darts(worker), "Dart gemeldet")[0]
+    worker.finish()
+    assert message["binding"] == 1 and message["segment"] == "S20"
+    assert ("capture_ref" in message) is saved
+    captures = list(output.glob("*/*/capture.json"))
+    if saved:
+        ref = message["capture_ref"]
+        assert captures == [output / ref["run_id"] / ref["capture_id"] / "capture.json"]
+    else:
+        assert not captures
+
+
+def test_diagnostic_capture_changes_only_with_a_new_binding(make_worker, tmp_path):
+    worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "captures")])
+    worker.arm()
+    worker.wait_ready()
+    found = []
+    scene = EMPTY
+    for binding, enabled, added in [(1, False, S20), (2, True, S6)]:
+        worker.send(type="reset_visit", visit_id=f"v{binding}", binding=binding, context={"captures": enabled})
+        wait_until(lambda: SpyMachine.instances[-1].reset_calls == binding, "Bindung angewendet")
+        worker.show(scene, 0.6)
+        worker.settle()
+        scene = Scene((*scene.darts, added))
+        worker.show(scene, SETTLE_WAIT)
+        found = wait_until(lambda: len(darts(worker)) == binding and darts(worker), "Dart gemeldet")
+        assert found[-1]["binding"] == binding
+    worker.finish()
+    assert ["capture_ref" in dart for dart in found] == [False, True]
+
+
+def test_capture_flag_enables_following_frames_without_resetting_the_visit(make_worker, tmp_path):
+    worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "captures")])
+    worker.arm()
+    worker.wait_ready()
+    worker.send(type="reset_visit", visit_id="v1", binding=1, context={"captures": False})
+    wait_until(lambda: SpyMachine.instances[-1].reset_calls == 1, "Bindung angewendet")
+    worker.show(EMPTY, 2 * DT)
+    worker.settle()
+    worker.show(Scene((S20,)), SETTLE_WAIT)
+    first = wait_until(lambda: darts(worker), "Dart vor Capture-Flag")[0]
+    assert "capture_ref" not in first
+
+    worker.send(type="captures", enabled=True)
+    # Eine abgelehnte Referenzanfrage bestätigt die Abarbeitung der vorherigen Steuernachricht.
+    worker.send(type="reference_recapture", binding=1, request_id="barrier", confirmed=False)
+    worker.wait_for(lambda ms: any(m.get("request_id") == "barrier" and m["state"] == "failed"
+                                   for m in ms), "Steuernachrichten verarbeitet")
+    worker.show(Scene((S20,)), 2 * DT)
+    worker.settle()
+    worker.show(Scene((S20, S6)), SETTLE_WAIT)
+    second = wait_until(lambda: len(darts(worker)) == 2 and darts(worker)[-1], "Dart nach Capture-Flag")
+    assert first["binding"] == second["binding"] == second["capture_ref"]["binding"] == 1
+    assert [first["segment"], second["segment"]] == ["S20", "S6"]
+    assert SpyMachine.instances[-1].reset_calls == 1
+    worker.finish()
+
+
 def test_unsure_dart_is_reported_as_unsicher(armed) -> None:
     armed.show(Scene((S20,)), SETTLE_WAIT)
     armed.show(Scene((S20, Dart(3.0, 130.0))), SETTLE_WAIT)

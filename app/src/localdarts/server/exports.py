@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from localdarts.storage import EventStore
+from localdarts.storage.store import DIAGNOSTIC_CAPTURE_BINDING
 
 from . import confirmation, report
 
@@ -119,8 +120,10 @@ class Exports:
             if not self._expired():
                 self._export_confirmation(match_id)
 
-    def build_report(self, events) -> dict:
+    def build_report(self, events, capture_history: list[dict]) -> dict:
         document = report.build_report(events)
+        document["diagnostic_captures"] = capture_history[-1]["mode"] if capture_history else "off"
+        document["diagnostic_capture_history"] = capture_history
         if reference := report.camera_assignment_reference(self._camera_assignment):
             document["camera_assignment"] = reference
         return document
@@ -129,9 +132,10 @@ class Exports:
         try:
             with self._store.read_snapshot() as snapshot:
                 events = snapshot.load_events(match_id)
+                capture_history = snapshot.diagnostic_capture_history(match_id)
             if self._expired():
                 return
-            document = self.build_report(events)
+            document = self.build_report(events, capture_history)
             if report.save_report(self._report_dir, document, cancelled=self._expired):
                 self._finished(match_id, "report", "saved", events[-1].seq)
         except Exception:
@@ -142,7 +146,8 @@ class Exports:
         try:
             with self._store.read_snapshot() as snapshot:
                 annotations = snapshot.load_annotations(match_id)
-                events = snapshot.load_events(match_id) if any(a.kind != "capture_link" for a in annotations) else None
+                has_confirmation = any(a.kind not in ("capture_link", DIAGNOSTIC_CAPTURE_BINDING) for a in annotations)
+                events = snapshot.load_events(match_id) if has_confirmation else None
             if self._expired():
                 return
             if events is None:

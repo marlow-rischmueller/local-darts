@@ -206,6 +206,7 @@ class _Run:
         self.mode_binding = 0
         self.wait_for_empty = False
         self.sent_visit: str | None = None
+        self.capture_mode: str | None = None
         self.binding = 0
         self.revision: int | None = None
         self.lost = 0
@@ -360,6 +361,7 @@ class LiveBridge:
         wait: Callable[[float, threading.Event], bool] | None = None,
         boot_id: str | None = None,
         on_capture: Callable[[str, str, dict], None] | None = None,
+        capture_mode: Callable[[str, str, str | None], str] | None = None,
     ) -> None:
         self._command = list(command) if command else None  # None: abgeschaltet
         self._boot_id = uuid4().hex if boot_id is None else boot_id
@@ -368,6 +370,7 @@ class LiveBridge:
         self._spawn = spawn or _popen
         self._on_change = on_change or (lambda _kind, _match_id: None)
         self._on_capture = on_capture  # PK-19a: (match_id, command_id, capture_ref) nach angenommenem Kommando
+        self._capture_mode = capture_mode or (lambda _match_id, _visit_id, _previous: "on")
         self._wait = wait or (lambda seconds, stopped: stopped.wait(seconds))
         self._lock = threading.RLock()
         self._sync_lock = threading.RLock()  # Nach dem Sitzungslock: Bindung und Kommando atomar.
@@ -568,8 +571,7 @@ class LiveBridge:
                     "protect_visit": any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts)}
                 try:
                     run.post({"type": "bind", "binding": run.binding,
-                              "context": {"match_id": run.match_id, "visit_id": run.sent_visit,
-                                          "command_prefix": self._command_id(run, "")}})
+                              "context": self._worker_context(run, run.sent_visit)})
                     run.post({"type": "reference_recapture", "request_id": request_id,
                               "binding": run.binding, "confirmed": True})
                 except Exception as exc:
@@ -637,8 +639,7 @@ class LiveBridge:
                 # A bind changes no game state and never resets the known darts.
                 run.binding += 1
                 run.post({"type": "bind", "binding": run.binding,
-                          "context": {"match_id": run.match_id, "visit_id": run.sent_visit,
-                                      "command_prefix": self._command_id(run, "")}})
+                          "context": self._worker_context(run, run.sent_visit)})
 
     def _cancel_reference_timer(self):
         """Called under the bridge lock; cancel() also handles a not-yet-started timer."""
@@ -726,6 +727,7 @@ class LiveBridge:
                     run.match_id = match_id
                 if rearm:
                     run.sent_visit, run.revision = None, None
+                    run.capture_mode = self._capture_mode(match_id, view.current_visit_id, None)
                     if not run.source_start_failed and not run.blocked:
                         self._reason = ""
                     self._set_worker_mode(run, "rearm", context=self._worker_context(run, view.current_visit_id))
@@ -762,8 +764,8 @@ class LiveBridge:
         self._emit("live", attached)
         return True
 
-    def notify_changed(self, match_id: str) -> None:
-        self._sync_visit(match_id)
+    def notify_changed(self, match_id: str, *, refresh_captures: bool = False) -> None:
+        self._sync_visit(match_id, refresh_captures=refresh_captures)
 
     # ------------------------------------------------------------ Hilfen
 
@@ -819,7 +821,7 @@ class LiveBridge:
             return None
         return f"{self._boot_id}:{run.number}:{run.mode_binding}"
 
-    def _sync_visit(self, match_id: str | None = None) -> None:
+    def _sync_visit(self, match_id: str | None = None, *, refresh_captures: bool = False) -> None:
         with self._lock:
             if match_id is None:
                 match_id = self._attached
@@ -832,13 +834,22 @@ class LiveBridge:
             with self._lock:
                 run = self._run if self._attached == match_id else None
             view = session.state()
-            if run is not None and not run.retiring:
+            if refresh_captures:
+                # Ein zuvor entstandener Revisionswechsel gehört zum normalen Bindungspfad.
+                if (run is not None and not run.retiring and run.sent_visit == view.current_visit_id
+                        and view.status not in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN)):
+                    previous = run.capture_mode
+                    run.capture_mode = self._capture_mode(match_id, run.sent_visit, previous)
+                    if previous == "off" and run.capture_mode == "forced_by_test_mode":
+                        run.post({"type": "captures", "enabled": True})
+            elif run is not None and not run.retiring:
                 self._sync_binding(run, view)
             else:
                 self._reference_guarded(match_id, view)
 
     def _worker_context(self, run: _Run, visit_id: str | None) -> dict:
-        return {"match_id": run.match_id, "visit_id": visit_id, "command_prefix": self._command_id(run, "")}
+        return {"match_id": run.match_id, "visit_id": visit_id, "command_prefix": self._command_id(run, ""),
+                "captures": run.capture_mode in ("on", "forced_by_test_mode")}
 
     def _sync_binding(self, run: _Run, view) -> bool:
         """Unter Sitzungs- und Sync-Lock; eigene Revisionen werden in _forward übernommen."""
@@ -865,6 +876,7 @@ class LiveBridge:
             run.sent_visit = view.current_visit_id
             message = {"type": "reset_visit" if changed_visit else "bind", "binding": run.binding}
             if changed_visit:
+                run.capture_mode = self._capture_mode(run.match_id, run.sent_visit, None)
                 message["visit_id"] = run.sent_visit
             message["context"] = self._worker_context(run, run.sent_visit)
             run.post(message)

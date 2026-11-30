@@ -39,6 +39,16 @@ gespeichert und keine Board-Zeile gesendet. Ein Speicherfehler dieser Capture wi
 bei allen Captures: Fehler `testdaten`, `status.ready=false`, der Worker wertet in diesem
 Lauf nicht weiter (Exitcode 1); die betroffene Board-Zeile wird nicht gesendet.
 
+**DET-008:** Die Bridge setzt `context.captures` als booleschen Wert in `reset_visit`,
+`bind` und `rearm`. Mit `--test-data-dir` speichert der Worker automatische
+Dart- und Boardaufnahmen bei `true` sowie bei fehlendem Feld (ältere Bridge).
+Die ausdrückliche Leerbildaufnahme verwendet ihr Prüfarchiv. Der Server übernimmt
+die Diagnoseeinstellung ab dem nächsten Durchgang. Beim Einschalten des
+Bestätigungsmodus setzt die Bridge bei Bedarf `{"type":"captures","enabled":true}`.
+Das Flag gilt für folgende Bildsätze bei gleicher Bindung und laufender Leerbildprüfung.
+Der Match-Bericht enthält den letzten Aufnahmezustand
+(`off`, `on`, `forced_by_test_mode`) und die protokollierten Bindungszustände je Durchgang.
+
 Server an Worker:
 | `type` | Felder | Wirkung |
 |---|---|---|

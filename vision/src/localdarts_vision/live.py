@@ -358,18 +358,24 @@ class _Worker:
             self._emit({"type": "error", "binding": self._binding, "code": code, "message": message})
         self._note(f"{code}: {message}")
 
+    def _diagnostic_capture_enabled(self) -> bool:
+        # Ein Bildsatz kann vor dem Wechsel der Bindung bereits angefordert worden sein.
+        return (self._capture is not None and self._context.get("captures") is not False
+                and getattr(self, "_frame_context", {}).get("captures") is not False)
+
     def _send_events(self, events: list, *, drop_darts: bool) -> None:
+        capture = self._diagnostic_capture_enabled()
         with_dart = any(isinstance(e, DartDetected) for e in events)
         for event in events:
             if isinstance(event, DartDetected):
                 self._board_had_darts = True
                 if drop_darts or self._untrusted or not self._reference_confirmed:
-                    if self._capture is not None:
+                    if capture:
                         self._seq += 1
                         self._capture_dart(event, self._seq, disposition="discarded")
                     self._note("Dart verworfen (Rebinding, Ausfall oder Leerbild unbestätigt)")
                     continue
-                self._send_dart(event)
+                self._send_dart(event, capture=capture)
             elif isinstance(event, BoardChanged):
                 debug = getattr(self._machine, "board_debug", None)
                 diagnosis = json_value(event)
@@ -383,7 +389,7 @@ class _Worker:
                 capture_skipped = None
                 if event.board is not BoardObservation.UNBEKANNT:
                     self._ambiguity_episode = False  # LEER/BELEGT/TEILENTNAHME: Sperrepisode beendet
-                elif (self._capture is not None and event.evidence in AMBIGUITY_EVIDENCES
+                elif (capture and event.evidence in AMBIGUITY_EVIDENCES
                       and not self._ambiguity_episode and self._reference_confirmed):
                     # P1.2a: unbestätigt geht die Sperre nicht hinaus; sie verbraucht weder Capture noch Kontingent.
                     self._ambiguity_episode = True   # höchstens eine Capture je Sperrepisode
@@ -394,7 +400,7 @@ class _Worker:
                     else:
                         capture_skipped = AMBIGUITY_CAPTURE_LIMIT
                 capture_ref = None
-                if self._capture is not None and capture_board:
+                if capture and capture_board:
                     self._seq += 1
                     discarded = ((self._untrusted and event.board not in
                                   (BoardObservation.LEER, BoardObservation.UNBEKANNT)) or self._binding == 0
@@ -433,7 +439,7 @@ class _Worker:
                     self._leer_binding = self._binding
                     self._board_had_darts = False
 
-    def _send_dart(self, event: DartDetected) -> None:
+    def _send_dart(self, event: DartDetected, *, capture: bool) -> None:
         dart = event.dart
         quality = dart.quality
         if quality is not DartQuality.KEIN_TREFFER and dart.segment is None:
@@ -443,7 +449,7 @@ class _Worker:
                     "segment": dart.segment, "x_mm": _finite(dart.x_mm), "y_mm": _finite(dart.y_mm),
                     "spread_mm": _finite(dart.spread_mm), "wire_distance_mm": _finite(dart.wire_distance_mm),
                     "cameras": sorted(dart.used_cameras), "debug": json_value(dart)}
-        if self._capture is not None:
+        if capture:
             message["capture_ref"] = self._capture_dart(event, self._seq)
         self._emit(message)
 
@@ -540,6 +546,14 @@ class _Worker:
             else:
                 with self._lock:
                     self._calibration_command(message)
+        elif kind == "captures":
+            enabled = message.get("enabled")
+            if not isinstance(enabled, bool):
+                self._note("captures ohne boolesches enabled ignoriert")
+            elif self._async_input:
+                self._commands.put((kind, enabled))
+            else:
+                self._set_captures(enabled)
         elif kind == "reset_visit":
             binding, visit = message.get("binding"), message.get("visit_id")
             if not _is_int(binding) or not isinstance(visit, str):
@@ -557,8 +571,10 @@ class _Worker:
             self._note(f"unbekannter Typ {kind!r} ignoriert")
 
     def _input_rebind(self, binding: int, *, reset: bool, context: Any = None, mode: str | None = None) -> None:
-        context = {k: context[k] for k in ("match_id", "visit_id", "command_prefix")
-                   if isinstance(context, dict) and isinstance(context.get(k), str)}
+        raw = context if isinstance(context, dict) else {}
+        context = {k: raw[k] for k in ("match_id", "visit_id", "command_prefix") if isinstance(raw.get(k), str)}
+        if isinstance(raw.get("captures"), bool):
+            context["captures"] = raw["captures"]
         if not self._async_input:
             try:
                 self._rebind(binding, reset=reset, context=context, mode=mode)
@@ -603,6 +619,8 @@ class _Worker:
                 elif command[0] in ("calibrate", "activate_calibration"):
                     with self._lock:
                         self._calibration_command(command[1])
+                elif command[0] == "captures":
+                    self._set_captures(command[1])
                 else:
                     binding, reset, context, mode = command
                     self._rebind(binding, reset=reset, context=context, mode=mode, announced=True)
@@ -611,6 +629,10 @@ class _Worker:
             finally:
                 if reference_input:
                     self._finish_reference_input()
+
+    def _set_captures(self, enabled: bool) -> None:
+        with self._lock:
+            self._context["captures"] = enabled
 
     def _finish_reference_input(self) -> None:
         with self._rebind_lock:
@@ -1149,7 +1171,7 @@ class _Worker:
             self._last_error = None
             metadata = self._source_metadata()
             old_base = getattr(self._machine, "_base", {})
-            if self._capture is not None:
+            if self._diagnostic_capture_enabled():
                 self._capture_pair = {"before": dict(old_base),
                                       "after": {cid: frames[cid] for cid in self._calibrations},
                                       "before_at": self._base_at, "before_metadata": self._base_metadata,
