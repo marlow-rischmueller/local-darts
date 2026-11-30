@@ -2,8 +2,8 @@
 import pytest
 
 from test_live_bridge import Spawner, _app, _client, changed_binding, env, wait_for  # noqa: F401
-from test_reference_recapture import reference_timers, submit_reference  # noqa: F401
-from test_server_support import EVIL_ORIGIN, SAME, new_match
+from test_reference_recapture import reference_timers  # noqa: F401
+from test_server_support import EVIL_ORIGIN, SAME, new_match, seed_legacy_match
 
 
 CAPTURE = "/api/calibration/capture"
@@ -16,6 +16,16 @@ QUALITY = {"ok": True, "normal_rms_mm": 0.62, "cv_rms_mm": 0.85, "reason": None}
 def sent(proc, type_, job):
     wait_for(lambda: any(m["type"] == type_ and m["request_id"] == job["request_id"] for m in proc.sent))
     return next(m for m in proc.sent if m["type"] == type_ and m["request_id"] == job["request_id"])
+
+
+def complete_fit(client, proc, directory):
+    response = client.post(CAPTURE, json={"confirm_board_empty": True}, headers=SAME)
+    assert response.status_code == 202
+    job = response.json()
+    sent(proc, "calibrate", job)
+    proc.feed({"type": "calibration_result", "request_id": job["request_id"], "ok": True,
+               "dir": directory, "cameras": {"S20": QUALITY}, "reason": None})
+    wait_for(lambda: client.get("/api/live").json()["calibration_job"]["state"] == "done")
 
 
 def test_capture_success_and_activation_keep_worker_protocol(env):
@@ -76,12 +86,15 @@ def test_calibration_timeout_ignores_late_and_wrong_type_replies(env, reference_
 
 def test_worker_exit_fails_calibration_before_restart(env, reference_timers):
     env.start(attach=False)
+    fit = env.bridge.calibrate()
+    env.line({"type": "calibration_result", "request_id": fit["request_id"],
+              "ok": True, "dir": NEW, "cameras": {"S20": QUALITY}, "reason": None})
     job = env.bridge.activate_calibration(NEW)
     env.proc.end(1)
     wait_for(lambda: env.bridge.status()["calibration_job"]["state"] == "failed")
     result = env.bridge.status()["calibration_job"]
     assert result["request_id"] == job["request_id"] and "Worker" in result["reason"]
-    assert reference_timers.created[0].cancelled
+    assert reference_timers.created[-1].cancelled
     env.gate.release()
     wait_for(lambda: env.bridge.status()["run"] == 2 and env.bridge.status()["running"])
     assert env.bridge.status()["calibration_job"] == result
@@ -96,15 +109,13 @@ def test_bridge_refuses_capture_and_activation_while_bound(env):
     assert env.bridge.status()["calibration_job"] is None
 
 
-def test_reference_capture_cannot_overlap_a_running_calibration(env):
+def test_bridge_refuses_binding_during_calibration(env):
     env.start(attach=False)
     job = env.bridge.calibrate()
     sent(env.proc, "calibrate", job)
-    assert env.bridge.attach(env.mid)
-    binding = changed_binding(env.proc, env.mid, 0)
-    env.line({"type": "status", "ready": True, "binding": binding})
-    with pytest.raises(ValueError, match="Kalibrier"):
-        submit_reference(env, confirmed=True, base_revision=env.view().revision)
+    assert not env.bridge.attach(env.mid)
+    assert env.bridge.status()["attached_match"] is None
+    assert env.bridge.status()["calibration_job"] == job
 
 
 def test_match_bound_after_activation_records_only_fresh_worker_calibration(live_client):
@@ -113,6 +124,7 @@ def test_match_bound_after_activation_records_only_fresh_worker_calibration(live
     fresh = {"dir": NEW, "sha256": "b" * 64}
     proc.feed({"type": "status", "ready": False, "calibration": old})
     wait_for(lambda: client.get("/api/live").json()["calibration"] == old)
+    complete_fit(client, proc, NEW)
     job = client.post(ACTIVATE, json={"dir": NEW}, headers=SAME).json()
     sent(proc, "activate_calibration", job)
     proc.feed({"type": "calibration_activated", "request_id": job["request_id"],
@@ -133,6 +145,64 @@ def live_client(tmp_path):
     with _client(_app(tmp_path, spawner)) as client:
         wait_for(lambda: client.get("/api/live").json()["running"])
         yield client, spawner.procs[0]
+
+
+@pytest.mark.parametrize("activate", [False, True], ids=["capture", "activate"])
+def test_match_start_and_resume_are_blocked_until_calibration_timeout(live_client, reference_timers, activate):
+    client, proc = live_client
+    mid = seed_legacy_match(client, "legacy", ("Anna",))
+    if activate:
+        complete_fit(client, proc, NEW)
+        pending = client.post(ACTIVATE, json={"dir": NEW}, headers=SAME)
+    else:
+        pending = client.post(CAPTURE, json={"confirm_board_empty": True}, headers=SAME)
+    assert pending.status_code == 202
+    start = {"match_id": "replacement", "players": ["Ben"], "replace_match_ids": [mid]}
+    resume = f"/api/matches/{mid}/resume"
+    for path, body in (("/api/matches", start), (resume, {})):
+        response = client.post(path, json=body, headers=SAME)
+        assert response.status_code == 409
+        assert "Kalibrierauftrag läuft" in response.json()["message"]
+    assert client.get("/api/matches/replacement").status_code == 404
+    assert client.get(f"/api/matches/{mid}").json()["status"] == "LAEUFT"
+    assert client.get("/api/live").json()["attached_match"] is None
+    reference_timers.advance(599.9)
+    assert client.post(resume, json={}, headers=SAME).status_code == 409
+    reference_timers.advance(600)
+    assert client.get("/api/live").json()["calibration_job"]["state"] == "failed"
+    assert client.post(resume, json={}, headers=SAME).status_code == 200
+    assert client.get("/api/live").json()["attached_match"] == mid
+
+
+def test_activation_requires_latest_successful_fit_or_previous_directory(live_client, reference_timers):
+    client, proc = live_client
+    proc.feed({"type": "status", "ready": False, "calibration": {"dir": OLD, "sha256": "a" * 64}})
+    wait_for(lambda: client.get("/api/live").json()["calibration"])
+    assert client.post(ACTIVATE, json={"dir": NEW}, headers=SAME).status_code in (400, 409)
+    superseded, late = "2026-11-30_100000", "2026-11-30_130000"
+    complete_fit(client, proc, superseded)
+    complete_fit(client, proc, NEW)
+    pending = client.post(CAPTURE, json={"confirm_board_empty": True}, headers=SAME)
+    assert pending.status_code == 202
+    reference_timers.advance(600)
+    live = client.get("/api/live").json()
+    assert live["calibration_job"]["state"] == "failed"
+    proc.feed({"type": "calibration_result", "request_id": pending.json()["request_id"],
+               "ok": True, "dir": late, "cameras": {"S20": QUALITY}, "reason": None})
+    wait_for(lambda: client.get("/api/live").json()["counters"]["lines"] > live["counters"]["lines"])
+    for directory in (superseded, late, OLD):
+        assert client.post(ACTIVATE, json={"dir": directory}, headers=SAME).status_code in (400, 409)
+    assert not any(m["type"] == "activate_calibration" for m in proc.sent)
+
+    activation = client.post(ACTIVATE, json={"dir": NEW}, headers=SAME)
+    assert activation.status_code == 202
+    sent(proc, "activate_calibration", activation.json())
+    proc.feed({"type": "calibration_activated", "request_id": activation.json()["request_id"],
+               "ok": True, "dir": NEW, "reason": None})
+    wait_for(lambda: client.get("/api/live").json()["previous_calibration_dir"] == OLD)
+    rollback = client.post(ACTIVATE, json={"dir": OLD}, headers=SAME)
+    assert rollback.status_code == 202
+    assert sent(proc, "activate_calibration", rollback.json())["dir"] == OLD
 
 
 @pytest.mark.parametrize("body", [{}, {"confirm_board_empty": False}, {"confirm_board_empty": 1},
