@@ -92,6 +92,13 @@ def _read_report(folder: Path) -> dict[str, Any]:
     return json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
 
 
+def write_empty_set(folder: Path, captured: Mapping[str, list[np.ndarray]]) -> None:
+    for camera, frames in captured.items():
+        (folder / camera).mkdir(parents=True)
+        for index, image in enumerate(frames):
+            write_bytes_atomic(folder / camera / f"{index:02d}.png", encode_png(image), fsync=True)
+
+
 def run_calibrate(*, source_factory: Callable[[], FrameSource], start: Path, out: Path,
                   confirm_board_empty: bool, images: int = 8, interval: float = 1.0,
                   light: str | None = None, cameras: tuple[str, ...]) -> int:
@@ -116,10 +123,7 @@ def run_calibrate(*, source_factory: Callable[[], FrameSource], start: Path, out
         source.stop()
 
     folder = out / IMAGES_DIR
-    for camera, frames in captured.items():
-        (folder / camera).mkdir(parents=True)
-        for index, image in enumerate(frames):
-            write_bytes_atomic(folder / camera / f"{index:02d}.png", encode_png(image), fsync=True)
+    write_empty_set(folder, captured)
 
     results: dict[str, dict] = {}
     rejected = False
