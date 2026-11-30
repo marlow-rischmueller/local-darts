@@ -757,6 +757,7 @@ def test_active_calibration_identity_and_quality(make_worker, calibration_dir, a
     before = tree_state(chosen)
     worker = make_worker(extra_args=["--calibration-pointer", str(pointer)])
     worker.arm()
+    worker.wait_ready()
     status = next(line for line in worker.messages("status") if line["ready"])
     assert status["calibration"]["dir"] == chosen.name
     assert status["calibration"]["sha256"] == expected

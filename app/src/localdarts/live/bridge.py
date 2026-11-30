@@ -25,6 +25,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import BoardState, MatchStatus, ObserveBoard, Outcome, RecordDart, Source, parse_segment
+from localdarts.game.commands import BindCalibration
 
 log = logging.getLogger(__name__)
 
@@ -181,6 +182,7 @@ class _Run:
         self.stable = False
         self.blocked = False
         self.source_start_failed = False
+        self.calibration_match: str | None = None
         self.retiring = False
         self.standby = False
         self.mode_binding = 0
@@ -382,7 +384,7 @@ class LiveBridge:
                 "standby": self._command is not None and self._attached is None,
                 "reason": self._reason,
                 "cameras": dict(self._cameras),
-                "calibration": self._calibration,
+                "calibration": copy.deepcopy(self._calibration),
                 "attached_match": self._attached,
                 "counters": dict(self._counters),
                 "run": self._run_number,
@@ -616,13 +618,15 @@ class LiveBridge:
                     run.match_id = match_id
                 if rearm:
                     run.sent_visit, run.revision = None, None
-                    if not run.source_start_failed:
+                    if not run.source_start_failed and not run.blocked:
                         self._reason = ""
                     self._set_worker_mode(run, "rearm", context=self._worker_context(run, view.current_visit_id))
-                elif self._reason == "kein Spiel":
+                elif self._reason == "kein Spiel" and (run is None or not run.blocked):
                     self._reason = ""
             if run is not None:
                 self._sync_binding(run, view)
+                if not self._record_calibration(run, match_id, session):
+                    self._set_ready(run, False)
                 if rearm and view.armed and not self._reference_guarded(match_id, view):
                     self._mark_unknown(match_id, self._command_id(run, f"rearm:{run.mode_binding}"))
             if previous is None:
@@ -642,7 +646,7 @@ class LiveBridge:
             run = self._run
             if self._command is not None:
                 self._standby = True
-                if run is None or not run.source_start_failed:
+                if run is None or not (run.source_start_failed or run.blocked):
                     self._reason = "kein Spiel"
             self._board_evidence = None
             if run is not None and not run.standby:
@@ -901,7 +905,7 @@ class LiveBridge:
             self._finishing_run = None
         if retiring:
             return True
-        self._publish_status(reason="Worker beendet", cameras={}, notice="worker_ausfall")
+        self._publish_status(reason="Worker beendet", cameras={}, calibration="", notice="worker_ausfall")
         if target is not None:
             self._mark_unknown(target, self._command_id(run, "end"))
         return False
@@ -1020,22 +1024,69 @@ class LiveBridge:
         cameras = message.get("cameras", {})
         if not isinstance(ready, bool) or not isinstance(cameras, dict):
             raise _ProtocolError("status")
-        reason, calibration = _text(message, "reason"), _text(message, "calibration")
+        reason = _text(message, "reason")
+        calibration = message.get("calibration", "")
+        loaded = isinstance(calibration, dict) and "error" not in calibration
+        failed = isinstance(calibration, dict) and "error" in calibration
+        if loaded:
+            if (not isinstance(calibration.get("dir"), str) or not calibration["dir"]
+                    or not isinstance(calibration.get("sha256"), str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", calibration["sha256"])):
+                raise _ProtocolError("calibration")
+        elif failed:
+            reason = _text(calibration, "error")
+            calibration = {"error": reason}
+        else:
+            calibration = _text(message, "calibration")
         with self._lock:
-            if not self._status_matches_mode(run, message):
-                return
+            current_mode = self._status_matches_mode(run, message)
             mode_binding = run.mode_binding
-            ready = ready and not run.blocked and not run.standby
-            if run.standby:
-                if reason in ("", "kein Spiel"):
+            match_id = self._attached
+            if failed:
+                # Auswahl und Prüfung gehören zum Prozess, auch wenn die Spielmarke inzwischen weiter ist.
+                run.blocked = True
+                self._publish_status(reason=reason, cameras={}, calibration=calibration)
+            elif not current_mode:
+                if not loaded or isinstance(self._calibration, dict):
+                    return
+                self._publish_status(calibration=calibration)
+            else:
+                if run.blocked:
+                    reason, calibration = self._reason, self._calibration
+                elif run.standby and reason in ("", "kein Spiel"):
                     reason = self._reason if run.source_start_failed else "kein Spiel"
-            elif run.blocked:
-                reason = self._reason
-            fields = dict(reason=reason, cameras=cameras, calibration=calibration)
-            if ready and self._notice in ("worker_ausfall", "worker_fehler"):
-                fields["notice"] = None
-            self._publish_status(**fields)
-        self._set_ready(run, ready, mode_binding=mode_binding)
+                fields = dict(reason=reason, cameras=cameras, calibration=calibration)
+                if ready and not (run.blocked or run.standby) and self._notice in ("worker_ausfall", "worker_fehler"):
+                    fields["notice"] = None
+                self._publish_status(**fields)
+        if failed:
+            self._set_ready(run, False)
+            return
+        if loaded and match_id is not None:
+            session = self._session(match_id)
+            if session is not None:
+                with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+                    ready = self._record_calibration(run, match_id, session) and ready
+        if current_mode:
+            self._set_ready(run, ready and not (run.blocked or run.standby), mode_binding=mode_binding)
+
+    def _record_calibration(self, run: _Run, match_id: str, session) -> bool:
+        """Unter Sitzungs- und Sync-Lock, bevor Kameraereignisse zur Wertung kommen."""
+        with self._lock:
+            if (self._run is not run or run.blocked or self._attached != match_id
+                    or run.calibration_match == match_id):
+                return True
+            calibration = self._calibration
+        if not isinstance(calibration, dict) or "dir" not in calibration:
+            return True
+        if session.state().status in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN):
+            return True
+        command = BindCalibration(self._command_id(run, "calibration"), self._clock(),
+                                  calibration["dir"], calibration["sha256"])
+        if self._forward(match_id, session, command).status in ("ACCEPTED", "DUPLICATE"):
+            run.calibration_match = match_id
+            return True
+        return False
 
     def _status_matches_mode(self, run: _Run, message: dict) -> bool:
         binding = message.get("binding")

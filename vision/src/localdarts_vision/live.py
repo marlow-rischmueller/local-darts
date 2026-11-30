@@ -45,7 +45,9 @@ import cv2
 
 from . import __version__
 from .calibration import CalibrationError, compensate, load_calibrations
+from .calibration.active import calibration_status, select_calibration
 from .calibration.session import InsufficientDriftEvidence
+from .cameras.identity import REFERENCE_IMAGE
 from .detection import BoardChanged, BoardObservation, DartDetected, DartQuality, DetectionMachine
 from .detection import object_veto
 from .recording.format import decode_png
@@ -56,7 +58,6 @@ from .reference_recapture_motion import MotionFrameSet
 PROTOCOL = 1
 DEFAULT_DEVICES = (0, 1, 2)
 DEFAULT_FPS = 10.0
-REFERENCE_IMAGE = "board_reference.png"
 RETRY_ARM_S = 2.0        # frühester Abstand zweier Kompensationsversuche (Zeit der Quelle)
 ERROR_BACKOFF_S = 1.0    # Pause nach einem Quellenfehler
 WAIT_STATUS_S = 3.0      # so lange schweigt der Worker vor der ersten Bereitschaft, bevor er den Grund meldet
@@ -145,6 +146,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="Live-Worker: liest Kamerabilder, erkennt Darts und meldet sie als JSON Lines auf stdout.")
     parser.add_argument("--calibration-dir", required=True, type=Path,
                         help="Kalibrierverzeichnis mit <Kamera>/board.json und board_reference.png")
+    parser.add_argument("--calibration-pointer", type=Path,
+                        help="Optionaler active.json-Zeiger; fehlt er, gilt --calibration-dir")
     parser.add_argument("--devices", type=_parse_devices, default=list(DEFAULT_DEVICES),
                         help="Kameraindizes, kommagetrennt (Standard 0,1,2); sie werden per Bild zugeordnet")
     parser.add_argument("--fps", type=_positive, default=DEFAULT_FPS,
@@ -219,6 +222,7 @@ class _Worker:
         self._settle_since: float | None = None  # erster vollständiger Bildsatz seit letztem Generationswechsel
         self._settle_generations: dict = {}     # Kamera -> Generation beim Beginn der Einregelzeit
         self._calibration_text = "nicht geladen"
+        self._calibration: dict | None = None
         self._reset_session_state(standby=os.environ.get("LOCALDARTS_LIVE_MANAGED") == "1")
 
     def _reset_session_state(self, *, standby: bool = False) -> None:
@@ -320,8 +324,13 @@ class _Worker:
         if not force and key == self._status_key and now - self._status_sent < HEARTBEAT_S:
             return
         self._status_key, self._status_sent = key, now
+        calibration = self._calibration
+        if calibration is None:
+            calibration = self._calibration_text
+        elif "error" not in calibration:
+            calibration = {**calibration, "status": self._calibration_text}
         self._emit({"type": "status", "binding": self._binding, "ready": ready, "reason": reason, "cameras": cameras,
-                    "calibration": self._calibration_text})
+                    "calibration": calibration})
 
     def _error(self, code: str, message: str) -> None:
         if message != self._last_error:
@@ -750,13 +759,14 @@ class _Worker:
         try:
             self._load_calibration()
         except (CalibrationError, OSError, ValueError) as exc:
-            self._calibration_text = f"nicht geladen: {exc}"
-            self._status(False, f"Kalibrierung nicht verwendbar: {exc}")
+            reason = f"Kalibrierung nicht verwendbar: {exc}"
+            self._calibration = {"error": reason}
+            self._status(False, reason)
             self._stop.wait()
             return
         if len(self._calibrations) != len(self._args.devices):
             reason = f"Kalibrierung für {len(self._calibrations)} Kameras, aber {len(self._args.devices)} Geräte"
-            self._calibration_text = f"nicht verwendbar: {reason}"
+            self._calibration = {"error": reason}
             self._status(False, reason)
             self._stop.wait()
             return
@@ -794,12 +804,17 @@ class _Worker:
         self._loop(source)
 
     def _load_calibration(self) -> None:
-        calibrations = load_calibrations(self._args.calibration_dir)
+        directory, digest = select_calibration(Path(self._args.calibration_dir),
+                                               getattr(self._args, "calibration_pointer", None))
+        calibrations = load_calibrations(directory)
         if not calibrations:
-            raise CalibrationError(f"keine Kalibrierung in {self._args.calibration_dir}")
+            raise CalibrationError(f"keine Kalibrierung in {directory}")
         references = {}
-        for cid in calibrations:
-            path = Path(self._args.calibration_dir) / cid / REFERENCE_IMAGE
+        for cid, calibration in calibrations.items():
+            folder = Path(calibration.source).parent
+            if folder.name != cid:
+                raise CalibrationError(f"Kamera-ID {cid} passt nicht zum Ordner {folder.name}")
+            path = folder / REFERENCE_IMAGE
             try:
                 image = decode_png(path.read_bytes())
             except OSError as exc:
@@ -809,6 +824,8 @@ class _Worker:
                 raise CalibrationError(f"Objektprüfung nicht möglich (Kamera {cid}: "
                                        f"Referenzbild nicht dekodierbar: {path})")
             references[cid] = image
+        self._calibration = calibration_status(directory, digest, calibrations)
+        self._args.calibration_dir = directory
         self._calibrations, self._references = calibrations, references
         # Ein fehlerhafter Kontext sperrt die Aufnahme. Andere Kamerakontexte
         # lassen sich trotzdem vorbereiten und bleiben über rearm/standby gültig.

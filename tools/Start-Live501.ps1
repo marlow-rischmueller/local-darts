@@ -16,6 +16,7 @@ if (-not $DataRoot) {
 }
 $dataHome = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($DataRoot).TrimEnd('\', '/'))
 if (-not $CalibrationDir) { $CalibrationDir = Join-Path $env:USERPROFILE 'LocalDartsData\calibration\2026-11-06_abend' }
+$backupCalibrationDir = $CalibrationDir
 if (-not $LogDir) { $LogDir = Join-Path $DataRoot 'logs' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $startPlan = Get-StartPlan -Port $Port -OpenBrowser ([bool]$OpenBrowser) -LogDir $(if ($OpenBrowser -or $PSBoundParameters.ContainsKey('LogDir')) { $LogDir } else { '' }) -Stamp $stamp
@@ -32,23 +33,18 @@ try {
         '--data-root', $dataHome, '--port', "$Port")
     if ($Live) {
         if (-not (Test-Path -LiteralPath $visionPython -PathType Leaf)) { throw 'Vision-venv fehlt.' }
-        $CalibrationDir = (Resolve-Path -LiteralPath $CalibrationDir).Path
-        foreach ($cameraId in @('S15', 'S16', 'S20')) {
-            foreach ($fileName in @('board.json', 'board_reference.png')) {
-                if (-not (Test-Path -LiteralPath (Join-Path $CalibrationDir "$cameraId\$fileName") -PathType Leaf)) {
-                    throw "Kalibrierdatei fehlt: $cameraId\$fileName"
-                }
-            }
-        }
+        $calibrationPointer = Join-Path (Join-Path $dataHome 'calibration') 'active.json'
+        $backupCalibrationDir = Get-LiveCalibrationDirectory -Pointer $calibrationPointer -Fallback $CalibrationDir
         $arguments += @('--live', '--live-python', $visionPython,
             '--live-worker-arg=--calibration-dir', "--live-worker-arg=$CalibrationDir",
+            '--live-worker-arg=--calibration-pointer', "--live-worker-arg=$calibrationPointer",
             '--live-worker-arg=--test-data-dir', "--live-worker-arg=$(Join-Path $DataRoot 'captures')")
         Write-Host 'LIVE: Nur nach Bereitschaftsmeldung, Lichtring an und Board leer verwenden.'
     } else {
         Write-Host 'Manueller Oberflaechentest; Kameras bleiben geschlossen. Fuer Hardwaretest -Live verwenden.'
     }
     if ($Live -or $PSBoundParameters.ContainsKey('CalibrationDir')) {
-        $arguments += @('--calibration-dir', $CalibrationDir)
+        $arguments += @('--calibration-dir', $backupCalibrationDir)
     }
     Write-Host "Browser: http://127.0.0.1:$Port/"
     Write-Host "Testdaten: $DataRoot"
