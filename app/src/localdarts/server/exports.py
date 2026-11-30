@@ -16,11 +16,13 @@ _logger = logging.getLogger("localdarts.server")
 class Exports:
     """Ein Schreiber für beide Dateien mit höchstens einem wartenden Auftrag je Spiel."""
 
-    def __init__(self, store: EventStore, clock: Callable[[], float], report_dir: Path, confirmation_dir: Path) -> None:
+    def __init__(self, store: EventStore, clock: Callable[[], float], report_dir: Path, confirmation_dir: Path,
+                 *, camera_assignment: Path | None = None) -> None:
         self._store = store
         self._clock = clock
         self._report_dir = report_dir
         self._confirmation_dir = confirmation_dir
+        self._camera_assignment = camera_assignment
         # Die Condition schützt nur Aufträge und Status. SQLite und Datei-I/O laufen außerhalb.
         self._changed = threading.Condition()
         self._pending: dict[str, set[str]] = {}
@@ -117,13 +119,19 @@ class Exports:
             if not self._expired():
                 self._export_confirmation(match_id)
 
+    def build_report(self, events) -> dict:
+        document = report.build_report(events)
+        if reference := report.camera_assignment_reference(self._camera_assignment):
+            document["camera_assignment"] = reference
+        return document
+
     def _export_report(self, match_id: str) -> None:
         try:
             with self._store.read_snapshot() as snapshot:
                 events = snapshot.load_events(match_id)
             if self._expired():
                 return
-            document = report.build_report(events)
+            document = self.build_report(events)
             if report.save_report(self._report_dir, document, cancelled=self._expired):
                 self._finished(match_id, "report", "saved", events[-1].seq)
         except Exception:
