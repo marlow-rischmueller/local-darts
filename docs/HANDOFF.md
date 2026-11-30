@@ -347,4 +347,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   F3.6a: Worktree `.local/worktrees/f36a`, Branch `feature/f36a-kalibrierung`, Codex `01a22aff-8a02-7b82-8d46-fd40680d5315`, nur Tests `e4d89d7` (Umsetzung offen), Prompt `.local/prompts/f36a-impl-1.md`.
   F3.9: Worktree `.local/worktrees/f39`, Branch `feature/f39-bots`, Codex `01a22aff-8ae2-7f62-af73-07c16737f9af`, Tests `5440346` + WIP-Umsetzung (ungeprüft, Manager-Commit), Prompt `.local/prompts/f39-impl-1.md`.
 - 30.11. 07:10: Nutzer hat Codex-Reset selbst eingelöst → F3.6a/F3.9 in denselben Sessions fortgesetzt (Sol, Effort medium für Fortsetzung, Review high). Nutzervorgabe: Aufträge knapp/zielgenau, Limits sparen (Memory `codex-limit-sparsam`).
+- 30.11. 13:20: **E-100** (Nutzer): eine Codex-Session gleichzeitig, max. 2 Reviews/Paket, danach Auftrag schärfen/Manager-Diff.
+  F3.9: Codex `9b37573`, Reviews 1/2 (`01a22c4b…`), Manager-Fix `660cd0a` → **Merge `8600059`** (E-101).
+  F3.6a: Codex `e1f4596`, Review 1, Manager-Fix `f13f671` → **Merge `fc8965f`** (E-102). Gesamtsuiten laufen (`.local/verify-fc8965f/`).
 

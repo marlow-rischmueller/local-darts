@@ -600,3 +600,12 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   verworfen); Regressionstest vor dem Fix rot, danach grün. Kein drittes Codex-Review (E-100).
 - Verworfen: Tastatur während Bot-Visits ganz sperren (verhindert Korrekturen per Tastatur); Bot wartet auf UI-Zustand (Server kennt ihn nicht).
 
+## E-102 (30.11.2026, Manager, E-96/E-100): F3.6a nach Review 1 integriert
+- Review 1 (`.local/reviews/f36a-review-1.md`): B3 (eigene Regression: relatives `-CalibrationDir` nicht mehr aufgelöst) → Manager-Fix `f13f671`
+  mit Regressionstest (vorher rot). Übrige Befunde gewichtet:
+  - B1 (Datei zwischen Hashprüfung und Laden ersetzt) **selten** – setzt manuelles Überschreiben während des Worker-Starts voraus → Restrisiko.
+  - B2 (Sicherung nimmt Zeigerziel ohne Hashprüfung) Folge nur „Sicherung enthält nicht aktive Kalibrierung“, kein Datenverlust, kein
+    falscher Treffer; Zeigerwechsel im Betrieb gibt es erst mit F3.6b → dort Sicherungspfad aus dem Worker-Status ableiten.
+  - W1 (Drift-Empfehlung fehlt) bewusst: Worker liefert noch keine Driftauswertung im Status; Anzeige kommt mit F3.6b.
+- Kein weiteres Codex-Review (E-100: Rest per Manager-Diff).
+
