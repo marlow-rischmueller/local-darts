@@ -81,7 +81,7 @@ def test_meta_enables_mode_and_verdicts_are_recorded(client, tmp_path):
     assert row(document, "v0001-d1")["dart_model"] == "schwarz" and row(document, "v0001-d1")["throw_mode"] == "wurf"
     wait_for_export(client, mid, "confirmation")
     saved = json.loads(export_file(tmp_path, mid).read_text(encoding="utf-8"))
-    assert saved["schema"] == "localdarts.pk19a-confirmation/4"
+    assert saved["schema"] == "localdarts.pk19a-confirmation/5"
     assert row(saved, "v0001-d1")["replay_truth_class"] == "bestaetigt"
     assert r.json()["export_status"] in {"pending", "saved"}
     assert r.json()["export_saved"] == (r.json()["export_status"] == "saved")
@@ -210,6 +210,50 @@ def test_capture_link_ignored_while_mode_off(client):
 
 
 # --- Absturz / Neustart ----------------------------------------------------------------------
+@pytest.mark.parametrize("withdraw", [False, True], ids=["markiert", "zurueckgenommen"])
+def test_bouncer_export_and_annotations_survive_restart(tmp_path, withdraw):
+    with make(tmp_path) as c:
+        mid = new_match(c)["match_id"]
+        ok(dart(c, mid, "MISS", position=[0.0, 175.0]))
+        ok(dart(c, mid, "T20"))
+        enable(c, mid)
+        assert post(c, mid, {"type": "tip_position", "dart_id": "v0001-d1",
+                             "position": [0.0, 175.0]}).status_code == 200
+        before = post(c, mid, {"type": "dart_verdict", "dart_id": "v0001-d1", "verdict": "richtig"})
+        assert before.status_code == 200
+        baseline = before.json()["confirmation"]
+        assert post(c, mid, {"type": "bouncer", "dart_id": "v0001-d2"}).status_code == 400
+        body = {"type": "bouncer", "dart_id": "v0001-d1"}
+        marked = post(c, mid, body)
+        assert marked.status_code == 200, marked.text
+        version = marked.headers[conf.CONFIRMATION_VERSION]
+        assert version.startswith("localdarts.pk19a-confirmation/5:")
+        assert version != before.headers[conf.CONFIRMATION_VERSION]
+        document = marked.json()["confirmation"]
+        bounce = row(document, "v0001-d1")
+        assert bounce["bouncer"] is True and bounce["lage_ungueltig"] is True
+        assert bounce["verdict"] == "richtig" and bounce["confirmed_field"] == "MISS"
+        assert bounce["tip_position_mm"] is None and bounce["replay_truth_class"] == REPLAY_NC
+        assert bounce["detected_position_mm"] == [0.0, 175.0]
+        assert row(document, "v0001-d2") == row(baseline, "v0001-d2")
+        if withdraw:
+            result = post(c, mid, {**body, "aktiv": False})
+            assert result.status_code == 200, result.text
+            document = result.json()["confirmation"]
+            assert {**document, "generated_at": baseline["generated_at"]} == baseline
+        wait_for_export(c, mid, "confirmation")
+        saved = json.loads(export_file(tmp_path, mid).read_text(encoding="utf-8"))
+        assert {**saved, "generated_at": document["generated_at"]} == document
+    export_file(tmp_path, mid).unlink()
+    with make(tmp_path) as c:
+        wait_for_export(c, mid, "confirmation")
+        rebuilt = json.loads(export_file(tmp_path, mid).read_text(encoding="utf-8"))
+        assert {**rebuilt, "generated_at": saved["generated_at"]} == saved
+        stored = c.app.state.matches.store.load_annotations(mid)
+        expected = [("v0001-d1", {})] + ([("v0001-d1", {"aktiv": False})] if withdraw else [])
+        assert [(a.key, a.data) for a in stored if a.kind == "bouncer"] == expected
+
+
 def test_annotations_survive_restart_and_export_is_rebuilt(tmp_path):
     with make(tmp_path) as c:
         mid = new_match(c)["match_id"]

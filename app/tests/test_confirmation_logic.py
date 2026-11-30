@@ -56,7 +56,7 @@ def meta(d, **data):
 def test_empty_game_document_shape():
     d = driver()
     document = doc(d, [])
-    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/4"
+    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/5"
     assert document["match_id"] == MID
     assert document["meta"] == {"confirmation_mode": False, "throw_mode": None, "dart_model": None}
     assert document["darts"] == [] and document["ambiguities"] == []
@@ -123,9 +123,41 @@ def test_richtig_after_correction_confirms_corrected_field_and_keeps_correction_
     d.record("T20")
     d.correct("v0001-d1", "S1", position=(3.0, 3.0))
     a = ann(d, "dart_verdict", "v0001-d1", {"verdict": "richtig", "field": "S1", "source": "MANUELL"})
-    row = dart_row(doc(d, [a]), "v0001-d1")
+    document = doc(d, [a])
+    row = dart_row(document, "v0001-d1")
     assert row["verdict"] == "richtig" and row["confirmed_field"] == "S1"
     assert row["replay_truth_class"] == REPLAY_FIELD
+    assert {key: document["counts"][key] for key in ("richtig", "korrigiert", "korrigiert_gesamt", "darts")} == {
+        "richtig": 1, "korrigiert": 0, "korrigiert_gesamt": 1, "darts": 1,
+    }
+    assert row["bouncer"] is False and row["lage_ungueltig"] is False
+
+
+def test_corrected_total_includes_unclear_darts_and_excludes_removed_darts():
+    d = driver()
+    d.record("T20")
+    d.record("T20")
+    d.correct("v0001-d1", "S1")
+    d.correct("v0001-d2", "S2")
+    d.send(RemoveDart(d.new_id("rm"), 99.0, "v0001-d2", d.view.revision))
+    a = ann(d, "dart_verdict", "v0001-d1", {"verdict": "unklar", "field": "S1", "source": "MANUELL"})
+    counts = doc(d, [a])["counts"]
+    assert counts["unklar"] == 1 and counts["entfernt"] == 1 and counts["korrigiert"] == 0
+    assert counts["korrigiert_gesamt"] == 1
+
+
+def test_bouncer_position_cannot_form_a_dense_group():
+    d = driver()
+    d.record("MISS", position=(0.0, 175.0))
+    d.record("S1", position=(4.0, 168.0))
+    lock(d)
+    answer = ann(d, "ambiguity_answer", f"obs:{last_seq(d)}", {"further_dart": "nein"})
+    assert doc(d, [answer])["counts"]["dense_groups"]["value"] == 1
+    document = doc(d, [answer, ann(d, "bouncer", "v0001-d1", {})])
+    assert document["counts"]["darts"] == 2 and document["counts"]["dense_groups"]["value"] == 0
+    case = document["ambiguities"][0]
+    assert case["darts_booked_before"] == 2 and case["dense_group"] is False
+    assert [row["dart_id"] for row in case["stuck_darts"]] == ["v0001-d2"]
 
 
 def test_richtig_after_reset_of_correction_is_open_again():
@@ -470,7 +502,7 @@ def test_schema_version_three_documents_the_new_fields():
     d = driver()
     d.record("T20", position=(0.0, 103.0))
     document = doc(d, [])
-    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/4"
+    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/5"
     assert "darts_actual" in document["counts"]["definitions"]
     json.dumps(document, allow_nan=False)
 
@@ -721,10 +753,10 @@ def test_case_with_unknown_position_is_a_range_but_only_where_a_group_can_exist(
     assert counts["dense_groups"]["min"] == 0 and counts["dense_groups"]["max"] == 1
 
 
-def test_format_version_four_documents_the_basis():
+def test_format_documents_the_dense_group_basis():
     d = driver()
     document = doc(d, [])
-    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/4"
+    assert document["schema"] == SCHEMA == "localdarts.pk19a-confirmation/5"
     text = document["counts"]["definitions"]["dense_basis"]
     assert "nicht entfernte" in text and "Endstand" in text
 
