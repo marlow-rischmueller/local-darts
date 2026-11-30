@@ -36,7 +36,8 @@ from .data_dir_lock import lock_data_dir
 from .exports import Exports
 from .report import build_report, profile_statistics, report_filename, statistics_csv, statistics_from_events
 from .schemas import (
-    ANNOTATION, COMMAND, DeleteProfile, EmptyGuestName, NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
+    ANNOTATION, COMMAND, CalibrationActivateRequest, CalibrationCaptureRequest, DeleteProfile, EmptyGuestName,
+    NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
 )
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
@@ -380,7 +381,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def live_for_match(live: dict, match_id: str | None) -> dict:
         if match_id is not None and (not live["enabled"] or live["attached_match"] == match_id):
             return live
-        fields = ("enabled", "running", "ready", "standby", "reason", "cameras", "calibration")
+        fields = ("enabled", "running", "ready", "standby", "reason", "cameras", "calibration",
+                  "calibration_job", "previous_calibration_dir")
         return {field: live[field] for field in fields}
 
     def live_changed(kind: str, match_id: str | None) -> None:
@@ -399,6 +401,14 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     bridge = LiveBridge(settings.live_worker, matches.live_session, clock, spawn=live_spawn, on_change=live_changed,
                         on_capture=confirmations.link_capture)
+    # Der Kalibrierstart darf nicht zwischen Spielspeicherung und Worker-Bindung liegen.
+    binding_lock = threading.Lock()
+
+    def calibration_binding_conflict() -> JSONResponse | None:
+        if bridge.calibration_in_progress():
+            return JSONResponse({"detail": "calibration_in_progress",
+                                 "message": "Ein Kalibrierauftrag läuft. Bitte warte, bis er abgeschlossen ist."}, 409)
+
     if shutdown is not None:
         shutdown.worker_cleanup = bridge.kill_worker_without_job
 
@@ -529,11 +539,15 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.post("/api/matches")
     def create_match(body: Body) -> JSONResponse:
-        result = matches.create(_parse_body(NewMatch, body))
-        if isinstance(result, JSONResponse):
-            return result
-        bridge.start()
-        bridge.attach(result.match_id)
+        parsed = _parse_body(NewMatch, body)
+        with binding_lock:
+            if conflict := calibration_binding_conflict():
+                return conflict
+            result = matches.create(parsed)
+            if isinstance(result, JSONResponse):
+                return result
+            bridge.start()
+            bridge.attach(result.match_id)
         return JSONResponse(state_json(result), 201)
 
     @app.get("/api/matches/{match_id}")
@@ -639,10 +653,13 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.post("/api/matches/{match_id}/resume")
     def resume_match(match_id: str) -> JSONResponse:
-        response = matches.resume(match_id)
-        if response.status_code == 200:
-            bridge.start()
-            bridge.attach(match_id)
+        with binding_lock:
+            if conflict := calibration_binding_conflict():
+                return conflict
+            response = matches.resume(match_id)
+            if response.status_code == 200:
+                bridge.start()
+                bridge.attach(match_id)
         return response
 
     @app.get("/api/live")
@@ -652,6 +669,31 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.get("/api/live/snapshot")
     def live_snapshot() -> dict:
         return bridge.snapshot()
+
+    @app.post("/api/calibration/capture")
+    def calibration_capture(body: Body) -> JSONResponse:
+        try:
+            parsed = CalibrationCaptureRequest.model_validate_json(body)
+        except ValidationError:
+            raise HTTPException(400, "Bitte bestätigen, dass das Board leer ist.") from None
+        if not parsed.confirm_board_empty:
+            raise HTTPException(400, "Bitte bestätigen, dass das Board leer ist.")
+        try:
+            with binding_lock:
+                result = bridge.calibrate()
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return JSONResponse(result, 202)
+
+    @app.post("/api/calibration/activate")
+    def calibration_activate(body: Body) -> JSONResponse:
+        parsed = _parse_body(CalibrationActivateRequest, body)
+        try:
+            with binding_lock:
+                result = bridge.activate_calibration(parsed.dir)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return JSONResponse(result, 202)
 
     @app.post("/api/matches/{match_id}/reference-recapture")
     def reference_recapture(match_id: str, body: Body) -> JSONResponse:
