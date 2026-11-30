@@ -78,12 +78,13 @@ def test_statistics_credit_finishing_players_and_pool_team_visits_across_sets():
     assert game.view.sets == {"Rot": 1, "Blau": 0}
     assert game.view.legs == {"Rot": 0, "Blau": 0}
     assert game.view.set_number == 2
-    for visit in zip(("A2", "B2", "A1", "B1", "B2", "A1", "B1", "A2"), (
-        ("T20", "T20", "T20"), ("MISS",), ("T20", "T19", "D2"),
-        ("MISS",), ("MISS",), ("T20", "T20", "T20"), ("MISS",), ("T20", "T19", "D2"),
-    ), strict=True):
-        player, darts = visit
-        play_visit(game, player, *darts)
+    play_visit(game, "A2", "T20", "T20", "T20")
+    play_visit(game, "B2", "MISS")
+    play_visit(game, "A1", "T20", "T19", "D2")
+    play_visit(game, "B2", "MISS")
+    play_visit(game, "A1", "T20", "T20", "T20")
+    play_visit(game, "B1", "MISS")
+    play_visit(game, "A2", "T20", "T19", "D2")
     assert game.view.status is MatchStatus.BEENDET
     assert game.view.winner == "Rot"
     assert game.view.sets == {"Rot": 2, "Blau": 0}
