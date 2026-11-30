@@ -640,7 +640,7 @@ def test_sys_04_concurrent_writes_give_consistent_prefix_snapshots(tmp_path, mon
 
 # --- SYS-05: abgebrochene Sicherung ---------------------------------------------------------------
 def test_sys_05_aborted_b1_keeps_b0_restorable_and_retry_works(tmp_path):
-    """B0 gültig, B1 bricht beim Kopieren der Nebendateien ab: B0 bleibt, B1 als Fehlversuch, Wiederholung klappt."""
+    """B0 gilt weiter, B1 hinterlässt keine Dateien, Wiederholung klappt."""
     db = small_db(tmp_path)
     bdir = tmp_path / "b"
     b0 = create_backup(db, bdir, now=NOW, extra_files=extras(tmp_path), reason="pre-update")
@@ -648,7 +648,8 @@ def test_sys_05_aborted_b1_keeps_b0_restorable_and_retry_works(tmp_path):
         create_backup(db, bdir, now=NOW + timedelta(hours=1), extra_files=[extras(tmp_path)[0], tmp_path / "weg.json"])
     listing = list_backups(bdir)
     assert [i.path for i in listing.valid] == [b0.path]
-    assert len(listing.failed) == 1
+    assert listing.failed == ()
+    assert list(bdir.iterdir()) == [b0.path]
     assert verify_backup(b0.path).ok
     out = restore_backup(b0.path, tmp_path / "r")
     assert restored_events(out)
@@ -1119,7 +1120,8 @@ def test_revision_4_extra_changes_retry_whole_snapshot_at_most_three_times(
             create_backup(db, bdir, now=NOW, extra_files=[extra])
         assert len(calls) == 3
         listing = list_backups(bdir)
-        assert listing.valid == () and len(listing.failed) == 1
+        assert listing.valid == () and listing.failed == ()
+        assert not list(bdir.iterdir())
     else:
         result = create_backup(db, bdir, now=NOW, extra_files=[extra])
         assert len(calls) == 2
@@ -1277,28 +1279,27 @@ def test_revision_5_orphan_query_independent_of_foreign_key_pragma(tmp_path):
 # ==== aus test_backup_review_2.py (Review 2, PK-09) ====================
 # PK-09 Runde 3: Regressionen aus pk-09-review-2 und Managerfestlegungen.
 
-def stale_directory(path, monkeypatch):
+def stale_directory(path):
     # Feste Uhr und explizite mtime, ohne Sleeps oder Abhängigkeit von der Systemzeit.
-    monkeypatch.setattr(backup_module.time, "time", lambda: 2_000_000_000)
     os.utime(path, (1_000_000_000, 1_000_000_000))
 
 
-def owned_failed_attempt(db, root):
-    """Echten Fehlversuch erzeugen; dessen Markerformat bleibt Sache der Implementierung."""
-    with pytest.raises(BackupError):
-        create_backup(db, root, now=NOW, extra_files=[root / "missing.json"])
-    failed, = list_backups(root).failed
-    return failed.path
+def legacy_failed_attempt(root):
+    failed = root / "failed-legacy"
+    failed.mkdir(parents=True)
+    (failed / ".localdarts-backup-attempt").write_text("localdarts-backup-attempt-v1\n", encoding="utf-8")
+    (failed / "failure.txt").write_text("legacy failure", encoding="utf-8")
+    return failed
 
 
 @pytest.mark.parametrize("name", ["failed-private", "tmp-private"])
-def test_review_2_purge_preserves_unmarked_directories(tmp_path, monkeypatch, name):
+def test_review_2_purge_preserves_unmarked_directories(tmp_path, name):
     db = small_db(tmp_path)
     root = tmp_path / "backups"
     unrelated = root / name
     unrelated.mkdir(parents=True)
     (unrelated / "keep.txt").write_bytes(b"not a backup attempt")
-    stale_directory(unrelated, monkeypatch)
+    stale_directory(unrelated)
     before = tree_bytes(unrelated)
 
     result = create_backup(db, root, now=NOW)
@@ -1319,7 +1320,7 @@ def test_review_2_stage_failure_preserves_live_target_before_journal(
     target = root / name
     if owned:
         # Auch ein eigener Marker darf niemals die Loeschung des Ziels erlauben.
-        attempt = owned_failed_attempt(live / "localdarts.db", root)
+        attempt = legacy_failed_attempt(root)
         attempt.rename(target)
         for entry in live.iterdir():
             entry.rename(target / entry.name)
@@ -1327,7 +1328,7 @@ def test_review_2_stage_failure_preserves_live_target_before_journal(
     else:
         live.rename(target)
     (target / "outside-backup-scope.txt").write_bytes(b"must survive without safety copy")
-    stale_directory(target, monkeypatch)
+    stale_directory(target)
     before = tree_bytes(target)
     failure = OSError("injected staging failure")
     stages = []
@@ -1357,7 +1358,7 @@ def test_review_2_stage_failure_preserves_live_target_before_journal(
 def test_review_2_purge_preserves_marked_ancestor_of_source(tmp_path, monkeypatch):
     db = small_db(tmp_path)
     root = tmp_path / "root"
-    ancestor = owned_failed_attempt(db, root)
+    ancestor = legacy_failed_attempt(root)
     generation = create_backup(db, ancestor / "generations", now=NOW)
     _, target, _ = restore_case(tmp_path)
     before = tree_bytes(ancestor)

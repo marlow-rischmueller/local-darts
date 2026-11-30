@@ -3,11 +3,13 @@ param(
     [switch]$Transfer,
     [string]$Generation = '2026-11-07_live501',
     [string]$Destination = 'Z:\LocalDartsBackups\CustomDartSoftware',
-    [string]$DataRoot = (Join-Path $env:USERPROFILE 'LocalDartsData'),
+    [string]$DataRoot = '',
     [string]$CalibrationDir = '',
     [string]$LogDirectory = ''
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'LocalDarts.Common.ps1')
+if (-not $DataRoot) { $DataRoot = Get-LocalDartsDataRoot }
 $attemptLog = $null
 trap {
     if ($attemptLog) {
@@ -30,6 +32,13 @@ function Assert-NoReparseAncestors([string]$Path) {
 }
 if ($Generation -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$') { throw 'Ungueltiger Generationsname.' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+if ($Transfer) {
+    $database = Join-Path $DataRoot 'live501\app\localdarts.db'
+    Assert-NoReparseAncestors $database
+    if (-not (Test-Path -LiteralPath $database -PathType Leaf)) {
+        throw "Spieldatenbank fehlt unter $database. Mit -DataRoot den Datenstamm der Live-Spieldatenbank angeben."
+    }
+}
 if (-not $CalibrationDir) { $CalibrationDir = Join-Path $env:USERPROFILE 'LocalDartsData\calibration\2026-11-06_abend' }
 $sources = [ordered]@{ datasets = (Join-Path $DataRoot 'datasets'); calibration = $CalibrationDir }
 foreach ($optionalSource in @('captures', 'app\reports')) {
@@ -57,7 +66,6 @@ Set-Content -LiteralPath $attemptLog -Value ("START: " + [DateTimeOffset]::Now.T
 $destinationRoot = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Destination))
 if (-not (Test-Path -LiteralPath $destinationRoot -PathType Container)) { throw "Ziellaufwerk nicht erreichbar: $destinationRoot" }
 $target = [IO.Path]::GetFullPath([IO.Path]::Combine($Destination, $Generation))
-$database = Join-Path $DataRoot 'live501\app\localdarts.db'
 $staging = Join-Path $DataRoot "backup-staging\$Generation"
 foreach ($protectedPath in @($database, $staging)) {
     $protectedFull = [IO.Path]::GetFullPath($protectedPath).TrimEnd('\')
@@ -102,27 +110,27 @@ Set-Content -LiteralPath $failureFile -Value 'INCOMPLETE: Uebertragung/Hashpruef
 try {
     # Existing API uses SQLite backup(), including committed WAL content.
     # Its isolated local staging contains only this tool's generated snapshots.
-    Assert-NoReparseAncestors $database
-    if (Test-Path -LiteralPath $database -PathType Leaf) {
-        Assert-NoReparseAncestors $staging
-        $stagingOwner = Join-Path $staging '.localdarts-snapshot-staging'
-        $stagingText = "localdarts.sqlite-staging/1:$Generation"
-        if (Test-Path -LiteralPath $staging) {
-            if (-not (Test-Path -LiteralPath $stagingOwner -PathType Leaf) -or
-                (Get-Content -LiteralPath $stagingOwner -Raw).Trim() -ne $stagingText) {
-                throw 'Unbekanntes SQLite-Staging bleibt unveraendert.'
-            }
-            if (Get-ChildItem -LiteralPath $staging -Recurse -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) {
-                throw 'Verknuepfung im SQLite-Staging.'
-            }
-        } else {
-            New-Item -ItemType Directory -Path $staging | Out-Null
-            Set-Content -LiteralPath $stagingOwner -Value $stagingText -Encoding UTF8
+    Assert-NoReparseAncestors $staging
+    $stagingOwner = Join-Path $staging '.localdarts-snapshot-staging'
+    $stagingText = "localdarts.sqlite-staging/1:$Generation"
+    if (Test-Path -LiteralPath $staging) {
+        if (-not (Test-Path -LiteralPath $stagingOwner -PathType Leaf) -or
+            (Get-Content -LiteralPath $stagingOwner -Raw).Trim() -ne $stagingText) {
+            throw 'Unbekanntes SQLite-Staging bleibt unveraendert.'
         }
-        $previousPythonPath = $env:PYTHONPATH
-        try {
-            $env:PYTHONPATH = Join-Path $projectRoot 'app\src'
-            $snapshotCode = @'
+        if (Get-ChildItem -LiteralPath $staging -Recurse -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) {
+            throw 'Verknuepfung im SQLite-Staging.'
+        }
+    } else {
+        New-Item -ItemType Directory -Path $staging | Out-Null
+        Set-Content -LiteralPath $stagingOwner -Value $stagingText -Encoding UTF8
+    }
+    $previousPythonPath = $env:PYTHONPATH
+    try {
+        $python = Join-Path $projectRoot 'app\.venv\Scripts\python.exe'
+        if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw 'Python der App-venv fehlt.' }
+        $env:PYTHONPATH = Join-Path $projectRoot 'app\src'
+        $snapshotCode = @'
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -130,11 +138,14 @@ from localdarts.storage.backup import create_backup
 root = Path(sys.argv[2])
 print(create_backup(Path(sys.argv[1]), root, now=datetime.now().astimezone(), reason='network-copy').path)
 '@
-            $snapshot = & (Join-Path $projectRoot 'app\.venv\Scripts\python.exe') -c $snapshotCode $database $staging
-            if ($LASTEXITCODE -ne 0) { throw 'Konsistenter SQLite-Snapshot fehlgeschlagen.' }
-            $sources['database_snapshot'] = [string]$snapshot
-        } finally { $env:PYTHONPATH = $previousPythonPath }
-    }
+        try {
+            $snapshot = & $python -c $snapshotCode $database $staging
+        } catch {
+            throw "Python der App-venv konnte nicht gestartet werden: $_"
+        }
+        if ($LASTEXITCODE -ne 0 -or -not $snapshot) { throw 'Konsistenter SQLite-Snapshot fehlgeschlagen.' }
+        $sources['database_snapshot'] = [string]$snapshot
+    } finally { $env:PYTHONPATH = $previousPythonPath }
     $manifest = [ordered]@{ format = 'localdarts.copy-backup/1'; generation = $Generation; files = @(); sources = $sources; complete = $false }
     foreach ($entry in $sources.GetEnumerator()) {
         $sourcePath = (Resolve-Path -LiteralPath $entry.Value).Path

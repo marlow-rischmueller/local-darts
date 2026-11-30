@@ -428,3 +428,4 @@ def test_cli_preserves_configured_python_and_external_calibration_path(worker, m
     assert len(configured) == 1
     assert configured[0].data_dir == worker.data_dir
     assert configured[0].live_worker == expected
+    assert configured[0].calibration_dir == Path(calibration)

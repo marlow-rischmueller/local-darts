@@ -1,5 +1,10 @@
-# Gemeinsame Funktionen fuer Start-Live501.ps1 (Dot-Sourcing: . .\LocalDarts.Common.ps1).
+# Gemeinsame Funktionen fuer die LocalDarts-Werkzeuge (Dot-Sourcing: . .\LocalDarts.Common.ps1).
 # Startet selbst nichts.
+
+function Get-LocalDartsDataRoot {
+    if ($env:LOCALDARTS_DATA_DIR) { return $env:LOCALDARTS_DATA_DIR }
+    Join-Path $env:USERPROFILE 'LocalDartsData'
+}
 
 function Test-ServerHealthy {
     param([int]$Port)

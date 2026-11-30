@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from localdarts.storage import StorageError
+from localdarts.storage.backup_paths import plain_path
 
 
 class DataDirInUseError(StorageError):
@@ -17,7 +18,9 @@ def lock_data_dir(data_dir: Path) -> BinaryIO:
     data_dir = data_dir.resolve()
     try:
         data_dir.mkdir(parents=True, exist_ok=True)
-        handle = (data_dir / "server.lock").open("a+b")
+        path = data_dir / "server.lock"
+        plain_path(path)
+        handle = path.open("a+b")
     except OSError as exc:
         raise StorageError(f"Datenstamm-Sperrdatei nicht zu öffnen ({data_dir}): {exc}") from exc
     try:
