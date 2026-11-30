@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, BinaryIO
@@ -36,7 +36,8 @@ from .data_dir_lock import lock_data_dir
 from .exports import Exports
 from .report import camera_assignment_path, profile_statistics, report_filename, statistics_csv, statistics_from_events
 from .schemas import (
-    ANNOTATION, COMMAND, CalibrationActivateRequest, CalibrationCaptureRequest, DeleteProfile, EmptyGuestName,
+    ANNOTATION, COMMAND, CalibrationActivateRequest, CalibrationCaptureRequest, DeleteProfile,
+    DiagnosticCaptureSetting, EmptyGuestName,
     NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
 )
 from .security import SecurityMiddleware
@@ -119,7 +120,8 @@ class Matches:
         with self._lock:
             self.view(match_id)  # Unknown match returns 404, never an empty report.
             events = self.store.load_events(match_id)
-        return self.exports.build_report(events)
+            capture_history = self.store.diagnostic_capture_history(match_id)
+        return self.exports.build_report(events, capture_history)
 
     def statistics(self, match_id: str) -> dict:
         with self._lock:
@@ -374,10 +376,28 @@ def create_app(
 def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Callable | None,
                 store: EventStore, data_dir_lock: BinaryIO, shutdown: Shutdown | None,
                 backups: Backups, backup_interval: float) -> FastAPI:
+    camera_assignment = camera_assignment_path(settings.live_worker)
+    captures_available = camera_assignment is not None
     exports = Exports(store, clock, settings.data_dir / "reports", settings.data_dir / EXPORT_DIR,
-                      camera_assignment=camera_assignment_path(settings.live_worker))
+                      camera_assignment=camera_assignment)
     matches = Matches(store, Hub(), clock, exports)
     confirmations = Confirmations(store, clock, lambda match_id: exports.request(match_id, report_changed=False))
+
+    def capture_mode(match_id: str, visit_id: str, previous: str | None) -> str:
+        forced = captures_available and confirmations.mode_on(match_id)
+        mode = "forced_by_test_mode" if forced else previous or "off"
+        try:
+            if previous is None:
+                history = store.diagnostic_capture_history(match_id, visit_id)
+                previous = history[-1]["mode"] if history else None
+                if not forced and captures_available:
+                    mode = previous or ("on" if store.diagnostic_captures() else "off")
+            if mode != previous:
+                store.record_diagnostic_capture_binding(match_id, visit_id, mode, clock())
+                exports.request(match_id)
+        except _STORE_ERRORS:
+            logging.getLogger("localdarts.server").exception("Aufnahmemodus für Spiel %s nicht speicherbar", match_id)
+        return mode
 
     def live_for_match(live: dict, match_id: str | None) -> dict:
         if match_id is not None and (not live["enabled"] or live["attached_match"] == match_id):
@@ -402,7 +422,7 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
                 matches.hub.publish(match_id, {"type": "live", "live": live_for_match(live, match_id)})
 
     bridge = LiveBridge(settings.live_worker, matches.live_session, clock, spawn=live_spawn, on_change=live_changed,
-                        on_capture=confirmations.link_capture)
+                        on_capture=confirmations.link_capture, capture_mode=capture_mode)
     # Der Kalibrierstart darf nicht zwischen Spielspeicherung und Worker-Bindung liegen.
     binding_lock = threading.Lock()
 
@@ -486,6 +506,18 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.get("/api/health")
     def health() -> dict:
         return {"status": "ok", "write_failed": matches.write_failed(), "backup_failed": backups.failed}
+
+    @app.get("/api/settings/diagnostic-captures")
+    def get_diagnostic_capture_setting() -> dict:
+        return {"diagnostic_captures": store.diagnostic_captures(), "available": captures_available}
+
+    @app.put("/api/settings/diagnostic-captures")
+    def put_diagnostic_capture_setting(body: Body) -> dict:
+        enabled = _parse_body(DiagnosticCaptureSetting, body).diagnostic_captures
+        if enabled and not captures_available:
+            raise HTTPException(409, "capture_directory_unavailable")
+        store.set_diagnostic_captures(enabled)
+        return {"diagnostic_captures": enabled, "available": captures_available}
 
     @app.get("/api/backups")
     def backups_status() -> dict:
@@ -618,8 +650,14 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             parsed = ANNOTATION.validate_json(body)
         except ValidationError:
             raise _invalid() from None
+        mode_change = (captures_available and parsed.type == "meta"
+                       and "confirmation_mode" in parsed.model_fields_set)
         try:
-            status, document, version = confirmations.apply(match_id, parsed)
+            # Keine alte Bindung zwischen dem Aktivieren und dem Senden der neuen akzeptieren.
+            with matches._lock if mode_change else nullcontext():
+                status, document, version = confirmations.apply(match_id, parsed)
+                if mode_change:
+                    bridge.notify_changed(match_id, refresh_captures=True)
         except ConfirmationError as exc:
             if exc.not_found:
                 raise HTTPException(404, exc.reason) from None
