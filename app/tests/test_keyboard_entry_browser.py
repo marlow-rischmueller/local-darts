@@ -157,6 +157,7 @@ def test_player_change_cancels_pending_correction_digit(page, server):
     })["state"]
     assert advanced["current_player"] == "Ben"
     page.wait("document.querySelector('.card.active .name')?.textContent.startsWith('Ben')")
+    type_key(page, "4")  # Rest von "14": darf nicht als S4 für Ben gebucht werden (Review 2 B2)
     time.sleep(2.1)
     assert page.js("window.__posts") == []
     assert "Eingabe:" not in page.js("document.getElementById('pad-hint').textContent")

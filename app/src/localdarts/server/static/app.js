@@ -41,6 +41,7 @@ const app = {
   multiplier: 1,
   keys: keyEntryInit(),  // F3.8a: Tastatureingabe (logic.js keyEntry)
   keyTimer: null,
+  keySwallowUntil: 0,  // F3.9: Restziffern einer beim Visitwechsel verworfenen Eingabe ignorieren
   correcting: null,
   manualAdd: null,   // F3.1a: Index (0-2) des Dartfelds, das per Board nachgetragen wird
   inputVisit: null,
@@ -234,6 +235,7 @@ function applyState(state) {
   if (!state || state.match_id !== app.matchId) return;
   if (app.state && state.revision < app.state.revision) return;
   if (app.state && app.state.current_visit_id !== state.current_visit_id) {
+    if (app.keys.digit !== null) app.keySwallowUntil = Date.now() + KEY_ENTRY_WAIT_MS;
     clearKeyTimer();
     app.keys = keyEntryInit();
   }
@@ -1170,6 +1172,12 @@ function onKeyDown(ev) {
   const result = dispatchCorrection({ type: "key", key: ev.key, shift: ev.shiftKey });
   if (result.handled) { ev.preventDefault(); ev.stopPropagation(); return; }
   if (keyEntryAllowed(ev)) {
+    if (/^[0-9]$/.test(ev.key) && Date.now() < app.keySwallowUntil) {
+      app.keySwallowUntil = Date.now() + KEY_ENTRY_WAIT_MS;
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     const r = keyEntry({ ...app.keys, multiplier: app.multiplier }, ev.key, Date.now(), ev);
     if (r.action.type !== "none") { ev.preventDefault(); ev.stopPropagation(); }
     applyKeyEntry(r);
