@@ -16,6 +16,7 @@ function control(textContent = "") {
     children: [],
     events: {},
     attributes: new Map(),
+    classList: { toggle() {} },
     replaceChildren(...children) { this.children = children; },
     addEventListener(name, fn) { this.events[name] = fn; },
     setAttribute(name, value) { this.attributes.set(name, value); },
@@ -158,7 +159,10 @@ function assertRefused($, label) {
   assert.equal(slot.value, ANNA.profile_id);
   assert.equal($("profile-error-2").textContent, label);
   assert.equal(slot.attributes.get("aria-invalid"), "true");
-  assert.ok(controls.every((id) => !$(id).disabled));
+  assert.equal($("start-play").disabled, false);
+  assert.equal($("start-last").disabled, false);
+  assert.equal($("start-preferred").disabled, true);
+  assert.equal($("start-preferred").hidden, true);
 }
 
 const both = [{ slot: 1, guest_name: "Gast" }, { slot: 2, profile_id: ANNA.profile_id }];

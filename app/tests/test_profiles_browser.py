@@ -35,6 +35,36 @@ def started_config(page, server):
     return call(server, "GET", f"/api/matches/{mid}/config")
 
 
+def test_start_actions_prioritize_the_last_lineup_and_hide_unavailable_profile_rules(page, server):
+    anna = call(server, "POST", "/api/profiles", {"name": "Anna"})
+    open_start(page, server)
+    visible_actions = """[...document.querySelectorAll('.setup-actions button')]
+        .filter(button => button.getClientRects().length)
+        .map(button => [button.id, button.classList.contains('primary')])"""
+    assert page.js(visible_actions) == [["start-play", True], ["profiles-open", False]]
+
+    set_field(page, "#new [name=profile1]", "bot:60")
+    assert page.js(visible_actions) == [["start-play", True], ["profiles-open", False]]
+    set_field(page, "#new [name=profile1]", anna["profile_id"])
+    assert page.js(visible_actions) == [
+        ["start-play", True], ["start-preferred", False], ["profiles-open", False],
+    ]
+    set_field(page, "#new [name=p2]", "Ben")
+    page.click("#start-play")
+    started_config(page, server)
+
+    page.click("#go-home")
+    page.wait("!document.getElementById('start').hidden && document.getElementById('start-last').getClientRects().length")
+    assert page.js(visible_actions)[:2] == [["start-last", True], ["start-play", False]]
+    assert page.js("""(() => {
+        const button = document.getElementById('start-last');
+        const summary = document.getElementById(button.getAttribute('aria-describedby'));
+        const buttonRect = button.getBoundingClientRect();
+        const summaryRect = summary.getBoundingClientRect();
+        return summaryRect.height > 0 && summaryRect.top >= buttonRect.bottom && summary.textContent.trim();
+    })()""") == "Anna, Ben · 501 · Double Out"
+
+
 def test_team_cards_share_score_and_last_setup_restores_membership_after_rename(page, server):
     anna = call(server, "POST", "/api/profiles", {"name": "Anna"})
     open_start(page, server)
@@ -99,7 +129,7 @@ def test_mobile_profile_creation_mixed_start_and_last_setup_after_rename(page, s
 
     call(server, "PATCH", f"/api/profiles/{anna['profile_id']}", {"name": "Annika"})
     open_start(page, server, "?reload=last")
-    page.wait("!document.getElementById('start-last').disabled")
+    page.wait("document.getElementById('start-last').getClientRects().length && !document.getElementById('start-last').disabled")
     page.click("#start-last")
     page.wait("document.getElementById('replace-confirm').open")
     page.click("#replace-confirm-yes")
@@ -124,7 +154,7 @@ def test_tv_preference_quickstart_and_archive_check(page, server):
     page.wait("document.querySelectorAll('#new [name=profile1] > option').length === 3")
     set_field(page, "#new [name=profile2]", ben["profile_id"])
     set_field(page, "#new [name=profile3]", anna["profile_id"])
-    page.wait("!document.getElementById('start-preferred').disabled")
+    page.wait("document.getElementById('start-preferred').getClientRects().length && !document.getElementById('start-preferred').disabled")
     page.js("document.getElementById('start-preferred').focus()")
     assert page.js("document.activeElement.id") == "start-preferred"
     page.cdp("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13, text="\r")
@@ -247,15 +277,15 @@ def assert_empty_guest_slot(page, request_index):
 
 
 def test_last_setup_with_whitespace_guest_is_rejected_at_the_original_slot(page, server):
-    open_start(page, server)
     # Der GET liefert dieselbe Aufstellung wie ein Altlog. Der POST geht an den echten lokalen Server.
     legacy_setup = {"players": ["Anna ", "   ", "Ben"], "start_score": 501, "in_rule": "STRAIGHT",
                     "out_rule": "DOUBLE", "legs_to_win_set": 1, "sets_to_win_match": 1}
-    page.js("""(() => {
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""(() => {
       const fetchServer = window.fetch;
       window.fetch = (url, init) => url === '/api/match-setup/last'
         ? Promise.resolve(new Response(JSON.stringify(LEGACY))) : fetchServer(url, init);
     })()""".replace("LEGACY", json.dumps(legacy_setup)))
+    open_start(page, server)
     watch_match_posts(page)
     page.click("#start-last")
     assert_empty_guest_slot(page, 0)

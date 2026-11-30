@@ -111,6 +111,31 @@ def test_display_options_apply_and_survive_reload(page, server):
     assert call(server, "GET", f"/api/matches/{mid}") == before_state  # Optionen ändern keinen Spielstand
 
 
+def test_header_contrast_toggle_shares_the_saved_display_setting(page, server):
+    page.goto(f"{server}/")
+    page.wait("!document.getElementById('profiles-open').disabled")
+    toggle = "document.getElementById('contrast-toggle')"
+    pressed = f"{toggle}.getAttribute('aria-pressed')"
+    contrast = "document.documentElement.classList.contains('hc')"
+    checked = "document.getElementById('opt-contrast').checked"
+    dialog_open = "document.getElementById('display-dialog').open"
+    assert page.js(f"{toggle} === document.getElementById('display-open').nextElementSibling && "
+                   f"{toggle}.getClientRects().length > 0 && {pressed} === 'false'")
+
+    page.click("#contrast-toggle")
+    assert page.js(f"{contrast} && !{dialog_open} && {pressed} === 'true'")
+    page.goto(f"{server}/?reload=contrast")
+    page.wait(f"location.search === '?reload=contrast' && {contrast} && {pressed} === 'true'")
+    page.click("#display-open")
+    assert page.js(f"{dialog_open} && {checked}")
+    page.click("#opt-contrast")
+    assert page.js(f"!{contrast} && {pressed} === 'false'")
+    page.click("#display-close")
+    page.goto(f"{server}/?reload=contrast-off")
+    page.wait("location.search === '?reload=contrast-off' && !document.getElementById('profiles-open').disabled")
+    assert page.js(f"!{contrast} && {pressed} === 'false'")
+
+
 def test_default_options_without_storage(page, server):
     mid = game(server)
     page.goto(f"{server}/?match={mid}")

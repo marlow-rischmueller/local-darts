@@ -1505,11 +1505,9 @@ function renderBoard() {
   // touch-action: none nur, solange es ziehbare Marker gibt; sonst scrollt das Board normal mit.
   const draggable = grabbableMarkers().length > 0;
   svg.classList.toggle("has-markers", draggable);
-  const scrollTip = draggable ? " Zum Scrollen am Telefon am Rand neben dem Board wischen." : "";
-  $("board-hint").textContent = (app.manualAdd !== null ? `${manualAddHint(app.manualAdd)}. Escape bricht ab.`
-    : app.correcting
-    ? "Position korrigieren: Treffer ziehen, mit den Pfeiltasten verschieben (Umschalt: grob; Enter bestätigt, Escape bricht ab) oder auf das Board klicken. Die Rohposition bleibt gespeichert."
-    : "Treffer auf dem Board ziehen oder Dart 1–3 auswählen und auf das Board klicken. Die Rohposition bleibt gespeichert.") + scrollTip;
+  $("board-hint").textContent = app.manualAdd !== null ? `${manualAddHint(app.manualAdd)}. Escape bricht ab.`
+    : app.correcting ? "Treffer ziehen oder auf das gewünschte Feld klicken."
+    : "Treffer ziehen oder Dart 1–3 auswählen und auf das Board klicken.";
   reconcileCorrection();
 }
 
@@ -1732,6 +1730,8 @@ function applyDisplay() {
   const system = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const plan = displayPlan(displayOptions, system);
   for (const name of ["fs-125", "fs-150", "hc", "rm"]) root.classList.toggle(name, plan.classes.includes(name));
+  $("contrast-toggle").setAttribute("aria-pressed", String(displayOptions.highContrast));
+  $("opt-contrast").checked = displayOptions.highContrast;
   compactSticky = false;
 }
 
@@ -1764,11 +1764,15 @@ async function openRules() {
 
 function openDisplay() {
   $("opt-font").value = String(displayOptions.fontPercent);
-  $("opt-contrast").checked = displayOptions.highContrast;
   $("opt-motion").value = displayOptions.reducedMotion === null ? "auto" : displayOptions.reducedMotion ? "on" : "off";
   syncSegments($("opt-font"));
   syncSegments($("opt-motion"));
   $("display-dialog").showModal();
+}
+
+function saveDisplay() {
+  storageSet(DISPLAY_KEY, JSON.stringify(displayOptions));
+  applyDisplay();
 }
 
 function changeDisplay() {
@@ -1777,8 +1781,7 @@ function changeDisplay() {
     fontPercent: Number($("opt-font").value), highContrast: $("opt-contrast").checked,
     reducedMotion: motion === "auto" ? null : motion === "on",
   }));
-  storageSet(DISPLAY_KEY, JSON.stringify(displayOptions));
-  applyDisplay();
+  saveDisplay();
 }
 
 function setupHelpAndDisplay() {
@@ -1787,6 +1790,10 @@ function setupHelpAndDisplay() {
   $("rules-open").addEventListener("click", openRules);
   $("rules-close").addEventListener("click", () => $("rules-dialog").close());
   $("display-open").addEventListener("click", openDisplay);
+  $("contrast-toggle").addEventListener("click", () => {
+    displayOptions.highContrast = !displayOptions.highContrast;
+    saveDisplay();
+  });
   $("display-close").addEventListener("click", () => $("display-dialog").close());
   for (const id of ["opt-font", "opt-contrast", "opt-motion"]) $(id).addEventListener("change", changeDisplay);
   if (typeof addEventListener === "function") {
