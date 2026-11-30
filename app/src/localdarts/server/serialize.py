@@ -12,7 +12,17 @@ def to_json(value):
     if isinstance(value, Segment):
         return value.code
     if is_dataclass(value):
-        return {field.name: to_json(getattr(value, field.name)) for field in fields(value)}
+        members = fields(value)
+        wire_fields = getattr(value, "wire_fields", None)
+        if wire_fields is not None:
+            by_name = {field.name: field for field in members}
+            members = (by_name[name] for name in wire_fields)
+        result = {}
+        for field in members:
+            item = getattr(value, field.name)
+            if item is not None or not field.metadata.get("omit_none"):
+                result[field.name] = to_json(item)
+        return result
     if isinstance(value, dict):
         return {key: to_json(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
@@ -21,11 +31,4 @@ def to_json(value):
 
 
 def state_json(view: MatchView) -> dict:
-    state = to_json(view)
-    if view.profiles is None:
-        state.pop("profiles")
-    if view.bot_levels is None:
-        state.pop("bot_levels")
-    if view.teams is None:
-        state.pop("teams")
-    return state
+    return to_json(view)

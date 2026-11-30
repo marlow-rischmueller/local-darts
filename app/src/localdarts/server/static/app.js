@@ -13,8 +13,6 @@ const BANNERS = {
   SIEGER: "Sieger",
   RECOVERY: "Wiederherstellung: Board prüfen, dann fortsetzen",
   PAUSE: "Pause: Automatik angehalten",
-  BUST_VORLAEUFIG: "Überworfen (vorläufig)",
-  CHECKOUT_VORLAEUFIG: "Checkout (vorläufig): noch kein Sieg",
 };
 const WARNINGS = {
   historischer_konflikt: "Historischer Konflikt",
@@ -495,7 +493,7 @@ async function send(build, lockKey, cooldownMs = 0) {
   } else if (res.code === 409 && d.reason === "resume_required") {
     show($("notice"), "Spiel muss zuerst fortgesetzt werden.");
   } else {
-    show($("notice"), `Abgelehnt: ${d.reason || d.detail || res.code}`);
+    show($("notice"), d.message || `Abgelehnt: ${d.reason || d.detail || res.code}`);
   }
   render();
   return res.code === 200;
@@ -648,6 +646,8 @@ function render() {
     .some((node) => node.tagName.toLowerCase() === "button" && !node.hidden && !node.disabled);
   const vm = viewModel(app.state, app.previousState, app.live, { canRecaptureEmpty, stats: app.stats });
   app.vm = vm;
+  const ended = vm.status === "BEENDET" || vm.status === "ABGEBROCHEN";
+  const canCorrectAtEnd = ended && correctionAllowed();
   $("start").hidden = true;
   $("game").hidden = false;
   $("go-home").hidden = false;
@@ -657,7 +657,9 @@ function render() {
   if ($("turn-status").textContent !== vm.turnStatus) $("turn-status").textContent = vm.turnStatus;
 
   const banner = $("banner");
-  const text = vm.banner === "SIEGER" ? `Sieger: ${vm.winner}` : BANNERS[vm.banner];
+  const text = vm.banner === "SIEGER" ? `Sieger: ${vm.winner}`
+    : vm.banner === "UNENTSCHIEDEN" ? vm.presentation.draw_label
+    : BANNERS[vm.banner] || vm.presentation.provisional?.banner || vm.presentation.provisional?.text;
   show(banner, text);
   banner.dataset.kind = vm.banner || "";
 
@@ -679,10 +681,12 @@ function render() {
       appendPlayerName(head, p.name, p.active);
     }
     card.append(head, el("div", "rest", String(p.rest)));
-    card.append(el("div", "legs", `Legs ${p.legs} · Sets ${p.sets} · ${p.average || "Ø –"}`)); // Platz von Anfang an reserviert (kein Layoutsprung)
+    const detail = vm.presentation.cards?.[p.name]?.detail;
+    card.append(el("div", "legs", [detail, p.average || "Ø –"].filter(Boolean).join(" · ")));
     if (p.active && vm.checkout) {
-      const hint = el("div", "checkout", `Checkout: ${vm.checkout.text}`);
-      hint.dataset.checkout = vm.checkout.segments.join(" ");
+      const label = vm.presentation.goal_label;
+      const hint = el("div", "checkout", label ? `${label}: ${vm.checkout.text}` : vm.checkout.text);
+      if (vm.checkout.segments.length) hint.dataset.checkout = vm.checkout.segments.join(" ");
       card.append(hint);
     }
     box.append(card);
@@ -693,7 +697,7 @@ function render() {
   const focusedSlot = document.activeElement && document.activeElement.dataset
     ? document.activeElement.dataset.slot : undefined;
   slots.replaceChildren();
-  const addInfo = manualAddInfo(vm.visit.slots, correctionAllowed() && !app.correcting, app.manualAdd);
+  const addInfo = manualAddInfo(vm.visit.slots, !ended && correctionAllowed() && !app.correcting, app.manualAdd);
   app.manualAdd = addInfo.selected;
   vm.visit.slots.forEach((s, i) => {
     const li = el("li");
@@ -706,7 +710,12 @@ function render() {
     const marks = [];
     if (!s.empty) marks.push(s.source === "MANUELL" ? "manuell ergänzt" :
       `${s.corrected ? "manuell bestätigt; Automatik: " : ""}${s.uncertain ? "UNSICHER" : "SICHER"}`);
-    if (!s.empty) marks.push(`${s.voided ? 0 : s.points} Punkte`);
+    if (!s.empty) {
+      const effect = s.voided ? 0 : s.points;
+      const text = Number.isFinite(effect) ? `${effect} ${vm.presentation.dart_unit ?? "Punkte"}`
+        : vm.presentation.dart_effect_labels?.[effect] ?? String(effect);
+      marks.push(text);
+    }
     if (s.voided) marks.push("nicht gewertet");
     if (s.corrected) marks.push("korrigiert");
     if (marks.length) b.append(el("span", "slot-m", marks.join(", ")));
@@ -738,13 +747,12 @@ function render() {
   flags.append(el("span", vm.armed ? "flag" : "flag bad", vm.armed ? "Automatik bereit" : "Automatik gesperrt"));
   for (const w of vm.warnings) flags.append(el("span", "flag bad", WARNINGS[w] || w));
 
-  const ended = vm.status === "BEENDET" || vm.status === "ABGEBROCHEN";
   const idx = app.correcting ? vm.visit.slots.findIndex((s) => s.dartId === app.correcting) : -1;
   if (app.correcting && idx < 0) app.correcting = null;
   const keyText = keyEntryText({ ...app.keys, multiplier: app.multiplier });
   $("pad-hint").textContent = (idx >= 0 ? `Dart ${idx + 1} korrigieren: neues Feld wählen` : app.manualAdd !== null ? manualAddHint(app.manualAdd) : "Dart eingeben") + (keyText ? ` · ${keyText}` : "");
   $("cancel-correct").hidden = idx < 0 && app.manualAdd === null;
-  const lock = ended;
+  const lock = ended && !(canCorrectAtEnd && idx >= 0);
   for (const b of document.querySelectorAll("#mult button")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.m) === app.multiplier));
     b.disabled = lock;
@@ -752,16 +760,17 @@ function render() {
   for (const b of document.querySelectorAll("#numbers button, #miss")) b.disabled = lock;
   $("bull").disabled = lock || app.multiplier === 3;
   $("game").setAttribute("aria-busy", String(app.inflight.size > 0));
-  $("next").disabled = lock || app.inflight.has("next");
-  $("pause").disabled = lock || app.inflight.has("mode");
+  $("next").disabled = ended || app.inflight.has("next");
+  $("pause").disabled = ended || app.inflight.has("mode");
   $("pause").textContent = vm.mode === "PAUSE" ? "Fortsetzen" : "Pause";
-  $("abort").disabled = lock;
+  $("abort").disabled = ended;
   const selected = (app.state.darts || []).find((d) => d.dart_id === app.correcting);
   const editable = !ended && vm.mode !== "PAUSE" && selected && !selected.removed
     && selected.visit_id === app.state.current_visit_id && app.state.phase !== "FINAL";
   $("remove-dart").hidden = !editable;
   $("reset-correction").hidden = !editable || !selected.corrected;
   $("new-501").hidden = !ended;
+  $("new-501").textContent = vm.presentation.restart_label ?? "Neues Spiel";
   $("end-test").hidden = false;
   $("report-download").href = `/api/matches/${encodeURIComponent(app.matchId)}/report`;
   $("stats-csv").href = `/api/matches/${encodeURIComponent(app.matchId)}/stats.csv`;
@@ -770,10 +779,6 @@ function render() {
   renderDiagnostics();
   if (ended && $("confirm").open) $("confirm").close();
 }
-
-const STATS_COLUMNS = [["Spieler", "name"], ["Average", "average"], ["First 9", "first9"], ["Darts", "darts"],
-  ["Höchster Besuch", "highestVisit"], ["100+", "c100"], ["140+", "c140"], ["180", "c180"],
-  ["Legs", "legsWon"], ["Höchstes Finish", "highestFinish"], ["Checkout-Quote", "checkout"]];
 
 /* F3.3: Statistikblock am Spielende (nur Anzeige). */
 function renderStats(ended, vm) {
@@ -786,14 +791,15 @@ function renderStats(ended, vm) {
   $("stats-heatmaps").replaceChildren();
   $("stats-extras").replaceChildren();
   if (!rows.length) return;
+  const columns = vm.statsColumns;
   const head = el("tr");
-  for (const [label, key] of STATS_COLUMNS) {
+  for (const [label, key] of columns) {
     head.append(el("th", "", key === "name" && app.state.teams ? "Spieler / Team" : label));
   }
   table.append(head);
   for (const row of rows) {
     const tr = el("tr");
-    for (const [, key] of STATS_COLUMNS) tr.append(el("td", "", String(row[key])));
+    for (const [, key] of columns) tr.append(el("td", "", String(row[key])));
     table.append(tr);
   }
   for (const extra of vm.statsExtras) {
@@ -848,7 +854,9 @@ const samePoint = (a, b) => Array.isArray(a) && Array.isArray(b) && a[0] === b[0
 
 function correctionAllowed() {
   const st = app.state;
-  return !!st && st.mode !== "PAUSE" && !["BEENDET", "ABGEBROCHEN"].includes(st.status) && st.phase !== "FINAL";
+  if (!st || st.mode === "PAUSE" || st.status === "ABGEBROCHEN") return false;
+  if (st.status === "BEENDET") return Boolean(app.vm?.presentation.can_correct_finished);
+  return st.phase !== "FINAL";
 }
 
 function visitDart(id) {
@@ -1148,9 +1156,7 @@ function endPointer(ev, kind) {
 // Korrektur der gewählten Dart auf einen Boardpunkt (alter Klickweg), aus click oder aus dem pointerup eines Tippens.
 function correctAt(clientX, clientY) {
   const svg = boardSvg();
-  if (!svg || (!app.correcting && app.manualAdd === null) || !app.state || app.state.mode === "PAUSE"
-    || ["BEENDET", "ABGEBROCHEN"].includes(app.state.status)
-    || app.state.phase === "FINAL") return;
+  if (!svg || (!app.correcting && app.manualAdd === null) || !correctionAllowed()) return;
   const p = clickToBoard(clientX, clientY, svg.getBoundingClientRect(), svg.getAttribute("viewBox"));
   const segment = segmentAt(p.x_mm, p.y_mm);
   if (segment) Promise.resolve(submitSegment(segment, [p.x_mm, p.y_mm])).finally(clearBusyNotice);
@@ -1203,7 +1209,7 @@ function onKeyDown(ev) {
    Vorrang haben Spielende, laufende Korrekturgeste und laufende Korrektur. */
 function keyEntryAllowed(ev) {
   if (ev.repeat || !app.state) return false;
-  if (["BEENDET", "ABGEBROCHEN"].includes(app.state.status)) return false;
+  if (["BEENDET", "ABGEBROCHEN"].includes(app.state.status) && !(app.correcting && correctionAllowed())) return false;
   if (app.gesture.mode !== "idle" && app.gesture.mode !== "selected") return false;
   return !correctionBusy();
 }
@@ -1543,7 +1549,7 @@ function returnToStart(finishedMatchId = null) {
   moveCalibrationPanel();
   $("go-home").hidden = true;
   setConn(true, "Bereit");
-  profilesUI.refreshStart();
+  refreshStartProfiles();
   loadResumable();
 }
 
@@ -1749,7 +1755,7 @@ async function matchConfig(id) {
 async function openRules() {
   const id = app.matchId;
   const config = id ? await matchConfig(id) : readRules($("new"));
-  const help = rulesHelp(config);
+  const help = rulesHelp(config, config && profilesUI.modeFor(config.rules_version));
   $("rules-title").textContent = help.title;
   show($("rules-note"), help.note);
   const body = $("rules-body");
@@ -1836,6 +1842,11 @@ async function loadResumable() {
   } catch { /* Server nicht erreichbar */ }
 }
 
+async function refreshStartProfiles() {
+  await profilesUI.loadModes();
+  await profilesUI.refreshStart();
+}
+
 async function main() {
   for (const select of document.querySelectorAll("#new .opts select, #profile-form .profile-prefs select")) syncSegments(select);
   setupHelpAndDisplay();
@@ -1845,12 +1856,13 @@ async function main() {
   buildPad();
   profilesUI.setup();
   if (app.matchId) {
+    profilesUI.loadModes();
     watchExports(app.matchId);
     try { await loadState(); } catch { setConn(false, "Keine Verbindung"); }
     connect();
   } else {
     setConn(true, "Bereit");
-    profilesUI.refreshStart();
+    refreshStartProfiles();
     loadResumable();
   }
 }
