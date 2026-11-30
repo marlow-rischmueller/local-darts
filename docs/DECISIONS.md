@@ -673,3 +673,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   `docs/pakete/F3.10-spielmodi.md` (ein Modul je Modus, Registry, generische Server-/UI-Beschreibung, Versionierung, Vertragstests).
 - F3.10a-Erstfassung (Count Up in `scoring.py`) wird vor Review auf diese Struktur umgestellt.
 - Verworfen: Plugin-Laden zur Laufzeit aus beliebigen Ordnern (Sicherheit/Komplexität, kein Bedarf).
+
+## E-112 (30.11.2026, Nutzer-Rückmeldung zur Oberfläche): Paket U3 Produktreife vor HW2
+- Rückmeldung: wirkt wie Beta; Übersichtsseite fehlt; Kalibrierwerte erklären; Beenden-Knopf; Spielseite zu sehr Testversion.
+- Umsetzung `docs/pakete/U3-produktreife.md`: U3a Übersicht + Beenden, U3b Spielseite mit Service-Bereich und Klartext-Status,
+  U3c Kalibrierung erklärt. Reihenfolge: nach F3.10a, vor HW2 (02.12.), damit in HW2 mitgetestet.
+- Beenden für alle verbundenen Geräte mit Bestätigung (Haushaltsnetz, gleiche Schutzregel wie übrige schreibende APIs). Verworfen:
+  nur vom lokalen Rechner (Bedienung am TV erfolgt oft per Handy).

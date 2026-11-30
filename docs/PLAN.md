@@ -74,6 +74,7 @@ kein Testnachweis). Reihenfolge nach Nutzen für den Spielbetrieb; offene Detail
 | F3.9 | Bots (BOT-001) | Kritisch (Buchung) | FERTIG `8600059` (E-101) |
 | F3.10 | SOLL/KANN-Modi (Cricket, Around the Clock u. a.) und weitere Statistiken – nach MVP-Abnahme, Pflicht bis zur endgültigen Fertigstellung (E-73) | Kritisch (Spielzustand) | SPEZ `docs/pakete/F3.10-spielmodi.md`; nach MVP |
 | U2 | Oberfläche überarbeiten: intuitiv, wenige Klicks, Apple-Designprinzipien (Nutzerauftrag 30.11., E-108) | Normal (UI) | FERTIG: U2a `d59b029`, U2b `95b3bd0` (Screenshots `.local/u2/`) |
+| U3 | Produktreife: Übersichtsseite, Beenden, Spielseite ohne Test-Anmutung, Kalibrierung erklärt (E-112) | Normal (UI) | SPEZ `docs/pakete/U3-produktreife.md`; nach F3.10a, vor HW2 |
 
 Hardwareabhängige MUSS-Nachweise (Latenz, Dauerbetrieb, Offline am Dell; PERF-001/004/005, REL-001, NFR-001, OFF-002)
 werden in Phase 4 gemessen.
