@@ -371,3 +371,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - U2b: Codex `a7d73c1`/`c585b98` (Session `01a22e1a-0ddb-7e60-b7b5-124e2d34977c`), Manager-Diff (Testanpassungen strenger), Node 492 + 16 Edge-Dateien seriell grün (198). **Merge `95b3bd0`**. U2 fertig. P1.3 per E-91 geschlossen. Nächstes: F3.10a (Prompt `.local/prompts/f310a-impl-1.md`).
 - F3.10a: Codex Session `01a22e3d-03b1-76f3-b2c9-d27e50b332a6`, Test-Commit `5cfa25c`, Umsetzung uncommittet; 5h-Limit bis 22:57 → automatische Fortsetzung derselben Session.
 - **HW2 geplant 02.12.2026 abends** (E-110): Ablauf/Skript bis 02.12. nachmittags, vorher volle Suiten grün.
+- F3.10a Erstfassung `5cfa25c`/`3e7e89d`/`2850aef` (Count Up Vorschau, X01 bitgleich, 1047 Py/495 Node/28 Edge). Umbau auf Modulstruktur (E-111) läuft in derselben Session (Prompt `.local/prompts/f310a-impl-3.md`); danach Review 1.
