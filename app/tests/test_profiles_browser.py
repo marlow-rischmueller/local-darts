@@ -51,7 +51,7 @@ def test_mobile_profile_creation_mixed_start_and_last_setup_after_rename(page, s
     [anna] = call(server, "GET", "/api/profiles")["profiles"]
     ben = call(server, "POST", "/api/profiles", {"name": "Ben"})
     open_start(page, server, "?reload=players")
-    page.wait("document.querySelectorAll('#new [name=profile1] option').length === 3")
+    page.wait("document.querySelectorAll('#new [name=profile1] > option').length === 3")
     set_field(page, "#new [name=profile1]", anna["profile_id"])
     set_field(page, "#new [name=p2]", "Gast")
     set_field(page, "#new [name=profile3]", ben["profile_id"])
@@ -88,7 +88,7 @@ def test_tv_preference_quickstart_and_archive_check(page, server):
         "sets_to_win_match": 2,
     }})
     open_start(page, server)
-    page.wait("document.querySelectorAll('#new [name=profile1] option').length === 3")
+    page.wait("document.querySelectorAll('#new [name=profile1] > option').length === 3")
     set_field(page, "#new [name=profile2]", ben["profile_id"])
     set_field(page, "#new [name=profile3]", anna["profile_id"])
     page.wait("!document.getElementById('start-preferred').disabled")
