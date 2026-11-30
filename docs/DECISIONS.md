@@ -582,3 +582,11 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Verworfen: inkrementelle SHA-Archivkette mit Verify/Extract (E-62 bleibt Ziel, aber eigenes späteres Paket, wenn der einfache Transfer zu
   langsam wird); Bereinigung mit Schutzlisten (Löschrisiko bei frei konfigurierbaren Pfaden).
 
+## E-100 (30.11.2026, Nutzerentscheidung): eine Codex-Session gleichzeitig, höchstens zwei Codex-Reviews je Paket
+- Anlass: Codex-Wochenlimit am 30.11. erreicht (Nutzer hat einmaligen Reset selbst eingelöst); viele Reviewrunden (L1/T5/F3.4 je 4).
+- **Regel:** Immer nur **eine** Codex-Session gleichzeitig (Implementierung oder Review). Höchstens **zwei** Codex-Reviews je Paket; danach
+  prüft der Manager verbleibende Punkte selbst am Diff (E-96-Gewichtung) oder reduziert den Umfang (E-95). Aufträge knapp und zielgenau,
+  Sol mit passendem Effort (high für kritische Implementierung/Review, sonst medium). Präzisiert E-45 (Ursachenanalyse nach zweitem
+  negativem Review bleibt) und ersetzt „höchstens zwei parallele Implementierungen“ für Codex.
+- Verworfen: zwei parallele Codex-Sessions (Limitverbrauch); unbegrenzte Reviewrunden.
+
