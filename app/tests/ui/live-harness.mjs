@@ -6,6 +6,7 @@ import * as board from "../../src/localdarts/server/static/board.js";
 import * as logic from "../../src/localdarts/server/static/logic.js";
 import * as correction from "../../src/localdarts/server/static/correction.js";
 import * as profiles from "../../src/localdarts/server/static/profiles_ui.js";
+import * as modes from "../../src/localdarts/server/static/modes/index.js";
 
 class Element {
   constructor(tag = "div") {
@@ -21,9 +22,12 @@ class Element {
   }
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text + this.children.map((c) => c.textContent ?? c).join(" "); }
+  get childElementCount() { return this.children.length; }
   append(...children) { this.children.push(...children); }
   appendChild(child) { this.append(child); return child; }
   replaceChildren(...children) { this._text = ""; this.children = children; }
+  before() {}
+  after() {}
   setAttribute(key, value) { this.attributes[key] = String(value); }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   getAttribute(key) { return this.attributes[key]; }
@@ -55,7 +59,11 @@ class Element {
   }
   focus() {}
   showModal() { this.open = true; }
-  close() { this.open = false; this.listeners.close?.(); }
+  close(value) {
+    if (value !== undefined) this.returnValue = value;
+    this.open = false;
+    this.listeners.close?.();
+  }
 }
 
 export async function liveHarness(matchState, live, { initialLive = false, postResponse = null, requestTimeoutMs = null,
@@ -69,6 +77,9 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     for (const attr of match[2].matchAll(/(data-[\w-]+)="([^"]*)"/g)) node.setAttribute(attr[1], attr[2]);
     nodes.set(match[3], node);
   }
+  nodes.get("turn-status").append(nodes.get("turn-instruction"), nodes.get("turn-technical"));
+  nodes.get("play-title").parentElement = new Element();
+  nodes.get("start").append(new Element("h1"));
   const mult = [1, 2, 3].map((m) => Object.assign(new Element("button"), { dataset: { m: String(m) } }));
   const document = {
     getElementById: (id) => nodes.get(id) ?? null,
@@ -103,9 +114,11 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
     "const { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } = board;");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/correction\.js["'];?/m, "const $1 = correction;");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/profiles_ui\.js["'];?/m, "const $1 = profiles;");
+  source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/modes\/index\.js["'];?/m, "const $1 = modes;");
   const search = `?match=m1${requestTimeoutMs === null ? "" : `&request_timeout_ms=${requestTimeoutMs}`}`;
   const context = {
-    logic, board, correction, profiles, document, location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
+    logic, board, correction, profiles, modes, document, location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
+    window: { scrollTo() {} },
     URL, URLSearchParams, AbortController, WebSocket: Socket,
     history: { replaceState() {} },
     crypto: { randomUUID },

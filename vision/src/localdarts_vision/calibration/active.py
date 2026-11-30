@@ -128,10 +128,16 @@ def calibration_status(directory: Path, digest: str, calibrations: dict[str, Cam
         fit = cal.metadata.get("fit")
         fit = fit if isinstance(fit, dict) else {}
         validation = fit.get("cross_validation")
+        images = fit.get("image_rms_mm")
+        image_errors = list(images.values()) if isinstance(images, dict) else []
+        worst_image = (max(image_errors) if image_errors and all(
+            type(value) in (int, float) and math.isfinite(value) and value >= 0 for value in image_errors
+        ) else None)
         candidates = {
             "rms_px": cal.rms_px,
             "cv_rms_mm": validation.get("rms_mm") if isinstance(validation, dict) else None,
             "fit_rms_mm": fit.get("normal_rms_mm"),
+            "image_rms_mm": worst_image,
         }
         cameras[cid] = {name: value for name, value in candidates.items()
                         if type(value) in (int, float) and math.isfinite(value)}

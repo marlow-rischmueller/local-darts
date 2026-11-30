@@ -48,6 +48,10 @@ def confirmation(server, mid):
 
 
 def enable(page):
+    if page.js("document.getElementById('game-details').hidden"):
+        page.open_game_menu("#service-open")
+    if not page.js("document.getElementById('confirm-panel').open"):
+        page.click("#confirm-panel > summary")
     page.js("(() => { const b = document.getElementById('confirm-mode'); b.checked = true; "
             "b.dispatchEvent(new Event('change', {bubbles: true})); })()")
     page.wait("!document.getElementById('confirm-body').hidden", "Bestätigungsbereich sichtbar")

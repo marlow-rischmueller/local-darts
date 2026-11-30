@@ -20,19 +20,26 @@ function setup() {
   const restore = document.getElementById("backup-restore-command");
   const button = document.getElementById("backups-open");
   const warning = document.getElementById("backup-warning");
+  const status = document.getElementById("overview-backup-status");
   const headers = { "X-LocalDarts": "1" };
   let loading = false;
 
   async function checkHealth() {
     try {
+      if (!document.getElementById("stopped").hidden) return;
       const response = await fetch("/api/health", { headers, signal: AbortSignal.timeout(5000) });
       if (response.ok) {
         const health = await response.json();
-        warning.hidden = health.backup_failed !== true;
+        if (!document.getElementById("stopped").hidden) return;
+        const failed = health.backup_failed === true;
+        warning.hidden = !failed;
         button.classList.toggle("backup-failed", !warning.hidden);
+        status.textContent = failed ? "Fehlgeschlagen" : "Kein Fehler gemeldet";
+        status.dataset.tone = failed ? "bad" : "ok";
       }
     } catch {
-      // Den zuletzt bekannten Sicherungsstatus beibehalten.
+      status.textContent = "Nicht erreichbar";
+      status.dataset.tone = "warn";
     }
   }
 
@@ -64,6 +71,7 @@ function setup() {
   }
 
   button.addEventListener("click", () => {
+    document.getElementById("menu-dialog").close();
     dialog.showModal();
     void load();
   });

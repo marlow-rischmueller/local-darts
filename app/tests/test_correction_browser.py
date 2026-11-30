@@ -346,6 +346,9 @@ def test_touch_action_only_while_markers_are_draggable(page, server):
 
 def test_scroll_during_drag_keeps_marker_under_pointer(page, server):
     start(page, server, size=(390, 844))
+    page.open_game_menu("#service-open")
+    page.click("#diagnostics > summary")
+    page.js("window.scrollTo(0, 0)")
     a, b = drag(page, TIP, [0.0, -60.0], release=False)
     time.sleep(0.3)  # letzte Bewegung ist im Frame angekommen
     before = page.js("document.querySelector('.game-marker').getAttribute('transform')")
@@ -447,6 +450,8 @@ def test_click_after_touch_drag_is_not_swallowed(page, server):
 def test_marker_focus_restore_never_scrolls_the_page(page, server):
     """Review 2 MITTEL-1: render() durch ein Zustandsupdate holt die Seite nicht zum Board zurück."""
     mid = start(page, server, size=(390, 844))
+    page.open_game_menu("#service-open")
+    page.click("#diagnostics > summary")
     page.js("document.querySelector('.game-marker[data-dart-id]').focus()")
     press_key(page, "Enter")
     page.wait("document.querySelector('.slot.selected') !== null")

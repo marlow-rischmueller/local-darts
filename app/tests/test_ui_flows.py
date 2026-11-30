@@ -124,6 +124,11 @@ class Page:
             "if (!e || e.disabled) return false; e.click(); return true; })()"
         ), (selector, text)
 
+    def open_game_menu(self, selector: str) -> None:
+        self.click("#header-menu")
+        self.wait("document.querySelector('#menu-dialog').open")
+        self.click(selector)
+
 
 @pytest.fixture
 def page(edge, tmp_path):
@@ -177,6 +182,7 @@ def test_return_home_cancel_replacement_and_resume_on_mobile(page, server):
     page.wait("document.querySelectorAll('#resume-list button').length === 1")
     assert page.js("document.getElementById('resume-title').textContent") == "Laufendes Spiel"
     assert page.js("location.search") == ""
+    page.click("#new-game")
     page.click("#start-play")
     page.wait("document.getElementById('replace-confirm').open")
     warning = page.js("document.getElementById('replace-warning').textContent")
@@ -208,13 +214,14 @@ def test_stale_resume_button_refreshes_the_list(page, server):
     page.click(".resume-btn")
     page.wait("document.querySelector('.resume-btn')?.textContent.includes('Ben')")
     assert page.js("window.matchListRequests") == ["/api/matches?unfinished=true"] * 2
-    assert not page.js("document.getElementById('start-msg').hidden")
+    assert not page.js("document.getElementById('overview-msg').hidden")
     page.click(".resume-btn")
     page.wait(f"!document.getElementById('game').hidden && location.search === '?match={fresh['match_id']}'")
 
 
 def test_start_game_and_enter_dart(page, server):
     page.goto(server + "/")
+    page.click("#new-game")
     page.js("(() => { const f = document.getElementById('new'); f.p1.value = 'Anna'; f.p2.value = 'Ben'; })()")
     page.click("#new button[type=submit]")
     page.wait("!document.getElementById('game').hidden", "Spielbildschirm")
@@ -383,7 +390,7 @@ def test_abort_dialog_is_modal_and_restores_focus(page, server):
     st = new_match(server)
     page.goto(f"{server}/?match={st['match_id']}")
     page.wait("document.querySelectorAll('.card').length === 2")
-    page.click("#abort")
+    page.open_game_menu("#abort")
     assert page.js("document.getElementById('confirm').open")
     page.cdp("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape", windowsVirtualKeyCode=27)
     page.cdp("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape", windowsVirtualKeyCode=27)
