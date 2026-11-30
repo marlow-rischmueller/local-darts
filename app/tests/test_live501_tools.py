@@ -12,12 +12,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from uuid import uuid4
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKUP = ROOT / "tools" / "Backup-Live501.ps1"
+COMMON = ROOT / "tools" / "LocalDarts.Common.ps1"
 START = ROOT / "tools" / "Start-Live501.ps1"
 POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
 pytestmark = pytest.mark.skipif(os.name != "nt" or not POWERSHELL, reason="Windows PowerShell tools")
@@ -206,6 +208,7 @@ def test_transfer_fails_when_python_cannot_start(tmp_path, inputs, interpreter_e
     script = checkout / "tools" / BACKUP.name
     script.parent.mkdir(parents=True)
     shutil.copyfile(BACKUP, script)
+    shutil.copyfile(COMMON, script.parent / COMMON.name)
     interpreter = checkout / "app" / ".venv" / "Scripts" / "python.exe"
     if interpreter_exists:
         interpreter.parent.mkdir(parents=True)
@@ -214,6 +217,63 @@ def test_transfer_fails_when_python_cannot_start(tmp_path, inputs, interpreter_e
     assert result.returncode != 0
     assert "Python der App-venv" in (result.stdout + result.stderr)
     assert not (inputs["destination"] / "test-generation" / "manifest.json").exists()
+
+
+def test_transfer_snapshot_is_allowed_below_server_reserve(tmp_path, inputs):
+    from localdarts.storage.backup import verify_backup
+
+    make_closed_game_database(inputs)
+    checkout = tmp_path / "checkout"
+    script = checkout / "tools" / BACKUP.name
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(BACKUP, script)
+    shutil.copyfile(COMMON, script.parent / COMMON.name)
+    source = checkout / "app" / "src"
+    shutil.copytree(ROOT / "app" / "src", source)
+    (source / "sitecustomize.py").write_text(
+        "from pathlib import Path\nfrom types import SimpleNamespace\nimport shutil\n"
+        "Path(__file__).with_name('space-probe').touch()\n"
+        "shutil.disk_usage = lambda path: SimpleNamespace(free=150_000_000)\n", encoding="utf-8")
+    result = powershell(tmp_path, "New-Item -ItemType Junction -Path $args[0] -Target $args[1] | Out-Null",
+                        checkout / "app" / ".venv", Path(sys.executable).parents[1].resolve())
+    assert_ok(result)
+    result = run_backup(tmp_path, inputs, script=script)
+    assert (source / "space-probe").is_file()
+    assert_ok(result)
+    target = inputs["destination"] / "test-generation"
+    check_manifest(target)
+    assert verify_backup(target / "database_snapshot").ok
+
+
+def test_start_and_transfer_share_default_data_root(tmp_path, inputs):
+    profile = tmp_path / "profile"
+    fallback_data = profile / "LocalDartsData" / "datasets"
+    fallback_data.mkdir(parents=True)
+    (fallback_data / "old.txt").write_text("historical")
+    result = powershell(tmp_path, r"""
+$env:LOCALDARTS_DATA_DIR = $args[2]
+$env:USERPROFILE = $args[3]
+Add-Type @'
+using System;
+public class LocalDartsConsoleProcess : IDisposable {
+    public int Run(string python, string launcher, string[] arguments) {
+        Console.WriteLine(String.Join("\n", arguments));
+        return 0;
+    }
+    public void Dispose() {}
+}
+'@
+& $args[0]
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $args[1] -CalibrationDir $args[4] -Destination $args[5]
+exit $LASTEXITCODE
+""", START, BACKUP, inputs["data"], profile, inputs["calibration"], inputs["destination"])
+    assert_ok(result)
+    lines = result.stdout.splitlines()
+    assert lines[lines.index("--data-root") + 1] == str(inputs["data"])
+    assert lines[lines.index("--data-dir") + 1] == str(inputs["data"] / "live501" / "app")
+    assert f"datasets: {inputs['data'] / 'datasets'}" in lines
+    assert not inputs["destination"].exists()
 
 
 def test_native_copy_includes_all_optional_files_and_consistent_gamesession_snapshot(tmp_path, inputs):
