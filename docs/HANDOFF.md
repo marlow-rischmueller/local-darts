@@ -346,4 +346,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 30.11. 06:55: **Codex-Wochenlimit bis 05.12. 23:57** (E-87): Stand gesichert, Bericht an Nutzer, Entscheidung über Claude-Subagenten liegt beim Nutzer.
   F3.6a: Worktree `.local/worktrees/f36a`, Branch `feature/f36a-kalibrierung`, Codex `01a22aff-8a02-7b82-8d46-fd40680d5315`, nur Tests `e4d89d7` (Umsetzung offen), Prompt `.local/prompts/f36a-impl-1.md`.
   F3.9: Worktree `.local/worktrees/f39`, Branch `feature/f39-bots`, Codex `01a22aff-8ae2-7f62-af73-07c16737f9af`, Tests `5440346` + WIP-Umsetzung (ungeprüft, Manager-Commit), Prompt `.local/prompts/f39-impl-1.md`.
+- 30.11. 07:10: Nutzer hat Codex-Reset selbst eingelöst → F3.6a/F3.9 in denselben Sessions fortgesetzt (Sol, Effort medium für Fortsetzung, Review high). Nutzervorgabe: Aufträge knapp/zielgenau, Limits sparen (Memory `codex-limit-sparsam`).
 
