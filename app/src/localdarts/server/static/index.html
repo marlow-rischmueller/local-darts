@@ -8,21 +8,70 @@
 </head>
 <body>
   <header id="bar">
-    <span class="brand">Local Darts</span>
+    <span class="brand"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Local Darts</span>
     <span class="bar-tools">
       <button type="button" id="go-home" class="bar-btn" hidden>Zur Startseite</button>
       <button type="button" id="rules-open" class="bar-btn">Regeln</button>
       <button type="button" id="display-open" class="bar-btn">Anzeige</button>
       <button type="button" id="contrast-toggle" class="bar-btn" aria-pressed="false">Hoher Kontrast</button>
       <button type="button" id="backups-open" class="bar-btn">Sicherungen</button>
+      <button type="button" id="header-menu" class="bar-btn" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Menü</button>
       <span id="conn" class="conn" role="status">Verbinde ...</span>
     </span>
   </header>
   <p id="start-export-notice" class="notice" role="status" hidden></p>
   <p id="backup-warning" class="notice" role="status" hidden>Sicherung fehlgeschlagen. Details unter „Sicherungen“.</p>
 
-  <main id="start">
-    <h1>Neues Spiel</h1>
+  <main id="overview">
+    <h1>Übersicht</h1>
+    <p id="overview-msg" class="notice" role="alert" hidden></p>
+    <section class="overview-play" aria-labelledby="play-title">
+      <div>
+        <h2 id="play-title">Spielen</h2>
+        <p id="overview-last-summary" class="hint" hidden></p>
+        <div class="overview-actions">
+          <button type="button" id="overview-last" class="primary" aria-describedby="overview-last-summary" hidden>Wie zuletzt</button>
+          <button type="button" id="new-game" class="primary">Neues Spiel</button>
+        </div>
+      </div>
+      <section id="resume" hidden>
+        <h2 id="resume-title">Laufendes Spiel</h2>
+        <ul id="resume-list"></ul>
+      </section>
+    </section>
+    <div class="overview-grid">
+      <section class="overview-card">
+        <h2>Spielmodi</h2>
+        <div id="overview-modes" class="overview-actions"></div>
+        <p id="overview-modes-message" class="hint">Spielmodi werden geladen …</p>
+      </section>
+      <section class="overview-card">
+        <h2>Profile</h2>
+        <button type="button" id="overview-profiles">Profile verwalten</button>
+      </section>
+      <section class="overview-card">
+        <h2>Statistik &amp; Verlauf</h2>
+        <button type="button" id="history-open">Spielverlauf öffnen</button>
+      </section>
+      <section class="overview-card overview-system">
+        <h2>System</h2>
+        <button type="button" id="overview-cameras"><span>Kameras</span><span class="system-state" id="overview-camera-status">Wird geprüft</span></button>
+        <button type="button" id="overview-calibration"><span>Kalibrierung</span><span class="system-state" id="overview-calibration-status">Wird geprüft</span></button>
+        <button type="button" id="overview-backups"><span>Sicherungen</span><span class="system-state" id="overview-backup-status">Wird geprüft</span></button>
+      </section>
+      <section class="overview-card">
+        <h2>Einstellungen</h2>
+        <div class="overview-actions">
+          <button type="button" id="overview-rules">Regeln</button>
+          <button type="button" id="overview-display">Anzeige</button>
+        </div>
+      </section>
+    </div>
+    <div class="overview-footer"><button type="button" id="overview-shutdown">Beenden</button></div>
+  </main>
+
+  <main id="start" hidden>
+    <h1 tabindex="-1">Neues Spiel</h1>
     <form id="new" autocomplete="off">
       <div class="mode-choice" hidden>
         <label>Spielmodus
@@ -111,19 +160,15 @@
       </div>
     </form>
     <p id="start-msg" class="notice" role="alert" hidden></p>
-    <section id="resume" hidden>
-      <h2 id="resume-title">Laufendes Spiel</h2>
-      <ul id="resume-list"></ul>
-    </section>
-    <div id="calibration-home"></div>
-    <dialog id="replace-confirm" class="confirm" aria-label="Neues Spiel starten" aria-describedby="replace-warning">
+    <div id="setup-resume"></div>
+  </main>
+  <dialog id="replace-confirm" class="confirm" aria-label="Neues Spiel starten" aria-describedby="replace-warning">
       <p id="replace-warning"></p>
       <form method="dialog" class="replace-actions">
         <button type="submit" id="replace-confirm-no" value="no" autofocus>Abbrechen</button>
         <button type="submit" id="replace-confirm-yes" value="yes" class="danger">Neues Spiel starten</button>
       </form>
-    </dialog>
-  </main>
+  </dialog>
 
   <main id="game" hidden>
     <div class="turn-panel">
@@ -251,6 +296,41 @@
       <button type="button" id="reference-no">Abbrechen</button>
     </dialog>
   </main>
+
+  <main id="stopped" hidden>
+    <section class="stopped-card">
+      <h1 tabindex="-1">LocalDarts wurde beendet.</h1>
+      <p>Das Fenster kann geschlossen werden.</p>
+    </section>
+  </main>
+
+  <dialog id="menu-dialog" class="sheet" aria-labelledby="menu-title">
+    <h2 id="menu-title">Menü</h2>
+    <div class="menu-items">
+      <button type="button" id="shutdown-open">Beenden</button>
+    </div>
+    <button type="button" id="menu-close">Schließen</button>
+  </dialog>
+  <dialog id="shutdown-dialog" class="sheet" aria-labelledby="shutdown-title" aria-describedby="shutdown-hint">
+    <h2 id="shutdown-title">LocalDarts beenden?</h2>
+    <p id="shutdown-hint">Ein laufendes Spiel bleibt gespeichert und kann nach dem Neustart fortgesetzt werden.</p>
+    <p id="shutdown-error" class="notice" role="alert" hidden></p>
+    <div class="setup-actions">
+      <button type="button" id="shutdown-no" autofocus>Weiter nutzen</button>
+      <button type="button" id="shutdown-yes" class="danger">Beenden</button>
+    </div>
+  </dialog>
+  <dialog id="system-dialog" class="sheet" aria-labelledby="system-title">
+    <h2 id="system-title">System</h2>
+    <div id="calibration-home"></div>
+    <button type="button" id="system-close">Schließen</button>
+  </dialog>
+  <dialog id="history-dialog" class="sheet" aria-labelledby="history-title">
+    <h2 id="history-title">Statistik &amp; Verlauf</h2>
+    <p id="history-message" role="status"></p>
+    <ul id="history-list"></ul>
+    <button type="button" id="history-close">Schließen</button>
+  </dialog>
 
   <dialog id="calibration-confirm" class="confirm" aria-labelledby="calibration-question">
     <p id="calibration-question"></p>

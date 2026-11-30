@@ -16,6 +16,7 @@ from uuid import uuid4
 import anyio
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from starlette.background import BackgroundTask
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -535,6 +536,13 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.get("/api/health")
     def health() -> dict:
         return {"status": "ok", "write_failed": matches.write_failed(), "backup_failed": backups.failed}
+
+    @app.post("/api/shutdown")
+    async def request_shutdown() -> JSONResponse:
+        if shutdown is None:
+            raise HTTPException(503, "shutdown_unavailable")
+        # Starlette runs the background task after sending the complete response.
+        return JSONResponse({"status": "shutting_down"}, background=BackgroundTask(shutdown.request))
 
     @app.get("/api/settings/diagnostic-captures")
     def get_diagnostic_capture_setting() -> dict:

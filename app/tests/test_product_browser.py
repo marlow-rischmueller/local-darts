@@ -10,7 +10,7 @@ def test_overview_opens_setup_and_lists_server_modes(page, server):
     page.wait("document.querySelectorAll('#overview-modes button').length === 2")
     modes = call(server, "GET", "/api/modes")["modes"]
     assert page.js("Array.from(document.querySelectorAll('#overview-modes button'), b => b.dataset.mode)") == [
-        mode["id"] for mode in modes
+        mode["rules_version"] for mode in modes
     ]
     page.click("#overview-modes button[data-mode='count-up-v1']")
     page.wait("!document.querySelector('#start').hidden")
