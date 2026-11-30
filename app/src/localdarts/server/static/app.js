@@ -1,4 +1,4 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, calibrationView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules } from "./profiles_ui.js";
 import {
@@ -1251,13 +1251,112 @@ function renderDiagnostics() {
   renderCalibration();
 }
 
+let standbyCalibrationLive = null;
+let calibrationPoll, calibrationReading = false, calibrationPollVersion = 0;
+let calibrationSubmitting = false, calibrationError = "", calibrationIntent = null;
+
+function calibrationLive() {
+  return app.matchId ? app.live : standbyCalibrationLive;
+}
+
 function renderCalibration() {
-  const overall = $("calibration-overall");
-  const list = $("calibration-list");
-  if (!overall || !list) return;
-  const { summary, rows } = calibrationView(app.live);
-  overall.textContent = summary;
-  list.replaceChildren(...rows.map((text) => el("li", "", text)));
+  const live = calibrationLive();
+  const active = calibrationView(live);
+  $("calibration-overall").textContent = active.summary;
+  $("calibration-list").replaceChildren(...active.rows.map((text) => el("li", "", text)));
+  const { blocked, message, rows, activateDir, previousDir } = calibrationJobView(live);
+  const status = $("calibration-job-status");
+  const text = calibrationError || message;
+  if (status.textContent !== text) show(status, text);
+  $("calibration-job-list").replaceChildren(...rows.map((row) => el("li", "", row)));
+  show($("calibration-blocked"), live?.calibration_job?.state === "running" && !live.attached_match
+    && live.standby ? "" : blocked);
+  const previous = previousDir || (activateDir && live?.calibration?.dir);
+  show($("calibration-previous"), previous ? `Bisheriger Ordner: ${previous}` : "");
+  const disabled = Boolean(blocked) || calibrationSubmitting;
+  $("calibration-capture").disabled = disabled;
+  $("calibration-activate").hidden = !activateDir;
+  $("calibration-activate").disabled = disabled || !activateDir;
+  show($("calibration-rollback"), previousDir ? `Zurück zu ${previousDir}` : "");
+  $("calibration-rollback").disabled = disabled || !previousDir;
+}
+
+async function pollStandbyCalibration() {
+  clearTimeout(calibrationPoll);
+  if (app.matchId || !$("calibration-status").open || calibrationReading) return;
+  calibrationReading = true;
+  const version = calibrationPollVersion;
+  try {
+    const result = await api("GET", "/api/live");
+    if (version === calibrationPollVersion && !calibrationSubmitting) {
+      standbyCalibrationLive = result.code === 200 ? result.data : null;
+    }
+  } catch {
+    if (version === calibrationPollVersion && !calibrationSubmitting) standbyCalibrationLive = null;
+  } finally {
+    calibrationReading = false;
+  }
+  if (!app.matchId && $("calibration-status").open) {
+    renderCalibration();
+    calibrationPoll = setTimeout(pollStandbyCalibration, 750);
+  }
+}
+
+function moveCalibrationPanel() {
+  const panel = $("calibration-status");
+  const container = $(app.matchId ? "game-details" : "calibration-home");
+  if (panel.parentElement && panel.parentElement !== container) container.append(panel);
+  calibrationPollVersion++;
+  standbyCalibrationLive = null;
+  calibrationError = "";
+  renderCalibration();
+  pollStandbyCalibration();
+}
+
+function setupCalibration() {
+  const dialog = $("calibration-confirm");
+  $("calibration-status").addEventListener("toggle", pollStandbyCalibration);
+  for (const [id, field] of [["capture", null], ["activate", "activateDir"], ["rollback", "previousDir"]]) {
+    $("calibration-" + id).addEventListener("click", () => {
+      const view = calibrationJobView(calibrationLive());
+      const dir = field ? view[field] : null;
+      if (view.blocked || calibrationSubmitting || (field && !dir)) return;
+      calibrationIntent = { field, dir };
+      $("calibration-question").textContent = field
+        ? `Kalibrierung aus „${dir}“ aktivieren?`
+        : "Board leer, Lichtring an?";
+      dialog.showModal();
+    });
+  }
+  $("calibration-confirm-no").addEventListener("click", () => dialog.close());
+  $("calibration-confirm-yes").addEventListener("click", async () => {
+    if (!dialog.open || !calibrationIntent) return;
+    const { field, dir } = calibrationIntent;
+    dialog.close();
+    const view = calibrationJobView(calibrationLive());
+    if (view.blocked || calibrationSubmitting || (field && dir !== view[field])) return;
+    calibrationSubmitting = true;
+    calibrationError = "";
+    calibrationPollVersion++;
+    renderCalibration();
+    try {
+      const result = await api("POST", field ? "/api/calibration/activate" : "/api/calibration/capture",
+        field ? { dir } : { confirm_board_empty: true });
+      if (result.code === 202) {
+        if (!app.matchId && standbyCalibrationLive) {
+          standbyCalibrationLive = { ...standbyCalibrationLive, calibration_job: result.data };
+        }
+      } else {
+        calibrationError = result.data?.detail || "Kalibrierauftrag konnte nicht gestartet werden.";
+      }
+    } catch {
+      calibrationError = "Keine Antwort auf den Kalibrierauftrag. Der Status wird neu geladen.";
+    } finally {
+      calibrationSubmitting = false;
+      renderCalibration();
+      pollStandbyCalibration();
+    }
+  });
 }
 
 // F3.5a: nur lesende Kameraanzeige aus app.live; ändert keinen Ablauf.
@@ -1392,6 +1491,7 @@ function returnToStart(finishedMatchId = null) {
   history.replaceState(null, "", location.pathname || "/");
   $("game").hidden = true;
   $("start").hidden = false;
+  moveCalibrationPanel();
   $("go-home").hidden = true;
   setConn(true, "Bereit");
   profilesUI.refreshStart();
@@ -1558,6 +1658,7 @@ function enterMatch(id, initialState = null) {
   clearTimeout(app.timer);
   invalidateLiveStatus();
   app.matchId = id;
+  moveCalibrationPanel();
   app.state = null;
   app.previousState = null;
   app.stats = null;
@@ -1659,6 +1760,10 @@ async function loadResumable() {
             enterMatch(m.match_id);
             return;
           }
+          if (rr.code === 409 && rr.data?.detail === "calibration_in_progress") {
+            show($("start-msg"), rr.data.message);
+            return;
+          }
         } catch { /* Die Liste auch nach einem Transportfehler neu laden. */ }
         show($("start-msg"), "Spiel konnte nicht fortgesetzt werden.");
         await loadResumable();
@@ -1673,6 +1778,8 @@ async function loadResumable() {
 
 async function main() {
   setupHelpAndDisplay();
+  setupCalibration();
+  moveCalibrationPanel();
   buildPad();
   profilesUI.setup();
   if (app.matchId) {

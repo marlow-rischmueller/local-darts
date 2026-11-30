@@ -104,6 +104,7 @@
       <h2 id="resume-title">Laufendes Spiel</h2>
       <ul id="resume-list"></ul>
     </section>
+    <div id="calibration-home"></div>
     <dialog id="replace-confirm" class="confirm" aria-label="Neues Spiel starten" aria-describedby="replace-warning">
       <p id="replace-warning"></p>
       <form method="dialog" class="replace-actions">
@@ -170,7 +171,7 @@
       <a id="stats-csv" download hidden>Statistik als CSV</a>
     </section>
     <p id="export-notice" class="notice" role="status" hidden></p>
-    <div class="details-area">
+    <div class="details-area" id="game-details">
     <details id="confirm-panel" class="confirm-panel">
       <summary>Testmodus / Bestätigung</summary>
       <div class="confirm-inner">
@@ -212,6 +213,13 @@
       <summary>Kalibrierung</summary>
       <p id="calibration-overall"></p>
       <ul id="calibration-list"></ul>
+      <p id="calibration-blocked" hidden></p>
+      <p id="calibration-job-status" role="status" hidden></p>
+      <ul id="calibration-job-list"></ul>
+      <p id="calibration-previous" hidden></p>
+      <button type="button" id="calibration-capture" aria-describedby="calibration-blocked" disabled>Neu kalibrieren</button>
+      <button type="button" id="calibration-activate" aria-describedby="calibration-blocked" hidden disabled>Aktivieren</button>
+      <button type="button" id="calibration-rollback" aria-describedby="calibration-blocked" hidden disabled></button>
     </details>
     </div>
     <dialog id="confirm" class="confirm" aria-label="Spiel abbrechen">
@@ -227,6 +235,12 @@
       <button type="button" id="reference-no">Abbrechen</button>
     </dialog>
   </main>
+
+  <dialog id="calibration-confirm" class="confirm" aria-labelledby="calibration-question">
+    <p id="calibration-question"></p>
+    <button type="button" id="calibration-confirm-yes">Bestätigen</button>
+    <button type="button" id="calibration-confirm-no" autofocus>Abbrechen</button>
+  </dialog>
 
   <dialog id="profiles-dialog" class="sheet" aria-labelledby="profiles-title">
     <h2 id="profiles-title">Profile verwalten</h2>
