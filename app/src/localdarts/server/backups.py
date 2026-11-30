@@ -1,26 +1,23 @@
-"""Sicherung und Diagnosewartung neben dem Spielbetrieb."""
+"""Lokale Sicherungen neben dem Spielbetrieb."""
 
 from collections.abc import Callable
 from datetime import datetime
 import logging
-import os
 from pathlib import Path
-import stat
 import threading
 import time
 
 from localdarts.storage import backup
-from localdarts.storage.backup_paths import is_link, plain_path, tree_files
+from localdarts.storage.backup_paths import plain_path, tree_files
 
 from .data_dir_lock import lock_data_dir
 from .settings import Settings
 
 CHECK_INTERVAL_S = 3600
-DIAGNOSTICS_MAX_AGE_S = 30 * 24 * 3600
 _LOG = logging.getLogger(__name__)
 
 
-def backup_extras(settings: Settings) -> dict[str, Path]:
+def _backup_extras(settings: Settings) -> dict[str, Path]:
     calibration = plain_path(settings.active_calibration)
     config = plain_path(settings.config_file or settings.backup_root / "server.json")
     directory = plain_path(settings.backup_root / backup.BACKUP_DIR).resolve(strict=False)
@@ -42,41 +39,12 @@ def backup_extras(settings: Settings) -> dict[str, Path]:
     return files
 
 
-def _clean_diagnostics(settings: Settings, now: float) -> None:
-    def log_error(error: OSError):
-        _LOG.warning("Diagnosebereinigung: %s", error)
-
-    try:
-        directory = plain_path(settings.backup_root / "diagnostics").resolve(strict=False)
-        if not directory.is_dir():
-            return
-        calibration = settings.active_calibration.resolve(strict=False)
-        protected = (settings.data_dir, calibration, settings.config_file or settings.backup_root / "server.json")
-        if (directory.is_relative_to(calibration)
-                or any(path.resolve(strict=False).is_relative_to(directory) for path in protected)):
-            _LOG.warning("Diagnosebereinigung ausgelassen: Schutzpfad unter %s", directory)
-            return
-        cutoff = now - DIAGNOSTICS_MAX_AGE_S
-        for root, dirs, names in os.walk(directory, onerror=log_error):
-            folder = Path(root)
-            plain_path(folder)
-            dirs[:] = [name for name in dirs if not is_link((folder / name).lstat())]
-            for name in names:
-                path = folder / name
-                info = path.lstat()
-                if not is_link(info) and stat.S_ISREG(info.st_mode) and info.st_mtime < cutoff:
-                    path.unlink()
-                    _LOG.info("Abgelaufene Diagnosedatei gelöscht: %s", path)
-    except OSError as exc:
-        log_error(exc)
-
-
 def create_pre_update_backup(settings: Settings, *, now: datetime | None = None) -> backup.BackupResult:
     """F3.7b: nur bei gestopptem Server. Fehler müssen den Update-Aufrufer erreichen."""
     with lock_data_dir(settings.data_dir):
         runner = Backups(settings, time.time)
         result = runner.create(now or datetime.now(), "pre-update")
-        backup.rotate_backups(runner.directory, backup.RotationPolicy(), now=result.created_at, full_check=False)
+        backup.rotate_backups(runner.directory, backup.RotationPolicy(), now=result.created_at)
         return result
 
 
@@ -93,24 +61,23 @@ class Backups:
 
     def create(self, now: datetime, reason: str) -> backup.BackupResult:
         result = backup.create_backup(self.database, self.directory, now=now, reason=reason,
-                                      extra_files=lambda: backup_extras(self.settings), cancelled=self._stop.is_set)
+                                      extra_files=lambda: _backup_extras(self.settings), cancelled=self._stop.is_set)
         _LOG.info("Sicherung geprüft: %s (%s)", result.path.name, reason)
         return result
 
     def tick(self, reason: str) -> None:
         try:
-            timestamp = self.clock()
-            now = datetime.fromtimestamp(timestamp)
+            now = datetime.fromtimestamp(self.clock())
         except (ValueError, OSError, OverflowError):
             self.failed = True
             _LOG.exception("Zeit für die Sicherung nicht verfügbar")
             return
         try:
-            valid = backup.list_backups(self.directory, full_check=False, cancelled=self._stop.is_set).valid
+            valid = backup.list_backups(self.directory, cancelled=self._stop.is_set).valid
 
             def changed() -> bool:
                 return not valid or backup.changed_since_backup(
-                    self.database, valid[0].path, backup_extras(self.settings), self._stop.is_set)
+                    self.database, valid[0].path, _backup_extras(self.settings), self._stop.is_set)
 
             if backup.due_daily_backup(self.directory, now=now, changed_since_last=changed,
                                        known_valid=valid):
@@ -118,7 +85,7 @@ class Backups:
                 self._rotation_pending = True
             if self._rotation_pending:
                 backup.rotate_backups(self.directory, backup.RotationPolicy(), now=now,
-                                      full_check=False, cancelled=self._stop.is_set)
+                                      cancelled=self._stop.is_set)
                 self._rotation_pending = False
             self.failed = False
         except backup.BackupCancelled:
@@ -126,8 +93,6 @@ class Backups:
         except Exception as exc:
             self.failed = True
             _LOG.error("Sicherung fehlgeschlagen (%s): %s", reason, exc)
-        if not self._stop.is_set():
-            _clean_diagnostics(self.settings, timestamp)
 
     def _run(self, interval: float) -> None:
         reason = "startup"

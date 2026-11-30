@@ -13,12 +13,12 @@ class DataDirInUseError(StorageError):
     """Die Sperrdatei ist durch eine andere Instanz belegt."""
 
 
-def lock_data_dir(data_dir: Path, *, name: str = "server.lock") -> BinaryIO:
+def lock_data_dir(data_dir: Path) -> BinaryIO:
     """Hält die Sperre auf der permanenten Sperrdatei bis zum Schließen des Handles."""
     data_dir = data_dir.resolve()
     try:
         data_dir.mkdir(parents=True, exist_ok=True)
-        path = data_dir / name
+        path = data_dir / "server.lock"
         plain_path(path)
         handle = path.open("a+b")
     except OSError as exc:
@@ -36,10 +36,8 @@ def lock_data_dir(data_dir: Path, *, name: str = "server.lock") -> BinaryIO:
     except OSError as exc:
         handle.close()
         if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
-            if name == "server.lock":
-                raise DataDirInUseError(
-                    f"Datenstamm wird bereits verwendet ({data_dir}). Ein Server oder dessen Export läuft noch."
-                ) from exc
-            raise DataDirInUseError(f"Ordner wird bereits verwendet ({data_dir}, {name}).") from exc
+            raise DataDirInUseError(
+                f"Datenstamm wird bereits verwendet ({data_dir}). Ein Server oder dessen Export läuft noch."
+            ) from exc
         raise StorageError(f"Datenstamm kann nicht gesperrt werden ({data_dir}): {exc}") from exc
     return handle
