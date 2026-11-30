@@ -183,7 +183,7 @@ def test_copy_failure_after_first_object_keeps_chain_and_retry_works(tmp_path, d
         raise OSError("Schreibfehler nach der ersten Datei")
 
     monkeypatch.setattr(transfer, "_copy_checked", interrupted)
-    with pytest.raises(OSError, match="erste Datei"):
+    with pytest.raises(OSError, match="Schreibfehler nach der ersten Datei"):
         transfer._publish_transfer(data, first.parent, transfer._read_archive(first.parent))
     assert batches(tmp_path) == [first]
     assert file_hashes(first) == before
