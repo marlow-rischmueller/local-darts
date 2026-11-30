@@ -10,21 +10,17 @@ from localdarts.game import (
     RemoveDart,
     RestoreDart,
     ResetDartCorrection,
-    InRule,
     ManualNext,
     MatchConfig,
     OperatingMode,
-    OutRule,
     RecordDart,
     SetMode,
     Source,
     parse_segment,
 )
-from localdarts.game.config import (
-    BOT_LEVELS, COUNT_UP_VERSION, DEFAULT_COUNT_UP_ROUNDS, MAX_COUNT_UP_ROUNDS,
-    MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE, X01_VERSION,
-)
-from localdarts.profile_fields import DEFAULT_AVATAR, DEFAULT_PROFILE_PREFS, MODE_PROFILE_PREFS, validate_profile_id
+from localdarts.game.config import BOT_LEVELS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE
+from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
+from localdarts.profile_fields import DEFAULT_AVATAR, validate_profile_id
 
 _RESERVED_PREFIXES = ("resume:", "sys:", "live:")
 
@@ -157,14 +153,10 @@ class NewTeam(_Body):
 
 
 class NewMatch(_Body):
+    model_config = ConfigDict(extra="allow")
+
     players: Annotated[list[str], Field(min_length=1, max_length=MAX_TEAM_PLAYERS)] | None = None
-    start_score: int = 501
-    in_rule: InRule = InRule.STRAIGHT
-    out_rule: OutRule = OutRule.DOUBLE
-    legs_to_win_set: int = 1
-    sets_to_win_match: int = 1
-    rules_version: Literal[X01_VERSION, COUNT_UP_VERSION] = X01_VERSION
-    rounds: Annotated[int, Field(ge=1, le=MAX_COUNT_UP_ROUNDS)] = DEFAULT_COUNT_UP_ROUNDS
+    rules_version: str = DEFAULT_MODE
     match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
     profiles: Annotated[dict[str, str | None], Field(max_length=MAX_TEAM_PLAYERS)] | None = None
     lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_TEAM_PLAYERS)] | None = None
@@ -174,6 +166,7 @@ class NewMatch(_Body):
 
     @model_validator(mode="after")
     def one_lineup_format(self):
+        mode_for(self.rules_version).validate(self.model_extra or {})
         if self.lineup is None:
             if self.players is None or self.model_fields_set & {"lineup", "use_profile_prefs"}:
                 raise ValueError("Spielerliste oder Aufstellung erforderlich")
@@ -213,19 +206,13 @@ class NewMatch(_Body):
         return MatchConfig(
             match_id=match_id,
             players=players,
-            start_score=self.start_score,
-            in_rule=self.in_rule,
-            out_rule=self.out_rule,
-            legs_to_win_set=self.legs_to_win_set,
-            sets_to_win_match=self.sets_to_win_match,
-            rules_version=self.rules_version,
             profiles={name: assignments[original] for name, original in zip(players, self.players, strict=True)},
             teams=teams,
-            rounds=self.rounds,
+            **self.rule_data(),
         )
 
     def rule_data(self) -> dict:
-        return self.model_dump(mode="json", include=DEFAULT_PROFILE_PREFS.keys() | MODE_PROFILE_PREFS.keys())
+        return {"rules_version": self.rules_version, **(self.model_extra or {})}
 
 
 class RecordDartBody(_Body):

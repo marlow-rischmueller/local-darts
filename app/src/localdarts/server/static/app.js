@@ -1,4 +1,4 @@
-import { COUNT_UP, viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules, syncSegments } from "./profiles_ui.js";
 import {
@@ -11,11 +11,8 @@ const profilesUI = createProfileUI({ $, api, el, show, enterMatch });
 const BANNERS = {
   HISTORISCHER_KONFLIKT: "Historischer Konflikt: Korrektur widerspricht dem Spielverlauf",
   SIEGER: "Sieger",
-  UNENTSCHIEDEN: "Unentschieden",
   RECOVERY: "Wiederherstellung: Board prüfen, dann fortsetzen",
   PAUSE: "Pause: Automatik angehalten",
-  BUST_VORLAEUFIG: "Überworfen (vorläufig)",
-  CHECKOUT_VORLAEUFIG: "Checkout (vorläufig): noch kein Sieg",
 };
 const WARNINGS = {
   historischer_konflikt: "Historischer Konflikt",
@@ -648,9 +645,9 @@ function render() {
   const canRecaptureEmpty = [...document.querySelectorAll('[data-action="recapture-empty"]')]
     .some((node) => node.tagName.toLowerCase() === "button" && !node.hidden && !node.disabled);
   const vm = viewModel(app.state, app.previousState, app.live, { canRecaptureEmpty, stats: app.stats });
+  app.vm = vm;
   const ended = vm.status === "BEENDET" || vm.status === "ABGEBROCHEN";
   const canCorrectAtEnd = ended && correctionAllowed();
-  app.vm = vm;
   $("start").hidden = true;
   $("game").hidden = false;
   $("go-home").hidden = false;
@@ -660,7 +657,9 @@ function render() {
   if ($("turn-status").textContent !== vm.turnStatus) $("turn-status").textContent = vm.turnStatus;
 
   const banner = $("banner");
-  const text = vm.banner === "SIEGER" ? `Sieger: ${vm.winner}` : BANNERS[vm.banner];
+  const text = vm.banner === "SIEGER" ? `Sieger: ${vm.winner}`
+    : vm.banner === "UNENTSCHIEDEN" ? vm.presentation.draw_label
+    : BANNERS[vm.banner] || vm.presentation.provisional?.banner || vm.presentation.provisional?.text;
   show(banner, text);
   banner.dataset.kind = vm.banner || "";
 
@@ -682,11 +681,12 @@ function render() {
       appendPlayerName(head, p.name, p.active);
     }
     card.append(head, el("div", "rest", String(p.rest)));
-    const scoreLabel = vm.scoreLabel || `Legs ${p.legs} · Sets ${p.sets}`;
-    card.append(el("div", "legs", `${scoreLabel} · ${p.average || "Ø –"}`)); // Platz von Anfang an reserviert (kein Layoutsprung)
+    const detail = vm.presentation.cards?.[p.name]?.detail;
+    card.append(el("div", "legs", [detail, p.average || "Ø –"].filter(Boolean).join(" · ")));
     if (p.active && vm.checkout) {
-      const hint = el("div", "checkout", `Checkout: ${vm.checkout.text}`);
-      hint.dataset.checkout = vm.checkout.segments.join(" ");
+      const label = vm.presentation.goal_label;
+      const hint = el("div", "checkout", label ? `${label}: ${vm.checkout.text}` : vm.checkout.text);
+      if (vm.checkout.segments.length) hint.dataset.checkout = vm.checkout.segments.join(" ");
       card.append(hint);
     }
     box.append(card);
@@ -710,7 +710,12 @@ function render() {
     const marks = [];
     if (!s.empty) marks.push(s.source === "MANUELL" ? "manuell ergänzt" :
       `${s.corrected ? "manuell bestätigt; Automatik: " : ""}${s.uncertain ? "UNSICHER" : "SICHER"}`);
-    if (!s.empty) marks.push(`${s.voided ? 0 : s.points} Punkte`);
+    if (!s.empty) {
+      const effect = s.voided ? 0 : s.points;
+      const text = Number.isFinite(effect) ? `${effect} ${vm.presentation.dart_unit ?? "Punkte"}`
+        : vm.presentation.dart_effect_labels?.[effect] ?? String(effect);
+      marks.push(text);
+    }
     if (s.voided) marks.push("nicht gewertet");
     if (s.corrected) marks.push("korrigiert");
     if (marks.length) b.append(el("span", "slot-m", marks.join(", ")));
@@ -765,7 +770,7 @@ function render() {
   $("remove-dart").hidden = !editable;
   $("reset-correction").hidden = !editable || !selected.corrected;
   $("new-501").hidden = !ended;
-  $("new-501").textContent = vm.roundLabel ? "Neues Spiel" : "Neues 501";
+  $("new-501").textContent = vm.presentation.restart_label ?? "Neues Spiel";
   $("end-test").hidden = false;
   $("report-download").href = `/api/matches/${encodeURIComponent(app.matchId)}/report`;
   $("stats-csv").href = `/api/matches/${encodeURIComponent(app.matchId)}/stats.csv`;
@@ -774,11 +779,6 @@ function render() {
   renderDiagnostics();
   if (ended && $("confirm").open) $("confirm").close();
 }
-
-const STATS_COLUMNS = [["Spieler", "name"], ["Average", "average"], ["First 9", "first9"], ["Darts", "darts"],
-  ["Höchster Besuch", "highestVisit"], ["100+", "c100"], ["140+", "c140"], ["180", "c180"],
-  ["Legs", "legsWon"], ["Höchstes Finish", "highestFinish"], ["Checkout-Quote", "checkout"]];
-const COUNT_UP_STATS_COLUMNS = [["Spieler", "name"], ["Average", "average"], ["Verlauf", "progress"]];
 
 /* F3.3: Statistikblock am Spielende (nur Anzeige). */
 function renderStats(ended, vm) {
@@ -791,7 +791,7 @@ function renderStats(ended, vm) {
   $("stats-heatmaps").replaceChildren();
   $("stats-extras").replaceChildren();
   if (!rows.length) return;
-  const columns = vm.roundLabel ? COUNT_UP_STATS_COLUMNS : STATS_COLUMNS;
+  const columns = vm.statsColumns;
   const head = el("tr");
   for (const [label, key] of columns) {
     head.append(el("th", "", key === "name" && app.state.teams ? "Spieler / Team" : label));
@@ -855,7 +855,7 @@ const samePoint = (a, b) => Array.isArray(a) && Array.isArray(b) && a[0] === b[0
 function correctionAllowed() {
   const st = app.state;
   if (!st || st.mode === "PAUSE" || st.status === "ABGEBROCHEN") return false;
-  if (st.status === "BEENDET") return st.rules_version === COUNT_UP;
+  if (st.status === "BEENDET") return Boolean(app.vm?.presentation.can_correct_finished);
   return st.phase !== "FINAL";
 }
 
@@ -1549,7 +1549,7 @@ function returnToStart(finishedMatchId = null) {
   moveCalibrationPanel();
   $("go-home").hidden = true;
   setConn(true, "Bereit");
-  profilesUI.refreshStart();
+  refreshStartProfiles();
   loadResumable();
 }
 
@@ -1755,7 +1755,7 @@ async function matchConfig(id) {
 async function openRules() {
   const id = app.matchId;
   const config = id ? await matchConfig(id) : readRules($("new"));
-  const help = rulesHelp(config);
+  const help = rulesHelp(config, config && profilesUI.modeFor(config.rules_version));
   $("rules-title").textContent = help.title;
   show($("rules-note"), help.note);
   const body = $("rules-body");
@@ -1842,8 +1842,13 @@ async function loadResumable() {
   } catch { /* Server nicht erreichbar */ }
 }
 
+async function refreshStartProfiles() {
+  await profilesUI.loadModes();
+  await profilesUI.refreshStart();
+}
+
 async function main() {
-  for (const select of document.querySelectorAll("#new .opts select, #new .mode-choice select, #profile-form .profile-prefs select")) syncSegments(select);
+  for (const select of document.querySelectorAll("#new .opts select, #profile-form .profile-prefs select")) syncSegments(select);
   setupHelpAndDisplay();
   setupCalibration();
   setupDiagnosticCaptures();
@@ -1851,12 +1856,13 @@ async function main() {
   buildPad();
   profilesUI.setup();
   if (app.matchId) {
+    profilesUI.loadModes();
     watchExports(app.matchId);
     try { await loadState(); } catch { setConn(false, "Keine Verbindung"); }
     connect();
   } else {
     setConn(true, "Bereit");
-    profilesUI.refreshStart();
+    refreshStartProfiles();
     loadResumable();
   }
 }

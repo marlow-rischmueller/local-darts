@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
-from localdarts.profile_fields import MODE_PROFILE_PREFS
+from localdarts.profile_fields import profile_rule_data
 
 from . import profiles
 
@@ -646,9 +646,9 @@ class EventStore:
                     assignments[name] = None
                     bots[name] = bot
             data = {
-                **(rules | MODE_PROFILE_PREFS | preferred if use_profile_prefs else rules),
-                "match_id": match_id, "players": list(assignments), "profiles": assignments,
-                **({"bots": bots} if bots else {}),
+                **(profile_rule_data(preferred) if use_profile_prefs else rules),
+                "match_id": match_id, "players": tuple(assignments), "profiles": assignments,
+                "bots": bots or None,
             }
             if teams is not None:
                 names = dict(zip((slot for slot, _, _ in sorted(slots)), assignments, strict=True))
@@ -656,7 +656,7 @@ class EventStore:
                     {"name": team["name"], "players": [names[slot] for slot in team["players"]]}
                     for team in teams
                 ]
-            return MatchConfig.from_data(data)
+            return MatchConfig(**data)
 
     def create_profile(self, fields: dict, at: float) -> dict:
         return self._transaction(lambda conn: profiles.create_profile(conn, fields, at))

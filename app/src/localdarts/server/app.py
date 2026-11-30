@@ -21,9 +21,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from localdarts.bots import throw
 from localdarts.game import AbortMatch, ManualNext, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase
-from localdarts.game.config import InRule
+from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
@@ -127,6 +126,12 @@ class Matches:
         with self._lock:
             self.view(match_id)  # Unknown match returns 404.
             return statistics_from_events(self.store.load_events(match_id))
+
+    def statistics_csv(self, match_id: str) -> str:
+        with self._lock:
+            view = self.view(match_id)
+            stats = statistics_from_events(self.store.load_events(match_id))
+            return statistics_csv(stats, mode_for(view.rules_version))
 
     def config(self, match_id: str) -> dict:
         with self._lock:
@@ -276,9 +281,8 @@ class Matches:
                 darts = [dart for dart in view.darts if dart.visit_id == visit]
                 slot = 1 + sum(not dart.removed for dart in darts)
                 draw_slot = 1 + sum(dart.source is Source.BOT for dart in darts)
-                segment, position = throw(bot["seed"], bot["level"], int(visit[1:]), slot,
-                                          view.scores[view.current_team], InRule[config["in_rule"]],
-                                          view.in_open, view.out_rule, draw_slot=draw_slot)
+                bot_throw = mode_for(view.rules_version).bot_throw
+                segment, position = bot_throw(config, bot, view, slot, draw_slot)
                 command = RecordDart(command_id, at, visit, segment, Source.BOT, view.revision, position)
             outcome = session.handle(command)
             if outcome.status == "ACCEPTED":
@@ -538,6 +542,10 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             ]}
         return {"matches": to_json(store.list_matches())}
 
+    @app.get("/api/modes")
+    def game_modes() -> dict:
+        return {"default": DEFAULT_MODE, "modes": [spec.describe() for spec in all_modes()]}
+
     @app.get("/api/match-setup/last")
     def last_match_config() -> dict:
         config = store.latest_match_config()
@@ -613,9 +621,9 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.get("/api/matches/{match_id}/stats.csv")
     def match_stats_csv(match_id: str) -> Response:
-        stats = matches.statistics(match_id)
-        name = report_filename(stats["match_id"]).removesuffix(".json") + "-statistik.csv"
-        return Response(statistics_csv(stats), media_type="text/csv; charset=utf-8",
+        contents = matches.statistics_csv(match_id)
+        name = report_filename(match_id).removesuffix(".json") + "-statistik.csv"
+        return Response(contents, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     def confirmation_busy() -> JSONResponse:

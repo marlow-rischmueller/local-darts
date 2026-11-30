@@ -1,4 +1,4 @@
-"""Reiner, deterministischer X01-Spielkern ohne Uhr, I/O und Zufall."""
+"""Reiner, deterministischer Spielkern ohne Uhr, I/O und Zufall."""
 
 from .commands import AbortMatch, CorrectDart, RemoveDart, RestoreDart, ResetDartCorrection, ManualNext, ObserveBoard, RecordDart, SetMode, Source
 from .config import InRule, MatchConfig, OutRule
