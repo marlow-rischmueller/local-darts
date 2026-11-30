@@ -1,4 +1,6 @@
-const SLOTS = [1, 2, 3, 4];
+const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
+const TEAM_KEYS = ["A", "B", "C", "D"];
+const DEFAULT_TEAMS = ["A", "B", "A", "B", "C", "D", "C", "D"];
 const RULE_FIELDS = ["start_score", "in_rule", "out_rule", "legs_to_win_set", "sets_to_win_match"];
 const NUMERIC_FIELDS = new Set(["start_score", "legs_to_win_set", "sets_to_win_match"]);
 const BOT_LEVELS = [20, 30, 40, 50, 60, 70, 80, 90, 100];
@@ -27,6 +29,7 @@ function writeRules(form, rules) {
 
 export function createProfileUI({ $, api, el, show, enterMatch }) {
   const startForm = $("new");
+  const teamMode = $("team-mode");
   const editForm = $("profile-form");
   const editor = $("profile-edit");
   let profiles = new Map();
@@ -34,11 +37,14 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   let catalogRequest = null;
   let startBusy = false;
   let editBusy = false;
+  let teamNames = TEAM_KEYS.map((key) => `Team ${key}`);
   // Unverändert übernommene Gastplätze behalten den gespeicherten Namen, auch wenn er leer ist.
   const savedGuests = new Map();
 
   const choice = (i) => field(startForm, `profile${i}`);
   const guest = (i) => field(startForm, `p${i}`);
+  const teamChoice = (i) => field(startForm, `team${i}`);
+  const availableSlots = () => teamMode.checked ? SLOTS : SLOTS.slice(0, 4);
   const editNotice = (message) => show($("profiles-msg"), message);
   const startNotice = (message) => show($("start-msg"), message);
   const avatar = (id) => icons.get(profiles.get(id)?.avatar)?.icon || "";
@@ -61,10 +67,39 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   }
 
   function syncChoices() {
-    for (const i of SLOTS) guest(i).hidden = Boolean(choice(i).value);
+    if (teamMode.checked && !teamChoice(1).value) showTeamChoices();
+    for (const i of SLOTS) {
+      guest(i).hidden = Boolean(choice(i).value);
+      $(`team-choice-${i}`).hidden = !teamMode.checked;
+      if (i > 4) $(`player-choice-${i}`).hidden = !teamMode.checked;
+    }
+    $("lineup-legend").textContent = teamMode.checked ? "2–4 Teams mit je 1–2 Spielern" : "Spieler (1 bis 4)";
     $("start-play").disabled = startBusy;
     $("start-last").disabled = startBusy;
-    $("start-preferred").disabled = startBusy || !SLOTS.some((i) => choice(i).value && !isBot(choice(i).value));
+    $("start-preferred").disabled = startBusy || !availableSlots().some((i) => choice(i).value && !isBot(choice(i).value));
+  }
+
+  function showTeamChoices(teams = [], players = []) {
+    const usedNames = new Set(teams.map((team) => team.name));
+    teamNames = TEAM_KEYS.map((key, index) => {
+      if (teams[index]) return teams[index].name;
+      let name = `Team ${key}`;
+      while (usedNames.has(name)) name += "*";
+      usedNames.add(name);
+      return name;
+    });
+    for (const [index, slot] of SLOTS.entries()) {
+      const select = teamChoice(slot);
+      const membership = teams.findIndex((team) => team.players.includes(players[index]));
+      select.replaceChildren(...TEAM_KEYS.map((key, i) => option(key, teamNames[i])));
+      select.value = TEAM_KEYS[membership] ?? DEFAULT_TEAMS[index];
+    }
+  }
+
+  function selectedTeams(places) {
+    return TEAM_KEYS.map((key, i) => ({
+      name: teamNames[i], players: places.filter(({ slot }) => teamChoice(slot).value === key).map(({ slot }) => slot),
+    })).filter((team) => team.players.length);
   }
 
   function showSlotError(slot, message = "") {
@@ -177,6 +212,8 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       if (Object.hasOwn(savedBots, name)) return { slot, bot_level: savedBots[name].level };
       return id ? { slot, profile_id: id } : { slot, guest_name: name };
     });
+    teamMode.checked = Boolean(config.teams);
+    showTeamChoices(config.teams, config.players);
     savedGuests.clear();
     for (const [index, slot] of SLOTS.entries()) {
       const name = places[index]?.guest_name;
@@ -188,7 +225,10 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       const place = places[index];
       return place?.bot_level ? `bot:${place.bot_level}` : place?.profile_id ?? "";
     }));
-    return places;
+    const teams = config.teams?.map(({ name, players }) => ({
+      name, players: players.map((player) => config.players.indexOf(player) + 1),
+    }));
+    return { places, teams };
   }
 
   function confirmReplacement(matches) {
@@ -213,16 +253,21 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     let cancelled = false;
     try {
       let rules = readRules(startForm);
-      let places = SLOTS.map(selectedPlace).filter(Boolean);
+      let places = availableSlots().map(selectedPlace).filter(Boolean);
+      let teams = teamMode.checked ? selectedTeams(places) : undefined;
       if (mode === "last") {
         const result = await api("GET", "/api/match-setup/last");
         if (result.code === 404) return startNotice("Es gibt noch kein früheres Spiel.");
         if (result.code !== 200) return startNotice("Letzte Spielkonfiguration konnte nicht geladen werden.");
-        places = applyLast(result.data);
+        ({ places, teams } = applyLast(result.data));
         rules = Object.fromEntries(RULE_FIELDS.map((name) => [name, result.data[name]]));
+      }
+      if (teams && (teams.length < 2 || teams.some((team) => team.players.length > 2))) {
+        return startNotice("Bitte 2–4 Teams mit je 1–2 Spielern bilden.");
       }
       const body = {
         ...rules, lineup: places, use_profile_prefs: mode === "preferred",
+        ...(teams ? { teams } : {}),
       };
       let result = await api("POST", "/api/matches", body);
       while (result.code === 409 && result.data?.detail === "match_in_progress") {
@@ -269,6 +314,10 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   function setup() {
     startForm.addEventListener("submit", (event) => { event.preventDefault(); return start("form"); });
     startForm.addEventListener("change", (event) => {
+      if (event.target === teamMode || SLOTS.some((i) => event.target === teamChoice(i))) {
+        startNotice("");
+        syncChoices();
+      }
       const slot = SLOTS.find((i) => event.target === choice(i));
       if (slot) {
         savedGuests.delete(slot);

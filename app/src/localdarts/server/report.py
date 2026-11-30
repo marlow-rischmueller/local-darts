@@ -102,21 +102,21 @@ def _cell(value) -> str:
 
 
 def statistics_csv(stats: dict) -> str:
-    """Eine Zeile je Spieler und Leg, danach je Spieler die Match-Summe."""
+    """Kennzahlen je Leg und Match mit zusätzlichen Zeilen für explizite Teams."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
     writer.writerow(("scope", "leg", "set", "player") + STATS_CSV_COLUMNS + MATCH_ONLY_CSV_COLUMNS + EXTENDED_CSV_COLUMNS)
+    def write_rows(scope, leg, set_number, rows, active=None):
+        for name, row in rows:
+            writer.writerow([_cell(v) for v in (scope, leg, set_number, name)]
+                            + [_cell(row[key]) for key in STATS_CSV_COLUMNS] + [_cell(active)] + _extended_cells(row))
+
     for leg in stats["legs"]:
-        for name in stats["players"]:
-            row = leg["players"][name]
-            writer.writerow([_cell(v) for v in ("leg", leg["leg"], leg["set"], name)]
-                            + [_cell(row[key]) for key in STATS_CSV_COLUMNS]
-                            + [""] * len(MATCH_ONLY_CSV_COLUMNS) + _extended_cells(row))
+        write_rows("leg", leg["leg"], leg["set"], ((name, leg["players"][name]) for name in stats["players"]))
+        write_rows("team_leg", leg["leg"], leg["set"], leg.get("teams", {}).items())
     active = stats.get("timing", {}).get("active_s")
-    for name in stats["players"]:
-        row = stats["match"][name]
-        writer.writerow([_cell(v) for v in ("match", "", "", name)] + [_cell(row[key]) for key in STATS_CSV_COLUMNS]
-                        + [_cell(active)] + _extended_cells(row))
+    write_rows("match", "", "", ((name, stats["match"][name]) for name in stats["players"]), active)
+    write_rows("team_match", "", "", stats.get("teams", {}).items(), active)
     return out.getvalue()
 
 
