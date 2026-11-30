@@ -28,3 +28,14 @@ test("Die Regelhilfe von Count Up bezieht sich auf Punkte und Rundenzahl", () =>
   assert.match(help.title, /Count Up/);
   assert.match(JSON.stringify(help), /4 Runden/);
 });
+
+test("Nach Spielende mit leerer Schlussaufnahme bleibt die letzte Aufnahme mit Darts korrigierbar", () => {
+  const darts = [
+    { dart_id: "d1", visit_id: "v0008", slot: 1, segment: "S20", removed: false },
+    { dart_id: "d2", visit_id: "v0008", slot: 2, segment: "S5", removed: false },
+  ];
+  const vm = viewModel({ ...state, status: "BEENDET", winner: "A", current_visit_id: "v0009", darts });
+  assert.deepEqual(vm.visit.slots.map((slot) => slot.dartId), ["d1", "d2", null]);
+  const running = viewModel({ ...state, current_visit_id: "v0009", darts });
+  assert.deepEqual(running.visit.slots.map((slot) => slot.dartId), [null, null, null]);
+});
