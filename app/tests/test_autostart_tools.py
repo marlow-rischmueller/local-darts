@@ -261,3 +261,32 @@ def test_log_rotation_keeps_newest_ten_and_foreign_files(tmp_path):
     assert all(name in remaining for name in names[1:])
     assert {"other.log", "server-notes.txt", "sub"} <= set(remaining)
     assert len(remaining) == 13
+
+
+def test_live_start_resolves_relative_calibration_dir_against_current_location(tmp_path):
+    # F3.6a Review 1 B3: ein relatives -CalibrationDir wird wie auf der Hauptlinie absolut weitergereicht.
+    script = r"""
+Add-Type @'
+using System;
+public class LocalDartsConsoleProcess : IDisposable {
+    public int Run(string python, string launcher, string[] arguments) {
+        Console.WriteLine(String.Join("\n", arguments));
+        return 0;
+    }
+    public void Dispose() {}
+}
+'@
+$env:USERPROFILE = $args[1]
+Set-Location -LiteralPath $args[2]
+& START -DataRoot $args[0] -CalibrationDir 'calib' -Live
+exit $LASTEXITCODE
+""".replace("START", ps_literal(START))
+    live = tmp_path / "data" / "live501"
+    workdir = tmp_path / "work"
+    calibration = workdir / "calib"
+    calibration.mkdir(parents=True)
+    result = powershell(tmp_path, script, live, tmp_path / "profile", workdir)
+    assert_ok(result)
+    args = result.stdout.splitlines()
+    assert f"--live-worker-arg={calibration}" in args
+    assert args[args.index("--calibration-dir") + 1] == str(calibration)
