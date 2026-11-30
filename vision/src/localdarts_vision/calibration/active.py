@@ -5,11 +5,27 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 from ..cameras.identity import REFERENCE_IMAGE
 from .model import CALIBRATION_FILE, CalibrationError, CameraCalibration
+
+
+def calibration_directory(pointer: Path, name: str) -> Path:
+    if (not isinstance(name, str) or not name or name.endswith((".", " "))
+            or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)):
+        raise CalibrationError("dir muss ein Ordnername im Kalibrierstamm sein")
+    if name.startswith(".") and name.lower().endswith(".tmp"):
+        raise CalibrationError("Temporärer Fit-Ordner kann nicht aktiviert werden.")
+    root = pointer.parent.resolve()
+    directory = root / name
+    if directory.resolve() != directory or not directory.is_dir():
+        raise CalibrationError(f"Kalibrierordner nicht verwendbar: {name}")
+    return directory
 
 
 def _selection(fallback: Path, pointer: Path | None) -> tuple[Path, dict | None]:
@@ -24,14 +40,8 @@ def _selection(fallback: Path, pointer: Path | None) -> tuple[Path, dict | None]
     data = json.loads(raw)
     if not isinstance(data, dict):
         raise CalibrationError("JSON-Objekt erwartet")
-    name, expected = data.get("dir"), data.get("sha256")
-    if (not isinstance(name, str) or not name or name.endswith((".", " "))
-            or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)):
-        raise CalibrationError("dir muss ein Ordnername im Kalibrierstamm sein")
-    root = pointer.parent.resolve()
-    directory = root / name
-    if directory.resolve() != directory or not directory.is_dir():
-        raise CalibrationError(f"Kalibrierordner nicht verwendbar: {name}")
+    directory = calibration_directory(pointer, data.get("dir"))
+    expected = data.get("sha256")
     if not isinstance(expected, dict) or not expected:
         raise CalibrationError("SHA256-Dateiliste fehlt")
     hashes = {}
@@ -45,6 +55,35 @@ def _selection(fallback: Path, pointer: Path | None) -> tuple[Path, dict | None]
     return directory, hashes
 
 
+def _artifact_hashes(directory: Path) -> dict[str, str]:
+    hashes = {}
+    for path in sorted(directory.rglob("*")):
+        if path.is_symlink() or path.is_junction():
+            raise CalibrationError(f"verknüpftes Kalibrierartefakt: {path.name}")
+        if path.is_file():
+            with path.open("rb") as stream:
+                hashes[path.relative_to(directory).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return hashes
+
+
+@contextmanager
+def staged_pointer(pointer: Path, name: str):
+    directory = calibration_directory(pointer, name)
+    manifest = {"dir": directory.name, "sha256": _artifact_hashes(directory)}
+    stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=pointer.parent,
+                                         prefix=f".{pointer.name}-", suffix=".tmp", delete=False)
+    pending = Path(stream.name)
+    try:
+        with stream:
+            json.dump(manifest, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        yield pending
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 def _fingerprint(directory: Path, expected: dict | None) -> str:
     folders = tuple(directory.iterdir())
     if expected is not None:
@@ -54,14 +93,7 @@ def _fingerprint(directory: Path, expected: dict | None) -> str:
         if missing := required - expected.keys():
             raise CalibrationError(f"SHA256 fehlt für {min(missing)}")
 
-    hashes = {}
-    for path in sorted(directory.rglob("*")):
-        if path.is_symlink() or path.is_junction():
-            raise CalibrationError(f"verknüpftes Kalibrierartefakt: {path.name}")
-        if path.is_file():
-            with path.open("rb") as stream:
-                hashes[path.relative_to(directory).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
-
+    hashes = _artifact_hashes(directory)
     for file, digest in (expected or {}).items():
         if hashes.get(file) != digest:
             raise CalibrationError(f"SHA256 stimmt nicht für {file}")
