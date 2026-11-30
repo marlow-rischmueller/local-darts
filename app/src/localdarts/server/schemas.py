@@ -20,7 +20,7 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
-from localdarts.game.config import BOT_LEVELS, MAX_PLAYERS
+from localdarts.game.config import BOT_LEVELS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE
 from localdarts.profile_fields import DEFAULT_AVATAR, DEFAULT_PROFILE_PREFS, validate_profile_id
 
 _RESERVED_PREFIXES = ("resume:", "sys:", "live:")
@@ -38,6 +38,7 @@ SegmentCode = Annotated[str, Field(max_length=8), AfterValidator(parse_segment)]
 Position = tuple[float, float]
 Revision = Annotated[int, Field(ge=0)]
 Player = Annotated[str, Field(min_length=1, max_length=64)]
+Slot = Annotated[int, Field(ge=1, le=MAX_TEAM_PLAYERS)]
 
 # Die Leerzeichen von JavaScripts String.trim(), einschließlich BOM.
 _GUEST_WHITESPACE = (
@@ -104,7 +105,7 @@ class ReferenceRecaptureRequest(_Body):
 
 
 class LineupSlot(_Body):
-    slot: Annotated[int, Field(ge=1, le=MAX_PLAYERS)]
+    slot: Slot
     guest_name: str | None = None
     profile_id: Annotated[str, AfterValidator(validate_profile_id)] | None = None
     bot_level: int | None = None
@@ -128,16 +129,22 @@ class LineupSlot(_Body):
         return self.slot, name, self.profile_id
 
 
+class NewTeam(_Body):
+    name: Player
+    players: Annotated[list[Player | Slot], Field(min_length=1, max_length=MAX_TEAM_SIZE)]
+
+
 class NewMatch(_Body):
-    players: Annotated[list[str], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
+    players: Annotated[list[str], Field(min_length=1, max_length=MAX_TEAM_PLAYERS)] | None = None
     start_score: int = 501
     in_rule: InRule = InRule.STRAIGHT
     out_rule: OutRule = OutRule.DOUBLE
     legs_to_win_set: int = 1
     sets_to_win_match: int = 1
     match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
-    profiles: Annotated[dict[str, str | None], Field(max_length=MAX_PLAYERS)] | None = None
-    lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
+    profiles: Annotated[dict[str, str | None], Field(max_length=MAX_TEAM_PLAYERS)] | None = None
+    lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_TEAM_PLAYERS)] | None = None
+    teams: Annotated[list[NewTeam], Field(min_length=2, max_length=MAX_TEAMS)] | None = None
     use_profile_prefs: bool = False
     replace_match_ids: list[Id] = Field(default_factory=list)
 
@@ -146,8 +153,17 @@ class NewMatch(_Body):
         if self.lineup is None:
             if self.players is None or self.model_fields_set & {"lineup", "use_profile_prefs"}:
                 raise ValueError("Spielerliste oder Aufstellung erforderlich")
+            refs = set(self.players)
         elif self.model_fields_set & {"players", "profiles"} or len({place.slot for place in self.lineup}) != len(self.lineup):
             raise ValueError("Aufstellung mit eindeutigen Plätzen erforderlich")
+        else:
+            refs = {place.slot for place in self.lineup}
+        if self.teams is None:
+            if ("teams" in self.model_fields_set or len(refs) > MAX_PLAYERS
+                    or (self.lineup is not None and max(refs) > MAX_PLAYERS)):
+                raise ValueError("Teamaufstellung erforderlich")
+        elif any(ref not in refs for team in self.teams for ref in team.players):
+            raise ValueError("Team enthält unbekannte Spieler oder Plätze")
         return self
 
     @field_validator("profiles")
@@ -166,6 +182,10 @@ class NewMatch(_Body):
             raise ValueError("Profilzuordnung muss alle Spieler enthalten")
         players = tuple(_guest_name(name, slot) if assignments[name] is None else _PLAYER_NAME.validate_python(name)
                         for slot, name in enumerate(self.players, start=1))
+        names = dict(zip(self.players, players, strict=True))
+        teams = None if self.teams is None else [
+            {"name": team.name, "players": [names[ref] for ref in team.players]} for team in self.teams
+        ]
         return MatchConfig(
             match_id=match_id,
             players=players,
@@ -175,6 +195,7 @@ class NewMatch(_Body):
             legs_to_win_set=self.legs_to_win_set,
             sets_to_win_match=self.sets_to_win_match,
             profiles={name: assignments[original] for name, original in zip(players, self.players, strict=True)},
+            teams=teams,
         )
 
     def rule_data(self) -> dict:

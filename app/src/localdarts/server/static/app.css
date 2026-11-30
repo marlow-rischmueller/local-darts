@@ -104,6 +104,7 @@ h2 { font-size: 1.1em; }
 }
 .card.active { opacity: 1; background: #20304f; border-color: var(--accent); box-shadow: 0 0 0 0.2em var(--accent); }
 .name { font-size: 1.3em; font-weight: 700; overflow-wrap: anywhere; }
+.team-member { font-size: 0.75em; font-weight: 400; }
 .turn { color: var(--accent); font-size: 0.7em; text-transform: uppercase; letter-spacing: 0.05em; }
 .rest { grid-row: 1 / span 2; grid-column: 2; font-size: 13vmin; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .card.active .rest { color: var(--accent); }

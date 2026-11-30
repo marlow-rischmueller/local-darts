@@ -1,15 +1,18 @@
 """Konfiguration einer X01-Partie, Teil der Historie jedes Matches."""
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
 from .dart import Segment
-from .events import FrozenMapping
+from .events import FrozenMapping, freeze, thaw
 
 START_SCORES = (301, 501, 701)
 MAX_PLAYERS = 4
+MAX_TEAMS = 4
+MAX_TEAM_SIZE = 2
+MAX_TEAM_PLAYERS = MAX_TEAMS * MAX_TEAM_SIZE
 BOT_LEVELS = tuple(range(20, 101, 10))
 PROFILE_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _PROFILE_UUID = re.compile(PROFILE_ID_PATTERN)
@@ -54,10 +57,12 @@ class MatchConfig:
     rules_version: str = "x01-v1"
     profiles: Mapping[str, str | None] | None = None
     bots: Mapping[str, Mapping[str, int]] | None = None
+    teams: Sequence[Mapping] | None = None
 
     def __post_init__(self) -> None:
-        if not 1 <= len(self.players) <= MAX_PLAYERS:
-            raise ValueError(f"1 bis {MAX_PLAYERS} Spieler erforderlich")
+        limit = MAX_PLAYERS if self.teams is None else MAX_TEAM_PLAYERS
+        if not 1 <= len(self.players) <= limit:
+            raise ValueError(f"1 bis {limit} Spieler erforderlich")
         if len(set(self.players)) != len(self.players):
             raise ValueError("Spielernamen müssen eindeutig sein")
         if self.start_score not in START_SCORES:
@@ -86,6 +91,45 @@ class MatchConfig:
                 if type(bot["seed"]) is not int or not 0 <= bot["seed"] < 2**64:
                     raise ValueError("Ungültiger Bot-Seed")
             object.__setattr__(self, "bots", FrozenMapping(self.bots))
+        if self.teams is not None:
+            self._validate_teams()
+            object.__setattr__(self, "teams", freeze(self.teams))
+
+    def _validate_teams(self) -> None:
+        teams = self.teams
+        if not isinstance(teams, (list, tuple)) or not 2 <= len(teams) <= MAX_TEAMS:
+            raise ValueError(f"2 bis {MAX_TEAMS} Teams erforderlich")
+        names = set()
+        members = []
+        for team in teams:
+            if not isinstance(team, Mapping) or team.keys() != {"name", "players"}:
+                raise ValueError("Team benötigt Name und Spielerliste")
+            name, players = team["name"], team["players"]
+            if not isinstance(name, str) or not name.strip() or name in names:
+                raise ValueError("Teamnamen müssen eindeutig sein")
+            if (not isinstance(players, (list, tuple)) or not 1 <= len(players) <= MAX_TEAM_SIZE
+                    or any(not isinstance(player, str) for player in players)):
+                raise ValueError(f"1 bis {MAX_TEAM_SIZE} Spieler je Team erforderlich")
+            names.add(name)
+            members.extend(players)
+        if len(members) != len(self.players) or set(members) != set(self.players):
+            raise ValueError("Jeder Spieler muss genau einem Team angehören")
+
+    @property
+    def team_names(self) -> tuple[str, ...]:
+        return self.players if self.teams is None else tuple(team["name"] for team in self.teams)
+
+    def team_for(self, player: str) -> str:
+        if self.teams is None:
+            return player
+        return next(team["name"] for team in self.teams if player in team["players"])
+
+    def player_at(self, turn: int) -> str:
+        if self.teams is None:
+            return self.players[turn % len(self.players)]
+        round_index, team_index = divmod(turn, len(self.teams))
+        members = self.teams[team_index]["players"]
+        return members[round_index % len(members)]
 
     def to_data(self) -> dict:
         data = {
@@ -102,6 +146,8 @@ class MatchConfig:
             data["profiles"] = dict(self.profiles)
         if self.bots is not None:
             data["bots"] = {name: dict(bot) for name, bot in self.bots.items()}
+        if self.teams is not None:
+            data["teams"] = thaw(self.teams)
         return data
 
     @classmethod
@@ -112,8 +158,10 @@ class MatchConfig:
             raise ValueError("Profilzuordnung muss ein Objekt sein")
         if "bots" in values and values["bots"] is None:
             raise ValueError("Bot-Zuordnung muss ein Objekt sein")
+        if "teams" in values and values["teams"] is None:
+            raise ValueError("Teams müssen eine Liste sein")
         # Neue Startereignisse brauchen eine Spielerliste. Altdaten behalten ihre bisherige Dekodierung.
-        if (validate_players or "profiles" in values or "bots" in values) and (
+        if (validate_players or values.keys() & {"profiles", "bots", "teams"}) and (
             not isinstance(players, (tuple, list)) or any(not isinstance(name, str) for name in players)
         ):
             raise ValueError("Spielerliste muss Spielernamen enthalten")
