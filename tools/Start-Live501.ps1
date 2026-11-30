@@ -16,6 +16,7 @@ if (-not $DataRoot) {
 }
 $dataHome = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($DataRoot).TrimEnd('\', '/'))
 if (-not $CalibrationDir) { $CalibrationDir = Join-Path $env:USERPROFILE 'LocalDartsData\calibration\2026-11-06_abend' }
+$CalibrationDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CalibrationDir)
 $backupCalibrationDir = $CalibrationDir
 if (-not $LogDir) { $LogDir = Join-Path $DataRoot 'logs' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
