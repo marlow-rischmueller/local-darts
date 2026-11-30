@@ -92,6 +92,7 @@ class MatchView:
     out_rule: OutRule = OutRule.DOUBLE
     checkout_hint: tuple[str, ...] | None = None
     profiles: dict[str, str | None] | None = None
+    bot_levels: dict[str, int] | None = None
 
 
 def _position(value) -> tuple[float, ...] | None:
@@ -124,6 +125,10 @@ class GameState:
     @property
     def current(self) -> Visit:
         return self.visits[-1]
+
+    @property
+    def bot_turn(self) -> bool:
+        return self.config.bots is not None and self.current.player in self.config.bots
 
     @property
     def finished(self) -> bool:
@@ -363,4 +368,5 @@ class GameState:
             out_rule=self.config.out_rule,
             checkout_hint=self._checkout_hint(visit, scoreboard, running),
             profiles=dict(profiles) if profiles and any(profiles.values()) else None,
+            bot_levels={name: bot["level"] for name, bot in self.config.bots.items()} if self.config.bots else None,
         )
