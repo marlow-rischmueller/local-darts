@@ -38,7 +38,7 @@ def settings(tmp_path):
 def start(settings, clock, *, interval=3600):
     from localdarts.server import create_app
 
-    return make_client(create_app(settings, clock=clock, backup_interval=interval))
+    return make_client(create_app(settings, clock=clock, backup_clock=clock, backup_interval=interval))
 
 
 def wait_for(predicate):
