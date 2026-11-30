@@ -1,4 +1,4 @@
-import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
+import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules } from "./profiles_ui.js";
 import {
@@ -1259,6 +1259,51 @@ function calibrationLive() {
   return app.matchId ? app.live : standbyCalibrationLive;
 }
 
+const diagnosticCapturePath = "/api/settings/diagnostic-captures";
+
+function setupDiagnosticCaptures() {
+  const panel = $("camera-status");
+  const input = $("diagnostic-captures");
+  const hint = $("diagnostic-captures-hint");
+  let settings = null;
+  let pending = false;
+
+  async function update(method, body) {
+    if (pending) return;
+    pending = true;
+    input.disabled = true;
+    let error = "";
+    try {
+      const result = await api(method, diagnosticCapturePath, body);
+      if (result.code !== 200 || !result.data) throw new Error();
+      settings = result.data;
+    } catch {
+      if (method === "PUT") {
+        error = "Speichern konnte nicht bestätigt werden.";
+        try {
+          const current = await api("GET", diagnosticCapturePath);
+          settings = current.code === 200 ? current.data : null;
+        } catch { settings = null; }
+      } else {
+        settings = null;
+        error = "Einstellung konnte nicht geladen werden.";
+      }
+    } finally {
+      pending = false;
+      const view = diagnosticCaptureView(settings);
+      input.checked = view.checked;
+      input.disabled = view.disabled;
+      hint.textContent = error || view.hint;
+    }
+  }
+
+  panel.addEventListener("toggle", () => {
+    if (panel.open) update("GET");
+    pollStandbyCalibration();
+  });
+  input.addEventListener("change", () => update("PUT", { diagnostic_captures: input.checked }));
+}
+
 function renderCalibration() {
   const live = calibrationLive();
   const active = calibrationView(live);
@@ -1283,7 +1328,8 @@ function renderCalibration() {
 
 async function pollStandbyCalibration() {
   clearTimeout(calibrationPoll);
-  if (app.matchId || !$("calibration-status").open || calibrationReading) return;
+  const open = () => $("calibration-status").open || $("camera-status").open;
+  if (app.matchId || !open() || calibrationReading) return;
   calibrationReading = true;
   const version = calibrationPollVersion;
   try {
@@ -1296,19 +1342,23 @@ async function pollStandbyCalibration() {
   } finally {
     calibrationReading = false;
   }
-  if (!app.matchId && $("calibration-status").open) {
+  if (!app.matchId && open()) {
     renderCalibration();
+    renderCameras();
     calibrationPoll = setTimeout(pollStandbyCalibration, 750);
   }
 }
 
 function moveCalibrationPanel() {
-  const panel = $("calibration-status");
   const container = $(app.matchId ? "game-details" : "calibration-home");
-  if (panel.parentElement && panel.parentElement !== container) container.append(panel);
+  for (const id of ["camera-status", "calibration-status"]) {
+    const panel = $(id);
+    if (panel.parentElement && panel.parentElement !== container) container.append(panel);
+  }
   calibrationPollVersion++;
   standbyCalibrationLive = null;
   calibrationError = "";
+  renderCameras();
   renderCalibration();
   pollStandbyCalibration();
 }
@@ -1359,17 +1409,17 @@ function setupCalibration() {
   });
 }
 
-// F3.5a: nur lesende Kameraanzeige aus app.live; ändert keinen Ablauf.
 let cameraSeen = {};
 function renderCameras() {
   const list = $("camera-list");
   const overall = $("camera-overall");
   if (!list || !overall) return;
   const now = Date.now();
-  cameraSeen = trackCameras(cameraSeen, app.live, now);
-  overall.textContent = cameraOverall(app.live);
-  $("camera-process-list").replaceChildren(...cameraProcessRows(app.live).map((text) => el("li", "", text)));
-  list.replaceChildren(...cameraRows(app.live, cameraSeen, now).map((row) => {
+  const live = calibrationLive();
+  cameraSeen = trackCameras(cameraSeen, live, now);
+  overall.textContent = cameraOverall(live);
+  $("camera-process-list").replaceChildren(...cameraProcessRows(live).map((text) => el("li", "", text)));
+  list.replaceChildren(...cameraRows(live, cameraSeen, now).map((row) => {
     const item = document.createElement("li");
     item.dataset.camera = row.id;
     item.dataset.ok = row.ok ? "1" : "0";
@@ -1780,6 +1830,7 @@ async function loadResumable() {
 async function main() {
   setupHelpAndDisplay();
   setupCalibration();
+  setupDiagnosticCaptures();
   moveCalibrationPanel();
   buildPad();
   profilesUI.setup();

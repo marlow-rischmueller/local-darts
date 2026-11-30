@@ -435,6 +435,14 @@ export function cameraOverall(live) {
   return `Erkennung gesperrt: ${live.reason || "Grund unbekannt"}${calibration}`;
 }
 
+export function diagnosticCaptureView(settings) {
+  const available = settings?.available === true;
+  const hint = settings == null ? "Einstellung wird geladen."
+    : available ? "Gilt ab nächstem Spiel/Durchgang. Im Bestätigungsmodus sind Aufnahmen automatisch an."
+    : "Aufnahmeverzeichnis fehlt (--test-data-dir).";
+  return { checked: available && settings.diagnostic_captures === true, disabled: !available, hint };
+}
+
 export function calibrationView(live) {
   if (!live?.enabled) return { summary: "Keine Live-Erkennung aktiv.", rows: [] };
   const calibration = live.calibration;

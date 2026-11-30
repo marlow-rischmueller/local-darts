@@ -67,6 +67,10 @@ class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False, frozen=True)
 
 
+class DiagnosticCaptureSetting(_Body):
+    diagnostic_captures: bool
+
+
 class NewProfile(_Body):
     name: str
     avatar: str = DEFAULT_AVATAR
