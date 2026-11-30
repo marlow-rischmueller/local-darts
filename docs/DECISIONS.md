@@ -569,3 +569,16 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   dauerhaft ~10 ms. Eintritt am Dart-PC damit ausgeschlossen, Folge höchstens eine einmalige Fehlmeldung ohne Datenverlust.
 - **Entscheidung:** Restrisiko (R5/B1 Review 3) dokumentieren, keine weitere Mechanik (E-95). Manager-Tests und Merge.
 
+## E-99 (30.11.2026, Manager, E-45/E-95 nach zwei F3.4-Reviews): F3.4 auf lokale Sicherung reduzieren
+- Anlass: F3.4-Review 1 (6 B) und Review 2 (6 B) – fast alle Befunde stammen aus der inkrementellen SHA-Transferkette, der neuen
+  Diagnosebereinigung und gecachten Prüfungen (Spezifikation des Managers, Festlegungen 5 und 7).
+- **Entscheidung:** F3.4 umfasst nur noch: (1) lokale Generationen durch den Server (Start/täglich/vor Update) mit Vollprüfung der neuen
+  Generation vor Veröffentlichung; (2) Rotation 7/4/3 und Fälligkeit mit Vollprüfung wie bisher in `backup.py` (Datenbank klein: echte DB
+  17 Partien), nur `GET /api/backups` darf gespeicherte Ergebnisse anzeigen; (3) vor jeder Sicherung Platzprüfung (frei ≥ 3 × DB-Größe +
+  200 MB, sonst überspringen mit `backup_failed`-Hinweis), eigene Reste bei Fehler sofort entfernen; (4) Restore-CLI mit Sperre und
+  Sicherheitskopie; (5) Health/UI-Hinweis. **Externer Transfer:** `tools/Backup-Live501.ps1` bleibt wie auf der Hauptlinie (frischer Snapshot,
+  Kalibrierung, Berichte, Captures, `datasets/`), nur Exitcode-Fehler (B6 Review 2) wird behoben. **Diagnosebereinigung entfällt** (es gibt
+  noch keinen Produkt-Diagnoseordner; PRIV-002 später mit eigenem Paket).
+- Verworfen: inkrementelle SHA-Archivkette mit Verify/Extract (E-62 bleibt Ziel, aber eigenes späteres Paket, wenn der einfache Transfer zu
+  langsam wird); Bereinigung mit Schutzlisten (Löschrisiko bei frei konfigurierbaren Pfaden).
+
