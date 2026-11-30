@@ -46,6 +46,7 @@ _GENERATION_PREFIX = "backup-"
 _TEMP_PREFIX = "tmp-"
 _FAILED_PREFIX = "failed-"
 _CHUNK = 1024 * 1024
+_FREE_SPACE_RESERVE = 200_000_000
 ExtraFiles = Iterable[Path] | Mapping[str, Path]
 Cancellation = Callable[[], bool] | None
 _LOG = logging.getLogger(__name__)
@@ -546,6 +547,16 @@ def create_backup(
     return _create_backup(source, Path(backup_dir), now=now, extras=extras, reason=reason, cancelled=cancelled)
 
 
+def _require_space(source: Path, destination: Path) -> None:
+    volume = destination
+    while not volume.exists() and volume != volume.parent:
+        volume = volume.parent
+    required = 3 * source.stat().st_size + _FREE_SPACE_RESERVE
+    available = shutil.disk_usage(volume).free
+    if available < required:
+        raise BackupError(f"Zu wenig freier Platz auf {volume}: {available} Byte frei, {required} benötigt")
+
+
 def _create_backup(
     source: Path,
     backup_dir: Path,
@@ -559,6 +570,8 @@ def _create_backup(
     _check_cancelled(cancelled)
     try:
         backup_dir = plain_path(backup_dir)
+        source = plain_path(source)
+        _require_space(source, backup_dir)
         backup_dir.mkdir(parents=True, exist_ok=True)
         work = backup_dir / f"{_TEMP_PREFIX}{uuid.uuid4().hex}"
         work.mkdir()
@@ -693,14 +706,14 @@ def _select(infos: Sequence[BackupInfo], key, count: int) -> list[BackupInfo]:
     return list(newest.values())[:count]
 
 
-def rotate_backups(backup_dir: Path, policy: RotationPolicy, *, now: datetime, full_check: bool = True,
+def rotate_backups(backup_dir: Path, policy: RotationPolicy, *, now: datetime,
                    cancelled: Cancellation = None) -> RotationResult:
     """Löscht nur gültige, ungeschützte Generationen außerhalb der Fenster; nie die letzte intakte.
 
     Die Fenster zählen vorhandene gültige Generationen, keine Kalendertage ab `now`. Generationen
     aus der Zukunft von `now` (Uhr verstellt) belegen keinen Platz und bleiben erhalten.
     """
-    valid = list_backups(backup_dir, full_check=full_check, cancelled=cancelled).valid
+    valid = list_backups(backup_dir, cancelled=cancelled).valid
     if not valid:
         return RotationResult((), ())
     regular = [i for i in valid if i.reason not in PROTECTED_REASONS
@@ -751,11 +764,13 @@ def _safety_backup(target: Path, safety_dir: Path, now: datetime) -> Path:
     # Restore verlangt exklusiven Zugriff: DB und gegebenenfalls WAL können stabil kopiert
     # werden. SQLite darf vor dem Journal nur an dieser Kopie SHM/WAL anlegen oder ändern.
     with TemporaryDirectory(prefix="localdarts-pre-restore-") as temporary:
-        copied_db = Path(temporary) / DB_NAME
+        directory = Path(temporary).resolve(strict=False)
+        _require_space(target / DB_NAME, directory)
+        copied_db = directory / DB_NAME
         shutil.copyfile(target / DB_NAME, copied_db)
         wal = target / f"{DB_NAME}-wal"
         if wal.exists():
-            shutil.copyfile(wal, Path(temporary) / wal.name)
+            shutil.copyfile(wal, directory / wal.name)
         return _create_backup(copied_db, safety_dir, now=now, extras=lambda: extras, reason="pre-restore").path
 
 

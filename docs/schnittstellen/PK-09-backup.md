@@ -44,7 +44,9 @@ RestoreInterruptedError(StorageError)  # aus store, backup und storage importier
 
 ## Betrieb
 
-Der Server prüft beim Start und danach stündlich die Fälligkeit anhand der letzten Einträge in den drei SQLite-Änderungsprotokollen und der Hashes der Nebendateien. Die stärkere Vollprüfung findet vor der Veröffentlichung einer neuen Generation statt. Rotation 7/4/3 und `GET /api/backups` nutzen danach das veröffentlichte Manifest und prüfen den Dateibestand anhand seiner Metadaten. Die Vollprüfung ist weiterhin vor dem Restore und über `verify_backup` verfügbar. `GET /api/health` enthält `backup_failed`. Der Server signalisiert beim Stopp den Abbruch des Sicherungslaufs und wartet höchstens eine Sekunde auf den Worker.
+Nach E-99 prüft der Server beim Start und danach stündlich auf eine fällige lokale Sicherung. Fälligkeit und Rotation 7/4/3 berücksichtigen nur voll geprüfte Generationen. Ob sich der Spielstand geändert hat, ergibt sich aus den letzten Einträgen in den SQLite-Änderungsprotokollen und den Hashes der Nebendateien. Nur `GET /api/backups` zeigt den gespeicherten Prüfstand anhand des Manifests und der Dateimetadaten.
+
+Vor einer Sicherung muss auf dem Zielvolume mindestens das Dreifache der Größe der DB-Datei plus 200 MB frei sein. Bei Platzmangel überspringt der Server die Sicherung und meldet `backup_failed` in `GET /api/health` und in der UI. Die Prüfung misst den verfügbaren Platz zum Zeitpunkt des Starts. Beim Serverstopp signalisiert der Server den Abbruch des Sicherungslaufs und wartet höchstens eine Sekunde auf den Worker. Die Aufbewahrung von Produktdiagnosedaten ist ein eigenes späteres Paket.
 
 `Start-Live501.ps1` übergibt Datenstamm, Serverordner und bei Live-Betrieb die aktive Kalibrierung. Die Vorgabe dafür ist `%USERPROFILE%\LocalDartsData\calibration\2026-11-06_abend`. Der Standard für eine vorhandene Serverkonfiguration ist `<Datenstamm>/server.json`, alternativ `--config-file`.
 
@@ -59,11 +61,9 @@ $env:PYTHONPATH = (Join-Path (Get-Location) 'app\src')
 
 Die CLI verlangt die exklusive Serversperre. Der Dialog gibt einen Restore-Befehl mit dem konkreten Daten- und Serverordner aus. Ohne diese Optionen verwendet Restore `%LOCALDARTS_DATA_DIR%` bzw. `%USERPROFILE%\LocalDartsData` mit `live501/app/` und `backups/`. Die CLI meldet den Pfad der wiederhergestellten Nebendateien zur manuellen Übernahme.
 
-### Externes Archiv
+### Manueller externer Transfer
 
-`Backup-Live501.ps1 -Transfer -Destination <Ziel>` erstellt pro Lauf mit der SQLite-Backup-API einen frischen geprüften Snapshot in einem lokalen temporären Ordner. Der Transfer veröffentlicht ihn zusammen mit noch nicht übertragenen Generationen sowie neuen oder geänderten Dateien aus `live501/captures/` und `datasets/` in einem fortlaufenden `transfer-########`-Ordner. Das Manifest hält Pfade, Größen, SHA-256 und den Hash des Vorgängermanifests fest. Gleichlautende Dateiinhalte teilen sich ein Objekt. Bei unverändertem Datenstand enthält der neue Transferordner den Verweis auf den frischen Snapshot und dessen Manifest als neues Objekt.
-
-`-Verify -Destination <Ziel>` liest die gesamte Kette und prüft die SHA-256-Objekte. `-Verify -Destination <Ziel> -ExtractGeneration <Generation> -ExtractTo <Ordner>` erstellt einen erneut geprüften PK-09-Ordner für den Offline-Restore. Capture-Pfade und Versionen sind in den Transfermanifesten ihren Objekten zugeordnet. Für ein Netzwerkziel ist der manuelle Zugriff vorher anzukündigen. Bestehende Sicherungen im alten Skriptformat sind eigenständige Bestände.
+`Backup-Live501.ps1 -Transfer -Destination <Ziel> -Generation <Name>` verwendet das Transferverfahren der Hauptlinie. Es kopiert den frischen SQLite-Snapshot sowie Kalibrierung, Berichte, Captures und Datensätze gemäß Quellenbestand. Nach dem Kopieren vergleicht das Werkzeug die SHA-256-Werte und veröffentlicht das Manifest der einzelnen Generation. Ein fehlender oder nicht startbarer App-Interpreter führt zu einem Fehlerexit. Netzwerktransfers sind vorher anzukündigen. Die inkrementelle Kette nach E-62 ist einem späteren Paket zugeordnet.
 
 ## Tests
 
