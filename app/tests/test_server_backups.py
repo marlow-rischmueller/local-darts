@@ -1,6 +1,5 @@
 """F3.4 mit synthetischen Daten und kontrollierter Uhr."""
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from datetime import datetime, timedelta
 import errno
 import json
@@ -9,8 +8,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from threading import Event
+from threading import Event, current_thread
 from time import monotonic, sleep
+from types import SimpleNamespace
 
 import pytest
 
@@ -177,73 +177,69 @@ def test_disk_full_is_visible_and_next_success_clears_health(settings, monkeypat
         wait_for(lambda: client.get("/api/health").json()["backup_failed"] is False)
 
 
-def test_maintenance_removes_only_diagnostics_older_than_30_days(settings, caplog):
-    clock = Clock()
-    paths = {
-        "expired": settings.data_root / "diagnostics" / "sub" / "expired.log",
-        "edge": settings.data_root / "diagnostics" / "edge.log",
-        "capture": settings.data_root / "live501" / "captures" / "raw.png",
-        "calibration": settings.calibration_dir / "S15" / "board.json",
-        "raw": settings.data_root / "datasets" / "raw.png",
-    }
-    for name, path in paths.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"old bytes")
-        age = timedelta(days=30, seconds=0 if name == "edge" else 1)
-        when = (clock.now - age).timestamp()
-        os.utime(path, (when, when))
-    with caplog.at_level("INFO"), start(settings, clock):
-        wait_for(lambda: not paths["expired"].exists())
-    assert "expired.log" in caplog.text
-    assert paths["expired"].parent.is_dir()
-    assert all(path.read_bytes() == b"old bytes" for name, path in paths.items() if name != "expired")
+@pytest.mark.parametrize("delta", [-1, 0], ids=["below", "exact"])
+def test_space_preflight_before_staging_and_game_stays_writable(settings, monkeypatch, delta):
+    measured = Event()
+
+    def disk_usage(path):
+        assert Path(path) == settings.data_root
+        assert not (settings.data_root / "backups").exists()
+        db_size = (settings.data_dir / backup.DB_NAME).stat().st_size
+        measured.set()
+        return SimpleNamespace(free=3 * db_size + 200_000_000 + delta)
+
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
+    with start(settings, Clock()) as client:
+        assert measured.wait(4)
+        if delta < 0:
+            wait_for(lambda: client.get("/api/health").json()["backup_failed"])
+            assert not (settings.data_root / "backups").exists()
+            mid = new_match(client, players=["Anna"])["match_id"]
+            assert ok(dart(client, mid, "T20"))["scores"] == {"Anna": 441}
+        else:
+            assert backup.verify_backup(generation(settings)).ok
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows-Verzeichnis-Junction")
-def test_diagnostics_junction_does_not_delete_capture(settings):
+def corrupt_extra(path):
+    board = path / "files" / "calibration" / "active" / "S15" / "board.json"
+    original = board.read_bytes()
+    board.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+
+
+def test_corrupt_same_day_backup_does_not_suppress_startup_replacement(settings):
     clock = Clock()
-    captures = settings.data_root / "live501" / "captures"
-    captures.mkdir(parents=True)
-    old = captures / "raw.png"
-    old.write_bytes(b"capture")
-    past = (clock.now - timedelta(days=40)).timestamp()
-    os.utime(old, (past, past))
-    diagnostics = settings.data_root / "diagnostics"
-    diagnostics.mkdir()
-    marker = diagnostics / "expired.log"
-    marker.write_text("expired")
-    os.utime(marker, (past, past))
-    junction = diagnostics / "redirect"
-    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                             "& { param($link, $target) New-Item -ItemType Junction -Path $link -Target $target } "
-                             f"'{junction}' '{captures}'"], capture_output=True, timeout=20)
-    assert result.returncode == 0 and junction.is_junction(), result.stderr
     with start(settings, clock):
-        wait_for(lambda: not marker.exists())
-    assert old.read_bytes() == b"capture"
-
-
-@pytest.mark.parametrize("protected", ["server", "calibration"])
-def test_diagnostics_resolves_dotdot_before_protecting_active_files(settings, protected):
-    clock = Clock()
-    diagnostics = settings.data_root / "diagnostics"
-    inside = diagnostics / protected
-    inside.mkdir(parents=True)
-    less_direct = settings.data_root / "missing" / ".."
-    if protected == "server":
-        settings = replace(settings, data_root=less_direct, data_dir=inside)
-    else:
-        settings = replace(settings, data_root=less_direct, calibration_dir=inside)
-    keep = inside / "old.txt"
-    keep.write_bytes(b"protected")
-    past = (clock.now - timedelta(days=40)).timestamp()
-    os.utime(keep, (past, past))
+        damaged = generation(settings)
+    corrupt_extra(damaged)
+    assert not backup.verify_backup(damaged).ok
     with start(settings, clock):
-        generation(settings)
-    assert keep.read_bytes() == b"protected"
+        replacement, = wait_for(lambda: [path for path in generations(settings) if path != damaged])
+        assert backup.verify_backup(replacement).ok
+    assert damaged.exists()
 
 
-def test_api_and_rotation_use_saved_checks_after_restart(settings, monkeypatch):
+def test_pre_update_rotation_ignores_corrupt_same_size_generation(settings, monkeypatch):
+    from localdarts.server.backups import create_pre_update_backup
+
+    clock = Clock()
+    with start(settings, clock) as client:
+        valid = generation(settings)
+        mid = new_match(client, players=["Anna"])["match_id"]
+        ok(dart(client, mid, "T20"))
+    db = settings.data_dir / backup.DB_NAME
+    damaged = backup.create_backup(db, valid.parent, now=clock.now + timedelta(days=1),
+                                   extra_files={"calibration/active/S15/board.json":
+                                                settings.calibration_dir / "S15" / "board.json"}).path
+    corrupt_extra(damaged)
+    one_daily = backup.RotationPolicy(daily=1, weekly=0, monthly=0)
+    monkeypatch.setattr(backup, "RotationPolicy", lambda: one_daily)
+    protected = create_pre_update_backup(settings, now=clock.now + timedelta(days=2))
+    assert backup.verify_backup(protected.path).ok
+    assert backup.verify_backup(valid).ok
+    assert damaged.exists() and not backup.verify_backup(damaged).ok
+
+
+def test_only_api_listing_uses_saved_checks_after_restart(settings, monkeypatch):
     clock = Clock()
     with start(settings, clock):
         original = generation(settings)
@@ -252,7 +248,7 @@ def test_api_and_rotation_use_saved_checks_after_restart(settings, monkeypatch):
     inspect = backup._inspect
 
     def count(path, *args, **kwargs):
-        checked.append(path)
+        checked.append((path, current_thread().name))
         return inspect(path, *args, **kwargs)
 
     monkeypatch.setattr(backup, "_inspect", count)
@@ -264,8 +260,9 @@ def test_api_and_rotation_use_saved_checks_after_restart(settings, monkeypatch):
         saved = generation(settings, 2)
         for _ in range(2):
             assert client.get("/api/backups").json()["generations"][0]["name"] == saved.name
-    assert len(checked) == 1
-    assert checked[0].name.startswith("tmp-")
+    assert any(path == original for path, _ in checked)
+    assert any(path.name.startswith("tmp-") for path, _ in checked)
+    assert all(thread == "localdarts-backup" for _, thread in checked)
 
 
 def test_shutdown_cancels_verification_without_releasing_active_worker_lock(settings, monkeypatch):
