@@ -44,7 +44,7 @@ RestoreInterruptedError(StorageError)  # aus store, backup und storage importier
 
 ## Betrieb
 
-Nach E-99 prüft der Server beim Start und danach stündlich auf eine fällige lokale Sicherung. Jeder Serverordner mit eigener `localdarts.db` hat einen eigenen Unterordner `backups/`. Ein fälliger Lauf verwendet dieselbe Vollprüfung des Bestands für Fälligkeit und Rotation 7/4/3. Ob sich der Spielstand geändert hat, ergibt sich aus den letzten Einträgen in den SQLite-Änderungsprotokollen und den Hashes der Nebendateien. Nur `GET /api/backups` zeigt den gespeicherten Prüfstand anhand des Manifests und der Dateimetadaten.
+Nach E-99 prüft der Server beim Start und danach stündlich auf eine fällige lokale Sicherung. Jeder Serverordner mit eigener `localdarts.db` hat einen eigenen Unterordner `backups/`. Ein fälliger Lauf verwendet dieselbe Vollprüfung des Bestands für Fälligkeit und Rotation 7/4/3. Ob sich der Spielstand geändert hat, ergibt sich aus den letzten Einträgen in den SQLite-Änderungsprotokollen und den Hashes der Nebendateien. `GET /api/backups` nutzt Manifest und Dateimetadaten und zeigt Defekte aus der letzten Vollprüfung des laufenden Servers an.
 
 Vor einer Servergeneration muss auf dem Zielvolume mindestens das Dreifache der Größe von Datenbank, WAL und Nebendateien zusammen plus 200 MB frei sein. Bei Platzmangel überspringt der Server die Sicherung und meldet `backup_failed` in `GET /api/health` und in der UI. Die Prüfung misst den verfügbaren Platz zum Zeitpunkt des Starts. Beim Serverstopp signalisiert der Server den Abbruch des Sicherungslaufs und wartet höchstens eine Sekunde auf den Worker. Die Aufbewahrung von Produktdiagnosedaten ist ein eigenes späteres Paket.
 
@@ -56,14 +56,14 @@ In einer PowerShell im Projektstamm:
 $env:PYTHONPATH = (Join-Path (Get-Location) 'app\src')
 & .\app\.venv\Scripts\python.exe -m localdarts.storage.restore --data-dir <Serverordner> --data-root <Datenstamm> <Generation> --overwrite
 & .\app\.venv\Scripts\python.exe -m localdarts.storage.restore --recover
-& .\app\.venv\Scripts\python.exe -m localdarts.server --data-dir <Serverordner> --data-root <Datenstamm> --pre-update-backup
+& .\app\.venv\Scripts\python.exe -m localdarts.server --data-dir <Serverordner> --data-root <Datenstamm> --calibration-dir <AktiverKalibrierordner> --pre-update-backup
 ```
 
 Die CLI verlangt die exklusive Serversperre. Der Dialog gibt einen Restore-Befehl mit dem konkreten Daten- und Serverordner aus. Ohne diese Optionen verwendet Restore `%LOCALDARTS_DATA_DIR%` bzw. `%USERPROFILE%\LocalDartsData` mit `live501/app/`. Ein Generationsname und die Vorsicherung verwenden `backups/` im gewählten Serverordner. Ältere Generationen im gemeinsamen Datenstamm können gezielt über ihren vollständigen Pfad angegeben werden. Die CLI meldet den Pfad der wiederhergestellten Nebendateien zur manuellen Übernahme.
 
 ### Manueller externer Transfer
 
-`Backup-Live501.ps1 -Transfer -Destination <Ziel> -Generation <Name>` verwendet das Transferverfahren der Hauptlinie. Der Standard-Datenstamm ist wie beim Launcher `LOCALDARTS_DATA_DIR` oder andernfalls `%USERPROFILE%\LocalDartsData`. Das Skript kopiert den frischen SQLite-Snapshot sowie Kalibrierung, Berichte, Captures und Datensätze gemäß Quellenbestand. Der Snapshot im Transferskript verwendet die tatsächlichen Schreibgrenzen des Dateisystems. Nach dem Kopieren vergleicht das Werkzeug die SHA-256-Werte und veröffentlicht das Manifest der einzelnen Generation. Ein fehlender oder nicht startbarer App-Interpreter führt zu einem Fehlerexit. Netzwerktransfers sind vorher anzukündigen. Die inkrementelle Kette nach E-62 ist einem späteren Paket zugeordnet.
+`Backup-Live501.ps1 -Transfer -Destination <Ziel> -Generation <Name>` verwendet das Transferverfahren der Hauptlinie. Der Standard-Datenstamm ist wie beim Launcher `LOCALDARTS_DATA_DIR` oder andernfalls `%USERPROFILE%\LocalDartsData`. Der Transfer verlangt `live501/app/localdarts.db` im gewählten Stamm. Bei einem abweichenden Datenstamm lässt sich die Quelle mit `-DataRoot` angeben. Das Skript kopiert den frischen SQLite-Snapshot sowie Kalibrierung, Berichte, Captures und Datensätze gemäß Quellenbestand. Der Snapshot im Transferskript verwendet die tatsächlichen Schreibgrenzen des Dateisystems. Nach dem Kopieren vergleicht das Werkzeug die SHA-256-Werte und veröffentlicht das Manifest der einzelnen Generation. Ein fehlender oder nicht startbarer App-Interpreter führt zu einem Fehlerexit. Netzwerktransfers sind vorher anzukündigen. Die inkrementelle Kette nach E-62 ist einem späteren Paket zugeordnet.
 
 ## Tests
 
