@@ -27,6 +27,7 @@ from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, St
 from localdarts.storage.profiles import DuplicatePlayers, ProfileError, ProfileSlotError
 
 from .hub import Hub, Subscription
+from .backups import CHECK_INTERVAL_S, Backups
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
 from .data_dir_lock import lock_data_dir
 from .exports import Exports
@@ -268,13 +269,16 @@ def create_app(
     live_spawn: Callable | None = None,
     *,
     shutdown: Shutdown | None = None,
+    backup_clock: Callable[[], float] = time.time,
+    backup_interval: float = CHECK_INTERVAL_S,
 ) -> FastAPI:
     settings = replace(settings, data_dir=settings.data_dir.resolve())
     data_dir_lock = lock_data_dir(settings.data_dir)
     try:
         store = EventStore(settings.data_dir / _DB_FILE)
         try:
-            return _create_app(settings, clock, live_spawn, store, data_dir_lock, shutdown)
+            backups = Backups(settings, backup_clock)
+            return _create_app(settings, clock, live_spawn, store, data_dir_lock, shutdown, backups, backup_interval)
         except BaseException:
             store.close()
             raise
@@ -284,7 +288,8 @@ def create_app(
 
 
 def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Callable | None,
-                store: EventStore, data_dir_lock: BinaryIO, shutdown: Shutdown | None) -> FastAPI:
+                store: EventStore, data_dir_lock: BinaryIO, shutdown: Shutdown | None,
+                backups: Backups, backup_interval: float) -> FastAPI:
     exports = Exports(store, clock, settings.data_dir / "reports", settings.data_dir / EXPORT_DIR)
     matches = Matches(store, Hub(), clock, exports)
     confirmations = Confirmations(store, clock, lambda match_id: exports.request(match_id, report_changed=False))
@@ -316,12 +321,15 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        stop_backups = asyncio.Event()
+        backup_task = asyncio.create_task(backups.run(stop_backups, backup_interval))
         try:
             exports.start()
             try:
                 bridge.start()
                 yield
             finally:
+                stop_backups.set()
                 deadline = shutdown.deadline if shutdown else None
                 try:
                     # Worker-Ausfall noch speichern und zum Export anmelden.
@@ -337,10 +345,14 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
                     if deadline is not None and not drained:
                         logging.getLogger(__name__).warning("Stoppfrist für Exporte erreicht; Neuaufbau beim Start.")
         finally:
+            stop_backups.set()
             try:
-                store.close()
+                await backup_task
             finally:
-                exports.after_exit(data_dir_lock.close)
+                try:
+                    store.close()
+                finally:
+                    exports.after_exit(data_dir_lock.close)
 
     app = FastAPI(
         telemetry=_TELEMETRY_OFF,
@@ -373,7 +385,11 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.get("/api/health")
     def health() -> dict:
-        return {"status": "ok", "write_failed": matches.write_failed()}
+        return {"status": "ok", "write_failed": matches.write_failed(), "backup_failed": backups.failed}
+
+    @app.get("/api/backups")
+    def backups_status() -> dict:
+        return {"generations": backups.listing()}
 
     @app.get("/api/matches")
     def list_matches() -> dict:

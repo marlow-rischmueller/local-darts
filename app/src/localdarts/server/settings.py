@@ -13,6 +13,17 @@ class Settings:
     port: int = 8765
     max_body_bytes: int = 16384
     live_worker: list[str] | None = None  # None: rein manueller Betrieb
+    data_root: Path | None = None
+    calibration_dir: Path | None = None
+    config_file: Path | None = None
+
+    @property
+    def backup_root(self) -> Path:
+        return (self.data_root or self.data_dir).absolute()
+
+    @property
+    def active_calibration(self) -> Path:
+        return self.calibration_dir or self.backup_root / "calibration" / "2026-11-06_abend"
 
     def __post_init__(self) -> None:
         if self.host not in _LOOPBACK:

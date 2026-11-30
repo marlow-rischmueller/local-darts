@@ -12,10 +12,12 @@
     <span class="bar-tools">
       <button type="button" id="rules-open" class="bar-btn">Regeln</button>
       <button type="button" id="display-open" class="bar-btn">Anzeige</button>
+      <button type="button" id="backups-open" class="bar-btn">Sicherungen</button>
       <span id="conn" class="conn" role="status">Verbinde ...</span>
     </span>
   </header>
   <p id="start-export-notice" class="notice" role="status" hidden></p>
+  <p id="backup-warning" class="notice" role="status" hidden>Sicherung fehlgeschlagen. Details unter „Sicherungen“.</p>
 
   <main id="start">
     <h1>Neues Spiel</h1>
@@ -246,7 +248,17 @@
     <button type="button" id="display-close">Schließen</button>
   </dialog>
 
+  <dialog id="backups-dialog" class="sheet" aria-labelledby="backups-title">
+    <h2 id="backups-title">Sicherungen</h2>
+    <p id="backups-message" role="status"></p>
+    <ul id="backup-list"></ul>
+    <p>Server zum Wiederherstellen beenden. In der Konsole ausführen:</p>
+    <p><code>python -m localdarts.storage.restore &lt;Generation&gt;</code></p>
+    <p>Bei vorhandenem Datenbestand <code>--overwrite</code> für den Ersatz mit Sicherheitskopie angeben.</p>
+    <button type="button" id="backups-close">Schließen</button>
+  </dialog>
   <script type="module" src="/static/app.js"></script>
   <script type="module" src="/static/confirmation_ui.js"></script>
+  <script type="module" src="/static/backups.js"></script>
 </body>
 </html>
