@@ -308,6 +308,13 @@ class TipPositionBody(_Body):
     position: Position | None
 
 
+class BouncerBody(_Body):
+    type: Literal["bouncer"]
+    annotation_id: AnnotationId
+    dart_id: Id
+    aktiv: bool = True
+
+
 class AmbiguityReportBody(_Body):
     type: Literal["ambiguity_report"]
     annotation_id: AnnotationId
@@ -325,7 +332,7 @@ class AmbiguityAnswerBody(_Body):
 
 ANNOTATION = TypeAdapter(
     Annotated[
-        Union[MetaBody, DartVerdictBody, TipPositionBody, AmbiguityReportBody, AmbiguityAnswerBody],
+        Union[MetaBody, DartVerdictBody, TipPositionBody, BouncerBody, AmbiguityReportBody, AmbiguityAnswerBody],
         Field(discriminator="type"),
     ]
 )

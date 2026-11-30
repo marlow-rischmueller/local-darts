@@ -13,6 +13,7 @@ const REASONS = Object.freeze({
   bestaetigung_aus: "Testmodus ist ausgeschaltet.",
   dart_unbekannt: "Dart nicht gefunden.",
   dart_entfernt: "Entfernter Dart kann nicht bestätigt werden.",
+  bouncer_nur_miss: "Nur Darts mit Feld MISS können als Bouncer markiert werden.",
   position_ausserhalb: "Position liegt außerhalb des Boards.",
   durchgang_unbekannt: "Durchgang nicht gefunden.",
   mehrdeutigkeit_unbekannt: "Mehrdeutigkeit nicht gefunden.",
@@ -50,8 +51,8 @@ export function actionsFor(row, modeOn) {
   return {
     richtig: editable && row.verdict !== "richtig",
     unklar: editable && row.verdict !== "unklar",
-    tip: editable,
-    clearTip: editable && Array.isArray(row.tip_position_mm),
+    tip: editable && !row.lage_ungueltig,
+    clearTip: editable && !row.lage_ungueltig && Array.isArray(row.tip_position_mm),
   };
 }
 
@@ -79,7 +80,9 @@ export function summaryText(doc) {
     : ` (${per} je 100 Darts)`;
   const ambiguity = `${c.ambiguities} Mehrdeutigkeit${c.ambiguities === 1 ? "" : "en"}`
     + (per === null || per === undefined ? "" : rate);
-  return `Darts: ${c.richtig} richtig, ${c.korrigiert} korrigiert, ${c.unklar} unklar, ${c.offen} offen · ${ambiguity}`;
+  const corrected = c.korrigiert_gesamt === undefined
+    ? `${c.korrigiert} korrigiert` : `${c.korrigiert_gesamt} korrigiert (gesamt)`;
+  return `Darts: ${c.richtig} richtig, ${corrected}, ${c.unklar} unklar, ${c.offen} offen · ${ambiguity}`;
 }
 
 // Anfragekörper; `uuid` liefert die Idempotenz-ID (neue Aktion = neue ID).
@@ -90,6 +93,9 @@ export const verdictBody = (row, verdict, uuid) => ({
   shown_field: row.final_field, dart_rev: row.dart_rev,
 });
 export const tipBody = (dartId, position, uuid) => ({ type: "tip_position", annotation_id: uuid(), dart_id: dartId, position });
+export const bouncerBody = (row, uuid) => ({
+  type: "bouncer", annotation_id: uuid(), dart_id: row.dart_id, ...(row.bouncer ? { aktiv: false } : {}),
+});
 export const answerBody = (key, furtherDart, note, uuid) => ({
   type: "ambiguity_answer", annotation_id: uuid(), key, further_dart: furtherDart, ...(note ? { note } : {}),
 });
@@ -182,5 +188,5 @@ export function docIsStale(doc, matchId, observedRevision) {
 export function tipStillValid(doc, dartId) {
   if (!dartId || !metaFields(doc).mode) return false;
   const found = (doc?.darts ?? []).find((r) => r.dart_id === dartId);
-  return !!found && found.verdict !== "entfernt";
+  return !!found && actionsFor(found, true).tip;
 }
