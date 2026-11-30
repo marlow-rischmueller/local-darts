@@ -1,10 +1,10 @@
-import { OUT_RULES } from "./logic.js";
+import { modeLabel } from "./modes/index.js";
+import { legacySummary, readLegacyRules, writeLegacyRules } from "./modes/x01.js";
 
 const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
 const TEAM_KEYS = ["A", "B", "C", "D"];
 const DEFAULT_TEAMS = ["A", "B", "A", "B", "C", "D", "C", "D"];
-const RULE_FIELDS = ["start_score", "in_rule", "out_rule", "legs_to_win_set", "sets_to_win_match"];
-const NUMERIC_FIELDS = new Set(["start_score", "legs_to_win_set", "sets_to_win_match"]);
+const forms = new WeakMap();
 const BOT_LEVELS = [20, 30, 40, 50, 60, 70, 80, 90, 100];
 const isBot = (value) => value.startsWith("bot:");
 const PROFILE_SLOT_ERRORS = {
@@ -61,18 +61,15 @@ export function syncSegments(select, optionsChanged = false) {
 }
 
 export function readRules(form) {
-  return Object.fromEntries(RULE_FIELDS.map((name) => {
-    const value = field(form, name).value;
-    return [name, NUMERIC_FIELDS.has(name) ? Number(value) : value];
-  }));
-}
-
-function writeRules(form, rules) {
-  for (const name of RULE_FIELDS) field(form, name).value = rules[name];
-}
-
-function syncRuleSegments(form) {
-  for (const name of RULE_FIELDS) syncSegments(field(form, name));
+  const version = field(form, "rules_version").value;
+  const current = forms.get(form)?.get(version);
+  if (!current) return readLegacyRules(form);
+  return {
+    rules_version: version,
+    ...Object.fromEntries(current.controls.map(({ spec, input }) => [
+      spec.name, spec.type === "integer" ? Number(input.value) : input.value,
+    ])),
+  };
 }
 
 export function createProfileUI({ $, api, el, show, enterMatch }) {
@@ -85,6 +82,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   let catalogRequest = null;
   let startBusy = false;
   let editBusy = false;
+  let catalog = new Map();
+  let defaultMode;
+  let modesRequest = null;
   let teamNames = TEAM_KEYS.map((key) => `Team ${key}`);
   // Unverändert übernommene Gastplätze behalten den gespeicherten Namen, auch wenn er leer ist.
   const savedGuests = new Map();
@@ -96,6 +96,102 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   const editNotice = (message) => show($("profiles-msg"), message);
   const startNotice = (message) => show($("start-msg"), message);
   const avatar = (id) => icons.get(profiles.get(id)?.avatar)?.icon || "";
+
+  const modeFor = (version = defaultMode) => catalog.get(version);
+  const selectedMode = () => modeFor(field(startForm, "rules_version").value);
+
+  function syncRuleOptions(form) {
+    const groups = forms.get(form);
+    if (!groups) return;
+    const select = field(form, "rules_version");
+    syncSegments(select);
+    for (const [version, { group, controls }] of groups) {
+      group.hidden = version !== select.value;
+      for (const { input } of controls) input.disabled = group.hidden;
+    }
+    if (form === startForm) {
+      const teamsAllowed = selectedMode()?.teams !== false;
+      teamMode.closest(".team-toggle").hidden = !teamsAllowed;
+      if (!teamsAllowed) teamMode.checked = false;
+    }
+  }
+
+  function writeRules(form, rules) {
+    const groups = forms.get(form);
+    if (!groups) return writeLegacyRules(form, rules, syncSegments);
+    const version = groups.has(rules.rules_version) ? rules.rules_version : defaultMode;
+    field(form, "rules_version").value = version;
+    for (const { spec, input } of groups.get(version).controls) {
+      input.value = rules[spec.name] ?? spec.default;
+      syncSegments(input);
+    }
+    syncRuleOptions(form);
+  }
+
+  function buildRuleOptions(form, prefix) {
+    const select = field(form, "rules_version");
+    select.replaceChildren(...[...catalog.values()].map((mode) => {
+      const item = option(mode.rules_version, modeLabel(mode));
+      item.defaultSelected = mode.rules_version === defaultMode;
+      return item;
+    }));
+    select.parentElement.parentElement.hidden = false;
+    select.value = defaultMode;
+    syncSegments(select, true);
+
+    const groups = new Map();
+    for (const mode of catalog.values()) {
+      const group = el("div", "opts");
+      group.id = `${prefix}-${mode.form_id}-options`;
+      const controls = mode.fields.map((spec) => {
+        const label = el("label", "", spec.label);
+        const input = el(spec.choices ? "select" : "input");
+        input.name = spec.name;
+        if (spec.choices) {
+          input.replaceChildren(...spec.choices.map(({ value, label }) => {
+            const item = option(value, label);
+            item.defaultSelected = value === spec.default;
+            return item;
+          }));
+        } else {
+          input.type = spec.type === "integer" ? "number" : "text";
+          input.defaultValue = spec.default;
+          if (spec.minimum != null) input.min = spec.minimum;
+          const maximum = spec.form_maximum ?? spec.maximum;
+          if (maximum != null) input.max = maximum;
+          if (spec.type === "integer") input.inputMode = "numeric";
+          input.required = true;
+        }
+        input.value = spec.default;
+        label.append(input);
+        group.append(label);
+        return { spec, input };
+      });
+      groups.set(mode.rules_version, { group, controls });
+    }
+    $(`${prefix}-rules`).replaceChildren(...[...groups.values()].map(({ group }) => group));
+    forms.set(form, groups);
+    for (const { controls } of groups.values()) {
+      for (const { input } of controls) if (input.options) syncSegments(input);
+    }
+    syncRuleOptions(form);
+  }
+
+  function loadModes() {
+    if (defaultMode) return Promise.resolve(true);
+    if (modesRequest) return modesRequest;
+    modesRequest = api("GET", "/api/modes").then(({ code, data }) => {
+      if (code !== 200 || !Array.isArray(data?.modes)) return false;
+      catalog = new Map(data.modes.map((mode) => [mode.rules_version, mode]));
+      if (!catalog.has(data.default)) return false;
+      defaultMode = data.default;
+      buildRuleOptions(startForm, "start");
+      buildRuleOptions(editForm, "profile");
+      refreshChoices();
+      return true;
+    }).catch(() => false).finally(() => { modesRequest = null; });
+    return modesRequest;
+  }
 
   function loadCatalog() {
     if (catalogRequest) return catalogRequest;
@@ -161,6 +257,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   }
 
   function refreshChoices(values = SLOTS.map((i) => choice(i).value)) {
+    const botsAllowed = selectedMode()?.bots !== false;
     const active = [...profiles.values()].filter((row) => !row.archived)
       .sort((a, b) => a.name.localeCompare(b.name, "de"));
     const activeIds = new Set(active.map((row) => row.profile_id));
@@ -172,11 +269,14 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         const name = profiles.get(value)?.name;
         options.push(option(value, name ? `${name} (archiviert)` : "Gewähltes Profil"));
       }
-      const bots = el("optgroup");
-      bots.label = "Bot hinzufügen";
-      bots.replaceChildren(...BOT_LEVELS.map((level) => option(`bot:${level}`, `Bot ${level}`)));
-      select.replaceChildren(...options, bots);
-      select.value = value;
+      if (botsAllowed) {
+        const bots = el("optgroup");
+        bots.label = "Bot hinzufügen";
+        bots.replaceChildren(...BOT_LEVELS.map((level) => option(`bot:${level}`, `Bot ${level}`)));
+        options.push(bots);
+      }
+      select.replaceChildren(...options);
+      select.value = !botsAllowed && isBot(value) ? "" : value;
     }
     syncChoices();
   }
@@ -189,7 +289,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       field(editForm, "avatar").value = row.avatar;
       writeRules(editForm, row.prefs);
     }
-    syncRuleSegments(editForm);
+    syncRuleOptions(editForm);
     $("profile-archive").hidden = !row;
     $("profile-archive").classList.toggle("danger", Boolean(row && !row.archived));
     $("profile-archive").textContent = row?.archived ? "Reaktivieren" : "Archivieren";
@@ -274,7 +374,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       if (name !== undefined) savedGuests.set(slot, name);
     }
     writeRules(startForm, config);
-    syncRuleSegments(startForm);
+    syncRuleOptions(startForm);
     refreshChoices(SLOTS.map((_, index) => {
       const place = places[index];
       return place?.bot_level ? `bot:${place.bot_level}` : place?.profile_id ?? "";
@@ -306,7 +406,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     for (const slot of SLOTS) showSlotError(slot);
     let cancelled = false;
     try {
-      let rules = readRules(startForm);
+      let rules = mode === "preferred" ? {} : readRules(startForm);
       let places = availableSlots().map(selectedPlace).filter(Boolean);
       let teams = teamMode.checked ? selectedTeams(places) : undefined;
       if (mode === "last") {
@@ -314,7 +414,16 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         if (result.code === 404) return startNotice("Es gibt noch kein früheres Spiel.");
         if (result.code !== 200) return startNotice("Letzte Spielkonfiguration konnte nicht geladen werden.");
         ({ places, teams } = applyLast(result.data));
-        rules = Object.fromEntries(RULE_FIELDS.map((name) => [name, result.data[name]]));
+        rules = readRules(startForm);
+      }
+      const preferred = mode === "preferred"
+        ? places.map((place) => profiles.get(place.profile_id)).find(Boolean) : null;
+      const preferredMode = preferred ? modeFor(preferred.prefs.rules_version) : null;
+      if (preferredMode?.bots === false && places.some((place) => place.bot_level)) {
+        return startNotice(`${preferredMode.name} unterstützt keine Bots. Bitte wähle Gäste oder Profile.`);
+      }
+      if (preferredMode?.teams === false && teams) {
+        return startNotice(`${preferredMode.name} unterstützt keine Teams.`);
       }
       if (teams && (teams.length < 2 || teams.some((team) => team.players.length > 2))) {
         return startNotice("Bitte 2–4 Teams mit je 1–2 Spielern bilden.");
@@ -370,6 +479,11 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   function setup() {
     startForm.addEventListener("submit", (event) => { event.preventDefault(); return start("form"); });
     startForm.addEventListener("change", (event) => {
+      if (event.target === field(startForm, "rules_version")) {
+        syncRuleOptions(startForm);
+        refreshChoices();
+        startNotice("");
+      }
       if (event.target === teamMode || SLOTS.some((i) => event.target === teamChoice(i))) {
         startNotice("");
         syncChoices();
@@ -394,11 +508,16 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     $("profiles-open").addEventListener("click", openEditor);
     $("profiles-close").addEventListener("click", () => $("profiles-dialog").close());
     editor.addEventListener("change", () => { editNotice(""); showEditProfile(); });
+    editForm.addEventListener("change", (event) => {
+      if (event.target.name === "rules_version") syncRuleOptions(editForm);
+    });
     editForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const name = field(editForm, "name").value.trim();
       if (!name || [...name].length > 24) return editNotice("Der Profilname muss 1 bis 24 Zeichen lang sein.");
-      return saveProfile({ name, avatar: field(editForm, "avatar").value, prefs: readRules(editForm) });
+      const prefs = readRules(editForm);
+      if (prefs.rules_version === defaultMode && !profiles.get(editor.value)?.prefs.rules_version) delete prefs.rules_version;
+      return saveProfile({ name, avatar: field(editForm, "avatar").value, prefs });
     });
     $("profile-archive").addEventListener("click", () => {
       const row = profiles.get(editor.value);
@@ -414,8 +533,15 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     const config = last?.code === 200 && last.data?.players?.length ? last.data : null;
     $("last-setup").hidden = !config;
     $("start-play").classList.toggle("primary", !config);
-    $("last-setup-summary").textContent = config
-      ? `${config.players.join(", ")} · ${config.start_score} · ${OUT_RULES[config.out_rule]}` : "";
+    const mode = config && modeFor(config.rules_version);
+    const parts = mode?.summary.map((name) => {
+      const spec = mode.fields.find((field) => field.name === name);
+      const value = config[name] ?? spec.default;
+      return spec.choices?.find((choice) => choice.value === value)?.label ?? `${value} ${spec.label}`;
+    });
+    if (mode?.show_name_in_summary) parts.unshift(modeLabel(mode));
+    const rules = parts?.join(" · ") ?? (config && legacySummary(config));
+    $("last-setup-summary").textContent = config ? `${config.players.join(", ")} · ${rules}` : "";
     if (loaded) refreshChoices();
     $("profiles-open").disabled = false;
   }
@@ -428,5 +554,5 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     return true;
   }
 
-  return { setup, refreshStart, refreshCardAvatars, avatar };
+  return { setup, loadModes, modeFor, refreshStart, refreshCardAvatars, avatar };
 }

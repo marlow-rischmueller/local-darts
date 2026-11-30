@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
+from localdarts.profile_fields import profile_rule_data
 
 from . import profiles
 
@@ -645,9 +646,9 @@ class EventStore:
                     assignments[name] = None
                     bots[name] = bot
             data = {
-                **(rules | preferred if use_profile_prefs else rules),
-                "match_id": match_id, "players": list(assignments), "profiles": assignments,
-                **({"bots": bots} if bots else {}),
+                **(profile_rule_data(preferred) if use_profile_prefs else rules),
+                "match_id": match_id, "players": tuple(assignments), "profiles": assignments,
+                "bots": bots or None,
             }
             if teams is not None:
                 names = dict(zip((slot for slot, _, _ in sorted(slots)), assignments, strict=True))
@@ -655,7 +656,7 @@ class EventStore:
                     {"name": team["name"], "players": [names[slot] for slot in team["players"]]}
                     for team in teams
                 ]
-            return MatchConfig.from_data(data)
+            return MatchConfig(**data)
 
     def create_profile(self, fields: dict, at: float) -> dict:
         return self._transaction(lambda conn: profiles.create_profile(conn, fields, at))
@@ -765,6 +766,10 @@ class EventStore:
 
     def match_ids(self) -> tuple[str, ...]:
         return tuple(row[0] for row in self._read("SELECT match_id FROM matches ORDER BY rowid"))
+
+    def latest_match_id(self) -> str | None:
+        rows = self._read("SELECT match_id FROM matches ORDER BY rowid DESC LIMIT 1")
+        return rows[0][0] if rows else None
 
     def latest_match_config(self) -> dict | None:
         rows = self._read(

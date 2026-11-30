@@ -24,6 +24,11 @@
   <main id="start">
     <h1>Neues Spiel</h1>
     <form id="new" autocomplete="off">
+      <div class="mode-choice" hidden>
+        <label>Spielmodus
+          <select name="rules_version"></select>
+        </label>
+      </div>
       <p class="team-toggle"><label><input id="team-mode" type="checkbox"> In Teams spielen</label></p>
       <fieldset class="names">
         <legend id="lineup-legend">Spieler (1 bis 4)</legend>
@@ -76,7 +81,8 @@
           <label id="team-choice-8" hidden>Team <select name="team8" aria-label="Team für Spieler 8"></select></label>
         </div>
       </fieldset>
-      <div class="opts">
+      <div id="start-rules">
+      <div id="start-x01-options" class="opts">
         <label>Startwert
           <select name="start_score"><option>301</option><option selected>501</option><option>701</option></select>
         </label>
@@ -92,6 +98,7 @@
         <label>Sets
           <input name="sets_to_win_match" type="number" min="1" max="20" value="1" inputmode="numeric" required>
         </label>
+      </div>
       </div>
       <div class="setup-actions">
         <div id="last-setup" hidden>
@@ -264,7 +271,13 @@
         </div>
         <fieldset class="profile-prefs">
           <legend>Regeln für den Schnellstart</legend>
-          <div class="opts">
+          <div class="mode-choice" hidden>
+            <label>Spielmodus
+              <select name="rules_version"></select>
+            </label>
+          </div>
+          <div id="profile-rules">
+          <div id="profile-x01-options" class="opts">
             <label>Startwert
               <select name="start_score"><option>301</option><option selected>501</option><option>701</option></select>
             </label>
@@ -280,6 +293,7 @@
             <label>Sets
               <input name="sets_to_win_match" type="number" min="1" max="20" value="1" inputmode="numeric" required>
             </label>
+          </div>
           </div>
         </fieldset>
         <div class="setup-actions">

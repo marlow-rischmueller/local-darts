@@ -1,3 +1,7 @@
+import { DASH, decimal, statisticEntries } from "./modes/base.js";
+import { legacyStatistics, presentationFor } from "./modes/index.js";
+export { statsBlock, statsExtras } from "./modes/x01.js";
+
 /* PK-07: reine, DOM-freie Logik der TV-Oberfläche. */
 
 const MAX_POLL_DELAY_MS = 10000;
@@ -37,22 +41,22 @@ export function checkoutLabel(segment) {
   return segment;
 }
 
-function checkoutFor(s) {
-  const hint = s.checkout_hint;
+function goalFor(s, display) {
+  const hint = display.goal;
+  if (display.provisional || s.status === "BEENDET" || s.status === "ABGEBROCHEN") return null;
+  if (typeof hint === "string" && hint) return { text: hint, segments: [] };
   if (!Array.isArray(hint) || hint.length < 1 || hint.length > 3) return null;
   if (!hint.every((x) => typeof x === "string" && /^[SDT]\d{1,2}$/.test(x))) return null;
-  if (s.provisional_bust || s.provisional_checkout || s.status === "BEENDET" || s.status === "ABGEBROCHEN") return null;
   return { segments: [...hint], text: hint.map(checkoutLabel).join(" ") };
 }
 
-function bannerFor(s) {
+function bannerFor(s, display) {
   if (s.status === "HISTORISCH_KONFLIKT") return "HISTORISCHER_KONFLIKT";
   if (s.status === "BEENDET" && s.winner) return "SIEGER";
+  if (s.status === "BEENDET" && display.draw_label) return "UNENTSCHIEDEN";
   if (s.mode === "RECOVERY_PRUEFUNG") return "RECOVERY";
   if (s.mode === "PAUSE") return "PAUSE";
-  if (s.provisional_bust) return "BUST_VORLAEUFIG";
-  if (s.provisional_checkout) return "CHECKOUT_VORLAEUFIG";
-  return null;
+  return display.provisional?.kind ?? null;
 }
 
 function visitNumber(id, phases = {}) {
@@ -62,17 +66,18 @@ function visitNumber(id, phases = {}) {
   return index >= 0 ? index + 1 : "?";
 }
 
-function turnStatusFor(s, previous, live, capabilities) {
+function turnStatusFor(s, previous, live, capabilities, display) {
   const number = visitNumber(s.current_visit_id, s.visit_phases);
   const phase = s.phase || (s.visit_phases || {})[s.current_visit_id];
-  const heading = `Aufnahme ${number} · ${phase === "FINAL" ? "bestätigt" : "vorläufig"}`;
+  const heading = `${display.progress ? `${display.progress} · ` : ""}Aufnahme ${number} · ${phase === "FINAL" ? "bestätigt" : "vorläufig"}`;
+  if (s.status === "BEENDET" && display.draw_label && !s.winner) return `${heading}. ${display.draw_label}.`;
   if (s.status === "BEENDET") return `${heading}. Spiel gewonnen${s.winner ? `: ${s.winner}` : ""}.`;
   if (s.status === "ABGEBROCHEN") return `${heading}. Spiel abgebrochen.`;
   if (s.status === "HISTORISCH_KONFLIKT") return `${heading}. Historischer Konflikt – Spielverlauf prüfen.`;
   if (s.mode === "PAUSE") return `${heading}. Pause – zum Weiterspielen fortsetzen.`;
   if (s.bot_levels && Object.hasOwn(s.bot_levels, s.current_player)) {
     if (phase === "VORLAEUFIG_GESPERRT") {
-      const result = s.provisional_bust ? "Überworfen. " : s.provisional_checkout ? "Checkout. " : "";
+      const result = display.provisional ? `${display.provisional.text}. ` : "";
       return `${heading}. ${result}Bot-Aufnahme wird bestätigt.`;
     }
     return `${heading}. ${s.current_player} wirft.`;
@@ -101,9 +106,8 @@ function turnStatusFor(s, previous, live, capabilities) {
   }
 
   const darts = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id && !d.removed);
-  if (s.provisional_bust || s.provisional_checkout || darts.length >= 3 || phase === "VORLAEUFIG_GESPERRT") {
-    const result = s.provisional_bust ? "Überworfen (vorläufig). "
-      : s.provisional_checkout ? "Checkout (vorläufig). " : "";
+  if (display.provisional || darts.length >= 3 || phase === "VORLAEUFIG_GESPERRT") {
+    const result = display.provisional ? `${display.provisional.text} (vorläufig). ` : "";
     return `${heading}. ${result}Bitte Darts entfernen.`;
   }
 
@@ -139,6 +143,7 @@ function turnStatusFor(s, previous, live, capabilities) {
 
 export function viewModel(state, previousState = null, live = null, capabilities = {}) {
   const s = state || {};
+  const display = presentationFor(s);
   const scores = s.scores || {};
   const legs = s.legs || {};
   const sets = s.sets || {};
@@ -150,7 +155,7 @@ export function viewModel(state, previousState = null, live = null, capabilities
     const average = averageLabel(stats, name, s.teams ? "teams" : "match");
     return {
       name,
-      rest: scores[name],
+      rest: display.cards?.[name]?.value ?? scores[name],
       legs: legs[name] ?? 0,
       sets: sets[name] ?? 0,
       active: running && name === currentTeam,
@@ -158,7 +163,13 @@ export function viewModel(state, previousState = null, live = null, capabilities
       ...(average ? { average } : {}),
     };
   });
-  const mine = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id);
+  const allDarts = s.darts || [];
+  let shownVisit = s.current_visit_id;
+  // Nach Spielende kann die Schlussaufnahme leer sein (z. B. Count Up): dann die letzte Aufnahme mit Darts zur Korrektur zeigen.
+  if (!running && !allDarts.some((d) => d.visit_id === shownVisit && !d.removed)) {
+    shownVisit = [...allDarts].reverse().find((d) => !d.removed)?.visit_id ?? shownVisit;
+  }
+  const mine = allDarts.filter((d) => d.visit_id === shownVisit);
   const slots = [1, 2, 3].map((n) => {
     const d = mine.find((x) => !x.removed && x.slot === n);
     if (!d) {
@@ -170,20 +181,23 @@ export function viewModel(state, previousState = null, live = null, capabilities
       corrected: Boolean(d.corrected),
       empty: false,
       dartId: d.dart_id,
-      points: segmentValue(d.segment),
+      points: d.effect ?? segmentValue(d.segment),
       source: d.source,
       voided: Boolean(d.voided),
     };
   });
   // The effective visit result comes from the engine, including Bust/In rules.
-  const sum = Number.isFinite(s.visit_start_score) && Number.isFinite(scores[currentTeam])
-    ? s.visit_start_score - scores[currentTeam]
+  const sum = shownVisit === s.current_visit_id && Number.isFinite(display.visit_points)
+    ? display.visit_points
     : slots.reduce((acc, x) => acc + (x.voided ? 0 : segmentValue(x.segment)), 0);
   return {
     players,
     visit: { slots, sum, darts: mine, removed: mine.filter((d) => d.removed) },
-    banner: bannerFor(s),
-    checkout: checkoutFor(s),
+    banner: bannerFor(s, display),
+    checkout: goalFor(s, display),
+    presentation: display,
+    roundLabel: display.progress,
+    scoreLabel: display.score_label,
     warnings: Array.isArray(s.warnings) ? [...s.warnings] : [],
     armed: Boolean(s.armed),
     board: s.board ?? null,
@@ -193,61 +207,29 @@ export function viewModel(state, previousState = null, live = null, capabilities
     revision: s.revision ?? null,
     status: s.status ?? null,
     mode: s.mode ?? null,
-    turnStatus: turnStatusFor(s, previousState, live, capabilities),
-    statsRows: statsBlock(stats),
-    statsTiming: timingLabel(stats),
-    statsExtras: statsExtras(stats),
-    statsHeatmaps: statsHeatmaps(stats),
+    turnStatus: turnStatusFor(s, previousState, live, capabilities, display),
+    statsColumns: display.stats_columns ?? (display.legacy_stats ? legacyStatistics.statsColumns : []),
+    statsRows: display.legacy_stats ? legacyStatistics.statsBlock(stats) : describedStatsRows(stats, display.stats_columns),
+    statsTiming: display.legacy_stats ? timingLabel(stats) : "",
+    statsExtras: display.legacy_stats ? legacyStatistics.statsExtras(stats) : [],
+    statsHeatmaps: display.legacy_stats ? statsHeatmaps(stats) : [],
   };
 }
 
 /* F3.3: Anzeige der Basisstatistik (Daten kommen fertig berechnet von /api/matches/{id}/stats). */
-const DASH = "–";
-const decimal = (value) => (Number.isFinite(value) ? value.toFixed(2).replace(".", ",") : DASH);
+function describedStatsRows(stats, columns) {
+  if (!columns?.length) return [];
+  return statisticEntries(stats).map(([name, row]) => {
+    const cells = { ...row, name, average: decimal(row.average) };
+    return Object.fromEntries(columns.map(([, key]) => [
+      key, Array.isArray(cells[key]) ? cells[key].join(" · ") || DASH : cells[key] ?? DASH,
+    ]));
+  });
+}
 
 export function averageLabel(stats, name, scope = "match") {
   const row = stats?.[scope]?.[name];
   return row ? `Ø ${decimal(row.average)}` : "";
-}
-
-function statisticEntries(stats) {
-  if (!stats || !stats.match || !Array.isArray(stats.players)) return [];
-  return [
-    ...stats.players.filter((name) => stats.match[name]).map((name) => [name, stats.match[name]]),
-    ...Object.entries(stats.teams || {}),
-  ];
-}
-
-export function statsBlock(stats) {
-  return statisticEntries(stats).map(([name, m]) => {
-    return {
-      name,
-      average: decimal(m.average),
-      first9: decimal(m.first9_average),
-      darts: m.darts,
-      highestVisit: m.highest_visit,
-      c100: m.count_100,
-      c140: m.count_140,
-      c180: m.count_180,
-      legsWon: m.legs_won,
-      highestFinish: m.highest_finish ?? DASH,
-      checkout: Number.isFinite(m.checkout_rate) ? `${Math.round(m.checkout_rate * 100)} %` : DASH,
-    };
-  });
-}
-
-/* F3.3c: Doppelquote und häufigstes Feld je Spieler (Ausgabe ergänzt statsBlock, ändert es nicht). */
-export function statsExtras(stats) {
-  return statisticEntries(stats).map(([name, m]) => {
-    const attempts = m.checkout_attempts;
-    const doubles = attempts > 0
-      ? `Doppel: ${m.checkout_hits}/${attempts} · ${Math.round(m.checkout_dart_rate * 100)} %` : "Doppel: –";
-    let best = null;
-    for (const [code, count] of Object.entries(m.segment_counts || {})) {
-      if (best === null || count > best[1] || (count === best[1] && code < best[0])) best = [code, count];
-    }
-    return { name, doubles, favorite: best ? `Häufigstes Feld: ${best[0]} (${best[1]}×)` : "" };
-  });
 }
 
 /* F3.3b: Spielzeit (aktive Zeit, Pause in Klammern) und Heatmap-Punkte; Board-mm, y wird für SVG gespiegelt. */
@@ -498,92 +480,8 @@ export function calibrationJobView(live) {
 }
 
 /* F3.8b: Regelhilfe X01 (RULE-002). Reine Texterzeugung aus der Konfiguration, keine Spiellogik. */
-export const START_SCORES = [301, 501, 701];
-export const IN_RULES = { STRAIGHT: "Straight In", DOUBLE: "Double In", MASTER: "Master In" };
-export const OUT_RULES = { STRAIGHT: "Straight Out", DOUBLE: "Double Out", MASTER: "Master Out" };
-
-const IN_TEXT = {
-  STRAIGHT: "Jedes Feld zählt sofort, auch ein einfaches.",
-  DOUBLE: "Erst ein Treffer im Double-Ring öffnet das Spiel. Darts davor zählen nicht.",
-  MASTER: "Erst ein Treffer im Double- oder Triple-Ring öffnet das Spiel. Darts davor zählen nicht.",
-};
-const OUT_TEXT = {
-  STRAIGHT: "Das Leg endet mit jedem Treffer, der den Rest genau auf 0 bringt.",
-  DOUBLE: "Das Leg endet nur mit einem Double, das den Rest genau auf 0 bringt (das Bullseye zählt als Double).",
-  MASTER: "Das Leg endet nur mit einem Double oder Triple, das den Rest genau auf 0 bringt.",
-};
-
-function validConfig(config) {
-  if (!config || typeof config !== "object") return null;
-  const start = Number(config.start_score);
-  if (!START_SCORES.includes(start) || !(config.in_rule in IN_RULES) || !(config.out_rule in OUT_RULES)) return null;
-  const count = (v) => (Number.isInteger(Number(v)) && Number(v) >= 1 ? Number(v) : 1);
-  return {
-    start_score: start, in_rule: config.in_rule, out_rule: config.out_rule,
-    legs_to_win_set: count(config.legs_to_win_set), sets_to_win_match: count(config.sets_to_win_match),
-  };
-}
-
-const CORRECTION_TEXT = "Ein falscher Dart wird angetippt und dann mit Multiplikator und Zahl neu eingegeben oder auf dem Board verschoben. "
-  + "Falsches Ereignis entfernen nimmt einen Dart zurück, Korrektur rückgängig stellt die Eingabe davor wieder her. "
-  + "Der Spielstand wird nach jeder Korrektur komplett neu berechnet.";
-
-function exampleLines(c) {
-  const open = c.in_rule === "DOUBLE";
-  const after = c.start_score - (open ? 160 : 180);
-  const first = open
-    ? `Aufnahme D20, T20, T20 = 160 Punkte (das Double öffnet): ${c.start_score} - 160 = ${after}.`
-    : `Aufnahme T20, T20, T20 = 180 Punkte: ${c.start_score} - 180 = ${after}.`;
-  const finish = { STRAIGHT: "Checkout: Bei Rest 20 beendet S20 das Leg.",
-    DOUBLE: "Checkout: Bei Rest 40 beendet D20 das Leg.",
-    MASTER: "Checkout: Bei Rest 60 beendet T20 das Leg." }[c.out_rule];
-  const bust = { STRAIGHT: "Überworfen: Bei Rest 20 ergibt T20 minus 40, die Aufnahme zählt nicht.",
-    DOUBLE: "Überworfen: Bei Rest 20 ergibt S20 genau 0 ohne Double, die Aufnahme zählt nicht.",
-    MASTER: "Überworfen: Bei Rest 20 ergibt S20 genau 0 ohne Double oder Triple, die Aufnahme zählt nicht." }[c.out_rule];
-  return [first, finish, bust];
-}
-
-export function rulesHelp(config) {
-  const c = validConfig(config);
-  const section = (heading, text) => ({ heading, text });
-  if (!c) {
-    const list = (labels) => Object.values(labels).join(", ");
-    return {
-      known: false,
-      title: "Regeln X01 (allgemein)",
-      sections: [
-        section("Ziel", `Wer den Rest von ${START_SCORES.join(", ")} (je nach Spiel) als Erster genau auf 0 bringt, gewinnt das Leg.`),
-        section("Eingang", `Wählbar: ${list(IN_RULES)}. Bei Straight In zählt jedes Feld, bei Double In erst ein Double, bei Master In erst ein Double oder Triple.`),
-        section("Ausgang", `Wählbar: ${list(OUT_RULES)}. Der letzte Dart muss den Rest genau auf 0 bringen und zur Ausgangsregel passen.`),
-        section("Überwerfen", "Unter 0, auf 0 mit falschem Feld oder (bei Double und Master Out) auf Rest 1 zählt die Aufnahme nicht; der Rest bleibt wie zu Beginn der Aufnahme."),
-        section("Legs und Sets", "Die Anzahl der Legs je Set und der Sets wird beim Start festgelegt."),
-        section("Korrektur", CORRECTION_TEXT),
-      ],
-      example: exampleLines({ start_score: 501, in_rule: "STRAIGHT", out_rule: "DOUBLE" }),
-      note: "Die Konfiguration dieses Spiels ist auf diesem Gerät nicht bekannt. Gezeigt werden alle Varianten.",
-    };
-  }
-  const bustOne = c.out_rule === "STRAIGHT"
-    ? "Die Aufnahme zählt nicht (Bust), wenn der Rest unter 0 fällt. Der Rest bleibt wie zu Beginn der Aufnahme."
-    : `Die Aufnahme zählt nicht (Bust), wenn der Rest unter 0 fällt, auf 0 mit einem Feld ohne ${OUT_RULES[c.out_rule]} oder auf Rest 1 steht. Der Rest bleibt wie zu Beginn der Aufnahme.`;
-  const format = c.legs_to_win_set === 1 && c.sets_to_win_match === 1
-    ? "Ein Leg entscheidet das Spiel."
-    : `Ein Set gewinnt, wer ${c.legs_to_win_set} Leg(s) gewinnt. Das Spiel gewinnt, wer ${c.sets_to_win_match} Set(s) gewinnt.`;
-  return {
-    known: true,
-    title: `Regeln ${c.start_score} · ${IN_RULES[c.in_rule]} · ${OUT_RULES[c.out_rule]}`,
-    sections: [
-      section("Ziel", `Jeder Spieler startet bei ${c.start_score}. Wer den Rest als Erster genau auf 0 bringt, gewinnt das Leg.`),
-      section("Eingang", `${IN_RULES[c.in_rule]}: ${IN_TEXT[c.in_rule]}`),
-      section("Ausgang", `${OUT_RULES[c.out_rule]}: ${OUT_TEXT[c.out_rule]}`),
-      section("Überwerfen", bustOne),
-      section("Legs und Sets", format),
-      section("Korrektur", CORRECTION_TEXT),
-    ],
-    example: exampleLines(c),
-    note: "",
-  };
-}
+export { START_SCORES, IN_RULES, OUT_RULES } from "./modes/x01.js";
+export { rulesHelp } from "./modes/index.js";
 
 /* F3.8b: Anzeigeoptionen (UI-011). Speicherzugriff liegt in app.js; hier nur Normalisierung und Plan. */
 export const DISPLAY_DEFAULTS = Object.freeze({ fontPercent: 100, highContrast: false, reducedMotion: null });

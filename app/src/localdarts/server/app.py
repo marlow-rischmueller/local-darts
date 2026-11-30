@@ -21,9 +21,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from localdarts.bots import throw
-from localdarts.game import AbortMatch, ManualNext, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase
-from localdarts.game.config import InRule
+from localdarts.game import (
+    AbortMatch, CorrectDart, ManualNext, Match, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase,
+)
+from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
@@ -71,8 +72,11 @@ def _parse_body(model, body: bytes):
         raise _invalid() from None
 
 
-def _envelope(status_code: int, status: str, reason: str, view: MatchView, report: dict | None = None) -> JSONResponse:
+def _envelope(status_code: int, status: str, reason: str, view: MatchView,
+              report: dict | None = None, *, message: str | None = None) -> JSONResponse:
     content = {"status": status, "reason": reason, "state": state_json(view)}
+    if message is not None:
+        content["message"] = message
     headers = None
     if report:
         status = "saved" if report["saved"] else "pending" if report.get("pending") else "not_saved"
@@ -127,6 +131,12 @@ class Matches:
         with self._lock:
             self.view(match_id)  # Unknown match returns 404.
             return statistics_from_events(self.store.load_events(match_id))
+
+    def statistics_csv(self, match_id: str) -> str:
+        with self._lock:
+            view = self.view(match_id)
+            stats = statistics_from_events(self.store.load_events(match_id))
+            return statistics_csv(stats, mode_for(view.rules_version))
 
     def config(self, match_id: str) -> dict:
         with self._lock:
@@ -217,7 +227,16 @@ class Matches:
             session = self._sessions.get(match_id)
             if session is None:
                 return _envelope(409, "REJECTED", "resume_required", self.view(match_id))
-            outcome = session.handle(body.to_command(self.clock()))
+            command = body.to_command(self.clock())
+            if isinstance(command, CorrectDart):
+                before = session.state()
+                if before.status is MatchStatus.BEENDET and self._reopening_blocked(match_id, session, command):
+                    return _envelope(
+                        409, "REJECTED", "match_reopen_blocked", before,
+                        message="Die Partie kann nicht wieder geöffnet werden. "
+                                "Es wurde eine neuere Partie gestartet oder eine andere Partie ist noch offen.",
+                    )
+            outcome = session.handle(command)
             view = session.state()
             code = _STATUS_CODES[outcome.status]
             if outcome.status == "ACCEPTED":
@@ -226,6 +245,15 @@ class Matches:
                 self.exports.request(match_id)
         reason = "not_saved" if outcome.status == "NOT_SAVED" else outcome.reason  # ohne Interna
         return _envelope(code, outcome.status, reason, view, self.exports.report_status(match_id))
+
+    def _reopening_blocked(self, match_id: str, session: GameSession, command: CorrectDart) -> bool:
+        # Aufruf unter demselben Lock wie Start und Wiederaufnahme.
+        if self.store.latest_match_id() == match_id and not self.store.unfinished_matches():
+            return False
+        # Nur ein Wechsel aus dem Endzustand ist gesperrt. Die Probe ändert die Sitzung nicht.
+        preview = Match.replay(session.events)
+        preview.handle(command)
+        return preview.status() is not MatchStatus.BEENDET
 
     def live_session(self, match_id: str) -> _LiveSession | None:
         session = self._sessions.get(match_id)
@@ -276,9 +304,8 @@ class Matches:
                 darts = [dart for dart in view.darts if dart.visit_id == visit]
                 slot = 1 + sum(not dart.removed for dart in darts)
                 draw_slot = 1 + sum(dart.source is Source.BOT for dart in darts)
-                segment, position = throw(bot["seed"], bot["level"], int(visit[1:]), slot,
-                                          view.scores[view.current_team], InRule[config["in_rule"]],
-                                          view.in_open, view.out_rule, draw_slot=draw_slot)
+                bot_throw = mode_for(view.rules_version).bot_throw
+                segment, position = bot_throw(config, bot, view, slot, draw_slot)
                 command = RecordDart(command_id, at, visit, segment, Source.BOT, view.revision, position)
             outcome = session.handle(command)
             if outcome.status == "ACCEPTED":
@@ -538,6 +565,10 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             ]}
         return {"matches": to_json(store.list_matches())}
 
+    @app.get("/api/modes")
+    def game_modes() -> dict:
+        return {"default": DEFAULT_MODE, "modes": [spec.describe() for spec in all_modes()]}
+
     @app.get("/api/match-setup/last")
     def last_match_config() -> dict:
         config = store.latest_match_config()
@@ -613,9 +644,9 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.get("/api/matches/{match_id}/stats.csv")
     def match_stats_csv(match_id: str) -> Response:
-        stats = matches.statistics(match_id)
-        name = report_filename(stats["match_id"]).removesuffix(".json") + "-statistik.csv"
-        return Response(statistics_csv(stats), media_type="text/csv; charset=utf-8",
+        contents = matches.statistics_csv(match_id)
+        name = report_filename(match_id).removesuffix(".json") + "-statistik.csv"
+        return Response(contents, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     def confirmation_busy() -> JSONResponse:
