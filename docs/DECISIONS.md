@@ -667,3 +667,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Umfang: Kalibrierung Echtlauf, Autostart/Update auf dem Dell, Live-Test 2 (feste Prüfmenge, Latenz, Leerbild, Korrektur, Offline),
   optional unbeaufsichtigter Dauerbetrieb; ca. 1,5–2 h am Board. Bis dahin weiter implementieren, Hardwarerelevantes mitaufnehmen.
 - Vorbereitung: `docs/pakete/HW2-testsitzung.md` + Startskript nach HW1-Muster, Hauptlinie vorher vollständig grün.
+
+## E-111 (30.11.2026, Nutzer): Spielmodi modular
+- Nutzer: weitere Modi so modular, dass neue Modi ergänzt und bestehende geändert/erweitert werden können. Umsetzung als Modulstruktur in
+  `docs/pakete/F3.10-spielmodi.md` (ein Modul je Modus, Registry, generische Server-/UI-Beschreibung, Versionierung, Vertragstests).
+- F3.10a-Erstfassung (Count Up in `scoring.py`) wird vor Review auf diese Struktur umgestellt.
+- Verworfen: Plugin-Laden zur Laufzeit aus beliebigen Ordnern (Sicherheit/Komplexität, kein Bedarf).
