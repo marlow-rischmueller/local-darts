@@ -466,3 +466,98 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   konstruierte Datenbank, die alle Schreibpfadregeln erfüllt, ist außerhalb (Manifest-Hashes sichern die Dateien). Weitere Befunde
   dieser Art gelten als Hinweis, nicht als Freigabehindernis.
 
+
+## E-89 (28.11.2026, Nutzer, HW1): Ein laufendes Spiel; Desktop-Verknüpfung statt Autostart
+- **Ein laufendes Spiel:** Paralleles Unterbrechen/Weiterspielen mehrerer Spiele ist kein realer Anwendungsfall. Beim Start
+  eines neuen Spiels, während eines läuft, genügt die Warnung „Es läuft noch ein Spiel – wirklich ein neues starten? Das alte
+  wird beendet.“ Wiederaufnahme nach Absturz/Neustart bleibt Pflicht. Verworfen: Liste mehrerer unterbrochener Spiele als
+  Hauptweg (mehr Zustände, Verwechslungsgefahr). Umsetzung als UI-/Server-Paket (bestehende Daten bleiben lesbar).
+- **Start per Desktop-Verknüpfung** (`Desktop\LocalDarts.lnk`, erzeugt mit `tools\Install-Autostart.ps1 -StartupDir <Desktop>`);
+  Autostart nicht gewünscht, HW1 Teil C entfällt. F3.7: Werkzeug auf „Verknüpfung anlegen“ (Desktop als Standard) umstellen.
+- HW1 B7/B8 (Kamera abziehen) entfallen: Kabel nicht zugänglich und gesichert; Kameraausfall nur per Fake/Replay prüfen.
+
+## E-90 (29.11.2026, Manager): L1 – Hintergrund nur als glatte Helligkeitsänderung ignorieren
+- Anlass: L1-Review 1 (`.local/reviews/l1-review-1.md`) B: reine Board-Maske (260 mm + 30 px) blendet bei den steilen Kameras
+  (≈ 54–56° zur Normalen, Abstand ≈ 350 mm, Pose aus Homographie geschätzt `.local/hw1/pose_schaetzung.py`) Flights/Hände vor
+  dem Board aus. Ein sicheres 3D-Volumen (Zylinder 260 mm × 0–200 mm vor dem Board) deckt 92–94 % des Bildes – Maske wäre wirkungslos.
+- **Entscheidung:** Bewegungsmaß innerhalb der Board-Maske unverändert (ganzes Signal). Außerhalb zählt nur **strukturierte**
+  Änderung: Differenzbild minus stark geglättete Differenz (Hochpass); glatte, flächige Helligkeitsänderungen (Wand/Schatten,
+  HW1-Ursache) zählen dort nicht. Vorversuch `.local/hw1/bewegung_hochpass.py` (σ = 6 px im Viertelbild): A14 S15 39 % → 0 %.
+  Objekte mit Kanten (Flight, Hand, Arm) zählen außerhalb weiter; Nachweis per synthetischem Flight-Test des Reviewers.
+- Verworfen: reine Maske (Review-B); 3D-Volumen (wirkungslos, Posenschätzung unsicher); Hochpass überall (ändert Verhalten auf dem Board ohne Bedarf).
+
+## E-91 (29.11.2026, Nutzer/Manager): HW1-Folgerungen und Arbeitsweise während der Abwesenheit des Nutzers
+- **M1 abgelehnt** (Leerbild ohne Nutzerbestätigung automatisch freigeben): Objektveto übersieht Darts im Zahlenring/Surround
+  (HW1 A7/A8 0 % gesperrt, `docs/analysen/bericht-2026-11-28-hw1.md`). Manuelle Leerbildbestätigung bleibt Pflicht (Nutzerfreigabe 28.11.).
+- **P1.3 ohne eigenes Paket:** Raumlicht stört nicht, Board-Licht aus sperrt sicher; nur der Licht-Hinweis ist Teil von L1.
+- **L1-Grundansatz:** Bewegung für die Ruhebarriere nur in Board-Umgebung (260 mm + 30 px) voll, außerhalb nach E-90. Verworfen:
+  nur das Vergleichsintervall ändern (HW1-Hintergrundbewegung bleibt bei 2,6 s in 4–39 % der Paare).
+- **Bis zur Rückkehr des Nutzers (Abend 29.11.):** Entwicklung eigenständig nach Plan (L1 → T5 → U1 → F3.4/B2.5 → hardwarefreie
+  Teile F3.5b/F3.6/F3.7b → F3.1b/F3.2b/F3.9/F3.10). Codex-5h-Limit: abwarten, gleiche Session fortsetzen. **Erneutes
+  Codex-Wochenlimit:** abweichend von E-87 ohne Rückfrage Claude-Subagenten nach E-77 (Sonnet überschaubar, Opus kritisch/Review,
+  Review getrennt) – vom Nutzer am 28.11. angekündigt und nicht widersprochen. Hardwaretests weiter nur nach Bereitschaftsmeldung.
+
+## E-92 (29.11.2026, Manager, E-45-Ansatzprüfung): L1 – Hintergrundtoleranz nur bei der manuellen Leerbildaufnahme
+- Anlass: zwei negative L1-Reviews (`.local/reviews/l1-review-1.md`, `l1-review-2.md`). Jede Bildfilterung außerhalb der
+  Board-Umgebung kann bei den steilen Kameras (≈ 54–56°) Objekte vor dem Board (unscharfer Flight/Arm, dunkle Silhouette)
+  ausblenden; im **Spielpfad** zieht das LEER vor bzw. verhindert das Entwerten einer bestätigten Leer-Referenz. Ein Filter,
+  der beides trennt, ist ohne 3D-Information nicht belegbar (E-90-Posenschätzung: Volumen vor dem Board = 92–94 % des Bildes).
+- Ursache des HW1-Problems liegt nur in der **manuellen Leerbildaufnahme** (16/18 Ablehnungen durch Wandbewegung S15); die
+  Spiel-Freigabezeit war in HW1 bereits besser als am 21.11. (Median 7,4 s gegenüber 11,3 s).
+- **Entscheidung:** Das Bewegungsmaß des Spielautomaten (`DetectionMachine.feed`/`_moving_cameras`, Ruhebarriere, Entwerten
+  bestätigter Referenzen) bleibt **exakt wie im Basisstand `3930803`** (Vollbild), Nachweis per Replay-Gleichheit. Nur die drei
+  Bewegungsprüfungen der manuellen Aufnahme (`ReferenceRecapture.feed`, Prüfung während des Objektvetos, Prüfung vor der
+  Installation) verwenden das E-90-Maß (Board-Umgebung voll, außerhalb Hochpass). Begründung der Restrisikoannahme: Der Nutzer
+  bestätigt das leere Board ausdrücklich (Pflicht), Objektveto und Vollauflösungs-Schlusstor (E-83/E-84) bleiben unverändert;
+  ein Objekt vor dem Board, das in die neue Referenz gerät, führt später zu „nicht leer“/Sperre (fail-closed), nie zu einem Treffer.
+  Maskenaufbau nur bei der Aufnahme (Cache je Kalibrierung/Bildgröße zulässig); die `_lock`-Freigabe und die
+  Generationsprüfung in `_arm` aus `2dbe858` entfallen wieder (nicht mehr nötig, Review-2-W veralteter Automat).
+- Verworfen: weitere Filterverfeinerung (dritter Flickversuch, E-45); 3D-Volumen (wirkungslos); Hintergrundtoleranz im Spiel.
+
+## E-93 (29.11.2026, Manager): L1 – Erstbild-Anker der Leerbildaufnahme nach Bewegung neu setzen
+- Anlass: L1-Review 4 (`.local/reviews/l1-review-4.md`, Freigabe mit Bedingung) W1: Steht der Nutzer im ersten Satz noch vor
+  dem Board, scheitert die Aufnahme dauerhaft an der kumulativen Prüfung (Zeitüberschreitung).
+- **Entscheidung:** Setzt die Paarprüfung der Aufnahme die Ruhe zurück (Bewegung erkannt), wird der Erstbild-Anker auf den Satz
+  gesetzt, mit dem die neue Ruhephase beginnt; die kumulative 16-px-Prüfung gilt ab dort bis zur Installation. Schwaches Auftauchen
+  ohne Paarbewegung (Review-3-B) bleibt erfasst; ein Dart, der mit erkannter Bewegung (Hand) gesteckt wird, ist nach der Bewegung
+  Teil der Ruhephase – das entspricht dem Basisstand (Objektveto/Schlusstor wie bisher). Zeitüberschreitung bei kumulativer
+  Abweichung nennt die Ursache („Board/Licht verändert sich während der Aufnahme – vom Board wegtreten“).
+- Verworfen: nur dokumentieren (häufiger Bedienfall: Nutzer steht nach Bestätigung am Board).
+
+## E-94 (29.11.2026, Manager, E-45 nach zwei T5-Reviews): T5 vereinfachen statt Ersatz-Prozessbaum
+- Anlass: T5-Review 1 und 2 (`.local/reviews/t5-review-1.md`, `t5-review-2.md`) negativ; die Nachbesserung erzeugte einen
+  Snapshot-basierten Ersatz-Prozessbaum (`windows_tree.py`) mit eigenen Lücken (Enkel nach Zwischenprozess) und Daueraufwand.
+- **Entscheidung:** (1) Regulärer Pfad bleibt das Job-Objekt (Worker angehalten erzeugt, zugewiesen, fortgesetzt). (2) Schlägt die
+  Zuweisung fehl (nur bei inkompatiblen Fremd-Jobs, auf dem Dart-PC nicht zu erwarten), startet Live mit deutlicher Warnung im Log; beim
+  Beenden `taskkill /T /F` auf den Worker. Verbleibende Enkel in diesem Sonderfall sind ein dokumentiertes Restrisiko. Der Snapshot-Tracker
+  entfällt. (3) Launcher: nach gespeichertem Abbruch höchstens bis zur Gesamtfrist warten, dann Prozessbaum per `taskkill /T /F` beenden,
+  Exit 130. (4) Logging: Fehler des Datei-Handlers gehen an das ursprüngliche stderr, nie zurück in die Umleitung. (5) Frühe Startfehler:
+  Startskript hält das Fenster bei Exitcode ≠ 0 und ≠ 130 offen („Fehler – Taste drücken“) und schreibt den Exitcode in die Logdatei.
+- Verworfen: weiterer Ausbau der Prozessbaum-Rekonstruktion (Komplexität, prinzipiell lückenhaft); Live-Start bei Job-Fehler verweigern (W2 Review 1).
+
+## E-95 (29.11.2026, Nutzer): Einfacher Ansatz zuerst
+- „Für zukünftige Implementationen sollte auch immer erst ein einfacher Ansatz versucht werden zu implementieren. Unnötige Komplexität
+  bringt uns nichts.“ Jeder Implementierungsauftrag verlangt den einfachsten tragfähigen Ansatz; Erweiterungen nur mit Nachweis, dass der
+  einfache nicht reicht. Bei Review-Befunden zuerst Vereinfachung/Umfangsbegrenzung prüfen (vgl. E-92, E-94).
+
+## E-96 (29.11.2026, Nutzer): Review-Befunde nach Eintrittswahrscheinlichkeit und Folgen gewichten
+- Anlass: L1 (4 Reviews) und T5 (3 Reviews) scheiterten überwiegend an konstruierten Randfällen; Nutzer: seltene Edge Cases sind „nicht so
+  schlimme Fehler“.
+- **Entscheidung:** Ein Befund blockiert nur, wenn (a) er im realistischen Betrieb am Dart-PC vorkommen kann ODER (b) seine Folge ein falscher
+  Treffer/falsches `SICHER`, eine übergangene Objektprüfung (Dart im Board), Verlust/Verfälschung bestätigter Spieldaten oder ein dauerhaft
+  blockiertes System ist. Seltene Randfälle ohne diese Folgen werden als Restrisiko im Paketbericht/STATUS dokumentiert, nicht nachgebessert.
+  Selbst eingeführte Regressionen gegenüber dem Vorstand blockieren immer.
+- Umsetzung: Jeder Review-Auftrag verlangt je Befund die Einstufung „realistisch/selten“ und die Folge; der Manager entscheidet danach.
+- Verworfen: jeden technisch reproduzierbaren Befund nachbessern (zu viele Runden, wachsende Komplexität, widerspricht E-95).
+
+## E-97 (29.11.2026, Manager, E-45 nach zwei U1-Reviews): Abschlussvermerk vereinfachen
+- Anlass: U1-Review 1 (Startprüfung spielte alle Altpartien nach, 10–15 s) und Review 2 (Vermerk-Nachtrag beim Serverstart bricht bei einer
+  defekten Altpartie den ganzen Start ab; „Fortsetzen“-Liste weiter 11,6 s; Abschlusslogik an drei Stellen).
+- **Entscheidung:** Ein einziger Vermerk je Partie: „terminal bei Sequenz N“, geschrieben in derselben Transaktion wie das Ereignis, wenn die
+  Partie danach BEENDET oder ABGEBROCHEN ist. Partie gilt als abgeschlossen genau dann, wenn N = letzte Ereignissequenz (eine spätere Korrektur
+  macht den Vermerk automatisch ungültig). Fehlende Vermerke werden **nicht** beim Serverstart, sondern bei Bedarf je Partie nachgetragen; eine
+  nicht abspielbare Partie wird protokolliert und als „Status unklar“ geführt (Startschutz warnt, Serverstart und andere Partien bleiben nutzbar).
+  Die „Fortsetzen“-Liste nutzt dieselbe Abfrage (nur offene Partien, serverseitig gefiltert).
+- Verworfen: Vermerk nur für BEENDET plus SQL-Sonderregel für Abbrüche (mehrere Stellen); reiner Speicher-Cache ohne Persistenz (erster Start nach
+  Neustart wieder langsam); Nachtrag beim Serverstart (Regression bei defekter Altpartie).
+

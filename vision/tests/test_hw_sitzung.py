@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import runpy
 import signal
+import sys
 import threading
 import time
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -167,12 +170,90 @@ def test_ctrl_c_inside_step_preserves_previous_step(fake, capsys):
     fake.rig.interrupt_at = 101.5
     assert fake.run("", "", "") == 130
     _, metadata, attempts = read_session(fake)
-    assert metadata["status"] == "incomplete"
+    assert metadata["status"] == "interrupted"
     assert fake.rig.stopped == 1
     assert [(a["status"], len(a["samples"])) for a in attempts] == [
         ("complete", 5), ("interrupted", 2)
     ]
     assert "Strg+C" in capsys.readouterr().err
+
+
+FAKE_HW1 = '''
+import sys
+import time
+from pathlib import Path
+from tools import hw_sitzung as hw
+from test_hw_sitzung import FakeRig
+from localdarts_vision.cameras.identity import IdentityResult, IdentityStatus
+from localdarts_vision.detection.object_veto import ObjectVetoResult
+
+rig = FakeRig(time.monotonic)
+data = Path(sys.argv[2] if sys.argv[1] == "--data-dir" else sys.argv[1])
+stop = rig.stop
+def stop_and_mark():
+    stop()
+    (data.parent / "released").touch()
+rig.stop = stop_and_mark
+hw.make_rig = lambda: rig
+hw.load_inputs = lambda _: ({}, {}, {"name": "fake"})
+hw.identify = lambda *_: IdentityResult(IdentityStatus.EINDEUTIG, {"S15": 2, "S16": 0, "S20": 1}, ())
+hw.FRAME_SHAPE = (12, 16, 3)
+hw.STEPS = tuple(hw.Step(s.number, s.prompt, duration, s.board, s.zone, s.licht)
+                 for s, duration in zip(hw.STEPS, (1, 6)))
+hw.evaluate_object_veto = lambda *_: ObjectVetoResult("ok", {})
+hw.detect_git_commit = lambda: {"commit": "f" * 40, "dirty": False}
+if sys.argv[1] == "--data-dir":
+    init = hw.SampleWriter.__init__
+    write = hw.SampleWriter._write
+    writers = 0
+
+    def count_writers(self, *args, **kwargs):
+        global writers
+        writers += 1
+        self.slow = writers == 2
+        init(self, *args, **kwargs)
+
+    def delayed_write(self, *args, **kwargs):
+        if self.slow:
+            (data.parent / "writer-active").touch()
+            time.sleep(8)
+        return write(self, *args, **kwargs)
+
+    hw.SampleWriter.__init__ = count_writers
+    hw.SampleWriter._write = delayed_write
+raise SystemExit(hw.main(["--data-dir", str(data)]))
+'''
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows console events")
+@pytest.mark.parametrize("mode,event", [("prompt", "ctrl-c"), ("capture", "break")])
+def test_real_console_interrupt_closes_session(tmp_path, mode, event):
+    (tmp_path / "fake_hw1.py").write_text(FAKE_HW1, encoding="utf-8")
+    result = runpy.run_path(str(Path(__file__).with_name("t5_console_probe.py")))["run_probe"](
+        tmp_path, "hw1", event, mode,
+    )
+    assert result["exit"] == 130 and result["elapsed"] < 2, result
+    assert result["released"], result
+    assert result["before"] == result["after"]
+    _, metadata, attempts = read_session(SimpleNamespace(data=tmp_path / "data"))
+    assert metadata["status"] == "interrupted"
+    assert metadata["reason"] == "Strg+C"
+    assert [a["status"] for a in attempts] == (["complete"] if mode == "prompt"
+                                                else ["complete", "interrupted"])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows console events")
+def test_hw1_start_script_interrupt_waits_for_delayed_writer(tmp_path):
+    (tmp_path / "fake_hw1.py").write_text(FAKE_HW1, encoding="utf-8")
+    result = runpy.run_path(str(Path(__file__).with_name("t5_console_probe.py")))["run_probe"](
+        tmp_path, "hw1-powershell", "ctrl-c", "capture",
+    )
+    assert result["released"] and result["active"] == 0, result
+    assert 5 < result["elapsed"] < 13, result
+    assert result["before"] == result["after"]
+    _, metadata, attempts = read_session(SimpleNamespace(data=tmp_path / "data"))
+    assert metadata["status"] == "interrupted" and metadata["reason"] == "Strg+C"
+    assert [a["status"] for a in attempts] == ["complete", "interrupted"]
 
 
 def test_ctrl_c_during_png_write_keeps_only_complete_sets(fake, monkeypatch):
@@ -186,7 +267,7 @@ def test_ctrl_c_during_png_write_keeps_only_complete_sets(fake, monkeypatch):
     monkeypatch.setattr(hw, "write_bytes_atomic", interrupt_after_write)
     assert fake.run("") == 130
     session, metadata, attempts = read_session(fake)
-    assert metadata["status"] == "incomplete"
+    assert metadata["status"] == "interrupted"
     assert attempts[0]["status"] == "interrupted" and attempts[0]["image_count"] == 3
     assert len(list(session.rglob("*.png"))) == 3
 
@@ -205,7 +286,7 @@ def test_ctrl_c_during_journal_commit_preserves_attempt(fake, monkeypatch):
     monkeypatch.setattr(hw, "write_bytes_atomic", interrupt_journal_once)
     assert fake.run("") == 130
     _, metadata, attempts = read_session(fake)
-    assert metadata["status"] == "incomplete"
+    assert metadata["status"] == "interrupted"
     assert attempts[0]["status"] == "complete" and attempts[0]["image_count"] == 15
 
 
@@ -318,7 +399,7 @@ def test_interrupt_drains_a_nonempty_queue(fake, monkeypatch):
     assert fake.run("") == 130
     session, metadata, attempts = read_session(fake)
     assert pending[0] > 0
-    assert metadata["status"] == "incomplete"
+    assert metadata["status"] == "interrupted"
     assert attempts[0]["status"] == "interrupted"
     assert [sample["index"] for sample in attempts[0]["samples"]] == [0, 1, 2, 3]
     assert not list(session.parent.glob(".hw1-satz-*"))
@@ -335,11 +416,12 @@ def test_interrupt_signal_during_drain(fake, monkeypatch):
     assert fake.run("") == 130
     _, metadata, attempts = read_session(fake)
     assert pending[0] > 0
-    assert metadata["status"] == "incomplete" and attempts[0]["status"] == "interrupted"
+    assert metadata["status"] == "interrupted" and attempts[0]["status"] == "interrupted"
     assert attempts[0]["image_count"] == 15
 
 
-def test_drain_timeout_leaves_session_closed_to_late_writers(fake, monkeypatch):
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_drain_timeout_leaves_session_closed_to_late_writers(fake, monkeypatch, interrupted):
     entered = threading.Event()
     release = threading.Event()
     done = threading.Event()
@@ -358,11 +440,16 @@ def test_drain_timeout_leaves_session_closed_to_late_writers(fake, monkeypatch):
     monkeypatch.setattr(hw.SampleWriter, "_write", stuck)
     monkeypatch.setattr(hw, "DRAIN_TIMEOUT_S", 0.2)
     try:
-        assert fake.run("") == 1
+        if interrupted:
+            fake.rig.interrupt_at = 100.6
+        assert fake.run("") == (130 if interrupted else 1)
         assert entered.is_set()
         session, metadata, attempts = read_session(fake)
-        assert metadata["status"] == "incomplete"
-        assert attempts[0]["status"] == "failed" and "nicht geleert" in attempts[0]["error"]
+        if interrupted:
+            assert metadata["status"] == attempts[0]["status"] == "interrupted"
+        else:
+            assert metadata["status"] == "incomplete"
+            assert attempts[0]["status"] == "failed" and "nicht geleert" in attempts[0]["error"]
         assert 1 not in {sample["index"] for sample in attempts[0]["samples"]}
     finally:
         release.set()
