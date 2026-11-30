@@ -51,6 +51,7 @@ _POLL_SECONDS = 0.01
 _SNAPSHOT_TIMEOUT = 2.0
 _SNAPSHOT_EXPIRED = "Zeitüberschreitung beim Abrufen der Kamerabilder."
 _SNAPSHOT_OFFLINE = "Kein Live-Worker verfügbar."
+_CALIBRATION_TIMEOUT = 120.0  # Acht Bildsätze im Sekundentakt plus Zeit für den Fit.
 _MAX_TEXT = 500
 _STDERR_BYTES = 65_536
 _COUNTERS = (
@@ -183,6 +184,8 @@ class _Run:
         self.blocked = False
         self.source_start_failed = False
         self.calibration_match: str | None = None
+        self.calibration_dir: str | None = None
+        self.calibration_refresh_needed = False
         self.retiring = False
         self.standby = False
         self.mode_binding = 0
@@ -324,6 +327,13 @@ class _Snapshot:
     response: Future[dict] = field(default_factory=Future)
 
 
+@dataclass
+class _CalibrationRequest:
+    reply_type: str
+    timer: threading.Timer
+    previous_dir: str | None
+
+
 class LiveBridge:
     def __init__(
         self,
@@ -360,6 +370,9 @@ class LiveBridge:
         self._reason = ""
         self._cameras: dict = {}
         self._calibration = ""
+        self._calibration_job: dict | None = None
+        self._calibration_request: _CalibrationRequest | None = None
+        self._previous_calibration_dir: str | None = None
         self._notice: str | None = None
         self._stderr = ""
         self._last_detection: dict | None = None
@@ -385,6 +398,8 @@ class LiveBridge:
                 "reason": self._reason,
                 "cameras": dict(self._cameras),
                 "calibration": copy.deepcopy(self._calibration),
+                "calibration_job": copy.deepcopy(self._calibration_job),
+                "previous_calibration_dir": self._previous_calibration_dir,
                 "attached_match": self._attached,
                 "counters": dict(self._counters),
                 "run": self._run_number,
@@ -424,6 +439,60 @@ class LiveBridge:
         if pending is not None:
             pending.response.set_result(result)
 
+    def calibrate(self) -> dict:
+        return self._start_calibration("calibrate", "calibration_result", confirm_board_empty=True)
+
+    def activate_calibration(self, dir: str) -> dict:
+        return self._start_calibration("activate_calibration", "calibration_activated", dir=dir)
+
+    def _start_calibration(self, kind: str, reply_type: str, **fields) -> dict:
+        with self._lock:
+            if self._attached is not None:
+                raise ValueError("Kalibrierung ist nur ohne gebundenes Spiel möglich.")
+            if self._calibration_request is not None or self._reference_in_progress():
+                raise ValueError("Eine Kalibrierung oder Leerbildaufnahme läuft bereits.")
+            run = self._run
+            if run is None or run.retiring or self._stopped.is_set():
+                raise ValueError("Kein Live-Worker verfügbar.")
+            if not run.standby:
+                self._set_worker_mode(run, "standby")
+            request_id = uuid4().hex
+            timer = threading.Timer(_CALIBRATION_TIMEOUT, self._calibration_timeout, args=(request_id,))
+            timer.daemon = True
+            self._calibration_request = _CalibrationRequest(reply_type, timer, run.calibration_dir)
+            self._calibration_job = {"request_id": request_id, "state": "running",
+                                     "dir": fields.get("dir"), "ok": None, "cameras": {}, "reason": None}
+            try:
+                timer.start()
+                if kind == "activate_calibration":
+                    run.calibration_refresh_needed = True
+                run.post({"type": kind, "request_id": request_id, **fields})
+            except Exception:
+                log.exception("Kalibrierauftrag nicht gesendet")
+                self._finish_calibration(ok=False, reason="Kalibrierauftrag konnte nicht gesendet werden.")
+            result = copy.deepcopy(self._calibration_job)
+        self._emit("live", None)
+        return result
+
+    def _finish_calibration(self, *, ok: bool, reason: str | None, **fields) -> bool:
+        # Aufrufer halten _lock.
+        pending, self._calibration_request = self._calibration_request, None
+        if pending is None:
+            return False
+        pending.timer.cancel()
+        self._calibration_job = {**self._calibration_job, **fields, "state": "done" if ok else "failed",
+                                 "ok": ok, "reason": reason}
+        return True
+
+    def _calibration_timeout(self, request_id: str) -> None:
+        with self._lock:
+            if not self._calibration_job or self._calibration_job["request_id"] != request_id:
+                return
+            changed = self._finish_calibration(ok=False, reason="Zeitüberschreitung beim Kalibrierauftrag.")
+            attached = self._attached
+        if changed:
+            self._emit("live", attached)
+
     def reference_recapture(self, match_id: str, *, confirmed: bool, base_revision: int,
                            request_id: str | None = None, reference_context_id: str | None = None) -> dict:
         if request_id is None:
@@ -438,6 +507,8 @@ class LiveBridge:
             view = session.state()
             with self._lock:
                 run = self._run
+                if self._calibration_request is not None:
+                    raise ValueError("Ein Kalibrierauftrag läuft bereits.")
                 if reference_context_id is None or reference_context_id != self._reference_context_id(run):
                     raise ValueError("Ansicht veraltet – bitte Leerbild erneut bestätigen.")
                 if (self._attached != match_id or run is None or run.match_id != match_id
@@ -574,6 +645,9 @@ class LiveBridge:
             run, thread = self._run or self._finishing_run, self._thread
             self._thread = None
             self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
+            changed = self._finish_calibration(ok=False, reason="Live-Worker wird beendet.")
+        if changed:
+            self._emit("live", self._attached)
         self._cancel_reference("Live-Bridge beendet; Leerbildaufnahme abgebrochen.")
         if run is not None:
             _shut_down(run, grace, deadline)
@@ -892,7 +966,10 @@ class LiveBridge:
             run.note_ready(False)
             retiring = run.retiring
             self._finish_snapshot({"available": False, "reason": _SNAPSHOT_OFFLINE})
+            changed = self._finish_calibration(ok=False, reason="Live-Worker beendet; Kalibrierauftrag abgebrochen.")
             target = self._attached if run.match_id == self._attached else None
+        if changed:
+            self._emit("live", target)
         self._cancel_reference("Worker beendet; Leerbildaufnahme abgebrochen.")
         if run.proc.poll() is None:  # stdout zu, Prozess lebt noch
             _shut_down(run, self._grace, self._stop_deadline)
@@ -963,11 +1040,48 @@ class LiveBridge:
             "error": self._on_error,
             "reference_recapture": self._on_reference_recapture,
             "snapshot": self._on_snapshot,
+            "calibration_result": self._on_calibration,
+            "calibration_activated": self._on_calibration,
         }.get(kind)
         if handler is None:
             self._count("ignored_unknown")
             return
         handler(run, message)
+
+    def _on_calibration(self, run: _Run, message: dict) -> None:
+        with self._lock:
+            pending = self._calibration_request
+            if (pending is None or run is not self._run or message["type"] != pending.reply_type
+                    or message.get("request_id") != self._calibration_job["request_id"]):
+                return
+            ok, directory, reason = (message.get(key) for key in ("ok", "dir", "reason"))
+            if (type(ok) is not bool or (directory is not None and not isinstance(directory, str))
+                    or (ok and not directory) or (reason is not None and not isinstance(reason, str))):
+                raise _ProtocolError("calibration_result")
+            cameras = {}
+            if pending.reply_type == "calibration_result":
+                fit = message.get("cameras")
+                if not isinstance(fit, dict):
+                    raise _ProtocolError("calibration_result.cameras")
+                for name, quality in fit.items():
+                    if not isinstance(quality, dict) or type(quality.get("ok")) is not bool:
+                        raise _ProtocolError("calibration_result.cameras.ok")
+                    camera = {"ok": quality["ok"], "reason": None}
+                    if quality.get("reason") is not None:
+                        camera["reason"] = _text(quality, "reason")
+                    for key in ("normal_rms_mm", "cv_rms_mm"):
+                        camera[key] = None if quality.get(key) is None else _millimetres(quality, key)
+                    cameras[name] = camera
+            elif ok:
+                if directory != self._calibration_job["dir"]:
+                    raise _ProtocolError("calibration_activated.dir")
+                if directory != pending.previous_dir:
+                    self._previous_calibration_dir = pending.previous_dir
+                run.calibration_dir = directory
+            self._finish_calibration(ok=ok, dir=directory, cameras=cameras,
+                                     reason=reason[:_MAX_TEXT] if reason else None)
+            attached = self._attached
+        self._emit("live", attached)
 
     def _on_snapshot(self, run: _Run, message: dict) -> None:
         with self._lock:
@@ -1055,6 +1169,11 @@ class LiveBridge:
                     reason, calibration = self._reason, self._calibration
                 elif run.standby and reason in ("", "kein Spiel"):
                     reason = self._reason if run.source_start_failed else "kein Spiel"
+                if loaded and not run.blocked:
+                    run.calibration_dir = calibration["dir"]
+                    if match_id is not None:
+                        run.calibration_refresh_needed = False
+                ready = ready and not run.calibration_refresh_needed
                 fields = dict(reason=reason, cameras=cameras, calibration=calibration)
                 if ready and not (run.blocked or run.standby) and self._notice in ("worker_ausfall", "worker_fehler"):
                     fields["notice"] = None
@@ -1074,7 +1193,7 @@ class LiveBridge:
         """Unter Sitzungs- und Sync-Lock, bevor Kameraereignisse zur Wertung kommen."""
         with self._lock:
             if (self._run is not run or run.blocked or self._attached != match_id
-                    or run.calibration_match == match_id):
+                    or run.calibration_match == match_id or run.calibration_refresh_needed):
                 return True
             calibration = self._calibration
         if not isinstance(calibration, dict) or "dir" not in calibration:

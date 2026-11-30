@@ -444,6 +444,38 @@ export function calibrationView(live) {
   return { summary: `${calibration.dir} · ${date}`, rows };
 }
 
+export function calibrationJobView(live) {
+  const job = live?.calibration_job;
+  const active = live?.calibration?.dir;
+  let blocked = "";
+  if (!live?.enabled) blocked = "Keine Live-Erkennung aktiv.";
+  else if (live.attached_match || live.standby === false) blocked = "Kalibrierung ist nur ohne gebundenes Spiel möglich.";
+  else if (!live.running) blocked = "Kein Live-Worker verfügbar.";
+  else if (job?.state === "running") blocked = "Ein Kalibrierauftrag läuft.";
+
+  const format = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 3 });
+  const rows = Object.entries(job?.cameras ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([id, camera]) => {
+    const parts = [id, camera.ok === true ? "OK" : camera.reason || "Fehlgeschlagen"];
+    if (Number.isFinite(camera.normal_rms_mm)) parts.push(`RMS Fit ${format.format(camera.normal_rms_mm)} mm`);
+    if (Number.isFinite(camera.cv_rms_mm)) parts.push(`RMS Kreuzvalidierung ${format.format(camera.cv_rms_mm)} mm`);
+    return parts.join(" · ");
+  });
+  let message = "";
+  let activateDir = null;
+  if (job?.state === "running") message = "Kalibrierauftrag läuft …";
+  if (job?.state === "failed") message = job.reason || "Kalibrierauftrag fehlgeschlagen.";
+  if (job?.state === "done" && job.ok === true) {
+    if (rows.length) {
+      message = `Kalibrierung aufgenommen · ${job.dir}`;
+      if (job.dir !== active) activateDir = job.dir;
+    } else {
+      message = `Kalibrierung aktiviert · ${job.dir}`;
+    }
+  }
+  const previousDir = live?.previous_calibration_dir;
+  return { blocked, message, rows, activateDir, previousDir: previousDir !== active ? previousDir || null : null };
+}
+
 /* F3.8b: Regelhilfe X01 (RULE-002). Reine Texterzeugung aus der Konfiguration, keine Spiellogik. */
 export const START_SCORES = [301, 501, 701];
 export const IN_RULES = { STRAIGHT: "Straight In", DOUBLE: "Double In", MASTER: "Master In" };
