@@ -1,15 +1,13 @@
 """Sicherung und Diagnosewartung neben dem Spielbetrieb."""
 
-import asyncio
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import datetime
 import logging
 import os
 from pathlib import Path
 import stat
+import threading
 import time
-
-from fastapi.concurrency import run_in_threadpool
 
 from localdarts.storage import backup
 from localdarts.storage.backup_paths import is_link, plain_path, tree_files
@@ -22,12 +20,13 @@ DIAGNOSTICS_MAX_AGE_S = 30 * 24 * 3600
 _LOG = logging.getLogger(__name__)
 
 
-def _extra_files(settings: Settings) -> dict[str, Path]:
-    calibration = settings.active_calibration
-    config = settings.config_file or settings.backup_root / "server.json"
+def backup_extras(settings: Settings) -> dict[str, Path]:
+    calibration = plain_path(settings.active_calibration)
+    config = plain_path(settings.config_file or settings.backup_root / "server.json")
+    directory = plain_path(settings.backup_root / backup.BACKUP_DIR).resolve(strict=False)
     for path in (calibration, config):
-        plain_path(path)
-        if path.absolute().is_relative_to(settings.backup_root / backup.BACKUP_DIR):
+        resolved = path.resolve(strict=False)
+        if resolved.is_relative_to(directory) or directory.is_relative_to(resolved):
             raise backup.BackupError(f"Nebendatei liegt im Sicherungsbestand: {path}")
 
     files = {}
@@ -44,18 +43,18 @@ def _extra_files(settings: Settings) -> dict[str, Path]:
 
 
 def _clean_diagnostics(settings: Settings, now: float) -> None:
-    directory = settings.backup_root / "diagnostics"
-    protected = (settings.data_dir, settings.active_calibration)
-    if any(path.absolute().is_relative_to(directory) for path in protected):
-        _LOG.warning("Diagnosebereinigung ausgelassen: Schutzpfad unter %s", directory)
-        return
-
     def log_error(error: OSError):
         _LOG.warning("Diagnosebereinigung: %s", error)
 
     try:
-        plain_path(directory)
+        directory = plain_path(settings.backup_root / "diagnostics").resolve(strict=False)
         if not directory.is_dir():
+            return
+        calibration = settings.active_calibration.resolve(strict=False)
+        protected = (settings.data_dir, calibration, settings.config_file or settings.backup_root / "server.json")
+        if (directory.is_relative_to(calibration)
+                or any(path.resolve(strict=False).is_relative_to(directory) for path in protected)):
+            _LOG.warning("Diagnosebereinigung ausgelassen: Schutzpfad unter %s", directory)
             return
         cutoff = now - DIAGNOSTICS_MAX_AGE_S
         for root, dirs, names in os.walk(directory, onerror=log_error):
@@ -77,7 +76,7 @@ def create_pre_update_backup(settings: Settings, *, now: datetime | None = None)
     with lock_data_dir(settings.data_dir):
         runner = Backups(settings, time.time)
         result = runner.create(now or datetime.now(), "pre-update")
-        backup.rotate_backups(runner.directory, backup.RotationPolicy(), now=result.created_at)
+        backup.rotate_backups(runner.directory, backup.RotationPolicy(), now=result.created_at, full_check=False)
         return result
 
 
@@ -88,13 +87,13 @@ class Backups:
         self.directory = settings.backup_root / backup.BACKUP_DIR
         self.database = settings.data_dir / backup.DB_NAME
         self.failed = False
-        self._valid: tuple[backup.BackupInfo, ...] = ()
-        self._verified_day: date | None = None
         self._rotation_pending = False
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
 
     def create(self, now: datetime, reason: str) -> backup.BackupResult:
         result = backup.create_backup(self.database, self.directory, now=now, reason=reason,
-                                      extra_files=lambda: _extra_files(self.settings))
+                                      extra_files=lambda: backup_extras(self.settings), cancelled=self._stop.is_set)
         _LOG.info("Sicherung geprüft: %s (%s)", result.path.name, reason)
         return result
 
@@ -107,42 +106,61 @@ class Backups:
             _LOG.exception("Zeit für die Sicherung nicht verfügbar")
             return
         try:
-            if self._verified_day != now.date() or not self._valid:
-                self._valid = backup.list_backups(self.directory).valid
-                self._verified_day = now.date()
+            valid = backup.list_backups(self.directory, full_check=False, cancelled=self._stop.is_set).valid
 
             def changed() -> bool:
-                return not self._valid or backup.changed_since_backup(
-                    self.database, self._valid[0].path, _extra_files(self.settings))
+                return not valid or backup.changed_since_backup(
+                    self.database, valid[0].path, backup_extras(self.settings), self._stop.is_set)
 
             if backup.due_daily_backup(self.directory, now=now, changed_since_last=changed,
-                                       known_valid=self._valid):
-                result = self.create(now, reason)
-                self._valid = (*self._valid, backup.BackupInfo(result.path, now, reason, ()))
+                                       known_valid=valid):
+                self.create(now, reason)
                 self._rotation_pending = True
             if self._rotation_pending:
-                rotation = backup.rotate_backups(self.directory, backup.RotationPolicy(), now=now)
-                entries = {entry.path: entry for entry in self._valid}
-                self._valid = tuple(entries[path] for path in rotation.kept if path in entries)
+                backup.rotate_backups(self.directory, backup.RotationPolicy(), now=now,
+                                      full_check=False, cancelled=self._stop.is_set)
                 self._rotation_pending = False
             self.failed = False
-        except Exception:
+        except backup.BackupCancelled:
+            return
+        except Exception as exc:
             self.failed = True
-            _LOG.exception("Sicherung fehlgeschlagen (%s)", reason)
-        _clean_diagnostics(self.settings, timestamp)
+            _LOG.error("Sicherung fehlgeschlagen (%s): %s", reason, exc)
+        if not self._stop.is_set():
+            _clean_diagnostics(self.settings, timestamp)
 
-    async def run(self, stop: asyncio.Event, interval: float) -> None:
+    def _run(self, interval: float) -> None:
         reason = "startup"
-        while not stop.is_set():
-            await run_in_threadpool(self.tick, reason)
+        while not self._stop.is_set():
+            self.tick(reason)
             reason = "scheduled"
-            try:
-                await asyncio.wait_for(stop.wait(), interval)
-            except TimeoutError:
-                continue
+            self._stop.wait(interval)
+
+    def start(self, interval: float) -> None:
+        self._thread = threading.Thread(target=self._run, args=(interval,), name="localdarts-backup", daemon=True)
+        self._thread.start()
+
+    def request_stop(self) -> None:
+        self._stop.set()
+
+    def join(self, timeout: float) -> None:
+        if self._thread is not None:
+            self._thread.join(timeout)
+
+    def after_exit(self, release: Callable[[], None]) -> None:
+        worker = self._thread
+        if worker is None or not worker.is_alive():
+            release()
+            return
+
+        def release_after_join() -> None:
+            worker.join()
+            release()
+
+        threading.Thread(target=release_after_join, name="localdarts-backup-cleanup", daemon=True).start()
 
     def listing(self) -> list[dict]:
-        listing = backup.list_backups(self.directory)
+        listing = backup.list_backups(self.directory, full_check=False)
         return [
             {"name": entry.path.name, "status": status, "reason": entry.reason,
              "created_at": entry.created_at.isoformat() if entry.created_at else None}
@@ -150,3 +168,8 @@ class Backups:
                                     ("failed", listing.failed))
             for entry in entries if not entry.path.name.startswith("tmp-")
         ]
+
+    def restore_command(self) -> str:
+        data = str(self.settings.data_dir.resolve(strict=False)).replace("'", "''")
+        root = str(self.settings.backup_root.resolve(strict=False)).replace("'", "''")
+        return f"python -m localdarts.storage.restore --data-dir '{data}' --data-root '{root}' '<Generation>'"

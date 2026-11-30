@@ -10,16 +10,17 @@ def is_link(info: os.stat_result) -> bool:
         getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
-def plain_path(path: Path) -> None:
+def plain_path(path: Path) -> Path:
     """Prüft auch Vorfahren, ohne symbolischen Links oder Junctions zu folgen."""
-    path = path.absolute()
+    path = Path(os.path.abspath(path))
     for part in (*reversed(path.parents), path):
         try:
             info = part.lstat()
         except FileNotFoundError:
-            return
+            break
         if is_link(info):
             raise OSError(f"Verknüpfung nicht zulässig: {part}")
+    return path
 
 
 def tree_files(directory: Path):
