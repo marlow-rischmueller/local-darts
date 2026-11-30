@@ -207,7 +207,7 @@ def test_standby_broadcast_contains_only_camera_and_worker_status(tmp_path):
             assert bridge.detach(mid)
             detached = ws.receive_json()["live"]
             standby_fields = {"enabled", "running", "ready", "standby", "reason", "cameras", "calibration",
-                 "calibration_job", "previous_calibration_dir"}
+                 "calibration_job", "previous_calibration_dir", "metrics", "server_metrics"}
             wait_for(lambda: any(message["type"] == "standby" for message in proc.sent), what="Standby")
             standby = next(message for message in proc.sent if message["type"] == "standby")
             cameras = {"S20": {"status": "AUSGEFALLEN", "fps": 0.0}}
@@ -246,7 +246,7 @@ def test_direct_match_switch_notifies_previous_match_without_new_match_data(tmp_
             update = pool.submit(old_ws.receive_json).result(timeout=1)
             assert update["type"] == "live"
             assert set(update["live"]) == {"enabled", "running", "ready", "standby", "reason", "cameras", "calibration",
-                 "calibration_job", "previous_calibration_dir"}
+                 "calibration_job", "previous_calibration_dir", "metrics", "server_metrics"}
             assert update["live"]["standby"] is False
             update = pool.submit(new_ws.receive_json).result(timeout=1)
             assert update["type"] == "live" and update["live"]["attached_match"] == new
@@ -281,7 +281,7 @@ def test_leaving_standby_updates_another_open_match_view_without_match_data(tmp_
                                        "ready": False, "reason": "Kamera ausgefallen", "cameras": cameras})
             old_standby = old_ws.receive_json()["live"]
             assert set(old_standby) == {"enabled", "running", "ready", "standby", "reason", "cameras", "calibration",
-                 "calibration_job", "previous_calibration_dir"}
+                 "calibration_job", "previous_calibration_dir", "metrics", "server_metrics"}
             assert old_standby["standby"] is True and old_standby["cameras"] == cameras
             assert old_standby["reason"] == "Kamera ausgefallen"
             assert new_ws.receive_json()["live"] == old_standby
