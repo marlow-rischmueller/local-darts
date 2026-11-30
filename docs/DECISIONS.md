@@ -619,3 +619,11 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Selbsttest vor Aktivierung: Import-/Start-Smoke (`python -m localdarts.server --help` bzw. Kernmodule importieren), keine Testsuite im Release.
 - Verworfen: Wheel-Ordner und venv je Release (mehr Mechanik, Paketänderungen sind selten); Testsuite im Release (Dauer, Testabhängigkeiten).
 
+## E-104 (30.11.2026, Manager, E-66): Team-Wurfreihenfolge und Zuschnitt F3.6b
+- F3.2b: Startteam rotiert je Leg (wie Einzelspiel); in jedem Leg beginnt jedes Team mit seinem ersten Spieler; Runde r
+  wirft je Team Spieler `r mod Teamgröße` (1 vs 2: A1, B1, A1, B2). Einfach änderbar (`MatchConfig.player_at`).
+  Verworfen: Spielerindex über Legs fortzählen (Review F3.2b B1: Leg 2 begann mit A2, für Spieler nicht nachvollziehbar).
+- F3.6b geteilt (E-100, kleinere Aufträge): F3.6b1 Worker-Kommandos `calibrate`/`activate_calibration` (vision), F3.6b2 App-API/UI.
+- Grenzwert „Güte ausreichend“ (CAL-010) = bestehende Fit-Grenzen in `calibration/fit.py` (Kreuzvalidierung und Trainings-RMS
+  ≤ 1,5 mm, Bild-RMS ≤ 1,8 mm); Produktivkalibrierung 2026-11-06_abend liegt bei 0,55–0,68 mm Trainings-RMS (fit-report.json,
+  HISTORISCH_BERICHTET). Verworfen: neue, strengere Grenze ohne Messreihe.
