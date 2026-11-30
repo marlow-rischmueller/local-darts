@@ -691,6 +691,64 @@ def test_resume_after_restart(tmp_path, clock):
         assert len(continued["darts"]) == 3
 
 
+def test_team_lineup_recovers_shared_rest_and_rotation_after_restart(tmp_path, clock):
+    with make_client(make_app(tmp_path, clock)) as first:
+        profile = first.post("/api/profiles", json={"name": "Anna"}, headers=SAME).json()
+        response = first.post("/api/matches", headers=SAME, json={
+            "lineup": [{"slot": 1, "profile_id": profile["profile_id"]},
+                       {"slot": 3, "guest_name": "Ben"}, {"slot": 8, "guest_name": "Cem"}],
+            "teams": [{"name": "Rot", "players": [1]}, {"name": "Blau", "players": [3, 8]}],
+        })
+        assert response.status_code == 201, response.text
+        mid = response.json()["match_id"]
+        ok(dart(first, mid, "T20"))
+        ok(next_visit(first, mid))
+        ok(dart(first, mid, "S20"))
+        ok(next_visit(first, mid))
+        ok(dart(first, mid, "S1"))
+        before = ok(next_visit(first, mid))
+        assert before["current_player"] == "Cem"
+        assert before["visit_start_score"] == 481
+        assert before["scores"] == {"Rot": 440, "Blau": 481}
+
+    with make_client(make_app(tmp_path, clock)) as second:
+        assert get_state(second, mid) == before
+        assert second.get(f"/api/matches/{mid}/config").json()["teams"] == [
+            {"name": "Rot", "players": ["Anna"]}, {"name": "Blau", "players": ["Ben", "Cem"]},
+        ]
+        resumed = second.post(f"/api/matches/{mid}/resume", json={}, headers=SAME)
+        assert resumed.status_code == 200, resumed.text
+        assert unwrap(resumed.json())["mode"] == "RECOVERY_PRUEFUNG"
+        continued = ok(dart(second, mid, "T20"))
+        assert continued["darts"][-1]["player"] == "Cem"
+        assert continued["scores"] == {"Rot": 440, "Blau": 421}
+        assert ok(next_visit(second, mid))["current_player"] == "Anna"
+
+
+def test_four_teams_accept_eight_players(client):
+    players = [f"P{i}" for i in range(8)]
+    teams = [{"name": f"T{i}", "players": players[2 * i:2 * i + 2]} for i in range(4)]
+    state = new_match(client, players=players, teams=teams)
+    assert state["teams"] == teams
+    assert state["scores"] == dict.fromkeys((team["name"] for team in teams), 501)
+    assert client.get("/api/matches?unfinished=true").json()["matches"][0]["players"] == players
+
+
+@pytest.mark.parametrize("teams", [
+    [], [{"name": "Rot", "players": ["A", "B"]}],
+    [{"name": "Rot", "players": ["A"]}, {"name": "Rot", "players": ["B"]}],
+    [{"name": "Rot", "players": ["A", "B"]}, {"name": "Blau", "players": ["B"]}],
+    [{"name": "Rot", "players": ["A"]}, {"name": "Blau", "players": ["C"]}],
+])
+def test_invalid_teams_do_not_replace_running_match(client, teams):
+    existing = new_match(client)
+    response = client.post("/api/matches", headers=SAME, json={
+        "players": ["A", "B"], "teams": teams, "replace_match_ids": [existing["match_id"]],
+    })
+    assert response.status_code == 422, response.text
+    assert get_state(client, existing["match_id"]) == existing
+
+
 def test_duplicate_is_recognised_after_restart(tmp_path, clock):
     with make_client(make_app(tmp_path, clock)) as first:
         mid = new_match(first)["match_id"]

@@ -161,11 +161,12 @@ def match_statistics(state, *, include_first9_totals: bool = False) -> dict:
     config = state.config
     players = list(config.players)
     leg, set_number, leg_in_set = 1, 1, 1
-    set_legs = dict.fromkeys(players, 0)
+    set_legs = dict.fromkeys(config.team_names, 0)
     entries: list[dict] = []
     heatmap = {name: {"points": [], "without_position": 0} for name in players}
     leg_info: dict[int, dict] = {}
     for visit in state.visits:
+        team = config.team_for(visit.player)
         counted = _counted(visit)
         for dart in counted:
             _heat_dart(heatmap[visit.player], dart, leg)
@@ -175,7 +176,7 @@ def match_statistics(state, *, include_first9_totals: bool = False) -> dict:
             segments, attempts = _dart_facts(visit, counted, config.out_rule)
             entries.append({
                 "segments": segments, "attempts": attempts,
-                "player": visit.player, "leg": leg, "start": visit.start_score,
+                "player": visit.player, "team": team, "leg": leg, "start": visit.start_score,
                 "darts": len(counted), "points": _visit_points(visit, counted),
                 "won": visit.closed and visit.won,
             })
@@ -184,33 +185,40 @@ def match_statistics(state, *, include_first9_totals: bool = False) -> dict:
         if visit.closed and visit.won:
             leg_info.setdefault(leg, {"leg": leg, "set": set_number, "leg_in_set": leg_in_set,
                                       "winner": visit.player})
-            set_legs[visit.player] += 1
+            set_legs[team] += 1
             leg += 1
-            if set_legs[visit.player] >= config.legs_to_win_set:
-                set_legs = dict.fromkeys(players, 0)
+            if set_legs[team] >= config.legs_to_win_set:
+                set_legs = dict.fromkeys(config.team_names, 0)
                 set_number += 1
                 leg_in_set = 1
             else:
                 leg_in_set += 1
 
-    def scope(selected: list[dict], *, first9_totals: bool = False) -> dict:
+    def scope(selected: list[dict], key, names, *, first9_totals: bool = False) -> dict:
         return {
-            name: _metrics([e for e in selected if e["player"] == name], config.out_rule,
+            name: _metrics([e for e in selected if e[key] == name], config.out_rule,
                            include_first9_totals=first9_totals)
-            for name in players
+            for name in names
         }
 
-    return {
+    legs = []
+    for info in leg_info.values():
+        selected = [entry for entry in entries if entry["leg"] == info["leg"]]
+        row = {**info, "players": scope(selected, "player", players)}
+        if config.teams is not None:
+            row["teams"] = scope(selected, "team", config.team_names)
+        legs.append(row)
+    result = {
         "stats_version": STATS_VERSION,
         "match_id": config.match_id,
         "players": players,
-        "match": scope(entries, first9_totals=include_first9_totals),
-        "legs": [
-            {**info, "players": scope([e for e in entries if e["leg"] == info["leg"]])}
-            for info in sorted(leg_info.values(), key=lambda item: item["leg"])
-        ],
+        "match": scope(entries, "player", players, first9_totals=include_first9_totals),
+        "legs": legs,
         "heatmap": heatmap,
     }
+    if config.teams is not None:
+        result["teams"] = scope(entries, "team", config.team_names, first9_totals=include_first9_totals)
+    return result
 
 
 def aggregate_profile_statistics(matches: Iterable[dict]) -> dict:
@@ -284,7 +292,7 @@ def match_timing(events) -> dict:
     set_legs: dict[str, int] = {}
     won_visits = [visit for visit in state.visits if visit.closed and visit.won]
     for index, leg_end in enumerate(leg_ends):
-        winner = won_visits[index].player
+        winner = state.config.team_for(won_visits[index].player)
         legs.append({"leg": index + 1, "set": set_number,
                      "active_s": (leg_end - previous) - _overlap(previous, leg_end, clipped)})
         previous = leg_end

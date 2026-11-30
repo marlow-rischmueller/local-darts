@@ -597,7 +597,8 @@ class EventStore:
                 profiles.validate_assignments(self._db(), config.players, config.profiles)
 
     def lineup_config(self, match_id: str, slots: Sequence[tuple[int, str | None, str | None]],
-                      rules: dict, *, use_profile_prefs: bool, bots_by_slot: dict[int, dict[str, int]]) -> MatchConfig:
+                      rules: dict, *, use_profile_prefs: bool, bots_by_slot: dict[int, dict[str, int]],
+                      teams: list[dict] | None = None) -> MatchConfig:
         with self._lock:
             assignments, preferred = profiles.resolve_lineup(
                 self._db(), [place for place in slots if place[0] not in bots_by_slot],
@@ -623,11 +624,18 @@ class EventStore:
                     reserved.add(name)
                     assignments[name] = None
                     bots[name] = bot
-            return MatchConfig.from_data({
+            data = {
                 **(rules | preferred if use_profile_prefs else rules),
                 "match_id": match_id, "players": list(assignments), "profiles": assignments,
                 **({"bots": bots} if bots else {}),
-            })
+            }
+            if teams is not None:
+                names = dict(zip((slot for slot, _, _ in sorted(slots)), assignments, strict=True))
+                data["teams"] = [
+                    {"name": team["name"], "players": [names[slot] for slot in team["players"]]}
+                    for team in teams
+                ]
+            return MatchConfig.from_data(data)
 
     def create_profile(self, fields: dict, at: float) -> dict:
         return self._transaction(lambda conn: profiles.create_profile(conn, fields, at))
