@@ -7,6 +7,7 @@ import hashlib
 import os
 import re
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -42,6 +43,30 @@ def profile_statistics(store, profile_id: str) -> dict:
 
 def _statistics(game, events) -> dict:
     return {**match_statistics(game), "timing": match_timing(events)}
+
+
+def camera_assignment_path(command: list[str] | None) -> Path | None:
+    args = command or []
+    for index in range(len(args) - 1, -1, -1):
+        name, separator, value = args[index].partition("=")
+        if name == "--test-data-dir":
+            if not separator and index + 1 < len(args):
+                value = args[index + 1]
+            if value:
+                return Path(value).absolute().parent / "camera_assignment.json"
+    return None
+
+
+def camera_assignment_reference(path: Path | None) -> dict | None:
+    if path is None:
+        return None
+    try:
+        cameras = json.loads(path.read_text(encoding="utf-8"))["cameras"]
+        timestamps = [entry["at"] for entry in cameras.values()]
+        at = max(timestamps, key=datetime.fromisoformat)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return {"file": str(path), "at": at}
 
 
 def build_report(events) -> dict:

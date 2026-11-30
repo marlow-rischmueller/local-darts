@@ -33,6 +33,7 @@ import math
 import os
 import queue
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
@@ -54,6 +55,7 @@ from .detection import object_veto
 from .recording.format import decode_png
 from .live_calibration import CalibrationCapture, camera_fit_result
 from .live_capture import CaptureError, CaptureStore, json_value
+from .process_metrics import ProcessMetrics
 from .reference_recapture import ReferenceRecapture, RecaptureRejected
 from .reference_recapture_motion import MotionFrameSet
 
@@ -197,6 +199,11 @@ class _Worker:
         self._source_lock = threading.Lock()
         self._source: Any = None
         self._source_halted = False
+        captures = getattr(args, "test_data_dir", None)
+        self._assignment_path = captures.parent / "camera_assignment.json" if captures is not None else None
+        self._saved_assignment: dict | None = None
+        self._assignment_retry_at = 0.0
+        self._process_metrics = ProcessMetrics()
         self._commands: queue.Queue = queue.Queue()
         self._snapshot_slot = threading.BoundedSemaphore(1)
         self._snapshot_rejection_slot = threading.BoundedSemaphore(1)
@@ -309,19 +316,25 @@ class _Worker:
             self._request_stop()
             self._note(f"JSONL-Ausgabe fehlgeschlagen: {exc!r}")
 
-    def _camera_status(self) -> dict:
+    def _camera_status(self, *, dropouts: dict | None = None) -> dict:
         source = self._source
         if source is None:
             return {}
         try:
             raw = source.status()
-            return {str(name): {"status": str(info.get("status")), "fps": _finite(info.get("fps")) or 0.0}
-                    for name, info in raw.items()}
+            cameras = {str(name): {"status": str(info.get("status")), "fps": _finite(info.get("fps")) or 0.0}
+                       for name, info in raw.items()}
+            if dropouts is not None:
+                for name, info in raw.items():
+                    count = info.get("dropouts")
+                    dropouts[str(name)] = {"dropouts": count if _is_int(count) and count >= 0 else None}
+            return cameras
         except Exception:  # noqa: BLE001
             return {}
 
     def _status(self, ready: bool, reason: str, *, force: bool = False) -> None:
-        cameras = self._camera_status()
+        dropouts = {}
+        cameras = self._camera_status(dropouts=dropouts)
         key = (ready, reason, self._calibration_text, tuple(sorted((k, v["status"]) for k, v in cameras.items())))
         now = time.monotonic()
         if not force and key == self._status_key and now - self._status_sent < HEARTBEAT_S:
@@ -332,8 +345,12 @@ class _Worker:
             calibration = self._calibration_text
         elif "error" not in calibration:
             calibration = {**calibration, "status": self._calibration_text}
-        self._emit({"type": "status", "binding": self._binding, "ready": ready, "reason": reason, "cameras": cameras,
-                    "calibration": calibration})
+        metrics = self._process_metrics.sample(now)
+        message = {"type": "status", "binding": self._binding, "ready": ready, "reason": reason,
+                   "cameras": cameras, "calibration": calibration}
+        if metrics is not None:
+            message["metrics"] = {**metrics, "cameras": dropouts}
+        self._emit(message)
 
     def _error(self, code: str, message: str) -> None:
         if message != self._last_error:
@@ -977,6 +994,7 @@ class _Worker:
             if self._stop.is_set():
                 break
             at = self._clock()
+            self._publish_camera_assignment()
             started = time.monotonic()
             try:
                 with self._lock:
@@ -990,6 +1008,31 @@ class _Worker:
             delay = self._period - (time.monotonic() - started)
             if delay > 0:
                 self._sleep(delay)
+
+    def _publish_camera_assignment(self) -> None:
+        path = self._assignment_path
+        if path is None:
+            return
+        # Auch Quellen mit fester Zuordnung können hier einen bestätigten Stand bereitstellen.
+        assignment = getattr(self._source, "camera_assignment", None)
+        if not assignment or assignment is self._saved_assignment or time.monotonic() < self._assignment_retry_at:
+            return
+        try:
+            stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                                 prefix=f".{path.name}-", suffix=".tmp", delete=False)
+            pending = Path(stream.name)
+            try:
+                with stream:
+                    json.dump({"cameras": assignment}, stream, ensure_ascii=False, indent=2)
+                    stream.write("\n")
+                os.replace(pending, path)
+            finally:
+                pending.unlink(missing_ok=True)
+        except OSError as exc:
+            self._assignment_retry_at = time.monotonic() + 1.0
+            self._note(f"Kamerazuordnung nicht gespeichert: {exc}")
+        else:
+            self._saved_assignment = assignment
 
     def _complete(self, frames: Any) -> bool:
         return bool(frames) and all(frames.get(cid) is not None for cid in self._calibrations)
