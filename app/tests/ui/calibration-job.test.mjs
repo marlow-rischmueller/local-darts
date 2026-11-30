@@ -1,0 +1,46 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as logic from "../../src/localdarts/server/static/logic.js";
+
+const old = "2026-11-06_abend";
+const next = "2026-11-30_123456";
+const standby = { enabled: true, running: true, standby: true, calibration: { dir: old } };
+const fit = { state: "done", ok: true, dir: next, cameras: {
+  S20: { ok: true, normal_rms_mm: 0, cv_rms_mm: 0.72, reason: null },
+} };
+
+test("Standby erlaubt Aufnahme und zeigt Fortschritt eines laufenden Auftrags", () => {
+  assert.equal(logic.calibrationJobView(standby).blocked, "");
+  const view = logic.calibrationJobView({ ...standby, calibration_job: { state: "running" } });
+  assert.match(view.blocked, /läuft/);
+  assert.match(view.message, /läuft/);
+  assert.equal(view.activateDir, null);
+});
+
+test("Erfolgreicher Fit zeigt Kameraqualität und bietet den neuen Ordner zur Aktivierung an", () => {
+  const view = logic.calibrationJobView({ ...standby, calibration_job: fit });
+  assert.equal(view.activateDir, next);
+  assert.equal(view.previousDir, null);
+  assert.match(view.rows[0], /S20.*OK.*0 mm.*0,72 mm/);
+});
+
+test("Abgelehnter Fit zeigt Gründe und Messwerte ohne Aktivierungsangebot", () => {
+  const view = logic.calibrationJobView({ ...standby, calibration_job: {
+    ...fit, state: "failed", ok: false, reason: "Qualitätsgrenze überschritten",
+    cameras: { S20: { ok: false, normal_rms_mm: null, cv_rms_mm: 1.8, reason: "CV zu hoch" } },
+  } });
+  assert.equal(view.activateDir, null);
+  assert.match(view.message, /Qualitätsgrenze überschritten/);
+  assert.match(view.rows[0], /S20.*CV zu hoch.*1,8 mm/);
+});
+
+test("Aktivierung bietet den bisherigen Ordner an, Spielbindung sperrt die Aktionen", () => {
+  const live = { ...standby, calibration: { dir: next }, previous_calibration_dir: old,
+    calibration_job: { state: "done", ok: true, dir: next, cameras: {} } };
+  const view = logic.calibrationJobView(live);
+  assert.match(view.message, /aktiviert/);
+  assert.equal(view.previousDir, old);
+  assert.equal(view.activateDir, null);
+  assert.match(logic.calibrationJobView({ ...live, standby: false, attached_match: "spiel" }).blocked, /Spiel/);
+  assert.match(logic.calibrationJobView({ ...live, running: false }).blocked, /Worker/);
+});
