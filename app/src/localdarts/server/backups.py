@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import datetime
 import logging
 from pathlib import Path
+import shutil
 import threading
 import time
 
@@ -14,13 +15,14 @@ from .data_dir_lock import lock_data_dir
 from .settings import Settings
 
 CHECK_INTERVAL_S = 3600
+_FREE_SPACE_RESERVE = 200_000_000
 _LOG = logging.getLogger(__name__)
 
 
-def _backup_extras(settings: Settings) -> dict[str, Path]:
+def _backup_extras(settings: Settings, backup_dir: Path) -> dict[str, Path]:
     calibration = plain_path(settings.active_calibration)
     config = plain_path(settings.config_file or settings.backup_root / "server.json")
-    directory = plain_path(settings.backup_root / backup.BACKUP_DIR).resolve(strict=False)
+    directory = plain_path(backup_dir).resolve(strict=False)
     for path in (calibration, config):
         resolved = path.resolve(strict=False)
         if resolved.is_relative_to(directory) or directory.is_relative_to(resolved):
@@ -43,8 +45,9 @@ def create_pre_update_backup(settings: Settings, *, now: datetime | None = None)
     """F3.7b: nur bei gestopptem Server. Fehler müssen den Update-Aufrufer erreichen."""
     with lock_data_dir(settings.data_dir):
         runner = Backups(settings, time.time)
+        valid = backup.list_backups(runner.directory).valid
         result = runner.create(now or datetime.now(), "pre-update")
-        backup.rotate_backups(runner.directory, backup.RotationPolicy(), now=result.created_at)
+        runner._rotate(result.created_at, valid, result)
         return result
 
 
@@ -52,18 +55,45 @@ class Backups:
     def __init__(self, settings: Settings, clock: Callable[[], float]) -> None:
         self.settings = settings
         self.clock = clock
-        self.directory = settings.backup_root / backup.BACKUP_DIR
-        self.database = settings.data_dir / backup.DB_NAME
+        data_dir = settings.data_dir.resolve(strict=False)
+        self.directory = data_dir / backup.BACKUP_DIR
+        self.database = data_dir / backup.DB_NAME
         self.failed = False
         self._rotation_pending = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def create(self, now: datetime, reason: str) -> backup.BackupResult:
+        sources = _backup_extras(self.settings, self.directory)
+        sizes = [path.stat().st_size for path in sources.values()]
+        db_size = plain_path(self.database).stat().st_size
+        wal = self.database.with_name(f"{self.database.name}-wal")
+        try:
+            db_size += wal.stat().st_size
+        except FileNotFoundError:
+            pass
+        required = 3 * (db_size + sum(sizes)) + _FREE_SPACE_RESERVE
+        volume = self.directory if self.directory.exists() else self.database.parent
+        available = shutil.disk_usage(volume).free
+        if available < required:
+            raise backup.BackupError(f"Zu wenig freier Platz auf {volume}: {available} Byte frei, {required} benötigt")
+
+        def checked_extras() -> dict[str, Path]:
+            files = _backup_extras(self.settings, self.directory)
+            if files != sources or [path.stat().st_size for path in sources.values()] != sizes:
+                raise backup.BackupError("Nebendateien seit der Platzprüfung verändert")
+            return files
+
         result = backup.create_backup(self.database, self.directory, now=now, reason=reason,
-                                      extra_files=lambda: _backup_extras(self.settings), cancelled=self._stop.is_set)
+                                      extra_files=checked_extras, cancelled=self._stop.is_set)
         _LOG.info("Sicherung geprüft: %s (%s)", result.path.name, reason)
         return result
+
+    def _rotate(self, now: datetime, valid: tuple[backup.BackupInfo, ...], created: backup.BackupResult | None) -> None:
+        if created is not None:
+            valid = (*valid, backup.BackupInfo(created.path, created.created_at, created.manifest["reason"], ()))
+        backup.rotate_backups(self.directory, backup.RotationPolicy(), now=now,
+                              cancelled=self._stop.is_set, known_valid=valid)
 
     def tick(self, reason: str) -> None:
         try:
@@ -77,15 +107,15 @@ class Backups:
 
             def changed() -> bool:
                 return not valid or backup.changed_since_backup(
-                    self.database, valid[0].path, _backup_extras(self.settings), self._stop.is_set)
+                    self.database, valid[0].path, _backup_extras(self.settings, self.directory), self._stop.is_set)
 
+            created = None
             if backup.due_daily_backup(self.directory, now=now, changed_since_last=changed,
                                        known_valid=valid):
-                self.create(now, reason)
+                created = self.create(now, reason)
                 self._rotation_pending = True
             if self._rotation_pending:
-                backup.rotate_backups(self.directory, backup.RotationPolicy(), now=now,
-                                      cancelled=self._stop.is_set)
+                self._rotate(now, valid, created)
                 self._rotation_pending = False
             self.failed = False
         except backup.BackupCancelled:

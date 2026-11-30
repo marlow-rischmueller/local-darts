@@ -10,13 +10,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'LocalDarts.Common.ps1')
 if (-not $DataRoot) {
-    $dataHome = if ($env:LOCALDARTS_DATA_DIR) { $env:LOCALDARTS_DATA_DIR } else { Join-Path $env:USERPROFILE 'LocalDartsData' }
-    $DataRoot = Join-Path $dataHome 'live501'
+    $DataRoot = Join-Path (Get-LocalDartsDataRoot) 'live501'
 }
 $dataHome = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($DataRoot).TrimEnd('\', '/'))
 if (-not $CalibrationDir) { $CalibrationDir = Join-Path $env:USERPROFILE 'LocalDartsData\calibration\2026-11-06_abend' }
-. (Join-Path $PSScriptRoot 'LocalDarts.Common.ps1')
 if (-not $LogDir) { $LogDir = Join-Path $DataRoot 'logs' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $startPlan = Get-StartPlan -Port $Port -OpenBrowser ([bool]$OpenBrowser) -LogDir $(if ($OpenBrowser -or $PSBoundParameters.ContainsKey('LogDir')) { $LogDir } else { '' }) -Stamp $stamp

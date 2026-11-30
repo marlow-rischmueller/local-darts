@@ -3,11 +3,13 @@ param(
     [switch]$Transfer,
     [string]$Generation = '2026-11-07_live501',
     [string]$Destination = 'Z:\LocalDartsBackups\CustomDartSoftware',
-    [string]$DataRoot = (Join-Path $env:USERPROFILE 'LocalDartsData'),
+    [string]$DataRoot = '',
     [string]$CalibrationDir = '',
     [string]$LogDirectory = ''
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'LocalDarts.Common.ps1')
+if (-not $DataRoot) { $DataRoot = Get-LocalDartsDataRoot }
 $attemptLog = $null
 trap {
     if ($attemptLog) {
