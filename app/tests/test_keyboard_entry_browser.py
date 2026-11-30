@@ -139,3 +139,25 @@ def test_arrow_correction_unchanged_and_digits_do_not_interfere(page, server):
     page.wait(f"window.__posts.some((p) => p.type === 'correct_dart') && {IDLE}", "Korrektur per Enter")
     assert len([p for p in page.js("window.__posts") if p.get("type") == "correct_dart"]) == 1
     assert len(state(server, mid)["darts"]) == 1
+
+
+def test_player_change_cancels_pending_correction_digit(page, server):
+    mid = start(page, server, darts=[("T20", [0.0, 103.0])])
+    current = state(server, mid)
+    # Dem Zustandswechsel Vorrang vor dem Tastatur-Timeout geben.
+    page.js("""(() => {
+      const schedule = window.setTimeout.bind(window);
+      window.setTimeout = (callback, delay, ...args) => schedule(callback, delay === 600 ? 2000 : delay, ...args);
+    })()""")
+    page.click(".slot[data-slot='0']")
+    type_key(page, "1")
+    page.wait("document.getElementById('pad-hint').textContent.includes('Eingabe: S1')")
+    advanced = call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "manual_next", "command_id": "switch-during-key-buffer", "visit_id": current["current_visit_id"],
+    })["state"]
+    assert advanced["current_player"] == "Ben"
+    page.wait("document.querySelector('.card.active .name')?.textContent.startsWith('Ben')")
+    time.sleep(2.1)
+    assert page.js("window.__posts") == []
+    assert "Eingabe:" not in page.js("document.getElementById('pad-hint').textContent")
+    assert state(server, mid)["darts"] == advanced["darts"]

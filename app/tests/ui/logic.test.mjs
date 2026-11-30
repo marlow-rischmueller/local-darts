@@ -58,6 +58,18 @@ test("Dartplätze zeigen nur Darts des aktuellen Besuchs; Summe", () => {
   assert.equal(vm.visit.sum, 65);
 });
 
+test("Nach Entfernen eines Bot-Darts bleiben alle aktiven Bot-Darts sichtbar", () => {
+  const darts = [
+    dart(0, "S1", { dart_id: "d1", source: "BOT", removed: true }),
+    dart(1, "T20", { dart_id: "d2", source: "BOT" }),
+    dart(2, "S5", { dart_id: "d3", source: "BOT" }),
+    dart(3, "T20", { dart_id: "d4", source: "BOT" }),
+  ];
+  const vm = viewModel(state({ darts, bot_levels: { Anna: 80 } }));
+  assert.deepEqual(vm.visit.slots.map((slot) => slot.dartId), ["d2", "d3", "d4"]);
+  assert.deepEqual(vm.visit.removed.map((entry) => entry.dart_id), ["d1"]);
+});
+
 test("unsicherer und korrigierter Dart sind markiert", () => {
   const vm = viewModel(state({
     darts: [dart(1, "S20", { uncertain: true }), dart(2, "D10", { corrected: true, raw_segment: "S10" })],

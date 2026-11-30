@@ -99,6 +99,34 @@ def test_camera_cannot_book_or_finalize_bot_visit_and_manual_correction_works(tm
         assert match.state().scores["Bot 80"] == 300
 
 
+def test_removed_bot_dart_does_not_reuse_a_random_slot_even_after_resume(tmp_path, clock):
+    original, restored = tmp_path / "original", tmp_path / "restored"
+    with make_client(make_app(original, clock, bot_interval=60)) as client:
+        initial = _start(client, bot_first=True)
+        mid = initial["match_id"]
+        matches = client.app.state.matches
+        for _ in range(3):
+            assert matches.play_bot() == mid
+        before = get_state(client, mid)
+        ok(command(client, mid, "remove_dart", dart_id=before["darts"][0]["dart_id"],
+                   base_revision=before["revision"]))
+        events = matches.store.load_events(mid)
+        assert matches.play_bot() == mid
+        darts = get_state(client, mid)["darts"]
+        assert darts[-1]["position"] not in [d["position"] for d in before["darts"]]
+        assert [d["slot"] for d in darts if not d["removed"]] == [1, 2, 3]
+
+    store = EventStore(restored / "localdarts.db")
+    try:
+        store.create_match(MatchConfig.from_data(events[0].data), events)
+    finally:
+        store.close()
+    with make_client(make_app(restored, clock, bot_interval=60)) as client:
+        ok(client.post(f"/api/matches/{mid}/resume", json={}, headers=SAME))
+        assert client.app.state.matches.play_bot() == mid
+        assert get_state(client, mid)["darts"] == darts
+
+
 def test_bot_tick_respects_human_pause_and_match_end(tmp_path, clock):
     with make_client(make_app(tmp_path, clock, bot_interval=60)) as client:
         initial = _start(client)
