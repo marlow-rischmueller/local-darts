@@ -111,7 +111,8 @@ def test_four_players_long_live_messages_and_rotation_fit_without_scrolling(page
                  deviceScaleFactor=1, mobile=False)
         geometry = page.js("""(() => {
           const visible = [...document.querySelectorAll('#game button, #game a, #game summary, #turn-status, .card, .dartboard')]
-            .filter(n => n.getClientRects().length);
+            .filter(n => n.getClientRects().length)
+            .filter(n => !n.closest('details:not([open]) > :not(summary)'));  // eingeklappter Inhalt ist nicht sichtbar
           return {width: innerWidth, height: innerHeight,
             scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight,
             panels: [...document.querySelectorAll('#game > :not([hidden])')].map(n => ({id:n.id, height:n.getBoundingClientRect().height})),
