@@ -680,3 +680,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   U3c Kalibrierung erklärt. Reihenfolge: nach F3.10a, vor HW2 (02.12.), damit in HW2 mitgetestet.
 - Beenden für alle verbundenen Geräte mit Bestätigung (Haushaltsnetz, gleiche Schutzregel wie übrige schreibende APIs). Verworfen:
   nur vom lokalen Rechner (Bedienung am TV erfolgt oft per Handy).
+
+## E-113 (01.12.2026, Manager, E-100): F3.10a nach zwei Reviews mit Manager-Fix integriert
+- Review 2 B2 (realistisch): leere Schlussaufnahme ließ nach Spielende keinen Dart zur Korrektur wählen → Manager-Fix `logic.js`: nach Spielende
+  letzte Aufnahme mit Darts anzeigen (Node-Test vorher rot), Server-Test Korrektur über leere Schlussaufnahme.
+- Wie X01 (bestehendes Verhalten, Restrisiko): nach Serverneustart keine Korrektur beendeter Partien; nur letzte Aufnahme wählbar.
+- Merge `8bdf461`. Count Up bleibt „Vorschau“ bis zur Regelfreigabe durch den Nutzer (`docs/regeln/count-up.md`).
