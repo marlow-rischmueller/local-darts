@@ -38,6 +38,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
+from datetime import datetime
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -45,12 +46,13 @@ import cv2
 
 from . import __version__
 from .calibration import CalibrationError, compensate, load_calibrations
-from .calibration.active import calibration_status, select_calibration
+from .calibration.active import calibration_status, select_calibration, staged_pointer
 from .calibration.session import InsufficientDriftEvidence
 from .cameras.identity import REFERENCE_IMAGE
 from .detection import BoardChanged, BoardObservation, DartDetected, DartQuality, DetectionMachine
 from .detection import object_veto
 from .recording.format import decode_png
+from .live_calibration import CalibrationCapture, camera_fit_result
 from .live_capture import CaptureError, CaptureStore, json_value
 from .reference_recapture import ReferenceRecapture, RecaptureRejected
 from .reference_recapture_motion import MotionFrameSet
@@ -223,6 +225,7 @@ class _Worker:
         self._settle_generations: dict = {}     # Kamera -> Generation beim Beginn der Einregelzeit
         self._calibration_text = "nicht geladen"
         self._calibration: dict | None = None
+        self._calibration_job: CalibrationCapture | None = None
         self._reset_session_state(standby=os.environ.get("LOCALDARTS_LIVE_MANAGED") == "1")
 
     def _reset_session_state(self, *, standby: bool = False) -> None:
@@ -511,6 +514,15 @@ class _Worker:
             finally:
                 if not queued:
                     self._finish_reference_input()
+        elif kind in ("calibrate", "activate_calibration"):
+            request_id = message.get("request_id")
+            if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
+                self._note(f"{kind} ohne gültige request_id ignoriert")
+            elif self._async_input:
+                self._commands.put((kind, message))
+            else:
+                with self._lock:
+                    self._calibration_command(message)
         elif kind == "reset_visit":
             binding, visit = message.get("binding"), message.get("visit_id")
             if not _is_int(binding) or not isinstance(visit, str):
@@ -565,11 +577,15 @@ class _Worker:
                 except queue.Empty:
                     with self._lock:
                         self._recapture_timeout()
+                        self._poll_calibration()
                     continue
                 reference_input = command[0] == "reference_recapture"
                 if reference_input:
                     with self._lock:
                         self._start_recapture(command[1])
+                elif command[0] in ("calibrate", "activate_calibration"):
+                    with self._lock:
+                        self._calibration_command(command[1])
                 else:
                     binding, reset, context, mode = command
                     self._rebind(binding, reset=reset, context=context, mode=mode, announced=True)
@@ -633,6 +649,8 @@ class _Worker:
                     self._reset_session_state(standby=mode == "standby")
                     if self._calibrations:
                         self._calibration_text = f"{len(self._calibrations)} Kameras geladen, Drift noch nicht geprüft"
+                if not self._standby and self._calibration_job is not None and self._calibration_job.fit is None:
+                    self._end_calibration(reason="Spiel gebunden; Leerbildaufnahme abgebrochen.")
                 if abort_error is not None:
                     raise abort_error
                 if self._capture is not None:
@@ -806,6 +824,9 @@ class _Worker:
     def _load_calibration(self) -> None:
         directory, digest = select_calibration(Path(self._args.calibration_dir),
                                                getattr(self._args, "calibration_pointer", None))
+        self._install_calibration(directory, self._read_calibration(directory, digest))
+
+    def _read_calibration(self, directory: Path, digest: str) -> tuple:
         calibrations = load_calibrations(directory)
         if not calibrations:
             raise CalibrationError(f"keine Kalibrierung in {directory}")
@@ -824,16 +845,100 @@ class _Worker:
                 raise CalibrationError(f"Objektprüfung nicht möglich (Kamera {cid}: "
                                        f"Referenzbild nicht dekodierbar: {path})")
             references[cid] = image
-        self._calibration = calibration_status(directory, digest, calibrations)
-        self._args.calibration_dir = directory
-        self._calibrations, self._references = calibrations, references
+        status = calibration_status(directory, digest, calibrations)
         # Ein fehlerhafter Kontext sperrt die Aufnahme. Andere Kamerakontexte
         # lassen sich trotzdem vorbereiten und bleiben über rearm/standby gültig.
+        contexts, errors = {}, {}
         for cid, calibration in calibrations.items():
             try:
-                self._veto_contexts.update(object_veto.prepare_contexts({cid: calibration}, references))
+                contexts.update(object_veto.prepare_contexts({cid: calibration}, references))
             except Exception as exc:
-                self._veto_context_errors[cid] = str(exc)
+                errors[cid] = str(exc)
+        return status, calibrations, references, contexts, errors
+
+    def _install_calibration(self, directory: Path, prepared: tuple) -> None:
+        (self._calibration, self._calibrations, self._references,
+         self._veto_contexts, self._veto_context_errors) = prepared
+        self._args.calibration_dir = directory
+
+    def _calibration_command(self, message: dict) -> None:
+        if self._stop.is_set():
+            return
+        activate = message["type"] == "activate_calibration"
+        name = message.get("dir")
+        answer = {"type": "calibration_activated" if activate else "calibration_result",
+                  "request_id": message["request_id"], "ok": False, "dir": None, "reason": None}
+        if activate:
+            answer["dir"] = name if isinstance(name, str) else None
+        else:
+            answer["cameras"] = {}
+        pointer = getattr(self._args, "calibration_pointer", None)
+        if not self._standby:
+            answer["reason"] = "Nur im Standby ohne gebundenes Spiel verfügbar."
+        elif self._calibration_job is not None:
+            answer["reason"] = "Neukalibrierung läuft bereits."
+        elif not activate and message.get("confirm_board_empty") is not True:
+            answer["reason"] = "Leeres Board ausdrücklich bestätigen."
+        elif pointer is None:
+            answer["reason"] = "Kein active.json-Zeiger konfiguriert."
+        elif not self._calibrations or self._source is None:
+            answer["reason"] = "Kalibrierung oder Live-Bildquelle noch nicht verfügbar."
+        else:
+            try:
+                if activate:
+                    self._activate_calibration(Path(pointer), name)
+                else:
+                    out = Path(pointer).parent.resolve() / datetime.now().strftime("%Y-%m-%d_%H%M%S")
+                    if out.exists():
+                        raise CalibrationError(f"Kalibrierordner existiert bereits: {out.name}")
+                    self._calibration_job = CalibrationCapture(
+                        message["request_id"], Path(self._args.calibration_dir), out, tuple(self._calibrations))
+                    return
+            except (CalibrationError, OSError, ValueError, RuntimeError, cv2.error) as exc:
+                answer["reason"] = str(exc)
+            else:
+                answer["ok"] = True
+                self._status(False, "kein Spiel", force=True)
+        self._emit(answer)
+
+    def _activate_calibration(self, pointer: Path, name: str) -> None:
+        with staged_pointer(pointer, name) as pending:
+            directory, digest = select_calibration(Path(self._args.calibration_dir), pending)
+            prepared = self._read_calibration(directory, digest)
+            if prepared[1].keys() != self._calibrations.keys():
+                raise CalibrationError("Kalibrierordner enthält nicht genau die laufenden Kameras.")
+            for cid in prepared[1]:
+                result = camera_fit_result(directory / cid)
+                if not result["ok"]:
+                    raise CalibrationError(f"{cid}: {result['reason']}")
+            if self._stop.is_set():
+                raise CalibrationError("Worker wird beendet.")
+            os.replace(pending, pointer)
+            self._install_calibration(directory, prepared)
+        self._calibration_text = f"{len(self._calibrations)} Kameras geladen, Drift noch nicht geprüft"
+
+    def _poll_calibration(self) -> None:
+        job = self._calibration_job
+        if job is None:
+            return
+        if job.fit is None:
+            if time.monotonic() >= job.deadline:
+                self._end_calibration(reason="Zeitüberschreitung: keine frischen, neuen Bilder aller Kameras.")
+        elif job.fit.done():
+            try:
+                cameras = job.fit.result()
+            except Exception as exc:
+                self._end_calibration(reason=str(exc))
+            else:
+                reason = None if all(camera["ok"] for camera in cameras.values()) else "Mindestens ein Fit abgelehnt."
+                self._end_calibration(cameras=cameras, reason=reason)
+
+    def _end_calibration(self, *, reason: str | None, cameras: dict | None = None) -> None:
+        job, self._calibration_job = self._calibration_job, None
+        self._emit({"type": "calibration_result", "request_id": job.request_id, "ok": reason is None,
+                    "dir": job.out.name if job.created else None, "cameras": cameras or {}, "reason": reason})
+        if self._standby:
+            self._status(False, "kein Spiel")
 
     def _loop(self, source: Any) -> None:
         while not self._stop.is_set():
@@ -842,6 +947,7 @@ class _Worker:
                 self._frame_binding = self._binding
                 self._frame_context = dict(self._context)
                 self._frame_recapture = self._recapture
+                self._frame_calibration = self._calibration_job
             try:
                 frames = source.frames()
             except Exception as exc:  # noqa: BLE001
@@ -937,6 +1043,20 @@ class _Worker:
         complete = self._complete(frames)
         metadata = self._track_settle(at) if complete else None
         self._remember_snapshot_frames(frames, at, metadata)
+        job = self._calibration_job
+        if job is not None:
+            self._poll_calibration()
+            if self._calibration_job is job:
+                self._status(False, "Neukalibrierung läuft")
+                if complete and job.fit is None and getattr(self, "_frame_calibration", None) is job:
+                    try:
+                        if job.add_frames(frames, at, metadata, self._camera_status()):
+                            job.start_fit(self._stop)
+                    except (CalibrationError, RuntimeError) as exc:
+                        self._end_calibration(reason=str(exc))
+            return
+        if getattr(self, "_frame_calibration", None) is not None:
+            return  # Dieser Abruf begann noch während der Kalibrierung.
         if self._standby:
             self._status(False, "kein Spiel")
             return

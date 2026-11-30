@@ -17,6 +17,12 @@ from .geometry import make_baseline, save_baseline
 from .model import CalibrationError, load_calibration, save_calibration
 
 
+class FitRejected(CalibrationError):
+    def __init__(self, details: str, report: dict):
+        super().__init__(details)
+        self.report = report
+
+
 def _overlay(calibration, image, geometry):
     result = image.copy()
     angles = np.linspace(0., 2*math.pi, 721)
@@ -64,7 +70,7 @@ def calibrate_fit(*, camera, images, start, out, confirm_board_empty: bool = Fal
     geometry = BoardGeometry()
     fitted = fit_projection(frames, calibration, geometry)
     if fitted.status is FitStatus.ABGELEHNT:
-        raise CalibrationError(fitted.details)
+        raise FitRejected(fitted.details, fitted.report)
     cal = fitted.calibration
     reference = min(frames, key=lambda f: hashlib.sha256(f.tobytes()).hexdigest())
     baseline = make_baseline(cal, reference)
