@@ -73,7 +73,8 @@ def test_startup_single_verified_generation_and_read_only_api(settings):
             assert not list((saved / "files").rglob("*.png"))
             result = client.get("/api/backups")
             assert result.status_code == 200
-            assert [(e["name"], e["status"], e["reason"]) for e in result.json()["generations"]] == [
+            entries = result.json()["generations"]
+            assert [(e["name"], e["status"], e["reason"]) for e in entries] == [
                 (saved.name, "verified", "startup"),
             ]
             assert str(settings.data_root) not in repr(entries)
