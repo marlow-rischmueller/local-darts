@@ -78,7 +78,7 @@ class FrameHealth:
         self._frames = 0
         self._failures = 0
         self._dropouts = 0
-        self._read_failed = False
+        self._in_dropout = False
         self._repeats = 0
         self._last_received_at: float | None = None  # letzter erfolgreicher Empfang
         self._last_content_at: float | None = None   # letzter neuer Inhalt
@@ -99,8 +99,9 @@ class FrameHealth:
             if frame.size == 0 or frame.dtype != np.uint8:
                 return self._fail(FrameStatus.BESCHAEDIGT)
 
-            self._read_failed = False
             now = self._clock()
+            # Auch ohne Statusabfrage kann das vorige Bild vor diesem Empfang veraltet sein.
+            self._current_status(now)
             self._frames += 1
             self._last_received_at = now
             self._frame_times.append(now)
@@ -132,12 +133,13 @@ class FrameHealth:
         """`last_age_s`: Alter des letzten NEUEN Inhalts; `received_age_s`: des letzten Empfangs."""
         with self._lock:
             now = self._clock()
+            status = self._current_status()
             return {"frames": self._frames, "failures": self._failures, "dropouts": self._dropouts,
                     "repeats": self._repeats, "fps": self._measured_fps(now),
                     "last_age_s": self._age(now, self._last_content_at),
                     "received_age_s": self._age(now, self._last_received_at),
                     "baseline_trusted": self._trusted,
-                    "status": self._current_status().value}
+                    "status": status.value}
 
     @staticmethod
     def _age(now: float, moment: float | None) -> float | None:
@@ -145,12 +147,9 @@ class FrameHealth:
 
     def _fail(self, status: FrameStatus) -> Observation:
         self._failures += 1
-        if not self._read_failed:
-            self._dropouts += 1
-            self._read_failed = True
         self._status = status
         self._restart_cold_start()
-        return Observation(status, False, self._last_content_at, True)
+        return Observation(self._current_status(), False, self._last_content_at, True)
 
     def _restart_cold_start(self) -> None:
         # Vor dem ersten vertrauenswürdigen Vorbild müssen die Bilder wieder lückenlos sauber sein.
@@ -214,11 +213,19 @@ class FrameHealth:
         rows = magenta.mean(axis=1) >= MAGENTA_ABS_ROW_SHARE
         return bool(rows[-MAGENTA_ABS_BAND_ROWS:].all()) and not bool(rows[0])
 
-    def _current_status(self) -> FrameStatus:
-        if (self._status is FrameStatus.FRISCH
-                and self._clock() - self._last_content_at > self._stale_after_s):
-            return FrameStatus.NICHT_FRISCH
-        return self._status
+    def _current_status(self, now: float | None = None) -> FrameStatus:
+        status = self._status
+        if status is FrameStatus.FRISCH:
+            now = self._clock() if now is None else now
+            if now - self._last_content_at > self._stale_after_s:
+                status = FrameStatus.NICHT_FRISCH
+        if status is FrameStatus.FRISCH:
+            self._in_dropout = False
+        elif not self._in_dropout and (self._trusted or status is not FrameStatus.NICHT_FRISCH):
+            # Beim Kaltstart zählt eine tatsächliche Störung, sobald sie erkennbar ist.
+            self._dropouts += 1
+            self._in_dropout = True
+        return status
 
     def _measured_fps(self, now: float) -> float:
         recent = [t for t in self._frame_times if now - t <= FPS_WINDOW_S]

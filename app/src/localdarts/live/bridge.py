@@ -784,7 +784,7 @@ class LiveBridge:
             log.exception("Benachrichtigung fehlgeschlagen")
 
     def _publish_status(self, **fields) -> None:
-        """Übernimmt Statusfelder; `live` geht nur bei einer tatsächlichen Änderung hinaus."""
+        """Übernimmt Statusfelder und sendet `live` bei Änderungen außerhalb der Messwerte."""
         with self._lock:
             if "reference_recapture" in fields:
                 reference = fields["reference_recapture"]
@@ -792,7 +792,7 @@ class LiveBridge:
                 if (not reference or reference["state"] != "checking" or not current
                         or reference["request_number"] != current["request_number"]):
                     self._cancel_reference_timer()
-            changed = any(getattr(self, f"_{key}") != value for key, value in fields.items())
+            changed = any(getattr(self, f"_{key}") != value for key, value in fields.items() if key != "metrics")
             for key, value in fields.items():
                 setattr(self, f"_{key}", value)
             match_id = self._attached
