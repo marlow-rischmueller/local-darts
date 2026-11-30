@@ -1760,6 +1760,10 @@ async function loadResumable() {
             enterMatch(m.match_id);
             return;
           }
+          if (rr.code === 409 && rr.data?.detail === "calibration_in_progress") {
+            show($("start-msg"), rr.data.message);
+            return;
+          }
         } catch { /* Die Liste auch nach einem Transportfehler neu laden. */ }
         show($("start-msg"), "Spiel konnte nicht fortgesetzt werden.");
         await loadResumable();
