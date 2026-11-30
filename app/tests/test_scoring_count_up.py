@@ -29,8 +29,9 @@ def test_counts_all_darts_and_finishes_only_after_last_visit_is_confirmed():
     darts = game.throws("T20", "D25", "S25")
     assert [dart.score_after for dart in darts] == [60, 110, 135]
     assert [state_json(game.view)["darts"][i]["effect"] for i in range(3)] == [60, 50, 25]
-    assert all(not (dart.bust or dart.checkout or dart.voided) for dart in darts)
-    assert game.view.checkout_hint is None
+    assert all(not dart.voided for dart in darts)
+    assert all(not hasattr(dart, "bust") and not hasattr(dart, "checkout") for dart in darts)
+    assert "checkout_hint" not in state_json(game.view)
     game.advance()
     game.play("MISS")
     game.advance()
@@ -44,7 +45,10 @@ def test_counts_all_darts_and_finishes_only_after_last_visit_is_confirmed():
     state = game.view
     assert state.status is MatchStatus.BEENDET and state.winner == "B"
     assert state.scores == {"A": 140, "B": 180}
-    assert state.round_number == 2 and state.legs == state.sets == {}
+    assert state.round_number == 2
+    assert not hasattr(state, "legs") and not hasattr(state, "sets")
+    assert not {"legs", "sets", "leg_number", "set_number", "out_rule", "in_open",
+                "provisional_bust", "provisional_checkout", "checkout_hint"} & state_json(state).keys()
     assert game.record("T20").reason == "match_finished"
 
     stats = statistics_from_events(game.match.events)

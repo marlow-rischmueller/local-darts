@@ -10,7 +10,9 @@ from localdarts.game import Match, MatchConfig, MatchStatus
 from localdarts.game.modes.registry import DEFAULT_MODE, all_modes
 from localdarts.server.serialize import state_json
 from localdarts.storage import EventStore, GameSession
-from test_server_support import SAME, client, clock  # noqa: F401
+from test_server_support import (  # noqa: F401
+    SAME, client, clock, command, dart, get_state, make_app, make_client, new_match, next_visit, ok,
+)
 
 
 @pytest.fixture(params=all_modes(), ids=lambda spec: spec.rules_version)
@@ -22,18 +24,24 @@ def config(spec, **options):
     return MatchConfig("mode-contract", ("A", "B"), rules_version=spec.rules_version, **options)
 
 
-def finish_x01(game):
-    return game.win_leg("A")[-1]
+@pytest.fixture
+def finish_example(spec):
+    example = getattr(spec, "finish_example", None)
+    if example is None:
+        pytest.fail(f"{spec.rules_version}: Abschlussbeispiel als ModeSpec.finish_example ergänzen", pytrace=False)
+    return example
 
 
-def finish_count_up(game):
-    dart = game.play("T20")
-    for _ in range(game.view.rounds * 2):
-        game.advance()
-    return dart
-
-
-FINISH_EXAMPLES = {"x01-v1": finish_x01, "count-up-v1": finish_count_up}
+def finish_via_api(client, match_id, example):
+    last_dart = None
+    for visit in example.visits:
+        for segment in visit:
+            state = ok(dart(client, match_id, segment))
+            last_dart = state["darts"][-1]
+        state = ok(next_visit(client, match_id))
+    assert last_dart is not None, "Das Abschlussbeispiel benötigt einen korrigierbaren Dart"
+    assert state["status"] == "BEENDET" and state["winner"] == example.winner
+    return last_dart, state
 
 
 def test_mode_description_and_api_defaults(spec, client):
@@ -68,7 +76,7 @@ def test_configuration_validates_described_fields_and_roundtrips(spec, client):
         config(spec, nonexistent_field=1)
 
 
-def test_deterministic_replay_serialization_end_and_reopening(spec, tmp_path):
+def test_deterministic_replay_serialization_end_and_reopening(spec, finish_example, tmp_path):
     cfg = config(spec)
     game = GameDriver(cfg)
     path = tmp_path / "mode-contract.db"
@@ -82,10 +90,15 @@ def test_deterministic_replay_serialization_end_and_reopening(spec, tmp_path):
 
         game.after_send = persist
         assert game.view.status is MatchStatus.LAEUFT and game.view.winner is None
-        dart = FINISH_EXAMPLES[spec.rules_version](game)
-        assert game.view.status is MatchStatus.BEENDET and game.view.winner == "A"
+        dart = None
+        for visit in finish_example.visits:
+            for segment in visit:
+                dart = game.play(segment)
+            game.advance()
+        assert dart is not None, "Das Abschlussbeispiel benötigt einen korrigierbaren Dart"
+        assert game.view.status is MatchStatus.BEENDET and game.view.winner == finish_example.winner
         assert game.record("S20").reason == "match_finished"
-        assert game.correct(dart.dart_id, "MISS").status == "ACCEPTED"
+        assert game.correct(dart.dart_id, finish_example.correction).status == "ACCEPTED"
         assert game.view.status is MatchStatus.LAEUFT and game.view.winner is None
         snapshot = state_json(game.view)
         assert json.loads(json.dumps(snapshot, allow_nan=False)) == snapshot
@@ -98,3 +111,49 @@ def test_deterministic_replay_serialization_end_and_reopening(spec, tmp_path):
         resumed = GameSession.resume(store, cfg.match_id, 200)
         assert resumed.state().scores == game.view.scores
         assert resumed.state().current_visit_id == game.view.current_visit_id
+
+
+@pytest.mark.parametrize("other_match", ["none", "new-open", "new-ended", "older-open"])
+def test_finished_match_reopens_only_as_latest_with_no_other_open_match(client, spec, finish_example, other_match):
+    store = client.app.state.matches.store
+    match_id = "mode-contract"
+    if other_match == "older-open":
+        GameSession.start(store, MatchConfig("other", ("C",)), 1)
+        GameSession.start(store, config(spec), 2)
+        assert client.post(f"/api/matches/{match_id}/resume", headers=SAME).status_code == 200
+    else:
+        new_match(client, match_id=match_id, players=["A", "B"], rules_version=spec.rules_version)
+    target, finished = finish_via_api(client, match_id, finish_example)
+    saved = store.load_events(match_id)
+    if other_match.startswith("new-"):
+        new_match(client, match_id="other", players=["C"])
+        if other_match == "new-ended":
+            assert ok(command(client, "other", "abort"))["status"] == "ABGEBROCHEN"
+
+    response = command(client, match_id, "correct_dart", dart_id=target["dart_id"],
+                       segment=finish_example.correction, base_revision=finished["revision"])
+    if other_match == "none":
+        assert ok(response)["status"] == "LAEUFT"
+        assert store.unfinished_matches() == (match_id,)
+    else:
+        assert response.status_code == 409
+        assert response.json()["reason"] == "match_reopen_blocked"
+        assert response.json()["message"].startswith("Die Partie kann nicht wieder geöffnet werden.")
+        assert response.json()["state"] == finished == get_state(client, match_id)
+        assert store.load_events(match_id) == saved
+        assert store.unfinished_matches() == (() if other_match == "new-ended" else ("other",))
+
+
+def test_finished_match_correction_after_server_restart_keeps_existing_restriction(spec, finish_example, tmp_path, clock):
+    match_id = "mode-contract"
+    with make_client(make_app(tmp_path, clock)) as browser:
+        new_match(browser, match_id=match_id, players=["A", "B"], rules_version=spec.rules_version)
+        target, finished = finish_via_api(browser, match_id, finish_example)
+
+    with make_client(make_app(tmp_path, clock)) as browser:
+        response = command(browser, match_id, "correct_dart", dart_id=target["dart_id"],
+                           segment=finish_example.correction, base_revision=finished["revision"])
+        assert response.status_code == 409 and response.json()["reason"] == "resume_required"
+        resume = browser.post(f"/api/matches/{match_id}/resume", headers=SAME)
+        assert resume.status_code == 409 and resume.json()["reason"] == "match_finished"
+        assert get_state(browser, match_id) == finished
