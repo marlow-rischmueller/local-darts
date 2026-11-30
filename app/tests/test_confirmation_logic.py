@@ -160,6 +160,17 @@ def test_bouncer_position_cannot_form_a_dense_group():
     assert [row["dart_id"] for row in case["stuck_darts"]] == ["v0001-d2"]
 
 
+def test_bouncer_hides_corrected_board_position():
+    d = driver()
+    d.record("S20", position=(0.0, 100.0))
+    d.correct("v0001-d1", "MISS", position=(0.0, 175.0))
+    a = ann(d, "dart_verdict", "v0001-d1", {"verdict": "richtig", "field": "MISS", "source": "MANUELL"})
+    assert dart_row(doc(d, [a]), "v0001-d1")["corrected_position_mm"] == [0.0, 175.0]
+    row = dart_row(doc(d, [a, ann(d, "bouncer", "v0001-d1", {})]), "v0001-d1")
+    assert row["bouncer"] is True and row["corrected_position_mm"] is None and row["tip_position_mm"] is None
+    assert row["confirmed_field"] == "MISS"
+
+
 def test_richtig_after_reset_of_correction_is_open_again():
     d = driver()
     d.record("T20")

@@ -366,7 +366,8 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
             "current_field": final_field,
             "verdict_field": verdict_field,
             "dart_rev": touched.get(dart.dart_id, record["seq"]),
-            "corrected_position_mm": list(dart.corrected_position) if dart.corrected_position is not None else None,
+            "corrected_position_mm": (list(dart.corrected_position)
+                                      if dart.corrected_position is not None and not bouncer else None),
             "corrected": dart.corrected,
             "verdict": verdict,
             "confirmed_field": confirmed_field,
