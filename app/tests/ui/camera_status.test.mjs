@@ -1,7 +1,9 @@
 // F3.5a: reine Anzeigelogik des Kamerastatus.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cameraRows, trackCameras, cameraOverall } from "../../src/localdarts/server/static/logic.js";
+import * as logic from "../../src/localdarts/server/static/logic.js";
+
+const { cameraRows, trackCameras, cameraOverall } = logic;
 
 test("bekannte Status in Klartext, FPS formatiert", () => {
   const live = { cameras: { cam2: { status: "FRISCH", fps: 29.96 }, cam1: { status: "SCHWARZ", fps: 0 } } };
@@ -93,4 +95,24 @@ test("unbestätigte Kamerazuordnung (Quelle meldet IDENTITAET_UNBESTAETIGT) ist 
   const [row] = cameraRows(live, trackCameras({}, live, 0), 0);
   assert.equal(row.text, "Kamerazuordnung nicht bestätigt");
   assert.equal(row.ok, false);
+});
+
+test("Kalibrierung zeigt vorhandene RMS-Werte einschließlich Null in ihrer jeweiligen Einheit", () => {
+  const view = logic.calibrationView({ enabled: true, calibration: {
+    dir: "selected", created_at: "2026-11-06T12:00:00Z",
+    cameras: { S16: {}, S15: { cv_rms_mm: 0, rms_px: 1.2, fit_rms_mm: 0.25 } },
+  } });
+  assert.match(view.summary, /selected.*2026-11-06/);
+  assert.match(view.rows[0], /^S15.*0 mm.*0,25 mm.*1,2 px/);
+  assert.match(view.rows[1], /^S16.*nicht verfügbar/);
+  assert.doesNotMatch(view.summary, /Drift/);
+});
+
+test("Kalibrierblock zeigt den Sperrgrund, manuelle Ansicht zeigt keine scheinbare Kalibrierung", () => {
+  const error = "Kalibrierung nicht verwendbar: SHA256 stimmt nicht";
+  const blocked = logic.calibrationView({ enabled: true, calibration: { error } });
+  assert.equal(blocked.summary, error);
+  assert.deepEqual(blocked.rows, []);
+  assert.match(logic.calibrationView({ enabled: false }).summary, /Keine Live-Erkennung/);
+  assert.match(logic.calibrationView({ enabled: true }).summary, /Kalibrierung.*nicht/);
 });

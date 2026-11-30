@@ -105,7 +105,8 @@ ConvertTo-Json -InputObject $values -Compress
     values = json.loads(result.stdout)
     assert {"--live", "--live-python", "--live-worker-arg=--calibration-dir",
             "--live-worker-arg=--test-data-dir", "localdarts.server", "--data-dir", "--port"} <= set(values)
-    assert {"S15", "S16", "S20", "board.json", "board_reference.png"} <= set(values)
+    # Die Worker-Tests prüfen die Kameradateien einschließlich der Hashes vor dem Quellenstart.
+    assert {"--live-worker-arg=--calibration-pointer", "active.json"} <= set(values)
 
 
 def test_plan_does_not_contact_default_z_drive_or_create_target(tmp_path, inputs):
