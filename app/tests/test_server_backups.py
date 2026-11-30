@@ -235,9 +235,13 @@ def test_corrupt_same_day_backup_does_not_suppress_startup_replacement(settings)
         damaged = generation(settings)
     corrupt_extra(damaged)
     assert not backup.verify_backup(damaged).ok
-    with start(settings, clock):
+    with start(settings, clock) as client:
         replacement, = wait_for(lambda: [path for path in generations(settings) if path != damaged])
         assert backup.verify_backup(replacement).ok
+        observed = client.get("/api/backups").json()["generations"]
+        assert {item["name"]: item["status"] for item in observed} == {
+            damaged.name: "defective", replacement.name: "verified",
+        }
     assert damaged.exists()
 
 
@@ -374,6 +378,25 @@ def test_pre_update_uses_same_exclusive_lock_and_produces_protected_backup(setti
     assert result.manifest["reason"] == "pre-update"
     assert backup.verify_backup(result.path).ok
     assert (result.path / "files/server.json").exists()
+
+
+@pytest.mark.parametrize("use_empty_dir", [False, True], ids=["absent-default", "empty-explicit"])
+def test_pre_update_cli_requires_active_calibration(settings, use_empty_dir):
+    settings.data_dir.mkdir(parents=True)
+    EventStore(settings.data_dir / backup.DB_NAME).close()
+    args = [sys.executable, "-m", "localdarts.server", "--pre-update-backup",
+            "--data-dir", str(settings.data_dir), "--data-root", str(settings.data_root)]
+    if use_empty_dir:
+        empty = settings.data_root / "empty-calibration"
+        empty.mkdir()
+        args += ["--calibration-dir", str(empty)]
+    source = str(Path(backup.__file__).resolve().parents[2])
+    result = subprocess.run(args, capture_output=True, timeout=25,
+                            env={**os.environ, "PYTHONPATH": source, "PYTHONIOENCODING": "utf-8"})
+    assert result.returncode != 0
+    assert "Kalibrierung" in result.stderr.decode("utf-8")
+    assert b"--calibration-dir" in result.stderr
+    assert not generations(settings)
 
 
 @pytest.mark.parametrize("reason", ["scheduled", "pre-update"])

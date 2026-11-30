@@ -52,9 +52,10 @@ def run_backup(tmp_path, inputs, *, destination=None, generation="test-generatio
     return powershell(tmp_path, code, *arguments)
 
 
-def hashes(directory):
+def hashes(directory, *, exclude=()):
     return {str(path.relative_to(directory)): hashlib.sha256(path.read_bytes()).hexdigest()
-            for path in directory.rglob("*") if path.is_file()}
+            for path in directory.rglob("*")
+            if path.is_file() and not any(path.is_relative_to(ignored) for ignored in exclude)}
 
 
 def assert_ok(result):
@@ -145,6 +146,7 @@ def test_plan_does_not_create_or_modify_local_destination(tmp_path, inputs):
 
 
 def test_unreachable_drive_persists_each_failure_locally_without_contacting_z(tmp_path, inputs):
+    make_closed_game_database(inputs)
     prelude = r"""
 function global:Test-Path {
     param([string]$LiteralPath, [string]$PathType)
@@ -199,6 +201,13 @@ def make_closed_game_database(inputs):
     finally:
         store.close()
     return database
+
+
+def test_transfer_refuses_missing_game_database_before_creating_target(tmp_path, inputs):
+    result = run_backup(tmp_path, inputs)
+    assert result.returncode != 0
+    assert "localdarts.db" in result.stderr and "-DataRoot" in result.stderr
+    assert not inputs["destination"].exists()
 
 
 @pytest.mark.parametrize("interpreter_exists", [False, True], ids=["missing", "unstartable"])
@@ -316,6 +325,7 @@ def test_native_copy_includes_all_optional_files_and_consistent_gamesession_snap
 
 
 def test_native_failure_has_no_completed_manifest_and_same_generation_resumes(tmp_path, inputs):
+    make_closed_game_database(inputs)
     prelude = r"""
 function global:robocopy.exe {
     New-Item -ItemType Directory -Force -Path $args[1] | Out-Null
@@ -328,13 +338,15 @@ function global:robocopy.exe {
     target = inputs["destination"] / "test-generation"
     assert not (target / "manifest.json").exists()
     assert "INCOMPLETE" in (target / "incomplete.txt").read_text(encoding="utf-8-sig")
-    assert hashes(tmp_path / "input") == before
+    staging = (inputs["data"] / "backup-staging",)
+    assert hashes(tmp_path / "input", exclude=staging) == before
     assert_ok(run_backup(tmp_path, inputs))
     check_manifest(target)
-    assert hashes(tmp_path / "input") == before
+    assert hashes(tmp_path / "input", exclude=staging) == before
 
 
 def test_hash_failure_never_publishes_completed_manifest_and_retry_succeeds(tmp_path, inputs):
+    make_closed_game_database(inputs)
     prelude = r"""
 Import-Module Microsoft.PowerShell.Utility
 function global:Get-FileHash {
@@ -352,10 +364,11 @@ function global:Get-FileHash {
     target = inputs["destination"] / "test-generation"
     assert not (target / "manifest.json").exists()
     assert "INCOMPLETE" in (target / "incomplete.txt").read_text(encoding="utf-8-sig")
-    assert hashes(tmp_path / "input") == before
+    staging = (inputs["data"] / "backup-staging",)
+    assert hashes(tmp_path / "input", exclude=staging) == before
     assert_ok(run_backup(tmp_path, inputs))
     check_manifest(target)
-    assert hashes(tmp_path / "input") == before
+    assert hashes(tmp_path / "input", exclude=staging) == before
 
 
 def test_retry_snapshots_latest_committed_game_instead_of_reusing_failed_attempt(tmp_path, inputs):
@@ -395,6 +408,7 @@ function global:robocopy.exe { $global:LASTEXITCODE = 8 }
 
 @pytest.mark.parametrize("relationship", ["equal", "target_inside_source", "source_inside_target"])
 def test_transfer_rejects_overlapping_paths_without_writing(tmp_path, inputs, relationship):
+    make_closed_game_database(inputs)
     if relationship == "equal":
         destination, generation = inputs["data"], "datasets"
     elif relationship == "target_inside_source":
@@ -408,6 +422,7 @@ def test_transfer_rejects_overlapping_paths_without_writing(tmp_path, inputs, re
 
 
 def test_unknown_existing_generation_is_not_adopted_or_written(tmp_path, inputs):
+    make_closed_game_database(inputs)
     target = inputs["destination"] / "test-generation"
     target.mkdir(parents=True)
     (target / "owner.txt").write_bytes(b"unrelated generation, never adopt")
@@ -419,6 +434,7 @@ def test_unknown_existing_generation_is_not_adopted_or_written(tmp_path, inputs)
 
 @pytest.mark.parametrize("junction_at", ["generation", "destination"])
 def test_transfer_refuses_target_junction_and_preserves_its_referent(tmp_path, inputs, junction_at):
+    make_closed_game_database(inputs)
     innocent = tmp_path / "innocent"
     innocent.mkdir()
     (innocent / "keep.txt").write_bytes(b"never write through this junction")
@@ -439,6 +455,7 @@ def test_transfer_refuses_target_junction_and_preserves_its_referent(tmp_path, i
 
 
 def test_completed_generation_is_never_overwritten(tmp_path, inputs):
+    make_closed_game_database(inputs)
     assert_ok(run_backup(tmp_path, inputs))
     target = inputs["destination"] / "test-generation"
     check_manifest(target)
