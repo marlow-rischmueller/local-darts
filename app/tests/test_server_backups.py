@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import errno
 import json
 import os
+import shutil
 import subprocess
 import sys
 from threading import Event
@@ -115,7 +116,9 @@ def test_timer_skips_same_day_and_unchanged_and_copies_committed_state(settings,
         saved = generation(settings, 2)
         assert backup.verify_backup(saved).ok
         assert json.loads((saved / "manifest.json").read_bytes())["reason"] == "scheduled"
-        copied = EventStore(saved / backup.DB_NAME)
+        copied_db = settings.data_root / "test-copy.db"
+        shutil.copyfile(saved / backup.DB_NAME, copied_db)
+        copied = EventStore(copied_db)
         try:
             actual = copied.load_events(match_id)
         finally:
@@ -124,8 +127,24 @@ def test_timer_skips_same_day_and_unchanged_and_copies_committed_state(settings,
         assert actual == live[:len(actual)]
         assert len(actual) >= 2
         assert len(live) == 3
+        checked.clear()
         ok(dart(client, match_id, "S1"))
+        assert checked.wait(10)
         assert generations(settings) == [initial, saved]
+        clock.now += timedelta(days=1)
+        assert backup.verify_backup(generation(settings, 3)).ok
+
+
+def test_timer_sees_calibration_only_change(settings):
+    clock = Clock()
+    with start(settings, clock, interval=0.08):
+        generation(settings)
+        clock.now += timedelta(days=1)
+        board = settings.calibration_dir / "S15" / "board.json"
+        board.write_text("changed")
+        saved = generation(settings, count=2)
+    assert backup.verify_backup(saved).ok
+    assert (saved / "files/calibration/active/S15/board.json").read_text() == "changed"
 
 
 def test_disk_full_is_visible_and_next_success_clears_health(settings, monkeypatch):
@@ -169,25 +188,60 @@ def test_maintenance_removes_only_diagnostics_older_than_30_days(settings, caplo
     assert all(path.read_bytes() == b"old bytes" for name, path in paths.items() if name != "expired")
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows-Verzeichnis-Junction")
+def test_diagnostics_junction_does_not_delete_capture(settings):
+    clock = Clock()
+    captures = settings.data_root / "live501" / "captures"
+    captures.mkdir(parents=True)
+    old = captures / "raw.png"
+    old.write_bytes(b"capture")
+    past = (clock.now - timedelta(days=40)).timestamp()
+    os.utime(old, (past, past))
+    diagnostics = settings.data_root / "diagnostics"
+    diagnostics.mkdir()
+    marker = diagnostics / "expired.log"
+    marker.write_text("expired")
+    os.utime(marker, (past, past))
+    junction = diagnostics / "redirect"
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                             "& { param($link, $target) New-Item -ItemType Junction -Path $link -Target $target } "
+                             f"'{junction}' '{captures}'"], capture_output=True, timeout=20)
+    assert result.returncode == 0 and junction.is_junction(), result.stderr
+    with start(settings, clock):
+        wait_for(lambda: not marker.exists())
+    assert old.read_bytes() == b"capture"
+
+
 def test_offline_restore_refuses_active_lock_and_keeps_previous_state(settings):
+    clock = Clock()
     args = [sys.executable, "-m", "localdarts.storage.restore", "--data-dir", str(settings.data_dir),
             "--data-root", str(settings.data_root), "--overwrite"]
-    with start(settings, Clock()) as client:
-        saved = generation(settings)
+    with start(settings, clock, interval=0.08) as client:
+        original = generation(settings)
         match_id = new_match(client, players=["Anna"])["match_id"]
         ok(dart(client, match_id, "T20"))
+        clock.now += timedelta(days=1)
+        saved = generation(settings, 2)
+        ok(dart(client, match_id, "S20"))
         result = subprocess.run([*args, str(saved)], capture_output=True, timeout=25)
         assert result.returncode != 0
         assert b"bereits verwendet" in result.stderr
-        assert len(generations(settings)) == 1
+        assert len(generations(settings)) == 2
     result = subprocess.run([*args, str(saved)], capture_output=True, timeout=25)
     assert result.returncode == 0, result.stderr
     assert (settings.data_dir / "files/calibration/active/S15/board.json").read_text() == "S15"
-    previous, = [p for p in generations(settings) if p != saved]
+    previous, = [p for p in generations(settings) if p not in (original, saved)]
     assert json.loads((previous / "manifest.json").read_bytes())["reason"] == "pre-restore"
     assert backup.verify_backup(previous).ok
-    with start(settings, Clock()) as client:
-        assert client.get(f"/api/matches/{match_id}").status_code == 404
+    with start(settings, clock) as client:
+        assert client.get(f"/api/matches/{match_id}").json()["scores"] == {"Anna": 441}
+    previous_db = settings.data_root / "previous.db"
+    shutil.copyfile(previous / backup.DB_NAME, previous_db)
+    store = EventStore(previous_db)
+    try:
+        assert store.load_match(match_id).state().scores == {"Anna": 421}
+    finally:
+        store.close()
 
 
 def test_pre_update_uses_same_exclusive_lock_and_produces_protected_backup(settings):
