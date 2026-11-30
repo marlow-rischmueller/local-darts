@@ -120,7 +120,7 @@ def test_finished_match_reopens_only_as_latest_with_no_other_open_match(client, 
     if other_match == "older-open":
         GameSession.start(store, MatchConfig("other", ("C",)), 1)
         GameSession.start(store, config(spec), 2)
-        assert client.post(f"/api/matches/{match_id}/resume", headers=SAME).status_code == 200
+        assert client.post(f"/api/matches/{match_id}/resume", json={}, headers=SAME).status_code == 200
     else:
         new_match(client, match_id=match_id, players=["A", "B"], rules_version=spec.rules_version)
     target, finished = finish_via_api(client, match_id, finish_example)
@@ -142,6 +142,11 @@ def test_finished_match_reopens_only_as_latest_with_no_other_open_match(client, 
         assert response.json()["state"] == finished == get_state(client, match_id)
         assert store.load_events(match_id) == saved
         assert store.unfinished_matches() == (() if other_match == "new-ended" else ("other",))
+        if other_match == "new-open":
+            position_only = command(client, match_id, "correct_dart", dart_id=target["dart_id"],
+                                    segment=target["segment"], position=[1.0, 2.0], base_revision=finished["revision"])
+            assert ok(position_only)["status"] == "BEENDET"
+            assert store.unfinished_matches() == ("other",)
 
 
 def test_finished_match_correction_after_server_restart_keeps_existing_restriction(spec, finish_example, tmp_path, clock):
@@ -154,6 +159,6 @@ def test_finished_match_correction_after_server_restart_keeps_existing_restricti
         response = command(browser, match_id, "correct_dart", dart_id=target["dart_id"],
                            segment=finish_example.correction, base_revision=finished["revision"])
         assert response.status_code == 409 and response.json()["reason"] == "resume_required"
-        resume = browser.post(f"/api/matches/{match_id}/resume", headers=SAME)
+        resume = browser.post(f"/api/matches/{match_id}/resume", json={}, headers=SAME)
         assert resume.status_code == 409 and resume.json()["reason"] == "match_finished"
         assert get_state(browser, match_id) == finished
