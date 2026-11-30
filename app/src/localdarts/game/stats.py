@@ -279,7 +279,9 @@ def match_timing(events) -> dict:
         wins = sum(1 for visit in state.visits if visit.closed and visit.won)
         if wins > won_count:
             leg_ends.append(event.at)
-            won_count = wins
+        elif wins < won_count:
+            del leg_ends[wins:]
+        won_count = wins
     end = ended_at if ended_at is not None else events[-1].at
     if open_since is not None:
         pauses.append((open_since, end))

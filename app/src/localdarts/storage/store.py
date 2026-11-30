@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
 
@@ -125,7 +126,9 @@ _INSERT_ANNOTATION = (
 _MAX_ANNOTATION_JSON = 65_536
 _INSERT ="INSERT INTO events (match_id, seq, type, at, command_id, data_json) VALUES (?,?,?,?,?,?)"
 _FINISHED_MATCH_PREFIX = "match_finished:"
-_SAVE_FINISHED_MATCH = (
+_DIAGNOSTIC_CAPTURES = "setting:diagnostic_captures"
+DIAGNOSTIC_CAPTURE_BINDING = "diagnostic_capture_binding"
+_SAVE_META = (
     "INSERT INTO schema_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
 )
 _logger = logging.getLogger(__name__)
@@ -271,6 +274,16 @@ class _MatchReader:
                 raise CorruptDatabaseError(f"Annotation {match_id}/{seq} nicht lesbar") from exc
             result.append(Annotation(match_id, seq, annotation_id, kind, key, at, event_seq, data))
         return tuple(result)
+
+    def diagnostic_capture_history(self, match_id: str, visit_id: str | None = None) -> list[dict]:
+        query = "SELECT key, event_seq, data_json FROM annotations WHERE match_id=? AND kind=?"
+        args = (match_id, DIAGNOSTIC_CAPTURE_BINDING)
+        if visit_id is not None:
+            query += " AND key=?"
+            args += (visit_id,)
+        rows = self._read(query + " ORDER BY seq", args)
+        return [{"visit_id": visit, "event_seq": seq, "mode": json.loads(data)["mode"]}
+                for visit, seq, data in rows]
 
     def profile_matches(self, profile_id: str) -> list[tuple[str, str]]:
         if not self._read("SELECT 1 FROM profiles WHERE profile_id=?", (profile_id,)):
@@ -523,6 +536,13 @@ class EventStore:
             raise CorruptDatabaseError("Schemaversion fehlt")
         return check_version(rows[0][0])
 
+    def diagnostic_captures(self) -> bool:
+        rows = self._read("SELECT value FROM schema_meta WHERE key=?", (_DIAGNOSTIC_CAPTURES,))
+        return bool(rows and rows[0][0] == "true")
+
+    def set_diagnostic_captures(self, enabled: bool) -> None:
+        self._transaction(lambda conn: conn.execute(_SAVE_META, (_DIAGNOSTIC_CAPTURES, json.dumps(enabled))))
+
     def probe(self) -> None:
         """Probeschreiben in einer zurückgerollten Transaktion; StorageError bei Misserfolg."""
         with self._lock:
@@ -587,7 +607,7 @@ class EventStore:
                 profiles.validate_assignments(conn, config.players, config.profiles)
             self._insert_match(conn, config.match_id, config_json, rows)
             if marker:
-                conn.execute(_SAVE_FINISHED_MATCH, marker)
+                conn.execute(_SAVE_META, marker)
 
         self._transaction(work)
 
@@ -664,7 +684,7 @@ class EventStore:
                     raise StorageError(f"seq {event.seq} passt nicht (erwartet {last + 1 + index})")
             conn.executemany(_INSERT, rows)
             if marker := _terminal_marker(match_id, last + len(rows), match_status):
-                conn.execute(_SAVE_FINISHED_MATCH, marker)
+                conn.execute(_SAVE_META, marker)
 
         self._transaction(work)
 
@@ -712,6 +732,18 @@ class EventStore:
 
     def load_annotations(self, match_id: str) -> tuple[Annotation, ...]:
         return _MatchReader(self._read, self._lock).load_annotations(match_id)
+
+    def diagnostic_capture_history(self, match_id: str, visit_id: str | None = None) -> list[dict]:
+        return _MatchReader(self._read, self._lock).diagnostic_capture_history(match_id, visit_id)
+
+    def last_diagnostic_capture_visit(self, match_id: str) -> str | None:
+        rows = self._read("SELECT key FROM annotations WHERE match_id=? AND kind=? ORDER BY seq DESC LIMIT 1",
+                          (match_id, DIAGNOSTIC_CAPTURE_BINDING))
+        return rows[0][0] if rows else None
+
+    def record_diagnostic_capture_binding(self, match_id: str, visit_id: str, mode: str, at: float) -> None:
+        self.add_annotation(match_id, annotation_id=f"sys:diagnostic_capture:{uuid4().hex}",
+                            kind=DIAGNOSTIC_CAPTURE_BINDING, key=visit_id, at=at, data={"mode": mode})
 
     def match_versions(self, match_id: str) -> tuple[int, int]:
         """(letzte Event-Seq, letzte Annotations-Seq) eines Spiels, ohne die Daten zu laden (PK-19a: Dokumentversion)."""
@@ -794,5 +826,5 @@ class EventStore:
                 else:
                     unfinished[match_id] = match
             if finished:
-                self._transaction(lambda conn: conn.executemany(_SAVE_FINISHED_MATCH, finished))
+                self._transaction(lambda conn: conn.executemany(_SAVE_META, finished))
             return unfinished
