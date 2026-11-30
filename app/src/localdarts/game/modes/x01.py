@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from copy import copy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import lru_cache
 from itertools import product
 from typing import Self
 
 from ..dart import Segment
-from .base import ConfigField, ModeSpec, RulesView, ScoreMatchView, SLOTS_PER_VISIT, STATS_VERSION, Visit
+from .base import (
+    ConfigField, DartView, FinishExample, MatchView, ModeSpec, RulesView, SLOTS_PER_VISIT, STATS_VERSION, Visit,
+)
 from .base import counted_darts as _counted
 
 START_SCORES = (301, 501, 701)
@@ -105,7 +107,17 @@ def checkout_hint(rest: int, darts_left: int, out_rule: OutRule) -> tuple[str, .
 
 
 @dataclass(frozen=True, kw_only=True)
-class X01MatchView(ScoreMatchView):
+class X01MatchView(MatchView):
+    in_open: bool = False
+    legs: dict[str, int] = field(default_factory=dict)
+    sets: dict[str, int] = field(default_factory=dict)
+    leg_number: int = 1
+    set_number: int = 1
+    provisional_checkout: bool = False
+    provisional_bust: bool = False
+    out_rule: OutRule = OutRule.DOUBLE
+    checkout_hint: tuple[str, ...] | None = None
+
     wire_fields = (
         "match_id", "status", "revision", "rules_version", "mode", "board", "armed",
         "current_player", "current_visit_id", "phase", "visit_start_score", "in_open", "darts",
@@ -113,6 +125,37 @@ class X01MatchView(ScoreMatchView):
         "provisional_bust", "warnings", "conflict_visit_ids", "visit_phases", "out_rule", "checkout_hint",
         "profiles", "bot_levels", "teams",
     )
+
+
+@dataclass(frozen=True)
+class X01DartView(DartView):
+    bust: bool = False
+    checkout: bool = False
+
+    wire_fields = (
+        "dart_id", "slot", "visit_id", "player", "raw_segment", "segment", "source", "position",
+        "uncertain", "corrected", "score_after", "bust", "checkout", "voided", "corrected_position", "removed", "effect",
+    )
+
+
+class X01Visit(Visit):
+    """Bisherige Namen für Aufrufer von scoring.Visit."""
+
+    @property
+    def checkout(self) -> bool:
+        return self.goal_reached
+
+    @checkout.setter
+    def checkout(self, value: bool) -> None:
+        self.goal_reached = value
+
+    @property
+    def bust(self) -> bool:
+        return self.stopped
+
+    @bust.setter
+    def bust(self, value: bool) -> None:
+        self.stopped = value
 
 
 class X01Rules:
@@ -154,7 +197,7 @@ class X01Rules:
         start_rest, start_open = self.scores[team], self.in_open[team]
         rest, opened = start_rest, start_open
         visit.start_score = start_rest
-        visit.checkout = visit.bust = False
+        visit.goal_reached = visit.stopped = False
 
         slot = 0
         for index, dart in enumerate(visit.darts):
@@ -164,20 +207,20 @@ class X01Rules:
                 continue
             slot += 1
             dart = replace(dart, slot=slot)
-            if visit.checkout or visit.bust:
+            if visit.goal_reached or visit.stopped:
                 visit.darts[index] = replace(
                     dart, score_after=rest, bust=False, checkout=False, voided=True
                 )
                 continue
             opened = opened or self.config.in_rule.accepts(dart.segment)
             left = rest - dart.segment.points if opened else rest
-            visit.checkout = left == 0 and self.config.out_rule.accepts(dart.segment)
-            visit.bust = not visit.checkout and self._is_dead_rest(left)
-            rest = start_rest if visit.bust else left
-            if visit.bust:
+            visit.goal_reached = left == 0 and self.config.out_rule.accepts(dart.segment)
+            visit.stopped = not visit.goal_reached and self._is_dead_rest(left)
+            rest = start_rest if visit.stopped else left
+            if visit.stopped:
                 opened = start_open
             visit.darts[index] = replace(
-                dart, score_after=rest, bust=visit.bust, checkout=visit.checkout, voided=False
+                dart, score_after=rest, bust=visit.stopped, checkout=visit.goal_reached, voided=False
             )
 
         self.scores[team], self.in_open[team] = rest, opened
@@ -214,15 +257,15 @@ class X01Rules:
         team = self.config.team_for(visit.player)
         opened = self.in_open[team]
         hint = None
-        if show_hint and opened and not (visit.closed or visit.bust or visit.checkout):
+        if show_hint and opened and not (visit.closed or visit.stopped or visit.goal_reached):
             left = SLOTS_PER_VISIT - sum(not dart.removed for dart in visit.darts)
             hint = checkout_hint(self.scores[team], left, self.config.out_rule)
         return RulesView(
             scores=dict(self.scores),
             fields=dict(in_open=opened, legs=dict(self.legs), sets=dict(self.sets),
                         leg_number=self.leg_number, set_number=self.set_number, out_rule=self.config.out_rule,
-                        checkout_hint=hint, provisional_checkout=visit.checkout and not visit.closed,
-                        provisional_bust=visit.bust and not visit.closed),
+                        checkout_hint=hint, provisional_checkout=visit.goal_reached and not visit.closed,
+                        provisional_bust=visit.stopped and not visit.closed),
             presentation={
                 "cards": {name: {"value": score, "detail": f"Legs {self.legs[name]} · Sets {self.sets[name]}"}
                           for name, score in self.scores.items()},
@@ -507,8 +550,9 @@ _FIELDS = (
 SPEC = ModeSpec(
     rules_version="x01-v1", name="X01", status="freigegeben", fields=_FIELDS,
     teams=True, bots=True, rules=X01Rules, statistics=match_statistics, form_id="x01",
-    summary=("start_score", "out_rule"), show_name_in_summary=False, view_type=X01MatchView,
+    summary=("start_score", "out_rule"), show_name_in_summary=False, view_type=X01MatchView, dart_view_type=X01DartView,
     required_event_fields=("in_rule", "out_rule"),
     bot_throw=bot_throw, statistics_rows=statistics_rows, profile_statistics=aggregate_profile_statistics,
     timed_sections=timed_sections, report_fields=lambda config: {"start_score": config.start_score},
+    finish_example=FinishExample((("T20", "T20", "T20"), (), ("T20", "T20", "T20"), (), ("T17", "D25", "D20"))),
 )
