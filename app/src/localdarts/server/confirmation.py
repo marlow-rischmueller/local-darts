@@ -32,7 +32,7 @@ from .report import save_report
 
 _logger = logging.getLogger("localdarts.server")
 
-SCHEMA = "localdarts.pk19a-confirmation/4"  # /4 (Runde 4): eine Basis für dichte Gruppen, Obergrenze 3 Darts
+SCHEMA = "localdarts.pk19a-confirmation/5"  # F3.1b: Bouncer und Gesamtzahl korrigierter Darts
 EXPORT_DIR = "confirmations"
 CONFIRMATION_VERSION = "X-LocalDarts-Confirmation-Version"  # Antwortkopf: Version des gelieferten Dokuments
 MAX_CONFIRMATION_READS = 2
@@ -52,6 +52,8 @@ UNKNOWN = "unbekannt"
 # Invariante I-Z: Jede Zahl ist belegt oder ausdrücklich „unbekannt“ (mit Spanne). Die Definitionen stehen im Export.
 DEFINITIONS = {
     "darts": "gebuchte, nicht entfernte Darts",
+    "korrigiert_gesamt": "nicht entfernte Darts mit einer wirksamen Nutzerkorrektur, unabhängig vom Urteil",
+    "lage_ungueltig": "bei Bouncern gilt die gebuchte Lage nur als Diagnosewert und zählt nicht für dichte Gruppen",
     "darts_actual": "tatsächliche Darts = gebuchte + bestätigte, nicht gebuchte weitere Darts. min: belegt (Antwort "
                     "„ja“ und danach im Durchgang nie ein Dart gebucht, auch kein später entfernter; mehrere solche Meldungen eines Durchgangs "
                     "zählen als ein Dart). max: jede Meldung mit „ja“, „unklar“ oder ohne Antwort kann ein eigener "
@@ -298,6 +300,7 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
     verdicts: dict[str, Annotation] = {}
     tips: dict[str, Annotation] = {}
     answers: dict[str, Annotation] = {}
+    bouncer_marks: dict[str, bool] = {}
     for item in annotations:
         if item.kind == "dart_verdict":
             verdicts[item.key] = item
@@ -305,9 +308,13 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
             tips[item.key] = item
         elif item.kind == "ambiguity_answer":
             answers[item.key] = item
+        elif item.kind == "bouncer":
+            bouncer_marks[item.key] = item.data.get("aktiv") is not False
+    bouncers = {dart.dart_id for dart in view.darts if dart.segment.code == "MISS" and bouncer_marks.get(dart.dart_id)}
 
     darts = []
     counts = {"richtig": 0, "korrigiert": 0, "unklar": 0, "offen": 0, "entfernt": 0}
+    corrected_total = 0
     for dart in view.darts:
         record = records.get(dart.dart_id, {"seq": 0, "command_id": None, "at": None})
         meta, meta_source = _meta_for(metas, record["seq"])
@@ -338,6 +345,10 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
         else:
             verdict = "offen"
         counts[verdict] += 1
+        corrected_total += dart.corrected and not dart.removed
+        bouncer = dart.dart_id in bouncers
+        if bouncer:
+            replay_class, reason = REPLAY_NC, reason or "bouncer"
         tip = tips.get(dart.dart_id)
         darts.append({
             "dart_id": dart.dart_id,
@@ -355,13 +366,16 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
             "current_field": final_field,
             "verdict_field": verdict_field,
             "dart_rev": touched.get(dart.dart_id, record["seq"]),
-            "corrected_position_mm": list(dart.corrected_position) if dart.corrected_position is not None else None,
+            "corrected_position_mm": (list(dart.corrected_position)
+                                      if dart.corrected_position is not None and not bouncer else None),
             "corrected": dart.corrected,
             "verdict": verdict,
             "confirmed_field": confirmed_field,
             "replay_truth_class": replay_class,
             "replay_truth_reason": reason,
-            "tip_position_mm": (tip.data.get("position_mm") if tip else None),
+            "bouncer": bouncer,
+            "lage_ungueltig": bouncer,
+            "tip_position_mm": tip.data.get("position_mm") if tip and not bouncer else None,
             "throw_mode": meta["throw_mode"],
             "dart_model": meta["dart_model"],
             "meta_source": meta_source,
@@ -393,7 +407,7 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
         else:
             stuck_ids = stuck_before(visit_id, entry["seq"])
             before = len(stuck_ids)
-            stuck = [_stuck_dart(by_id[d]) for d in stuck_ids if d in by_id]
+            stuck = [_stuck_dart(by_id[d]) for d in stuck_ids if d in by_id and d not in bouncers]
             # Basis dense_basis: nur im Endstand nicht entfernte Darts (gleiche Basis wie der Nenner dense_groups).
             dense, dense_darts, dense_reason = _dense_group([x for x in stuck if not x["removed"]],
                                                             possible.get(further))
@@ -455,6 +469,8 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
         positions = []
         known: list[tuple[str, list[float]]] = []
         for _, dart in booked:
+            if dart.dart_id in bouncers:
+                continue
             position = dart.corrected_position if dart.corrected_position is not None else dart.position
             point = [float(position[0]), float(position[1])] if position is not None else None
             positions.append(point)
@@ -502,7 +518,8 @@ def build_confirmation(events, annotations, *, generated_at: float) -> dict:
         "meta": meta_now,
         "darts": darts,
         "ambiguities": ambiguities,
-        "counts": {"darts": total_darts, **counts, "ambiguities": len(ambiguities), "further_dart": answer_counts,
+        "counts": {"darts": total_darts, **counts, "korrigiert_gesamt": corrected_total,
+                   "ambiguities": len(ambiguities), "further_dart": answer_counts,
                    "darts_actual": {"value": actual[0] if actual[0] == actual[1] else UNKNOWN,
                                     "min": actual[0], "max": actual[1], "booked": total_darts,
                                     "unbooked_confirmed": unbooked_min,
@@ -670,12 +687,16 @@ class Confirmations:
         game = GameState(MatchConfig.from_data(events[0].data))
         for event in events:
             game.apply(event)
-        if body.type in ("dart_verdict", "tip_position"):
+        if body.type in ("dart_verdict", "tip_position", "bouncer"):
             dart = game.find_dart(body.dart_id)
             if dart is None:
                 raise ConfirmationError("dart_unbekannt")
             if dart.removed:
                 raise ConfirmationError("dart_entfernt")
+            if body.type == "bouncer":
+                if dart.segment.code != "MISS":
+                    raise ConfirmationError("bouncer_nur_miss")
+                return "bouncer", dart.dart_id, {} if body.aktiv else {"aktiv": False}
             if body.type == "dart_verdict":
                 current_rev = max((e.seq for e in events if e.data.get("dart_id") == dart.dart_id
                                    and (e.type == EventType.DART_RECORDED or e.type in _EDITS)), default=0)

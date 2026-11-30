@@ -75,6 +75,31 @@ def test_enable_then_confirm_dart_as_richtig(page, server):
     assert state(server, mid)["scores"]["Anna"] == 441
 
 
+def test_bouncer_can_be_toggled_on_a_corrected_miss(page, server):
+    mid = start(page, server)
+    enable(page)
+    page.wait("document.querySelector('.confirm-dart') !== null")
+    button = ".confirm-dart [data-action=bouncer]"
+    assert page.js(f"!document.querySelector('{button}') || document.querySelector('{button}').hidden")
+    reply = call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "correct_dart", "command_id": "bouncer-correction", "dart_id": "v0001-d1",
+        "segment": "MISS", "base_revision": state(server, mid)["revision"],
+    })
+    assert reply["status"] == "ACCEPTED"
+    page.wait(f"document.querySelector('{button}:not([hidden])')?.textContent === 'Bouncer'")
+    page.click(".confirm-dart [data-action=richtig]")
+    page.wait("document.querySelector('.confirm-dart.verdict-richtig') !== null")
+    assert "1 korrigiert (gesamt)" in page.js("document.getElementById('confirm-summary').textContent")
+    page.click(button)
+    page.wait(f"document.querySelector('{button}[aria-pressed=true]') !== null")
+    marked = confirmation(server, mid)["darts"][0]
+    assert marked["bouncer"] is True and marked["confirmed_field"] == "MISS"
+    page.click(button)
+    page.wait(f"document.querySelector('{button}[aria-pressed=false]') !== null")
+    assert confirmation(server, mid)["darts"][0]["bouncer"] is False
+    assert page.js("window.__commands.length") == 0
+
+
 def test_meta_selection_is_stored(page, server):
     mid = start(page, server)
     enable(page)

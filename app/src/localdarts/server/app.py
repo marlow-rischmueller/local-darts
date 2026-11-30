@@ -602,7 +602,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         except ConfirmationError as exc:
             if exc.not_found:
                 raise HTTPException(404, exc.reason) from None
-            return JSONResponse({"status": "REJECTED", "reason": exc.reason}, 409)
+            return JSONResponse({"status": "REJECTED", "reason": exc.reason},
+                                400 if exc.reason == "bouncer_nur_miss" else 409)
         export_status = exports.status(match_id)["confirmation"]
         result = {"status": status, "confirmation": document, "export_saved": export_status == "saved",
                   "export_status": export_status}
