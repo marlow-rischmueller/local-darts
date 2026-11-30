@@ -55,15 +55,22 @@ def segment_at(x: float, y: float) -> Segment:
 
 
 def throw(seed: int, level: int, visit: int, slot: int, rest: int, in_rule: InRule,
-          in_open: bool, out_rule: OutRule) -> tuple[Segment, tuple[float, float]]:
+          in_open: bool, out_rule: OutRule, *, draw_slot: int | None = None) -> tuple[Segment, tuple[float, float]]:
     if in_rule is InRule.DOUBLE and not in_open:
         target = "D20"
     else:
         hint = checkout_hint(rest, SLOTS_PER_VISIT + 1 - slot, out_rule) if rest <= 170 else None
         target = hint[0] if hint else "T20"
     x, y = _TARGETS[target]
-    # Kollisionsfreie Kodierung aus Visit, Slot (1–3) und dem 64-Bit-Matchseed.
-    rng = random.Random(((visit * 4 + slot) << 64) | seed)
+    draw_slot = slot if draw_slot is None else draw_slot
+    # Die ersten drei Zufallsslots behalten ihre Seed-Kodierung. Ab dem
+    # vierten Wurf stehen Visit und Zufallsslot getrennt im Seed.
+    throw_seed: int | str
+    if draw_slot <= SLOTS_PER_VISIT:
+        throw_seed = ((visit * 4 + draw_slot) << 64) | seed
+    else:
+        throw_seed = f"{seed}:{visit}:{draw_slot}"
+    rng = random.Random(throw_seed)
     sigma = SIGMAS[level]
     position = (rng.gauss(x, sigma), rng.gauss(y, sigma))
     return segment_at(*position), position

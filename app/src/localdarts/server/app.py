@@ -268,10 +268,12 @@ class Matches:
             else:
                 config = session.events[0].data
                 bot = config["bots"][view.current_player]
-                slot = 1 + sum(d.visit_id == visit and not d.removed for d in view.darts)
+                darts = [dart for dart in view.darts if dart.visit_id == visit]
+                slot = 1 + sum(not dart.removed for dart in darts)
+                draw_slot = 1 + sum(dart.source is Source.BOT for dart in darts)
                 segment, position = throw(bot["seed"], bot["level"], int(visit[1:]), slot,
                                           view.scores[view.current_player], InRule[config["in_rule"]],
-                                          view.in_open, view.out_rule)
+                                          view.in_open, view.out_rule, draw_slot=draw_slot)
                 command = RecordDart(command_id, at, visit, segment, Source.BOT, view.revision, position)
             outcome = session.handle(command)
             if outcome.status == "ACCEPTED":
