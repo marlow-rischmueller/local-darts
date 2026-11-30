@@ -662,3 +662,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   **ohne** neue Bindung (Review 1 B1/B3: Neubinden verwarf ungebuchte Darts und brach Leerbildprüfung ab). Alte Bridge ohne Feld → an.
 - Restrisiko B2 (selten): Bindungswechsel zwischen Bildabruf und Auswertung kann eine Mehrdeutigkeit ohne Capture buchen lassen.
 - Nebenbei behoben: Leg-Zeitstatistik nach Korrektur eines Siegwurfs. Review 2 FREIGABE ja. Merge `10f4146`.
+
+## E-110 (30.11.2026, Nutzer): Hardwaretest HW2 am 02.12.2026 abends
+- Umfang: Kalibrierung Echtlauf, Autostart/Update auf dem Dell, Live-Test 2 (feste Prüfmenge, Latenz, Leerbild, Korrektur, Offline),
+  optional unbeaufsichtigter Dauerbetrieb; ca. 1,5–2 h am Board. Bis dahin weiter implementieren, Hardwarerelevantes mitaufnehmen.
+- Vorbereitung: `docs/pakete/HW2-testsitzung.md` + Startskript nach HW1-Muster, Hauptlinie vorher vollständig grün.
