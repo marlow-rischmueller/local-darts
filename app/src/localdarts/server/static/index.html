@@ -272,8 +272,21 @@
     </details>
     <details id="calibration-status">
       <summary>Kalibrierung</summary>
-      <p id="calibration-overall"></p>
-      <ul id="calibration-list"></ul>
+      <p id="calibration-quality" class="system-state" role="status"></p>
+      <p id="calibration-action" class="notice" hidden></p>
+      <details id="calibration-explanation">
+        <summary>Was bedeuten die Werte?</summary>
+        <dl class="calibration-explanation">
+          <dt>RMS Fit · höchstens 1,5 mm</dt>
+          <dd>Typische Abweichung der gemessenen Boardpunkte vom Modell auf den Kalibrierbildern. Bei der Referenzkalibrierung lag sie je Kamera bei 0,55–0,68 mm.</dd>
+          <dt>RMS Kreuzvalidierung · höchstens 1,5 mm</dt>
+          <dd>Für diese Prüfung bleiben Boardpunkte beim Berechnen des Modells außen vor. Ihre Abweichung zeigt, wie gut das Modell auch an diesen Punkten passt.</dd>
+          <dt>RMS Bild · höchstens 1,8 mm pro Kalibrierbild</dt>
+          <dd>Das schlechteste Kalibrierbild zählt für die Prüfung in Millimetern auf dem Board. Der separate Pixelwert beschreibt die Abweichung im Kamerabild.</dd>
+        </dl>
+        <p id="calibration-overall" class="hint"></p>
+        <ul id="calibration-list"></ul>
+      </details>
       <p id="calibration-blocked" hidden></p>
       <p id="calibration-job-status" role="status" hidden></p>
       <ul id="calibration-job-list"></ul>
