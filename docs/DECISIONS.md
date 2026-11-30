@@ -649,3 +649,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Restrisiko B2: Zuordnungsdatei wird synchron bei Neuzuordnung geschrieben (wenige hundert Byte); langsamer Datenträger kann die
   Sperrmeldung minimal verzögern. Verworfen: Hintergrundschreiben (mehr Mechanik, Nutzen gering).
 - F3.5b geteilt: DET-008 (Capture-Schalter in der UI) folgt als F3.5b2. Merge `4c7785a`.
+
+## E-108 (30.11.2026, Nutzerauftrag): Oberfläche überarbeiten (U2) und Fortschritts-Checkliste im Bericht
+- Nutzer: Browser-Darstellung intuitiv, wenige unnötige Klicks, Stil zunächst nach Apples Designprinzipien; Bericht mit Checkliste
+  (erledigt abgehakt, Rest bis Fertigstellung) im gleichen Design wie die Oberfläche.
+- Umsetzung: Paket U2 (`docs/pakete/U2-ui-design.md`) nach F3.5b2; U2a Stil (CSS-Tokens, Komponenten, ohne DOM-/Testbruch) mit
+  Klickpfad-Analyse, U2b Klickreduktion. Klasse normal (UI), Spiel-/Buchungslogik unangetastet.
+- Verworfen: Framework/Build-Kette oder UI-Bibliothek (Leitplanke Vanilla-JS ohne Build, offline); Webfonts (offline, Lizenz).
