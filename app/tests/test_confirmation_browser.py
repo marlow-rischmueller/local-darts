@@ -420,7 +420,8 @@ def test_mode_switched_on_elsewhere_appears_with_the_next_game_change(page, serv
 def test_held_write_of_the_previous_match_never_replaces_the_new_match(page, server):
     """Spielwechsel in derselben Seite (history.replaceState wie app.js) während eine Angabe läuft."""
     mid = prepared_r3(page, server)
-    other = call(server, "POST", "/api/matches", {"players": ["Cora", "Dirk"]})
+    # U1/E-89: ein zweites Spiel ersetzt das laufende nur mit ausdrücklicher Bestätigung.
+    other = call(server, "POST", "/api/matches", {"players": ["Cora", "Dirk"], "replace_match_ids": [mid]})
     oid = other["match_id"]
     r = call(server, "POST", f"/api/matches/{oid}/commands", {
         "type": "record_dart", "command_id": "other-1", "visit_id": other["current_visit_id"],
