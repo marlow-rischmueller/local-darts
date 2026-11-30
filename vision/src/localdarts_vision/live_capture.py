@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import sys
 import threading
 from enum import Enum
 from pathlib import Path
@@ -50,6 +51,20 @@ def json_value(value):
 def _json(data) -> bytes:
     return (json.dumps(json_value(data), ensure_ascii=True, allow_nan=False, sort_keys=True,
                        separators=(",", ":")) + "\n").encode("utf8")
+
+
+def read_capture_journal(path: Path):
+    """Read records with their line numbers and original bytes for hash verification."""
+    with path.open("rb") as stream:
+        for line_no, raw in enumerate(stream, 1):
+            try:
+                row = json.loads(raw.decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                if raw.endswith(b"\n"):
+                    raise ValueError(f"{path}:{line_no}: {exc}") from exc
+                print(f"Hinweis {path}:{line_no} – unvollständige Schlusszeile ignoriert.", file=sys.stderr)
+                break
+            yield line_no, raw, row
 
 
 def _write_new(path: Path, data: bytes) -> None:

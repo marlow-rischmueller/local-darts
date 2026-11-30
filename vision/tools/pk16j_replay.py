@@ -25,6 +25,7 @@ import numpy as np
 from localdarts_vision.calibration import load_calibration
 from localdarts_vision.detection import DartDetected, DetectionMachine, MachineConfig
 from localdarts_vision.detection.fuse import fuse
+from localdarts_vision.live_capture import read_capture_journal
 
 CAMERAS = ("S15", "S16", "S20")
 FIELD = "bestaetigt_feld_korrigiert"
@@ -367,8 +368,7 @@ def run(source, calibration, output, sessions=(), cameras=CAMERAS, rules_path=No
                 f"calibration/{cid}/board.json")) for cid in cameras}))
         adapter = adapter_type(calibrations)
         journal_path = session / "events.jsonl"
-        journal = [dict(read_json_line=json.loads(line), line=i) for i, line in
-                   enumerate(journal_path.read_text(encoding="utf-8").splitlines(), 1)] if journal_path.exists() else []
+        journal = list(read_capture_journal(journal_path)) if journal_path.exists() else []
         paths = sorted(session.glob("*/capture.json"), key=lambda p: (read_json(p)["seq"], p.as_posix()))
         for path in paths:
             cap = read_json(path)
@@ -385,9 +385,11 @@ def run(source, calibration, output, sessions=(), cameras=CAMERAS, rules_path=No
             if "truth_class" not in row:
                 row.update(truth_for(row["final_report_dart"], rule["rule"]))
                 covered.add((match, row["dart_id"]))
-            refs = [e for e in journal if e["read_json_line"].get("message", {}).get("capture_ref", {}).get(
-                "capture_id") == cap["capture_id"]]
-            row["journal_evidence"] = [f"captures/{session.name}/events.jsonl:{e['line']}" for e in refs]
+            row["journal_evidence"] = [
+                f"captures/{session.name}/events.jsonl:{line_no}"
+                for line_no, _, event in journal
+                if event.get("message", {}).get("capture_ref", {}).get("capture_id") == cap["capture_id"]
+            ]
             row["archived_detection"] = cap.get("detection")
             row["replay"], row["runtime_ms"] = None, None
             # Unbound throw captures still get detection replay; reference recapture is no throw.

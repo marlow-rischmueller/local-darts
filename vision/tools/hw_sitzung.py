@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 from collections import Counter, deque
+from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -82,14 +83,14 @@ STEPS = (
          30, "bewegung", "–", "normal"),
     Step(3, "Während der Aufnahme die Hand flach aufs Board halten, nach 5 s wegnehmen und wiederholen.",
          30, "hand", "board", "normal"),
-    Step(4, "Genau ein Dart steckt nahe der Mitte im Bull oder in einem Single-Feld.", 20, "belegt", "board", "normal"),
-    Step(5, "Genau zwei Darts stecken: der erste nahe der Mitte, der zweite im Triple- oder Doppelring.",
+    Step(4, "1 Dart: Mitte des grünen Bull-Rings (25), z. B. oberhalb des roten Bullseye.", 20, "belegt", "board", "normal"),
+    Step(5, "Dart aus A4 bleibt. 2. Dart: Mitte des Feldes Triple 20 (T20, oben).",
          20, "belegt", "board", "normal"),
-    Step(6, "Genau drei Darts stecken: die ersten zwei wie in A5, der dritte im Zahlenring (170–230 mm).",
+    Step(6, "Darts aus A4 und A5 bleiben. 3. Dart: außerhalb des Doppelrings im Zahlenring, in die Ziffer 3 (unten).",
          20, "belegt", "randband", "normal"),
-    Step(7, "Nur ein Dart steckt im Zahlenring (Randband). Alle übrigen Darts ziehen.",
+    Step(7, "Darts aus Bull und T20 ziehen. Nur der Dart in der Ziffer 3 (Zahlenring) bleibt stecken.",
          20, "belegt", "randband", "normal"),
-    Step(8, "Board und Zahlenring leer. Genau ein Dart steckt ganz außen im Surround oder neben dem Board.",
+    Step(8, "Dart aus der Ziffer 3 ziehen. 1 Dart ganz außen: im Surround bzw. außerhalb der Ziffern, links neben der 11.",
          20, "belegt", "aussen", "normal"),
     Step(9, "Alle Darts ziehen. Board leer, Licht normal.", 30, "leer", "–", "normal"),
     Step(10, "Board leer. Raumlicht aus, Board-Licht an.", 30, "leer", "–", "raum_aus"),
@@ -97,7 +98,7 @@ STEPS = (
          30, "leer", "–", "board_aus"),
     Step(12, "Board leer. Raumlicht an lassen. Board-Licht zu Beginn aus, dann bei jeder Ansage alle 5 s umschalten.",
          30, "leer", "–", "wechsel"),
-    Step(13, "Beide Lichter an. Genau ein Dart steckt im Board. Bei der Ansage das Raumlicht ausschalten.",
+    Step(13, "Beide Lichter an. 1 Dart: Mitte des Feldes Doppel 16 (D16, links unten). Bei der Ansage das Raumlicht ausschalten.",
          30, "belegt", "board", "wechsel"),
     Step(14, "Dart ziehen. Board leer, Raum- und Board-Licht wieder normal.", 30, "leer", "–", "normal"),
 )
@@ -106,6 +107,10 @@ STEPS = (
 def announce(step):
     print(f"\n=== Schritt {step.number}/{len(STEPS)} ({step.id}) | {step.duration_s} s ===")
     print(step.prompt)
+    if step.board == "belegt":
+        print("Darts von Hand stecken (nicht werfen).")
+    print("Zuerst den Zustand herstellen – dafür gibt es keine Zeitbegrenzung. Erst dann Enter: "
+          "die Aufnahme läuft danach automatisch, die Restzeit wird angezeigt.")
 
 
 class AcquisitionHealth(FrameHealth):
@@ -196,6 +201,34 @@ def answer(ask, prompt, options):
         print("Bitte eine der angezeigten Tasten drücken und mit Enter bestätigen.")
 
 
+class _WindowsConsoleInput:
+    """Keep the main thread responsive while Windows waits in a console or pipe read."""
+
+    def __init__(self):
+        self.reader = None
+
+    def __call__(self, prompt):
+        result = Future()
+
+        def read():
+            try:
+                result.set_result(input(prompt))
+            except BaseException as exc:
+                result.set_exception(exc)
+
+        self.reader = threading.Thread(target=read, name="hw1-input", daemon=True)
+        self.reader.start()
+        while True:
+            try:
+                return result.result(timeout=0.05)
+            except TimeoutError:
+                if result.done():
+                    return result.result()
+
+    def is_blocked(self):
+        return self.reader is not None and self.reader.is_alive()
+
+
 def wait_until(target, clock, sleep):
     delay = target - clock()
     if delay > 0:
@@ -252,7 +285,10 @@ class Session:
 
     def close(self, reason):
         self.write_journal()
-        self.metadata.update(status="incomplete" if reason else "complete", closed_utc=utc_stamp(), reason=reason)
+        status = "incomplete" if reason else "complete"
+        if reason == "Strg+C":
+            status = "interrupted"
+        self.metadata.update(status=status, closed_utc=utc_stamp(), reason=reason)
         write_json_atomic(self.directory / "session.json", self.metadata)
         for name in ("session.json", "steps.jsonl"):
             self.hashes[name] = hashlib.sha256((self.directory / name).read_bytes()).hexdigest()
@@ -408,16 +444,20 @@ def publish_samples(written, session_dir, directory, interrupt_index=float("inf"
 
 @contextmanager
 def defer_sigint():
-    """SIGINT während der Übernahme merken, damit Journal und Bildpfade zusammenpassen."""
+    """Konsolenabbruch während der Übernahme merken, damit Journal und Bildpfade zusammenpassen."""
     interrupted = []
     if threading.current_thread() is not threading.main_thread():
         yield interrupted
         return
-    handler = signal.signal(signal.SIGINT, lambda *_: interrupted.append(True))
+    signals = [signal.SIGINT]
+    if hasattr(signal, "SIGBREAK"):
+        signals.append(signal.SIGBREAK)
+    handlers = {sig: signal.signal(sig, lambda *_: interrupted.append(True)) for sig in signals}
     try:
         yield interrupted
     finally:
-        signal.signal(signal.SIGINT, handler)
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
 
 
 def read_sample(rig, assignment, previous, slot_start, deadline, clock, sleep):
@@ -456,10 +496,13 @@ def capture(session, row, step, rig, assignment, contexts, clock, sleep):
             slot_start = started + elapsed
             if step.number == 12 and index and index % (5 * FPS) == 0:
                 wait_until(started + elapsed, clock, sleep)
-                print(f"{elapsed:g} s – Board-Licht jetzt {'an' if index % (10 * FPS) else 'aus'}!", flush=True)
+                print(f"\n{elapsed:g} s – Board-Licht jetzt {'an' if index % (10 * FPS) else 'aus'}!", flush=True)
             if step.number == 13 and index == 15 * FPS:
                 wait_until(started + elapsed, clock, sleep)
-                print("15 s – Raumlicht jetzt ausschalten!", flush=True)
+                print("\n15 s – Raumlicht jetzt ausschalten!", flush=True)
+            if index % FPS == 0:
+                wait_until(started + elapsed, clock, sleep)
+                print(f"\r  Aufnahme läuft – noch {step.duration_s - index // FPS:3d} s ", end="", flush=True)
             wait_until(started + elapsed + 0.5 / FPS, clock, sleep)
             frames = read_sample(rig, assignment, previous, slot_start, started + (index + 1) / FPS, clock, sleep)
             if frames is None:
@@ -471,7 +514,7 @@ def capture(session, row, step, rig, assignment, contexts, clock, sleep):
             previous = {cid: timestamp for cid, (_, timestamp) in frames.items()}
         if not writer.failed():
             wait_until(started + step.duration_s, clock, sleep)
-            print("\aAufnahme beendet.", flush=True)
+            print("\r\aAufnahme beendet.                       ", flush=True)
         row["status"] = "complete"
     except (KeyboardInterrupt, EOFError):
         row["status"] = "interrupted"
@@ -523,7 +566,7 @@ def finalize_attempt(session, row, step, directory, writer, slots, last_frames, 
         session.record_attempt(step, row)
     if interrupted or sigint:
         raise KeyboardInterrupt
-    if writer.expired:
+    if writer.expired and row["status"] != "interrupted":
         raise next(error for _, error in writer_errors if isinstance(error, DrainTimeout))
 
 
@@ -576,7 +619,10 @@ def record_session(args, ask, clock, sleep):
                            for frame in probe.values())
         estimate = set_estimate * sum(step.duration_s * FPS for step in STEPS)
         storage_check(directory, estimate, 0)
-        session = Session(directory, result, calibration, estimate, clock)
+        with defer_sigint() as starting_interrupted:
+            session = Session(directory, result, calibration, estimate, clock)
+        if starting_interrupted:
+            raise KeyboardInterrupt
         print(f"Aufnahmeordner: {session.directory}\nSpeicherschätzung: {estimate + METADATA_RESERVE:,} Bytes.")
         run_steps(session, rig, result.assignment, contexts, set_estimate, ask, clock, sleep)
         latest = {row["step"]: row["status"] for row in session.rows}
@@ -592,11 +638,17 @@ def record_session(args, ask, clock, sleep):
         reason = str(exc)
         raise
     finally:
-        try:
-            rig.stop()
-        finally:
-            if session is not None:
-                session.close(reason)
+        with defer_sigint() as closing_interrupted:
+            try:
+                rig.stop()
+            finally:
+                if session is not None:
+                    close_reason = "Strg+C" if closing_interrupted else reason
+                    session.close(close_reason)
+                    if closing_interrupted and close_reason != "Strg+C":
+                        session.close("Strg+C")
+        if closing_interrupted:
+            raise KeyboardInterrupt
 
 
 def summary(directory):
@@ -652,7 +704,7 @@ def bench(image_path, directory):
     return 0 if rate >= BENCH_TARGET else 1
 
 
-def main(argv=None, *, ask=input, clock=time.monotonic, sleep=time.sleep):
+def main(argv=None, *, ask=None, clock=time.monotonic, sleep=time.sleep):
     # Ansagen enthalten Umlaute/„≥“; eine Nicht-UTF-8-Konsole darf die Sitzung nicht abbrechen.
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -671,6 +723,12 @@ def main(argv=None, *, ask=input, clock=time.monotonic, sleep=time.sleep):
     args = parser.parse_args(argv)
     if args.bench != (args.bench_image is not None) or (args.bench and (args.plan_only or args.command)):
         parser.error("--bench und --bench-image gemeinsam und als eigenen Modus verwenden")
+    console_input = _WindowsConsoleInput() if ask is None and os.name == "nt" else None
+    if ask is None:
+        ask = console_input or input
+    breaks = hasattr(signal, "SIGBREAK") and threading.current_thread() is threading.main_thread()
+    if breaks:
+        break_handler = signal.signal(signal.SIGBREAK, signal.default_int_handler)
     try:
         if args.command == "summary":
             summary(args.session)
@@ -683,11 +741,19 @@ def main(argv=None, *, ask=input, clock=time.monotonic, sleep=time.sleep):
         else:
             record_session(args, ask, clock, sleep)
     except KeyboardInterrupt:
-        print("\nHW1 mit Strg+C beendet.", file=sys.stderr)
+        print("\nHW1 mit Strg+C beendet.", file=sys.stderr, flush=True)
+        if console_input is not None and console_input.is_blocked():
+            # The session and rig are closed. Interpreter finalization could wait on stdin's
+            # buffer lock, which the abandoned input() owns until another line arrives.
+            sys.stdout.flush()
+            os._exit(130)
         return 130
     except (SessionError, CalibrationError, ConfigError, RecordingError, EOFError, OSError, ValueError, cv2.error) as exc:
         print(f"HW1 abgebrochen: {exc or 'Eingabe beendet'}", file=sys.stderr)
         return 1
+    finally:
+        if breaks:
+            signal.signal(signal.SIGBREAK, break_handler)
     return 0
 
 

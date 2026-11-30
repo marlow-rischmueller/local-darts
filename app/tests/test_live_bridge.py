@@ -824,6 +824,15 @@ def test_stop_sends_stop_and_leaves_no_orphan(env):
     assert proc.returncode is not None and proc.terminated is False
 
 
+def test_late_start_after_stop_cannot_launch_a_worker(env):
+    env.bridge.stop()
+    env.bridge.start()  # A synchronous HTTP handler can reach this after lifespan shutdown.
+    try:
+        assert env.bridge._thread is None
+    finally:
+        env.bridge.stop()
+
+
 def test_stop_terminates_a_worker_that_ignores_stop(env):
     env.spawner.exit_on_stop = False
     env.start()

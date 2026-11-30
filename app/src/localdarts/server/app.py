@@ -1,11 +1,12 @@
 """FastAPI-Anwendung: übersetzt HTTP und WebSocket in Kommandos an `GameSession`."""
 
 import asyncio
+import logging
 import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, BinaryIO
@@ -36,6 +37,7 @@ from .schemas import (
 from .security import SecurityMiddleware
 from .serialize import state_json, to_json
 from .settings import Settings
+from .shutdown import Shutdown
 
 STATIC_DIR = Path(__file__).parent / "static"
 _DB_FILE = "localdarts.db"
@@ -264,13 +266,15 @@ def create_app(
     settings: Settings,
     clock: Callable[[], float] = time.time,
     live_spawn: Callable | None = None,
+    *,
+    shutdown: Shutdown | None = None,
 ) -> FastAPI:
     settings = replace(settings, data_dir=settings.data_dir.resolve())
     data_dir_lock = lock_data_dir(settings.data_dir)
     try:
         store = EventStore(settings.data_dir / _DB_FILE)
         try:
-            return _create_app(settings, clock, live_spawn, store, data_dir_lock)
+            return _create_app(settings, clock, live_spawn, store, data_dir_lock, shutdown)
         except BaseException:
             store.close()
             raise
@@ -280,7 +284,7 @@ def create_app(
 
 
 def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Callable | None,
-                store: EventStore, data_dir_lock: BinaryIO) -> FastAPI:
+                store: EventStore, data_dir_lock: BinaryIO, shutdown: Shutdown | None) -> FastAPI:
     exports = Exports(store, clock, settings.data_dir / "reports", settings.data_dir / EXPORT_DIR)
     matches = Matches(store, Hub(), clock, exports)
     confirmations = Confirmations(store, clock, lambda match_id: exports.request(match_id, report_changed=False))
@@ -307,6 +311,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     bridge = LiveBridge(settings.live_worker, matches.live_session, clock, spawn=live_spawn, on_change=live_changed,
                         on_capture=confirmations.link_capture)
+    if shutdown is not None:
+        shutdown.worker_cleanup = bridge.kill_worker_without_job
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -316,10 +322,20 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
                 bridge.start()
                 yield
             finally:
+                deadline = shutdown.deadline if shutdown else None
                 try:
-                    await run_in_threadpool(bridge.stop)  # Worker-Ausfall noch speichern und zum Export anmelden
+                    # Worker-Ausfall noch speichern und zum Export anmelden.
+                    if deadline is None:
+                        await run_in_threadpool(bridge.stop)
+                    else:
+                        await run_in_threadpool(bridge.stop, deadline=deadline - 0.40)
                 finally:
-                    await run_in_threadpool(exports.stop, EXPORT_DRAIN_TIMEOUT_S)
+                    timeout = EXPORT_DRAIN_TIMEOUT_S
+                    if deadline is not None:
+                        timeout = max(0, min(timeout, deadline - time.monotonic() - 0.25))
+                    drained = await run_in_threadpool(exports.stop, timeout)
+                    if deadline is not None and not drained:
+                        logging.getLogger(__name__).warning("Stoppfrist für Exporte erreicht; Neuaufbau beim Start.")
         finally:
             try:
                 store.close()
@@ -568,9 +584,19 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     return app
 
 
-def run(settings: Settings, *, log_config: dict | None = uvicorn.config.LOGGING_CONFIG) -> None:
-    uvicorn.run(
-        create_app(settings),
+class _ConsoleServer(uvicorn.Server):
+    @contextmanager
+    def capture_signals(self):
+        # The CLI handles console events and owns the exit code and process deadline.
+        yield
+
+
+def run(settings: Settings, *, log_config: dict | None = uvicorn.config.LOGGING_CONFIG,
+        shutdown: Shutdown | None = None) -> None:
+    if shutdown is not None and settings.live_worker:
+        shutdown.contain_worker_startup()
+    config = uvicorn.Config(
+        create_app(settings, shutdown=shutdown),
         host=settings.host,
         port=settings.port,
         access_log=False,
@@ -579,4 +605,9 @@ def run(settings: Settings, *, log_config: dict | None = uvicorn.config.LOGGING_
         workers=1,
         server_header=False,
         ws_max_size=settings.max_body_bytes,
+        timeout_graceful_shutdown=0.2 if shutdown else None,
     )
+    server = uvicorn.Server(config) if shutdown is None else _ConsoleServer(config)
+    if shutdown is not None:
+        shutdown.bind(server)
+    server.run()

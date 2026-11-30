@@ -340,8 +340,11 @@ def synthetic_files(tmp_path):
     return source, calibration, folder
 
 
-def test_run_readonly_and_compare_artifacts(tmp_path):
+def test_run_readonly_and_compare_artifacts(tmp_path, capsys):
     source, calibration, folder = synthetic_files(tmp_path)
+    journal = folder.parent / "events.jsonl"
+    journal.write_bytes((json.dumps({"message": {"capture_ref": {"capture_id": folder.name}}}) + "\n").encode()
+                        + b'{"unfinished":')
     before = j.inventory(source), j.inventory(calibration)
     out = tmp_path / 'out'
     result = j.run(source, calibration, out)
@@ -352,6 +355,8 @@ def test_run_readonly_and_compare_artifacts(tmp_path):
     assert j.inventory(source) == before[0]
     assert j.inventory(calibration) == before[1]
     row = next(iter(j.load_rows(out).values()))
+    assert row["journal_evidence"] == ["captures/session/events.jsonl:1"]
+    assert "events.jsonl:2" in capsys.readouterr().err
     assert row['correction_events'][0]['seq'] == 3
     assert row['replay']['segment'] == 'S20'
     comparison = j.compare(out, out, tmp_path / 'comparison')

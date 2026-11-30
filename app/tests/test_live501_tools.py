@@ -25,7 +25,7 @@ def powershell(tmp_path, code, *arguments):
     return subprocess.run(
         [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
          str(wrapper), *map(str, arguments)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
     )
 
 
@@ -89,7 +89,7 @@ ConvertTo-Json -InputObject $values -Compress
 """, START)
     assert_ok(result)
     assert {"--data-dir", "--data-root", "--calibration-dir", "--live", "--live-python",
-            "--live-worker-arg=--calibration-dir", "--live-worker-arg=--test-data-dir", "--port",
+            "--live-worker-arg=--calibration-dir", "--live-worker-arg=--test-data-dir", "--port", "--log-file",
             "localdarts.server", "S15", "S16", "S20", "board.json", "board_reference.png"} <= set(json.loads(result.stdout))
 
 

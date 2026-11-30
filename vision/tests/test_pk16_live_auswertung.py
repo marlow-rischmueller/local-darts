@@ -92,8 +92,29 @@ def test_journal_hash_chain_and_line_evidence(tmp_path):
     path.write_bytes((first + second.replace(hashlib.sha256(first.encode()).hexdigest(), "bad")).encode())
     with pytest.raises(ValueError, match="hash"):
         pk16.read_journal(path, tmp_path)
-    path.write_bytes((first + '{"broken":').encode())
+    path.write_bytes((first + '{"broken":\n').encode())
     with pytest.raises(ValueError, match="events.jsonl:2"):
+        pk16.read_journal(path, tmp_path)
+
+
+@pytest.mark.parametrize("tail", [b'{"unfinished":', b'{"text":"\xc3'])
+def test_journal_ignores_only_unfinished_tail(tmp_path, capsys, tail):
+    path = tmp_path / "events.jsonl"
+    first = b'{"event_seq":1,"message":{},"prev_sha256":null}\n'
+    path.write_bytes(first + tail)
+    assert [row["event_seq"] for row in pk16.read_journal(path, tmp_path)] == [1]
+    assert "events.jsonl:2" in capsys.readouterr().err
+    path.write_bytes(first + tail + b"\n" + first)
+    with pytest.raises(ValueError, match="events.jsonl:2"):
+        pk16.read_journal(path, tmp_path)
+
+
+def test_journal_valid_final_line_without_newline_still_checks_hash(tmp_path):
+    path = tmp_path / "events.jsonl"
+    path.write_bytes(b'{"event_seq":1,"message":{},"prev_sha256":null}')
+    assert len(pk16.read_journal(path, tmp_path)) == 1
+    path.write_bytes(b'{"event_seq":1,"message":{},"prev_sha256":"bad"}')
+    with pytest.raises(ValueError, match="hash"):
         pk16.read_journal(path, tmp_path)
 
 

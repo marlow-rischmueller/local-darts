@@ -38,10 +38,10 @@ def start_logging(monkeypatch):
         for attr in ("handlers", "propagate"):
             monkeypatch.setattr(logger, attr, getattr(logger, attr))
 
-    def start(*handlers, capacity=10_000):
+    def start(*handlers, capacity=10_000, log_file=None):
         root.handlers = list(handlers)
         root.setLevel(logging.INFO)
-        return start_server_logging(capacity=capacity)
+        return start_server_logging(capacity=capacity, log_file=log_file)
 
     try:
         yield start
@@ -155,12 +155,12 @@ class Blocked(logging.Handler):
 
 logging.getLogger().addHandler(Blocked())
 
-def run(app, **kwargs):
-    assert kwargs['log_config'] is None
+def run(self, *args, **kwargs):
+    assert self.config.log_config is None
     logging.error('Ausgabe blockiert')
     assert entered.wait(2)
 
-uvicorn.run = run
+uvicorn.Server.run = run
 main()
 """
     result = subprocess.run(
@@ -169,3 +169,121 @@ main()
         capture_output=True, timeout=5,
     )
     assert result.returncode == 0, result.stderr.decode(errors="replace")
+
+
+def test_file_keeps_draining_after_console_blocks(start_logging, tmp_path):
+    blocked = BlockingHandler()
+    path = tmp_path / "server.log"
+    listener = start_logging(blocked, log_file=path)
+    try:
+        logging.error("erste Meldung")
+        assert blocked.entered.wait(2)
+        logging.getLogger("uvicorn.error").error("zweite Meldung")
+        logging.error("dritte Meldung")
+        wait_for(lambda: "dritte Meldung" in path.read_text(encoding="utf-8"), what="Logdatei")
+        assert "zweite Meldung" in path.read_text(encoding="utf-8")
+    finally:
+        blocked.release.set()
+        assert listener.stop()
+
+
+def test_cli_starts_with_console_logging_when_file_open_is_denied(tmp_path):
+    path = tmp_path / "server.log"
+    script = """
+import logging
+import sys
+from localdarts.server import __main__ as cli
+
+original_stderr = sys.stderr
+
+def denied(handler):
+    raise PermissionError(13, "simulierter Öffnungsfehler", handler.baseFilename)
+
+def run(settings, *, log_config, shutdown):
+    assert sys.stderr is original_stderr
+    logging.getLogger("uvicorn.error").info("Serverstart erreicht")
+    shutdown._warn("Notfallwarnung auf der Konsole")
+
+logging.FileHandler._open = denied
+cli.run = run
+cli.main()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, "--data-dir", str(tmp_path), "--log-file", str(path)],
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+             "PYTHONIOENCODING": "utf-8"},
+        capture_output=True, timeout=8,
+    )
+    stderr = result.stderr.decode("utf-8", errors="replace")
+    assert result.returncode == 0, stderr
+    assert str(path) in stderr and "simulierter Öffnungsfehler" in stderr
+    assert "Serverstart erreicht" in stderr and "Notfallwarnung auf der Konsole" in stderr
+    assert not path.exists()
+
+
+def test_cli_saves_raw_stderr_and_uncaught_traceback(tmp_path):
+    path = tmp_path / "server.log"
+    script = """
+import os
+import sys
+from localdarts.server import __main__ as cli
+
+def fail(*args, **kwargs):
+    os.write(2, b'raw stderr\\n')
+    print('Python stderr', file=sys.stderr)
+    raise RuntimeError('Unbehandelter Startfehler')
+
+cli.run = fail
+cli.main()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, "--data-dir", str(tmp_path), "--log-file", str(path)],
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
+        capture_output=True, timeout=8,
+    )
+    assert result.returncode == 1, result.stderr.decode(errors="replace")
+    saved = path.read_text(encoding="utf-8")
+    for line in ("raw stderr", "Python stderr", "Traceback (most recent call last):",
+                 "RuntimeError: Unbehandelter Startfehler"):
+        assert line in saved
+
+
+def test_file_write_error_uses_original_stderr_only(tmp_path):
+    script = """
+import logging
+import sys
+import threading
+from pathlib import Path
+from localdarts.server.log_queue import start_server_logging
+
+attempts = []
+entered = threading.Event()
+repeated = threading.Event()
+
+def broken_file(self, record):
+    attempts.append(record.getMessage())
+    if len(attempts) > 1:
+        repeated.set()
+        return
+    try:
+        raise OSError('simulierter Dateischreibfehler')
+    except OSError:
+        self.handleError(record)
+    entered.set()
+
+logging.FileHandler.emit = broken_file
+listener = start_server_logging(log_file=Path(sys.argv[1]), capture_stderr=True)
+logging.getLogger("uvicorn.error").error("originaler Eintrag")
+assert entered.wait(2)
+repeated.wait(0.4)
+assert listener.stop()
+assert attempts == ["originaler Eintrag"], attempts
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "server.log")],
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
+        capture_output=True, timeout=8,
+    )
+    stderr = result.stderr.decode(errors="replace")
+    assert result.returncode == 0, stderr
+    assert stderr.count("simulierter Dateischreibfehler") == 1, stderr

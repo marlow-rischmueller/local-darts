@@ -22,6 +22,8 @@ import tempfile
 import cv2
 import numpy as np
 
+from localdarts_vision.live_capture import read_capture_journal
+
 
 CLASSES = {1: "unabhängig bestätigt", 2: "vom Nutzer korrigiert",
            3: "ohne Korrektur akzeptiert (KEINE Ground Truth)", 4: "nicht überprüfbar"}
@@ -87,10 +89,9 @@ def inventory(source: Path) -> dict:
 
 def read_journal(path: Path, source: Path) -> list[dict]:
     rows, previous = [], None
-    for line_no, raw in enumerate(path.read_bytes().splitlines(keepends=True), 1):
+    for line_no, raw, row in read_capture_journal(path):
         evidence = f"{path.relative_to(source).as_posix()}:{line_no}"
         try:
-            row = json.loads(raw)
             if row["event_seq"] != line_no:
                 raise ValueError("journal sequence mismatch")
             if row["prev_sha256"] != previous:

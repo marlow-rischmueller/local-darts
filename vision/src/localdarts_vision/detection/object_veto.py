@@ -21,6 +21,7 @@ import numpy as np
 
 from ..calibration import CalibrationError, CameraCalibration, compensate
 from ..calibration.board import BoardGeometry
+from ..calibration.session import InsufficientDriftEvidence
 
 # Prüfraum: gesamte steckbare Fläche (Doppelring außen 170 mm).
 VETO_MAX_RADIUS_MM = BoardGeometry().double_outer_r
@@ -67,6 +68,7 @@ class CameraVeto:
     drift_px: float | None = None
     color_bounds_ok: bool | None = None
     invalid_board_px: int = 0
+    insufficient_drift_evidence: bool = False
 
 
 @dataclass(frozen=True)
@@ -191,7 +193,8 @@ def check_camera(ctx: VetoContext, frame: np.ndarray | None) -> CameraVeto:
     try:
         aligned, valid, drift = ctx.align(frame)
     except CalibrationError as exc:
-        return CameraVeto(cid, True, "registrierung_fehlgeschlagen", str(exc))
+        return CameraVeto(cid, True, "registrierung_fehlgeschlagen", str(exc),
+                          insufficient_drift_evidence=isinstance(exc, InsufficientDriftEvidence))
     pred, bounds_ok, detail = _color_fit(ctx.ref_roi, aligned, ctx.fit_zone & valid)
     residual = _residual(pred, aligned) & valid
     zones = {name: _metric(residual & ctx.zones[name]) for name in ZONES}
