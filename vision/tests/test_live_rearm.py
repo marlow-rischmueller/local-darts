@@ -52,7 +52,7 @@ def output(worker):
 
 
 def without_marks(messages):
-    return [{k: v for k, v in m.items() if k not in ("seq", "binding")} for m in messages]
+    return [{k: v for k, v in m.items() if k not in ("seq", "binding", "metrics")}  # metrics: Prozessmesswerte (F3.5b1) for m in messages]
 
 
 def test_w1_rearm_is_equivalent_to_fresh_worker_when_unconfirmed(monkeypatch):
