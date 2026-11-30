@@ -233,6 +233,10 @@ async function refreshStats() {
 function applyState(state) {
   if (!state || state.match_id !== app.matchId) return;
   if (app.state && state.revision < app.state.revision) return;
+  if (app.state && app.state.current_visit_id !== state.current_visit_id) {
+    clearKeyTimer();
+    app.keys = keyEntryInit();
+  }
   if (app.state && state.revision > app.state.revision) app.previousState = app.state;
   app.state = state;
   refreshStats();
