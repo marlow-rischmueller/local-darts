@@ -656,3 +656,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Umsetzung: Paket U2 (`docs/pakete/U2-ui-design.md`) nach F3.5b2; U2a Stil (CSS-Tokens, Komponenten, ohne DOM-/Testbruch) mit
   Klickpfad-Analyse, U2b Klickreduktion. Klasse normal (UI), Spiel-/Buchungslogik unangetastet.
 - Verworfen: Framework/Build-Kette oder UI-Bibliothek (Leitplanke Vanilla-JS ohne Build, offline); Webfonts (offline, Lizenz).
+
+## E-109 (30.11.2026, Manager): F3.5b2 Diagnoseaufnahmen per Schalter (DET-008)
+- Standard aus, wirkt ab nächstem Bind; Bestätigungs-/Testmodus erzwingt Captures sofort per eigener Worker-Nachricht `captures`
+  **ohne** neue Bindung (Review 1 B1/B3: Neubinden verwarf ungebuchte Darts und brach Leerbildprüfung ab). Alte Bridge ohne Feld → an.
+- Restrisiko B2 (selten): Bindungswechsel zwischen Bildabruf und Auswertung kann eine Mehrdeutigkeit ohne Capture buchen lassen.
+- Nebenbei behoben: Leg-Zeitstatistik nach Korrektur eines Siegwurfs. Review 2 FREIGABE ja. Merge `10f4146`.

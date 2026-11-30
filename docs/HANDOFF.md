@@ -365,3 +365,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Vision-Suite `61b47a1` mit Echtdaten: 4881 bestanden, 3 Skip, 4 xfail, 1 rot = eigener W2-Test (Rennen: Bilder vor Auftragsannahme) → synchronisiert 97d6d38, 6×22 grün.
 - App-Suite `61b47a1`: 2278 bestanden, 5 Skip, 3 rot (Standby-Feldliste ohne `metrics`/`server_metrics`) → Testanpassung 2030cfc; Node 490.
 - F3.5b2: Codex `a2e9891`/`30fea29` (Session `01a22dc8-261c-7b50-99d4-0086d393f65b`), Review 1 (`01a22dd8-ce78-71b0-ba74-4928e5e7f6e3`) FREIGABE nein: B1 Neubinden beim Einschalten verwirft ungebuchten Dart, B3 bricht Leerbildprüfung ab (beide realistisch) → Nachbesserung (Capture-Flag ohne neue Bindung); B2/B4 selten → Restrisiko bzw. klein. U2a-Prompt `.local/prompts/u2a-impl-1.md` bereit.
+- F3.5b2: Nachbesserung `5d7cf5c`/`b0745a8`, Review 2 (`01a22de1-7468-7461-ad7f-957319e37c37`) FREIGABE ja. **Merge `10f4146`** (E-109). F3.5 vollständig.
