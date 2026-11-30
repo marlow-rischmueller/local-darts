@@ -203,6 +203,14 @@ def make_closed_game_database(inputs):
     return database
 
 
+def assert_closed_sources_unchanged(tmp_path, inputs, database, before):
+    wal = database.with_name(database.name + "-wal")
+    shm = database.with_name(database.name + "-shm")
+    # SQLite may leave read-side bookkeeping after opening a closed WAL database.
+    assert not wal.exists() or wal.stat().st_size == 0
+    assert hashes(tmp_path / "input", exclude=(inputs["data"] / "backup-staging", wal, shm)) == before
+
+
 def test_transfer_refuses_missing_game_database_before_creating_target(tmp_path, inputs):
     result = run_backup(tmp_path, inputs)
     assert result.returncode != 0
@@ -325,7 +333,7 @@ def test_native_copy_includes_all_optional_files_and_consistent_gamesession_snap
 
 
 def test_native_failure_has_no_completed_manifest_and_same_generation_resumes(tmp_path, inputs):
-    make_closed_game_database(inputs)
+    database = make_closed_game_database(inputs)
     prelude = r"""
 function global:robocopy.exe {
     New-Item -ItemType Directory -Force -Path $args[1] | Out-Null
@@ -338,15 +346,14 @@ function global:robocopy.exe {
     target = inputs["destination"] / "test-generation"
     assert not (target / "manifest.json").exists()
     assert "INCOMPLETE" in (target / "incomplete.txt").read_text(encoding="utf-8-sig")
-    staging = (inputs["data"] / "backup-staging",)
-    assert hashes(tmp_path / "input", exclude=staging) == before
+    assert_closed_sources_unchanged(tmp_path, inputs, database, before)
     assert_ok(run_backup(tmp_path, inputs))
     check_manifest(target)
-    assert hashes(tmp_path / "input", exclude=staging) == before
+    assert_closed_sources_unchanged(tmp_path, inputs, database, before)
 
 
 def test_hash_failure_never_publishes_completed_manifest_and_retry_succeeds(tmp_path, inputs):
-    make_closed_game_database(inputs)
+    database = make_closed_game_database(inputs)
     prelude = r"""
 Import-Module Microsoft.PowerShell.Utility
 function global:Get-FileHash {
@@ -364,11 +371,10 @@ function global:Get-FileHash {
     target = inputs["destination"] / "test-generation"
     assert not (target / "manifest.json").exists()
     assert "INCOMPLETE" in (target / "incomplete.txt").read_text(encoding="utf-8-sig")
-    staging = (inputs["data"] / "backup-staging",)
-    assert hashes(tmp_path / "input", exclude=staging) == before
+    assert_closed_sources_unchanged(tmp_path, inputs, database, before)
     assert_ok(run_backup(tmp_path, inputs))
     check_manifest(target)
-    assert hashes(tmp_path / "input", exclude=staging) == before
+    assert_closed_sources_unchanged(tmp_path, inputs, database, before)
 
 
 def test_retry_snapshots_latest_committed_game_instead_of_reusing_failed_attempt(tmp_path, inputs):
