@@ -20,7 +20,7 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
-from localdarts.game.config import MAX_PLAYERS
+from localdarts.game.config import BOT_LEVELS, MAX_PLAYERS
 from localdarts.profile_fields import DEFAULT_AVATAR, DEFAULT_PROFILE_PREFS, validate_profile_id
 
 _RESERVED_PREFIXES = ("resume:", "sys:", "live:")
@@ -107,12 +107,20 @@ class LineupSlot(_Body):
     slot: Annotated[int, Field(ge=1, le=MAX_PLAYERS)]
     guest_name: str | None = None
     profile_id: Annotated[str, AfterValidator(validate_profile_id)] | None = None
+    bot_level: int | None = None
+
+    @field_validator("bot_level")
+    @classmethod
+    def allowed_bot_level(cls, value: int | None) -> int:
+        if value not in BOT_LEVELS:
+            raise ValueError("Ungültige Bot-Stufe")
+        return value
 
     @model_validator(mode="after")
     def one_player(self):
-        if (len(self.model_fields_set & {"guest_name", "profile_id"}) != 1
-                or (self.guest_name is None and self.profile_id is None)):
-            raise ValueError("Je Platz ist genau ein Gastname oder eine Profil-ID erforderlich")
+        if (len(self.model_fields_set & {"guest_name", "profile_id", "bot_level"}) != 1
+                or (self.guest_name is None and self.profile_id is None and self.bot_level is None)):
+            raise ValueError("Je Platz ist ein Gastname, eine Profil-ID oder eine Bot-Stufe erforderlich")
         return self
 
     def to_values(self) -> tuple[int, str | None, str | None]:
