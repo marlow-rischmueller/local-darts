@@ -588,5 +588,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   prüft der Manager verbleibende Punkte selbst am Diff (E-96-Gewichtung) oder reduziert den Umfang (E-95). Aufträge knapp und zielgenau,
   Sol mit passendem Effort (high für kritische Implementierung/Review, sonst medium). Präzisiert E-45 (Ursachenanalyse nach zweitem
   negativem Review bleibt) und ersetzt „höchstens zwei parallele Implementierungen“ für Codex.
+- Nutzerergänzung: Ist nach zwei Reviews keine Freigabe erreicht, war der Auftrag zu groß oder zu ungenau. Der Manager schärft dann den
+  Auftrag nach (Umfang teilen/verkleinern, Ziel, Invarianten und Abnahmekriterien präziser) und dokumentiert die Ursache, statt weiter
+  einzelne Befunde nachbessern zu lassen.
 - Verworfen: zwei parallele Codex-Sessions (Limitverbrauch); unbegrenzte Reviewrunden.
 
