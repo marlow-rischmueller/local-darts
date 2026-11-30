@@ -1279,9 +1279,8 @@ def test_revision_5_orphan_query_independent_of_foreign_key_pragma(tmp_path):
 # ==== aus test_backup_review_2.py (Review 2, PK-09) ====================
 # PK-09 Runde 3: Regressionen aus pk-09-review-2 und Managerfestlegungen.
 
-def stale_directory(path, monkeypatch):
+def stale_directory(path):
     # Feste Uhr und explizite mtime, ohne Sleeps oder Abhängigkeit von der Systemzeit.
-    monkeypatch.setattr(backup_module.time, "time", lambda: 2_000_000_000)
     os.utime(path, (1_000_000_000, 1_000_000_000))
 
 
@@ -1294,13 +1293,13 @@ def legacy_failed_attempt(root):
 
 
 @pytest.mark.parametrize("name", ["failed-private", "tmp-private"])
-def test_review_2_purge_preserves_unmarked_directories(tmp_path, monkeypatch, name):
+def test_review_2_purge_preserves_unmarked_directories(tmp_path, name):
     db = small_db(tmp_path)
     root = tmp_path / "backups"
     unrelated = root / name
     unrelated.mkdir(parents=True)
     (unrelated / "keep.txt").write_bytes(b"not a backup attempt")
-    stale_directory(unrelated, monkeypatch)
+    stale_directory(unrelated)
     before = tree_bytes(unrelated)
 
     result = create_backup(db, root, now=NOW)
@@ -1329,7 +1328,7 @@ def test_review_2_stage_failure_preserves_live_target_before_journal(
     else:
         live.rename(target)
     (target / "outside-backup-scope.txt").write_bytes(b"must survive without safety copy")
-    stale_directory(target, monkeypatch)
+    stale_directory(target)
     before = tree_bytes(target)
     failure = OSError("injected staging failure")
     stages = []
