@@ -642,3 +642,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Restrisiken (selten): Worker antwortet nicht → Spielstart bis 600 s gesperrt (Worker-Ende setzt sofort `failed`); späte
   Aktivierungsantwort nach Timeout → Zeiger gewechselt, Auftrag `failed`, kein „Zurück“-Ziel gemerkt (R1).
 - Merge `6c597d1`.
+
+## E-107 (30.11.2026, Manager, E-96/E-100): F3.5b1 nach einem Review plus Manager-Diff integriert
+- Review 1: B1 (Broadcast nur wegen Messwerten), W1 (eingefrorener Stream zählte nicht als Aussetzer), R1 (Bericht bei defekter
+  Zuordnungsdatei) nachgebessert (`81531e3`/`bbfabaf`), Prüfung per Manager-Diff statt zweitem Review (kleine, lokal prüfbare Fixes).
+- Restrisiko B2: Zuordnungsdatei wird synchron bei Neuzuordnung geschrieben (wenige hundert Byte); langsamer Datenträger kann die
+  Sperrmeldung minimal verzögern. Verworfen: Hintergrundschreiben (mehr Mechanik, Nutzen gering).
+- F3.5b geteilt: DET-008 (Capture-Schalter in der UI) folgt als F3.5b2. Merge `4c7785a`.
