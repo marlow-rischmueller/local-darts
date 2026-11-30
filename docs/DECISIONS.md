@@ -561,3 +561,11 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Verworfen: Vermerk nur für BEENDET plus SQL-Sonderregel für Abbrüche (mehrere Stellen); reiner Speicher-Cache ohne Persistenz (erster Start nach
   Neustart wieder langsam); Nachtrag beim Serverstart (Regression bei defekter Altpartie).
 
+## E-98 (30.11.2026, Manager, E-96): U1 nach Review 3 freigegeben, einmaliger Vermerk-Nachtrag als Restrisiko
+- U1-Review 3 (`.local/reviews/u1-review-3.md`, Codex `01a229cf…`) bestätigt: Befunde aus Review 1/2 behoben, Terminal-Vermerk korrekt
+  (Korrektur, Rücknahme, Kopie, Schreibfehler, gleichzeitige Starts). Einziger neuer B: bei einer **Altdatenbank mit ~1.000 Partien ohne
+  Vermerk** dauert der erste Zugriff einmalig ~10 s (Browser-Zeitlimit 8 s).
+- Messung echte Datenbank (nur lesend, `live501pp\localdarts.db`): 17 Partien, 979 Ereignisse → Nachtrag im Millisekundenbereich; danach
+  dauerhaft ~10 ms. Eintritt am Dart-PC damit ausgeschlossen, Folge höchstens eine einmalige Fehlmeldung ohne Datenverlust.
+- **Entscheidung:** Restrisiko (R5/B1 Review 3) dokumentieren, keine weitere Mechanik (E-95). Manager-Tests und Merge.
+
