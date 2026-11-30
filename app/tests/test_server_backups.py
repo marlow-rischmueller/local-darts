@@ -1,9 +1,11 @@
 """F3.4 mit synthetischen Daten und kontrollierter Uhr."""
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime, timedelta
 import errno
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -50,7 +52,7 @@ def wait_for(predicate):
 
 
 def generations(settings):
-    return sorted((settings.data_root / "backups").glob("backup-*"))
+    return sorted((settings.data_root.resolve() / "backups").glob("backup-*"))
 
 
 def generation(settings, count=1):
@@ -74,7 +76,10 @@ def test_startup_single_verified_generation_and_read_only_api(settings):
             assert [(e["name"], e["status"], e["reason"]) for e in result.json()["generations"]] == [
                 (saved.name, "verified", "startup"),
             ]
-            assert str(settings.data_root) not in result.text
+            assert str(settings.data_root) not in repr(entries)
+            restore_command = result.json()["restore_command"]
+            assert f"--data-dir '{settings.data_dir}'" in restore_command
+            assert f"--data-root '{settings.data_root}'" in restore_command
             assert client.post("/api/backups", headers=SAME, json={}).status_code == 405
     assert generations(settings) == [saved]
 
@@ -149,16 +154,21 @@ def test_timer_sees_calibration_only_change(settings):
 
 def test_disk_full_is_visible_and_next_success_clears_health(settings, monkeypatch):
     snapshot = backup._snapshot
+    existing = settings.data_root / "backups" / "tmp-other-run"
+    existing.mkdir(parents=True)
+    (existing / "keep").write_bytes(b"other run")
 
-    def disk_full(*args):
+    def disk_full(source, destination):
+        destination.write_bytes(b"partial SQLite" * 4096)
         raise OSError(errno.ENOSPC, "simuliert")
 
     monkeypatch.setattr(backup, "_snapshot", disk_full)
     with start(settings, Clock(), interval=0.08) as client:
         wait_for(lambda: client.get("/api/health").json().get("backup_failed"))
         assert generations(settings) == []
-        entries = client.get("/api/backups").json()["generations"]
-        assert entries and all(e["status"] == "failed" for e in entries)
+        assert list(existing.parent.iterdir()) == [existing]
+        assert (existing / "keep").read_bytes() == b"other run"
+        assert not client.get("/api/backups").json()["generations"]
         match_id = new_match(client, players=["Anna"])["match_id"]
         assert ok(dart(client, match_id, "T20"))["scores"] == {"Anna": 441}
         monkeypatch.setattr(backup, "_snapshot", snapshot)
@@ -212,6 +222,89 @@ def test_diagnostics_junction_does_not_delete_capture(settings):
     assert old.read_bytes() == b"capture"
 
 
+@pytest.mark.parametrize("protected", ["server", "calibration"])
+def test_diagnostics_resolves_dotdot_before_protecting_active_files(settings, protected):
+    clock = Clock()
+    diagnostics = settings.data_root / "diagnostics"
+    inside = diagnostics / protected
+    inside.mkdir(parents=True)
+    less_direct = settings.data_root / "missing" / ".."
+    if protected == "server":
+        settings = replace(settings, data_root=less_direct, data_dir=inside)
+    else:
+        settings = replace(settings, data_root=less_direct, calibration_dir=inside)
+    keep = inside / "old.txt"
+    keep.write_bytes(b"protected")
+    past = (clock.now - timedelta(days=40)).timestamp()
+    os.utime(keep, (past, past))
+    with start(settings, clock):
+        generation(settings)
+    assert keep.read_bytes() == b"protected"
+
+
+def test_api_and_rotation_use_saved_checks_after_restart(settings, monkeypatch):
+    clock = Clock()
+    with start(settings, clock):
+        original = generation(settings)
+
+    checked = []
+    inspect = backup._inspect
+
+    def count(path, *args, **kwargs):
+        checked.append(path)
+        return inspect(path, *args, **kwargs)
+
+    monkeypatch.setattr(backup, "_inspect", count)
+    with start(settings, clock, interval=0.08) as client:
+        assert client.get("/api/backups").json()["generations"][0]["name"] == original.name
+        mid = new_match(client, players=["Anna"])["match_id"]
+        ok(dart(client, mid, "T20"))
+        clock.now += timedelta(days=1)
+        saved = generation(settings, 2)
+        for _ in range(2):
+            assert client.get("/api/backups").json()["generations"][0]["name"] == saved.name
+    assert len(checked) == 1
+    assert checked[0].name.startswith("tmp-")
+
+
+def test_shutdown_cancels_verification_without_releasing_active_worker_lock(settings, monkeypatch):
+    from localdarts.server import create_app
+    from localdarts.server.data_dir_lock import DataDirInUseError, lock_data_dir
+    from localdarts.server.shutdown import Shutdown
+
+    reached, release = Event(), Event()
+    inspect = backup._inspect
+
+    def slow(path, *args, **kwargs):
+        reached.set()
+        assert release.wait(10)
+        return inspect(path, *args, **kwargs)
+
+    monkeypatch.setattr(backup, "_inspect", slow)
+    shutdown = Shutdown()
+    app = create_app(settings, shutdown=shutdown)
+    try:
+        with make_client(app):
+            assert reached.wait(8)
+            shutdown.request()
+            stopped = monotonic()
+        assert monotonic() - stopped < 2
+        with pytest.raises(DataDirInUseError):
+            lock_data_dir(settings.data_dir).close()
+    finally:
+        release.set()
+
+    def available():
+        try:
+            lock_data_dir(settings.data_dir).close()
+        except DataDirInUseError:
+            return False
+        return True
+
+    wait_for(available)
+    assert not list((settings.data_root / "backups").iterdir())
+
+
 def test_offline_restore_refuses_active_lock_and_keeps_previous_state(settings):
     clock = Clock()
     args = [sys.executable, "-m", "localdarts.storage.restore", "--data-dir", str(settings.data_dir),
@@ -223,11 +316,13 @@ def test_offline_restore_refuses_active_lock_and_keeps_previous_state(settings):
         clock.now += timedelta(days=1)
         saved = generation(settings, 2)
         ok(dart(client, match_id, "S20"))
-        result = subprocess.run([*args, str(saved)], capture_output=True, timeout=25)
+        source = str(Path(backup.__file__).resolve().parents[2])
+        child_env = {**os.environ, "PYTHONPATH": source}
+        result = subprocess.run([*args, str(saved)], capture_output=True, timeout=25, env=child_env)
         assert result.returncode != 0
         assert b"bereits verwendet" in result.stderr
         assert len(generations(settings)) == 2
-    result = subprocess.run([*args, str(saved)], capture_output=True, timeout=25)
+    result = subprocess.run([*args, str(saved)], capture_output=True, timeout=25, env=child_env)
     assert result.returncode == 0, result.stderr
     assert (settings.data_dir / "files/calibration/active/S15/board.json").read_text() == "S15"
     previous, = [p for p in generations(settings) if p not in (original, saved)]

@@ -132,14 +132,18 @@ def test_incremental_transfer_verifies_chain_and_materializes_pk09(tmp_path, dat
     manifest = json.loads((second / "manifest.json").read_bytes())
     assert manifest["previous"]["name"] == first.name
     assert manifest["previous"]["sha256"] == first_files["manifest.json"]
-    assert [entry["name"] for entry in manifest["generations"]] == [saved.name]
+    assert saved.name in {entry["name"] for entry in manifest["generations"]}
     assert {entry["path"] for entry in manifest["captures"]} == {"identical.png", "b.png"}
-    assert {p.name for p in (second / "objects").iterdir()} == {
-        manifest["generations"][0]["files"]["manifest.json"]["sha256"],
+    manifests = {e["files"]["manifest.json"]["sha256"] for e in manifest["generations"]}
+    assert {p.name for p in (second / "objects").iterdir()} == manifests | {
         hashlib.sha256(b"capture b").hexdigest(),
     }
     assert_ok(run_backup(tmp_path, data, "-Transfer"))
-    assert set(batches(tmp_path)) == {first, second}
+    third, = set(batches(tmp_path)) - {first, second}
+    latest = json.loads((third / "manifest.json").read_bytes())
+    fresh, = latest["generations"]
+    assert latest["captures"] == [] and latest["datasets"] == []
+    assert {p.name for p in (third / "objects").iterdir()} == {fresh["files"]["manifest.json"]["sha256"]}
     assert_ok(run_backup(tmp_path, data, "-Verify"))
     output = tmp_path / "extract"
     assert_ok(run_backup(tmp_path, data, "-Verify", "-ExtractGeneration", saved.name, "-ExtractTo", output))
@@ -152,7 +156,63 @@ def test_incremental_transfer_verifies_chain_and_materializes_pk09(tmp_path, dat
     assert result.returncode != 0
     assert "SHA256" in result.stderr
     assert run_backup(tmp_path, data, "-Transfer").returncode != 0
-    assert set(batches(tmp_path)) == {first, second}
+    assert set(batches(tmp_path)) == {first, second, third}
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_transfer_snapshots_latest_confirmed_wal_state(tmp_path, data, retry):
+    from helpers import config
+    from test_storage_support import start_session
+
+    database = data / "live501" / "app" / backup.DB_NAME
+    store = EventStore(database)
+    try:
+        session, game = start_session(store, config(("A",), match_id="transfer-game"))
+        game.arm()
+        game.play_auto("T20")
+        initial = next((data / "backups").iterdir()) / "manifest.json"
+        if retry:
+            original = initial.read_bytes()
+            initial.write_bytes(b"broken local manifest")
+            assert run_backup(tmp_path, data, "-Transfer").returncode != 0
+            assert not batches(tmp_path)
+            initial.write_bytes(original)
+            game.play_auto("S20")
+        expected = session.events
+        assert database.with_name(database.name + "-wal").is_file()
+        assert_ok(run_backup(tmp_path, data, "-Transfer"))
+        batch, = batches(tmp_path)
+        manifest = json.loads((batch / "manifest.json").read_bytes())
+        fresh, = [e["name"] for e in manifest["generations"] if e["name"] != initial.parent.name]
+        output = tmp_path / "extract"
+        assert_ok(run_backup(tmp_path, data, "-Verify", "-ExtractGeneration", fresh, "-ExtractTo", output))
+        extracted = output / fresh
+        assert backup.verify_backup(extracted).ok
+        copied = EventStore(extracted / backup.DB_NAME)
+        try:
+            assert copied.load_events("transfer-game") == expected
+            assert copied.load_match("transfer-game").state().scores == {"A": 421 if retry else 441}
+        finally:
+            copied.close()
+        assert session.events == expected
+    finally:
+        store.close()
+
+
+def test_transfer_includes_datasets_and_reuses_existing_capture_hash(tmp_path, data):
+    assert_ok(run_backup(tmp_path, data, "-Transfer"))
+    dataset = data / "datasets" / "set 01"
+    dataset.mkdir(parents=True)
+    (dataset / "raw.png").write_bytes(b"capture a")
+    (dataset / "ground-truth.json").write_bytes(b"ground truth")
+    assert_ok(run_backup(tmp_path, data, "-Transfer"))
+    _, second = batches(tmp_path)
+    payload = json.loads((second / "manifest.json").read_bytes())
+    by_path = {entry["path"]: entry["sha256"] for entry in payload["datasets"]}
+    assert by_path == {"set 01/raw.png": hashlib.sha256(b"capture a").hexdigest(),
+                       "set 01/ground-truth.json": hashlib.sha256(b"ground truth").hexdigest()}
+    assert not (second / "objects" / by_path["set 01/raw.png"]).exists()
+    assert_ok(run_backup(tmp_path, data, "-Verify"))
 
 
 def test_defective_source_publishes_no_batch_and_valid_retry_succeeds(tmp_path, data):
@@ -203,6 +263,8 @@ def test_refuses_overlapping_destination_without_mutation(tmp_path, data, relati
 
 
 def test_refuses_junction_and_leaves_its_referent_alone(tmp_path, data):
+    from localdarts.storage.backup_paths import plain_path
+
     referent = tmp_path / "innocent"
     referent.mkdir()
     (referent / "keep.txt").write_bytes(b"unrelated")
@@ -211,6 +273,9 @@ def test_refuses_junction_and_leaves_its_referent_alone(tmp_path, data):
                         destination, referent))
     assert destination.is_junction()
     before = file_hashes(referent)
+    obscured = tmp_path / "missing" / ".." / destination.name
+    with pytest.raises(OSError, match="Verknüpfung"):
+        plain_path(obscured)
     assert run_backup(tmp_path, data, "-Transfer").returncode != 0
     assert file_hashes(referent) == before
 

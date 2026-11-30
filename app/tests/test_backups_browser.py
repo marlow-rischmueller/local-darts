@@ -6,7 +6,7 @@ from test_ui_flows import edge, page, server  # noqa: F401
 pytestmark = pytest.mark.browser
 
 
-def test_backup_dialog_shows_generation_restore_hint_and_warning(page, server):
+def test_backup_dialog_shows_generation_restore_hint_and_warning(page, server, tmp_path):
     page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
       const realFetch = window.fetch;
       window.fetch = (url, ...args) => url === '/api/health'
@@ -18,7 +18,8 @@ def test_backup_dialog_shows_generation_restore_hint_and_warning(page, server):
     page.js("document.querySelector('#backups-open').click()")
     page.wait("document.querySelector('#backup-list li')?.textContent.includes('Geprüft')")
     assert page.js("document.querySelector('#backups-dialog').open") is True
-    assert "python -m localdarts.storage.restore" in page.js(
-        "document.querySelector('#backups-dialog code').textContent")
+    command = page.js("document.querySelector('#backups-dialog code').textContent")
+    assert "python -m localdarts.storage.restore" in command
+    assert f"--data-dir '{(tmp_path / 'data').resolve()}'" in command
     page.js("document.querySelector('#backups-close').click()")
     assert page.js("document.querySelector('#backups-dialog').open") is False

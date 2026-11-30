@@ -164,7 +164,8 @@ exit $LASTEXITCODE
     assert "Exitcode 23" in log_file.read_text(encoding="utf-8-sig")
 
 
-def test_start_passes_backup_paths_alongside_t5_log_file(tmp_path):
+@pytest.mark.parametrize("use_default_calibration", [False, True])
+def test_start_passes_backup_paths_alongside_t5_log_file(tmp_path, use_default_calibration):
     script = r"""
 Add-Type @'
 using System;
@@ -176,17 +177,30 @@ public class LocalDartsConsoleProcess : IDisposable {
     public void Dispose() {}
 }
 '@
-& START -DataRoot $args[0] -LogDir $args[1] -CalibrationDir $args[2]
+$env:USERPROFILE = $args[3]
+if ($args[4] -eq 'live') {
+    & START -DataRoot $args[0] -LogDir $args[1] -Live
+} else {
+    & START -DataRoot $args[0] -LogDir $args[1] -CalibrationDir $args[2]
+}
 exit $LASTEXITCODE
 """.replace("START", ps_literal(START))
-    live = tmp_path / "live501"
+    live = tmp_path / "custom" / "live501"
     logs = tmp_path / "logs"
-    calibration = tmp_path / "calibration" / "active"
-    result = powershell(tmp_path, script, live, logs, calibration)
+    profile = tmp_path / "profile"
+    calibration = (profile / "LocalDartsData" / "calibration" / "2026-11-06_abend"
+                   if use_default_calibration else tmp_path / "calibration" / "active")
+    for camera in ("S15", "S16", "S20"):
+        folder = calibration / camera
+        folder.mkdir(parents=True)
+        for name in ("board.json", "board_reference.png"):
+            (folder / name).touch()
+    result = powershell(tmp_path, script, live, logs, calibration, profile,
+                        "live" if use_default_calibration else "manual")
     assert_ok(result)
     args = result.stdout.splitlines()
     assert args[args.index("--data-dir") + 1] == str(live / "app")
-    assert args[args.index("--data-root") + 1] == str(tmp_path)
+    assert args[args.index("--data-root") + 1] == str(live.parent)
     assert args[args.index("--calibration-dir") + 1] == str(calibration)
     assert Path(args[args.index("--log-file") + 1]).parent == logs
 
