@@ -372,3 +372,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.10a: Codex Session `01a22e3d-03b1-76f3-b2c9-d27e50b332a6`, Test-Commit `5cfa25c`, Umsetzung uncommittet; 5h-Limit bis 22:57 → automatische Fortsetzung derselben Session.
 - **HW2 geplant 02.12.2026 abends** (E-110): Ablauf/Skript bis 02.12. nachmittags, vorher volle Suiten grün.
 - F3.10a Erstfassung `5cfa25c`/`3e7e89d`/`2850aef` (Count Up Vorschau, X01 bitgleich, 1047 Py/495 Node/28 Edge). Umbau auf Modulstruktur (E-111) läuft in derselben Session (Prompt `.local/prompts/f310a-impl-3.md`); danach Review 1.
+- 30.11. abends, AKTUELLE_HARDWARE (Nutzerbericht): Desktop-Verknüpfung Live-Start + U2-Oberfläche angesehen; Strg+C beendet den Server in der Konsole sauber (T5 bestätigt). UI-Rückmeldung → U3 (E-112).
