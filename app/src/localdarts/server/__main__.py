@@ -39,7 +39,7 @@ def _worker_calibration(command: list[str] | None) -> Path | None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m localdarts.server")
     parser.add_argument("--data-dir", type=Path, required=True)
-    parser.add_argument("--data-root", type=Path, help="Datenstamm mit backups/ und calibration/")
+    parser.add_argument("--data-root", type=Path, help="Gemeinsamer Datenstamm für Kalibrierung und Konfiguration")
     parser.add_argument("--calibration-dir", type=Path, help="Aktive Kalibrierung für die Sicherung")
     parser.add_argument("--config-file", type=Path, help="Serverkonfiguration für die Sicherung")
     parser.add_argument("--pre-update-backup", action="store_true", help="Offline sichern und beenden")
