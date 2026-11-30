@@ -5,6 +5,24 @@ import * as logic from "../../src/localdarts/server/static/logic.js";
 
 const { cameraRows, trackCameras, cameraOverall } = logic;
 
+test("Diagnoseaufnahmen sind beim Laden und ohne Capture-Verzeichnis gesperrt", () => {
+  const { diagnosticCaptureView } = logic;
+  assert.equal(diagnosticCaptureView(null).disabled, true);
+  const view = diagnosticCaptureView({ diagnostic_captures: true, available: false });
+  assert.equal(view.disabled, true);
+  assert.match(view.hint, /--test-data-dir/);
+});
+
+test("Diagnoseaufnahmen zeigen den Serverwert und den nächsten Durchgang", () => {
+  const { diagnosticCaptureView } = logic;
+  for (const enabled of [false, true]) {
+    const view = diagnosticCaptureView({ diagnostic_captures: enabled, available: true });
+    assert.equal(view.checked, enabled);
+    assert.equal(view.disabled, false);
+    assert.match(view.hint, /ab nächstem Spiel\/Durchgang/i);
+  }
+});
+
 test("bekannte Status in Klartext, FPS formatiert", () => {
   const live = { cameras: { cam2: { status: "FRISCH", fps: 29.96 }, cam1: { status: "SCHWARZ", fps: 0 } } };
   const rows = cameraRows(live, trackCameras({}, live, 1000), 1000);
