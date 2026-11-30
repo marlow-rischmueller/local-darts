@@ -1,3 +1,5 @@
+import { OUT_RULES } from "./logic.js";
+
 const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
 const TEAM_KEYS = ["A", "B", "C", "D"];
 const DEFAULT_TEAMS = ["A", "B", "A", "B", "C", "D", "C", "D"];
@@ -120,9 +122,11 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       if (i > 4) $(`player-choice-${i}`).hidden = !teamMode.checked;
     }
     $("lineup-legend").textContent = teamMode.checked ? "2–4 Teams mit je 1–2 Spielern" : "Spieler (1 bis 4)";
+    const preferred = availableSlots().some((i) => profiles.get(choice(i).value)?.archived === false);
     $("start-play").disabled = startBusy;
     $("start-last").disabled = startBusy;
-    $("start-preferred").disabled = startBusy || !availableSlots().some((i) => choice(i).value && !isBot(choice(i).value));
+    $("start-preferred").hidden = !preferred;
+    $("start-preferred").disabled = startBusy || !preferred;
   }
 
   function showTeamChoices(teams = [], players = []) {
@@ -403,7 +407,15 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   }
 
   async function refreshStart() {
-    const loaded = await loadCatalog();
+    const [loaded, last] = await Promise.all([
+      loadCatalog(),
+      api("GET", "/api/match-setup/last").catch(() => null),
+    ]);
+    const config = last?.code === 200 && last.data?.players?.length ? last.data : null;
+    $("last-setup").hidden = !config;
+    $("start-play").classList.toggle("primary", !config);
+    $("last-setup-summary").textContent = config
+      ? `${config.players.join(", ")} · ${config.start_score} · ${OUT_RULES[config.out_rule]}` : "";
     if (loaded) refreshChoices();
     $("profiles-open").disabled = false;
   }
