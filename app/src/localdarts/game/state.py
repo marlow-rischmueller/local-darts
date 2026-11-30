@@ -142,7 +142,7 @@ class GameState:
         segment = parse_segment(data["segment"])
         source = Source[data["source"]]
         self.current.darts.append(
-            DartView(
+            self.config.spec.dart_view_type(
                 dart_id=data["dart_id"],
                 slot=data["slot"],
                 visit_id=data["visit_id"],

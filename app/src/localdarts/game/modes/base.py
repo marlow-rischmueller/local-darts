@@ -30,12 +30,12 @@ class DartView:
     uncertain: bool
     corrected: bool = False
     score_after: int = 0
-    bust: bool = False
-    checkout: bool = False
     voided: bool = False
     corrected_position: tuple[float, ...] | None = None
     removed: bool = False
     effect: int | str | bool | None = field(default=None, metadata={"omit_none": True})
+
+    wire_fields: ClassVar[tuple[str, ...] | None] = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -71,21 +71,6 @@ class MatchView:
         return next(team["name"] for team in self.teams if self.current_player in team["players"])
 
 
-@dataclass(frozen=True, kw_only=True)
-class ScoreMatchView(MatchView):
-    """Kompatibilitätsfelder für die bereits veröffentlichten Punktestände."""
-
-    in_open: bool = False
-    legs: dict[str, int] = field(default_factory=dict)
-    sets: dict[str, int] = field(default_factory=dict)
-    leg_number: int | None = None
-    set_number: int | None = None
-    provisional_checkout: bool = False
-    provisional_bust: bool = False
-    out_rule: Enum | None = None
-    checkout_hint: tuple[str, ...] | None = None
-
-
 @dataclass
 class Visit:
     visit_id: str
@@ -96,24 +81,6 @@ class Visit:
     start_score: int = 0
     goal_reached: bool = False
     stopped: bool = False
-
-    @property
-    def checkout(self) -> bool:
-        """Kompatibilität für Aufrufer der früheren X01-Wertung."""
-        return self.goal_reached
-
-    @checkout.setter
-    def checkout(self, value: bool) -> None:
-        self.goal_reached = value
-
-    @property
-    def bust(self) -> bool:
-        return self.stopped
-
-    @bust.setter
-    def bust(self, value: bool) -> None:
-        self.stopped = value
-
 
 @dataclass(frozen=True)
 class RulesView:
@@ -183,6 +150,15 @@ class ConfigField:
 
 
 @dataclass(frozen=True)
+class FinishExample:
+    """Deterministische Aufnahmen im Standardspiel A gegen B für den Modusvertrag."""
+
+    visits: tuple[tuple[str, ...], ...]
+    winner: str | None = "A"
+    correction: str = "MISS"
+
+
+@dataclass(frozen=True)
 class ModeSpec:
     rules_version: str
     name: str
@@ -196,6 +172,7 @@ class ModeSpec:
     summary: tuple[str, ...]
     show_name_in_summary: bool = True
     view_type: type[MatchView] = MatchView
+    dart_view_type: type[DartView] = DartView
     required_event_fields: tuple[str, ...] = ()
     accept_legacy_default_fields: bool = False
     bot_throw: Callable | None = None
@@ -205,6 +182,7 @@ class ModeSpec:
     report_fields: Callable | None = None
     help_sections: tuple[tuple[str, str], ...] = ()
     help_example: tuple[str, ...] = ()
+    finish_example: FinishExample | None = None
 
     def defaults(self) -> dict:
         return {field.name: _wire(field.default) for field in self.fields}

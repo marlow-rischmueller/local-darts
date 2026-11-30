@@ -7,12 +7,12 @@ from dataclasses import dataclass, replace
 from itertools import accumulate, zip_longest
 from typing import Self
 
-from .base import ConfigField, ModeSpec, RulesView, ScoreMatchView, STATS_VERSION, Visit
+from .base import ConfigField, FinishExample, MatchView, ModeSpec, RulesView, STATS_VERSION, Visit
 from .base import counted_darts as _counted
 
 
 @dataclass(frozen=True, kw_only=True)
-class CountUpMatchView(ScoreMatchView):
+class CountUpMatchView(MatchView):
     round_number: int
     rounds: int
 
@@ -125,4 +125,5 @@ SPEC = ModeSpec(
         ("Korrektur", "Eine Feldkorrektur nach Spielende öffnet die letzte Aufnahme zur erneuten Bestätigung."),
     ),
     help_example=("T20, D25 und S25 ergeben zusammen 135 Punkte.",),
+    finish_example=FinishExample((("T20",),) + ((),) * 15),
 )

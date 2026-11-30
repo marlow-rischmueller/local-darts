@@ -493,7 +493,7 @@ async function send(build, lockKey, cooldownMs = 0) {
   } else if (res.code === 409 && d.reason === "resume_required") {
     show($("notice"), "Spiel muss zuerst fortgesetzt werden.");
   } else {
-    show($("notice"), `Abgelehnt: ${d.reason || d.detail || res.code}`);
+    show($("notice"), d.message || `Abgelehnt: ${d.reason || d.detail || res.code}`);
   }
   render();
   return res.code === 200;

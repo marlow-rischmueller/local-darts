@@ -767,6 +767,10 @@ class EventStore:
     def match_ids(self) -> tuple[str, ...]:
         return tuple(row[0] for row in self._read("SELECT match_id FROM matches ORDER BY rowid"))
 
+    def latest_match_id(self) -> str | None:
+        rows = self._read("SELECT match_id FROM matches ORDER BY rowid DESC LIMIT 1")
+        return rows[0][0] if rows else None
+
     def latest_match_config(self) -> dict | None:
         rows = self._read(
             "SELECT e.data_json FROM (SELECT match_id FROM matches ORDER BY rowid DESC LIMIT 1) AS latest "

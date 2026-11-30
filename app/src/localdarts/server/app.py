@@ -21,7 +21,9 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from localdarts.game import AbortMatch, ManualNext, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase
+from localdarts.game import (
+    AbortMatch, CorrectDart, ManualNext, Match, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase,
+)
 from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
@@ -70,8 +72,11 @@ def _parse_body(model, body: bytes):
         raise _invalid() from None
 
 
-def _envelope(status_code: int, status: str, reason: str, view: MatchView, report: dict | None = None) -> JSONResponse:
+def _envelope(status_code: int, status: str, reason: str, view: MatchView,
+              report: dict | None = None, *, message: str | None = None) -> JSONResponse:
     content = {"status": status, "reason": reason, "state": state_json(view)}
+    if message is not None:
+        content["message"] = message
     headers = None
     if report:
         status = "saved" if report["saved"] else "pending" if report.get("pending") else "not_saved"
@@ -222,7 +227,16 @@ class Matches:
             session = self._sessions.get(match_id)
             if session is None:
                 return _envelope(409, "REJECTED", "resume_required", self.view(match_id))
-            outcome = session.handle(body.to_command(self.clock()))
+            command = body.to_command(self.clock())
+            if isinstance(command, CorrectDart):
+                before = session.state()
+                if before.status is MatchStatus.BEENDET and self._reopening_blocked(match_id, session, command):
+                    return _envelope(
+                        409, "REJECTED", "match_reopen_blocked", before,
+                        message="Die Partie kann nicht wieder geöffnet werden. "
+                                "Es wurde eine neuere Partie gestartet oder eine andere Partie ist noch offen.",
+                    )
+            outcome = session.handle(command)
             view = session.state()
             code = _STATUS_CODES[outcome.status]
             if outcome.status == "ACCEPTED":
@@ -231,6 +245,15 @@ class Matches:
                 self.exports.request(match_id)
         reason = "not_saved" if outcome.status == "NOT_SAVED" else outcome.reason  # ohne Interna
         return _envelope(code, outcome.status, reason, view, self.exports.report_status(match_id))
+
+    def _reopening_blocked(self, match_id: str, session: GameSession, command: CorrectDart) -> bool:
+        # Aufruf unter demselben Lock wie Start und Wiederaufnahme.
+        if self.store.latest_match_id() == match_id and not self.store.unfinished_matches():
+            return False
+        # Nur ein Wechsel aus dem Endzustand ist gesperrt. Die Probe ändert die Sitzung nicht.
+        preview = Match.replay(session.events)
+        preview.handle(command)
+        return preview.status() is not MatchStatus.BEENDET
 
     def live_session(self, match_id: str) -> _LiveSession | None:
         session = self._sessions.get(match_id)

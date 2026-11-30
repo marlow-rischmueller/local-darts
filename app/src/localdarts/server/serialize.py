@@ -13,9 +13,10 @@ def to_json(value):
         return value.code
     if is_dataclass(value):
         members = fields(value)
-        if isinstance(value, MatchView) and value.wire_fields is not None:
+        wire_fields = getattr(value, "wire_fields", None)
+        if wire_fields is not None:
             by_name = {field.name: field for field in members}
-            members = (by_name[name] for name in value.wire_fields)
+            members = (by_name[name] for name in wire_fields)
         result = {}
         for field in members:
             item = getattr(value, field.name)
