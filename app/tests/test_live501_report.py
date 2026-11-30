@@ -2,10 +2,14 @@
 
 import json
 
+import pytest
+
 from helpers import driver
 from localdarts.game import CorrectDart, Match, parse_segment
+from localdarts.server import Settings, create_app
 from localdarts.server import report as report_module
-from test_server_support import client, clock, command, dart, new_match, next_visit, ok, wait_for_export  # noqa: F401
+from test_live_bridge import Spawner
+from test_server_support import client, clock, command, dart, make_client, new_match, next_visit, ok, wait_for_export  # noqa: F401
 
 
 def test_segment_only_correction_clears_previous_click_position():
@@ -45,6 +49,35 @@ def test_report_download_preserves_raw_corrected_and_append_only_audit(client, t
     stored = json.loads((tmp_path / "reports" / "report501.json").read_text(encoding="utf-8"))
     assert stored == report
     assert client.get("/api/matches/missing/report").status_code == 404
+
+
+@pytest.mark.parametrize("assignment", ["missing", "present", "present_equals", "invalid"])
+def test_report_references_worker_camera_assignment_in_download_and_export(tmp_path, assignment):
+    app_dir = tmp_path / "app"
+    target = tmp_path / "camera_assignment.json"
+    timestamp = "2026-11-30T10:00:00+00:00"
+    if assignment.startswith("present"):
+        target.write_text(json.dumps({"cameras": {"A": {"device_index": 1, "device_name": None,
+                                                         "source": "identity", "at": timestamp}}}), encoding="utf-8")
+    elif assignment == "invalid":
+        target.write_text("{", encoding="utf-8")
+    captures = tmp_path / "captures"
+    worker = ["fake-worker", f"--test-data-dir={captures}"] if assignment == "present_equals" else [
+        "fake-worker", "--test-data-dir", str(captures)]
+    app = create_app(Settings(data_dir=app_dir, live_worker=worker), live_spawn=Spawner())
+    with make_client(app) as client:
+        match_id = new_match(client, players=["A"], match_id="assignment")["match_id"]
+        response = client.get(f"/api/matches/{match_id}/report")
+        assert response.status_code == 200
+        report = response.json()
+        if assignment.startswith("present"):
+            assert report["camera_assignment"] == {"file": str(target), "at": timestamp}
+        else:
+            assert "camera_assignment" not in report
+        wait_for_export(client, match_id, "report")
+        saved = json.loads((app_dir / "reports" / f"{match_id}.json").read_text(encoding="utf-8"))
+        assert saved["match_id"] == match_id
+        assert saved.get("camera_assignment") == report.get("camera_assignment")
 
 
 def test_report_failure_does_not_claim_game_storage_failed(client, monkeypatch):
