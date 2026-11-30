@@ -23,6 +23,7 @@ def set_field(page, selector, value):
 def open_start(page, server, query=""):
     url = f"{server}/{query}"
     page.goto(url)
+    page.click("#new-game")
     page.wait(f"""location.href === {json.dumps(url)} &&
         !document.getElementById('start').hidden && !document.getElementById('profiles-open').disabled""")
 
@@ -75,6 +76,7 @@ def test_count_up_profile_start_correction_and_last_setup(page, server):
 
     page.click("#go-home")
     page.wait("document.querySelector('#last-setup-summary').textContent.includes('Count Up')")
+    page.click("#new-game")
     page.click("#start-last")
     replay = started_config(page, server)
     assert replay["match_id"] != first["match_id"]
@@ -100,6 +102,7 @@ def test_start_actions_prioritize_the_last_lineup_and_hide_unavailable_profile_r
     started_config(page, server)
 
     page.click("#go-home")
+    page.click("#new-game")
     page.wait("!document.getElementById('start').hidden && document.getElementById('start-last').getClientRects().length")
     assert page.js(visible_actions)[:2] == [["start-last", True], ["start-play", False]]
     assert page.js("""(() => {
@@ -361,7 +364,7 @@ def test_remove_inherited_guest_after_returning_with_new_501(page, server):
     assert copied["match_id"] != previous["match_id"]
     assert copied["players"] == ["Anna", "Ben"]
 
-    page.click("#abort")
+    page.open_game_menu("#abort")
     page.click("#confirm-yes")
     page.wait("!document.getElementById('new-501').hidden")
     page.click("#new-501")

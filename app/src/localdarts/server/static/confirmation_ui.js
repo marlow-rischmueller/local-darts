@@ -343,6 +343,14 @@ function renderMeta(meta) {
   // Während eines Schreibvorgangs zeigt das Kästchen bzw. Feld den Wert des Nutzers (seine Angabe ist unterwegs);
   // danach wieder den Serverstand.
   setFlag($("confirm-mode"), "checked", ui.modeWish ?? meta.mode);  // eigene Angabe unterwegs: kein Zurückspringen
+  const service = $("game-details");
+  if (meta.mode && service.dataset.testMode !== "true") {
+    service.hidden = false;
+    $("confirm-panel").open = true;
+    $("service-open").setAttribute("aria-expanded", "true");
+  }
+  service.dataset.testMode = String(meta.mode);
+  setFlag($("service-close"), "hidden", meta.mode);
   if (!busy()) {
     const throwChoice = $("confirm-throw");
     if (throwChoice.value !== meta.throwMode) {

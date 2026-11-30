@@ -44,8 +44,8 @@ def test_calibration_from_standby_with_confirmation_failure_activation_and_rollb
       };
     """)
     page.goto(server)
+    page.click("#overview-calibration")
     page.wait("document.querySelector('#calibration-status').getClientRects().length > 0")
-    page.click("#calibration-status > summary")
     page.wait("!document.querySelector('#calibration-capture').disabled")
 
     page.click("#calibration-capture")
@@ -61,11 +61,15 @@ def test_calibration_from_standby_with_confirmation_failure_activation_and_rollb
         "path": "/api/calibration/capture", "body": {"confirm_board_empty": True},
         "method": "POST", "marker": "1",
     }
+    page.click("#system-close")
+    page.click("#new-game")
     page.click("#start-play")
     page.wait("document.querySelector('#start-msg').textContent.includes('Kalibrierauftrag läuft')")
     page.js("document.querySelector('#start-msg').textContent = ''")
     page.click("#resume-list button")
     page.wait("document.querySelector('#start-msg').textContent.includes('Kalibrierauftrag läuft')")
+    page.click("#setup-back")
+    page.click("#overview-calibration")
     page.js("completeFit(false)")
     page.wait("document.querySelector('#calibration-job-list').textContent.includes('CV zu hoch')")
     assert page.js("document.querySelector('#calibration-activate').hidden")

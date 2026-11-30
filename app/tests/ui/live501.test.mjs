@@ -102,7 +102,8 @@ test("Zur Startseite lässt das Spiel laufen und bietet es als laufendes Spiel z
   assert.equal(home.hidden, false);
   await h.click("go-home");
   assert.equal(h.nodes.get("game").hidden, true);
-  assert.equal(h.nodes.get("start").hidden, false);
+  assert.equal(h.nodes.get("overview").hidden, false);
+  assert.equal(h.nodes.get("start").hidden, true);
   assert.equal(h.nodes.get("resume").hidden, false);
   assert.equal(h.nodes.get("resume-title").textContent, "Laufendes Spiel");
   assert.match(h.nodes.get("resume-list").textContent, /Fortsetzen.*A/);
@@ -126,8 +127,8 @@ for (const failure of [409, 503, "Netzfehler"]) {
     await list.children[0].children[0].listeners.click();
     assert.equal(h.requests.filter(({ url }) => url === "/api/matches?unfinished=true").length, 2);
     assert.equal(list.textContent, "Fortsetzen: Ben");
-    assert.match(h.nodes.get("start-msg").textContent, /konnte nicht fortgesetzt werden/);
-    assert.equal(h.nodes.get("start").hidden, false);
+    assert.match(h.nodes.get("overview-msg").textContent, /konnte nicht fortgesetzt werden/);
+    assert.equal(h.nodes.get("overview").hidden, false);
   });
 }
 

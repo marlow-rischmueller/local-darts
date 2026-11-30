@@ -198,6 +198,7 @@ test("Live-Status ist beim Verbinden auch ohne späteren Statuswechsel sichtbar"
   const ui = await liveHarness(state(), liveStatus({ ready: false, reason: "Kalibrierung Test fehlt" }),
     { initialLive: true });
   assert.deepEqual(ui.failures, []);
+  await ui.click("turn-details-toggle");
   assert.match(ui.text(), /Kalibrierung Test fehlt/);
 });
 
@@ -213,6 +214,7 @@ test("live-Nachricht zeigt Worker-Ausfall und lässt manuelle Eingabe nutzbar", 
   const body = JSON.parse(request.init.body);
   assert.equal(body.type, "record_dart");
   assert.equal(body.source, "MANUELL");
+  await ui.click("turn-details-toggle");
   assert.match(ui.text(), /Worker Testabsturz/);
 });
 
@@ -227,6 +229,7 @@ test("dart_verworfen ist sichtbar und verlangt manuelles Nachtragen", async () =
 
 test("Live-Wiederkehr aktualisiert den sichtbaren Status ohne state-Nachricht", async () => {
   const ui = await liveHarness(state(), liveStatus());
+  await ui.click("turn-details-toggle");
   await ui.message({ type: "live", live: liveStatus({ ready: false, reason: "Kamera Testausfall" }) });
   assert.match(ui.text(), /Kamera Testausfall/);
   await ui.message({ type: "live", live: liveStatus({ reason: "Kamera Testwiederkehr" }) });
@@ -237,6 +240,7 @@ test("Live-Wiederkehr aktualisiert den sichtbaren Status ohne state-Nachricht", 
 test("Neuverbindung ohne live-Nachricht verwirft den veralteten Live-Status", async () => {
   const ui = await liveHarness(state(), liveStatus({ reason: "Veralteter Testgrund bereit" }),
     { initialLive: true });
+  await ui.click("turn-details-toggle");
   assert.match(ui.text(), /Veralteter Testgrund bereit/);
   await ui.reconnect();
   assert.doesNotMatch(ui.text(), /Veralteter Testgrund bereit/);
@@ -244,6 +248,7 @@ test("Neuverbindung ohne live-Nachricht verwirft den veralteten Live-Status", as
 
 test("Neuverbindung zeigt den neu gesendeten Live-Status", async () => {
   const ui = await liveHarness(state(), liveStatus({ reason: "Alter Testgrund" }), { initialLive: true });
+  await ui.click("turn-details-toggle");
   await ui.reconnect();
   await ui.message({ type: "live", live: liveStatus({ ready: false, reason: "Neuer Testgrund" }) });
   assert.match(ui.text(), /Neuer Testgrund/);

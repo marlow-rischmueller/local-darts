@@ -94,7 +94,10 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   const teamChoice = (i) => field(startForm, `team${i}`);
   const availableSlots = () => teamMode.checked ? SLOTS : SLOTS.slice(0, 4);
   const editNotice = (message) => show($("profiles-msg"), message);
-  const startNotice = (message) => show($("start-msg"), message);
+  const startNotice = (message) => {
+    show($("start-msg"), message);
+    show($("overview-msg"), message);
+  };
   const avatar = (id) => icons.get(profiles.get(id)?.avatar)?.icon || "";
 
   const modeFor = (version = defaultMode) => catalog.get(version);
@@ -401,6 +404,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   async function start(mode) {
     if (startBusy) return;
     startBusy = true;
+    $("overview-last").disabled = true;
     syncChoices();
     startNotice("");
     for (const slot of SLOTS) showSlotError(slot);
@@ -471,8 +475,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       startNotice("Keine Verbindung zum Server.");
     } finally {
       startBusy = false;
+      $("overview-last").disabled = false;
       syncChoices();
-      if (cancelled) $("start-play").focus();
+      if (cancelled) ($("overview").hidden ? $("start-play") : $("overview-last")).focus();
     }
   }
 
@@ -504,6 +509,12 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       }
     });
     $("start-last").addEventListener("click", () => start("last"));
+    $("overview-last").addEventListener("click", async () => {
+      await start("last");
+      if (!$("overview").hidden && SLOTS.some((slot) => !$("profile-error-" + slot).hidden)) {
+        $("new-game").click();
+      }
+    });
     $("start-preferred").addEventListener("click", () => start("preferred"));
     $("profiles-open").addEventListener("click", openEditor);
     $("profiles-close").addEventListener("click", () => $("profiles-dialog").close());
@@ -542,6 +553,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     if (mode?.show_name_in_summary) parts.unshift(modeLabel(mode));
     const rules = parts?.join(" · ") ?? (config && legacySummary(config));
     $("last-setup-summary").textContent = config ? `${config.players.join(", ")} · ${rules}` : "";
+    $("overview-last").hidden = !config;
+    $("new-game").classList.toggle("primary", !config);
+    show($("overview-last-summary"), $("last-setup-summary").textContent);
     if (loaded) refreshChoices();
     $("profiles-open").disabled = false;
   }
@@ -554,5 +568,5 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     return true;
   }
 
-  return { setup, loadModes, modeFor, refreshStart, refreshCardAvatars, avatar };
+  return { setup, loadModes, modeFor, modes: () => [...catalog.values()], refreshStart, refreshCardAvatars, avatar };
 }
