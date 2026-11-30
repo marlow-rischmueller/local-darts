@@ -163,7 +163,13 @@ export function viewModel(state, previousState = null, live = null, capabilities
       ...(average ? { average } : {}),
     };
   });
-  const mine = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id);
+  const allDarts = s.darts || [];
+  let shownVisit = s.current_visit_id;
+  // Nach Spielende kann die Schlussaufnahme leer sein (z. B. Count Up): dann die letzte Aufnahme mit Darts zur Korrektur zeigen.
+  if (!running && !allDarts.some((d) => d.visit_id === shownVisit && !d.removed)) {
+    shownVisit = [...allDarts].reverse().find((d) => !d.removed)?.visit_id ?? shownVisit;
+  }
+  const mine = allDarts.filter((d) => d.visit_id === shownVisit);
   const slots = [1, 2, 3].map((n) => {
     const d = mine.find((x) => !x.removed && x.slot === n);
     if (!d) {
@@ -181,7 +187,7 @@ export function viewModel(state, previousState = null, live = null, capabilities
     };
   });
   // The effective visit result comes from the engine, including Bust/In rules.
-  const sum = Number.isFinite(display.visit_points)
+  const sum = shownVisit === s.current_visit_id && Number.isFinite(display.visit_points)
     ? display.visit_points
     : slots.reduce((acc, x) => acc + (x.voided ? 0 : segmentValue(x.segment)), 0);
   return {
