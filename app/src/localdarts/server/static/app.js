@@ -1,6 +1,6 @@
 import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
-import { createProfileUI, readRules } from "./profiles_ui.js";
+import { createProfileUI, readRules, syncSegments } from "./profiles_ui.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
   sequenceRunning, startSequence, claimClick, OWNER_GESTURE, OWNER_CLICK,
@@ -1766,6 +1766,8 @@ function openDisplay() {
   $("opt-font").value = String(displayOptions.fontPercent);
   $("opt-contrast").checked = displayOptions.highContrast;
   $("opt-motion").value = displayOptions.reducedMotion === null ? "auto" : displayOptions.reducedMotion ? "on" : "off";
+  syncSegments($("opt-font"));
+  syncSegments($("opt-motion"));
   $("display-dialog").showModal();
 }
 
@@ -1828,6 +1830,7 @@ async function loadResumable() {
 }
 
 async function main() {
+  for (const select of document.querySelectorAll("#new .opts select, #profile-form .profile-prefs select")) syncSegments(select);
   setupHelpAndDisplay();
   setupCalibration();
   setupDiagnosticCaptures();
