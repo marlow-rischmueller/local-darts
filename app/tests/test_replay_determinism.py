@@ -1,6 +1,7 @@
 """Replay: `Match.replay(match.events)` ergibt denselben Zustand (Schnittstelle, GAME-004/009/010)."""
 
 import dataclasses
+import hashlib
 import json
 
 import pytest
@@ -14,7 +15,25 @@ from helpers import (
     solo_at_rest,
 )
 from localdarts.game.match import Match
-from localdarts.game.state import BoardState
+from localdarts.game.state import BoardState, GameState
+from localdarts.game.stats import match_statistics
+from localdarts.server.serialize import state_json
+
+
+def test_legacy_singles_replay_has_identical_events_states_and_statistics():
+    game = GameDriver(rich_config())
+    rich_scenario(game)
+    events = game.match.events
+    fold = GameState(rich_config())
+    snapshots = []
+    for index, event in enumerate(events, start=1):
+        fold.apply(event)
+        snapshots.append([
+            event.to_dict(), state_json(Match.replay(events[:index]).state()), match_statistics(fold),
+        ])
+    # Die 45 synthetischen Ereignisse samt Präfix-Replays stammen aus 513da86.
+    encoded = json.dumps(snapshots, separators=(",", ":")).encode()
+    assert hashlib.sha256(encoded).hexdigest() == "5adb472cdc87a49c47cd7727ef72402b9c72c4c334274e09011923b56f47c591"
 
 
 def test_rep_01_replay_of_fresh_match():
