@@ -6,13 +6,18 @@ import json
 import os
 import shutil
 import threading
+from datetime import datetime
 
 import numpy as np
 import pytest
 
+from localdarts_vision import live
 from localdarts_vision.calibration import CalibrationError
 from localdarts_vision.calibration import fit_cli
-from test_live_worker import CAMERAS, FakeSource, calibration_dir, isolated, make_worker, wait_until
+from test_live_worker import CAMERAS, EMPTY, SEED, FakeSource, calibration_dir, isolated, make_worker, wait_until
+from machine_helpers import render_all
+
+FIRST_CAMERA = next(iter(CAMERAS))
 
 
 def write_camera(start, out, *, normal=1.5, cv=1.5, image=1.8):
@@ -95,7 +100,7 @@ def test_motion_aborts_without_fit_or_activation(setup, monkeypatch):
 def test_failed_fit_reports_each_camera_without_switching(setup, monkeypatch, failure):
     root, old, pointer, start = setup
     previous = pointer.read_bytes()
-    bad = CAMERAS[0]
+    bad = FIRST_CAMERA
 
     def fit(*, camera, images, start, out, confirm_board_empty):
         assert confirm_board_empty is True
@@ -141,7 +146,8 @@ def test_fit_keeps_source_and_control_running_and_pauses_detection(setup, monkey
         worker.send(type="rearm", binding=1, context={"match_id": "test"})
         worker.send(type="activate_calibration", request_id="busy", dir=old.name)
         assert result(worker, "busy", "calibration_activated")["ok"] is False
-        worker.source.push(10., images(10))
+        ready_frames = render_all(EMPTY, SEED, 10)
+        worker.source.push(10., ready_frames)
         worker.settle()
         assert not any(m["type"] in ("dart", "board") or m.get("ready") for m in worker.messages())
         assert worker.source.started and not worker.source.stopped
@@ -150,6 +156,36 @@ def test_fit_keeps_source_and_control_running_and_pauses_detection(setup, monkey
     answer = result(worker, "capture")
     assert answer["ok"] is True and (root / answer["dir"]).is_dir()
     assert pointer.read_bytes() == previous
+    for at in (11., 12.):
+        worker.source.push(at, ready_frames)
+        worker.settle()
+    assert wait_until(lambda: any(m["ready"] for m in worker.messages("status")),
+                      "Erkennung nach Fit", timeout=5)
+    worker.send(type="standby", binding=2)
+    worker.send(type="activate_calibration", request_id="activate", dir=answer["dir"])
+    assert result(worker, "activate", "calibration_activated")["ok"] is True
+    assert json.loads(pointer.read_bytes()) == manifest(root / answer["dir"])
+
+
+def test_capture_refuses_existing_timestamp_folder(setup, monkeypatch):
+    root, old, pointer, start = setup
+
+    class FixedClock:
+        @staticmethod
+        def now():
+            return datetime(2026, 11, 30, 12, 34, 56)
+
+    monkeypatch.setattr(live, "datetime", FixedClock)
+    existing = root / "2026-11-30_123456"
+    existing.mkdir()
+    marker = existing / "marker"
+    marker.write_bytes(b"vorhanden")
+    worker = start()
+    worker.send(type="calibrate", request_id="capture", confirm_board_empty=True)
+    answer = result(worker, "capture")
+    assert answer["ok"] is False and "existiert bereits" in answer["reason"]
+    assert list(existing.iterdir()) == [marker] and marker.read_bytes() == b"vorhanden"
+    assert set(root.iterdir()) == {old, pointer, existing}
 
 
 @pytest.mark.parametrize("confirmation", [{}, {"confirm_board_empty": 1}, {"confirm_board_empty": False}])
@@ -216,12 +252,12 @@ def test_activation_failure_preserves_pointer_and_loaded_calibration(setup, tmp_
     root, old, pointer, start = setup
     candidate = (tmp_path if problem == "foreign" else root) / "kandidat"
     for camera in CAMERAS:
-        if problem != "missing-camera" or camera != CAMERAS[0]:
+        if problem != "missing-camera" or camera != FIRST_CAMERA:
             write_camera(old / camera / "board.json", candidate / camera)
     if problem == "missing-report":
-        (candidate / CAMERAS[0] / "fit-report.json").unlink()
+        (candidate / FIRST_CAMERA / "fit-report.json").unlink()
     if problem == "bad-png":
-        (candidate / CAMERAS[0] / "board_reference.png").write_bytes(b"not a PNG")
+        (candidate / FIRST_CAMERA / "board_reference.png").write_bytes(b"not a PNG")
     if problem == "replace":
         def fail(_source, _destination):
             raise OSError("replace fehlgeschlagen")
