@@ -119,6 +119,57 @@ h2 { font-size: var(--type-heading); line-height: 1.2; }
 #backups-open.backup-failed { color: var(--warn); }
 #backups-dialog { overflow-wrap: anywhere; }
 
+.icon {
+  width: 1.3em; height: 1.3em; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.brand, #header-menu { display: inline-flex; align-items: center; gap: var(--space-1); }
+.brand .icon { color: var(--accent); }
+#overview, #stopped { width: min(100%, 70rem); margin-inline: auto; padding-block: var(--space-3); }
+.overview-play, .overview-card, .stopped-card {
+  background: var(--panel); border-radius: var(--radius-card); box-shadow: var(--shadow-card);
+  padding: var(--space-2);
+}
+.overview-play {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-2);
+  padding: var(--space-3); border-inline-start: 4px solid var(--accent-fill);
+  margin-block: var(--space-2);
+}
+.overview-play h2 { font-size: 1.55em; }
+.overview-play h2, .overview-card h2 { margin: 0 0 var(--space-1); }
+.overview-play p, .overview-card p { margin: 0 0 var(--space-1); }
+.overview-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.overview-actions button, .overview-card button, .overview-footer button, .menu-items button { min-height: 2.5em; }
+.overview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.overview-system { grid-column: span 2; }
+.overview-system button {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-half) var(--space-1);
+  width: 100%; text-align: start;
+}
+.overview-system button + button { margin-top: var(--space-half); }
+.system-state { display: inline-flex; align-items: center; gap: var(--space-half); font-size: .875em; color: var(--dim); }
+.system-state::before { content: ""; inline-size: .55em; block-size: .55em; border-radius: 50%; background: currentColor; flex: none; }
+.system-state[data-tone="ok"] { color: var(--ok); }
+.system-state[data-tone="warn"] { color: var(--warn); }
+.system-state[data-tone="bad"] { color: var(--bad); }
+.overview-footer { display: flex; justify-content: end; margin-top: var(--space-2); }
+.stopped-card { max-width: 40rem; margin: min(18vh, 8rem) auto 0; padding: var(--space-4); }
+.stopped-card p { margin: 0; color: var(--dim); }
+.menu-items { display: grid; gap: var(--space-1); margin-block-end: var(--space-2); }
+#history-list { list-style: none; padding: 0; }
+#history-list li { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-1); }
+#calibration-home { display: grid; gap: var(--space-1); margin-block-end: var(--space-2); }
+@media (max-width: 670px) {
+  .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
+  .overview-system { grid-column: auto; }
+}
+@media (max-width: 500px) {
+  #overview { padding-block: var(--space-2); }
+  .overview-card, .overview-play { padding: var(--space-1); }
+  .overview-card h2 { font-size: 1.065em; }
+  .overview-system { grid-column: 1 / -1; }
+}
+
 /* Segmente mit nativer Radio-Tastatursteuerung. */
 .segment-source { display: none !important; }
 .segment-source[hidden] + .segment-field { display: none; }
