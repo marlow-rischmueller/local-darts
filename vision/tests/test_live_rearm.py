@@ -389,6 +389,8 @@ def test_rearm_matches_unconfirmed_process_start_after_standby(
     machine = SpyMachine.instances[-1]
     assert machine is not machine_a
     fresh_worker = fresh(monkeypatch)
+    # F3.6a: Vergleichs-Worker meldet dieselbe geladene Kalibrierung wie der Prozessstart.
+    fresh_worker._calibration = worker.messages("status")[-1]["calibration"]
     at = first_tick * DT
     fresh_worker._source = SimpleNamespace(status=lambda: CAM_OK, frame_metadata=lambda: metadata_at(at))
     send(fresh_worker, "reset_visit", 4, visit_id="B")
