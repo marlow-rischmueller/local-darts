@@ -363,3 +363,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Verifikation `6c597d1` App-Suite mit Echtdaten: 2269 bestanden, 5 Skip, 4 rot (Standby-Feldliste ohne `calibration_job`/`previous_calibration_dir`; Sichtbarkeitstest zählte Inhalt eingeklappter `details`) → Testanpassungen adcdc45, Dateien 11/11 und 6/6; Node 488.
 - F3.5b1: Codex `f24cfa6`/`338f6d0` (Session `01a22d63-5491-75a1-a6ea-8ae6628c6ea2`), Review 1 (`01a22d70-3785-7790-b278-2cb937c70fad`) → `81531e3`/`bbfabaf`, Manager-Diff; Rearm-Vergleich ignoriert `metrics` (`3d08ee6`). Kamera/Health/Live-Vision 987+5→ alle grün nach Anpassung. **Merge `4c7785a`** (E-107).
 - Vision-Suite `61b47a1` mit Echtdaten: 4881 bestanden, 3 Skip, 4 xfail, 1 rot = eigener W2-Test (Rennen: Bilder vor Auftragsannahme) → synchronisiert 97d6d38, 6×22 grün.
+- App-Suite `61b47a1`: 2278 bestanden, 5 Skip, 3 rot (Standby-Feldliste ohne `metrics`/`server_metrics`) → Testanpassung 2030cfc; Node 490.
