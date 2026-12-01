@@ -392,3 +392,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.10e1 integriert **`fa61bc9`** (E-119, Review ja). Nächstes: F3.10e2 (Killer, Gotcha, Elimination).
 - F3.10e2 integriert **`d917c06`** (E-120). Nächstes: F3.10f Ausbullen manuell, F3.10g Turnier.
 - F3.10f integriert **`16ef8b1`** (E-121). Nächstes: F3.10g Turnier.
+- F3.10g Turnier: Codex `ba8a248`…`caa7a11` (Session `01a230d4-7940-7af0-8214-533c83b14eb9`, Schema 3→4 additiv), Review 1 (`01a230f1-9aeb-7440-b01b-06f32077a450`) nein: B1 Siegerkorrektur Halbfinale nach 2. Halbfinale blockiert, B2 Gastname U+0085 blockiert Backups, W1 WAL-Test; R1 Restrisiko. Nachbesserung läuft.
