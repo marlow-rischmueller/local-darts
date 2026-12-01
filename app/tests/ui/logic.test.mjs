@@ -68,6 +68,14 @@ test("nach leerer Schlussaufnahme zählt die Moduswertung der sichtbaren Darts",
   assert.equal(vm.visit.sum, 3);
 });
 
+test("die Aufnahme eines ausgeschiedenen Spielers zeigt die Weitergabe an", () => {
+  const vm = viewModel(state({
+    rules_version: "bobs-27-v1", mode: "MANUELL",
+    presentation: { turn_instruction: "Ausgeschieden. Mit „Nächster Spieler“ weitergeben." },
+  }));
+  assert.equal(vm.turnInstruction, "Ausgeschieden. Mit „Nächster Spieler“ weitergeben.");
+});
+
 test("Nach Entfernen eines Bot-Darts bleiben alle aktiven Bot-Darts sichtbar", () => {
   const darts = [
     dart(0, "S1", { dart_id: "d1", source: "BOT", removed: true }),

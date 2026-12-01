@@ -33,8 +33,8 @@ def test_one_double_value_per_hit_and_no_hit_penalty():
     for target in range(4, 7):
         assert match.view.presentation["goal"] == f"D{target}"
         match.advance()
-        if target <= 5:
-            match.advance()
+        assert match.view.current_player == "B"
+        match.advance()
     assert match.view.scores == {"A": 3, "B": -3}
     assert match.view.status is MatchStatus.LAEUFT and match.view.current_player == "A"
     assert match.view.presentation["goal"] == "D7"
@@ -112,7 +112,31 @@ def test_correction_before_next_dart_reinstates_player_in_the_correct_round():
     assert match.view.current_player == "A" and match.view.presentation["goal"] == "D6"
 
 
-def test_changed_elimination_with_later_darts_flags_conflict_without_reassigning_targets():
+def test_correcting_elimination_preserves_confirmed_empty_visit_of_other_player():
+    match = game()
+    for target in range(1, 5):
+        match.advance()
+        if target == 1:
+            match.play("D1")
+        match.advance()
+    miss = match.play("MISS")
+    match.advance()
+    b_visit = match.view.current_visit_id
+    assert match.view.scores == {"A": -3, "B": 11}
+    match.advance()
+    a_visit = match.view.current_visit_id
+    assert match.view.scores == {"A": -3, "B": 1}
+    assert match.correct(miss.dart_id, "D5").status == "ACCEPTED"
+    assert match.view.scores == {"A": 17, "B": 1}
+    assert match.view.visit_phases[b_visit] is VisitPhase.FINAL
+    assert match.view.current_visit_id == a_visit
+    assert match.view.current_player == "A" and match.view.presentation["goal"] == "D6"
+    assert Match.replay(match.match.events).state() == match.view
+    match.advance()
+    assert match.view.current_player == "B" and match.view.presentation["goal"] == "D6"
+
+
+def test_eliminated_player_keeps_turn_and_only_own_darts_change_on_reinstatement():
     match = game()
     for target in range(1, 5):
         match.advance()
@@ -122,16 +146,24 @@ def test_changed_elimination_with_later_darts_flags_conflict_without_reassigning
     match.advance()
     match.play("D5")
     match.advance()
-    later = match.play("D6")
+    assert match.view.current_player == "A"
+    assert match.view.presentation["cards"]["A"]["detail"] == "Ausgeschieden"
+    assert "Nächster Spieler" in match.view.presentation["turn_instruction"]
+    ignored = match.play("D6")
+    assert (ignored.effect, ignored.voided, ignored.score_after) == (0, True, -3)
+    match.advance()
+    assert match.view.scores["A"] == -3
+    b_dart = match.play("D6")
+    assert b_dart.effect == 12
     assert match.correct(miss.dart_id, "D5").status == "ACCEPTED"
-    assert match.view.status is MatchStatus.HISTORISCH_KONFLIKT
-    assert match.view.visit_phases[miss.visit_id] is VisitPhase.HISTORISCH_KONFLIKT
-    assert match.view.darts[-1] == later
-    assert match.next_player().reason == "historischer_konflikt"
+    assert match.view.status is MatchStatus.LAEUFT
+    rescored = next(dart for dart in match.view.darts if dart.dart_id == ignored.dart_id)
+    assert (rescored.effect, rescored.voided, rescored.score_after) == (12, False, 29)
+    assert match.view.darts[-1] == b_dart
+    assert match.view.current_player == "B" and match.view.presentation["goal"] == "D6"
     assert Match.replay(match.match.events).state() == match.view
     assert match.correct(miss.dart_id, "MISS").status == "ACCEPTED"
-    assert match.view.status is MatchStatus.LAEUFT
-    assert match.view.current_player == "B" and match.view.presentation["goal"] == "D6"
+    assert match.view.darts[-2:] == (ignored, b_dart)
 
 
 @pytest.mark.parametrize("value", [-1, 2, True, "1", None])
