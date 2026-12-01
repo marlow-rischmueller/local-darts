@@ -798,3 +798,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Grenze, nur Eingabeschutz. Verworfen: 8 (Anzeige-Grenze, Nutzer will Liste/Rotation stattdessen).
 - Swiss nach LoL-Worlds-Art (Bilanzgruppen, W/L-Schwellen). Mehrere Boards/Zeitplan nur als Idee (Spezifikation „Ideen für später“).
 - Ersetzt E-127 (5–8 Spieler entfällt). Merge nach HW2.
+
+## E-130 (01.12.2026, Manager auf Nutzerfrage): F3.11 vor HW2 teilweise integrieren
+- A (nur UI, Manager-Diff, Edge 83/83) jetzt gemergt `e268d53`. B nur bei Review ohne schweren Befund und grünen App-/Vision-Suiten bis Mi 02.12. 12:00,
+  dann optionaler HW2-Punkt C11 (Ausbullen mit Kamera, grobe Plausibilität; Messschieber-Abnahme RULE-004 später). C/D nach HW2. Prüfmenge HW2 Teil B unverändert.
+- Verworfen: alles vor HW2 (zu wenig Prüfzeit), nichts vor HW2 (Nutzer möchte mittesten).
