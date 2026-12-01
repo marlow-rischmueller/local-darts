@@ -74,9 +74,8 @@ export function readRules(form) {
   };
 }
 
-function option(value, label) {
-  const row = document.createElement("option");
-  row.textContent = label;
+function option(el, value, label) {
+  const row = el("option", "", label);
   row.value = value;
   return row;
 }
@@ -95,7 +94,7 @@ export function syncModeRules(form) {
 export function buildModeRules(form, prefix, container, modes, defaultMode, el) {
   const select = field(form, "rules_version");
   select.replaceChildren(...modes.map((mode) => {
-    const item = option(mode.rules_version, modeLabel(mode));
+    const item = option(el, mode.rules_version, modeLabel(mode));
     item.defaultSelected = mode.rules_version === defaultMode;
     return item;
   }));
@@ -114,7 +113,7 @@ export function buildModeRules(form, prefix, container, modes, defaultMode, el) 
       if (spec.choices) {
         input.id = `${group.id}-${spec.name}`;
         input.replaceChildren(...spec.choices.map(({ value, label }) => {
-          const item = option(value, label);
+          const item = option(el, value, label);
           item.defaultSelected = value === spec.default;
           return item;
         }));
@@ -175,6 +174,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   const selectedMode = () => modeFor(field(startForm, "rules_version").value);
 
   function syncRuleOptions(form) {
+    if (!forms.has(form)) return;
     syncModeRules(form);
     if (form === startForm) {
       const teamsAllowed = selectedMode()?.teams !== false;
@@ -253,7 +253,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     for (const [index, slot] of SLOTS.entries()) {
       const select = teamChoice(slot);
       const membership = teams.findIndex((team) => team.players.includes(players[index]));
-      select.replaceChildren(...TEAM_KEYS.map((key, i) => option(key, teamNames[i])));
+      select.replaceChildren(...TEAM_KEYS.map((key, i) => option(el, key, teamNames[i])));
       select.value = TEAM_KEYS[membership] ?? DEFAULT_TEAMS[index];
       syncSegments(select, true);
     }
@@ -280,15 +280,15 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     for (const [index, i] of SLOTS.entries()) {
       const select = choice(i);
       const value = values[index];
-      const options = [option("", "Gast"), ...active.map((row) => option(row.profile_id, row.name))];
+      const options = [option(el, "", "Gast"), ...active.map((row) => option(el, row.profile_id, row.name))];
       if (value && !isBot(value) && !activeIds.has(value)) {
         const name = profiles.get(value)?.name;
-        options.push(option(value, name ? `${name} (archiviert)` : "Gewähltes Profil"));
+        options.push(option(el, value, name ? `${name} (archiviert)` : "Gewähltes Profil"));
       }
       if (botsAllowed) {
         const bots = el("optgroup");
         bots.label = "Bot hinzufügen";
-        bots.replaceChildren(...BOT_LEVELS.map((level) => option(`bot:${level}`, `Bot ${level}`)));
+        bots.replaceChildren(...BOT_LEVELS.map((level) => option(el, `bot:${level}`, `Bot ${level}`)));
         options.push(bots);
       }
       select.replaceChildren(...options);
@@ -312,10 +312,10 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   }
 
   function refreshEditor(id) {
-    editor.replaceChildren(option("", "Neues Profil"), ...[...profiles.values()].map((row) =>
-      option(row.profile_id, row.archived ? `${row.name} (archiviert)` : row.name)));
+    editor.replaceChildren(option(el, "", "Neues Profil"), ...[...profiles.values()].map((row) =>
+      option(el, row.profile_id, row.archived ? `${row.name} (archiviert)` : row.name)));
     field(editForm, "avatar").replaceChildren(...[...icons.values()].map((row) =>
-      option(row.key, `${row.icon} ${row.label}`)));
+      option(el, row.key, `${row.icon} ${row.label}`)));
     editor.value = profiles.has(id) ? id : "";
     showEditProfile();
   }
