@@ -4,6 +4,7 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 `docs/archiv/TASKS-bis-2026-11-22.md`. Status: `OFFEN`, `VORBEREITET`, `IMPL`, `REVIEW`, `FERTIG`, `BLOCKIERT`.
 
 ## Aktiv
+- **F3.11 (Stand 01.12. abends, PAUSE auf Nutzerwunsch):** A gemergt; B fertig auf Branch (Merge nach HW2); C Tests `0eeb88a`, Umsetzung offen; X (X01 freier Startwert 2–100001/Handicap) und D1/D1+/D2/D3 offen. Spezifikation `docs/pakete/F3.11-…md`.
 | ID | Ziel | Klasse | Abhängig | Status |
 |---|---|---|---|---|
 | B0.3 | Ausgangswerte volle Suiten + Testliste | Normal | – | FERTIG (`.local/baseline-2026-11-22/`) |

@@ -418,3 +418,13 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - E-132: D1+ freigegeben, neues Paket X (X01 freier Startwert/Handicap) zwischen C und D.
 - F3.11 B Fix B3/B4 `5fa9143`/`dbc58db`/`003052a` Manager-Diff ok → B fertig auf Branch, Merge nach HW2. C gestartet `feature/f311c-spielerzahl` (gestapelt auf B). App-Suite Hauptlinie (mit A) läuft parallel zu Codex (Abweichung von E-46 wegen HW2-Termin; rote Browsertests einzeln wiederholen).
 - **Codex-Wochenlimit bis 07.12.2026 12:49** (E-87). C: nur Tests `0eeb88a` (Session `01a232f1-5c57-7420-bb22-fd96f6c934eb`), Worktree sauber. Stand gesichert; Nutzer entscheidet über Claude-Subagenten (E-77) für C, X, D.
+
+### PAUSE 01.12.2026 abends (Nutzerwunsch) – Wiedereinstieg hier
+- Hauptlinie `feature/mvp-auto-x01`: Software komplett + F3.11 A (`e268d53`). Für HW2 gilt dieser Stand. App-Suite auf diesem Stand: `.local/verify-hw2/app6.txt`
+  (lief zum Pausenzeitpunkt noch, parallel zu Codex gestartet; Ergebnis prüfen, rote Browsertests einzeln wiederholen). Vision unverändert grün (`vision2.txt`).
+- Branches (gestapelt): `feature/f311a-reihenfolge` (gemergt, löschbar nach Prüfung) → `feature/f311b-ausbullen-auto` `003052a` (fertig, Merge nach HW2 + App-Suite)
+  → `feature/f311c-spielerzahl` `0eeb88a` (nur Tests; Worktree `.local/worktrees/f310c` steht auf diesem Branch, sauber).
+- Offen: C Umsetzung (Prompt `.local/prompts/f311c-impl-1.md`), X, D1/D1+/D2/D3 (Spezifikation `docs/pakete/F3.11-…md`, E-129–E-132).
+- Codex-Wochenlimit bis 07.12. 12:49 (Session C `01a232f1-5c57-7420-bb22-fd96f6c934eb`). **Nutzerentscheidung offen:** warten oder Claude-Subagenten (E-77).
+- Wartet auf Nutzer: Regelblatt-Freigabe (`.local/berichte/Regelblaetter-Freigabe.html`), „HW2 bereit“ (Mi 02.12. abends, Checkliste `.local/hw2/checkliste.html`).
+- Berichte: `.local/berichte/Zwischenbericht-2026-12-01-abend.html`, Plan `.local/berichte/Plan-Ausbullen-Spieler-Turnier.html` (freigegeben).
