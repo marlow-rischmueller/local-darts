@@ -1,3 +1,5 @@
+import { orderBullOffLineup } from "./bull-off.js";
+import { openBullOff } from "./bull-off-ui.js";
 import { modeLabel } from "./modes/index.js";
 import { legacySummary, readLegacyRules, writeLegacyRules } from "./modes/x01.js";
 
@@ -86,6 +88,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   let defaultMode;
   let modesRequest = null;
   let teamNames = TEAM_KEYS.map((key) => `Team ${key}`);
+  let bullOff = null;
   // Unverändert übernommene Gastplätze behalten den gespeicherten Namen, auch wenn er leer ist.
   const savedGuests = new Map();
 
@@ -228,6 +231,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     $("start-last").disabled = startBusy;
     $("start-preferred").hidden = !preferred;
     $("start-preferred").disabled = startBusy || !preferred;
+    syncBullOff();
   }
 
   function showTeamChoices(teams = [], players = []) {
@@ -361,6 +365,45 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     return name || savedGuests.has(slot) ? { slot, guest_name: name } : null;
   }
 
+  function selectedLineup() {
+    const places = availableSlots().map(selectedPlace).filter(Boolean);
+    return { places, teams: teamMode.checked ? selectedTeams(places) : undefined };
+  }
+
+  function validTeamLineup(teams) {
+    return teams.length >= 2 && teams.every((team) => team.players.length <= 2);
+  }
+
+  function clearBullOff() {
+    bullOff = null;
+    show($("bull-off-summary"), "");
+  }
+
+  function syncBullOff() {
+    const lineup = selectedLineup();
+    const emptyGuest = lineup.places.some((place) => place.guest_name?.trim() === "");
+    $("bull-off-open").hidden = emptyGuest || (lineup.teams ? !validTeamLineup(lineup.teams) : lineup.places.length < 2);
+    $("bull-off-open").disabled = startBusy;
+    if (bullOff && bullOff.lineup !== JSON.stringify(lineup)) clearBullOff();
+  }
+
+  function beginBullOff() {
+    if ($("bull-off-open").hidden || startBusy || $("bull-off-dialog").open) return;
+    const lineup = selectedLineup();
+    const participants = new Map(lineup.teams
+      ? lineup.teams.map(({ name }) => [name, name])
+      : lineup.places.map(({ slot, guest_name, profile_id, bot_level }) => [
+        slot, guest_name?.trim() || profiles.get(profile_id)?.name
+          || (bot_level ? `Bot ${bot_level} (Platz ${slot})` : `Spieler ${slot}`),
+      ]));
+    clearBullOff();
+    openBullOff({ $, el, participants, onApply(order) {
+      bullOff = { order, lineup: JSON.stringify(lineup) };
+      const names = order.map((id) => participants.get(id)).join(" → ");
+      show($("bull-off-summary"), `Startreihenfolge · ${names}`);
+    } });
+  }
+
   function applyLast(config) {
     const savedProfiles = config.profiles || {};
     const savedBots = config.bots || {};
@@ -413,14 +456,20 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     let cancelled = false;
     try {
       let rules = mode === "preferred" ? {} : readRules(startForm);
-      let places = availableSlots().map(selectedPlace).filter(Boolean);
-      let teams = teamMode.checked ? selectedTeams(places) : undefined;
+      let { places, teams } = selectedLineup();
+      let lineup = places;
       if (mode === "last") {
         const result = await api("GET", "/api/match-setup/last");
         if (result.code === 404) return startNotice("Es gibt noch kein früheres Spiel.");
         if (result.code !== 200) return startNotice("Letzte Spielkonfiguration konnte nicht geladen werden.");
         ({ places, teams } = applyLast(result.data));
+        lineup = places;
         rules = readRules(startForm);
+      } else if (bullOff?.lineup === JSON.stringify({ places, teams })) {
+        const slots = places.map(({ slot }) => slot);
+        ({ places, teams } = orderBullOffLineup({ places, teams }, bullOff.order));
+        // Die API sortiert Einzelspieler nach Platznummer. Die Formularplätze bleiben für Fehlermeldungen erhalten.
+        lineup = teams ? places : places.map((place, index) => ({ ...place, slot: slots[index] }));
       }
       const preferred = mode === "preferred"
         ? places.map((place) => profiles.get(place.profile_id)).find(Boolean) : null;
@@ -435,11 +484,11 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       if (preferredMode?.teams === false && teams) {
         return startNotice(`${preferredMode.name} unterstützt keine Teams.`);
       }
-      if (teams && (teams.length < 2 || teams.some((team) => team.players.length > 2))) {
+      if (teams && !validTeamLineup(teams)) {
         return startNotice("Bitte 2–4 Teams mit je 1–2 Spielern bilden.");
       }
       const body = {
-        ...rules, lineup: places, use_profile_prefs: mode === "preferred",
+        ...rules, lineup, use_profile_prefs: mode === "preferred",
         ...(teams ? { teams } : {}),
       };
       let result = await api("POST", "/api/matches", body);
@@ -452,6 +501,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         result = await api("POST", "/api/matches", { ...body, replace_match_ids: matches.map((m) => m.match_id) });
       }
       if (result.code === 201) {
+        clearBullOff();
         enterMatch(result.data.match_id, result.data);
       } else if (result.code === 409 && result.data?.detail === "calibration_in_progress") {
         startNotice(result.data.message);
@@ -463,13 +513,14 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       } else {
         const { detail, slot, reason } = result.data || {};
         const message = PROFILE_SLOT_ERRORS[reason];
-        if (result.code === 409 && detail === "profile_unavailable" && SLOTS.includes(slot) && message) {
-          const submitted = places.find((place) => place.slot === slot);
-          if (submitted?.profile_id === choice(slot).value) showSlotError(slot, message);
+        const submitted = places[lineup.findIndex((place) => place.slot === slot)];
+        if (result.code === 409 && detail === "profile_unavailable" && submitted && message) {
+          if (submitted.profile_id === choice(submitted.slot).value) showSlotError(submitted.slot, message);
           else startNotice(message);
-        } else if (result.code === 422 && detail === "empty_guest_name" && SLOTS.includes(slot)) {
-          const sentName = places.find((place) => place.slot === slot)?.guest_name;
-          if (selectedPlace(slot)?.guest_name === sentName) showSlotError(slot, "Gastname fehlt – bitte eingeben");
+        } else if (result.code === 422 && detail === "empty_guest_name" && submitted) {
+          if (selectedPlace(submitted.slot)?.guest_name === submitted.guest_name) {
+            showSlotError(submitted.slot, "Gastname fehlt – bitte eingeben");
+          }
         } else if (result.code === 422 && detail === "duplicate_players") {
           startNotice("Spielernamen müssen verschieden sein.");
         } else {
@@ -512,8 +563,11 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       if (slot) {
         savedGuests.delete(slot);
         showSlotError(slot);
+        syncBullOff();
       }
     });
+    $("bull-off-open").addEventListener("click", beginBullOff);
+    $("setup-back").addEventListener("click", clearBullOff);
     $("start-last").addEventListener("click", () => start("last"));
     $("overview-last").addEventListener("click", async () => {
       await start("last");
