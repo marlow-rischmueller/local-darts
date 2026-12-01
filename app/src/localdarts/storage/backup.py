@@ -28,6 +28,7 @@ from localdarts.game import Event, Match
 
 from .store import SCHEMA_VERSION, SUPPORTED_VERSIONS, EventStore, RestoreInterruptedError, StorageError, check_version, parse_version
 from .profiles import check_profile_log
+from .tournaments import check_tournaments
 from .backup_paths import is_link, plain_path, tree_files
 
 FORMAT_VERSION = 1
@@ -352,6 +353,8 @@ def _check_db(path: Path, problems: list[str], cancelled: Cancellation) -> int |
                 _check_annotations(conn, problems)
             if version >= 3:
                 problems.extend(check_profile_log(conn))
+            if version >= 4:
+                problems.extend(check_tournaments(conn))
             return version
     except (sqlite3.Error, StorageError, ValueError) as exc:
         _check_cancelled(cancelled)
@@ -661,8 +664,10 @@ def _db_revision(path: Path, *, immutable: bool = False) -> tuple:
         conn.execute("BEGIN")
         version, = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
         schema = check_version(version)
-        # Die drei Logs wachsen bei jeder fachlichen Änderung in derselben Transaktion.
+        # Die Append-only-Tabellen wachsen bei jeder fachlichen Änderung.
         logs = ("events", "annotations", "profile_log")[:schema]
+        if schema >= 4:
+            logs += ("tournaments", "tournament_log")
         tails = tuple(conn.execute(f"SELECT rowid, * FROM {log} ORDER BY rowid DESC LIMIT 1").fetchone()
                       for log in logs)
     return (schema, *tails)

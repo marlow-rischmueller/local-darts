@@ -36,6 +36,8 @@ def downgrade_to_v1(path: Path) -> None:
     conn = sqlite3.connect(path, isolation_level=None)
     try:
         conn.execute("PRAGMA journal_mode=DELETE")
+        conn.execute("DROP TABLE IF EXISTS tournament_log")
+        conn.execute("DROP TABLE IF EXISTS tournaments")
         conn.execute("DROP TABLE IF EXISTS profile_log")
         conn.execute("DROP TABLE IF EXISTS profiles")
         for trigger in ("annotations_no_update", "annotations_no_delete", "annotations_no_replace"):
@@ -52,11 +54,11 @@ def add(store, annotation_id="a1", kind="dart_verdict", key="v0001-d1", at=5.0, 
 
 
 # --- Schema v2 ------------------------------------------------------------------------
-def test_schema_version_is_3_and_new_file_has_annotations(tmp_path):
-    assert SCHEMA_VERSION == 3
+def test_schema_version_is_4_and_new_file_has_annotations(tmp_path):
+    assert SCHEMA_VERSION == 4
     store = make_store(tmp_path)
     try:
-        assert store.schema_version() == 3
+        assert store.schema_version() == 4
         assert store.load_annotations(MATCH_ID) == ()
     finally:
         store.close()
@@ -147,7 +149,7 @@ def test_v1_database_is_migrated_additively_and_keeps_events(tmp_path):
     downgrade_to_v1(tmp_path / "localdarts.db")
     migrated = EventStore(tmp_path / "localdarts.db")
     try:
-        assert migrated.schema_version() == 3
+        assert migrated.schema_version() == 4
         assert migrated.load_events(MATCH_ID) == before
         assert migrated.load_annotations(MATCH_ID) == ()
         add(migrated)  # nutzbar
@@ -155,7 +157,7 @@ def test_v1_database_is_migrated_additively_and_keeps_events(tmp_path):
         migrated.close()
     again = EventStore(tmp_path / "localdarts.db")  # zweites Öffnen ändert nichts mehr
     try:
-        assert again.schema_version() == 3 and len(again.load_annotations(MATCH_ID)) == 1
+        assert again.schema_version() == 4 and len(again.load_annotations(MATCH_ID)) == 1
     finally:
         again.close()
 
@@ -181,7 +183,7 @@ def test_failed_migration_rolls_back_completely_and_retries(tmp_path, monkeypatc
     monkeypatch.setattr(store_module, "_SCHEMA_V2", original)
     ok = EventStore(path)
     try:
-        assert ok.schema_version() == 3
+        assert ok.schema_version() == 4
     finally:
         ok.close()
 
@@ -208,7 +210,7 @@ def test_newer_schema_still_rejected(tmp_path):
     store = make_store(tmp_path)
     store.close()
     conn = sqlite3.connect(tmp_path / "localdarts.db")
-    conn.execute("UPDATE schema_meta SET value='4' WHERE key='schema_version'")
+    conn.execute("UPDATE schema_meta SET value='5' WHERE key='schema_version'")
     conn.commit()
     conn.close()
     with pytest.raises(StorageError):
@@ -233,7 +235,7 @@ def test_backup_contains_annotations_and_restore_recovers_them(tmp_path):
     result = create_backup(store, tmp_path / "bk", now=NOW)
     store.close()
     assert verify_backup(result.path).ok
-    assert json.loads((result.path / "manifest.json").read_text(encoding="utf-8"))["schema_version"] == 3
+    assert json.loads((result.path / "manifest.json").read_text(encoding="utf-8"))["schema_version"] == 4
     out = restore_backup(result.path, tmp_path / "restored")
     restored = EventStore(out.db_path)
     try:
@@ -253,7 +255,7 @@ def test_v1_backup_still_verifies_and_restores_into_v3(tmp_path):
     out = restore_backup(result.path, tmp_path / "restored")
     reopened = EventStore(out.db_path)
     try:
-        assert reopened.schema_version() == 3
+        assert reopened.schema_version() == 4
         assert reopened.load_annotations(MATCH_ID) == ()
     finally:
         reopened.close()
@@ -323,12 +325,13 @@ def test_hard_exit_during_v1_migration_leaves_v1_and_retries(tmp_path):
     conn = sqlite3.connect(db)
     try:
         assert conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()[0] == "1"
-        assert "annotations" not in {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+        assert names.isdisjoint({"annotations", "profiles", "profile_log", "tournaments", "tournament_log"})
     finally:
         conn.close()
     store = EventStore(db)
     try:
-        assert store.schema_version() == 3
+        assert store.schema_version() == 4
         assert len(store.load_events("probe-match")) >= 1
     finally:
         store.close()
@@ -416,7 +419,7 @@ def test_exact_v1_file_still_migrates_and_the_result_has_the_exact_definitions(t
     path = v1_file(tmp_path / "e.db")
     store = EventStore(path)
     try:
-        assert store.schema_version() == 3
+        assert store.schema_version() == 4
     finally:
         store.close()
     reference = EventStore(tmp_path / "fresh.db")

@@ -17,11 +17,11 @@ from uuid import uuid4
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
 from localdarts.profile_fields import profile_rule_data
 
-from . import profiles
+from . import profiles, tournaments
 
-SCHEMA_VERSION = 3  # v3 (F3.2a): Profile und Änderungsprotokoll
+SCHEMA_VERSION = 4  # v4 (F3.10g): Turniere und Partieverknüpfungen
 # Invariante I-S: Nur diese Versionen werden geöffnet, gesichert und geprüft, und zwar vor jeder Änderung.
-SUPPORTED_VERSIONS = (1, 2, 3)
+SUPPORTED_VERSIONS = (1, 2, 3, 4)
 
 _SCHEMA_V1 = (
     "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
@@ -68,6 +68,7 @@ _SCHEMA_V2 = (
         BEGIN SELECT RAISE(ABORT, 'annotations ist append-only'); END""",
 )
 _SCHEMA_V3 = profiles.SCHEMA
+_SCHEMA_V4 = tournaments.SCHEMA
 
 
 def _catalog(conn: sqlite3.Connection) -> dict:
@@ -93,6 +94,7 @@ _CATALOGS = {
     1: _reference_catalog(_SCHEMA_V1),
     2: _reference_catalog((*_SCHEMA_V1, *_SCHEMA_V2)),
     3: _reference_catalog((*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3)),
+    4: _reference_catalog((*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3, *_SCHEMA_V4)),
 }
 
 _COLUMNS_V2 = {
@@ -403,7 +405,7 @@ class EventStore:
     def _create_schema(conn: sqlite3.Connection) -> None:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            for statement in (*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3):
+            for statement in (*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3, *_SCHEMA_V4):
                 conn.execute(statement)
             conn.execute(
                 "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('schema_version', ?)",
@@ -417,15 +419,16 @@ class EventStore:
 
     @staticmethod
     def _migrate(conn: sqlite3.Connection) -> None:
-        """v1/v2 -> v3: nur exakt bestätigte Altformate, additiv, in genau einer Transaktion.
+        """Nur exakt bestätigte Altformate, additiv, in genau einer Transaktion.
 
         Das Ergebnis wird vor dem COMMIT gegen die Sollstruktur geprüft; weicht es ab, wird zurückgerollt."""
         conn.execute("BEGIN IMMEDIATE")
         try:
             version = EventStore._verify_schema(conn)
             if version < SCHEMA_VERSION:
-                for statement in (*(_SCHEMA_V2 if version == 1 else ()), *_SCHEMA_V3):
-                    conn.execute(statement)
+                for statements in (_SCHEMA_V1, _SCHEMA_V2, _SCHEMA_V3, _SCHEMA_V4)[version:]:
+                    for statement in statements:
+                        conn.execute(statement)
                 conn.execute("UPDATE schema_meta SET value=? WHERE key='schema_version'", (str(SCHEMA_VERSION),))
                 EventStore._verify_schema(conn)
         except BaseException:
@@ -600,13 +603,16 @@ class EventStore:
         conn.execute("INSERT INTO matches (match_id, config_json) VALUES (?,?)", (match_id, config_json))
         conn.executemany(_INSERT, rows)
 
-    def create_match(self, config: MatchConfig, events: Sequence[Event]) -> None:
+    def create_match(self, config: MatchConfig, events: Sequence[Event], *,
+                     tournament_match: tournaments.TournamentMatch | None = None) -> None:
         config_json, rows, marker = self._prepare_match(config, events)
 
         def work(conn):
-            if config.profiles is not None:
+            if config.profiles is not None and tournament_match is None:
                 profiles.validate_assignments(conn, config.players, config.profiles)
             self._insert_match(conn, config.match_id, config_json, rows)
+            if tournament_match is not None:
+                tournaments.link_match(conn, tournament_match, config.match_id)
             if marker:
                 conn.execute(_SAVE_META, marker)
 
@@ -666,6 +672,25 @@ class EventStore:
 
     def delete_profile(self, profile_id: str, at: float) -> None:
         self._transaction(lambda conn: profiles.delete_profile(conn, profile_id, at))
+
+    def create_tournament(self, slots, rules: dict, seed: int | None, at: float) -> str:
+        return self._transaction(lambda conn: tournaments.create(conn, slots, rules, seed, at))
+
+    def tournament_ids(self) -> tuple[str, ...]:
+        return tuple(row[0] for row in self._read("SELECT tournament_id FROM tournaments ORDER BY rowid DESC"))
+
+    def tournament_setup(self, tournament_id: str) -> dict | None:
+        return tournaments.get(self._read, tournament_id)
+
+    def tournament_journal(self, tournament_id: str) -> list:
+        return tournaments.journal(self._read, tournament_id)
+
+    def tournament_for_match(self, match_id: str) -> str | None:
+        rows = self._read("SELECT tournament_id FROM tournament_log WHERE match_id=?", (match_id,))
+        return rows[0][0] if rows else None
+
+    def abort_tournament(self, tournament_id: str) -> None:
+        self._transaction(lambda conn: tournaments.abort(conn, tournament_id))
 
     def append(self, match_id: str, events: Sequence[Event], *, match_status: MatchStatus | None = None) -> None:
         if not events:
