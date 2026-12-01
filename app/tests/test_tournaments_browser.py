@@ -11,7 +11,9 @@ def test_four_participants_play_through_to_tournament_winner(page, server):
     page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
     page.goto(server + "/")
     page.click("#overview-tournaments")
+    page.wait("!document.querySelector('#tournament-new').disabled")
     page.click("#tournament-new")
+    page.wait("!document.querySelector('#tournament-create').disabled")
     for seed, name in enumerate(("Anna", "Ben", "Cem", "Dana"), 1):
         page.js(f"document.querySelector('#tournament-guest-{seed}').value = '{name}'")
     page.js("document.querySelector('#tournament-form [name=start_score]').value = '301'")
@@ -33,6 +35,7 @@ def test_four_participants_play_through_to_tournament_winner(page, server):
     assert page.js("document.querySelector('#tournament-next').hidden")
     page.goto(server + "/")
     page.click("#overview-tournaments")
+    page.wait("document.querySelector('#tournament-list button') !== null")
     page.click("#tournament-list button")
     page.wait("document.querySelector('#tournament-winner').textContent.includes('Anna')")
     assert page.js("document.documentElement.scrollWidth <= innerWidth")
