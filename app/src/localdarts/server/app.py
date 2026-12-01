@@ -183,6 +183,7 @@ class Matches:
                 raise HTTPException(409, "match_exists" if existing == match_id else "match_id_case_conflict")
             # Profilprüfung und Spielstart verwenden denselben Profilstand.
             with self.store.lock:
+                unfinished = None
                 try:
                     if config is None:
                         slots = [place.to_values() for place in body.lineup]
@@ -190,13 +191,17 @@ class Matches:
                             place.slot: {"level": place.bot_level, "seed": secrets.randbits(64)}
                             for place in body.lineup if place.bot_level is not None
                         }
+                        ghosts_by_slot = {
+                            place.slot: (place.ghost_profile_id, place.ghost_legs)
+                            for place in body.lineup if place.ghost_profile_id is not None
+                        }
+                        if ghosts_by_slot:
+                            # Auch ältere Partien brauchen für die Quellsuche gültige Abschlussvermerke.
+                            unfinished = self.store.load_unfinished_matches()
                         config = self.store.lineup_config(match_id, slots, body.rule_data(),
                                                          use_profile_prefs=body.use_profile_prefs,
                                                          bots_by_slot=bots_by_slot,
-                                                         ghosts_by_slot={
-                                                             place.slot: (place.ghost_profile_id, place.ghost_legs)
-                                                             for place in body.lineup if place.ghost_profile_id is not None
-                                                         },
+                                                         ghosts_by_slot=ghosts_by_slot,
                                                          teams=[team.model_dump() for team in body.teams]
                                                          if body.teams is not None else None)
                     elif tournament_match is None:
@@ -210,7 +215,8 @@ class Matches:
                 except ValueError:
                     raise _invalid() from None
 
-                unfinished = self.store.load_unfinished_matches()
+                if unfinished is None:
+                    unfinished = self.store.load_unfinished_matches()
                 unknown = [{"match_id": old_id, "status": "STATUS_UNKLAR"}
                            for old_id, match in unfinished.items() if match is None]
                 if unknown:

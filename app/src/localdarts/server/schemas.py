@@ -18,7 +18,7 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
-from localdarts.game.config import BOT_LEVELS, DEFAULT_GHOST_LEGS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE
+from localdarts.game.config import BOT_LEVELS, MAX_GHOST_LEGS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.profile_fields import DEFAULT_AVATAR, validate_profile_id
 
@@ -128,7 +128,7 @@ class LineupSlot(_Body):
     profile_id: Annotated[str, AfterValidator(validate_profile_id)] | None = None
     bot_level: int | None = None
     ghost_profile_id: Annotated[str, AfterValidator(validate_profile_id)] | None = None
-    ghost_legs: Annotated[int, Field(gt=0)] = DEFAULT_GHOST_LEGS
+    ghost_legs: Annotated[int, Field(ge=1, le=MAX_GHOST_LEGS)] = MAX_GHOST_LEGS
 
     @field_validator("bot_level")
     @classmethod

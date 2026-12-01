@@ -15,7 +15,9 @@ MAX_TEAMS = 4
 MAX_TEAM_SIZE = 2
 MAX_TEAM_PLAYERS = MAX_TEAMS * MAX_TEAM_SIZE
 BOT_LEVELS = tuple(range(20, 101, 10))
-DEFAULT_GHOST_LEGS = 5
+MAX_GHOST_LEGS = 5
+MAX_GHOST_DARTS_PER_LEG = 60
+MAX_GHOST_VISITS_PER_LEG = 60
 PROFILE_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _PROFILE_UUID = re.compile(PROFILE_ID_PATTERN)
 
@@ -27,7 +29,7 @@ def is_profile_id(value: object) -> bool:
 def _validate_ghost(bot: Mapping) -> None:
     limit, legs = bot["limit"], bot["legs"]
     if (not is_profile_id(bot["profile_id"]) or type(limit) is not int
-            or not isinstance(legs, (list, tuple)) or not 1 <= len(legs) <= limit):
+            or not isinstance(legs, (list, tuple)) or not 1 <= len(legs) <= limit <= MAX_GHOST_LEGS):
         raise ValueError("Ungültige Ghost-Quelle")
     for leg in legs:
         if (not isinstance(leg, Mapping) or leg.keys() != {"match_id", "leg", "visits"}
@@ -35,7 +37,7 @@ def _validate_ghost(bot: Mapping) -> None:
                 or type(leg["leg"]) is not int or leg["leg"] < 1):
             raise ValueError("Ungültige Herkunft des Ghost-Legs")
         visits = leg["visits"]
-        if not isinstance(visits, (list, tuple)) or not visits or not visits[-1]:
+        if not isinstance(visits, (list, tuple)) or not 1 <= len(visits) <= MAX_GHOST_VISITS_PER_LEG or not visits[-1]:
             raise ValueError("Ghost benötigt ein vollständiges Quell-Leg")
         for visit in visits:
             if (not isinstance(visit, (list, tuple)) or len(visit) > SLOTS_PER_VISIT
@@ -43,6 +45,8 @@ def _validate_ghost(bot: Mapping) -> None:
                 raise ValueError("Ungültige Aufnahme im Ghost-Leg")
             for code in visit:
                 parse_segment(code)
+        if sum(map(len, visits)) > MAX_GHOST_DARTS_PER_LEG:
+            raise ValueError("Zu viele Darts im Ghost-Leg")
 
 
 @dataclass(frozen=True, init=False)
