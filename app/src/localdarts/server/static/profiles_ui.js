@@ -151,6 +151,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         const input = el(spec.choices ? "select" : "input");
         input.name = spec.name;
         if (spec.choices) {
+          input.id = `${group.id}-${spec.name}`;
           input.replaceChildren(...spec.choices.map(({ value, label }) => {
             const item = option(value, label);
             item.defaultSelected = value === spec.default;
