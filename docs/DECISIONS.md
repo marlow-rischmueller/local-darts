@@ -713,3 +713,11 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   aus öffentlicher Match-ID per SHA-256 berechenbar. Als Restrisiko angenommen (lokales Heimspiel, Aufwand bewusster Manipulation; kein Daten-/
   Buchungsfehler). Verworfen: geheimer Seed im Match (Kern-/Ereignisänderung, E-114).
 - Merge `3ddadf4`; Varianten „Vorschau“ bis Regelfreigabe.
+
+## E-118 (01.12.2026, Manager): F3.10d Übungen integriert, Profilvalidierung korrigiert
+- Codex `5711526`/`f3cf9ec` (Session `01a23008-250f-7661-a903-bbfc37d87d39`); Review 1 (`01a230a5-7868-7300-9a9e-f6b1b78beed8`) B1: Profilwerte anderer
+  Modi (z. B. `rounds` 1–4 aus Count Up/Highscore) wurden gegen das zuletzt registrierte Feld (Cricket ≥ 5) geprüft → Moduswechsel im Profil abgelehnt.
+  Fehler bestand seit F3.10c1 auf der Hauptlinie.
+- Manager-Fix `facd973` (Test vorher rot): Fremdwerte gelten, wenn irgendein Modus sie unter diesem Feldnamen zulässt; eigene Felder streng.
+  Profil-, Modus-, Vertrags- und Profil-Browsertests grün (519 + 21).
+- Merge `b10dd8a`; Modi „Vorschau“.
