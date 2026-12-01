@@ -746,3 +746,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Erstfassung mit Unicode-Leernamen) entfällt – Erstfassung nie integriert, keine Daten (wie E-114). B1-Rest: nach Turnierabbruch Korrektur der zuletzt
   gestarteten Partie nur bis Neustart möglich – Restrisiko, entspricht bestehender Neustartsperre. R1 (extern veränderte Daten) Restrisiko.
 - Merge `b7ca02e`; Turnier „Vorschau“, Regelblatt `turnier.md` zur Freigabe.
+
+## E-123 (01.12.2026, Manager): F3.10h1 Spielerstatistik integriert
+- Codex `8335816`/`ad81a94` (Session `01a23116-912f-70d3-ad3a-417fd7baccd1`, nach 5h-Limit fortgesetzt), Klasse normal (nur lesende Auswertung,
+  kein Schema): Manager-Diff + Tests (Profile/Migration/Statistik 119 grün; Codex: Edge 16/18/19/1, Node 507, 200 Partien < 1 s).
+- Testkorrekturen nach Test-Commit geprüft: handgerechneter Average bis 170 war falsch (135,6 = 3·452/10), Modus-ID, boolesche DOM-Abfragen – fachlich korrekt.
+- Formeln `docs/regeln/statistik.md` Vorschau (Formel-Gate STAT-003/005/006). Offen F3.10h2: Trainingsziele/-pläne (STAT-009, MODE-010).
+- Merge `897bfb4`.
