@@ -9,11 +9,29 @@ from localdarts.game import BoardState, Match, MatchConfig, MatchStatus, RemoveD
 from localdarts.game.modes.registry import mode_for
 from localdarts.storage import EventStore, GameSession
 from test_live_bridge import Env
+from test_mode_contract import finish_via_api
 from test_server_support import (  # noqa: F401
     SAME, client, clock, command, dart, get_state, make_app, make_client, new_match, next_visit, ok,
 )
 
 BULL = "bull-off-v1"
+
+
+def test_x01_checkout_can_reopen_after_aborted_bull_off(client):
+    new_match(client, match_id="x01", players=["A", "B"])
+    last, ended = finish_via_api(client, "x01", mode_for("x01-v1").finish_example)
+    new_match(client, match_id="ausbullen", rules_version=BULL)
+    fields = {"dart_id": last["dart_id"], "segment": "MISS", "base_revision": ended["revision"]}
+    store = client.app.state.matches.store
+    events = store.load_events("x01")
+    blocked = command(client, "x01", "correct_dart", **fields)
+    assert blocked.status_code == 409 and blocked.json()["reason"] == "match_reopen_blocked"
+    assert get_state(client, "x01") == ended and store.load_events("x01") == events
+
+    assert ok(command(client, "ausbullen", "abort"))["status"] == "ABGEBROCHEN"
+    reopened = ok(command(client, "x01", "correct_dart", **fields))
+    assert reopened["status"] == "LAEUFT" and reopened["winner"] is None
+    assert store.unfinished_matches() == ("x01",)
 
 
 def game_for(*players, **options):
