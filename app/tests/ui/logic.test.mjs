@@ -212,6 +212,38 @@ const liveStatus = (over = {}) => ({
   run: 1, automation: "aktiv", notice: null, ...over,
 });
 
+test("Cricket zeigt entwertete Darts mit 0 Marks und dem Hinweis nicht gewertet", async () => {
+  const ui = await liveHarness(state({
+    rules_version: "cricket-standard-v1",
+    presentation: { dart_unit: "Marks" },
+    darts: [dart(1, "T20", { effect: "0 Marks · 0 Punkte", voided: true })],
+  }), liveStatus());
+  assert.match(ui.nodes.get("slots").textContent, /0 Marks, nicht gewertet/);
+});
+
+for (const [mode, presentation] of [
+  ["count-up-v1", {}],
+  ["fruit-samurai-v1", { arcade: { type: "fruit-samurai", fruit: "watermelon", rest: [], pieces: [] } }],
+]) {
+  test(`${mode}: Nach leerer Schlussaufnahme lässt sich der letzte Dart korrigieren`, async () => {
+    const ui = await liveHarness(state({
+      rules_version: mode, status: "BEENDET", current_visit_id: "v2", phase: "FINAL",
+      presentation: { ...presentation, visit_points: 0, can_correct_finished: true },
+      darts: [dart(1, "T19", { dart_id: "older", visit_id: "v0" }), dart(1, "T20")],
+    }), liveStatus());
+    assert.match(ui.nodes.get("slots").textContent, /T20/);
+    assert.doesNotMatch(ui.nodes.get("slots").textContent, /T19/);
+    await ui.clickSlot(0);
+    await ui.clickNumber();
+    const post = ui.requests.find((r) => r.init.method === "POST");
+    assert.ok(post, "Korrektur der letzten sichtbaren Aufnahme muss gesendet werden");
+    const correction = JSON.parse(post.init.body);
+    assert.equal(correction.type, "correct_dart");
+    assert.equal(correction.dart_id, "d1");
+    assert.equal(correction.base_revision, 3);
+  });
+}
+
 test("Live-Status ist beim Verbinden auch ohne späteren Statuswechsel sichtbar", async () => {
   const ui = await liveHarness(state(), liveStatus({ ready: false, reason: "Kalibrierung Test fehlt" }),
     { initialLive: true });
