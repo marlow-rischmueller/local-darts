@@ -26,7 +26,10 @@ const metricValue = (name, value) => name.endsWith("_rate") && value != null ? r
 const DIRECTIONS = { gte: "≥", lte: "≤" };
 
 function svgNode(tag, attrs = {}) {
-  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  // Namensraum vom HTML-Parser übernehmen: keine URL im Quelltext (Offline-Regel).
+  const probe = document.createElement("div");
+  probe.insertAdjacentHTML("beforeend", "<svg></svg>");
+  const node = document.createElementNS(probe.firstChild.namespaceURI, tag);
   for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
   return node;
 }

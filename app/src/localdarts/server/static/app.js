@@ -1523,7 +1523,9 @@ function renderRemoved() {
 function renderBoard() {
   const svg = $("board-host").querySelector("svg");
   if (!svg) return;
-  svg.querySelector('[data-layer="arcade"]').innerHTML = arcadeBoardMarkup(app.vm.presentation.arcade);
+  const arcade = svg.querySelector('[data-layer="arcade"]');
+  arcade.replaceChildren();
+  arcade.insertAdjacentHTML("beforeend", arcadeBoardMarkup(app.vm.presentation.arcade));
   const layer = svg.querySelector('[data-layer="markers"]');
   const darts = app.vm.visit.darts.filter((d) => !d.removed);
   const point = (d) => d.corrected ? d.corrected_position : d.position;

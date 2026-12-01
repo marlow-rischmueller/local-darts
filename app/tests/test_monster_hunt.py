@@ -16,7 +16,8 @@ from test_server_support import SAME, client, clock, command, ok  # noqa: F401
 VERSION = "monster-hunt-v1"
 
 
-def hunt(match_id="arcade-hunt", players=("A",), **options):
+def hunt(match_id="arcade-hunt-107",  # Lineup aus SHA-256-Ziehung (PURE-02)
+          players=("A",), **options):
     return GameDriver(MatchConfig(match_id, players, rules_version=VERSION, **options))
 
 
@@ -31,10 +32,10 @@ def center(target):
 def test_round_is_shared_between_players_and_seed_is_match_specific():
     game = hunt(players=("A", "B"))
     start = monster(game)
-    assert start["kind"] == "bat" and center(start) == pytest.approx((-24.239, -83.770), abs=0.001)
+    assert start["kind"] == "bat" and center(start) == pytest.approx((-30.415, -87.045), abs=0.001)
     assert monster(hunt()) == start
     assert monster(hunt("arcade-hunt-other")) != start
-    assert game.play("S20", position=(-24.239, -83.770)).effect == "Kopftreffer · +180 Punkte"
+    assert game.play("S20", position=(-30.415, -87.045)).effect == "Kopftreffer · +180 Punkte"
     assert monster(game) != start
     game.advance()
     assert game.view.current_player == "B" and monster(game) == start
@@ -140,14 +141,16 @@ def test_field_correction_rescores_following_darts_and_preserves_visits_on_resto
 
 def test_five_rounds_finale_and_finish_confirmation():
     game = hunt(players=("A", "B"), rounds=5)
-    assert game.play("S19", position=(-24.239, -83.770)).score_after == 180
+    assert game.play("S19", position=(-30.415, -87.045)).score_after == 180
     for _ in range(8):
         game.advance()
+    finale = 0
     for _ in range(3):
         target = monster(game)
         old_score = game.view.scores["A"]
         game.play("S20", position=center(target))
         assert game.view.scores["A"] - old_score == 2 * round(target["value"] * 1.5 / 5) * 5
+        finale += game.view.scores["A"] - old_score
     assert monster(game) is None
     assert game.view.phase is VisitPhase.VORLAEUFIG_GESPERRT
     game.advance()
@@ -155,7 +158,7 @@ def test_five_rounds_finale_and_finish_confirmation():
     assert game.view.status is MatchStatus.LAEUFT
     game.advance()
     assert game.view.status is MatchStatus.BEENDET and game.view.winner == "A"
-    assert game.view.scores == {"A": 1000, "B": 0}
+    assert game.view.scores == {"A": 180 + finale, "B": 0}
     assert game.correct(final.dart_id, "S20").status == "ACCEPTED"
     assert game.view.status is MatchStatus.LAEUFT
     game.advance()

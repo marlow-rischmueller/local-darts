@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 from enum import Enum, auto
 from hashlib import sha256
 from math import cos, hypot, radians, sin
-from random import Random
 
 from ._arcade import (
     BOARD_RADIUS, ArcadeRules, ArcadeThrow, Point, match_statistics, rounds_field, statistics_rows,
@@ -60,13 +59,28 @@ class Monster:
                        y=self.y * _STEP_COS - self.x * _STEP_SIN)
 
 
+class _Draws:
+    """Deterministische Zufallswerte aus SHA-256 (PURE-02: kein ``random``)."""
+
+    def __init__(self, key: str) -> None:
+        self._key, self._count = key, 0
+
+    def random(self) -> float:
+        digest = sha256(f"{self._key}:{self._count}".encode("utf-8")).digest()
+        self._count += 1
+        return int.from_bytes(digest[:8], "big") / 2**64
+
+    def uniform(self, low: float, high: float) -> float:
+        return low + (high - low) * self.random()
+
+
 type Lineup = tuple[Monster, ...]
 
 
 class MonsterHuntRules(ArcadeRules[Lineup]):
     def start_board(self, round_number: int) -> Lineup:
         key = f"{self.config.rules_version}:{round_number}:{self.config.match_id}"
-        rng = Random(sha256(key.encode("utf-8")).digest())
+        rng = _Draws(key)
         size, _, kinds = _LEVELS[self.config.difficulty]
         angle = rng.uniform(0, 360)
         monsters = []
