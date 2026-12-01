@@ -259,7 +259,7 @@ class Matches:
             body = NewMatch(**pairing_config(bracket, seeds))
             return self.create(body, tournament_match=TournamentMatch(tournament_id, pair_id, seeds))
 
-    def command(self, match_id: str, body) -> JSONResponse:
+    def command(self, match_id: str, body, *, binding_conflict: JSONResponse | None = None) -> JSONResponse:
         with self._lock, self.store.lock:
             session = self._sessions.get(match_id)
             finished_correction = isinstance(body, CorrectDartBody)
@@ -272,33 +272,41 @@ class Matches:
                     return _envelope(409, "REJECTED", "resume_required", before)
                 session = GameSession(self.store, self.store.load_match(match_id))
             command = body.to_command(self.clock())
-            if finished_correction and self._reopening_blocked(before, session, command, tournament_reopen):
-                return _envelope(
-                    409, "REJECTED", "match_reopen_blocked", before,
-                    message="Die Partie kann nicht wieder geöffnet werden. "
-                            "Es wurde eine neuere Partie gestartet oder eine andere Partie ist noch offen.",
-                )
+            if finished_correction and (conflict := self._reopening_conflict(
+                    before, session, command, tournament_reopen, binding_conflict)):
+                return conflict
             outcome = session.handle(command)
             view = session.state()
             code = _STATUS_CODES[outcome.status]
             if outcome.status == "ACCEPTED":
                 self._sessions[match_id] = session
+                if finished_correction and view.status not in _ENDED:
+                    self._activate_bots(view)
                 self._publish(match_id, view)
             elif outcome.events:
                 self.exports.request(match_id)
         reason = "not_saved" if outcome.status == "NOT_SAVED" else outcome.reason  # ohne Interna
         return _envelope(code, outcome.status, reason, view, self.exports.report_status(match_id))
 
-    def _reopening_blocked(self, before: MatchView, session: GameSession, command: CorrectDart,
-                           tournament_reopen: bool) -> bool:
+    def _reopening_conflict(self, before: MatchView, session: GameSession, command: CorrectDart,
+                            tournament_reopen: bool, binding_conflict: JSONResponse | None) -> JSONResponse | None:
         # Aufruf unter demselben Lock wie Start und Wiederaufnahme.
-        if (tournament_reopen or before.match_id == self.store.latest_match_id(
-                include_bull_off=before.rules_version == BULL_OFF)) and not self.store.unfinished_matches():
-            return False
+        can_reopen = (tournament_reopen or before.match_id == self.store.latest_match_id(
+            include_bull_off=before.rules_version == BULL_OFF)) and not self.store.unfinished_matches()
+        if can_reopen and binding_conflict is None:
+            return None
         # Nur ein Wechsel aus dem Endzustand ist gesperrt. Die Probe ändert die Sitzung nicht.
         preview = Match.replay(session.events)
         preview.handle(command)
-        return preview.status() is not MatchStatus.BEENDET
+        if preview.status() is MatchStatus.BEENDET:
+            return None
+        if can_reopen:
+            return binding_conflict
+        return _envelope(
+            409, "REJECTED", "match_reopen_blocked", before,
+            message="Die Partie kann nicht wieder geöffnet werden. "
+                    "Es wurde eine neuere Partie gestartet oder eine andere Partie ist noch offen.",
+        )
 
     def live_session(self, match_id: str) -> _LiveSession | None:
         session = self._sessions.get(match_id)
@@ -323,8 +331,11 @@ class Matches:
                     raise RuntimeError(f"Resume von {match_id} ohne Recovery-Modus")
                 self._sessions[match_id] = session
                 self._publish(match_id, view)
-            self._bot_match_id = match_id if view.bot_levels or getattr(view, "ghost_sources", None) else None
+            self._activate_bots(view)
         return _envelope(200, "ACCEPTED", "", view)
+
+    def _activate_bots(self, view: MatchView) -> None:
+        self._bot_match_id = view.match_id if view.bot_levels or getattr(view, "ghost_sources", None) else None
 
     def play_bot(self) -> str | None:
         """Prüft und bucht genau einen Bot-Schritt unter demselben Lock wie HTTP und Live."""
@@ -836,9 +847,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         if isinstance(parsed, CorrectDartBody):
             with binding_lock, matches._lock:
                 was_finished = matches.view(match_id).status is MatchStatus.BEENDET
-                if was_finished and (conflict := calibration_binding_conflict()):
-                    return conflict
-                response = matches.command(match_id, parsed)
+                conflict = calibration_binding_conflict() if was_finished else None
+                response = matches.command(match_id, parsed, binding_conflict=conflict)
                 if was_finished and response.status_code == 200 and matches.view(match_id).status not in _ENDED:
                     bridge.start()
                     bridge.attach(match_id)
