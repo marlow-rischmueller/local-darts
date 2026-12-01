@@ -686,3 +686,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   letzte Aufnahme mit Darts anzeigen (Node-Test vorher rot), Server-Test Korrektur über leere Schlussaufnahme.
 - Wie X01 (bestehendes Verhalten, Restrisiko): nach Serverneustart keine Korrektur beendeter Partien; nur letzte Aufnahme wählbar.
 - Merge `8bdf461`. Count Up bleibt „Vorschau“ bis zur Regelfreigabe durch den Nutzer (`docs/regeln/count-up.md`).
+
+## E-114 (01.12.2026, Manager): F3.10b1 integriert, Bob's 27 ohne Kerneingriff
+- Review 1 B1: Kern-Reconcile für Ausscheiden löschte fremde Aufnahmen → Kernänderung zurückgenommen; Ziel je eigener Aufnahmezahl,
+  Ausgeschiedene bleiben in der Reihenfolge (ein Tipp zum Weitergeben). Verworfen: generischer „Folgen“-Mechanismus im Kern (fehleranfällig).
+- Review 2 B2 (gespeicherte Partien der Erstfassung `6792908` mit anderer Zählweise) entfällt: Erstfassung nie integriert/genutzt, keine Daten.
+  Grundsatz bleibt: nach Integration Regeländerung nur mit neuer `rules_version`.
+- Merge `eeae584`; Modi als Vorschau bis Nutzerfreigabe.
