@@ -1,6 +1,7 @@
 """Append-only Turnieraufstellung und Verknüpfungen zu normalen Partien."""
 
 import json
+import re
 from dataclasses import dataclass
 from random import Random
 from uuid import uuid4
@@ -12,6 +13,7 @@ from .profiles import resolve_lineup
 
 TOURNAMENT_MODES = (DEFAULT_MODE, "gotcha-v1", "elimination-v1")
 SEED_LIMIT = 2 ** 53
+_GUEST_NAME_EDGES = re.compile(r"^[\s\ufeff]+|[\s\ufeff]+$")
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS tournaments (
@@ -52,6 +54,11 @@ class TournamentMatch:
     tournament_id: str
     pair_id: int
     seeds: tuple[int, int]
+
+
+def normalize_guest_name(name: str) -> str:
+    """Unicode-Leerraum einschließlich des von der UI getrimmten BOM."""
+    return _GUEST_NAME_EDGES.sub("", name)
 
 
 def create(conn, slots, rules: dict, seed: int | None, at: float) -> str:
@@ -111,7 +118,13 @@ def check_tournaments(conn) -> list[str]:
             participants, rules, seed = setup["participants"], setup["rules"], setup["seed"]
             names = [entry["name"] for entry in participants]
             ids = [entry["profile_id"] for entry in participants if entry["profile_id"] is not None]
-            if (not 4 <= len(names) <= 8 or any(not isinstance(name, str) or not name.strip() for name in names)
+            empty_name = any(
+                not isinstance(place["name"], str) or not (
+                    normalize_guest_name(place["name"]) if place["profile_id"] is None else place["name"].strip()
+                )
+                for place in participants
+            )
+            if (not 4 <= len(names) <= 8 or empty_name
                     or len(set(names)) != len(names) or len(set(ids)) != len(ids) or set(ids) - profile_ids):
                 raise ValueError("ungültige Teilnehmerliste oder fehlendes Profil")
             if seed is not None and (type(seed) is not int or not 0 <= seed < SEED_LIMIT):
