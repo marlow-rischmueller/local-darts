@@ -325,7 +325,8 @@ def test_hard_exit_during_v1_migration_leaves_v1_and_retries(tmp_path):
     conn = sqlite3.connect(db)
     try:
         assert conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()[0] == "1"
-        assert "annotations" not in {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+        assert names.isdisjoint({"annotations", "profiles", "profile_log", "tournaments", "tournament_log"})
     finally:
         conn.close()
     store = EventStore(db)

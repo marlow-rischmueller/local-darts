@@ -8,9 +8,11 @@ from datetime import datetime, timezone
 import pytest
 
 from localdarts.game import CorrectDart, ManualNext, RecordDart, Source, parse_segment
+from localdarts.game.modes.registry import mode_for
 from localdarts.storage import EventStore, GameSession, create_backup, restore_backup, verify_backup
 from localdarts.storage import store as storage
 from localdarts.storage.backup import changed_since_backup
+from test_backup import refresh_checksum
 from test_profiles import finish, patch, profile
 from test_server_support import (  # noqa: F401
     SAME, client, clock, command, dart, get_state, make_app, make_client, new_match, next_visit, ok,
@@ -110,6 +112,15 @@ def test_progression_uses_standard_match_rules_and_profile_assignment(client):
     assert [row["match_id"] for row in completed["pairings"]] == [first, second, final]
 
 
+@pytest.mark.parametrize("version", ["gotcha-v1", "elimination-v1"])
+def test_winner_required_preview_modes_advance(client, version):
+    tournament = create(client, rules={"rules_version": version, "target_score": 301})
+    assert version in {mode["rules_version"] for mode in client.get(ROOT).json()["modes"]}
+    mid = start(client, tournament)
+    finish(client, mid, mode_for(version).finish_example.visits)
+    assert pair(detail(client, tournament), 2)["winner"] == 1
+
+
 @pytest.mark.parametrize("final_started", [False, True])
 def test_corrected_winner_updates_only_until_the_next_round(client, final_started):
     tournament = create(client)
@@ -150,6 +161,10 @@ def test_corrected_winner_updates_only_until_the_next_round(client, final_starte
     assert pair(bracket, 3)["locked"] is final_started
     assert pair(bracket, 3)["result_changed"] is final_started
     assert pair(bracket, 1)["seeds"] == [1, 2 if final_started else 3]
+    if final_started:
+        ok(command(client, final, "abort"))
+        retry = start(client, tournament)
+        assert retry != final and list(get_state(client, retry)["scores"]) == ["Spieler 1", "Spieler 2"]
 
 
 def test_aborted_match_can_be_replayed_and_aborted_tournament_is_retained(client):
@@ -185,6 +200,17 @@ def test_running_tournament_match_recovers_normally(tmp_path, clock):
         assert state["mode"] == "RECOVERY_PRUEFUNG" and state["scores"] == played["scores"]
 
 
+def test_aborting_tournament_leaves_running_match_available(client):
+    tournament = create(client)
+    mid = start(client, tournament)
+    response = client.post(f"{ROOT}/{tournament['tournament_id']}/abort", headers=SAME, json={})
+    assert response.status_code == 200 and response.json()["status"] == "aborted"
+    assert response.json()["active_match_id"] == mid
+    finish(client, mid, FINISH_VISITS)
+    assert pair(detail(client, tournament), 2)["winner"] == 1
+    assert detail(client, tournament)["next_pairing_id"] is None
+
+
 def test_profiles_are_snapshotted_and_remain_linked_after_rename_and_archive(client):
     anna = profile(client, "Anna")
     pid = anna["profile_id"]
@@ -197,7 +223,7 @@ def test_profiles_are_snapshotted_and_remain_linked_after_rename_and_archive(cli
     assert detail(client, tournament)["participants"][0]["name"] == "Anna"
 
 
-def test_start_is_atomic_on_write_failure_and_duplicate_requests(client, tmp_path):
+def test_start_is_atomic_on_write_failure_and_duplicate_requests(client):
     tournament = create(client)
     store = client.app.state.matches.store
     from test_storage_store import ConnProxy
@@ -260,6 +286,15 @@ def test_api_security_missing_id_and_stale_start(client):
     assert detail(client, tournament) == tournament
 
 
+def test_unknown_and_archived_profiles_cannot_enter(client):
+    pid = profile(client, "Anna")["profile_id"]
+    assert patch(client, pid, archived=True).status_code == 200
+    for rejected in (pid, "1162e9be-ca0f-40f3-8217-300c07f8459b"):
+        result = client.post(ROOT, headers=SAME, json={"participants": [{"profile_id": rejected}, *lineup()[1:]]})
+        assert result.status_code == 409 and result.json()["detail"] == "profile_unavailable"
+    assert client.get(ROOT).json()["tournaments"] == []
+
+
 def test_backup_detects_tournament_only_changes_and_restores_bracket(tmp_path, clock):
     source = tmp_path / "source"
     db = source / "localdarts.db"
@@ -284,6 +319,24 @@ def test_backup_detects_tournament_only_changes_and_restores_bracket(tmp_path, c
         assert get_state(client, mid)["winner"] == "Spieler 1"
 
 
+def test_backup_rejects_partie_link_with_other_players(tmp_path, clock):
+    source = tmp_path / "source"
+    with make_client(make_app(source, clock)) as client:
+        tournament = create(client)
+        mid = new_match(client, players=["Anna", "Dana"])["match_id"]
+    saved = create_backup(source / "localdarts.db", tmp_path / "backups",
+                          now=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    with closing(sqlite3.connect(saved.path / "localdarts.db", isolation_level=None)) as conn:
+        conn.execute("PRAGMA journal_mode=DELETE")
+        conn.execute(
+            "INSERT INTO tournament_log (tournament_id, pair_id, match_id, first_seed, second_seed) VALUES (?,2,?,1,4)",
+            (tournament["tournament_id"], mid),
+        )
+    refresh_checksum(saved.path, "localdarts.db")
+    verdict = verify_backup(saved.path)
+    assert not verdict.ok and any("Aufstellung oder Regeln von Partie" in item for item in verdict.problems)
+
+
 def test_v3_migrates_additively_and_old_backup_remains_valid(tmp_path, clock):
     source = tmp_path / "source"
     source.mkdir()
@@ -292,7 +345,7 @@ def test_v3_migrates_additively_and_old_backup_remains_valid(tmp_path, clock):
         for statement in (*storage._SCHEMA_V1, *storage._SCHEMA_V2, *storage._SCHEMA_V3):
             conn.execute(statement)
         conn.executemany("INSERT INTO schema_meta VALUES (?, ?)", [
-            ("schema_version", "3"), ("setting:diagnostic_captures", "1"),
+            ("schema_version", "3"), ("setting:diagnostic_captures", "true"),
         ])
     saved = create_backup(db, tmp_path / "backups", now=datetime(2026, 12, 1, tzinfo=timezone.utc))
     assert verify_backup(saved.path).schema_version == 3
