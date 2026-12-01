@@ -228,8 +228,11 @@ def audit_fixture(tmp_path):
     return source, out, folder, cap
 
 
-def test_audit_complete_synthetic_inventory(tmp_path):
-    source, out, _, _ = audit_fixture(tmp_path)
+@pytest.mark.parametrize("with_utc_time", [False, True])
+def test_audit_complete_synthetic_inventory(tmp_path, with_utc_time):
+    source, out, folder, cap = audit_fixture(tmp_path)
+    if with_utc_time:
+        pk16.write_json(folder / "capture.json", dict(cap, after_at_utc="2026-12-02T19:00:00.000000Z"))
     summary = pk16.audit(source, out)
     assert summary['completeness']['status'] == 'ok'
     assert summary['completeness']['findings'] == []

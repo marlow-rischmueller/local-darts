@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import threading
+from datetime import timedelta
 from enum import Enum
 from pathlib import Path
 from uuid import uuid4
@@ -129,7 +130,9 @@ class CaptureStore:
             self._previous_hash = hashlib.sha256(raw).hexdigest()
 
     def publish(self, *, binding, seq, before, after, detection, context, before_at, after_at,
-                cameras, compensation, before_metadata=None, after_metadata=None, cancelled=None) -> dict:
+                cameras, compensation, before_metadata=None, after_metadata=None, cancelled=None,
+                worker_clock=None) -> dict:
+        """worker_clock nur übergeben, wenn after_at aus derselben Uhr stammt."""
         capture_id = f"binding-{binding}-seq-{seq}"
         target = self.run_dir / capture_id
         staging = self.run_dir / (capture_id + ".partial")
@@ -154,14 +157,23 @@ class CaptureStore:
                         raise CaptureError(f"PNG-Prüfung fehlgeschlagen: {path}")
                     frames[kind][cid] = {"file": path.name, "sha256": hashlib.sha256(raw).hexdigest(),
                                          "shape": list(image.shape), "dtype": str(image.dtype)}
+            worker_now = worker_clock() if worker_clock is not None else None
+            captured_at = utc_now()
             data = {"schema": "localdarts.live-test-capture/1", "run_id": self.run_id,
                     "capture_id": capture_id, "binding": binding, "seq": seq,
-                    "captured_at": format_utc(utc_now()), "ground_truth": None,
+                    "captured_at": format_utc(captured_at), "ground_truth": None,
                     "before_at": before_at, "after_at": after_at,
                     "timestamp_basis": "monotonic worker receipt; per-camera source times when available",
                     "before_metadata": before_metadata, "after_metadata": after_metadata,
                     "frames": frames, "detection": detection, "context": context,
                     "cameras": cameras, "compensation": compensation}
+            if type(worker_now) in (int, float) and type(after_at) in (int, float):
+                try:
+                    age = worker_now - after_at
+                    if math.isfinite(age) and age >= 0:
+                        data["after_at_utc"] = format_utc(captured_at - timedelta(seconds=age))
+                except OverflowError:
+                    pass  # Kein darstellbarer UTC-Zeitpunkt.
             _write_new(staging / "capture.json", _json(data))
             if cancelled is not None and cancelled():
                 raise CaptureError("Aufnahme bei Stopp abgebrochen; Originalbilder bleiben .partial")
