@@ -809,3 +809,7 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   B4 (Ausbullen-Start löscht Bot-Zuordnung einer beendeten X01-Partie). Beide berühren X01/Live-501. Nach zwei negativen Reviews (E-45/E-100) kein
   Risiko für HW2: B bleibt auf dem Branch, Nachbesserung B3/B4 mit Regressionstests, danach Manager-Diff und Merge nach HW2. HW2 testet A, nicht B.
 - Verworfen: B mit Restfehlern vor HW2 mergen (Gefahr für Live-501-Prüfung).
+
+## E-132 (01.12.2026, Nutzer): D1+ freigegeben inkl. Handicap; X01 freier Startwert je Spieler
+- Paket X: X01-Startwert frei 2–9999, optional je Spieler/Team verschieden (Standard gleich); Turnier nutzt es manuell. Reihenfolge A → B → C → X → D.
+- Manager-Festlegungen: Bereich 2–9999 (Double-Out-Minimum), Eingabe eingeklappt, keine Automatik aus Average (E-95).
