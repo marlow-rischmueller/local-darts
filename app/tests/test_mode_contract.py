@@ -20,6 +20,16 @@ def spec(request):
     return request.param
 
 
+@pytest.fixture(params=[
+    (mode, feature)
+    for mode in all_modes()
+    for feature in ("bots", "teams")
+    if not getattr(mode, feature)
+], ids=lambda case: f"{case[0].rules_version}-{case[1]}")
+def unsupported_lineup(request):
+    return request.param
+
+
 def config(spec, **options):
     return MatchConfig("mode-contract", ("A", "B"), rules_version=spec.rules_version, **options)
 
@@ -74,6 +84,19 @@ def test_configuration_validates_described_fields_and_roundtrips(spec, client):
         }).status_code == 422
     with pytest.raises(ValueError, match="Feld"):
         config(spec, nonexistent_field=1)
+
+
+def test_api_rejects_lineup_features_reported_as_unsupported(unsupported_lineup, client):
+    spec, feature = unsupported_lineup
+    base = {"rules_version": spec.rules_version,
+            "lineup": [{"slot": 1, "guest_name": "A"}, {"slot": 2, "guest_name": "B"}]}
+    if feature == "bots":
+        base["lineup"][1] = {"slot": 2, "bot_level": 60}
+    else:
+        base["teams"] = [{"name": "Rot", "players": [1]}, {"name": "Blau", "players": [2]}]
+    response = client.post("/api/matches", headers=SAME, json=base)
+    assert response.status_code == 422
+    assert ("Bots" if feature == "bots" else "Teams") in response.json()["detail"]
 
 
 def test_deterministic_replay_serialization_end_and_reopening(spec, finish_example, tmp_path):

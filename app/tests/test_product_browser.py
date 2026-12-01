@@ -21,6 +21,24 @@ def test_overview_opens_setup_and_lists_server_modes(page, server):
     page.wait("!document.querySelector('#start').hidden")
 
 
+def test_training_previews_hide_unsupported_lineup_and_start_with_selected_options(page, server):
+    page.goto(server + "/")
+    for mode in ("around-the-clock", "bobs-27", "segment-training"):
+        button = f"#overview-modes button[data-mode='{mode}-v1']"
+        page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')")
+        page.click(button)
+        page.wait(f"!document.querySelector('#start-{mode}-options').hidden")
+        assert page.js("document.querySelector('#team-mode').closest('.team-toggle').hidden")
+        assert page.js("""document.querySelectorAll('#new select[name^=profile] option[value^="bot:"]').length""") == 0
+        if mode != "segment-training":
+            page.click("#setup-back")
+    page.click("#start-segment-training-options input[type=radio][value='25']")
+    page.click("#start-play")
+    page.wait("!document.querySelector('#game').hidden")
+    assert page.js("document.querySelector('#players .active .checkout').textContent") == "Ziel: Bull"
+    assert "Runde 1 von 10" in page.js("document.querySelector('#turn-technical').textContent")
+
+
 def test_shutdown_sheet_cancel_then_exit(page, tmp_path):
     proc, base = start_server(tmp_path / "data")
     try:
