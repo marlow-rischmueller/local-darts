@@ -1,5 +1,6 @@
 import { orderBullOffLineup } from "./bull-off.js";
 import { openBullOff } from "./bull-off-ui.js";
+import { moveEntry, syncOrder } from "./start-order.js";
 import { createProfileStatsUI } from "./profile_stats_ui.js";
 import { modeLabel } from "./modes/index.js";
 import { legacySummary, readLegacyRules, writeLegacyRules } from "./modes/x01.js";
@@ -146,6 +147,8 @@ export function buildModeRules(form, prefix, container, modes, defaultMode, el) 
 export function createProfileUI({ $, api, el, show, enterMatch }) {
   const startForm = $("new");
   const teamMode = $("team-mode");
+  const orderChoice = $("start-order");
+  const orderList = $("start-order-list");
   const editForm = $("profile-form");
   const editor = $("profile-edit");
   let profiles = new Map();
@@ -157,6 +160,8 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   let defaultMode;
   let modesRequest = null;
   let teamNames = TEAM_KEYS.map((key) => `Team ${key}`);
+  const orderMethods = new Map();
+  let manualOrder = [];
   let bullOff = null;
   const statistics = createProfileStatsUI({ $, api, el, show, loadModes, modes: () => [...catalog.values()] });
   // Unverändert übernommene Gastplätze behalten den gespeicherten Namen, auch wenn er leer ist.
@@ -175,6 +180,18 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
 
   const modeFor = (version = defaultMode) => catalog.get(version);
   const selectedMode = () => modeFor(field(startForm, "rules_version").value);
+  const orderMode = () => field(startForm, "rules_version").value || "x01-v1";
+  const orderKey = (version) => `localdarts.startOrder.${version}`;
+
+  function orderMethod() {
+    const version = orderMode();
+    if (!orderMethods.has(version)) {
+      let stored;
+      try { stored = localStorage.getItem(orderKey(version)); } catch {}
+      orderMethods.set(version, stored === "manual" || stored === "bull" ? stored : "added");
+    }
+    return orderMethods.get(version);
+  }
 
   function syncRuleOptions(form) {
     if (!forms.has(form)) return;
@@ -241,7 +258,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     $("start-last").disabled = startBusy;
     $("start-preferred").hidden = !preferred;
     $("start-preferred").disabled = startBusy || !preferred;
-    syncBullOff();
+    syncOrderChoices();
   }
 
   function showTeamChoices(teams = [], players = []) {
@@ -396,23 +413,8 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     return teams.length >= 2 && teams.every((team) => team.players.length <= 2);
   }
 
-  function clearBullOff() {
-    bullOff = null;
-    show($("bull-off-summary"), "");
-  }
-
-  function syncBullOff() {
-    const lineup = selectedLineup();
-    const emptyGuest = lineup.places.some((place) => place.guest_name?.trim() === "");
-    $("bull-off-open").hidden = emptyGuest || (lineup.teams ? !validTeamLineup(lineup.teams) : lineup.places.length < 2);
-    $("bull-off-open").disabled = startBusy;
-    if (bullOff && bullOff.lineup !== JSON.stringify(lineup)) clearBullOff();
-  }
-
-  function beginBullOff() {
-    if ($("bull-off-open").hidden || startBusy || $("bull-off-dialog").open) return;
-    const lineup = selectedLineup();
-    const participants = new Map(lineup.teams
+  function orderEntries(lineup) {
+    return new Map(lineup.teams
       ? lineup.teams.map(({ name }) => [name, name])
       : lineup.places.map(({ slot, guest_name, profile_id, bot_level, ghost_profile_id }) => [
         slot, guest_name?.trim() || profiles.get(profile_id)?.name
@@ -420,12 +422,87 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
             : ghost_profile_id ? `Ghost von ${profiles.get(ghost_profile_id)?.name ?? "Profil"} (Platz ${slot})`
               : `Spieler ${slot}`),
       ]));
-    clearBullOff();
-    openBullOff({ $, el, participants, onApply(order) {
-      bullOff = { order, lineup: JSON.stringify(lineup) };
-      const names = order.map((id) => participants.get(id)).join(" → ");
-      show($("bull-off-summary"), `Startreihenfolge · ${names}`);
-    } });
+  }
+
+  function syncOrderChoices() {
+    const method = orderMethod();
+    orderChoice.value = method;
+    syncSegments(orderChoice);
+    const lineup = selectedLineup();
+    if (bullOff && bullOff.lineup !== JSON.stringify(lineup)) bullOff = null;
+    show($("bull-off-summary"), method === "bull" && bullOff ? bullOff.summary : "");
+    orderList.hidden = method !== "manual";
+    if (orderList.hidden) return;
+    const entries = orderEntries(lineup);
+    manualOrder = syncOrder(manualOrder, [...entries.keys()]);
+    renderManualOrder(entries);
+  }
+
+  function renderManualOrder(entries) {
+    orderList.replaceChildren(...manualOrder.map((id, index) => {
+      const name = entries.get(id);
+      const row = el("li");
+      const handle = el("span", "order-handle", "⠿");
+      handle.setAttribute("aria-hidden", "true");
+      row.append(handle, el("span", "order-name", name));
+      for (const [step, symbol, direction] of [[-1, "↑", "oben"], [1, "↓", "unten"]]) {
+        const button = el("button", "", symbol);
+        button.type = "button";
+        button.disabled = startBusy || index + step < 0 || index + step >= manualOrder.length;
+        button.setAttribute("aria-label", `${name} nach ${direction}`);
+        button.addEventListener("click", () => {
+          const target = index + step;
+          manualOrder = moveEntry(manualOrder, id, manualOrder[target]);
+          renderManualOrder(entries);
+          const buttons = [...orderList.children[target].querySelectorAll("button")];
+          (buttons.find((item) => item.textContent === symbol && !item.disabled)
+            ?? buttons.find((item) => !item.disabled))?.focus();
+        });
+        row.append(button);
+      }
+      let target;
+      function rowAt(event) {
+        const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest("li");
+        return hit?.parentElement === orderList ? hit : null;
+      }
+      handle.addEventListener("pointerdown", (event) => {
+        if (startBusy || !event.isPrimary || event.button !== 0 || entries.size < 2) return;
+        handle.setPointerCapture(event.pointerId);
+        row.classList.add("order-dragging");
+      });
+      handle.addEventListener("pointermove", (event) => {
+        if (!handle.hasPointerCapture(event.pointerId)) return;
+        target?.classList.remove("order-target");
+        target = rowAt(event);
+        if (target !== row) target?.classList.add("order-target");
+      });
+      handle.addEventListener("pointerup", (event) => {
+        if (!handle.hasPointerCapture(event.pointerId)) return;
+        const drop = Array.from(orderList.children).indexOf(rowAt(event));
+        const reordered = moveEntry(manualOrder, id, manualOrder[drop]);
+        if (reordered === manualOrder) return;
+        manualOrder = reordered;
+        renderManualOrder(entries);
+      });
+      handle.addEventListener("lostpointercapture", () => {
+        row.classList.remove("order-dragging");
+        target?.classList.remove("order-target");
+        target = null;
+      });
+      return row;
+    }));
+  }
+
+  async function beginBullOff(lineup) {
+    const participants = orderEntries(lineup);
+    const order = await new Promise((resolve) => {
+      $("bull-off-dialog").onclose = () => resolve(null);
+      openBullOff({ $, el, participants, onApply: resolve });
+    });
+    if (!order) return null;
+    const names = order.map((id) => participants.get(id)).join(" → ");
+    bullOff = { order, lineup: JSON.stringify(lineup), summary: `Startreihenfolge · ${names}` };
+    return order;
   }
 
   function applyLast(config) {
@@ -494,9 +571,31 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         ({ places, teams } = applyLast(result.data));
         lineup = places;
         rules = readRules(startForm);
-      } else if (bullOff?.lineup === JSON.stringify({ places, teams })) {
+      }
+      const method = mode === "last" ? "added" : orderMethod();
+      let order;
+      if (method === "manual") order = manualOrder;
+      if (method === "bull") {
+        const minimum = mode === "form" ? (modeFor(rules.rules_version)?.minimum_players ?? 1) : 1;
+        if (places.length < minimum) return startNotice(`Bitte mindestens ${minimum} Spieler wählen.`);
+        if (teams && !validTeamLineup(teams)) {
+          return startNotice("Bitte 2–4 Teams mit je 1–2 Spielern bilden.");
+        }
+        const emptyGuests = places.filter(({ guest_name }) => guest_name?.trim() === "");
+        if (emptyGuests.length) {
+          for (const { slot } of emptyGuests) showSlotError(slot, "Gastname fehlt – bitte eingeben");
+          return;
+        }
+        const selected = { places, teams };
+        order = bullOff?.lineup === JSON.stringify(selected) ? bullOff.order : await beginBullOff(selected);
+        if (!order) {
+          cancelled = true;
+          return;
+        }
+      }
+      if (order) {
         const slots = places.map(({ slot }) => slot);
-        ({ places, teams } = orderBullOffLineup({ places, teams }, bullOff.order));
+        ({ places, teams } = orderBullOffLineup({ places, teams }, order));
         // Die API sortiert Einzelspieler nach Platznummer. Die Formularplätze bleiben für Fehlermeldungen erhalten.
         lineup = teams ? places : places.map((place, index) => ({ ...place, slot: slots[index] }));
       }
@@ -530,7 +629,6 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         result = await api("POST", "/api/matches", { ...body, replace_match_ids: matches.map((m) => m.match_id) });
       }
       if (result.code === 201) {
-        clearBullOff();
         enterMatch(result.data.match_id, result.data);
       } else if (result.code === 409 && result.data?.detail === "calibration_in_progress") {
         startNotice(result.data.message);
@@ -566,12 +664,22 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       startBusy = false;
       $("overview-last").disabled = false;
       syncChoices();
-      if (cancelled) ($("overview").hidden ? $("start-play") : $("overview-last")).focus();
+      if (cancelled) {
+        const buttons = { form: "start-play", preferred: "start-preferred", last: "start-last" };
+        ($("overview").hidden ? $(buttons[mode]) : $("overview-last")).focus();
+      }
     }
   }
 
   function setup() {
     startForm.addEventListener("submit", (event) => { event.preventDefault(); return start("form"); });
+    orderChoice.addEventListener("change", () => {
+      const version = orderMode();
+      orderMethods.set(version, orderChoice.value);
+      try { localStorage.setItem(orderKey(version), orderChoice.value); } catch {}
+      syncOrderChoices();
+    });
+    syncSegments(orderChoice);
     startForm.addEventListener("change", (event) => {
       if (event.target === field(startForm, "rules_version")) {
         syncRuleOptions(startForm);
@@ -595,11 +703,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       if (slot) {
         savedGuests.delete(slot);
         showSlotError(slot);
-        syncBullOff();
+        syncOrderChoices();
       }
     });
-    $("bull-off-open").addEventListener("click", beginBullOff);
-    $("setup-back").addEventListener("click", clearBullOff);
     $("start-last").addEventListener("click", () => start("last"));
     $("overview-last").addEventListener("click", async () => {
       await start("last");
