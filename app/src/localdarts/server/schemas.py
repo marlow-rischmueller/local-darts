@@ -18,7 +18,7 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
-from localdarts.game.config import BOT_LEVELS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE
+from localdarts.game.config import BOT_LEVELS, DEFAULT_GHOST_LEGS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.profile_fields import DEFAULT_AVATAR, validate_profile_id
 
@@ -127,6 +127,8 @@ class LineupSlot(_Body):
     guest_name: str | None = None
     profile_id: Annotated[str, AfterValidator(validate_profile_id)] | None = None
     bot_level: int | None = None
+    ghost_profile_id: Annotated[str, AfterValidator(validate_profile_id)] | None = None
+    ghost_legs: Annotated[int, Field(gt=0)] = DEFAULT_GHOST_LEGS
 
     @field_validator("bot_level")
     @classmethod
@@ -137,9 +139,11 @@ class LineupSlot(_Body):
 
     @model_validator(mode="after")
     def one_player(self):
-        if (len(self.model_fields_set & {"guest_name", "profile_id", "bot_level"}) != 1
-                or (self.guest_name is None and self.profile_id is None and self.bot_level is None)):
-            raise ValueError("Je Platz ist ein Gastname, eine Profil-ID oder eine Bot-Stufe erforderlich")
+        selected = self.model_fields_set & {"guest_name", "profile_id", "bot_level", "ghost_profile_id"}
+        if len(selected) != 1 or getattr(self, next(iter(selected))) is None:
+            raise ValueError("Je Platz ist genau ein Gast, Profil, Bot oder Ghost erforderlich")
+        if "ghost_legs" in self.model_fields_set and self.ghost_profile_id is None:
+            raise ValueError("Anzahl der Quell-Legs gilt nur für Ghosts")
         return self
 
     def to_values(self) -> tuple[int, str | None, str | None]:

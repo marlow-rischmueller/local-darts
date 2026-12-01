@@ -288,6 +288,7 @@ class GameState:
         running = not (self.aborted or self.finished)
         rules = scoreboard.view(visit, show_hint=running and not self.conflicts)
         profiles = self.config.profiles
+        bot_levels = {name: bot["level"] for name, bot in (self.config.bots or {}).items() if "level" in bot}
         return self.config.spec.view_type(
             match_id=self.config.match_id,
             status=self.status(),
@@ -307,7 +308,7 @@ class GameState:
             conflict_visit_ids=tuple(self.conflicts),
             visit_phases={each.visit_id: self._visit_phase(each) for each in self.visits},
             profiles=dict(profiles) if profiles and any(profiles.values()) else None,
-            bot_levels={name: bot["level"] for name, bot in self.config.bots.items()} if self.config.bots else None,
+            bot_levels=bot_levels or None,
             teams=thaw(self.config.teams),
             presentation=rules.presentation,
             **rules.fields,

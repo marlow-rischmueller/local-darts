@@ -241,7 +241,7 @@ def delete_profile(conn, pid: str, at: float) -> None:
     _log(conn, pid, at, "delete", old, None)
 
 
-def _active_profile(conn, pid: str, slot: int) -> tuple[str, str]:
+def active_profile(conn, pid: str, slot: int) -> tuple[str, str]:
     row = conn.execute("SELECT name, archived, prefs FROM profiles WHERE profile_id=?", (pid,)).fetchone()
     if row is None:
         raise ProfileSlotError(slot, "missing")
@@ -254,7 +254,7 @@ def _active_profile(conn, pid: str, slot: int) -> tuple[str, str]:
 def validate_assignments(conn, players, assignments) -> None:
     for slot, player in enumerate(players, start=1):
         pid = assignments[player]
-        if pid is not None and _active_profile(conn, pid, slot)[0] != player:
+        if pid is not None and active_profile(conn, pid, slot)[0] != player:
             raise ProfileSlotError(slot, "name_changed")
 
 
@@ -266,7 +266,7 @@ def resolve_lineup(conn, slots) -> tuple[dict[str, str | None], dict | None]:
         if pid is None:
             name = guest_name
         else:
-            name, prefs = _active_profile(conn, pid, slot)
+            name, prefs = active_profile(conn, pid, slot)
             if preferred is None:
                 preferred = json.loads(prefs)
         if name in assignments:

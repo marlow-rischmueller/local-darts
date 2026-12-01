@@ -649,12 +649,15 @@ function appendPlayerName(node, name, active) {
     avatar.setAttribute("aria-hidden", "true");
     node.append(avatar);
   }
-  if (app.state.bot_levels && Object.hasOwn(app.state.bot_levels, name)) {
+  const sources = app.state.ghost_sources ?? {};
+  const ghost = Object.hasOwn(sources, name) ? sources[name] : null;
+  if (ghost || Object.hasOwn(app.state.bot_levels ?? {}, name)) {
     node.append(el("span", "bot-level", name));
   } else {
     node.append(name);
   }
   if (active) node.append(el("span", "turn", " am Wurf"));
+  if (ghost) node.append(el("small", "ghost-source", `Quelle · Leg ${ghost.leg} · ${ghost.match_id}`));
 }
 
 function render() {
