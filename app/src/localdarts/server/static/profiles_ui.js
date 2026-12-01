@@ -221,7 +221,8 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       $(`team-choice-${i}`).hidden = !teamMode.checked;
       if (i > 4) $(`player-choice-${i}`).hidden = !teamMode.checked;
     }
-    $("lineup-legend").textContent = teamMode.checked ? "2–4 Teams mit je 1–2 Spielern" : "Spieler (1 bis 4)";
+    const minimum = selectedMode()?.minimum_players ?? 1;
+    $("lineup-legend").textContent = teamMode.checked ? "2–4 Teams mit je 1–2 Spielern" : `Spieler (${minimum} bis 4)`;
     const preferred = availableSlots().some((i) => profiles.get(choice(i).value)?.archived === false);
     $("start-play").disabled = startBusy;
     $("start-last").disabled = startBusy;
@@ -424,6 +425,10 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       const preferred = mode === "preferred"
         ? places.map((place) => profiles.get(place.profile_id)).find(Boolean) : null;
       const preferredMode = preferred ? modeFor(preferred.prefs.rules_version) : null;
+      const minimum = (preferredMode ?? modeFor(rules.rules_version))?.minimum_players;
+      if (minimum && places.length < minimum) {
+        return startNotice(`Bitte mindestens ${minimum} Spieler wählen.`);
+      }
       if (preferredMode?.bots === false && places.some((place) => place.bot_level)) {
         return startNotice(`${preferredMode.name} unterstützt keine Bots. Bitte wähle Gäste oder Profile.`);
       }
