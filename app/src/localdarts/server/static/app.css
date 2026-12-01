@@ -245,6 +245,25 @@ body:has(#overview:not([hidden])) #header-settings :is(#rules-open, #display-ope
 .setup-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); }
 .setup-actions button { min-height: max(2.4em, 44px); }
 .setup-actions .primary { font-size: 1.1em; padding-inline: var(--space-3); }
+
+#tournaments { width: min(100%, 70rem); margin-inline: auto; padding-block: var(--space-3); }
+#tournament-message { margin-bottom: var(--space-2); }
+.tournament-setup-options { display: flex; flex-wrap: wrap; gap: var(--gap); margin-bottom: var(--gap); }
+.tournament-setup-options label { display: grid; gap: var(--space-half); }
+#tournament-list, #tournament-rounds ul { list-style: none; padding: 0; margin: 0; }
+#tournament-list { display: grid; gap: var(--space-1); margin-top: var(--space-2); }
+#tournament-list button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+#tournament-list small { display: block; margin-top: var(--space-half); }
+.tournament-summary { align-items: center; }
+.tournament-summary h2 { overflow-wrap: anywhere; }
+.tournament-summary .overview-actions { align-items: center; }
+#tournament-rounds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-2); }
+#tournament-rounds h2 { margin: 0 0 var(--space-1); }
+#tournament-rounds ul { display: grid; gap: var(--space-1); }
+.tournament-pair { display: grid; gap: var(--space-half); overflow-wrap: anywhere; }
+.tournament-pair strong { color: var(--accent); }
+.tournament-pair p { margin: 0; }
+.tournament-pair button, #tournament-return { justify-self: start; }
 .bull-off-setup:has(button:not([hidden])) { margin-bottom: var(--space-2); }
 .bull-off-setup .hint, #bull-off-dialog { overflow-wrap: anywhere; }
 #bull-off-open, #bull-off-dialog button { min-height: max(2.4em, 44px); }

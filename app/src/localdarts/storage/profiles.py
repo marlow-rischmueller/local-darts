@@ -224,6 +224,11 @@ def delete_profile(conn, pid: str, at: float) -> None:
     old = _require_profile(conn, pid)
     if conn.execute(MATCH_LINKS + " LIMIT 1", (pid,)).fetchone() is not None:
         raise ProfileError("profile_has_matches")
+    if conn.execute(
+        "SELECT 1 FROM tournaments, json_each(setup_json, '$.participants') AS participant "
+        "WHERE json_extract(participant.value, '$.profile_id')=? LIMIT 1", (pid,),
+    ).fetchone() is not None:
+        raise ProfileError("profile_has_tournaments")
     conn.execute("DELETE FROM profiles WHERE profile_id=?", (pid,))
     _log(conn, pid, at, "delete", old, None)
 

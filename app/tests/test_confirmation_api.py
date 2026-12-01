@@ -286,6 +286,8 @@ def test_existing_v1_database_opens_with_app_and_game_continues(tmp_path):
         ok(dart(c, mid, "T20"))
     conn = sqlite3.connect(tmp_path / "localdarts.db", isolation_level=None)
     conn.execute("PRAGMA journal_mode=DELETE")
+    conn.execute("DROP TABLE IF EXISTS tournament_log")
+    conn.execute("DROP TABLE IF EXISTS tournaments")
     conn.execute("DROP TABLE IF EXISTS profile_log")
     conn.execute("DROP TABLE IF EXISTS profiles")
     for t in ("annotations_no_update", "annotations_no_delete", "annotations_no_replace"):
