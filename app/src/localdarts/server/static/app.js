@@ -729,15 +729,16 @@ function render() {
     b.append(el("span", "slot-n", `Dart ${i + 1}`));
     b.append(el("span", "slot-v", s.empty ? "-" : s.segment));
     const marks = [];
+    const arcadeEffect = vm.presentation.arcade && typeof s.points === "string";
     if (!s.empty) marks.push(s.source === "MANUELL" ? "manuell ergänzt" :
       `${s.corrected ? "manuell bestätigt; Automatik: " : ""}${s.uncertain ? "UNSICHER" : "SICHER"}`);
     if (!s.empty) {
-      const effect = s.voided && typeof s.points !== "string" ? 0 : s.points;
+      const effect = s.voided && !arcadeEffect ? 0 : s.points;
       const text = Number.isFinite(effect) ? `${effect} ${vm.presentation.dart_unit ?? "Punkte"}`
         : vm.presentation.dart_effect_labels?.[effect] ?? String(effect);
       marks.push(text);
     }
-    if (s.voided && typeof s.points !== "string") marks.push("nicht gewertet");
+    if (s.voided && !arcadeEffect) marks.push("nicht gewertet");
     if (s.corrected) marks.push("korrigiert");
     if (marks.length) b.append(el("span", "slot-m", marks.join(", ")));
     if (s.uncertain) b.classList.add("uncertain");
