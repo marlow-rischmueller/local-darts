@@ -40,7 +40,7 @@ def test_target_scoring_and_immediate_bust(visits, points):
     assert match.view.visit_start_score == 62
 
 
-def test_last_target_ends_match_and_correction_reopens_and_changes_winner():
+def test_last_target_ends_match_and_correction_reopens_and_recalculates_points():
     match = game(("A", "B"))
     for target in range(61, 100):
         for player in ("A", "B", "A", "B"):
