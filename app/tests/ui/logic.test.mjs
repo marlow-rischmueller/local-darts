@@ -58,6 +58,16 @@ test("Dartplätze zeigen nur Darts des aktuellen Besuchs; Summe", () => {
   assert.equal(vm.visit.sum, 65);
 });
 
+test("nach leerer Schlussaufnahme zählt die Moduswertung der sichtbaren Darts", () => {
+  const vm = viewModel(state({
+    rules_version: "segment-training-v1", status: "BEENDET", current_visit_id: "v2",
+    presentation: { visit_points: 0 },
+    darts: [dart(1, "T7", { effect: 3 }), dart(2, "T20", { effect: 0 })],
+  }));
+  assert.equal(vm.visit.slots[0].segment, "T7");
+  assert.equal(vm.visit.sum, 3);
+});
+
 test("Nach Entfernen eines Bot-Darts bleiben alle aktiven Bot-Darts sichtbar", () => {
   const darts = [
     dart(0, "S1", { dart_id: "d1", source: "BOT", removed: true }),

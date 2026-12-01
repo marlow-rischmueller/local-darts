@@ -218,7 +218,10 @@ export function viewModel(state, previousState = null, live = null, capabilities
   // The effective visit result comes from the engine, including Bust/In rules.
   const sum = shownVisit === s.current_visit_id && Number.isFinite(display.visit_points)
     ? display.visit_points
-    : slots.reduce((acc, x) => acc + (x.voided ? 0 : segmentValue(x.segment)), 0);
+    : slots.reduce((acc, x) => {
+      if (x.voided) return acc;
+      return acc + (Number.isFinite(x.points) ? x.points : segmentValue(x.segment));
+    }, 0);
   return {
     players,
     visit: { slots, sum, darts: mine, removed: mine.filter((d) => d.removed) },

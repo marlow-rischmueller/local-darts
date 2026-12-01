@@ -1,7 +1,7 @@
 """Statische Registry, einschließlich der Standardversion für Altpartien."""
 
 from .base import ModeSpec, Rules
-from . import count_up, x01
+from . import around_the_clock, bobs_27, count_up, segment_training, x01
 
 DEFAULT_MODE = x01.SPEC.rules_version
 _MODES = {
@@ -9,6 +9,9 @@ _MODES = {
     for spec in (
         x01.SPEC,
         count_up.SPEC,
+        around_the_clock.SPEC,
+        bobs_27.SPEC,
+        segment_training.SPEC,
     )
 }
 
