@@ -738,3 +738,11 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Nur UI: ermittelte Startreihenfolge geht als Aufstellung an die bestehende API; Kern/Ereignisse unverändert. „Mit Profilregeln“ nutzt das Profil des
   Startspielers nach Ausbullen (folgerichtig, Regelblatt `ausbullen.md` zur Freigabe). Automatisches Ausbullen erst nach Positionsreferenz (RULE-004).
 - Merge `16ef8b1`.
+
+## E-122 (01.12.2026, Manager, E-96/E-100): F3.10g Turnier integriert, Schema 4
+- Codex `ba8a248`…`caa7a11`, Nachbesserung `097f079`/`f7a278b` (Session `01a230d4-7940-7af0-8214-533c83b14eb9`). Schema 3→4 additiv (Tabellen
+  `tournaments`, `tournament_log`, append-only Trigger); Rollback über `Update-LocalDarts.ps1 -RestoreData` (Review geprüft).
+- Review 1 (`01a230f1-9aeb-7440-b01b-06f32077a450`) B1/B2/W1 behoben. Review 2 (`01a230fd-a450-7eb0-ae2e-a170180416fb`): neuer B2 (Turniere der
+  Erstfassung mit Unicode-Leernamen) entfällt – Erstfassung nie integriert, keine Daten (wie E-114). B1-Rest: nach Turnierabbruch Korrektur der zuletzt
+  gestarteten Partie nur bis Neustart möglich – Restrisiko, entspricht bestehender Neustartsperre. R1 (extern veränderte Daten) Restrisiko.
+- Merge `b7ca02e`; Turnier „Vorschau“, Regelblatt `turnier.md` zur Freigabe.
