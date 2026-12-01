@@ -776,3 +776,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Review 1 (`01a23217-a4d1-7d10-b482-9f16419ceb1d`) B1 Teamquelle, W1 Grenzen behoben (Suche ≤ 200 jüngste beendete Partien, ≤ 5 Legs × 60 Darts/60 Aufnahmen);
   statt Review 2 Manager-Diff. R1 (manipulierte Konfiguration → Fehlwürfe) Restrisiko.
 - Merge `57dec42`. Damit F3.10 bis auf MODE-008 (neue Arcade-Spiele, KANN) und 5–8 Spieler vollständig als Vorschau.
+
+## E-127 (01.12.2026, Manager, E-95): 5–8 Spieler und inkrementelles Backup nicht umsetzen, solange kein Bedarf
+- 5–8 Spieler: keine Anforderung (Katalog GAME/PROFILE: 1–4 Spieler; Turnier 4–8 Teilnehmer ist bereits über Einzelpartien gelöst). Kernänderung an
+  `config.py`/Zustandsmaschine wäre kritisch ohne Nutzen → entfällt bis zu ausdrücklichem Wunsch.
+- Inkrementelles Backup (E-62/E-99): Sicherungen derzeit 26 MB, Vollsicherung schnell genug; E-99-Bedingung „wenn der einfache Transfer zu langsam
+  wird“ nicht erfüllt → zurückgestellt.
+- Verbleibend Software: F3.8 Touch-Ziele Kopfzeile, Regelblatt-Freigabepaket für den Nutzer; danach HW2/Phase 4.
