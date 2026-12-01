@@ -458,3 +458,26 @@ def test_profile_switches_between_shanghai_fixed_party_modes_and_other_round_ran
         prefs = changed.json()["prefs"]
         assert (prefs["rules_version"], prefs["rounds"]) == (target, expected_rounds)
     assert client.patch(url, headers=SAME, json={"prefs": {"rounds": 21}}).status_code == 422
+
+
+def test_profile_switches_between_killer_gotcha_elimination_and_x01(client):
+    created = client.post("/api/profiles", headers=SAME, json={
+        "name": "Party 2", "prefs": {"rules_version": "killer-v1", "lives": 5},
+    })
+    assert created.status_code == 201
+    url = f"/api/profiles/{created.json()['profile_id']}"
+    expected = {"lives": 5}
+    for version, options in (
+        ("gotcha-v1", {"target_score": 101}),
+        ("elimination-v1", {}),
+        ("elimination-v1", {"target_score": 501}),
+        ("x01-v1", {}),
+        ("killer-v1", {}),
+        ("gotcha-v1", {}),
+    ):
+        changed = client.patch(url, headers=SAME, json={"prefs": {"rules_version": version, **options}})
+        assert changed.status_code == 200, changed.text
+        expected.update(rules_version=version, **options)
+        prefs = changed.json()["prefs"]
+        assert {name: prefs[name] for name in expected} == expected
+    assert client.patch(url, headers=SAME, json={"prefs": {"target_score": 502}}).status_code == 422

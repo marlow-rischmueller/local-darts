@@ -52,6 +52,39 @@ def test_party_previews_keep_start_and_profile_controls_independent(page, server
     assert "Runde 1 von 20" in page.js("document.querySelector('#turn-technical').textContent")
 
 
+def test_killer_gotcha_elimination_have_independent_setup_controls(page, server):
+    page.goto(server + "/")
+    for mode in ("killer", "gotcha", "elimination"):
+        button = f"#overview-modes button[data-mode='{mode}-v1']"
+        page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')")
+    page.click("#overview-modes button[data-mode='gotcha-v1']")
+    page.wait("!document.querySelector('#start-gotcha-options').hidden")
+    assert page.js("""
+        ['killer', 'gotcha', 'elimination'].every(mode => {
+            const start = document.querySelector(`#new input[type=radio][value="${mode}-v1"]`);
+            const profile = document.querySelector(`#profile-form input[type=radio][value="${mode}-v1"]`);
+            return start.name !== profile.name;
+        })
+    """)
+    for mode, field, default, value in (
+        ("gotcha", "target_score", "301", "101"),
+        ("elimination", "target_score", "301", "501"),
+        ("killer", "lives", "3", "5"),
+    ):
+        page.click(f"#new input[type=radio][value='{mode}-v1']")
+        selector = f"#start-{mode}-options input[name={field}]"
+        assert page.js(f"document.querySelector('{selector}').value") == default
+        page.js(f"document.querySelector('{selector}').value = '{value}'")
+        assert page.js(f"document.querySelector('#profile-{mode}-options input[name={field}]').value") == default
+        assert page.js("document.querySelector('#team-mode').closest('.team-toggle').hidden")
+    page.click("#new input[type=radio][value='gotcha-v1']")
+    assert page.js("document.querySelector('#start-gotcha-options input[name=target_score]').value") == "101"
+    page.js("document.querySelector('#new [name=p2]').value = 'Ben'")
+    page.click("#start-play")
+    page.wait("!document.querySelector('#game').hidden")
+    assert page.js("document.querySelector('#players .active .checkout').textContent") == "Ziel: 101"
+
+
 def test_exercise_previews_keep_form_groups_and_options_independent(page, server):
     page.goto(server + "/")
     target_mode = "#overview-modes button[data-mode='target-training-v1']"

@@ -15,6 +15,37 @@ from test_server_support import (  # noqa: F401
 )
 
 
+@pytest.mark.parametrize("version, form_id, field, label, default, minimum, maximum", [
+    ("killer-v1", "killer", "lives", "Leben", 3, 1, 5),
+    ("gotcha-v1", "gotcha", "target_score", "Zielpunktzahl", 301, 101, 501),
+    ("elimination-v1", "elimination", "target_score", "Zielpunktzahl", 301, 101, 501),
+])
+def test_party_modes_are_registered_as_previews_for_two_to_four_players(
+    client, version, form_id, field, label, default, minimum, maximum,
+):
+    modes = client.get("/api/modes").json()["modes"]
+    spec = next((mode for mode in modes if mode["rules_version"] == version), None)
+    assert spec is not None, f"{version} fehlt in /api/modes"
+    assert spec["status"] == "vorschau" and spec["form_id"] == form_id
+    assert spec["minimum_players"] == 2 and not spec["teams"] and not spec["bots"]
+    assert spec["fields"] == [{
+        "name": field, "label": label, "default": default, "type": "integer",
+        "minimum": minimum, "maximum": maximum,
+    }]
+    existing = new_match(client, match_id="existing", players=["A"])
+    for players in (["A"], ["A", "B", "C", "D", "E"]):
+        response = client.post("/api/matches", headers=SAME, json={
+            "players": players, "rules_version": version, "replace_match_ids": ["existing"],
+        })
+        assert response.status_code == 422
+        assert get_state(client, "existing") == existing
+    for players in (("A", "B"), ("A", "B", "C", "D")):
+        game = GameDriver(MatchConfig("party-lineup", players, rules_version=version))
+        for player in players * 2:
+            assert game.view.current_player == player
+            game.advance()
+
+
 @pytest.fixture(params=all_modes(), ids=lambda spec: spec.rules_version)
 def spec(request):
     return request.param
