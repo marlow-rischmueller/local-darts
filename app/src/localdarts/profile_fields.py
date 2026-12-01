@@ -24,6 +24,22 @@ AVATAR_KEYS = frozenset(key for key, _, _ in AVATARS)
 
 DEFAULT_PROFILE_PREFS = mode_for(DEFAULT_MODE).defaults()
 _PROFILE_OPTIONS = {field.name: field for spec in all_modes() for field in spec.fields}
+_ALL_PROFILE_FIELDS: dict[str, tuple] = {}
+for _spec in all_modes():
+    for _field in _spec.fields:
+        _ALL_PROFILE_FIELDS[_field.name] = _ALL_PROFILE_FIELDS.get(_field.name, ()) + (_field,)
+
+
+def _validate_foreign_pref(key: str, value) -> None:
+    """Gespeicherte Werte anderer Modi sind gültig, wenn irgendein Modus sie mit diesem Feldnamen zulässt."""
+    errors = []
+    for field in _ALL_PROFILE_FIELDS[key]:
+        try:
+            field.value(value, for_profile=True)
+            return
+        except (TypeError, ValueError) as exc:
+            errors.append(exc)
+    raise errors[-1]
 PROFILE_FIELDS = ("profile_id", "name", "avatar", "prefs", "created_at", "archived")
 
 
@@ -81,9 +97,12 @@ def validate_profile(row: dict, *, trim_name: bool = False) -> dict:
         raise InvalidProfile("prefs müssen genau die vorgesehenen Spielregeln enthalten")
     try:
         spec = mode_for(prefs.get("rules_version", DEFAULT_MODE))
-        validators = _PROFILE_OPTIONS | {field.name: field for field in spec.fields}
+        own = {field.name: field for field in spec.fields}
         for key in prefs.keys() - {"rules_version"}:
-            validators[key].value(prefs[key], for_profile=True)
+            if key in own:
+                own[key].value(prefs[key], for_profile=True)
+            else:
+                _validate_foreign_pref(key, prefs[key])
     except (KeyError, TypeError, ValueError) as exc:
         raise InvalidProfile(f"prefs enthalten ungültige Spielregeln: {exc}") from exc
     return {**row, "name": name, "created_at": created_at}
