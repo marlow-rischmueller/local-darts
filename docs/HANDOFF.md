@@ -399,3 +399,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.10h1 Statistik: Codex-Session `01a23116-912f-70d3-ad3a-417fd7baccd1`, Test-Commit `8335816`, Umsetzung uncommittet im Worktree f310c; 5h-Limit bis 14:03 → Fortsetzung derselben Session (Browsertests seriell, committen).
 - F3.10h1 integriert **`897bfb4`** (E-123). Nächstes: F3.10i Arcade/Ghost-Bot (Lizenzprüfung) bzw. h2 Trainingsziele.
 - F3.10i1 Arcade: Codex `129e89a`/`c77215a` (Session `01a231bb-79df-72f0-afed-bc94c05a8fad`, MIT geprüft, kein Fremdcode), Review 1 (`01a231cc-b16b-7150-8640-3f5316c51473`) nein: B1 Cricket-Hinweis „nicht gewertet“ verloren, B2 Korrekturzugang nach leerer Schlussaufnahme; Nachbesserung läuft.
+- F3.10i1 integriert **`4b2ad33`** (E-124). Nächstes: Ghost-Bot (BOT-002) bzw. F3.10h2 Trainingsziele; vor HW2 App-Suite erneut.
