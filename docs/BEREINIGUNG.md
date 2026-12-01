@@ -128,3 +128,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 01.12.: Worktree/Branch `f310b2`/`feature/f310b2-training2` nach Merge entfernt.
 - 01.12.: Branch `feature/f310c-cricket` nach Merge gelöscht; Worktree `f310c` weiter für F3.10c2.
 - 01.12.: Branch `feature/f310c2-cricket` nach Merge gelöscht; Worktree `f310c` weiter für F3.10d.
+- 01.12.: Branch `feature/f310d-uebungen` nach Merge gelöscht; Worktree `f310c` weiter für F3.10e1.
