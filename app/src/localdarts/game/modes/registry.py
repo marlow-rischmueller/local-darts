@@ -2,7 +2,7 @@
 
 from .base import ModeSpec, Rules
 from . import (
-    around_the_clock, bobs_27, catch_40, checkout_training, count_up, cricket, fixed_checkout,
+    around_the_clock, bobs_27, bull_off, catch_40, checkout_training, count_up, cricket, fixed_checkout,
     fruit_samurai, gotcha, halve_it, highscore, killer, monster_hunt, round_the_world, segment_training, shanghai,
     target_training, x01,
 )
@@ -38,12 +38,14 @@ _MODES = {
         gotcha.ELIMINATION,
         monster_hunt.SPEC,
         fruit_samurai.SPEC,
+        bull_off.SPEC,
     )
 }
 
 
 def all_modes() -> tuple[ModeSpec, ...]:
-    return tuple(_MODES.values())
+    """Regulär wählbare Modi. Interne Partien bleiben über mode_for auflösbar."""
+    return tuple(spec for spec in _MODES.values() if spec.selectable)
 
 
 def mode_for(version: str) -> ModeSpec:

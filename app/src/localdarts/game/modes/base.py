@@ -183,6 +183,8 @@ class ModeSpec:
     help_sections: tuple[tuple[str, str], ...] = ()
     help_example: tuple[str, ...] = ()
     finish_example: FinishExample | None = None
+    selectable: bool = True
+    slots_per_visit: int = SLOTS_PER_VISIT
 
     def defaults(self) -> dict:
         return {field.name: _wire(field.default) for field in self.fields}

@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from localdarts.game import (
     AbortMatch, CorrectDart, ManualNext, Match, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase,
 )
+from localdarts.game.modes.bull_off import VERSION as BULL_OFF
 from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
@@ -183,6 +184,12 @@ class Matches:
                 raise HTTPException(409, "match_exists" if existing == match_id else "match_id_case_conflict")
             # Profilprüfung und Spielstart verwenden denselben Profilstand.
             with self.store.lock:
+                if body.bull_off_result is not None:
+                    result = body.bull_off_result
+                    bull = self._view(result.match_id)
+                    if (bull is None or bull.rules_version != BULL_OFF or bull.status is not MatchStatus.BEENDET
+                            or bull.revision != result.revision):
+                        raise HTTPException(409, "bull_off_result_changed")
                 unfinished = None
                 try:
                     if config is None:
@@ -261,7 +268,7 @@ class Matches:
                 finished_correction = finished_correction and before.status is MatchStatus.BEENDET
             tournament_reopen = finished_correction and can_reopen_pairing(self.store, match_id)
             if session is None:
-                if not tournament_reopen:
+                if not tournament_reopen and not (finished_correction and before.rules_version == BULL_OFF):
                     return _envelope(409, "REJECTED", "resume_required", before)
                 session = GameSession(self.store, self.store.load_match(match_id))
             command = body.to_command(self.clock())

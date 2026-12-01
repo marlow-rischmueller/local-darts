@@ -20,6 +20,8 @@ from .commands import (
 )
 from .config import MatchConfig
 from .events import Event, EventType, command_payload
+from .modes.base import counted_darts
+from .modes.bull_off import VERSION as BULL_OFF, dart_distance, distance_mm
 from .state import (
     VIA_MANUAL_NEXT,
     VIA_TAKEOUT,
@@ -115,8 +117,17 @@ class Match:
                 return REJECTED, "visit_locked"
             if command.source is Source.AUTOMATISCH and not game.armed:
                 return REJECTED, "not_armed"
-        if isinstance(command, CorrectDart) and game.find_dart(command.dart_id) is None:
-            return REJECTED, "unknown_dart"
+        if isinstance(command, CorrectDart):
+            dart = game.find_dart(command.dart_id)
+            if dart is None:
+                return REJECTED, "unknown_dart"
+            if game.config.rules_version == BULL_OFF:
+                if dart.visit_id != game.current.visit_id or dart.removed:
+                    return REJECTED, "visit_finalized"
+                if game.current.closed and distance_mm(command.position) is None:
+                    return REJECTED, "bull_off_position_required"
+        if isinstance(command, ManualNext) and (reason := self._bull_off_close_blocker()):
+            return REJECTED, reason
         if isinstance(command, (RemoveDart, RestoreDart, ResetDartCorrection)):
             dart = game.find_dart(command.dart_id)
             if dart is None:
@@ -128,7 +139,7 @@ class Match:
             if isinstance(command, RestoreDart):
                 if not dart.removed:
                     return REJECTED, "dart_not_removed"
-                if sum(not d.removed for d in game.current.darts) >= 3:
+                if sum(not d.removed for d in game.current.darts) >= game.slots_per_visit:
                     return REJECTED, "visit_full"
         if isinstance(command, SetMode) and command.mode is game.mode:
             return REJECTED, "mode_unchanged"
@@ -148,7 +159,19 @@ class Match:
             and not game.bot_turn
             and game.occupied
             and any(not d.removed for d in game.current.darts)
+            and self._bull_off_close_blocker() is None
         )
+
+    def _bull_off_close_blocker(self) -> str | None:
+        game = self._game
+        if game.config.rules_version != BULL_OFF:
+            return None
+        darts = counted_darts(game.current)
+        if not darts:
+            return "bull_off_dart_required"
+        if dart_distance(darts[0]) is None:
+            return "bull_off_position_required"
+        return None
 
     def _visit_is_stale(self, command: Command) -> bool:
         if isinstance(command, ObserveBoard) and command.visit_id is None:
