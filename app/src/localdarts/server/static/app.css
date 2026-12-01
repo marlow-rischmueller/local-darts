@@ -602,6 +602,33 @@ details[open] > summary { padding-inline: 0; }
 .sheet h2 { margin: 0 0 var(--space-2); }
 .sheet > button:last-child, #profile-form { margin-top: var(--space-2); }
 .sheet #backup-list, .sheet .rules-body ul, #profiles-dialog .opts { background: var(--bg); }
+#profile-stats-open { margin-top: var(--space-1); }
+.profile-stats-header { display: flex; align-items: start; justify-content: space-between; gap: var(--space-1); }
+.profile-stats-header h2 { overflow-wrap: anywhere; }
+.profile-stats-section { margin-top: var(--space-3); }
+.profile-stats-section h3 { margin: 0 0 var(--space-1); }
+.profile-stats-tiles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em), 1fr));
+  gap: var(--space-1); margin: var(--space-1) 0;
+}
+.profile-stats-tiles > div, .profile-stats-trend {
+  padding: var(--space-1); background: var(--bg); border-radius: var(--radius-card);
+}
+.profile-stats-tiles dt, .profile-stats-dates, .profile-stats-tiles .dim { color: var(--dim); font-size: .85em; }
+.profile-stats-tiles dd { margin: var(--space-half) 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.profile-stats-tiles dd.dim { font-weight: normal; }
+.profile-stats-trend { margin: var(--space-2) 0; }
+.profile-stats-trend figcaption, .profile-stats-table caption { font-weight: 650; }
+.profile-stats-trend svg { display: block; width: 100%; color: var(--accent); }
+.profile-stats-trend polyline { fill: none; stroke: currentColor; stroke-width: 2; }
+.profile-stats-trend circle { fill: currentColor; }
+.profile-stats-dates { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-half); }
+.profile-stats-table { width: 100%; margin-top: var(--space-2); border-collapse: collapse; }
+.profile-stats-table caption { text-align: left; }
+.profile-stats-table :is(th, td) {
+  padding: var(--space-half); border-bottom: 1px solid var(--separator); text-align: right; overflow-wrap: anywhere;
+}
+.profile-stats-table th:first-child { text-align: left; }
 .confirm { width: min(31em, calc(100% - var(--space-4))); }
 .confirm > p:first-child { margin: 0 0 var(--space-2); font-weight: 650; font-size: var(--type-heading); }
 .confirm button { margin: 0 var(--space-half) var(--space-half) 0; }
