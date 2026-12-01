@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
+from localdarts.game.modes.bull_off import VERSION as BULL_OFF
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.profile_fields import profile_rule_data
 
@@ -296,10 +297,13 @@ class _MatchReader:
         return json.loads(rows[0][0])
 
     def profile_matches(self, profile_id: str) -> list[tuple[str, str]]:
-        return self._read(profiles.MATCH_LINKS + " ORDER BY m.rowid", (profile_id,))
+        return self._read(profiles.MATCH_LINKS +
+                          " AND json_extract(e.data_json, '$.rules_version') IS NOT ? ORDER BY m.rowid",
+                          (profile_id, BULL_OFF))
 
     def recent_terminal_profile_matches(self, profile_id: str, limit: int) -> list[tuple[str, str]]:
         return self._read(profiles.MATCH_LINKS + """
+            AND json_extract(e.data_json, '$.rules_version') IS NOT ?
             AND EXISTS (
                 SELECT 1 FROM schema_meta AS finished
                 WHERE finished.key = ? || m.match_id AND finished.value = CAST(
@@ -307,7 +311,7 @@ class _MatchReader:
                 )
             )
             ORDER BY m.rowid DESC LIMIT ?
-            """, (profile_id, _FINISHED_MATCH_PREFIX, limit))
+            """, (profile_id, BULL_OFF, _FINISHED_MATCH_PREFIX, limit))
 
 
 class EventStore:
@@ -832,8 +836,11 @@ class EventStore:
 
     def latest_match_config(self) -> dict | None:
         rows = self._read(
-            "SELECT e.data_json FROM (SELECT match_id FROM matches ORDER BY rowid DESC LIMIT 1) AS latest "
-            "LEFT JOIN events AS e ON e.match_id=latest.match_id AND e.seq=1 AND e.type='MATCH_STARTED'"
+            "SELECT e.data_json FROM matches AS m "
+            "LEFT JOIN events AS e ON e.match_id=m.match_id AND e.seq=1 AND e.type='MATCH_STARTED' "
+            "WHERE (CASE WHEN json_valid(e.data_json) THEN json_extract(e.data_json, '$.rules_version') END) IS NOT ? "
+            "ORDER BY m.rowid DESC LIMIT 1",
+            (BULL_OFF,),
         )
         if not rows:
             return None

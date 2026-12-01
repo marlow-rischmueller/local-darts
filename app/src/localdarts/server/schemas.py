@@ -156,6 +156,11 @@ class NewTeam(_Body):
     players: Annotated[list[Player | Slot], Field(min_length=1, max_length=MAX_TEAM_SIZE)]
 
 
+class BullOffResult(_Body):
+    match_id: Id
+    revision: Revision
+
+
 class NewMatch(_Body):
     model_config = ConfigDict(extra="allow")
 
@@ -167,6 +172,7 @@ class NewMatch(_Body):
     teams: Annotated[list[NewTeam], Field(min_length=2, max_length=MAX_TEAMS)] | None = None
     use_profile_prefs: bool = False
     replace_match_ids: list[Id] = Field(default_factory=list)
+    bull_off_result: BullOffResult | None = None
 
     @model_validator(mode="after")
     def one_lineup_format(self):

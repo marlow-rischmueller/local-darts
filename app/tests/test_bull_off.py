@@ -10,7 +10,7 @@ from localdarts.game.modes.registry import mode_for
 from localdarts.storage import EventStore, GameSession
 from test_live_bridge import Env
 from test_server_support import (  # noqa: F401
-    SAME, client, clock, command, dart, get_state, next_visit, ok,
+    SAME, client, clock, command, dart, get_state, make_app, make_client, new_match, next_visit, ok,
 )
 
 BULL = "bull-off-v1"
@@ -195,12 +195,42 @@ def test_api_creates_hidden_preview_persists_corrections_and_excludes_profile_an
     assert result["status"] == "BEENDET"
     assert get_state(client, mid) == result
     assert result["presentation"]["bull_off"]["order"] == ["Ben", "Anna"]
+    assert client.get("/api/match-setup/last").status_code == 404
+    assert client.get(f"/api/matches/{mid}/stats").json()["match"] == {}
+    csv = client.get(f"/api/matches/{mid}/stats.csv")
+    assert csv.status_code == 200 and len(csv.text.splitlines()) == 1
     totals = client.get(f"/api/profiles/{profile}/stats?mode=all").json()
     assert totals["totals"]["matches"] == 0 and BULL not in totals["modes"]
+    with client.app.state.matches.store.read_snapshot() as reader:
+        assert reader.recent_terminal_profile_matches(profile, 1) == []
     ghost = client.post("/api/matches", headers=SAME, json={"lineup": [
         {"slot": 1, "guest_name": "Ben"}, {"slot": 2, "ghost_profile_id": profile},
     ]})
     assert ghost.status_code == 422 and ghost.json()["detail"] == "ghost_no_matching_leg"
+
+
+def test_finished_correction_after_restart_invalidates_previous_result(tmp_path, clock):
+    mid = "neustart"
+    # Der zweite Server wird erst nach dem Schließen des ersten geöffnet.
+    data = tmp_path / "restart"
+    with make_client(make_app(data, clock)) as before_restart:
+        new_match(before_restart, match_id=mid, rules_version=BULL)
+        ok(dart(before_restart, mid, "S20", position=[25, 0]))
+        ok(next_visit(before_restart, mid))
+        last = ok(dart(before_restart, mid, "S20", position=[35, 0]))["darts"][-1]
+        original = ok(next_visit(before_restart, mid))
+
+    with make_client(make_app(data, clock)) as after_restart:
+        assert get_state(after_restart, mid) == original
+        corrected = ok(command(after_restart, mid, "correct_dart", dart_id=last["dart_id"],
+                               segment="S25", position=[12, 0], base_revision=original["revision"]))
+        assert corrected["presentation"]["bull_off"]["order"] == ["Ben", "Anna"]
+        body = {"players": ["Ben", "Anna"], "bull_off_result": {"match_id": mid, "revision": original["revision"]}}
+        stale = after_restart.post("/api/matches", headers=SAME, json=body)
+        assert stale.status_code == 409 and stale.json()["detail"] == "bull_off_result_changed"
+        body["bull_off_result"]["revision"] = corrected["revision"]
+        target = after_restart.post("/api/matches", headers=SAME, json=body)
+        assert target.status_code == 201 and target.json()["current_player"] == "Ben"
 
 
 def test_bridge_books_uncertain_position_and_takeout_finalizes(tmp_path):
