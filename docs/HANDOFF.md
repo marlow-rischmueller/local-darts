@@ -421,7 +421,10 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 
 ### PAUSE 01.12.2026 abends (Nutzerwunsch) – Wiedereinstieg hier
 - Hauptlinie `feature/mvp-auto-x01`: Software komplett + F3.11 A (`e268d53`). Für HW2 gilt dieser Stand. App-Suite auf diesem Stand: `.local/verify-hw2/app6.txt`
-  (lief zum Pausenzeitpunkt noch, parallel zu Codex gestartet; Ergebnis prüfen, rote Browsertests einzeln wiederholen). Vision unverändert grün (`vision2.txt`).
+  → **3049 bestanden / 4 Skip / 2 rot, Node 514/0**. Rot nur Browser-Timing: `test_correction_browser::test_busy_notice…` einzeln 5/5 grün;
+  `test_profile_statistics_browser::test_overview_profile_statistics_filters_and_empty_state` wackelt (Wartezeit Profildialog) – **vorbestehend, nicht durch A**:
+  vor A (`f36090c`) 2/6 grün, mit A (`e268d53`) 6/6 grün. Offene Aufgabe nach der Pause: Testwartezeit stabilisieren (Klasse normal). Vision unverändert grün (`vision2.txt`).
+  Bewertung: Hauptlinie für HW2 geeignet.
 - Branches (gestapelt): `feature/f311a-reihenfolge` (gemergt, löschbar nach Prüfung) → `feature/f311b-ausbullen-auto` `003052a` (fertig, Merge nach HW2 + App-Suite)
   → `feature/f311c-spielerzahl` `0eeb88a` (nur Tests; Worktree `.local/worktrees/f310c` steht auf diesem Branch, sauber).
 - Offen: C Umsetzung (Prompt `.local/prompts/f311c-impl-1.md`), X, D1/D1+/D2/D3 (Spezifikation `docs/pakete/F3.11-…md`, E-129–E-132).
