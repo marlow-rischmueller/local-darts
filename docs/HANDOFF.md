@@ -416,3 +416,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.11 B Review 1 `01a232d8-4692-7903-9857-5ff581cf06b6`: nein (B1 Reopen-Sperre nach Ausbullen-Abbruch, B2 Kamerabindung nach Wiederöffnen); R1 Browserentwurf, R2 Client-Vertrauen, R3 RULE-004. Nachbesserung läuft (`f311b-impl-2`).
 - E-131: B nicht vor HW2 (Review 2 nein: B3/B4). Nachbesserung `f311b-impl-3` läuft; danach Manager-Diff, Merge nach HW2. Vor HW2: App-Suite auf Hauptlinie (mit A).
 - E-132: D1+ freigegeben, neues Paket X (X01 freier Startwert/Handicap) zwischen C und D.
+- F3.11 B Fix B3/B4 `5fa9143`/`dbc58db`/`003052a` Manager-Diff ok → B fertig auf Branch, Merge nach HW2. C gestartet `feature/f311c-spielerzahl` (gestapelt auf B). App-Suite Hauptlinie (mit A) läuft parallel zu Codex (Abweichung von E-46 wegen HW2-Termin; rote Browsertests einzeln wiederholen).
