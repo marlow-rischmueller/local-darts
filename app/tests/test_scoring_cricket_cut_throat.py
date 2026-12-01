@@ -4,7 +4,7 @@ from contextlib import closing
 
 import pytest
 
-from localdarts.game import Match, MatchStatus, VisitPhase
+from localdarts.game import Match, MatchConfig, MatchStatus, VisitPhase
 from localdarts.storage import EventStore, GameSession
 from test_scoring_cricket_standard import cricket
 
@@ -21,20 +21,21 @@ def test_every_open_opponent_gets_points_including_on_the_closing_dart():
     game.advance()
     game.play("D19")
     game.advance()
-    game.throws("T20", "S20", "S20")
-    assert game.view.scores == {"A": 0, "B": 57, "C": 76, "D": 57}
+    game.play("D19")
+    assert game.play("T19").effect == "1 Mark · 38 Punkte je offenem Gegner"
+    assert game.view.scores == {"A": 0, "B": 57, "C": 95, "D": 57}
     game.advance()
     game.advance()
     game.advance()
     assert game.play("T19").effect == "1 Mark · 0 Punkte je offenem Gegner"
-    assert game.view.scores == {"A": 0, "B": 57, "C": 76, "D": 57}
+    assert game.view.scores == {"A": 0, "B": 57, "C": 95, "D": 57}
 
 
 def test_all_closed_with_higher_score_then_tie_wins():
     game = cricket(MODE)
     game.throws("T15", "T16", "T17")
     game.advance()
-    game.throws("T19", "S19")
+    game.throws("T20", "S20", "S20")
     game.advance()
     game.throws("T18", "T19", "T20")
     game.advance()
