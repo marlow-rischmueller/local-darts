@@ -40,9 +40,19 @@ def test_random_targets_are_solvable_with_three_darts_and_vary_with_seed():
             match.advance()
         assert targets[0] == first
         assert all(2 <= target <= 170 and target not in bogey for target in targets)
-        assert match.view.status is MatchStatus.BEENDET and match.view.winner is None
+        assert match.view.status is MatchStatus.BEENDET and match.view.winner == "A"
+        assert match.view.scores == {"A": 0}
         streams.append(targets)
     assert streams[0] != streams[1]
+
+
+def test_equal_success_rates_draw_even_after_a_checkout():
+    match = GameDriver(MatchConfig("random-example", ("A", "B"), rules_version=MODE, attempts=1))
+    for _ in range(2):
+        match.throws("T20", "S20", "D20")
+        match.advance()
+    assert match.view.status is MatchStatus.BEENDET and match.view.winner is None
+    assert match.view.scores == {"A": 1, "B": 1}
 
 
 def test_partial_attempt_restores_same_target_then_continues_same_sequence(tmp_path):
