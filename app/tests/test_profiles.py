@@ -425,3 +425,16 @@ def test_profile_statistics_weighted_from_three_finished_matches(client):
     assert stats["first9_average"] == round(3 * first9_points / first9_darts, 2)
     assert stats["checkout_rate"] == round(stats["legs_won"] / stats["checkout_chances"], 4)
     assert client.get(f"/api/profiles/{uuid4()}/stats").status_code == 404
+
+
+@pytest.mark.parametrize("mode, rounds", [("highscore-v1", 1), ("count-up-v1", 4)])
+def test_short_rounds_from_previous_mode_do_not_block_switching_profile_mode(client, mode, rounds):
+    created = client.post("/api/profiles", headers=SAME, json={
+        "name": "Wechsel", "prefs": {"rules_version": mode, "rounds": rounds}})
+    assert created.status_code == 201
+    pid = created.json()["profile_id"]
+    for target in ("x01-v1", "catch-40-v1"):
+        changed = client.patch(f"/api/profiles/{pid}", headers=SAME, json={"prefs": {"rules_version": target}})
+        assert changed.status_code == 200, changed.text
+    bad = client.patch(f"/api/profiles/{pid}", headers=SAME, json={"prefs": {"rounds": 0}})
+    assert bad.status_code == 422

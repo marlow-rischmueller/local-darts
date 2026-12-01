@@ -1,7 +1,10 @@
 """Statische Registry, einschließlich der Standardversion für Altpartien."""
 
 from .base import ModeSpec, Rules
-from . import around_the_clock, bobs_27, checkout_training, count_up, cricket, round_the_world, segment_training, x01
+from . import (
+    around_the_clock, bobs_27, catch_40, checkout_training, count_up, cricket, fixed_checkout,
+    highscore, round_the_world, segment_training, target_training, x01,
+)
 
 DEFAULT_MODE = x01.SPEC.rules_version
 _MODES = {
@@ -16,12 +19,16 @@ _MODES = {
         checkout_training.CHECKOUT_121,
         checkout_training.RANDOM_CHECKOUT,
         checkout_training.FINISH_170,
+        highscore.SPEC,
         cricket.STANDARD,
         cricket.CUT_THROAT,
         cricket.NO_SCORE,
         cricket.TACTICS,
         cricket.RANDOM,
         cricket.HIDDEN,
+        catch_40.SPEC,
+        target_training.SPEC,
+        fixed_checkout.SPEC,
     )
 }
 
