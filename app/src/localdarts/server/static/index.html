@@ -174,8 +174,15 @@
           <label id="team-choice-8" hidden>Team <select name="team8" aria-label="Team für Spieler 8"></select></label>
         </div>
       </fieldset>
-      <div class="bull-off-setup">
-        <button type="button" id="bull-off-open" aria-haspopup="dialog" aria-describedby="bull-off-summary" hidden>Ausbullen</button>
+      <div class="start-order">
+        <label>Reihenfolge
+          <select id="start-order">
+            <option value="added">Wie hinzugefügt</option>
+            <option value="manual">Selbst festlegen</option>
+            <option value="bull">Ausbullen</option>
+          </select>
+        </label>
+        <ol id="start-order-list" aria-label="Startreihenfolge" hidden></ol>
         <p id="bull-off-summary" class="hint" role="status" hidden></p>
       </div>
       <div id="start-rules">
