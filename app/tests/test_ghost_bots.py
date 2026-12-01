@@ -148,29 +148,30 @@ def test_frozen_sources_repeat_across_sets_and_restore_without_profile_or_source
         assert resumed["scores"] == original["scores"]
 
 
-def test_source_exhaustion_after_correction_uses_misses_without_restarting_leg(tmp_path, clock):
+def test_earlier_bust_ends_visit_and_exhaustion_uses_misses(tmp_path, clock):
     with make_client(make_app(tmp_path, clock, bot_interval=60)) as client:
         matches = client.app.state.matches
         profile = client.post("/api/profiles", headers=SAME, json={"name": "Anna"}).json()["profile_id"]
-        source(matches.store, "source", profile, [FAST])
+        visits = [("T20", "T20", "S20"), ("T20", "T20", "S1"), ("D20",)]
+        source(matches.store, "source", profile, [visits])
         response = post_ghost(client, profile)
         assert response.status_code == 201, response.text
         mid = "ghost-match"
         for _ in range(4):
             assert matches.play_bot() == mid
         state = get_state(client, mid)
-        ok(command(client, mid, "correct_dart", dart_id=state["darts"][0]["dart_id"],
-                   base_revision=state["revision"], segment="S20"))
-        for _ in range(3):
+        ok(command(client, mid, "correct_dart", dart_id=state["darts"][2]["dart_id"],
+                   base_revision=state["revision"], segment="T20"))
+        for _ in range(2):
             assert matches.play_bot() == mid
         state = get_state(client, mid)
-        assert [dart["segment"] for dart in state["darts"][-3:]] == list(FAST[-1])
-        assert state["scores"][GHOST] == 40
-        assert matches.play_bot() == mid
+        assert state["darts"][-1]["bust"] and state["scores"][GHOST] == 121
+        for _ in range(4):
+            assert matches.play_bot() == mid
         state = get_state(client, mid)
-        assert state["darts"][-1]["segment"] == "MISS"
+        assert [dart["segment"] for dart in state["darts"]] == ["T20"] * 5 + ["D20", "MISS"]
         assert state["darts"][-1]["source"] == "BOT"
-        assert state["scores"][GHOST] == 40
+        assert state["scores"][GHOST] == 81
 
 
 def test_no_matching_leg_rejects_replacement_without_side_effects(client, pid):
