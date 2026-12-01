@@ -1,7 +1,8 @@
 # Ursprünglicher Cricket-Vorschlag
 
-Ursprünglicher Vorschlag vom 23.11.2026. Für F3.10c1 gelten die aktualisierten Vorschläge für
-[Cricket Standard](cricket-standard.md), [Cricket Cut-Throat](cricket-cut-throat.md) und [Cricket No Score](cricket-no-score.md).
+Ursprünglicher Vorschlag vom 23.11.2026. Für F3.10c gelten die aktuellen Vorschläge für
+[Cricket Standard](cricket-standard.md), [Cricket Cut-Throat](cricket-cut-throat.md), [Cricket No Score](cricket-no-score.md),
+[Cricket Tactics](cricket-tactics.md), [Cricket Random](cricket-random.md) und [Cricket Hidden](cricket-hidden.md).
 
 ## Einstellungen
 | Einstellung | Werte | Standard |

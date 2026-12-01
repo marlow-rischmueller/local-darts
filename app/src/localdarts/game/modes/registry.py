@@ -19,6 +19,9 @@ _MODES = {
         cricket.STANDARD,
         cricket.CUT_THROAT,
         cricket.NO_SCORE,
+        cricket.TACTICS,
+        cricket.RANDOM,
+        cricket.HIDDEN,
     )
 }
 
