@@ -753,3 +753,11 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Testkorrekturen nach Test-Commit geprüft: handgerechneter Average bis 170 war falsch (135,6 = 3·452/10), Modus-ID, boolesche DOM-Abfragen – fachlich korrekt.
 - Formeln `docs/regeln/statistik.md` Vorschau (Formel-Gate STAT-003/005/006). Offen F3.10h2: Trainingsziele/-pläne (STAT-009, MODE-010).
 - Merge `897bfb4`.
+
+## E-124 (01.12.2026, Manager, E-100): F3.10i1 Arcade integriert
+- Codex `129e89a`/`c77215a`, Nachbesserung `20efd09`/`8b050cf`/`801a6cb` (Session `01a231bb-79df-72f0-afed-bc94c05a8fad`). Lizenz dartscore MIT
+  (© 2026 Alexander Bartholomäi), nur Spielidee übernommen, eigenständig umgesetzt (Review-Stichprobe ohne Fremdcode), Herkunft in den Regelblättern.
+- Review 1 (`01a231cc-b16b-7150-8640-3f5316c51473`) B1/B2 (gemeinsame Anzeige) behoben, statt Review 2 Manager-Diff + Tests (Node 510, Korrektur-Edge/-Tests
+  120, Codex Arcade 34, Produkt/UI-Flows 18/18): `editableDart` erlaubt nach Spielende die angezeigte letzte Aufnahme mit Darts; Server prüft weiter.
+- Positionskorrektur kann Arcade-Sieger nach Ende ändern (regelgemäß, konsistent in Persistenz/Bericht/Statistik; Arcade nicht turnierfähig). R1 = E-113.
+- Merge `4b2ad33`. MODE-008 (neue Arcade-Spiele) bleibt späteres Paket (KANN).
