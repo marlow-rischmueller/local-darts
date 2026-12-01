@@ -854,9 +854,8 @@ function submitSegment(segment, position) {
   const st = app.state;
   if (!st) return;
   if (app.correcting) {
-    const dart = (st.darts || []).find((x) => x.dart_id === app.correcting);
-    if (!dart || dart.visit_id !== st.current_visit_id) return;
     const id = app.correcting;
+    if (!editableDart(id)) return;
     return send((cid) => ({ type: "correct_dart", command_id: cid, dart_id: id, segment, base_revision: st.revision, ...(position ? { position } : {}) }),
       `correct:${id}`);
   }
@@ -887,8 +886,8 @@ function visitDart(id) {
 
 function editableDart(id) {
   const dart = id ? visitDart(id) : null;
-  const raw = dart && (app.state.darts || []).find((d) => d.dart_id === id);
-  return !!(correctionAllowed() && dart && raw && raw.visit_id === app.state.current_visit_id);
+  return !!(correctionAllowed() && dart
+    && (app.state.status === "BEENDET" || dart.visit_id === app.state.current_visit_id));
 }
 
 function grabbableMarkers() {
