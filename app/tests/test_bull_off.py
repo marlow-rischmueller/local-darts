@@ -8,7 +8,7 @@ from helpers import GameDriver
 from localdarts.game import BoardState, Match, MatchConfig, MatchStatus, RemoveDart
 from localdarts.game.modes.registry import mode_for
 from localdarts.storage import EventStore, GameSession
-from test_live_bridge import Env
+from test_live_bridge import Env, Spawner, _app, _server_line, _server_ready, changed_binding, wait_for
 from test_mode_contract import finish_via_api
 from test_server_support import (  # noqa: F401
     SAME, client, clock, command, dart, get_state, make_app, make_client, new_match, next_visit, ok,
@@ -249,6 +249,52 @@ def test_finished_correction_after_restart_invalidates_previous_result(tmp_path,
         body["bull_off_result"]["revision"] = corrected["revision"]
         target = after_restart.post("/api/matches", headers=SAME, json=body)
         assert target.status_code == 201 and target.json()["current_player"] == "Ben"
+
+
+def test_reopened_bull_off_rebinds_after_restart_and_waits_for_calibration(tmp_path, clock):
+    mid = "ausbullen"
+    with make_client(make_app(tmp_path, clock)) as client:
+        new_match(client, match_id=mid, rules_version=BULL)
+        ok(dart(client, mid, "D25", position=[3, 0]))
+        ok(next_visit(client, mid))
+        last = ok(dart(client, mid, "S25", position=[12, 0]))["darts"][-1]
+        ended = ok(next_visit(client, mid))
+        assert ended["status"] == "BEENDET"
+        fields = {"dart_id": last["dart_id"], "segment": "D25", "position": [5, 0],
+                  "base_revision": ended["revision"]}
+
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    bridge = app.state.live
+    with make_client(app) as client:
+        wait_for(lambda: bridge.status()["running"], what="Fake-Worker im Standby")
+        proc = spawner.procs[0]
+        _server_ready(bridge, proc)
+        assert bridge.status()["attached_match"] is None
+        calibration = client.post("/api/calibration/capture", headers=SAME, json={"confirm_board_empty": True})
+        assert calibration.status_code == 202
+        saved = app.state.matches.store.load_events(mid)
+        blocked = command(client, mid, "correct_dart", **fields)
+        assert blocked.status_code == 409 and blocked.json()["detail"] == "calibration_in_progress"
+        assert get_state(client, mid) == ended and app.state.matches.store.load_events(mid) == saved
+        assert bridge.status()["attached_match"] is None
+        _server_line(bridge, proc, {"type": "calibration_result", "request_id": calibration.json()["request_id"],
+                                    "ok": False, "reason": "Simulationsende"})
+        assert not bridge.calibration_in_progress()
+
+        reopened = ok(command(client, mid, "correct_dart", **fields))
+        assert reopened["status"] == "LAEUFT" and reopened["presentation"]["bull_off"]["rethrow"]
+        assert bridge.status()["attached_match"] == mid
+        binding = changed_binding(proc, mid, 0)
+        _server_line(bridge, proc, {"type": "status", "ready": True, "binding": binding})
+        _server_line(bridge, proc, {"type": "board", "seq": 1, "board": "LEER", "binding": binding,
+                                    "evidence": "simuliert"})
+        _server_line(bridge, proc, {"type": "dart", "seq": 2, "segment": "D25", "quality": "SICHER",
+                                    "x_mm": 3, "y_mm": 4, "binding": binding})
+        active = get_state(client, mid)
+        assert active["darts"][-1]["visit_id"] == reopened["current_visit_id"]
+        assert active["darts"][-1]["source"] == "AUTOMATISCH"
+        assert active["presentation"]["bull_off"]["distance_mm"] == 5
 
 
 def test_bridge_books_uncertain_position_and_takeout_finalizes(tmp_path):
