@@ -391,3 +391,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.10d integriert **`b10dd8a`** (E-118, Manager-Fix Profilvalidierung). Nächstes: F3.10e Party.
 - F3.10e1 integriert **`fa61bc9`** (E-119, Review ja). Nächstes: F3.10e2 (Killer, Gotcha, Elimination).
 - F3.10e2 integriert **`d917c06`** (E-120). Nächstes: F3.10f Ausbullen manuell, F3.10g Turnier.
+- F3.10f integriert **`16ef8b1`** (E-121). Nächstes: F3.10g Turnier.

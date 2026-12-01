@@ -732,3 +732,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   B1 rückwirkender Sieg öffnet Schlussaufnahme zur erneuten Bestätigung → angenommen wie E-116 (kein Datenverlust, in UI nur letzte Aufnahme korrigierbar);
   W1 Bust-Dartzählung in Statistik → behoben `ccc97e7`/`11e3f48` (Test vorher rot), Manager-Diff; R1 bestehende Einschränkung nach Neustart.
 - Merge `d917c06`; Killer, Gotcha, Elimination „Vorschau“. Partyspiele (MODE-005) damit vollständig.
+
+## E-121 (01.12.2026, Manager): F3.10f Ausbullen manuell integriert
+- Codex `57555e5`/`a11b223` (Session `01a230ca-a7a4-70a1-b3bc-9f3cd5a3f0a0`), Klasse normal: Node 507, Edge Product 16/Profiles 10/UI-Flows 18/Viewport 19; Manager-Diff.
+- Nur UI: ermittelte Startreihenfolge geht als Aufstellung an die bestehende API; Kern/Ereignisse unverändert. „Mit Profilregeln“ nutzt das Profil des
+  Startspielers nach Ausbullen (folgerichtig, Regelblatt `ausbullen.md` zur Freigabe). Automatisches Ausbullen erst nach Positionsreferenz (RULE-004).
+- Merge `16ef8b1`.
