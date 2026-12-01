@@ -813,3 +813,4 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 ## E-132 (01.12.2026, Nutzer): D1+ freigegeben inkl. Handicap; X01 freier Startwert je Spieler
 - Paket X: X01-Startwert frei 2–9999, optional je Spieler/Team verschieden (Standard gleich); Turnier nutzt es manuell. Reihenfolge A → B → C → X → D.
 - Manager-Festlegungen: Bereich 2–9999 (Double-Out-Minimum), Eingabe eingeklappt, keine Automatik aus Average (E-95).
+- Nachtrag Nutzer 01.12.: Bereich jede ganze Zahl 2–100001 (statt 9999; Obergrenze auf 1 endend, „Dart-Charakter“).
