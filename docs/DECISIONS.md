@@ -761,3 +761,11 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   120, Codex Arcade 34, Produkt/UI-Flows 18/18): `editableDart` erlaubt nach Spielende die angezeigte letzte Aufnahme mit Darts; Server prüft weiter.
 - Positionskorrektur kann Arcade-Sieger nach Ende ändern (regelgemäß, konsistent in Persistenz/Bericht/Statistik; Arcade nicht turnierfähig). R1 = E-113.
 - Merge `4b2ad33`. MODE-008 (neue Arcade-Spiele) bleibt späteres Paket (KANN).
+
+## E-125 (01.12.2026, Manager, E-96): F3.10h2 Trainingsverlauf und Ziele integriert
+- Codex `2238c15`/`315b972` (Session `01a231d8-4bb0-7493-ba15-9c0fffdd23bc`): Verlauf aus Ereignisspeicher, Ziele in Profilpräferenzen (Schema 4 bleibt).
+- Review 1 (`01a231e4-b577-71b1-af6e-ecf843612e9a`) nein: B1 Rollback auf eine Version mit Schema 4 **ohne** Ziele würde Profiländerungen blockieren.
+  Entfällt praktisch: produktive Daten sind Schema 3 (Live-DB unverändert), Schema 4 und Ziele kommen nur gemeinsam in die nächste Auslieferung; Rollback
+  geht damit immer über `-RestoreData` auf den Stand vor Schema 4. **Bedingung:** keine Auslieferung eines Stands zwischen `b7ca02e` und diesem Merge.
+  W1 (kombinierter Test Ziel + Moduswechsel/Spielstart) als Restrisiko; Spielstart übernimmt nur Felder des Regelmodus.
+- Merge `cbfc7c7`.

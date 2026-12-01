@@ -400,3 +400,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.10h1 integriert **`897bfb4`** (E-123). Nächstes: F3.10i Arcade/Ghost-Bot (Lizenzprüfung) bzw. h2 Trainingsziele.
 - F3.10i1 Arcade: Codex `129e89a`/`c77215a` (Session `01a231bb-79df-72f0-afed-bc94c05a8fad`, MIT geprüft, kein Fremdcode), Review 1 (`01a231cc-b16b-7150-8640-3f5316c51473`) nein: B1 Cricket-Hinweis „nicht gewertet“ verloren, B2 Korrekturzugang nach leerer Schlussaufnahme; Nachbesserung läuft.
 - F3.10i1 integriert **`4b2ad33`** (E-124). Nächstes: Ghost-Bot (BOT-002) bzw. F3.10h2 Trainingsziele; vor HW2 App-Suite erneut.
+- F3.10h2 integriert **`cbfc7c7`** (E-125; keine Auslieferung zwischen `b7ca02e` und `cbfc7c7`). Nächstes: Ghost-Bot (BOT-002, KANN); App-Suite vor HW2.
