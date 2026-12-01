@@ -417,3 +417,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - E-131: B nicht vor HW2 (Review 2 nein: B3/B4). Nachbesserung `f311b-impl-3` läuft; danach Manager-Diff, Merge nach HW2. Vor HW2: App-Suite auf Hauptlinie (mit A).
 - E-132: D1+ freigegeben, neues Paket X (X01 freier Startwert/Handicap) zwischen C und D.
 - F3.11 B Fix B3/B4 `5fa9143`/`dbc58db`/`003052a` Manager-Diff ok → B fertig auf Branch, Merge nach HW2. C gestartet `feature/f311c-spielerzahl` (gestapelt auf B). App-Suite Hauptlinie (mit A) läuft parallel zu Codex (Abweichung von E-46 wegen HW2-Termin; rote Browsertests einzeln wiederholen).
+- **Codex-Wochenlimit bis 07.12.2026 12:49** (E-87). C: nur Tests `0eeb88a` (Session `01a232f1-5c57-7420-bb22-fd96f6c934eb`), Worktree sauber. Stand gesichert; Nutzer entscheidet über Claude-Subagenten (E-77) für C, X, D.
