@@ -4,6 +4,7 @@ from math import isfinite
 
 from localdarts.game.config import is_profile_id
 from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
+from localdarts.training_goals import TRAINING_METRICS
 
 AVATARS = (
     ("target", "Zielscheibe", "🎯"),
@@ -45,6 +46,28 @@ PROFILE_FIELDS = ("profile_id", "name", "avatar", "prefs", "created_at", "archiv
 
 class InvalidProfile(ValueError):
     """Ungültige Profilangabe."""
+
+
+def validate_training_goals(goals, *, allow_delete: bool = False) -> None:
+    if not isinstance(goals, dict):
+        raise InvalidProfile("Trainingsziele müssen nach Modus geordnet sein")
+    for mode, goal in goals.items():
+        if mode not in TRAINING_METRICS:
+            raise InvalidProfile("Unbekannter Trainingsmodus")
+        if goal is None and allow_delete:
+            continue
+        if not isinstance(goal, dict) or goal.keys() != {"metric", "target", "direction"}:
+            raise InvalidProfile("Trainingsziel benötigt Kennzahl, Zielwert und Richtung")
+        metric, target, direction = goal["metric"], goal["target"], goal["direction"]
+        metrics = TRAINING_METRICS[mode]
+        if not isinstance(metric, str) or metric not in metrics:
+            raise InvalidProfile("Unbekannte Kennzahl für diesen Trainingsmodus")
+        minimum, maximum, step = metrics[metric]
+        if (type(target) not in (int, float) or not minimum <= target <= maximum
+                or target != round(target, 0 if step == 1 else 2)):
+            raise InvalidProfile("Ungültiger Zielwert für diese Kennzahl")
+        if direction not in ("gte", "lte"):
+            raise InvalidProfile("Ungültige Zielrichtung")
 
 
 def profile_rule_data(prefs: dict) -> dict:
@@ -93,12 +116,14 @@ def validate_profile(row: dict, *, trim_name: bool = False) -> dict:
     if not isinstance(avatar, str) or avatar not in AVATAR_KEYS:
         raise InvalidProfile("Unbekannter Avatar")
     if (not isinstance(prefs, dict) or not DEFAULT_PROFILE_PREFS.keys() <= prefs.keys()
-            or not prefs.keys() <= (_PROFILE_OPTIONS.keys() | {"rules_version"})):
-        raise InvalidProfile("prefs müssen genau die vorgesehenen Spielregeln enthalten")
+            or not prefs.keys() <= (_PROFILE_OPTIONS.keys() | {"rules_version", "training_goals"})):
+        raise InvalidProfile("prefs enthalten unbekannte oder unvollständige Einstellungen")
+    if "training_goals" in prefs:
+        validate_training_goals(prefs["training_goals"])
     try:
         spec = mode_for(prefs.get("rules_version", DEFAULT_MODE))
         own = {field.name: field for field in spec.fields}
-        for key in prefs.keys() - {"rules_version"}:
+        for key in prefs.keys() - {"rules_version", "training_goals"}:
             if key in own:
                 own[key].value(prefs[key], for_profile=True)
             else:

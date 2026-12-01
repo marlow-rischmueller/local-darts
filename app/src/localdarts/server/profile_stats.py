@@ -7,6 +7,7 @@ from localdarts.game import MatchStatus
 from localdarts.game.modes.base import counted_darts
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.game.stats import match_statistics, replay_with_timing
+from localdarts.training_goals import TRAINING_METRICS
 
 
 def time_bound(value: str, *, end: bool = False) -> float:
@@ -133,9 +134,13 @@ class _Totals:
         }
 
 
+def _utc_iso(at):
+    return datetime.fromtimestamp(at, UTC).isoformat().replace("+00:00", "Z")
+
+
 def _trend(points, metric):
     return {"metric": metric, "points": [
-        {"date": datetime.fromtimestamp(at, UTC).isoformat().replace("+00:00", "Z"), "value": row[metric]}
+        {"date": _utc_iso(at), "value": row[metric]}
         for at, row in sorted(points, key=lambda match: match[0]) if row.get(metric) is not None
     ]}
 
@@ -155,12 +160,47 @@ def _mode_metrics(points):
     return metrics, _trend(points, metric)
 
 
+def _goal_progress(goal, matches):
+    if goal is None:
+        return None
+    values = [row[goal["metric"]] for _, _, _, row in matches if row.get(goal["metric"]) is not None]
+    if not values:
+        return None
+    target = goal["target"]
+    if goal["direction"] == "gte":
+        best = max(values)
+        gap = target - best
+    else:
+        best = min(values)
+        gap = best - target
+    fraction = 1 if gap <= 0 else max(0, 1 - gap / max(abs(target), 1))
+    return {"latest": values[-1], "best": best, "fraction": round(fraction, 4), "achieved": gap <= 0}
+
+
+def _training_result(metrics, matches, goal):
+    ordered = sorted(matches, key=lambda match: match[0])
+    primary = next(iter(metrics))
+    return {
+        "history": [
+            {"match_id": match_id, "ended_at": _utc_iso(at), "active_s": round(active_s, 2),
+             "metric": primary, "value": row.get(primary)}
+            for at, match_id, active_s, row in reversed(ordered)
+        ],
+        "goal_metrics": {name: {"min": minimum, "max": maximum, "step": step}
+                         for name, (minimum, maximum, step) in metrics.items()},
+        "goal": goal,
+        "progress": _goal_progress(goal, ordered),
+    }
+
+
 def profile_statistics(store, profile_id: str, mode: str, lower: float, upper: float) -> dict:
     total = _Totals()
     totals = defaultdict(_Totals)
     points = defaultdict(list)
+    training_matches = defaultdict(list)
     x01 = _X01Metrics()
     with store.read_snapshot() as reader:
+        goals = reader.profile_prefs(profile_id).get("training_goals", {})
         for match_id, player in reader.profile_matches(profile_id):
             events = reader.load_events(match_id)
             version = events[0].data.get("rules_version", DEFAULT_MODE)
@@ -179,7 +219,16 @@ def profile_statistics(store, profile_id: str, mode: str, lower: float, upper: f
                 match = match_statistics(game, include_first9_totals=True)
                 row = {"average": x01.add(visits, match, player)}
             else:
-                row = dict(_numeric_metrics(match_statistics(game)["match"][player]))
+                match_row = match_statistics(game)["match"][player]
+                row = dict(_numeric_metrics(match_row))
+                if version in TRAINING_METRICS:
+                    training_row = row
+                    if version == "highscore-v1":
+                        progress = match_row["progress"]
+                        training_row = {**row, "points": progress[-1] if progress else None}
+                    training_matches[version].append(
+                        (timing["ended_at"], match_id, timing["active_s"], training_row)
+                    )
             points[version].append((timing["ended_at"], row))
 
     base = mode_for(DEFAULT_MODE).profile_statistics(x01.rows)
@@ -190,5 +239,9 @@ def profile_statistics(store, profile_id: str, mode: str, lower: float, upper: f
         else:
             metrics, trend = _mode_metrics(mode_points)
         modes[version] = {"totals": totals[version].result(), "metrics": metrics, "trend": trend}
+    training = {
+        version: _training_result(metrics, training_matches[version], goals.get(version))
+        for version, metrics in TRAINING_METRICS.items() if mode in ("all", version)
+    }
     # Die bisherigen Felder bleiben als X01-Kurzstatistik verfügbar.
-    return {"profile_id": profile_id, **base, "totals": total.result(), "modes": modes}
+    return {"profile_id": profile_id, **base, "totals": total.result(), "modes": modes, "training": training}

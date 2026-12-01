@@ -629,6 +629,19 @@ details[open] > summary { padding-inline: 0; }
   padding: var(--space-half); border-bottom: 1px solid var(--separator); text-align: right; overflow-wrap: anywhere;
 }
 .profile-stats-table th:first-child { text-align: left; }
+.profile-goal {
+  display: grid; justify-items: start; gap: var(--space-half); padding: var(--space-1);
+  border-radius: var(--radius-card); background: var(--bg);
+}
+.profile-goal p { margin: 0; }
+.profile-goal progress { width: 100%; accent-color: var(--accent); }
+.profile-goal-form { width: 100%; display: grid; gap: var(--space-1); }
+.profile-goal-fields {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em), 1fr)); gap: var(--space-1);
+}
+.profile-goal-fields label { display: grid; gap: var(--space-half); min-width: 0; }
+.profile-goal-fields :is(input, select) { width: 100%; min-width: 0; }
+.profile-goal-actions { display: flex; flex-wrap: wrap; gap: var(--space-half); }
 .confirm { width: min(31em, calc(100% - var(--space-4))); }
 .confirm > p:first-child { margin: 0 0 var(--space-2); font-weight: 650; font-size: var(--type-heading); }
 .confirm button { margin: 0 var(--space-half) var(--space-half) 0; }
