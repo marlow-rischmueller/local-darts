@@ -196,6 +196,7 @@ def measure_screens(page, server):
     mid = start_four(server, source="MANUELL", position=[0, 100])
     page.goto(f"{server}/?match={mid}")
     page.wait("document.querySelector('.game-marker') && document.querySelector('.slot-v').textContent === 'T20'")
+    page.wait("document.querySelector('#conn').textContent === 'Verbunden'")
     measure("Spiel", "#bar, #game")
     dialog("#menu-dialog", "#header-menu", "#menu-close")
     assert target_geometry(page, "#bar, #game") == measures["Spiel"], "Menü verschiebt die Spielbedienung"
