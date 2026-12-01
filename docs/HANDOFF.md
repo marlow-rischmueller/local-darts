@@ -386,3 +386,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.10c1 Cricket integriert **`7c0e825`** (E-116). Nächstes: F3.10c2 (Tactics, Hidden, Random Cricket).
 - F3.10c2 integriert **`3ddadf4`** (E-117). Cricket komplett (6 Varianten, Vorschau). Nächstes: F3.10d (Übungen) bzw. Suiten vor HW2.
 - F3.10d (Übungen) Codex Session `01a23008-250f-7661-a903-bbfc37d87d39`, Worktree f310c Branch `feature/f310d-uebungen` (Test-Commit `5711526`, Umsetzung uncommittet): 5h-Limit bis 09:02, Fortsetzung automatisch 09:03 (`f310d-impl-2.md`).
+- Vision-Gesamtsuite `c683729` mit Echtdaten: 4901 bestanden/3 Skip/4 xfail, 0 Fehler (`.local/verify-hw2/vision.txt`).
