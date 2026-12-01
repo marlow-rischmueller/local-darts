@@ -96,7 +96,8 @@ def test_api_rejects_lineup_features_reported_as_unsupported(unsupported_lineup,
         base["teams"] = [{"name": "Rot", "players": [1]}, {"name": "Blau", "players": [2]}]
     response = client.post("/api/matches", headers=SAME, json=base)
     assert response.status_code == 422
-    assert ("Bots" if feature == "bots" else "Teams") in response.json()["detail"]
+    assert response.json()["detail"] == "invalid_request"
+    assert client.get("/api/matches").json()["matches"] == []
 
 
 def test_deterministic_replay_serialization_end_and_reopening(spec, finish_example, tmp_path):

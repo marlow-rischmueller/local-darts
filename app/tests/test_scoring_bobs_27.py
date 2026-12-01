@@ -33,7 +33,7 @@ def test_one_double_value_per_hit_and_no_hit_penalty():
     for target in range(4, 7):
         assert match.view.presentation["goal"] == f"D{target}"
         match.advance()
-        if target < 5:
+        if target <= 5:
             match.advance()
     assert match.view.scores == {"A": 3, "B": -3}
     assert match.view.status is MatchStatus.LAEUFT and match.view.current_player == "A"

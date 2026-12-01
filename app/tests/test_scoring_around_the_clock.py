@@ -83,6 +83,24 @@ def test_correction_that_finishes_earlier_voids_following_darts_in_the_visit():
     assert match.view.winner == "A"
 
 
+def test_earlier_finish_conflicts_with_later_recorded_darts():
+    match = game(include_bull=0)
+    for first in range(1, 19, 3):
+        match.throws(*(f"S{number}" for number in range(first, first + 3)))
+        match.advance()
+        match.advance()
+    _, miss, _ = match.throws("S19", "MISS", "S19")
+    match.advance()
+    later = match.play("S1")
+    assert match.correct(miss.dart_id, "S20").status == "ACCEPTED"
+    assert match.view.status is MatchStatus.HISTORISCH_KONFLIKT and match.view.winner is None
+    assert match.view.conflict_visit_ids == (miss.visit_id,)
+    assert match.view.darts[-1] == later
+    assert Match.replay(match.match.events).state() == match.view
+    assert match.correct(miss.dart_id, "MISS").status == "ACCEPTED"
+    assert match.view.status is MatchStatus.LAEUFT and match.view.scores == {"A": 19, "B": 1}
+
+
 @pytest.mark.parametrize("options", [{"include_bull": 2}, {"include_bull": True}, {"ring": "SINGLE"}, {"ring": 2}])
 def test_invalid_options_are_rejected(client, options):
     with pytest.raises(ValueError):

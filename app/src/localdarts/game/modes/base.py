@@ -81,6 +81,9 @@ class Visit:
     start_score: int = 0
     goal_reached: bool = False
     stopped: bool = False
+    # Modusspezifische Folgen für die nächsten Aufnahmen, die erst beim Abschluss gelten.
+    turn_outcome: str | None = None
+    confirmed_turn_outcome: str | None = None
 
 @dataclass(frozen=True)
 class RulesView:
