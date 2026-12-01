@@ -438,3 +438,23 @@ def test_short_rounds_from_previous_mode_do_not_block_switching_profile_mode(cli
         assert changed.status_code == 200, changed.text
     bad = client.patch(f"/api/profiles/{pid}", headers=SAME, json={"prefs": {"rounds": 0}})
     assert bad.status_code == 422
+
+
+def test_profile_switches_between_shanghai_fixed_party_modes_and_other_round_ranges(client):
+    created = client.post("/api/profiles", headers=SAME, json={
+        "name": "Party", "prefs": {"rules_version": "shanghai-v1", "rounds": 1},
+    })
+    assert created.status_code == 201
+    url = f"/api/profiles/{created.json()['profile_id']}"
+    for target, new_values, expected_rounds in (
+        ("halve-it-v1", {}, 1),
+        ("bermuda-v1", {}, 1),
+        ("highscore-v1", {"rounds": 30}, 30),
+        ("bermuda-v1", {}, 30),
+        ("shanghai-v1", {"rounds": 20}, 20),
+    ):
+        changed = client.patch(url, headers=SAME, json={"prefs": {"rules_version": target, **new_values}})
+        assert changed.status_code == 200, changed.text
+        prefs = changed.json()["prefs"]
+        assert (prefs["rules_version"], prefs["rounds"]) == (target, expected_rounds)
+    assert client.patch(url, headers=SAME, json={"prefs": {"rounds": 21}}).status_code == 422

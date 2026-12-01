@@ -21,6 +21,37 @@ def test_overview_opens_setup_and_lists_server_modes(page, server):
     page.wait("!document.querySelector('#start').hidden")
 
 
+def test_party_previews_keep_start_and_profile_controls_independent(page, server):
+    page.goto(server + "/")
+    for mode in ("shanghai", "halve-it", "bermuda"):
+        button = f"#overview-modes button[data-mode='{mode}-v1']"
+        page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')")
+    page.click("#overview-modes button[data-mode='shanghai-v1']")
+    shanghai = "#start-shanghai-options"
+    page.wait(f"!document.querySelector('{shanghai}').hidden")
+    assert page.js("""
+        ['shanghai-v1', 'halve-it-v1', 'bermuda-v1'].every(mode => {
+            const start = document.querySelector(`#new input[type=radio][value="${mode}"]`);
+            const profile = document.querySelector(`#profile-form input[type=radio][value="${mode}"]`);
+            return start.name !== profile.name;
+        })
+    """)
+    rounds = f"{shanghai} input[name=rounds]"
+    assert page.js(f"document.querySelector('{rounds}').value") == "7"
+    page.js(f"document.querySelector('{rounds}').value = '20'")
+    for mode in ("halve-it", "bermuda", "shanghai"):
+        page.click(f"#new input[type=radio][value='{mode}-v1']")
+        assert page.js(f"!document.querySelector('#start-{mode}-options').hidden")
+        assert page.js("document.querySelector('#team-mode').closest('.team-toggle').hidden")
+        assert page.js("""document.querySelectorAll('#new select[name^=profile] option[value^="bot:"]').length""") == 0
+    assert page.js(f"document.querySelector('{rounds}').value") == "20"
+    assert page.js("document.querySelector('#profile-shanghai-options input[name=rounds]').value") == "7"
+    page.click("#start-play")
+    page.wait("!document.querySelector('#game').hidden")
+    assert page.js("document.querySelector('#players .active .checkout').textContent") == "Ziel: 1"
+    assert "Runde 1 von 20" in page.js("document.querySelector('#turn-technical').textContent")
+
+
 def test_exercise_previews_keep_form_groups_and_options_independent(page, server):
     page.goto(server + "/")
     target_mode = "#overview-modes button[data-mode='target-training-v1']"
