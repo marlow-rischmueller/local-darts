@@ -14,6 +14,11 @@ def _overlap(start: float, end: float, intervals: list[tuple[float, float]]) -> 
 
 def match_timing(events) -> dict:
     """Spieldauer, Pause und aktive Zeit je Match und Wertungsabschnitt aus den Events (`Event.at`, Sekunden)."""
+    return replay_with_timing(events)[1]
+
+
+def replay_with_timing(events) -> tuple[GameState, dict]:
+    """Liefert den korrigierten Endzustand und seine Zeiten aus demselben Replay."""
     events = list(events)
     state = GameState(MatchConfig.from_data(events[0].data))
     started_at = events[0].at
@@ -50,5 +55,5 @@ def match_timing(events) -> dict:
     duration = end - started_at
     timed_sections = state.config.spec.timed_sections
     sections = timed_sections(state, milestones, started_at, lambda a, b: _overlap(a, b, clipped)) if timed_sections else {}
-    return {"started_at": started_at, "ended_at": ended_at, "duration_s": duration,
-            "paused_s": paused, "active_s": duration - paused, **sections}
+    return state, {"started_at": started_at, "ended_at": ended_at, "duration_s": duration,
+                   "paused_s": paused, "active_s": duration - paused, **sections}

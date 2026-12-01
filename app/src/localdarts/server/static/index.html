@@ -428,6 +428,7 @@
     <label class="profile-field">Profil
       <select id="profile-edit"><option value="">Neues Profil</option></select>
     </label>
+    <button type="button" id="profile-stats-open" hidden>Statistik</button>
     <form id="profile-form" autocomplete="off">
       <fieldset id="profile-fields">
         <div class="opts">
@@ -469,6 +470,25 @@
     </form>
     <p id="profiles-msg" class="notice" role="status" hidden></p>
     <button type="button" id="profiles-close">Schließen</button>
+  </dialog>
+
+  <dialog id="profile-stats-dialog" class="sheet" aria-labelledby="profile-stats-title">
+    <header class="profile-stats-header">
+      <h2 id="profile-stats-title">Statistik</h2>
+      <button type="button" id="profile-stats-close">Schließen</button>
+    </header>
+    <div class="opts">
+      <label>Spielmodus
+        <select id="profile-stats-mode"><option value="all">Alle Modi</option></select>
+      </label>
+      <label>Zeitraum
+        <select id="profile-stats-period">
+          <option value="">Alles</option><option value="30">30 Tage</option><option value="7">7 Tage</option>
+        </select>
+      </label>
+    </div>
+    <p id="profile-stats-status" class="notice" role="status" hidden></p>
+    <div id="profile-stats-content"></div>
   </dialog>
 
   <dialog id="rules-dialog" class="sheet" aria-labelledby="rules-title">

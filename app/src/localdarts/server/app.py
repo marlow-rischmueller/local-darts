@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import anyio
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from starlette.background import BackgroundTask
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -37,7 +37,8 @@ from .backups import CHECK_INTERVAL_S, Backups
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
 from .data_dir_lock import lock_data_dir
 from .exports import Exports
-from .report import camera_assignment_path, profile_statistics, report_filename, statistics_csv, statistics_from_events
+from .profile_stats import profile_statistics, time_bound
+from .report import camera_assignment_path, report_filename, statistics_csv, statistics_from_events
 from .schemas import (
     ANNOTATION, COMMAND, CalibrationActivateRequest, CalibrationCaptureRequest, CorrectDartBody, DeleteProfile,
     DiagnosticCaptureSetting, EmptyGuestName,
@@ -631,8 +632,17 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         return Response(status_code=204)
 
     @app.get("/api/profiles/{profile_id}/stats")
-    def get_profile_stats(profile_id: str) -> dict:
-        return profile_statistics(store, profile_id)
+    def get_profile_stats(profile_id: str, mode: str = "all", from_: str = Query("", alias="from"),
+                          to: str = "") -> dict:
+        try:
+            if mode != "all":
+                mode_for(mode)
+            lower, upper = time_bound(from_), time_bound(to, end=True)
+            if lower >= upper:
+                raise ValueError("Leerer Zeitraum")
+        except ValueError:
+            raise HTTPException(422, "invalid_statistics_filter") from None
+        return profile_statistics(store, profile_id, mode, lower, upper)
 
     def start_bound_match(create: Callable[[], MatchView | JSONResponse]) -> JSONResponse:
         with binding_lock:
