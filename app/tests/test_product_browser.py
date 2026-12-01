@@ -1,5 +1,6 @@
 """Übersicht und Produktnavigation in Edge."""
 
+from test_profiles_browser import set_field
 from test_ui_flows import call, edge, page, pytestmark, server, start_server, stop  # noqa: F401
 
 
@@ -19,8 +20,7 @@ def bull_off_name(page):
     return page.js("document.querySelector('#bull-off-prompt').textContent")
 
 
-def start_bull_off_match(page, server):
-    page.click("#start-play")
+def started_match(page, server):
     page.wait("!document.querySelector('#game').hidden")
     mid = page.js("new URLSearchParams(location.search).get('match')")
     return (call(server, "GET", f"/api/matches/{mid}/config"),
@@ -30,7 +30,8 @@ def start_bull_off_match(page, server):
 def test_bull_off_hit_ties_repeat_only_the_leaders_and_start_in_rank_order(page, server):
     page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
     open_bull_off_setup(page, server, ("Anna", "Ben", "Cem", "Dana"))
-    page.click("#bull-off-open")
+    set_field(page, "#start-order", "bull")
+    page.click("#start-play")
     assert page.js("document.querySelector('#bull-off-dialog').open")
     page.click_text("#bull-off-choices button", "Nach Treffer")
     assert page.js("""[...document.querySelectorAll('#bull-off-choices button')]
@@ -52,7 +53,7 @@ def test_bull_off_hit_ties_repeat_only_the_leaders_and_start_in_rank_order(page,
     assert call(server, "GET", "/api/matches")["matches"] == []
     page.click_text("#bull-off-choices button", "Übernehmen")
     page.wait("!document.querySelector('#bull-off-dialog').open")
-    config, state = start_bull_off_match(page, server)
+    config, state = started_match(page, server)
     assert config["players"] == ["Dana", "Ben", "Cem", "Anna"]
     assert state["current_player"] == "Dana"
     assert state["scores"] == dict.fromkeys(config["players"], 501)
@@ -66,7 +67,8 @@ def test_bull_off_distance_ranks_teams_and_preserves_membership(page, server):
         team.value = 'C';
         team.dispatchEvent(new Event('change', {bubbles: true}));
     })()""")
-    page.click("#bull-off-open")
+    set_field(page, "#start-order", "bull")
+    page.click("#start-play")
     page.click_text("#bull-off-choices button", "Nach Abstand")
     page.click_text("#bull-off-choices button", "Gleichstand")
     page.click_text("#bull-off-choices button", "Team B")
@@ -79,7 +81,7 @@ def test_bull_off_distance_ranks_teams_and_preserves_membership(page, server):
     page.click_text("#bull-off-choices button", "Team B")
     page.click_text("#bull-off-choices button", "Team A")
     page.click_text("#bull-off-choices button", "Übernehmen")
-    config, state = start_bull_off_match(page, server)
+    config, state = started_match(page, server)
     assert config["teams"] == [
         {"name": "Team B", "players": ["Ben"]},
         {"name": "Team A", "players": ["Anna", "Cem"]},
@@ -90,13 +92,17 @@ def test_bull_off_distance_ranks_teams_and_preserves_membership(page, server):
 
 def test_bull_off_cancel_keeps_the_form_order(page, server):
     open_bull_off_setup(page, server, ("Anna", "Ben"))
-    page.click("#bull-off-open")
+    set_field(page, "#start-order", "bull")
+    page.click("#start-play")
     page.click_text("#bull-off-choices button", "Nach Abstand")
     page.click_text("#bull-off-choices button", "Ben")
     page.click_text("#bull-off-choices button", "Anna")
     page.click("#bull-off-cancel")
-    page.wait("!document.querySelector('#bull-off-dialog').open")
-    config, state = start_bull_off_match(page, server)
+    page.wait("!document.querySelector('#bull-off-dialog').open && !document.querySelector('#start-play').disabled")
+    assert call(server, "GET", "/api/matches")["matches"] == []
+    set_field(page, "#start-order", "added")
+    page.click("#start-play")
+    config, state = started_match(page, server)
     assert config["players"] == ["Anna", "Ben"]
     assert state["current_player"] == "Anna"
 
@@ -246,7 +252,8 @@ def test_arcade_previews_draw_objects_and_show_dart_effects(page, server):
             page.click("#setup-back")
 
     page.click("#start-fruit-samurai-options input[type=radio][value='8']")
-    config, state = start_bull_off_match(page, server)
+    page.click("#start-play")
+    config, state = started_match(page, server)
     assert config["rounds"] == 8
     page.wait("!!document.querySelector('#board-host [data-arcade-object=fruit-rest]')")
     assert page.js("document.querySelector('#board-host [data-layer=arcade]').getAttribute('pointer-events')") == "none"
@@ -266,7 +273,8 @@ def test_monster_preview_draws_target_and_moves_to_the_next_after_a_hit(page, se
     page.wait(f"!!document.querySelector(\"{button}\")")
     page.click(button)
     page.click("#start-monster-hunt-options input[type=radio][value=SCHWER]")
-    config, state = start_bull_off_match(page, server)
+    page.click("#start-play")
+    config, state = started_match(page, server)
     assert config["difficulty"] == "SCHWER"
     mid = state["match_id"]
     page.wait("!!document.querySelector('#board-host [data-arcade-object=monster]')")
