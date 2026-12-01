@@ -700,3 +700,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Als Restrisiko angenommen: in der UI ist nur die letzte Aufnahme korrigierbar (E-113), B1 nur per direkter API erreichbar; Neuberechnung
   späterer Aufnahmen entspricht X01. Verworfen: Konfliktmechanismus je Modus (Kerneingriff, vgl. E-114).
 - Merge `3529bf0`; alle vier Modi „Vorschau“ bis Regelfreigabe.
+
+## E-116 (01.12.2026, Manager, E-96): F3.10c1 Cricket integriert
+- Codex `ce1d377`/`2acafb9`/`7217afc` (Session `01a22fe3-313c-7ec1-bf45-80e0c2eadb2c`), Kern/X01 bytegleich, generische Servervalidierung vor Ersetzen.
+- Review 1 (`01a22ff5-0cae-70b2-8861-353037606740`): B1 Korrektur nach Limit-Ende öffnet letzte Aufnahme zur erneuten Bestätigung → gewolltes, im
+  Regelblatt beschriebenes Verhalten wie Count Up (kein Datenverlust). W1 Cut-Throat gleichzeitige Sieger → Regel „erster in Wurfreihenfolge“ im
+  Regelblatt ergänzt (`0e0b471`, zur Nutzerfreigabe).
+- Merge `7c0e825`; Varianten Tactics/Hidden/Random folgen als F3.10c2.

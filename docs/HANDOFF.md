@@ -383,3 +383,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - HW2-Auswertung integriert `19b6bb0` (`db4c9a1` Werkzeug `vision/tools/hw2_auswertung.py`, `4c3d0ef` additiv `after_at_utc` im Capture-Manifest; Manager-Diff, Codex 771 Vision + 16 App seriell grün). Nächstes: F3.10b2, vor HW2 volle Suiten.
 - HW2-Vorbereitung: Kalibrierung `2026-11-06_abend` 40/40 SHA256 ok; Checkliste `.local/hw2/checkliste.html` (mit Prüfmenge).
 - F3.10b2 integriert **`3529bf0`** (E-115). Vision-Gesamtsuite läuft (`.local/verify-hw2/vision.txt`), danach App, Node, Edge seriell.
+- F3.10c1 Cricket integriert **`7c0e825`** (E-116). Nächstes: F3.10c2 (Tactics, Hidden, Random Cricket).
