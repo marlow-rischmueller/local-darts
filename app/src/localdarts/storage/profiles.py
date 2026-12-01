@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from localdarts.profile_fields import (
     DEFAULT_PROFILE_PREFS, PROFILE_FIELDS, InvalidProfile, profile_timestamp, validate_profile, validate_profile_id,
+    validate_training_goals,
 )
 
 SCHEMA = (
@@ -208,7 +209,14 @@ def create_profile(conn, fields: dict, at: float) -> dict:
 
 def update_profile(conn, pid: str, changes: dict, at: float) -> dict:
     old = _require_profile(conn, pid)
-    new = {**old, **changes, "prefs": {**old["prefs"], **changes.get("prefs", {})}}
+    prefs = old["prefs"] | changes.get("prefs", {})
+    if "training_goals" in changes.get("prefs", {}):
+        goal_changes = prefs.pop("training_goals")
+        validate_training_goals(goal_changes, allow_delete=True)
+        goals = old["prefs"].get("training_goals", {}) | goal_changes
+        if kept_goals := {mode: goal for mode, goal in goals.items() if goal is not None}:
+            prefs["training_goals"] = kept_goals
+    new = {**old, **changes, "prefs": prefs}
     new = validate_profile(new, trim_name=True)
     if new == old:
         return old
