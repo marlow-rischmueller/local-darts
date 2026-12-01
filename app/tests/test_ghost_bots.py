@@ -92,6 +92,72 @@ def test_tracks_won_legs_even_if_profile_loses_match(client, pid):
     assert [leg["leg"] for leg in config_for(client)["bots"][GHOST]["legs"]] == [1]
 
 
+def test_single_player_teams_are_excluded_as_ghost_sources(client, pid):
+    store = client.app.state.matches.store
+    config = MatchConfig(
+        "teams", ("Anna", "Ben"), profiles={"Anna": pid, "Ben": None}, start_score=301,
+        teams=[{"name": "A", "players": ["Anna"]}, {"name": "B", "players": ["Ben"]}],
+    )
+    match = Match.start(config, 100)
+    for i, segments in enumerate((FAST[0], (), FAST[1])):
+        booked_visit(match, 110 + 10 * i, segments)
+    assert match.state().winner == "A"
+    store.create_match(config, match.events)
+    response = post_ghost(client, pid)
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == "ghost_no_matching_leg"
+
+
+def test_search_loads_only_latest_200_terminal_profile_matches(client, pid, monkeypatch):
+    from localdarts.storage.store import _MatchReader
+
+    store = client.app.state.matches.store
+    source(store, "too-old", pid, [FAST])
+    for i in range(200):
+        source(store, f"recent-{i}", pid, [[("MISS",)] + FAST], at=200 + 100 * i)
+    source(store, "still-open", pid, [FAST], at=30000, legs_to_win_set=2)
+    loaded = []
+    load_events = _MatchReader.load_events
+
+    def track(reader, match_id):
+        loaded.append(match_id)
+        return load_events(reader, match_id)
+
+    monkeypatch.setattr(_MatchReader, "load_events", track)
+    response = post_ghost(client, pid, replace_match_ids=["still-open"])
+    assert response.status_code == 201, response.text
+    assert [mid for mid in loaded if mid.startswith("recent-")] == [f"recent-{i}" for i in reversed(range(200))]
+    assert "too-old" not in loaded
+    assert [leg["match_id"] for leg in config_for(client)["bots"][GHOST]["legs"]] == [
+        f"recent-{i}" for i in reversed(range(195, 200))
+    ]
+
+
+def test_selection_skips_sources_exceeding_dart_or_visit_cap(client, pid):
+    store = client.app.state.matches.store
+    sixty_darts = [("MISS", "MISS", "MISS")] * 18 + FAST
+    source(store, "60-darts", pid, [sixty_darts])
+    source(store, "61-darts", pid, [[("MISS",)] + sixty_darts])
+    source(store, "61-visits", pid, [[()] * 59 + FAST])
+    response = post_ghost(client, pid)
+    assert response.status_code == 201, response.text
+    assert [leg["match_id"] for leg in config_for(client)["bots"][GHOST]["legs"]] == ["60-darts"]
+
+
+@pytest.mark.parametrize("limit, count, visits", [
+    (6, 1, FAST),
+    (6, 6, FAST),
+    (5, 1, [("MISS", "MISS", "MISS")] * 18 + [("MISS",)] + FAST),
+    (5, 1, [()] * 59 + FAST),
+])
+def test_persisted_ghost_config_rejects_oversized_sources(limit, count, visits):
+    legs = [{"match_id": "source", "leg": index + 1, "visits": visits} for index in range(count)]
+    with pytest.raises(ValueError):
+        MatchConfig("ghost-match", (GHOST,), start_score=301, bots={
+            GHOST: {"profile_id": str(UUID(int=1)), "limit": limit, "legs": legs},
+        })
+
+
 def finish_ghost(client, mid="ghost-match"):
     matches = client.app.state.matches
     for _ in range(120):
@@ -190,6 +256,7 @@ def test_no_matching_leg_rejects_replacement_without_side_effects(client, pid):
     {"bot_level": 40},
     {"guest_name": "Gast"},
     {"ghost_legs": 0},
+    {"ghost_legs": 6},
     {"ghost_legs": True},
     {"ghost_legs": "2"},
     {"ghost_legs": None},
