@@ -65,6 +65,10 @@ def test_apply_starts_regular_game_in_camera_order(page, server, teams):
 
 def test_cancel_camera_bull_off_aborts_and_returns_to_start(page, server):
     mid = start_camera_bull_off(page, server)
+    page.click("#rules-open")
+    page.wait("document.getElementById('rules-dialog').open")
+    assert page.js("document.getElementById('rules-title').textContent") == "Ausbullen mit Kamera"
+    page.click("#rules-close")
     page.click("#bull-off-live-cancel")
     page.wait("!document.getElementById('start').hidden && !document.getElementById('start-play').disabled")
     assert page.js("document.getElementById('new').p1.value") == "Anna"
