@@ -37,6 +37,32 @@ def test_x01_checkout_can_reopen_after_aborted_bull_off(client, monkeypatch):
     assert attached == ["x01"]
 
 
+def test_finished_x01_position_correction_during_calibration_leaves_worker_in_standby(tmp_path):
+    spawner = Spawner()
+    app = _app(tmp_path, spawner)
+    bridge = app.state.live
+    with make_client(app) as client:
+        new_match(client, match_id="x01", players=["A", "B"])
+        last, ended = finish_via_api(client, "x01", mode_for("x01-v1").finish_example)
+        assert client.post("/api/matches/x01/end-test", headers=SAME, json={}).status_code == 200
+        wait_for(lambda: bridge.status()["running"], what="Fake-Worker im Standby")
+        _server_ready(bridge, spawner.procs[0])
+        calibration = client.post("/api/calibration/capture", headers=SAME, json={"confirm_board_empty": True})
+        assert calibration.status_code == 202
+
+        corrected = ok(command(client, "x01", "correct_dart", dart_id=last["dart_id"], segment=last["segment"],
+                               position=[0, 166], base_revision=ended["revision"]))
+        assert corrected["status"] == "BEENDET" and corrected["winner"] == "A"
+        assert corrected["darts"][-1]["corrected_position"] == [0, 166]
+        assert get_state(client, "x01") == corrected
+
+        reopened = command(client, "x01", "correct_dart", dart_id=last["dart_id"], segment="MISS",
+                           base_revision=corrected["revision"])
+        assert reopened.status_code == 409 and reopened.json()["detail"] == "calibration_in_progress"
+        assert get_state(client, "x01") == corrected
+        assert bridge.calibration_in_progress() and bridge.status()["attached_match"] is None
+
+
 def game_for(*players, **options):
     return GameDriver(MatchConfig("ausbullen", players, rules_version=BULL, **options))
 
