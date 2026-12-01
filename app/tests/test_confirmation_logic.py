@@ -628,11 +628,11 @@ def test_forged_backup_with_unsupported_version_fails_verification_and_restore(t
 def test_supported_versions_still_open(tmp_path):
     v1 = v1_with_version(tmp_path / "v1.db", "1")
     store = EventStore(v1)
-    assert store.schema_version() == 3  # migriert
+    assert store.schema_version() == 4  # migriert
     GameSession.start(store, config(("A", "B"), match_id="m"), 1.0)
     store.close()
     again = EventStore(v1)
-    assert again.schema_version() == 3 and again.load_annotations("m") == ()
+    assert again.schema_version() == 4 and again.load_annotations("m") == ()
     again.close()
 
 
@@ -669,7 +669,7 @@ def test_rejected_wal_file_is_not_checkpointed(tmp_path, value):
 def test_accepted_wal_file_with_pending_frames_still_opens(tmp_path):
     path = _wal_file_with_pending_frames(tmp_path / "w", "1")
     store = EventStore(path)
-    assert store.schema_version() == 3
+    assert store.schema_version() == 4
     store.close()
 
 
