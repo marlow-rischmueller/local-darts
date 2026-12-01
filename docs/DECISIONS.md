@@ -814,3 +814,12 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Paket X: X01-Startwert frei 2–9999, optional je Spieler/Team verschieden (Standard gleich); Turnier nutzt es manuell. Reihenfolge A → B → C → X → D.
 - Manager-Festlegungen: Bereich 2–9999 (Double-Out-Minimum), Eingabe eingeklappt, keine Automatik aus Average (E-95).
 - Nachtrag Nutzer 01.12.: Bereich jede ganze Zahl 2–100001 (statt 9999; Obergrenze auf 1 endend, „Dart-Charakter“).
+
+## E-133 (02.12.2026, Nutzer): Alle 33 Regelblätter freigegeben
+- Freigabe auf Stand `70f867d` über `.local/berichte/Regelblaetter-Freigabe.html`: alle 33 Blätter FREIGEGEBEN (x01, ausbullen, 13 Training,
+  7 Cricket, 6 Party, 2 Arcade, turnier, ghost-bot, statistik). Nutzer behält sich spätere Anpassungen/Ergänzungen vor.
+- Später beschlossene Änderungen bleiben gültig und gehen vor: X01 freier Startwert/Handicap (E-132), Ausbullen mit Kamera (E-129/E-131),
+  Startreihenfolge (E-129/E-130), Spielerzahl (E-129), Turnier-Baukasten (E-129/E-132). Deren Regelblätter werden mit den Paketen fortgeschrieben.
+- Folgearbeit nach HW2 (Paket R, Klasse normal): Modusstatus `vorschau` → `freigegeben` in den ModeSpecs, „(Vorschau)“-Hinweise und
+  „Bis zur Nutzerfreigabe…“-Sätze in `docs/regeln/` anpassen, betroffene Tests. Nicht vor HW2 (Hauptlinie eingefroren). Ausnahme: der neue
+  Kamera-Ausbullen-Modus bleibt Vorschau bis zur Messabnahme RULE-004.
