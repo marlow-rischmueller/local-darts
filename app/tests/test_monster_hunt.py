@@ -10,7 +10,7 @@ from localdarts.game import Match, MatchConfig, MatchStatus
 from localdarts.game.state import VisitPhase
 from localdarts.server.serialize import state_json
 from localdarts.storage import EventStore, GameSession
-from test_server_support import SAME, client, clock  # noqa: F401
+from test_server_support import SAME, client, clock, command, ok  # noqa: F401
 
 
 VERSION = "monster-hunt-v1"
@@ -31,9 +31,10 @@ def center(target):
 def test_round_is_shared_between_players_and_seed_is_match_specific():
     game = hunt(players=("A", "B"))
     start = monster(game)
+    assert start["kind"] == "bat" and center(start) == pytest.approx((-24.239, -83.770), abs=0.001)
     assert monster(hunt()) == start
     assert monster(hunt("arcade-hunt-other")) != start
-    assert game.play("S20", position=center(start)).effect.startswith("Kopftreffer")
+    assert game.play("S20", position=(-24.239, -83.770)).effect == "Kopftreffer · +180 Punkte"
     assert monster(game) != start
     game.advance()
     assert game.view.current_player == "B" and monster(game) == start
@@ -96,9 +97,14 @@ def test_typed_field_and_its_position_produce_same_effect(segment, field_center)
     assert monster(typed) == monster(located)
 
 
+def test_typed_triple_center_can_defeat_a_monster():
+    game = hunt()
+    assert game.play("T19").effect == "Monster besiegt · +120 Punkte"
+
+
 def test_field_correction_rescores_following_darts_and_preserves_visits_on_restore(tmp_path):
-    game = hunt(players=("A", "B"))
-    config = game.match.config
+    config = MatchConfig("arcade-hunt", ("A", "B"), rules_version=VERSION)
+    game = GameDriver(config)
     path = tmp_path / "arcade.db"
     with closing(EventStore(path)) as store:
         session = GameSession.start(store, config, 1)
@@ -134,6 +140,7 @@ def test_field_correction_rescores_following_darts_and_preserves_visits_on_resto
 
 def test_five_rounds_finale_and_finish_confirmation():
     game = hunt(players=("A", "B"), rounds=5)
+    assert game.play("S19", position=(-24.239, -83.770)).score_after == 180
     for _ in range(8):
         game.advance()
     for _ in range(3):
@@ -148,6 +155,7 @@ def test_five_rounds_finale_and_finish_confirmation():
     assert game.view.status is MatchStatus.LAEUFT
     game.advance()
     assert game.view.status is MatchStatus.BEENDET and game.view.winner == "A"
+    assert game.view.scores == {"A": 1000, "B": 0}
     assert game.correct(final.dart_id, "S20").status == "ACCEPTED"
     assert game.view.status is MatchStatus.LAEUFT
     game.advance()
@@ -180,6 +188,7 @@ def test_monster_api_options_and_player_limits(client):
         })
         assert state.status_code == 201
         assert state.json()["scores"] == dict.fromkeys(players, 0)
+        ok(command(client, state.json()["match_id"], "abort"))
     for difficulty in ("EINFACH", 1, None):
         with pytest.raises(ValueError):
             hunt(difficulty=difficulty)

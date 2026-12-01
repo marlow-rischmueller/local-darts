@@ -5,7 +5,7 @@ import pytest
 from helpers import GameDriver
 from localdarts.game import Match, MatchConfig, MatchStatus
 from localdarts.game.state import VisitPhase
-from test_server_support import SAME, client, clock  # noqa: F401
+from test_server_support import SAME, client, clock, command, ok  # noqa: F401
 
 
 VERSION = "fruit-samurai-v1"
@@ -31,7 +31,7 @@ def test_example_slice_air_then_bull_removes_rest_and_stops_visit():
     assert board(game)["rest"] == after_cut
     assert game.play("D25").effect == "Bull · +805 Punkte"
     assert game.view.scores == {"A": 1000}
-    assert board(game)["rest"] == []
+    assert not board(game)["rest"]
     assert len(board(game)["pieces"]) == 2
     assert game.view.phase is VisitPhase.VORLAEUFIG_GESPERRT
     assert game.record("S20").reason == "visit_locked"
@@ -99,7 +99,8 @@ def test_fruit_resets_for_each_player_and_watermelon_is_doubled():
         assert board(game)["rest"] == full
         game.advance()
     assert board(game)["fruit"] == "watermelon"
-    assert game.play("D25").effect == "Bull · +2000 Punkte"
+    bull = game.play("D25")
+    assert bull.effect == "Bull · +2000 Punkte"
     game.advance()
     assert board(game)["fruit"] == "watermelon" and board(game)["rest"]
     assert game.view.status is MatchStatus.LAEUFT
@@ -111,6 +112,9 @@ def test_fruit_resets_for_each_player_and_watermelon_is_doubled():
     assert game.view.status is MatchStatus.LAEUFT and game.view.scores == {"A": 2000, "B": 2000}
     game.advance()
     assert game.view.status is MatchStatus.BEENDET and game.view.winner == "A"
+    assert game.correct(bull.dart_id, "D25", position=(0.0, 85.0)).status == "ACCEPTED"
+    assert game.view.status is MatchStatus.BEENDET and game.view.winner == "B"
+    assert game.view.scores == {"A": 390, "B": 2000}
 
 
 @pytest.mark.parametrize("rounds", [4, 6, 9, 11, 5.0, True, "5"])
@@ -137,3 +141,4 @@ def test_fruit_api_choices_and_lineup_limits(client):
         })
         assert state.status_code == 201
         assert state.json()["scores"] == dict.fromkeys(players, 0)
+        ok(command(client, state.json()["match_id"], "abort"))

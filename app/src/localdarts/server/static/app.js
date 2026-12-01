@@ -1,7 +1,7 @@
 import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationQuality, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules, syncSegments } from "./profiles_ui.js";
-import { modeLabel } from "./modes/index.js";
+import { arcadeBoardMarkup, modeLabel } from "./modes/index.js";
 import { createTournamentUI } from "./tournaments.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
@@ -732,12 +732,12 @@ function render() {
     if (!s.empty) marks.push(s.source === "MANUELL" ? "manuell ergänzt" :
       `${s.corrected ? "manuell bestätigt; Automatik: " : ""}${s.uncertain ? "UNSICHER" : "SICHER"}`);
     if (!s.empty) {
-      const effect = s.voided ? 0 : s.points;
+      const effect = s.voided && typeof s.points !== "string" ? 0 : s.points;
       const text = Number.isFinite(effect) ? `${effect} ${vm.presentation.dart_unit ?? "Punkte"}`
         : vm.presentation.dart_effect_labels?.[effect] ?? String(effect);
       marks.push(text);
     }
-    if (s.voided) marks.push("nicht gewertet");
+    if (s.voided && typeof s.points !== "string") marks.push("nicht gewertet");
     if (s.corrected) marks.push("korrigiert");
     if (marks.length) b.append(el("span", "slot-m", marks.join(", ")));
     if (s.uncertain) b.classList.add("uncertain");
@@ -1523,6 +1523,7 @@ function renderRemoved() {
 function renderBoard() {
   const svg = $("board-host").querySelector("svg");
   if (!svg) return;
+  svg.querySelector('[data-layer="arcade"]').innerHTML = arcadeBoardMarkup(app.vm.presentation.arcade);
   const layer = svg.querySelector('[data-layer="markers"]');
   const darts = app.vm.visit.darts.filter((d) => !d.removed);
   const point = (d) => d.corrected ? d.corrected_position : d.position;
@@ -1614,7 +1615,7 @@ function returnToStart(finishedMatchId = null) {
 }
 
 function buildPad() {
-  $("board-host").insertAdjacentHTML("beforeend", boardMarkup());
+  $("board-host").insertAdjacentHTML("beforeend", boardMarkup({ arcadeOverlay: true }));
   const board = $("board-host").querySelector("svg");
   $("board-host").insertAdjacentHTML("beforeend",
     '<div id="loupe" class="loupe" data-corner="tl" aria-hidden="true" hidden>'

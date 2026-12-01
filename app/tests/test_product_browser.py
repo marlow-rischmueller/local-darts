@@ -242,15 +242,15 @@ def test_arcade_previews_draw_objects_and_show_dart_effects(page, server):
         page.wait(f"!document.querySelector('#start-{mode}-options').hidden")
         assert page.js("document.querySelector('#team-mode').closest('.team-toggle').hidden")
         if mode == "monster-hunt":
-            page.click("#start-monster-hunt-options input[name=difficulty][value=SCHWER]")
+            page.click("#start-monster-hunt-options input[type=radio][value=SCHWER]")
             page.click("#setup-back")
 
-    page.click("#start-play")
-    page.wait("!document.querySelector('#game').hidden")
+    page.click("#start-fruit-samurai-options input[type=radio][value='8']")
+    config, state = start_bull_off_match(page, server)
+    assert config["rounds"] == 8
     page.wait("!!document.querySelector('#board-host [data-arcade-object=fruit-rest]')")
     assert page.js("document.querySelector('#board-host [data-layer=arcade]').getAttribute('pointer-events')") == "none"
-    mid = page.js("new URLSearchParams(location.search).get('match')")
-    state = call(server, "GET", f"/api/matches/{mid}")
+    mid = state["match_id"]
     call(server, "POST", f"/api/matches/{mid}/commands", {
         "type": "record_dart", "command_id": "arcade-cut", "visit_id": state["current_visit_id"],
         "segment": "S20", "source": "MANUELL", "position": [0.0, 85.0],
@@ -265,7 +265,9 @@ def test_monster_preview_draws_target_and_moves_to_the_next_after_a_hit(page, se
     button = "#overview-modes button[data-mode='monster-hunt-v1']"
     page.wait(f"!!document.querySelector(\"{button}\")")
     page.click(button)
-    _, state = start_bull_off_match(page, server)
+    page.click("#start-monster-hunt-options input[type=radio][value=SCHWER]")
+    config, state = start_bull_off_match(page, server)
+    assert config["difficulty"] == "SCHWER"
     mid = state["match_id"]
     page.wait("!!document.querySelector('#board-host [data-arcade-object=monster]')")
     target = state["presentation"]["arcade"]["monster"]

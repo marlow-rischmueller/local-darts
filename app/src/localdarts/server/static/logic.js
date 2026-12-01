@@ -196,7 +196,8 @@ export function viewModel(state, previousState = null, live = null, capabilities
   const allDarts = s.darts || [];
   let shownVisit = s.current_visit_id;
   // Nach Spielende kann die Schlussaufnahme leer sein (z. B. Count Up): dann die letzte Aufnahme mit Darts zur Korrektur zeigen.
-  if (!running && !allDarts.some((d) => d.visit_id === shownVisit && !d.removed)) {
+  // Ein Arcade-Board gehört zur dargestellten Aufnahme und bleibt mit ihr im Bild.
+  if (!running && !display.arcade && !allDarts.some((d) => d.visit_id === shownVisit && !d.removed)) {
     shownVisit = [...allDarts].reverse().find((d) => !d.removed)?.visit_id ?? shownVisit;
   }
   const mine = allDarts.filter((d) => d.visit_id === shownVisit);
