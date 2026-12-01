@@ -769,3 +769,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   geht damit immer über `-RestoreData` auf den Stand vor Schema 4. **Bedingung:** keine Auslieferung eines Stands zwischen `b7ca02e` und diesem Merge.
   W1 (kombinierter Test Ziel + Moduswechsel/Spielstart) als Restrisiko; Spielstart übernimmt nur Felder des Regelmodus.
 - Merge `cbfc7c7`.
+
+## E-126 (01.12.2026, Manager, E-100): F3.10i2 Ghost-Bot integriert
+- Codex `6438a4e`/`4d8aae9`, Nachbesserung `bb35567`/`afe877b` (Session `01a23208-a988-7941-af7e-47f91e0b5874`). Nur X01; bis 5 beste gewonnene
+  Einzel-Legs (gleiche Start-/In-/Out-Regel, korrigierter Stand) werden in die Match-Konfiguration eingefroren; Seed-Bots ereignisgleich.
+- Review 1 (`01a23217-a4d1-7d10-b482-9f16419ceb1d`) B1 Teamquelle, W1 Grenzen behoben (Suche ≤ 200 jüngste beendete Partien, ≤ 5 Legs × 60 Darts/60 Aufnahmen);
+  statt Review 2 Manager-Diff. R1 (manipulierte Konfiguration → Fehlwürfe) Restrisiko.
+- Merge `57dec42`. Damit F3.10 bis auf MODE-008 (neue Arcade-Spiele, KANN) und 5–8 Spieler vollständig als Vorschau.
