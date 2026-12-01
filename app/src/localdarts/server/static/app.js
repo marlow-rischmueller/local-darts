@@ -692,7 +692,8 @@ function render() {
     }
     card.append(head, el("div", "rest", String(p.rest)));
     const detail = vm.presentation.cards?.[p.name]?.detail;
-    card.append(el("div", "legs", [detail, p.average || "Ø –"].filter(Boolean).join(" · ")));
+    const detailClass = vm.presentation.wrap_card_detail ? "legs wrap" : "legs";
+    card.append(el("div", detailClass, [detail, p.average || "Ø –"].filter(Boolean).join(" · ")));
     if (p.active && vm.checkout) {
       const label = vm.presentation.goal_label;
       const hint = el("div", "checkout", label ? `${label}: ${vm.checkout.text}` : vm.checkout.text);
@@ -750,6 +751,7 @@ function render() {
   renderBoard();
   renderRemoved();
   $("sum").textContent = String(vm.visit.sum);
+  $("visit-sum").hidden = vm.presentation.show_visit_sum === false;
 
   const flags = $("flags");
   flags.replaceChildren(...vm.actionFlags.map((text) => el("span", "flag bad", text)));

@@ -1,7 +1,7 @@
-# Regelblatt Cricket (Vorschlag, `rules_version = cricket-standard-v1` / `cricket-cutthroat-v1`)
+# Ursprünglicher Cricket-Vorschlag
 
-Stand 23.11.2026, **Vorschlag des Managers** (F3.10c, RULE-006) – noch nicht umgesetzt; Nutzerfreigabe vor
-Produktivfreigabe (bis dahin im UI „Vorschau“). Aufbau wie `docs/regeln/x01.md`.
+Ursprünglicher Vorschlag vom 23.11.2026. Für F3.10c1 gelten die aktualisierten Vorschläge für
+[Cricket Standard](cricket-standard.md), [Cricket Cut-Throat](cricket-cut-throat.md) und [Cricket No Score](cricket-no-score.md).
 
 ## Einstellungen
 | Einstellung | Werte | Standard |

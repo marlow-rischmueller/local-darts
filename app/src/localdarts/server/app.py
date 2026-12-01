@@ -193,6 +193,8 @@ class Matches:
                                                          if body.teams is not None else None)
                     else:
                         self.store.validate_match_profiles(config)
+                    # Regelabhängige Aufstellungen prüfen, bevor eine laufende Partie ersetzt wird.
+                    config.spec.rules(config)
                 except DuplicatePlayers:
                     raise HTTPException(422, "duplicate_players") from None
                 except ValueError:
