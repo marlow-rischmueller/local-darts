@@ -469,7 +469,7 @@ details[open] > summary { padding-inline: 0; }
   #bar .conn { grid-area: 1 / 3; justify-self: end; text-align: right; }
   #bar .bar-tools { display: contents; }
   .bar-btn { grid-row: 2; padding-inline: var(--space-half); font-size: .93em; overflow-wrap: anywhere; }
-  #bar #header-menu { grid-row: 1; grid-column: -2; justify-self: end; min-height: 2.5em; }
+  #bar #header-menu { grid-row: 1; grid-column: -2; justify-self: end; min-height: max(2.5em, var(--touch-target, 0px)); }
   :is(#bar:has(#go-home:not([hidden])), body:has(#overview:not([hidden])) #bar) {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
@@ -477,7 +477,7 @@ details[open] > summary { padding-inline: 0; }
   :is(#bar:has(#go-home:not([hidden])), body:has(#overview:not([hidden])) #bar) .conn:not(.bad) { display: none; }
   :is(#bar:has(#go-home:not([hidden])), body:has(#overview:not([hidden])) #bar) .conn.bad { grid-area: 2 / 1 / 3 / -1; }
   #bar :is(#go-home, body:has(#overview:not([hidden])) #contrast-toggle) {
-    grid-area: 1 / 2; min-height: 2.5em; padding-inline: var(--space-1);
+    grid-area: 1 / 2; min-height: max(2.5em, var(--touch-target, 0px)); padding-inline: var(--space-1);
   }
   #game .players:not([data-count="1"], .compact) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .players:not(.compact) .rest { font-size: 2.1em; }
@@ -657,6 +657,38 @@ details[open] > summary { padding-inline: 0; }
 @media (max-width: 600px) {
   :is(.sheet, .confirm) { width: 100%; margin: auto auto 0; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; }
   .confirm button { width: 100%; margin-inline: 0; }
+}
+
+@media (pointer: coarse), (max-width: 600px) {
+  :root { --touch-target: 44px; }
+
+  button, select, input:not([type="checkbox"], .segments input), a[download], summary,
+  [role="button"]:not(svg *) {
+    min-inline-size: var(--touch-target);
+    min-block-size: max(2.15em, var(--touch-target));
+  }
+  #bar .bar-btn { min-block-size: max(1.9em, var(--touch-target)); }
+  :is(.overview-actions, .overview-card, .overview-footer, .menu-items) button, .menu-items a {
+    min-block-size: max(2.5em, var(--touch-target));
+  }
+  .menu-items .bar-btn { grid-row: auto; }
+  #turn-details-toggle, .actions button { min-block-size: max(2.45em, var(--touch-target)); }
+  #turn-details-toggle { min-inline-size: max(2.45em, var(--touch-target)); }
+  .actions button, #history-list button { min-inline-size: var(--touch-target); }
+  .confirm-tools button { min-block-size: max(2.6em, var(--touch-target)); }
+  .segments span, .mult button { min-block-size: max(2.1em, var(--touch-target)); }
+  .mode-choice .segments {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em), 1fr));
+  }
+  label:has(> input[type="checkbox"]) {
+    display: flex; align-items: center; gap: var(--space-1); min-block-size: var(--touch-target);
+  }
+  #confirm-download { align-items: center; }
+}
+
+@media (max-width: 600px), (pointer: coarse) and (orientation: landscape) and (max-width: 1100px) {
+  .numbers { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
 :root.fs-125 { --scale: 1.25; }
