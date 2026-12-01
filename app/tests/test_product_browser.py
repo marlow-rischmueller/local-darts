@@ -233,6 +233,50 @@ def test_training_previews_hide_unsupported_lineup_and_start_with_selected_optio
     assert "Runde 1 von 10" in page.js("document.querySelector('#turn-technical').textContent")
 
 
+def test_arcade_previews_draw_objects_and_show_dart_effects(page, server):
+    page.goto(server + "/")
+    for mode in ("monster-hunt", "fruit-samurai"):
+        button = f"#overview-modes button[data-mode='{mode}-v1']"
+        page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')")
+        page.click(button)
+        page.wait(f"!document.querySelector('#start-{mode}-options').hidden")
+        assert page.js("document.querySelector('#team-mode').closest('.team-toggle').hidden")
+        if mode == "monster-hunt":
+            page.click("#start-monster-hunt-options input[name=difficulty][value=SCHWER]")
+            page.click("#setup-back")
+
+    page.click("#start-play")
+    page.wait("!document.querySelector('#game').hidden")
+    page.wait("!!document.querySelector('#board-host [data-arcade-object=fruit-rest]')")
+    assert page.js("document.querySelector('#board-host [data-layer=arcade]').getAttribute('pointer-events')") == "none"
+    mid = page.js("new URLSearchParams(location.search).get('match')")
+    state = call(server, "GET", f"/api/matches/{mid}")
+    call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "record_dart", "command_id": "arcade-cut", "visit_id": state["current_visit_id"],
+        "segment": "S20", "source": "MANUELL", "position": [0.0, 85.0],
+    })
+    page.wait("!!document.querySelector('#board-host [data-arcade-object=fruit-piece]')")
+    assert "Schnitt · +195 Punkte" in page.js("document.querySelector('.slot .slot-m').textContent")
+    assert page.js("!!document.querySelector('#board-host [data-dart-id=v0001-d1]')")
+
+
+def test_monster_preview_draws_target_and_moves_to_the_next_after_a_hit(page, server):
+    page.goto(server + "/")
+    button = "#overview-modes button[data-mode='monster-hunt-v1']"
+    page.wait(f"!!document.querySelector(\"{button}\")")
+    page.click(button)
+    _, state = start_bull_off_match(page, server)
+    mid = state["match_id"]
+    page.wait("!!document.querySelector('#board-host [data-arcade-object=monster]')")
+    target = state["presentation"]["arcade"]["monster"]
+    call(server, "POST", f"/api/matches/{mid}/commands", {
+        "type": "record_dart", "command_id": "arcade-hit", "visit_id": state["current_visit_id"],
+        "segment": "S20", "source": "MANUELL", "position": [target["x"], target["y"]],
+    })
+    page.wait("document.querySelector('#board-host [data-arcade-object=monster]')?.dataset.index === '2'")
+    assert "Kopftreffer" in page.js("document.querySelector('.slot .slot-m').textContent")
+
+
 def test_bull_choices_keep_separate_radio_selections_on_mode_switch(page, server):
     page.goto(server + "/")
     page.wait("!!document.querySelector(\"#overview-modes button[data-mode='around-the-clock-v1']\")")
