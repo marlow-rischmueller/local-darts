@@ -20,6 +20,8 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -517,6 +519,55 @@ def test_diagnostic_capture_depends_on_bind_and_directory(make_worker, tmp_path,
         assert captures == [output / ref["run_id"] / ref["capture_id"] / "capture.json"]
     else:
         assert not captures
+
+
+@pytest.mark.parametrize(("event_offset", "clock_offset", "expected"), [
+    (0, .25, True),
+    (-.25, .25, False),
+    (0, -.25, False),
+], ids=["gleiche-uhr", "abweichende-bildzeit", "uhrruecksprung"])
+def test_capture_records_utc_of_evaluated_image_set(make_worker, tmp_path, monkeypatch,
+                                                   event_offset, clock_offset, expected):
+    from localdarts_vision import live_capture
+
+    output = tmp_path / "captures"
+    worker = make_worker(extra_args=["--test-data-dir", str(output)])
+    utc_origin = datetime(2026, 12, 2, 19, tzinfo=timezone.utc)
+    monkeypatch.setattr(live_capture, "utc_now", lambda: utc_origin + timedelta(seconds=worker.source.at))
+    original_feed = SpyMachine.feed
+    evaluated = []
+
+    def feed(machine, frames, at):
+        events = original_feed(machine, frames, at)
+        if any(isinstance(event, DartDetected) for event in events):
+            evaluated.append(at)
+            worker.source.at = at + clock_offset
+            return [replace(event, at=at + event_offset) if isinstance(event, DartDetected) else event
+                    for event in events]
+        return events
+
+    monkeypatch.setattr(SpyMachine, "feed", feed)
+    worker.arm()
+    worker.wait_ready()
+    worker.bind(1)
+    worker.show(EMPTY, 2 * DT)
+    worker.settle()
+    worker.show(Scene((S20,)), SETTLE_WAIT)
+    message = wait_until(lambda: darts(worker), "Dart mit Capture gemeldet")[0]
+    worker.finish()
+
+    ref = message["capture_ref"]
+    path = output / ref["run_id"] / ref["capture_id"] / "capture.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    assert len(evaluated) == 1
+    assert manifest["after_at"] == evaluated[0] + event_offset
+    assert "after_at_utc" not in message and "after_at_utc" not in ref
+    assert ("after_at_utc" in manifest) is expected
+    if expected:
+        image_utc = datetime.fromisoformat(manifest["after_at_utc"])
+        captured_utc = datetime.fromisoformat(manifest["captured_at"])
+        assert image_utc == utc_origin + timedelta(seconds=evaluated[0])
+        assert captured_utc - image_utc == timedelta(seconds=clock_offset)
 
 
 def test_diagnostic_capture_changes_only_with_a_new_binding(make_worker, tmp_path):

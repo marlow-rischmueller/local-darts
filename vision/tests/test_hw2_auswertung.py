@@ -182,6 +182,7 @@ def test_manifest_mit_expliziter_utc_bildzeit(mini):
     write_json(path, {**data, "after_at_utc": "2027-01-15T08:00:07.500Z"})
     report = hw2.auswerten(source, "m", plan, out)
     row = next(row for row in report["darts"] if row["dart_id"] == "v0002-d2")
+    assert row["latenz"]["status"] == "REPLAY"
     assert row["latenz"]["ms"] == 500
     assert row["latenz"]["bildbeleg"] == "captures/run-b/binding-2-seq-8/capture.json"
 
