@@ -707,3 +707,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Regelblatt beschriebenes Verhalten wie Count Up (kein Datenverlust). W1 Cut-Throat gleichzeitige Sieger → Regel „erster in Wurfreihenfolge“ im
   Regelblatt ergänzt (`0e0b471`, zur Nutzerfreigabe).
 - Merge `7c0e825`; Varianten Tactics/Hidden/Random folgen als F3.10c2.
+
+## E-117 (01.12.2026, Manager, E-96): F3.10c2 Cricket Tactics/Random/Hidden integriert
+- Codex `d93f8a0`/`c740fdc` (Session `01a22ff8-000e-73f2-9e7e-1049a1ca1385`); Review 1 (`01a23005-5934-7fe1-bce4-19db87b34849`) nur B1: Hidden-Zielset
+  aus öffentlicher Match-ID per SHA-256 berechenbar. Als Restrisiko angenommen (lokales Heimspiel, Aufwand bewusster Manipulation; kein Daten-/
+  Buchungsfehler). Verworfen: geheimer Seed im Match (Kern-/Ereignisänderung, E-114).
+- Merge `3ddadf4`; Varianten „Vorschau“ bis Regelfreigabe.
