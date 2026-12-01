@@ -521,11 +521,11 @@ def test_review2_every_evaluated_frame_is_after_global_motion_plus_settle(camera
     h = Harness({camera: delay})
     seen = []
     original = h.worker._send_dart
-    def send(event):
+    def send(event, **kwargs):
         machine = h.worker._machine
         times = {cid: row["source_t"] for cid, row in h.source.frame_metadata().items()}
         seen.append((h.now, machine._last_motion, times))
-        original(event)
+        original(event, **kwargs)
     monkeypatch.setattr(h.worker, "_send_dart", send)
     h.hold("dart", 18)
     assert len(seen) == 1
