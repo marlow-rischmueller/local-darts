@@ -803,3 +803,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - A (nur UI, Manager-Diff, Edge 83/83) jetzt gemergt `e268d53`. B nur bei Review ohne schweren Befund und grünen App-/Vision-Suiten bis Mi 02.12. 12:00,
   dann optionaler HW2-Punkt C11 (Ausbullen mit Kamera, grobe Plausibilität; Messschieber-Abnahme RULE-004 später). C/D nach HW2. Prüfmenge HW2 Teil B unverändert.
 - Verworfen: alles vor HW2 (zu wenig Prüfzeit), nichts vor HW2 (Nutzer möchte mittesten).
+
+## E-131 (01.12.2026, Manager): F3.11 B nicht vor HW2
+- Review 2 (`01a232e5-ded7-7e82-a890-52df749c9a11`): B1/B2 behoben, neue Blocker B3 (Kalibriersperre trifft reine Positionskorrektur beendeter X01) und
+  B4 (Ausbullen-Start löscht Bot-Zuordnung einer beendeten X01-Partie). Beide berühren X01/Live-501. Nach zwei negativen Reviews (E-45/E-100) kein
+  Risiko für HW2: B bleibt auf dem Branch, Nachbesserung B3/B4 mit Regressionstests, danach Manager-Diff und Merge nach HW2. HW2 testet A, nicht B.
+- Verworfen: B mit Restfehlern vor HW2 mergen (Gefahr für Live-501-Prüfung).
