@@ -1,10 +1,11 @@
-"""F3.8b UI-008/UI-014: Viewport-Matrix in Edge headless (ohne Kameras). Kleinster garantierter Viewport 390x844."""
+"""F3.8b/d: Viewport-Matrix und Touch-Ziele in Edge headless (ohne Kameras)."""
 from __future__ import annotations
 
 import json
 
 import pytest
 
+from test_profiles_browser import set_field
 from test_ui_flows import call, edge, page, server  # noqa: F401
 
 pytestmark = pytest.mark.browser
@@ -60,10 +61,10 @@ def viewport(page, width, height, factor, mobile):
              deviceScaleFactor=factor, mobile=mobile)
 
 
-def start_four(server, start_score=501):
+def start_four(server, start_score=501, **dart):
     st = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben", "Cleo", "Dirk"], "start_score": start_score})
     call(server, "POST", f"/api/matches/{st['match_id']}/commands", {
-        "type": "record_dart", "command_id": "vm-1", "visit_id": st["current_visit_id"], "segment": "T20",
+        "type": "record_dart", "command_id": "vm-1", "visit_id": st["current_visit_id"], "segment": "T20", **dart,
     })
     return st["match_id"]
 
@@ -124,3 +125,149 @@ def test_largest_font_and_contrast_still_fit(page, server, name, width, height, 
     page.goto(f"{server}/?match={mid}")
     page.wait("document.documentElement.classList.contains('fs-150') && document.querySelectorAll('.card').length === 4")
     assert json.loads(page.js(CHECK)) == [], name
+
+
+def target_geometry(page, scope):
+    return page.js("""((scope) => {
+      const root = document.documentElement;
+      const dialog = document.querySelector(`:is(${scope}):modal`);
+      const targets = [...document.querySelectorAll('button, a, input, select, summary, [role=button]')]
+        .filter(e => e.closest(scope) && e.checkVisibility() && getComputedStyle(e).visibility === 'visible')
+        .filter(e => !e.closest('details:not([open])') ||
+          e === e.closest('details:not([open])').querySelector(':scope > summary'))
+        .map(e => {
+          const label = e.id || e.getAttribute('aria-label') || e.closest('.segments label')?.textContent.trim()
+            || e.name || e.textContent.trim();
+          // Native Checkboxen lassen sich auf der gesamten beschrifteten Fläche antippen.
+          const hit = e.matches('input[type=checkbox]') ? e.closest('label') || e : e;
+          const rect = hit.getBoundingClientRect();
+          return {
+            label, x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+            // SVG-Marker teilen sich die Wurfscheibe und können auf derselben Position liegen.
+            // Ihr gleichwertiges Korrekturziel ist das Dartfeld in der Besuchsliste.
+            boardMarker: e.matches('#board-host .game-marker'),
+          };
+        });
+      return {
+        targets, width: root.clientWidth,
+        overflow: Math.max(root.scrollWidth - root.clientWidth, dialog ? dialog.scrollWidth - dialog.clientWidth : 0),
+      };
+    })(""" + json.dumps(scope) + ")")
+
+
+def touch_problems(geometry):
+    targets = [target for target in geometry["targets"] if not target["boardMarker"]]
+    assert targets, "Keine sichtbaren Ziele gemessen"
+    problems = []
+    if geometry["overflow"] > 1:
+        problems.append(f"Horizontales Scrollen: {geometry['overflow']} px")
+    for i, a in enumerate(targets):
+        label = a["label"]
+        if min(a["width"], a["height"]) < 44:
+            problems.append(f"{label}: {a['width']} × {a['height']} px")
+        right, bottom = a["x"] + a["width"], a["y"] + a["height"]
+        if a["x"] < -0.5 or right > geometry["width"] + 0.5:
+            problems.append(f"{label}: horizontal außerhalb")
+        for b in targets[i + 1:]:
+            overlap_x = min(right, b["x"] + b["width"]) - max(a["x"], b["x"])
+            overlap_y = min(bottom, b["y"] + b["height"]) - max(a["y"], b["y"])
+            if overlap_x > 0.5 and overlap_y > 0.5:
+                problems.append(f"Überlappung: {label} / {b['label']}")
+    return problems
+
+
+def measure_screens(page, server):
+    measures = {}
+
+    def measure(name, scope):
+        measures[name] = target_geometry(page, scope)
+
+    def dialog(selector, open_button, close_button):
+        if open_button:
+            page.click(open_button)
+        else:
+            # Geometrie bedingter Bestätigungen ohne Gerätezugriff messen.
+            page.js(f"document.querySelector('{selector}').showModal()")
+        page.wait(f"document.querySelector('{selector}').matches(':modal')")
+        measure(selector, selector)
+        page.click(close_button)
+
+    pid = call(server, "POST", "/api/profiles", {"name": "Anna"})["profile_id"]
+    mid = start_four(server, source="MANUELL", position=[0, 100])
+    page.goto(f"{server}/?match={mid}")
+    page.wait("document.querySelector('.game-marker') && document.querySelector('.slot-v').textContent === 'T20'")
+    page.wait("document.querySelector('#conn').textContent === 'Verbunden'")
+    measure("Spiel", "#bar, #game")
+    dialog("#menu-dialog", "#header-menu", "#menu-close")
+    assert target_geometry(page, "#bar, #game") == measures["Spiel"], "Menü verschiebt die Spielbedienung"
+    page.click(".slot")
+    page.wait("!document.querySelector('#cancel-correct').hidden")
+    measure("Korrektur", "#bar, #game")
+    page.click("#cancel-correct")
+
+    page.open_game_menu("#abort")
+    page.wait("document.querySelector('#confirm').matches(':modal')")
+    measure("Spielabbruch", "#confirm")
+    page.click("#confirm-no")
+    page.open_game_menu("#service-open")
+    page.wait("!document.querySelector('#game-details').hidden")
+    for selector in ("#diagnostics", "#camera-status", "#calibration-status", "#calibration-explanation", "#confirm-panel"):
+        page.click(f"{selector} > summary")
+    measure("Service", "#bar, #game")
+    dialog("#reference-confirm", None, "#reference-no")
+    dialog("#calibration-confirm", None, "#calibration-confirm-no")
+
+    page.click("#go-home")
+    page.wait("document.querySelectorAll('#resume-list button').length === 1")
+    measure("Übersicht", "#bar, #overview")
+    dialog("#rules-dialog", "#overview-rules", "#rules-close")
+    dialog("#display-dialog", "#overview-display", "#display-close")
+    dialog("#backups-dialog", "#overview-backups", "#backups-close")
+    dialog("#history-dialog", "#history-open", "#history-close")
+    dialog("#system-dialog", "#overview-cameras", "#system-close")
+    dialog("#shutdown-dialog", "#overview-shutdown", "#shutdown-no")
+
+    page.click("#overview-profiles")
+    page.wait("document.querySelector('#profiles-dialog').open && !document.querySelector('#profile-edit').disabled")
+    set_field(page, "#profile-edit", pid)
+    page.wait("!document.querySelector('#profile-stats-open').hidden")
+    measure("Profile", "#profiles-dialog")
+    page.click("#profile-stats-open")
+    page.wait("document.querySelector('#profile-stats-dialog').matches(':modal')")
+    measure("Statistik", "#profile-stats-dialog")
+    page.click("#profile-stats-close")
+    page.click("#profiles-close")
+
+    page.click("#new-game")
+    page.wait("!document.querySelector('#start-play').disabled")
+    measure("Spiel einrichten", "#bar, #start")
+    dialog("#replace-confirm", "#start-play", "#replace-confirm-no")
+    dialog("#bull-off-dialog", None, "#bull-off-cancel")
+    page.click("#setup-back")
+    page.click("#overview-tournaments")
+    page.wait("!document.querySelector('#tournament-new').disabled")
+    page.click("#tournament-new")
+    page.wait("!document.querySelector('#tournament-create').disabled")
+    measure("Turnier einrichten", "#bar, #tournaments")
+    for seed, name in enumerate(("Anna", "Ben", "Cleo", "Dirk"), 1):
+        set_field(page, f"#tournament-guest-{seed}", name)
+    page.click("#tournament-create")
+    page.wait("!document.querySelector('#tournament-bracket').hidden")
+    measure("Turnierbaum", "#bar, #tournaments")
+    dialog("#tournament-abort-dialog", "#tournament-abort", "#tournament-abort-dialog [value=cancel]")
+    return measures
+
+
+@pytest.mark.parametrize(
+    "width,height,factor,touch", [(390, 844, 3, True), (1080, 1920, 1, True), (390, 844, 1, False)],
+    ids=["390x844-Touch", "1080x1920-Touch", "390x844-Maus"],
+)
+def test_touch_targets_fit_without_overlap(page, server, width, height, factor, touch):
+    viewport(page, width, height, factor, mobile=True)
+    page.cdp("Emulation.setTouchEmulationEnabled", enabled=touch, maxTouchPoints=5)
+    measures = measure_screens(page, server)
+    assert page.js("matchMedia('(pointer: coarse)').matches") is touch
+    assert page.js("innerWidth") == width
+    problems = {screen: touch_problems(geometry) for screen, geometry in measures.items()}
+    report = "\n".join(f"{screen}: {'; '.join(issues)}" for screen, issues in problems.items() if issues)
+    assert not report, report
