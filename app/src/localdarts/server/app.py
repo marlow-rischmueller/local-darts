@@ -39,7 +39,7 @@ from .data_dir_lock import lock_data_dir
 from .exports import Exports
 from .report import camera_assignment_path, profile_statistics, report_filename, statistics_csv, statistics_from_events
 from .schemas import (
-    ANNOTATION, COMMAND, CalibrationActivateRequest, CalibrationCaptureRequest, DeleteProfile,
+    ANNOTATION, COMMAND, CalibrationActivateRequest, CalibrationCaptureRequest, CorrectDartBody, DeleteProfile,
     DiagnosticCaptureSetting, EmptyGuestName,
     NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
 )
@@ -47,7 +47,7 @@ from .security import SecurityMiddleware
 from .serialize import state_json, to_json
 from .settings import Settings
 from .shutdown import Shutdown
-from .tournaments import AbortTournament, NewTournament, StartPairing, overview as tournament_overview
+from .tournaments import AbortTournament, NewTournament, StartPairing, can_reopen_pairing, overview as tournament_overview
 
 STATIC_DIR = Path(__file__).parent / "static"
 _DB_FILE = "localdarts.db"
@@ -239,32 +239,39 @@ class Matches:
             return self.create(body, tournament_match=TournamentMatch(tournament_id, pair_id, seeds))
 
     def command(self, match_id: str, body) -> JSONResponse:
-        with self._lock:
+        with self._lock, self.store.lock:
             session = self._sessions.get(match_id)
+            finished_correction = isinstance(body, CorrectDartBody)
+            if session is None or finished_correction:
+                before = session.state() if session is not None else self.view(match_id)
+                finished_correction = finished_correction and before.status is MatchStatus.BEENDET
+            tournament_reopen = finished_correction and can_reopen_pairing(self.store, match_id)
             if session is None:
-                return _envelope(409, "REJECTED", "resume_required", self.view(match_id))
+                if not tournament_reopen:
+                    return _envelope(409, "REJECTED", "resume_required", before)
+                session = GameSession(self.store, self.store.load_match(match_id))
             command = body.to_command(self.clock())
-            if isinstance(command, CorrectDart):
-                before = session.state()
-                if before.status is MatchStatus.BEENDET and self._reopening_blocked(match_id, session, command):
-                    return _envelope(
-                        409, "REJECTED", "match_reopen_blocked", before,
-                        message="Die Partie kann nicht wieder geöffnet werden. "
-                                "Es wurde eine neuere Partie gestartet oder eine andere Partie ist noch offen.",
-                    )
+            if finished_correction and self._reopening_blocked(match_id, session, command, tournament_reopen):
+                return _envelope(
+                    409, "REJECTED", "match_reopen_blocked", before,
+                    message="Die Partie kann nicht wieder geöffnet werden. "
+                            "Es wurde eine neuere Partie gestartet oder eine andere Partie ist noch offen.",
+                )
             outcome = session.handle(command)
             view = session.state()
             code = _STATUS_CODES[outcome.status]
             if outcome.status == "ACCEPTED":
+                self._sessions[match_id] = session
                 self._publish(match_id, view)
             elif outcome.events:
                 self.exports.request(match_id)
         reason = "not_saved" if outcome.status == "NOT_SAVED" else outcome.reason  # ohne Interna
         return _envelope(code, outcome.status, reason, view, self.exports.report_status(match_id))
 
-    def _reopening_blocked(self, match_id: str, session: GameSession, command: CorrectDart) -> bool:
+    def _reopening_blocked(self, match_id: str, session: GameSession, command: CorrectDart,
+                           tournament_reopen: bool) -> bool:
         # Aufruf unter demselben Lock wie Start und Wiederaufnahme.
-        if self.store.latest_match_id() == match_id and not self.store.unfinished_matches():
+        if (tournament_reopen or self.store.latest_match_id() == match_id) and not self.store.unfinished_matches():
             return False
         # Nur ein Wechsel aus dem Endzustand ist gesperrt. Die Probe ändert die Sitzung nicht.
         preview = Match.replay(session.events)
@@ -792,7 +799,17 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             parsed = COMMAND.validate_json(body)
         except ValidationError:
             raise _invalid() from None
-        response = matches.command(match_id, parsed)
+        if isinstance(parsed, CorrectDartBody) and store.tournament_for_match(match_id) is not None:
+            with binding_lock:
+                was_finished = matches.view(match_id).status is MatchStatus.BEENDET
+                if was_finished and (conflict := calibration_binding_conflict()):
+                    return conflict
+                response = matches.command(match_id, parsed)
+                if was_finished and response.status_code == 200 and matches.view(match_id).status not in _ENDED:
+                    bridge.start()
+                    bridge.attach(match_id)
+        else:
+            response = matches.command(match_id, parsed)
         bridge.notify_changed(match_id)
         return response
 

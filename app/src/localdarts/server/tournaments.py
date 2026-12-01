@@ -10,7 +10,7 @@ from localdarts.game import MatchStatus
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.profile_fields import validate_profile_id
 from localdarts.storage import CorruptDatabaseError, EventStore
-from localdarts.storage.tournaments import SEED_LIMIT, TOURNAMENT_MODES
+from localdarts.storage.tournaments import SEED_LIMIT, TOURNAMENT_MODES, normalize_guest_name
 
 from .schemas import _Body, _guest_name
 
@@ -49,7 +49,7 @@ class NewTournament(_Body):
 
     def slots(self) -> list:
         return [
-            (slot, _guest_name(place.guest_name, slot), None) if isinstance(place, Guest)
+            (slot, _guest_name(normalize_guest_name(place.guest_name), slot), None) if isinstance(place, Guest)
             else (slot, None, place.profile_id)
             for slot, place in enumerate(self.participants, start=1)
         ]
@@ -144,3 +144,13 @@ def overview(store: EventStore, tournament_id: str) -> dict:
         "pairings": list(rows.values()), "status": status, "winner": winner,
         "active_match_id": active_match_id, "next_pairing_id": next_pairing,
     }
+
+
+def can_reopen_pairing(store: EventStore, match_id: str) -> bool:
+    tournament_id = store.tournament_for_match(match_id)
+    if tournament_id is None:
+        return False
+    bracket = overview(store, tournament_id)
+    return bracket["status"] != "aborted" and any(
+        pair["match_id"] == match_id and not pair["locked"] for pair in bracket["pairings"]
+    )

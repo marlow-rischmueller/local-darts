@@ -20,7 +20,8 @@ Spätere Profiländerungen gelten für neue Turniere.
 
 - Bis zum Start der Folgepartie zählt der aktuelle Sieger der beendeten Partie. Öffnet eine zulässige
   Korrektur die Partie wieder, bleibt der Platz in der Folgerunde offen, bis die Partie beendet ist.
-  Es gelten die Korrekturregeln für normale Partien.
+  Eine frühere Turnierpartie kann auch nach einem Neustart durch die Korrektur wieder geöffnet werden,
+  sobald keine andere Partie mehr offen ist. Öffne dafür die Partie im Turnierbaum.
 - Mit dem Start der Folgepartie wird der weitergekommene Spieler für den Turnierbaum festgeschrieben.
   Spätere Änderungen am Partieergebnis werden dort kenntlich gemacht. Für das Finale zählt das aktuelle Ergebnis.
 - Eine abgebrochene Partie hat keinen Sieger. Starte die Paarung erneut. Frühere Versuche bleiben im
