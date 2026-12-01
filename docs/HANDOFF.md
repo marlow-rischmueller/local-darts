@@ -384,3 +384,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - HW2-Vorbereitung: Kalibrierung `2026-11-06_abend` 40/40 SHA256 ok; Checkliste `.local/hw2/checkliste.html` (mit Prüfmenge).
 - F3.10b2 integriert **`3529bf0`** (E-115). Vision-Gesamtsuite läuft (`.local/verify-hw2/vision.txt`), danach App, Node, Edge seriell.
 - F3.10c1 Cricket integriert **`7c0e825`** (E-116). Nächstes: F3.10c2 (Tactics, Hidden, Random Cricket).
+- F3.10c2 integriert **`3ddadf4`** (E-117). Cricket komplett (6 Varianten, Vorschau). Nächstes: F3.10d (Übungen) bzw. Suiten vor HW2.
