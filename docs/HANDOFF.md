@@ -382,3 +382,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 01.12.: Hauptlinie-Fix `21ee47d` (Test-Stub `_send_dart` ohne `capture` seit F3.5b2 → 9 rote Vision-Tests; Datei 507 grün). HW2-Auswertewerkzeug Codex `db4c9a1` (Session `01a22fa9-a06e-7590-9b3d-ae79457366bc`, Worktree hw2t); Latenz war `NOT_RUN` (keine UTC-Bildzeit) → Ergänzung `after_at_utc` im Aufnahme-Manifest läuft (`hw2-tool-2.md`).
 - HW2-Auswertung integriert `19b6bb0` (`db4c9a1` Werkzeug `vision/tools/hw2_auswertung.py`, `4c3d0ef` additiv `after_at_utc` im Capture-Manifest; Manager-Diff, Codex 771 Vision + 16 App seriell grün). Nächstes: F3.10b2, vor HW2 volle Suiten.
 - HW2-Vorbereitung: Kalibrierung `2026-11-06_abend` 40/40 SHA256 ok; Checkliste `.local/hw2/checkliste.html` (mit Prüfmenge).
+- F3.10b2 integriert **`3529bf0`** (E-115). Vision-Gesamtsuite läuft (`.local/verify-hw2/vision.txt`), danach App, Node, Edge seriell.
