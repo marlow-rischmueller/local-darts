@@ -123,12 +123,16 @@ def test_cricket_modes_have_unique_radio_buttons_and_keep_round_options(page, se
         page.js(f"document.querySelector('{selector}').value = '{value}'")
     page.click("#new input[type=radio][value='cricket-standard-v1']")
     assert page.js("document.querySelector('#start-cricket-standard-options input[name=rounds]').value") == "5"
+    page.click("#start-play")
+    page.wait("document.querySelector('#start-msg').textContent.includes('mindestens 2 Spieler')")
     page.js("document.querySelector('#new').p2.value = 'Ben'")
     page.click("#start-play")
     page.wait("!document.querySelector('#game').hidden")
     page.click_text("#mult button", "Triple")
     page.click_text("#numbers button", "20")
     page.wait("document.querySelector('#players .active .legs').textContent.includes('20: 3')")
+    assert page.js("getComputedStyle(document.querySelector('#players .active .legs')).whiteSpace") == "normal"
+    assert page.js("document.querySelector('#sum').parentElement.hidden")
     page.click_text("#mult button", "Single")
     page.click_text("#numbers button", "20")
     page.wait("document.querySelector('#players .active .rest').textContent === '20'")
