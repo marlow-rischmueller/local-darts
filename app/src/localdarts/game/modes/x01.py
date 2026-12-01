@@ -10,7 +10,7 @@ from functools import lru_cache
 from itertools import product
 from typing import Self
 
-from ..dart import Segment
+from ..dart import Segment, parse_segment
 from .base import (
     ConfigField, DartView, FinishExample, MatchView, ModeSpec, RulesView, SLOTS_PER_VISIT, STATS_VERSION, Visit,
 )
@@ -117,13 +117,16 @@ class X01MatchView(MatchView):
     provisional_bust: bool = False
     out_rule: OutRule = OutRule.DOUBLE
     checkout_hint: tuple[str, ...] | None = None
+    ghost_sources: dict[str, dict] | None = field(default=None, metadata={"omit_none": True})
+    _ghost_leg: int = 0
+    _ghost_visit: int = 0
 
     wire_fields = (
         "match_id", "status", "revision", "rules_version", "mode", "board", "armed",
         "current_player", "current_visit_id", "phase", "visit_start_score", "in_open", "darts",
         "scores", "legs", "sets", "leg_number", "set_number", "winner", "provisional_checkout",
         "provisional_bust", "warnings", "conflict_visit_ids", "visit_phases", "out_rule", "checkout_hint",
-        "profiles", "bot_levels", "teams",
+        "profiles", "bot_levels", "teams", "ghost_sources",
     )
 
 
@@ -265,7 +268,7 @@ class X01Rules:
             fields=dict(in_open=opened, legs=dict(self.legs), sets=dict(self.sets),
                         leg_number=self.leg_number, set_number=self.set_number, out_rule=self.config.out_rule,
                         checkout_hint=hint, provisional_checkout=visit.goal_reached and not visit.closed,
-                        provisional_bust=visit.stopped and not visit.closed),
+                        provisional_bust=visit.stopped and not visit.closed, **self._ghost_playback(team)),
             presentation={
                 "cards": {name: {"value": score, "detail": f"Legs {self.legs[name]} · Sets {self.sets[name]}"}
                           for name, score in self.scores.items()},
@@ -275,6 +278,22 @@ class X01Rules:
                 "restart_label": "Neues 501",
             },
         )
+
+    def _ghost_playback(self, team: str) -> dict:
+        sources = {}
+        leg_index = self.legs_played - int(self.finished)
+        for name, bot in (self.config.bots or {}).items():
+            if "legs" in bot:
+                leg = bot["legs"][leg_index % len(bot["legs"])]
+                sources[name] = {"match_id": leg["match_id"], "leg": leg["leg"]}
+        if not sources:
+            return {}
+        members = 1 if self.config.teams is None else next(
+            len(row["players"]) for row in self.config.teams if row["name"] == team
+        )
+        # Jede Mannschaft hat je Runde eine Aufnahme, ihre Mitglieder wechseln sich ab.
+        visit_index = (self.turn - leg_index) // (len(self.config.team_names) * members)
+        return {"ghost_sources": sources, "_ghost_leg": leg_index, "_ghost_visit": visit_index}
 
 
 _MAX_FINISH = 170
@@ -505,6 +524,14 @@ def timed_sections(state, leg_ends, started_at, overlap):
 
 
 def bot_throw(config, bot, view, slot, draw_slot):
+    if "legs" in bot:
+        visits = bot["legs"][view._ghost_leg % len(bot["legs"])]["visits"]
+        if view._ghost_visit >= len(visits):
+            return parse_segment("MISS"), None
+        segments = visits[view._ghost_visit]
+        # None lässt den Treiber auch kurze und leere Quell-Aufnahmen bestätigen.
+        return (parse_segment(segments[draw_slot - 1]) if draw_slot <= len(segments) else None), None
+
     from localdarts.bots import throw
 
     return throw(bot["seed"], bot["level"], int(view.current_visit_id[1:]), slot,
