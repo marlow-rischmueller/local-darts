@@ -17,7 +17,7 @@ from test_server_support import (  # noqa: F401
 BULL = "bull-off-v1"
 
 
-def test_x01_checkout_can_reopen_after_aborted_bull_off(client):
+def test_x01_checkout_can_reopen_after_aborted_bull_off(client, monkeypatch):
     new_match(client, match_id="x01", players=["A", "B"])
     last, ended = finish_via_api(client, "x01", mode_for("x01-v1").finish_example)
     new_match(client, match_id="ausbullen", rules_version=BULL)
@@ -29,9 +29,12 @@ def test_x01_checkout_can_reopen_after_aborted_bull_off(client):
     assert get_state(client, "x01") == ended and store.load_events("x01") == events
 
     assert ok(command(client, "ausbullen", "abort"))["status"] == "ABGEBROCHEN"
+    attached = []
+    monkeypatch.setattr(client.app.state.live, "attach", attached.append)
     reopened = ok(command(client, "x01", "correct_dart", **fields))
     assert reopened["status"] == "LAEUFT" and reopened["winner"] is None
     assert store.unfinished_matches() == ("x01",)
+    assert attached == ["x01"]
 
 
 def game_for(*players, **options):
@@ -279,7 +282,7 @@ def test_reopened_bull_off_rebinds_after_restart_and_waits_for_calibration(tmp_p
         assert get_state(client, mid) == ended and app.state.matches.store.load_events(mid) == saved
         assert bridge.status()["attached_match"] is None
         _server_line(bridge, proc, {"type": "calibration_result", "request_id": calibration.json()["request_id"],
-                                    "ok": False, "reason": "Simulationsende"})
+                                    "ok": False, "cameras": {}, "reason": "Simulationsende"})
         assert not bridge.calibration_in_progress()
 
         reopened = ok(command(client, mid, "correct_dart", **fields))

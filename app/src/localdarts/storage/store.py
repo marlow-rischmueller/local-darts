@@ -830,22 +830,29 @@ class EventStore:
     def match_ids(self) -> tuple[str, ...]:
         return tuple(row[0] for row in self._read("SELECT match_id FROM matches ORDER BY rowid"))
 
-    def latest_match_id(self) -> str | None:
+    def latest_match_id(self, *, include_bull_off: bool = True) -> str | None:
+        if not include_bull_off:
+            regular = self._latest_regular_match()
+            return regular[0] if regular is not None else None
         rows = self._read("SELECT match_id FROM matches ORDER BY rowid DESC LIMIT 1")
         return rows[0][0] if rows else None
 
-    def latest_match_config(self) -> dict | None:
+    def _latest_regular_match(self) -> tuple[str, str | None] | None:
         rows = self._read(
-            "SELECT e.data_json FROM matches AS m "
+            "SELECT m.match_id, e.data_json FROM matches AS m "
             "LEFT JOIN events AS e ON e.match_id=m.match_id AND e.seq=1 AND e.type='MATCH_STARTED' "
             "WHERE (CASE WHEN json_valid(e.data_json) THEN json_extract(e.data_json, '$.rules_version') END) IS NOT ? "
             "ORDER BY m.rowid DESC LIMIT 1",
             (BULL_OFF,),
         )
-        if not rows:
+        return rows[0] if rows else None
+
+    def latest_match_config(self) -> dict | None:
+        regular = self._latest_regular_match()
+        if regular is None:
             return None
         try:
-            return json.loads(rows[0][0])
+            return json.loads(regular[1])
         except (TypeError, ValueError) as exc:
             raise CorruptDatabaseError("Startereignis des jüngsten Spiels nicht lesbar") from exc
 

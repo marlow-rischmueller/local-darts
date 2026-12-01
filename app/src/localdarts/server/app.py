@@ -272,7 +272,7 @@ class Matches:
                     return _envelope(409, "REJECTED", "resume_required", before)
                 session = GameSession(self.store, self.store.load_match(match_id))
             command = body.to_command(self.clock())
-            if finished_correction and self._reopening_blocked(match_id, session, command, tournament_reopen):
+            if finished_correction and self._reopening_blocked(before, session, command, tournament_reopen):
                 return _envelope(
                     409, "REJECTED", "match_reopen_blocked", before,
                     message="Die Partie kann nicht wieder geöffnet werden. "
@@ -289,10 +289,11 @@ class Matches:
         reason = "not_saved" if outcome.status == "NOT_SAVED" else outcome.reason  # ohne Interna
         return _envelope(code, outcome.status, reason, view, self.exports.report_status(match_id))
 
-    def _reopening_blocked(self, match_id: str, session: GameSession, command: CorrectDart,
+    def _reopening_blocked(self, before: MatchView, session: GameSession, command: CorrectDart,
                            tournament_reopen: bool) -> bool:
         # Aufruf unter demselben Lock wie Start und Wiederaufnahme.
-        if (tournament_reopen or self.store.latest_match_id() == match_id) and not self.store.unfinished_matches():
+        if (tournament_reopen or before.match_id == self.store.latest_match_id(
+                include_bull_off=before.rules_version == BULL_OFF)) and not self.store.unfinished_matches():
             return False
         # Nur ein Wechsel aus dem Endzustand ist gesperrt. Die Probe ändert die Sitzung nicht.
         preview = Match.replay(session.events)
@@ -832,8 +833,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             parsed = COMMAND.validate_json(body)
         except ValidationError:
             raise _invalid() from None
-        if isinstance(parsed, CorrectDartBody) and store.tournament_for_match(match_id) is not None:
-            with binding_lock:
+        if isinstance(parsed, CorrectDartBody):
+            with binding_lock, matches._lock:
                 was_finished = matches.view(match_id).status is MatchStatus.BEENDET
                 if was_finished and (conflict := calibration_binding_conflict()):
                     return conflict
