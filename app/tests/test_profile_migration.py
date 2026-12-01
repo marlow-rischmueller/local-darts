@@ -330,8 +330,9 @@ def test_real_old_database_copy_keeps_every_match_and_row(tmp_path):
         version = conn.execute("SELECT value FROM schema_meta").fetchone()
         if version == (str(storage.SCHEMA_VERSION),):
             pytest.skip("Echte Datenbank bereits migriert; v2-Migration ist durch das lokale Fixture abgedeckt")
-        assert version == ("2",)
+        assert version in (("2",), ("3",))  # Live-Datenstamm seit F3.2a auf v3, Migration nach v4 (F3.10g) ebenfalls prüfen
         old_rows = read_history(conn)
+        old_profiles = conn.execute("SELECT * FROM profiles ORDER BY rowid").fetchall() if version == ("3",) else []
     events_by_match = {row[0]: [] for row in old_rows[0]}
     for mid, seq, kind, at, command, data_json in old_rows[1]:
         events_by_match[mid].append(Event(seq, kind, at, command, json.loads(data_json)))
@@ -344,5 +345,5 @@ def test_real_old_database_copy_keeps_every_match_and_row(tmp_path):
             assert store.load_match(mid).state() == Match.replay(events).state()
     with closing(sqlite3.connect(copy)) as conn:
         assert read_history(conn) == old_rows
-        assert conn.execute("SELECT COUNT(*) FROM profiles").fetchone() == (0,)
+        assert conn.execute("SELECT * FROM profiles ORDER BY rowid").fetchall() == old_profiles
     assert fingerprints() == hashes
