@@ -1,0 +1,303 @@
+"""K.-o.-Turniere über dieselben Partien und Befehle wie der Einzelspielstart."""
+
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from datetime import datetime, timezone
+
+import pytest
+
+from localdarts.game import CorrectDart, ManualNext, RecordDart, Source, parse_segment
+from localdarts.storage import EventStore, GameSession, create_backup, restore_backup, verify_backup
+from localdarts.storage import store as storage
+from localdarts.storage.backup import changed_since_backup
+from test_profiles import finish, patch, profile
+from test_server_support import (  # noqa: F401
+    SAME, client, clock, command, dart, get_state, make_app, make_client, new_match, next_visit, ok,
+)
+
+
+ROOT = "/api/tournaments"
+CHECKOUT = ("T20", "T11", "D14")
+FINISH_VISITS = (("T20", "T20", "T20"), (), CHECKOUT)
+
+
+def lineup(count=4):
+    return [{"guest_name": f"Spieler {seed}"} for seed in range(1, count + 1)]
+
+
+def create(client, **options):
+    response = client.post(ROOT, headers=SAME, json={
+        "participants": lineup(), "rules": {"rules_version": "x01-v1", "start_score": 301}, **options,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def detail(client, tournament):
+    response = client.get(f"{ROOT}/{tournament['tournament_id']}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def start_request(client, tournament, pair_id):
+    return client.post(f"{ROOT}/{tournament['tournament_id']}/start", headers=SAME, json={"pair_id": pair_id})
+
+
+def start(client, tournament):
+    snapshot = detail(client, tournament)
+    response = start_request(client, snapshot, snapshot["next_pairing_id"])
+    assert response.status_code == 201, response.text
+    return response.json()["match_id"]
+
+
+def pair(tournament, pair_id):
+    return next(row for row in tournament["pairings"] if row["pair_id"] == pair_id)
+
+
+@pytest.mark.parametrize(("count", "expected"), [
+    (4, [[1, 4], [2, 3]]),
+    (5, [[1, None], [4, 5], [2, None], [3, None]]),
+    (6, [[1, None], [4, 5], [2, None], [3, 6]]),
+    (7, [[1, None], [4, 5], [2, 7], [3, 6]]),
+    (8, [[1, 8], [4, 5], [2, 7], [3, 6]]),
+])
+def test_seeded_bracket_and_byes(client, count, expected):
+    tournament = create(client, participants=lineup(count))
+    assert [row["name"] for row in tournament["participants"]] == [row["guest_name"] for row in lineup(count)]
+    first_round = [row for row in tournament["pairings"] if row["round"] == 1]
+    assert [row["seeds"] for row in first_round] == expected
+    assert [row["winner"] for row in first_round if row["status"] == "bye"] == [
+        seeds[0] for seeds in expected if seeds[1] is None
+    ]
+    assert len(tournament["pairings"]) == 2 * len(first_round) - 1
+    assert client.get("/api/matches").json()["matches"] == []
+
+
+def test_random_seed_round_trips_and_reproduces_lineup(tmp_path, clock):
+    with make_client(make_app(tmp_path, clock)) as client:
+        original = create(client, participants=lineup(8), seeding="random")
+        seed = original["seed"]
+        assert isinstance(seed, int)
+    with make_client(make_app(tmp_path, clock)) as client:
+        assert detail(client, original) == original
+        repeat = create(client, participants=lineup(8), seeding="random", seed=seed)
+        assert repeat["participants"] == original["participants"]
+        assert repeat["pairings"] == original["pairings"]
+
+
+def test_progression_uses_standard_match_rules_and_profile_assignment(client):
+    anna = profile(client, "Anna", prefs={"start_score": 701})
+    tournament = create(client, participants=[{"profile_id": anna["profile_id"]}, *lineup()[1:]])
+    first = start(client, tournament)
+    assert detail(client, tournament)["next_pairing_id"] is None
+    config = client.get(f"/api/matches/{first}/config").json()
+    assert config["players"] == ["Anna", "Spieler 4"]
+    assert config["profiles"] == {"Anna": anna["profile_id"], "Spieler 4": None}
+    assert config["start_score"] == 301
+    finish(client, first, FINISH_VISITS)
+    second = start(client, tournament)
+    finish(client, second, FINISH_VISITS)
+    final = start(client, tournament)
+    for mid in (first, second, final):
+        config = client.get(f"/api/matches/{mid}/config").json()
+        assert (config["start_score"], config["rules_version"]) == (301, "x01-v1")
+    assert list(get_state(client, final)["scores"]) == ["Anna", "Spieler 2"]
+    finish(client, final, FINISH_VISITS)
+    completed = detail(client, tournament)
+    assert completed["status"] == "finished" and completed["winner"] == 1
+    assert completed["next_pairing_id"] is None
+    assert [row["match_id"] for row in completed["pairings"]] == [first, second, final]
+
+
+@pytest.mark.parametrize("final_started", [False, True])
+def test_corrected_winner_updates_only_until_the_next_round(client, final_started):
+    tournament = create(client)
+    finish(client, start(client, tournament), FINISH_VISITS)
+    second = start(client, tournament)
+    finish(client, second, (FINISH_VISITS[0], FINISH_VISITS[0], CHECKOUT))
+    ended = get_state(client, second)
+    assert ended["winner"] == "Spieler 2"
+    dart_id = ended["darts"][-1]["dart_id"]
+    if final_started:
+        final = start(client, tournament)
+        assert list(get_state(client, final)["scores"]) == ["Spieler 1", "Spieler 2"]
+        response = command(client, second, "correct_dart", dart_id=dart_id, segment="MISS",
+                           base_revision=ended["revision"])
+        assert response.status_code == 409 and response.json()["reason"] == "match_reopen_blocked"
+        # Der Server sperrt das Wiederöffnen einer älteren Partie. Für die Projektion
+        # dieselbe gültige Korrekturfolge über eine Testsitzung im EventStore speichern.
+        matches = client.app.state.matches
+        session = GameSession(matches.store, matches.store.load_match(second))
+        assert session.handle(CorrectDart("adjust", matches.clock(), dart_id, parse_segment("MISS"),
+                                          base_revision=ended["revision"])).status == "ACCEPTED"
+        assert session.handle(ManualNext("pass", matches.clock(), session.state().current_visit_id)).status == "ACCEPTED"
+        for i, segment in enumerate(CHECKOUT):
+            outcome = session.handle(RecordDart(f"checkout-{i}", matches.clock(),
+                                                session.state().current_visit_id, parse_segment(segment), Source.MANUELL))
+            assert outcome.status == "ACCEPTED"
+        assert session.handle(ManualNext("win", matches.clock(), session.state().current_visit_id)).status == "ACCEPTED"
+        assert session.state().winner == "Spieler 3"
+    else:
+        correction = ok(command(client, second, "correct_dart", dart_id=dart_id, segment="MISS",
+                                base_revision=ended["revision"]))
+        assert correction["winner"] is None and pair(detail(client, tournament), 3)["winner"] is None
+        ok(next_visit(client, second))
+        finish(client, second, (CHECKOUT,))
+        assert get_state(client, second)["winner"] == "Spieler 3"
+    bracket = detail(client, tournament)
+    assert pair(bracket, 3)["winner"] == (2 if final_started else 3)
+    assert pair(bracket, 3)["locked"] is final_started
+    assert pair(bracket, 3)["result_changed"] is final_started
+    assert pair(bracket, 1)["seeds"] == [1, 2 if final_started else 3]
+
+
+def test_aborted_match_can_be_replayed_and_aborted_tournament_is_retained(client):
+    tournament = create(client)
+    first = start(client, tournament)
+    ok(command(client, first, "abort"))
+    snapshot = detail(client, tournament)
+    assert pair(snapshot, 2)["status"] == "aborted"
+    assert pair(snapshot, 2)["winner"] is None and snapshot["next_pairing_id"] == 2
+    retry = start(client, tournament)
+    assert retry != first and get_state(client, first)["status"] == "ABGEBROCHEN"
+    finish(client, retry, FINISH_VISITS)
+    response = client.post(f"{ROOT}/{tournament['tournament_id']}/abort", headers=SAME, json={})
+    assert response.status_code == 200
+    snapshot = detail(client, tournament)
+    assert snapshot["status"] == "aborted" and snapshot["next_pairing_id"] is None
+    assert pair(snapshot, 2)["match_id"] == retry and pair(snapshot, 2)["winner"] == 1
+    assert start_request(client, tournament, 3).status_code == 409
+    assert len(client.get("/api/matches").json()["matches"]) == 2
+
+
+def test_running_tournament_match_recovers_normally(tmp_path, clock):
+    with make_client(make_app(tmp_path, clock)) as client:
+        tournament = create(client)
+        mid = start(client, tournament)
+        played = ok(dart(client, mid, "T20"))
+    with make_client(make_app(tmp_path, clock)) as client:
+        snapshot = detail(client, tournament)
+        assert pair(snapshot, 2)["match_id"] == mid and pair(snapshot, 2)["status"] == "running"
+        assert snapshot["next_pairing_id"] is None
+        assert start_request(client, tournament, 2).status_code == 409
+        state = ok(client.post(f"/api/matches/{mid}/resume", headers=SAME, json={}))
+        assert state["mode"] == "RECOVERY_PRUEFUNG" and state["scores"] == played["scores"]
+
+
+def test_profiles_are_snapshotted_and_remain_linked_after_rename_and_archive(client):
+    anna = profile(client, "Anna")
+    pid = anna["profile_id"]
+    tournament = create(client, participants=[{"profile_id": pid}, *lineup()[1:]])
+    assert patch(client, pid, name="Annika", archived=True).status_code == 200
+    assert client.request("DELETE", f"/api/profiles/{pid}", headers=SAME, json={}).status_code == 409
+    mid = start(client, tournament)
+    config = client.get(f"/api/matches/{mid}/config").json()
+    assert config["profiles"] == {"Anna": pid, "Spieler 4": None}
+    assert detail(client, tournament)["participants"][0]["name"] == "Anna"
+
+
+def test_start_is_atomic_on_write_failure_and_duplicate_requests(client, tmp_path):
+    tournament = create(client)
+    store = client.app.state.matches.store
+    from test_storage_store import ConnProxy
+
+    def fail_link(kind, sql, _):
+        if kind == "execute" and sql.startswith("INSERT INTO tournament_log"):
+            raise sqlite3.OperationalError("disk full")
+
+    original = store._conn
+    store._conn = ConnProxy(original, fail_link)
+    try:
+        assert start_request(client, tournament, 2).status_code == 503
+    finally:
+        store._conn = original
+    assert detail(client, tournament) == tournament
+    assert store.match_ids() == ()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = sorted(pool.map(lambda _: start_request(client, tournament, 2).status_code, range(2)))
+    assert statuses == [201, 409]
+    assert store.match_ids() == (pair(detail(client, tournament), 2)["match_id"],)
+
+
+def test_unrelated_open_match_remains_untouched(client):
+    tournament = create(client)
+    normal = new_match(client)
+    assert start_request(client, tournament, 2).status_code == 409
+    assert get_state(client, normal["match_id"]) == normal
+    assert detail(client, tournament) == tournament
+
+
+@pytest.mark.parametrize("options", [
+    {"participants": lineup(3)}, {"participants": lineup(9)},
+    {"participants": [{"guest_name": "A"}, {"guest_name": " A "}, *lineup()[2:]]},
+    {"participants": [{"guest_name": "  "}, *lineup()[1:]]},
+    {"participants": [{"bot_level": 1}, *lineup()[1:]]},
+    {"participants": [{"guest_name": "A", "profile_id": None}, *lineup()[1:]]},
+    {"participants": [{"profile_id": "ungueltig"}, *lineup()[1:]]},
+    {"rules": {"rules_version": "count-up-v1"}}, {"rules": {"rules_version": "unbekannt"}},
+    {"rules": {"start_score": 999}}, {"rules": {"start_score": "301"}},
+    {"rules": {"teams": []}}, {"rules": {"replace_match_ids": ["m"]}},
+    {"seed": 1}, {"seeding": "random", "seed": True}, {"seeding": "random", "seed": -1},
+    {"teams": []}, {"seeding": "other"},
+])
+def test_invalid_create_leaves_no_tournament_or_match(client, options):
+    response = client.post(ROOT, headers=SAME, json={"participants": lineup(), **options})
+    assert response.status_code == 422, response.text
+    assert client.get(ROOT).json()["tournaments"] == []
+    assert client.get("/api/matches").json()["matches"] == []
+
+
+def test_api_security_missing_id_and_stale_start(client):
+    assert client.post(ROOT, json={"participants": lineup()}).status_code == 403
+    assert client.get(f"{ROOT}/unbekannt").status_code == 404
+    response = client.post(f"{ROOT}/unbekannt/start", headers=SAME, json={"pair_id": 2})
+    assert response.status_code == 404
+    tournament = create(client)
+    for invalid in ("2", 0, 8, None):
+        assert start_request(client, tournament, invalid).status_code == 422
+    assert start_request(client, tournament, 3).status_code == 409
+    assert detail(client, tournament) == tournament
+
+
+def test_backup_detects_tournament_only_changes_and_restores_bracket(tmp_path, clock):
+    source = tmp_path / "source"
+    db = source / "localdarts.db"
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    with make_client(make_app(source, clock)) as client:
+        initial = create_backup(db, tmp_path / "initial", now=now)
+        tournament = create(client)
+        assert changed_since_backup(db, initial.path, {})
+        mid = start(client, tournament)
+        finish(client, mid, FINISH_VISITS)
+        before_abort = create_backup(db, tmp_path / "before-abort", now=now)
+        assert not changed_since_backup(db, before_abort.path, {})
+        assert client.post(f"{ROOT}/{tournament['tournament_id']}/abort", headers=SAME, json={}).status_code == 200
+        assert changed_since_backup(db, before_abort.path, {})
+        expected = detail(client, tournament)
+        saved = create_backup(db, tmp_path / "backups", now=now)
+        assert verify_backup(saved.path).ok
+    restored = tmp_path / "restored"
+    restore_backup(saved.path, restored)
+    with make_client(make_app(restored, clock)) as client:
+        assert detail(client, tournament) == expected
+        assert get_state(client, mid)["winner"] == "Spieler 1"
+
+
+def test_v3_migrates_additively_and_old_backup_remains_valid(tmp_path, clock):
+    source = tmp_path / "source"
+    source.mkdir()
+    db = source / "localdarts.db"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        for statement in (*storage._SCHEMA_V1, *storage._SCHEMA_V2, *storage._SCHEMA_V3):
+            conn.execute(statement)
+        conn.executemany("INSERT INTO schema_meta VALUES (?, ?)", [
+            ("schema_version", "3"), ("setting:diagnostic_captures", "1"),
+        ])
+    saved = create_backup(db, tmp_path / "backups", now=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    assert verify_backup(saved.path).schema_version == 3
+    with closing(EventStore(db)) as store:
+        assert store.schema_version() == 4 and store.diagnostic_captures()
+    with make_client(make_app(source, clock)) as client:
+        assert client.get(ROOT).json()["tournaments"] == []
+        create(client)

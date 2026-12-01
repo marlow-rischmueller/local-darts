@@ -524,7 +524,7 @@ def test_f2_insert_or_replace_from_foreign_connection_is_rejected(tmp_path):
     finally:
         conn.close()
     again = EventStore(db)
-    assert again.schema_version() == 3  # F3.2a: Schema v3
+    assert again.schema_version() == 4
     again.close()
 
 
@@ -604,7 +604,7 @@ def test_f5_empty_file_is_initialized(tmp_path):
     db.write_bytes(b"")
     store = EventStore(db)
     try:
-        assert store.schema_version() == 3  # F3.2a: Schema v3
+        assert store.schema_version() == 4
     finally:
         store.close()
 
