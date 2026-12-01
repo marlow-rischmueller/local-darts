@@ -406,3 +406,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Verifikation `af93971`: App **3041 bestanden/4 Skip/0 Fehler** (inkl. Edge, Live501-Echtdaten), Node 510/0 (`.local/verify-hw2/app4.txt`). Vision seit `c683729` unverändert (4901 grün).
 - F3.8d integriert **`a650d7c`** (E-128). Regelblatt-Freigabeseite `.local/berichte/Regelblaetter-Freigabe.html` (Generator `.local/regeln-freigabe/build.py`). Offen: Nutzerfreigaben, HW2.
 - Verifikation `dc434ea` (Software komplett): App **3044/4 Skip/0 Fehler**, Node 510/0 (`.local/verify-hw2/app5.txt`); Vision `c683729` 4901 (unverändert). HW2-Teil C um C7–C10 ergänzt (`8870ba4`), Prüfmenge unverändert (SHA 69a017cc…). Warten auf Nutzer: Regelblatt-Freigabe, „HW2 bereit“ (Mi 02.12. abends).
+- Verifikation Vision auf `02c1892` (Endstand, Echtdaten): **4901 bestanden/3 Skip/4 xfail/0 Fehler** (`.local/verify-hw2/vision2.txt`). Hauptlinie damit vollständig grün für HW2.
