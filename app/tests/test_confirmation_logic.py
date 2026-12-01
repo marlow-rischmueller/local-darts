@@ -654,14 +654,16 @@ def _wal_file_with_pending_frames(directory: Path, value: str) -> Path:
     return target
 
 
-@pytest.mark.parametrize("value", ["0", "x", "4"])
+@pytest.mark.parametrize("value", ["0", "x", "5"])
 def test_rejected_wal_file_is_not_checkpointed(tmp_path, value):
     """Vorher: Die Ablehnung schloss eine Schreibverbindung; SQLite übertrug dabei das -wal in die Datei."""
     path = _wal_file_with_pending_frames(tmp_path / "w", value)
     wal = Path(f"{path}-wal")
     before = (sha(path), sha(wal))
-    with pytest.raises(StorageError):
+    with pytest.raises(StorageError) as error:
         EventStore(path)
+    if value == "5":
+        assert "neuer als" in str(error.value)
     assert (sha(path), sha(wal)) == before
     assert not Path(f"{path}-shm").exists()
 

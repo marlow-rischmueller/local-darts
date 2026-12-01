@@ -167,6 +167,58 @@ def test_corrected_winner_updates_only_until_the_next_round(client, final_starte
         assert retry != final and list(get_state(client, retry)["scores"]) == ["Spieler 1", "Spieler 2"]
 
 
+@pytest.mark.parametrize("restart", [False, True])
+def test_older_semifinal_can_reopen_after_other_semifinal_has_finished(tmp_path, clock, monkeypatch, restart):
+    with make_client(make_app(tmp_path, clock)) as browser:
+        tournament = create(browser)
+        first = start(browser, tournament)
+        finish(browser, first, (FINISH_VISITS[0], FINISH_VISITS[0], CHECKOUT))
+        ended = get_state(browser, first)
+        second = start(browser, tournament)
+        saved = browser.app.state.matches.store.load_events(first)
+        correction = {"dart_id": ended["darts"][-1]["dart_id"], "segment": "MISS", "base_revision": ended["revision"]}
+
+        blocked = command(browser, first, "correct_dart", **correction)
+        assert blocked.status_code == 409 and blocked.json()["reason"] == "match_reopen_blocked"
+        assert browser.app.state.matches.store.load_events(first) == saved
+        finish(browser, second, FINISH_VISITS)
+        assert pair(detail(browser, tournament), 1)["seeds"] == [1, 2]
+        if not restart:
+            change_semifinal_winner(browser, tournament, first, second, correction, monkeypatch)
+
+    if restart:
+        with make_client(make_app(tmp_path, clock)) as browser:
+            change_semifinal_winner(browser, tournament, first, second, correction, monkeypatch)
+
+
+def change_semifinal_winner(browser, tournament, first, second, correction, monkeypatch):
+    attached = []
+    monkeypatch.setattr(browser.app.state.live, "attach", attached.append)
+    other_result = get_state(browser, second)
+    assert ok(command(browser, first, "correct_dart", **correction))["status"] == "LAEUFT"
+    assert attached == [first]
+    bracket = detail(browser, tournament)
+    assert bracket["active_match_id"] == first and bracket["next_pairing_id"] is None
+    assert pair(bracket, 1)["seeds"] == [None, 2]
+    ok(next_visit(browser, first))
+    finish(browser, first, (CHECKOUT,))
+    assert get_state(browser, second) == other_result
+    assert pair(detail(browser, tournament), 2)["winner"] == 4
+    assert list(get_state(browser, start(browser, tournament))["scores"]) == ["Spieler 4", "Spieler 2"]
+
+
+def test_older_normal_match_still_cannot_reopen_after_newer_match_finished(client):
+    first = new_match(client, start_score=301)["match_id"]
+    finish(client, first, FINISH_VISITS)
+    ended = get_state(client, first)
+    second = new_match(client, start_score=301)["match_id"]
+    finish(client, second, FINISH_VISITS)
+    response = command(client, first, "correct_dart", dart_id=ended["darts"][-1]["dart_id"], segment="MISS",
+                       base_revision=ended["revision"])
+    assert response.status_code == 409 and response.json()["reason"] == "match_reopen_blocked"
+    assert get_state(client, first) == ended
+
+
 def test_aborted_match_can_be_replayed_and_aborted_tournament_is_retained(client):
     tournament = create(client)
     first = start(client, tournament)
@@ -272,6 +324,25 @@ def test_invalid_create_leaves_no_tournament_or_match(client, options):
     assert response.status_code == 422, response.text
     assert client.get(ROOT).json()["tournaments"] == []
     assert client.get("/api/matches").json()["matches"] == []
+
+
+@pytest.mark.parametrize("guest_name", ["\u0085", "\u2003\u0085", "\u00a0\u3000", "\ufeff\u0085\ufeff"])
+def test_unicode_whitespace_only_guests_are_rejected_before_save(client, guest_name):
+    response = client.post(ROOT, headers=SAME, json={
+        "participants": [{"guest_name": guest_name}, *lineup()[1:]],
+    })
+    assert response.status_code == 422 and response.json() == {"detail": "empty_guest_name", "slot": 1}
+    assert client.get(ROOT).json()["tournaments"] == []
+
+
+def test_normalized_unicode_guest_name_is_used_by_match_and_backup(client, tmp_path):
+    tournament = create(client, participants=[{"guest_name": "\ufeff\u0085\u2003Anna\u0085\ufeff"}, *lineup()[1:]])
+    assert tournament["participants"][0]["name"] == "Anna"
+    mid = start(client, tournament)
+    assert list(get_state(client, mid)["scores"]) == ["Anna", "Spieler 4"]
+    saved = create_backup(tmp_path / "localdarts.db", tmp_path / "backups",
+                          now=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    assert verify_backup(saved.path).ok
 
 
 def test_api_security_missing_id_and_stale_start(client):
