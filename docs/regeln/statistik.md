@@ -38,6 +38,25 @@ Für die numerischen Einzelwerte der vorhandenen Modusstatistik zeigt die Vorsch
 
 Je Modus zeigt der Trend chronologisch einen Wert pro Partie am bestätigten Enddatum. Bei X01 ist das der 3-Dart-Average. Andere Modi verwenden die erste vorhandene Kennzahl in der Reihenfolge Average, Marks, Punkte, Bestwert, Erfolgsquote, Ziele, Leben. Falls keine davon vorliegt, gilt die erste numerische Moduskennzahl. Ohne Messwert entfällt der Punkt.
 
+## Trainingsverlauf und Ziele
+
+Im Tab **Verlauf** stehen beendete Trainingspartien je Modus, neueste zuerst, mit bestätigtem Enddatum, Uhrzeit, aktiver Dauer und Hauptergebnis. Die Profil-ID im Startereignis, die Match-ID und die Zeit der endgültigen Bestätigung machen jede Sitzung eindeutig nachvollziehbar. Damit erfüllt bereits die abgeschlossene Partie im Ereignisspeicher die Rolle des Ergebnisdatensatzes. Beispielsweise liefert Bob’s 27 den korrigierten Punktestand des Profils aus der Partiestatistik. Dieselben Ereignisse bestimmen den erneut berechneten Datensatz, wenn eine Korrektur den Stand oder das bestätigte Ende verändert.
+
+| Trainingsmodus | Hauptergebnis | Weitere Zielkennzahl |
+| --- | --- | --- |
+| Count Up | Punkte je Aufnahme (Average) | |
+| Around the Clock | Erreichte Ziele | |
+| Bob’s 27, Round the World, Target Training | Punkte | |
+| Segmenttraining | Punkte | Trefferquote |
+| Highscore | Gesamtpunkte am Ende der Aufnahmeserie | Punkte je Aufnahme (Average) |
+| 121 Checkout | Höchstes Checkout | Erfolgsquote |
+| Random Checkout, 170er-Finish, Checkout Training | Erfolgsquote | |
+| Catch 40 | Punkte | Erfolgsquote |
+
+Pro Profil und Trainingsmodus lässt sich ein Ziel mit Kennzahl, Zielwert und Richtung (≥ oder ≤) setzen, ändern oder löschen. Um ein Ziel vor der ersten Partie zu setzen, wähle den gewünschten Trainingsmodus. Die Zielgrenzen gelten für alle erlaubten Einstellungen des jeweiligen Modus. Quoten werden in Prozent eingegeben. Der Zeitraum filtert sowohl den Verlauf als auch die Messwerte für den Fortschritt. Der letzte Wert stammt aus der jüngsten Partie mit einem Messwert. Der beste Wert ist das Maximum bei ≥ und das Minimum bei ≤. Sobald der beste Wert das Soll erreicht, ist der Balken voll. Andernfalls gilt für den gefüllten Anteil 1 minus Abstand zum Soll geteilt durch den größeren Wert aus dem Betrag des Ziels und 1, begrenzt auf mindestens 0. Ohne Messwert erscheint ein Hinweis.
+
+Beispiel für Bob’s 27. Bei einem Ziel von ≥ 500 und Ergebnissen von 447 und danach 425 zeigt der Verlauf zuletzt 425, als besten Wert 447 und einen Fortschritt von 89,4 %.
+
 ## Rechenbeispiel
 
 Anna spielt ein 301-Leg in 35 Sekunden, davon 4 Sekunden Pause. Sie wirft `T20 T20 T20` (180 Punkte, Rest 121), dann `T20 T20` (Bust bei Rest 1, zurück auf 121) und schließlich `T20 T11 D14` (Checkout 121). Das ergibt 31 Sekunden aktive Spiel- und Leg-Zeit, 8 Darts und **112,88** 3-Dart-Average beziehungsweise First 9 (3 × 301 ÷ 8). Der Average bis Rest 170 beträgt **180** (3 × 180 ÷ 3). Die Checkout-Quote beträgt **50 %** (1 ÷ 2) und die Bust-Quote **33,33 %** (1 ÷ 3). Die Aufnahme mit 180 Punkten zählt in allen drei Schwellen. D14 ist das Checkout-Doppel und ergibt in diesem Leg einen geschätzten Doppelversuch mit einem Treffer.
@@ -45,3 +64,5 @@ Anna spielt ein 301-Leg in 35 Sekunden, davon 4 Sekunden Pause. Sie wirft `T20 T
 ## API
 
 `GET /api/profiles/{id}/stats?mode=all&from=&to=` liefert `totals` für die Auswahl und `modes` mit Summen, Kennzahlen und Trend je Spielmodus. `mode` akzeptiert auch eine Regelversion wie `x01-v1`. Datumswerte `YYYY-MM-DD` umfassen den jeweiligen UTC-Tag. ISO-Zeitpunkte brauchen eine Zeitzone, `from` ist einschließlich und `to` ausschließlich. Leere Grenzen sind offen. Die bisherigen Felder auf oberster Ebene liefern weiterhin die X01-Kurzstatistik.
+
+`training` enthält je ausgewähltem Trainingsmodus `history`, zulässige `goal_metrics`, das optionale `goal` und `progress`. `PATCH /api/profiles/{id}` nimmt unter `prefs.training_goals` Änderungen je Regelversion entgegen, etwa `{"bobs-27-v1":{"metric":"points","target":500,"direction":"gte"}}`. Ein Eintrag mit dem Wert `null` löscht das jeweilige Ziel. Profilpräferenzen und `profile_log` werden zusammen aktualisiert und von Backup und Restore gemeinsam geprüft.

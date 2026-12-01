@@ -3,6 +3,7 @@ import { modeLabel } from "./modes/index.js";
 const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 2 });
 const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
+const sessionDate = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "medium" });
 const format = (value) => value == null ? "–" : number.format(value);
 const rate = (value) => value == null ? "–" : percent.format(value);
 
@@ -21,7 +22,8 @@ const LABELS = {
   hit_rate: "Trefferquote", best: "Bestwert",
 };
 const metricLabel = (name) => name.split(".").map((part) => LABELS[part] ?? part).join(" · ");
-const metricValue = (name, value) => name.endsWith("_rate") ? rate(value / 100) : format(value);
+const metricValue = (name, value) => name.endsWith("_rate") && value != null ? rate(value / 100) : format(value);
+const DIRECTIONS = { gte: "≥", lte: "≤" };
 
 function svgNode(tag, attrs = {}) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -139,23 +141,165 @@ export function createProfileStatsUI({ $, api, el, show, loadModes, modes }) {
   const content = $("profile-stats-content");
   const status = (message) => show($("profile-stats-status"), message);
   const statsButton = $("profile-stats-open");
+  const summary = $("profile-stats-summary");
+  const history = $("profile-stats-history");
   let profileId;
   let requestId = 0;
+  let data;
+  let closeEditor;
 
-  function render(data) {
+  function button(label, type = "button") {
+    const node = el("button", "", label);
+    node.type = type;
+    return node;
+  }
+
+  function goalCard(version, { goal, progress, goal_metrics: metrics }) {
+    const card = el("div", "profile-goal");
+    const edit = button(goal ? "Ziel bearbeiten" : "Ziel setzen");
+    edit.dataset.goalMode = version;
+    if (goal) {
+      const { metric, direction, target } = goal;
+      card.append(el("strong", "", `${metricLabel(metric)} ${DIRECTIONS[direction]} ${metricValue(metric, target)}`));
+      if (progress) {
+        const bar = el("progress");
+        bar.max = 1;
+        bar.value = progress.fraction;
+        bar.setAttribute("aria-label", `Zielfortschritt · ${metricLabel(metric)}`);
+        card.append(bar, el("p", "dim",
+          `Zuletzt ${metricValue(metric, progress.latest)} · Bester Wert ${metricValue(metric, progress.best)}`));
+        if (progress.achieved) card.append(el("p", "", "Ziel erreicht"));
+      } else {
+        card.append(el("p", "dim", "Kein Messwert für dieses Ziel im gewählten Zeitraum."));
+      }
+    }
+    card.append(edit);
+    edit.addEventListener("click", () => {
+      closeEditor?.();
+      const form = el("form", "profile-goal-form");
+      const metric = el("select");
+      const direction = el("select");
+      const target = el("input");
+      const message = el("p", "notice");
+      message.setAttribute("role", "status");
+      message.hidden = true;
+      metric.id = "profile-goal-metric";
+      target.id = "profile-goal-target";
+      for (const key of Object.keys(metrics)) {
+        const option = el("option", "", metricLabel(key));
+        option.value = key;
+        metric.append(option);
+      }
+      for (const [key, symbol] of Object.entries(DIRECTIONS)) {
+        const option = el("option", "", symbol);
+        option.value = key;
+        direction.append(option);
+      }
+      target.type = "number";
+      target.required = true;
+      if (goal) {
+        metric.value = goal.metric;
+        direction.value = goal.direction;
+        target.value = goal.target;
+      }
+      const fields = el("div", "profile-goal-fields");
+      for (const [label, control] of [["Kennzahl", metric], ["Richtung", direction], ["Zielwert", target]]) {
+        const field = el("label", "", label);
+        field.append(control);
+        fields.append(field);
+      }
+      function updateTarget() {
+        Object.assign(target, metrics[metric.value]);
+        target.parentElement.firstChild.textContent = metric.value.endsWith("_rate") ? "Zielwert (%)" : "Zielwert";
+      }
+      updateTarget();
+      metric.addEventListener("change", updateTarget);
+      const save = button("Speichern", "submit");
+      const cancel = button("Abbrechen");
+      const actions = el("div", "profile-goal-actions");
+      actions.append(save, cancel);
+      cancel.addEventListener("click", () => {
+        closeEditor();
+        edit.focus();
+      });
+      const pid = profileId;
+      async function submit(value) {
+        if (save.disabled) return;
+        const buttons = actions.querySelectorAll("button");
+        for (const action of buttons) action.disabled = true;
+        show(message, "");
+        const path = `/api/profiles/${encodeURIComponent(pid)}`;
+        const result = await api("PATCH", path, { prefs: { training_goals: { [version]: value } } }).catch(() => null);
+        if (!dialog.open || profileId !== pid) return;
+        if (result?.code === 200) {
+          await load();
+          if (dialog.open && profileId === pid) content.querySelector(`[data-goal-mode="${version}"]`)?.focus();
+          return;
+        }
+        show(message, result?.code === 422 ? "Bitte prüfe Kennzahl und Zielwert." : "Die Änderung konnte nicht gespeichert werden.");
+        for (const action of buttons) action.disabled = false;
+      }
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        submit({ metric: metric.value, direction: direction.value, target: target.valueAsNumber });
+      });
+      if (goal) {
+        const remove = button("Ziel löschen");
+        remove.addEventListener("click", () => submit(null));
+        actions.append(remove);
+      }
+      form.append(fields, actions, message);
+      edit.replaceWith(form);
+      closeEditor = () => {
+        form.replaceWith(edit);
+        closeEditor = null;
+      };
+      target.focus();
+    });
+    return card;
+  }
+
+  function renderHistory(data, catalog) {
+    const modes = Object.entries(data.training);
+    const visible = modes.filter(([, result]) => mode.value !== "all" || result.goal || result.history.length);
+    if (!visible.length) {
+      status("Wähle einen Trainingsmodus, um den Verlauf zu sehen oder ein Ziel zu setzen.");
+      return;
+    }
+    for (const [version, result] of visible) {
+      const section = el("section", "profile-stats-section");
+      section.append(el("h3", "", catalog.get(version) ?? version), goalCard(version, result));
+      if (result.history.length) {
+        section.append(table(el, "Beendete Partien", ["Datum", "Dauer", metricLabel(result.history[0].metric)],
+          result.history.map(({ ended_at, active_s, metric, value }) =>
+            [sessionDate.format(new Date(ended_at)), duration(active_s), metricValue(metric, value)])));
+      } else {
+        section.append(el("p", "dim", "Keine beendeten Partien für diese Auswahl."));
+      }
+      content.append(section);
+    }
+  }
+
+  function render() {
+    if (!data) return;
+    closeEditor = null;
+    content.replaceChildren();
+    status("");
+    const catalog = new Map(modes().map((entry) => [entry.rules_version, modeLabel(entry)]));
+    if (history.checked) {
+      renderHistory(data, catalog);
+      return;
+    }
     if (!data.totals.matches) {
       status("Keine beendeten Partien für diese Auswahl.");
       return;
     }
-    status("");
     const all = mode.value === "all";
     const results = Object.entries(data.modes);
     if (all) content.append(totalTiles(el, data.totals));
-    const catalog = new Map(modes().map((entry) => [entry.rules_version, entry]));
     for (const [version, result] of results) {
       const section = el("section", "profile-stats-section");
-      const entry = catalog.get(version);
-      section.append(el("h3", "", entry ? modeLabel(entry) : version));
+      section.append(el("h3", "", catalog.get(version) ?? version));
       if (!all || results.length > 1) section.append(totalTiles(el, result.totals));
       const trend = trendChart(el, result.trend);
       if (trend) section.append(trend);
@@ -175,7 +319,9 @@ export function createProfileStatsUI({ $, api, el, show, loadModes, modes }) {
     const id = ++requestId;
     const params = new URLSearchParams({ mode: mode.value });
     if (period.value) params.set("from", new Date(Date.now() - Number(period.value) * 86400000).toISOString());
+    closeEditor = null;
     content.replaceChildren();
+    data = null;
     status("Statistik wird geladen …");
     const path = `/api/profiles/${encodeURIComponent(profileId)}/stats?${params}`;
     const [result] = await Promise.all([api("GET", path).catch(() => null), loadModes()]);
@@ -188,12 +334,17 @@ export function createProfileStatsUI({ $, api, el, show, loadModes, modes }) {
     });
     mode.replaceChildren(mode.options[0], ...options);
     mode.value = value;
-    if (result?.code === 200) render(result.data);
+    if (result?.code === 200) {
+      data = result.data;
+      render();
+    }
     else status("Statistik konnte nicht geladen werden.");
   }
 
   mode.addEventListener("change", load);
   period.addEventListener("change", load);
+  summary.addEventListener("change", render);
+  history.addEventListener("change", render);
   $("profile-stats-close").addEventListener("click", () => dialog.close());
   return {
     open(profile) {
@@ -201,6 +352,7 @@ export function createProfileStatsUI({ $, api, el, show, loadModes, modes }) {
       $("profile-stats-title").textContent = `Statistik · ${profile.name}`;
       mode.value = "all";
       period.value = "";
+      summary.checked = true;
       statsButton.focus();
       dialog.showModal();
       return load();

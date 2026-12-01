@@ -288,9 +288,13 @@ class _MatchReader:
         return [{"visit_id": visit, "event_seq": seq, "mode": json.loads(data)["mode"]}
                 for visit, seq, data in rows]
 
-    def profile_matches(self, profile_id: str) -> list[tuple[str, str]]:
-        if not self._read("SELECT 1 FROM profiles WHERE profile_id=?", (profile_id,)):
+    def profile_prefs(self, profile_id: str) -> dict:
+        rows = self._read("SELECT prefs FROM profiles WHERE profile_id=?", (profile_id,))
+        if not rows:
             raise profiles.ProfileError("profile_not_found")
+        return json.loads(rows[0][0])
+
+    def profile_matches(self, profile_id: str) -> list[tuple[str, str]]:
         return self._read(profiles.MATCH_LINKS + " ORDER BY m.rowid", (profile_id,))
 
 
