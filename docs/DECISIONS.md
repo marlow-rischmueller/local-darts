@@ -721,3 +721,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Manager-Fix `facd973` (Test vorher rot): Fremdwerte gelten, wenn irgendein Modus sie unter diesem Feldnamen zulässt; eigene Felder streng.
   Profil-, Modus-, Vertrags- und Profil-Browsertests grün (519 + 21).
 - Merge `b10dd8a`; Modi „Vorschau“.
+
+## E-119 (01.12.2026, Manager): F3.10e1 Partyspiele Teil 1 integriert
+- Codex `ee6d7ed`/`d3d9913` (Session `01a230ab-b8ac-73f1-b17f-521e79b34076`); Review 1 (`01a230b6-839e-7e83-a52e-cd1f600f9a7b`) FREIGABE ja.
+- Spielerzahl bleibt 1–4 (Kerngrenze `config.py`); 5–8 Spieler für Partyspiele als eigenes späteres Kernpaket (nur mit Review), nicht im Modus.
+- Merge `fa61bc9`; Shanghai, Halve-It, Bermuda „Vorschau“.
