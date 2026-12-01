@@ -726,3 +726,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Codex `ee6d7ed`/`d3d9913` (Session `01a230ab-b8ac-73f1-b17f-521e79b34076`); Review 1 (`01a230b6-839e-7e83-a52e-cd1f600f9a7b`) FREIGABE ja.
 - Spielerzahl bleibt 1–4 (Kerngrenze `config.py`); 5–8 Spieler für Partyspiele als eigenes späteres Kernpaket (nur mit Review), nicht im Modus.
 - Merge `fa61bc9`; Shanghai, Halve-It, Bermuda „Vorschau“.
+
+## E-120 (01.12.2026, Manager, E-96): F3.10e2 Partyspiele Teil 2 integriert
+- Codex `210382b`/`0c8ab16` (Session `01a230b9-d021-7ed2-94e1-410834b9b79f`); Review 1 (`01a230c5-4065-7c53-a331-0fc444111b6b`) nein:
+  B1 rückwirkender Sieg öffnet Schlussaufnahme zur erneuten Bestätigung → angenommen wie E-116 (kein Datenverlust, in UI nur letzte Aufnahme korrigierbar);
+  W1 Bust-Dartzählung in Statistik → behoben `ccc97e7`/`11e3f48` (Test vorher rot), Manager-Diff; R1 bestehende Einschränkung nach Neustart.
+- Merge `d917c06`; Killer, Gotcha, Elimination „Vorschau“. Partyspiele (MODE-005) damit vollständig.
