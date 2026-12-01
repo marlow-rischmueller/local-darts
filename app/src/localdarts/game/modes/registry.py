@@ -3,7 +3,8 @@
 from .base import ModeSpec, Rules
 from . import (
     around_the_clock, bobs_27, catch_40, checkout_training, count_up, cricket, fixed_checkout,
-    gotcha, halve_it, highscore, killer, round_the_world, segment_training, shanghai, target_training, x01,
+    fruit_samurai, gotcha, halve_it, highscore, killer, monster_hunt, round_the_world, segment_training, shanghai,
+    target_training, x01,
 )
 
 DEFAULT_MODE = x01.SPEC.rules_version
@@ -35,6 +36,8 @@ _MODES = {
         killer.SPEC,
         gotcha.GOTCHA,
         gotcha.ELIMINATION,
+        monster_hunt.SPEC,
+        fruit_samurai.SPEC,
     )
 }
 
