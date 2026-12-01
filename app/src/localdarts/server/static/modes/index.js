@@ -1,5 +1,6 @@
 import * as x01 from "./x01.js";
 import * as countUp from "./count_up.js";
+export { arcadeBoardMarkup } from "./arcade.js";
 
 // Alte Zustände enthalten noch keine gemeinsame Präsentation.
 const adapters = new Map([[x01.version, x01], [countUp.version, countUp]]);
