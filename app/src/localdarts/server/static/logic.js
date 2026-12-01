@@ -107,6 +107,7 @@ function turnStatusFor(s, previous, live, capabilities, display) {
     return status("Board leer? Bitte alle Darts ziehen.", `${reason}${removalHint}`);
   }
 
+  if (display.turn_instruction) return status(display.turn_instruction);
   const darts = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id && !d.removed);
   if (display.provisional || darts.length >= 3 || phase === "VORLAEUFIG_GESPERRT") {
     const result = display.provisional ? `${display.provisional.text}. ` : "";
@@ -218,7 +219,10 @@ export function viewModel(state, previousState = null, live = null, capabilities
   // The effective visit result comes from the engine, including Bust/In rules.
   const sum = shownVisit === s.current_visit_id && Number.isFinite(display.visit_points)
     ? display.visit_points
-    : slots.reduce((acc, x) => acc + (x.voided ? 0 : segmentValue(x.segment)), 0);
+    : slots.reduce((acc, x) => {
+      if (x.voided) return acc;
+      return acc + (Number.isFinite(x.points) ? x.points : segmentValue(x.segment));
+    }, 0);
   return {
     players,
     visit: { slots, sum, darts: mine, removed: mine.filter((d) => d.removed) },
