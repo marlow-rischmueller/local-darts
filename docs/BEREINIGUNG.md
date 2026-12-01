@@ -132,3 +132,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 01.12.: Branch `feature/f310e1-party` nach Merge gelöscht; Worktree `f310c` weiter für F3.10e2.
 - 01.12.: Branch `feature/f310e2-party` nach Merge gelöscht; Worktree `f310c` weiter für F3.10f.
 - 01.12.: Branch `feature/f310f-ausbullen` nach Merge gelöscht; Worktree `f310c` weiter für F3.10g.
+- 01.12.: Branch `feature/f310g-turnier` nach Merge gelöscht; Worktree `f310c` weiter für F3.10h.
