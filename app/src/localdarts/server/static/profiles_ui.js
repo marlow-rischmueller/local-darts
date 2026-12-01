@@ -10,6 +10,8 @@ const TEAM_KEYS = ["A", "B", "C", "D"];
 const DEFAULT_TEAMS = ["A", "B", "A", "B", "C", "D", "C", "D"];
 const forms = new WeakMap();
 const BOT_LEVELS = [20, 30, 40, 50, 60, 70, 80, 90, 100];
+const CAMERA_BULL_OFF = Symbol();
+const CAMERA_SETUP_KEY = "localdarts.bullOffSetup.v1";
 const isBot = (value) => value.startsWith("bot:");
 const isGhost = (value) => value.startsWith("ghost:");
 const PROFILE_SLOT_ERRORS = {
@@ -144,7 +146,7 @@ export function buildModeRules(form, prefix, container, modes, defaultMode, el) 
   syncModeRules(form);
 }
 
-export function createProfileUI({ $, api, el, show, enterMatch }) {
+export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   const startForm = $("new");
   const teamMode = $("team-mode");
   const orderChoice = $("start-order");
@@ -163,6 +165,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   const orderMethods = new Map();
   let manualOrder = [];
   let bullOff = null;
+  let pendingCameraSetup = null;
   const statistics = createProfileStatsUI({ $, api, el, show, loadModes, modes: () => [...catalog.values()] });
   // Unverändert übernommene Gastplätze behalten den gespeicherten Namen, auch wenn er leer ist.
   const savedGuests = new Map();
@@ -497,9 +500,9 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     const participants = orderEntries(lineup);
     const order = await new Promise((resolve) => {
       $("bull-off-dialog").onclose = () => resolve(null);
-      openBullOff({ $, el, participants, onApply: resolve });
+      openBullOff({ $, el, participants, onApply: resolve, onCamera: () => resolve(CAMERA_BULL_OFF) });
     });
-    if (!order) return null;
+    if (!order || order === CAMERA_BULL_OFF) return order;
     const names = order.map((id) => participants.get(id)).join(" → ");
     bullOff = { order, lineup: JSON.stringify(lineup), summary: `Startreihenfolge · ${names}` };
     return order;
@@ -552,6 +555,84 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     });
   }
 
+  async function createWithReplacement(body) {
+    let result = await api("POST", "/api/matches", body);
+    while (result.code === 409 && result.data?.detail === "match_in_progress") {
+      const matches = result.data.matches;
+      if (!await confirmReplacement(matches)) return null;
+      result = await api("POST", "/api/matches", { ...body, replace_match_ids: matches.map((m) => m.match_id) });
+    }
+    return result;
+  }
+
+  function rememberCameraSetup(setup) {
+    pendingCameraSetup = setup;
+    try { localStorage.setItem(CAMERA_SETUP_KEY, JSON.stringify(setup)); } catch {}
+  }
+
+  function cameraSetup(matchId) {
+    let setup = pendingCameraSetup;
+    if (!setup) {
+      try { setup = JSON.parse(localStorage.getItem(CAMERA_SETUP_KEY)); } catch {}
+    }
+    return setup?.matchId === matchId ? setup : null;
+  }
+
+  function cameraMatchBody(body) {
+    const labels = orderEntries({ places: body.lineup });
+    const lineup = body.lineup.map((place) => place.bot_level || place.ghost_profile_id
+      ? { slot: place.slot, guest_name: labels.get(place.slot) } : place);
+    return { rules_version: "bull-off-v1", lineup, ...(body.teams ? { teams: body.teams } : {}) };
+  }
+
+  async function applyCameraBullOff(state) {
+    const setup = cameraSetup(state.match_id);
+    const order = state.presentation.bull_off.order;
+    if (!setup || !order.length) return "Die Spielaufstellung ist hier nicht verfügbar.";
+    const { body, targetId } = setup;
+    const path = `/api/matches/${encodeURIComponent(state.match_id)}/config`;
+    const config = await api("GET", path);
+    if (config.code !== 200) return "Die Aufstellung des Ausbullens konnte nicht geladen werden.";
+    const slots = body.lineup.map(({ slot }) => slot);
+    const names = new Map(config.data.players.map((name, index) => [name, slots[index]]));
+    const ordered = orderBullOffLineup({ places: body.lineup, teams: body.teams },
+      body.teams ? order : order.map((name) => names.get(name)));
+    const result = await createWithReplacement({
+      ...body, match_id: targetId,
+      lineup: body.teams ? ordered.places : ordered.places.map((place, index) => ({ ...place, slot: slots[index] })),
+      ...(ordered.teams ? { teams: ordered.teams } : {}),
+      bull_off_result: { match_id: state.match_id, revision: state.revision },
+    });
+    if (!result) return "";
+    if (result.code === 201 || (result.code === 409 && result.data?.detail === "match_exists")) {
+      rememberCameraSetup(null);
+      enterMatch(targetId, result.code === 201 ? result.data : null);
+      return "";
+    }
+    if (result.data?.detail === "bull_off_result_changed") return "Das Ausbullen hat sich geändert. Bitte Ergebnis erneut prüfen.";
+    return result.data?.message || "Spiel konnte nicht gestartet werden. Bitte prüfe die Aufstellung.";
+  }
+
+  async function restoreCameraSetup(matchId) {
+    const setup = cameraSetup(matchId);
+    if (!setup) return;
+    rememberCameraSetup(null);
+    await Promise.all([loadModes(), loadCatalog()]);
+    const { lineup, teams } = setup.body;
+    const players = new Map(lineup.map((place) => [place.slot, place]));
+    savedGuests.clear();
+    for (const slot of SLOTS) guest(slot).value = players.get(slot)?.guest_name ?? "";
+    teamMode.checked = Boolean(teams);
+    showTeamChoices(teams, SLOTS);
+    writeRules(startForm, setup.formRules);
+    orderMethods.set(orderMode(), "bull");
+    refreshChoices(SLOTS.map((slot) => {
+      const place = players.get(slot);
+      if (place?.ghost_profile_id) return `ghost:${place.ghost_profile_id}`;
+      return place?.bot_level ? `bot:${place.bot_level}` : place?.profile_id ?? "";
+    }));
+  }
+
   async function start(mode) {
     if (startBusy) return;
     startBusy = true;
@@ -593,7 +674,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
           return;
         }
       }
-      if (order) {
+      if (order && order !== CAMERA_BULL_OFF) {
         const slots = places.map(({ slot }) => slot);
         ({ places, teams } = orderBullOffLineup({ places, teams }, order));
         // Die API sortiert Einzelspieler nach Platznummer. Die Formularplätze bleiben für Fehlermeldungen erhalten.
@@ -619,16 +700,16 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
         ...rules, lineup, use_profile_prefs: mode === "preferred",
         ...(teams ? { teams } : {}),
       };
-      let result = await api("POST", "/api/matches", body);
-      while (result.code === 409 && result.data?.detail === "match_in_progress") {
-        const matches = result.data.matches;
-        if (!await confirmReplacement(matches)) {
-          cancelled = true;
-          return;
-        }
-        result = await api("POST", "/api/matches", { ...body, replace_match_ids: matches.map((m) => m.match_id) });
+      const camera = order === CAMERA_BULL_OFF;
+      const result = await createWithReplacement(camera ? cameraMatchBody(body) : body);
+      if (!result) {
+        cancelled = true;
+        return;
       }
       if (result.code === 201) {
+        if (camera) {
+          rememberCameraSetup({ matchId: result.data.match_id, targetId: uuid(), body, formRules: readRules(startForm) });
+        }
         enterMatch(result.data.match_id, result.data);
       } else if (result.code === 409 && result.data?.detail === "calibration_in_progress") {
         startNotice(result.data.message);
@@ -770,5 +851,6 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     return true;
   }
 
-  return { setup, loadModes, modeFor, modes: () => [...catalog.values()], refreshStart, refreshCardAvatars, avatar };
+  return { setup, loadModes, modeFor, modes: () => [...catalog.values()], refreshStart, refreshCardAvatars, avatar,
+    cameraSetup, applyCameraBullOff, restoreCameraSetup };
 }

@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from test_correction_browser import client_of, mouse_click, settle_layout
 from test_profiles_browser import started_config
 from test_start_order_browser import open_lineup, pick_order
 from test_ui_flows import call, edge, page, server  # noqa: F401
@@ -69,3 +70,27 @@ def test_cancel_camera_bull_off_aborts_and_returns_to_start(page, server):
     assert page.js("document.getElementById('new').p1.value") == "Anna"
     assert call(server, "GET", f"/api/matches/{mid}")["status"] == "ABGEBROCHEN"
     assert len(call(server, "GET", "/api/matches")["matches"]) == 1
+
+
+def test_board_click_repairs_missing_position_and_finished_result_can_be_applied_after_reload(page, server):
+    mid = start_camera_bull_off(page, server)
+    page.click_text("#numbers button", "20")
+    page.wait("document.getElementById('turn-instruction').textContent.includes('Position fehlt')")
+    assert page.js("document.getElementById('next').disabled")
+    page.click("#slots .slot")
+    page.js("document.querySelector('#board-host svg.dartboard').scrollIntoView({block: 'center'})")
+    settle_layout(page)
+    mouse_click(page, client_of(page, [0, 30]))
+    page.wait("!document.getElementById('next').disabled && !!document.querySelector('#board-host .position-point')")
+    page.click("#next")
+    throw(page, server, mid, "Ben", "S20", [40, 0])
+    page.goto(f"{server}/?match={mid}")
+    page.wait("!document.getElementById('bull-off-apply').hidden")
+    page.click("#slots .slot")
+    page.js("document.querySelector('#board-host svg.dartboard').scrollIntoView({block: 'center'})")
+    settle_layout(page)
+    mouse_click(page, client_of(page, [0, 0]))
+    page.wait("document.querySelector('#bull-off-rank li').innerText.startsWith('Ben · D25')")
+    page.click("#bull-off-apply")
+    page.wait(f"new URLSearchParams(location.search).get('match') !== '{mid}'")
+    assert started_config(page, server)["players"] == ["Ben", "Anna"]
