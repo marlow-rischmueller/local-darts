@@ -10,6 +10,7 @@ from localdarts.game.commands import Command
 from localdarts.game.match import DUPLICATE
 
 from .store import CorruptDatabaseError, EventStore, StorageError
+from .tournaments import TournamentMatch
 
 NOT_SAVED = "NOT_SAVED"
 
@@ -27,9 +28,10 @@ class GameSession:
         self._match_id = MatchConfig.from_data(match.events[0].data).match_id
 
     @classmethod
-    def start(cls, store: EventStore, config: MatchConfig, at: float) -> GameSession:
+    def start(cls, store: EventStore, config: MatchConfig, at: float, *,
+              tournament_match: TournamentMatch | None = None) -> GameSession:
         match = Match.start(config, at)
-        store.create_match(config, match.events)
+        store.create_match(config, match.events, tournament_match=tournament_match)
         return cls(store, match)
 
     @classmethod

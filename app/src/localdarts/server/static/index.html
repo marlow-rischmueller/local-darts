@@ -34,6 +34,7 @@
         <div class="overview-actions">
           <button type="button" id="overview-last" class="primary" aria-describedby="overview-last-summary" hidden>Wie zuletzt</button>
           <button type="button" id="new-game" class="primary">Neues Spiel</button>
+          <button type="button" id="overview-tournaments">Turnier</button>
         </div>
       </div>
       <section id="resume" hidden>
@@ -70,6 +71,46 @@
       </section>
     </div>
     <div class="overview-footer"><button type="button" id="overview-shutdown">Beenden</button></div>
+  </main>
+
+  <main id="tournaments" hidden>
+    <button type="button" id="tournament-back" class="back-button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg><span>Übersicht</span></button>
+    <h1 id="tournament-title" tabindex="-1">Turnier</h1>
+    <p id="tournament-message" class="notice" role="status" hidden></p>
+    <section id="tournament-library" hidden>
+      <button type="button" id="tournament-new" class="primary">Neues Turnier</button>
+      <ul id="tournament-list"></ul>
+    </section>
+    <form id="tournament-form" autocomplete="off" hidden>
+      <div class="tournament-setup-options">
+        <label>Teilnehmerzahl
+          <select name="count"><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+        </label>
+        <label>Setzliste
+          <select name="seeding"><option value="input">Eingabereihenfolge</option><option value="random">Zufällig</option></select>
+        </label>
+      </div>
+      <fieldset id="tournament-lineup" class="names"><legend>Teilnehmer</legend></fieldset>
+      <div class="mode-choice"><label>Spielmodus<select name="rules_version"></select></label></div>
+      <div id="tournament-rules"></div>
+      <div class="setup-actions">
+        <button type="submit" id="tournament-create" class="primary">Turnier anlegen</button>
+      </div>
+    </form>
+    <section id="tournament-bracket" hidden>
+      <div class="overview-play tournament-summary">
+        <div>
+          <p id="tournament-mode" class="hint"></p>
+          <h2 id="tournament-winner" role="status" hidden></h2>
+        </div>
+        <div class="overview-actions">
+          <button type="button" id="tournament-next" class="primary" hidden>Nächstes Spiel starten</button>
+          <button type="button" id="tournament-resume" class="primary" hidden>Spiel fortsetzen</button>
+          <button type="button" id="tournament-abort" hidden>Turnier abbrechen</button>
+        </div>
+      </div>
+      <div id="tournament-rounds" aria-label="Turnierbaum"></div>
+    </section>
   </main>
 
   <main id="start" hidden>
@@ -198,6 +239,7 @@
       </div>
       <p id="reference-status" class="notice" role="status" aria-live="polite" hidden></p>
       <section id="reference-snapshot" aria-label="Kamerabilder zur Leerbild-Bestätigung" hidden></section>
+      <button type="button" id="tournament-return" hidden>Zum Turnierbaum</button>
     </div>
     <div id="banner" class="banner" role="status" hidden></div>
     <p id="notice" class="notice" role="alert" hidden></p>
@@ -458,6 +500,14 @@
     <p><code id="backup-restore-command"></code></p>
     <p>Bei vorhandenem Datenbestand <code>--overwrite</code> für den Ersatz mit Sicherheitskopie angeben.</p>
     <button type="button" id="backups-close">Schließen</button>
+  </dialog>
+  <dialog id="tournament-abort-dialog" class="confirm" aria-labelledby="tournament-abort-title">
+    <h2 id="tournament-abort-title">Turnier abbrechen?</h2>
+    <p>Der Spielplan und alle Partien bleiben gespeichert. Eine laufende Partie kann separat fortgesetzt werden.</p>
+    <form method="dialog" class="replace-actions">
+      <button value="cancel" autofocus>Zurück</button>
+      <button id="tournament-abort-confirm" class="danger" value="abort">Turnier abbrechen</button>
+    </form>
   </dialog>
   <script type="module" src="/static/app.js"></script>
   <script type="module" src="/static/confirmation_ui.js"></script>
