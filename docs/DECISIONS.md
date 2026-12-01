@@ -789,3 +789,12 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Edge-Messung 390×844/1080×1920 ohne Überlappung/Querscrollen; 1920×1080 alle 339 Zielgrößen in 22 Zuständen unverändert. Ausnahme SVG-Dartmarker (Dartfelder
   bieten dieselbe Korrektur). Seriell grün: Node 510, Static 28, Security 86, Viewport 22, Produkt 18, UI-Flows 18, Korrektur 56.
 - Merge `a650d7c`. Damit F3.8 vollständig; Softwarepakete bis auf Freigaben und Hardware (HW2/Phase 4) abgeschlossen.
+
+## E-129 (01.12.2026, Nutzer): Startreihenfolge, automatisches Ausbullen, mehr Spieler, Turnier-Baukasten freigegeben
+- Pakete A (Reihenfolge wählbar), B (automatisches Ausbullen), C (mehr Spieler), D1–D3 (Turnier-Baukasten, Swiss,
+  Double Elimination) freigegeben; Priorität A → B → C → D. Spezifikation `docs/pakete/F3.11-reihenfolge-ausbullen-spieler-turnier.md`.
+- Ausbullen: nicht korrigierte Position gilt beim Ziehen als bestätigt (Nutzer), Bull vor Outer Bull, gleicher Ring → Nachwurf, < 3 mm Gleichstand.
+- Obergrenze 100 Spieler je Partie (C1) und 100 Turnierteilnehmer (Anmerkung überholt D1q 3–16); Grund: keine fachliche
+  Grenze, nur Eingabeschutz. Verworfen: 8 (Anzeige-Grenze, Nutzer will Liste/Rotation stattdessen).
+- Swiss nach LoL-Worlds-Art (Bilanzgruppen, W/L-Schwellen). Mehrere Boards/Zeitplan nur als Idee (Spezifikation „Ideen für später“).
+- Ersetzt E-127 (5–8 Spieler entfällt). Merge nach HW2.
