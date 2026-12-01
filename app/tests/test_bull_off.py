@@ -8,6 +8,7 @@ from helpers import GameDriver
 from localdarts.game import BoardState, Match, MatchConfig, MatchStatus, RemoveDart
 from localdarts.game.modes.registry import mode_for
 from localdarts.storage import EventStore, GameSession
+from test_bots_server import _start as start_bot_match
 from test_live_bridge import Env, Spawner, _app, _server_line, _server_ready, changed_binding, wait_for
 from test_mode_contract import finish_via_api
 from test_server_support import (  # noqa: F401
@@ -61,6 +62,33 @@ def test_finished_x01_position_correction_during_calibration_leaves_worker_in_st
         assert reopened.status_code == 409 and reopened.json()["detail"] == "calibration_in_progress"
         assert get_state(client, "x01") == corrected
         assert bridge.calibration_in_progress() and bridge.status()["attached_match"] is None
+
+
+def test_bot_plays_after_x01_checkout_correction_and_aborted_bull_off(tmp_path, clock):
+    with make_client(make_app(tmp_path, clock, bot_interval=60)) as client:
+        mid = start_bot_match(client)["match_id"]
+        matches = client.app.state.matches
+        for _ in range(3):
+            ok(dart(client, mid, "T20"))
+        assert ok(next_visit(client, mid))["current_player"] == "Bot 80"
+        for _ in range(4):
+            assert matches.play_bot() == mid
+        assert get_state(client, mid)["current_player"] == "Anna"
+        for segment in ("T20", "T11", "D14"):
+            last = ok(dart(client, mid, segment))["darts"][-1]
+        ended = ok(next_visit(client, mid))
+        assert ended["status"] == "BEENDET" and ended["winner"] == "Anna"
+
+        new_match(client, match_id="ausbullen", rules_version=BULL)
+        assert ok(command(client, "ausbullen", "abort"))["status"] == "ABGEBROCHEN"
+        reopened = ok(command(client, mid, "correct_dart", dart_id=last["dart_id"], segment="MISS",
+                              base_revision=ended["revision"]))
+        assert reopened["status"] == "LAEUFT"
+        bot_turn = ok(next_visit(client, mid))
+        assert bot_turn["current_player"] == "Bot 80"
+        assert matches.play_bot() == mid
+        hit = get_state(client, mid)["darts"][-1]
+        assert hit["source"] == "BOT" and hit["visit_id"] == bot_turn["current_visit_id"]
 
 
 def game_for(*players, **options):
