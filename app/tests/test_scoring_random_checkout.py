@@ -3,7 +3,7 @@
 from contextlib import closing
 
 from helpers import GameDriver
-from localdarts.game import Match, MatchConfig, MatchStatus
+from localdarts.game import Match, MatchConfig, MatchStatus, OperatingMode
 from localdarts.server.serialize import state_json
 from localdarts.storage import EventStore, GameSession
 
@@ -73,11 +73,13 @@ def test_partial_attempt_restores_same_target_then_continues_same_sequence(tmp_p
         assert snapshot["presentation"]["goal"] == ["D20"]
 
     with closing(EventStore(path)) as store:
-        session = GameSession.resume(store, cfg.match_id, 200)
+        session = GameSession.resume(store, cfg.match_id, 7)
+        assert session.state().mode is OperatingMode.RECOVERY_PRUEFUNG
         assert state_json(session.state())["presentation"] == snapshot["presentation"]
         assert session.state().visit_start_score == 60
-        match.after_send = persist
+        match.match = Match.replay(session.events)
         match.play("D20")
         match.advance()
         assert session.state().visit_start_score == match.view.visit_start_score == 144
+        assert session.events == match.match.events
         assert Match.replay(store.load_events(cfg.match_id)).state() == match.view
