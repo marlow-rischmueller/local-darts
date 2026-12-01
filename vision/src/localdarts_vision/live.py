@@ -458,6 +458,8 @@ class _Worker:
 
     def _capture_event(self, event, seq: int, detection: dict, *, disposition="emitted") -> dict:
         pair = self._capture_pair
+        # _step übergibt die Empfangszeit dieses Bildsatzes aus self._clock an die Erkennung.
+        worker_clock = self._clock if event.at == pair.get("after_at") else None
         ref = self._capture.publish(binding=pair.get("binding", self._binding), seq=seq,
                                     before=pair.get("before", {}), after=pair.get("after", {}),
                                     detection=detection, context=pair.get("context", self._context),
@@ -465,7 +467,7 @@ class _Worker:
                                     before_metadata=pair.get("before_metadata"),
                                     after_metadata=pair.get("after_metadata"),
                                     cameras=pair.get("cameras", {}), compensation=self._compensation,
-                                    cancelled=self._shutting_down.is_set)
+                                    cancelled=self._shutting_down.is_set, worker_clock=worker_clock)
         self._capture.journal("capture", {"type": "capture", "capture_ref": ref,
                                            "disposition": disposition, "detection": detection})
         return ref
@@ -1175,7 +1177,7 @@ class _Worker:
                 self._capture_pair = {"before": dict(old_base),
                                       "after": {cid: frames[cid] for cid in self._calibrations},
                                       "before_at": self._base_at, "before_metadata": self._base_metadata,
-                                      "after_metadata": metadata,
+                                      "after_at": at, "after_metadata": metadata,
                                       "binding": getattr(self, "_frame_binding", self._binding),
                                       "context": getattr(self, "_frame_context", dict(self._context)),
                                       "cameras": self._camera_status()}
@@ -1487,7 +1489,7 @@ class _Worker:
             context=dict(self._context), before_at=self._reference_at, after_at=at,
             before_metadata=self._reference_metadata, after_metadata=metadata,
             cameras=self._camera_status(), compensation=compensation,
-            cancelled=self._shutting_down.is_set)
+            cancelled=self._shutting_down.is_set, worker_clock=self._clock)
         if self._stop.is_set() or self._shutting_down.is_set():
             return
         success = {"type": "reference_recapture", "request_id": pending["request_id"],
