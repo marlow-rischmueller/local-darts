@@ -42,7 +42,7 @@ Die konkrete Zielfolge steht in `.local/hw2/pruefmenge.json` (vom Manager vorab 
 | B5 | Nach Durchgang 15: Erkennungsprozess im Taskmanager beenden | Neustart, Leerbild nötig, kein Dart verloren/doppelt | P1.1 |
 | B6 | Mobil-Ansicht parallel öffnen und eine Korrektur dort ausführen | synchron auf TV und Handy | UI-001 |
 
-## Teil C – Neue Funktionen kurz (ca. 15 min)
+## Teil C – Neue Funktionen kurz (ca. 20–25 min, Ergänzung C7–C10 vom 01.12.; Prüfmenge Teil B unverändert)
 | # | Handlung | Erwartet | Prüft |
 |---|---|---|---|
 | C1 | Count Up, 2 Spieler, 3 Runden | Summe/Runde statt Rest, Sieger bzw. Unentschieden | F3.10a |
@@ -50,7 +50,11 @@ Die konkrete Zielfolge steht in `.local/hw2/pruefmenge.json` (vom Manager vorab 
 | C3 | Teams 2×2 X01, 2 Durchgänge | Reihenfolge je Team | F3.2b |
 | C4 | Service → Diagnoseaufnahmen-Schalter, Kameras (Aussetzer, CPU/RAM) | sinnvolle Werte | F3.5 |
 | C5 | Sicherungen: Sicherung jetzt anlegen | Erfolg, Liste aktualisiert | F3.4 |
-| C6 | Übersicht → „Beenden“ | Server und Erkennung enden, Seite meldet „beendet“ | U3a |
+| C7 | Handy: Spielstart und Profilstatistik öffnen | Knöpfe gut treffbar (≥ 44 px), nichts verdeckt | F3.8d |
+| C8 | Ausbullen vor X01, dann Turnier 4 Gäste X01 301 nur Halbfinale 1 spielen | Startreihenfolge übernommen, Turnierbaum aktualisiert | F3.10f/g |
+| C9 | Profil → Statistik (Zeitraum, Modus), Ziel setzen | Werte plausibel, Ziel sichtbar | F3.10h |
+| C10 | Monster Hunt 1 Runde mit Kamera | Treffer an echter Position, Monsteranzeige passt | F3.10i1 |
+| C6 | Übersicht → „Beenden“ (zuletzt) | Server und Erkennung enden, Seite meldet „beendet“ | U3a |
 
 ## Teil D – Autostart und Update (ca. 10–15 min)
 | # | Handlung | Erwartet |
