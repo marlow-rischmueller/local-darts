@@ -783,3 +783,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Inkrementelles Backup (E-62/E-99): Sicherungen derzeit 26 MB, Vollsicherung schnell genug; E-99-Bedingung „wenn der einfache Transfer zu langsam
   wird“ nicht erfüllt → zurückgestellt.
 - Verbleibend Software: F3.8 Touch-Ziele Kopfzeile, Regelblatt-Freigabepaket für den Nutzer; danach HW2/Phase 4.
+
+## E-128 (01.12.2026, Manager): F3.8d Touch-Ziele integriert
+- Codex `22e1c99`/`058297d`/`3a82b33` (nur CSS, Klasse normal, Manager-Diff): bei `pointer: coarse` oder ≤ 600 px alle Bedienelemente ≥ 44×44 CSS-px (Apple HIG);
+  Edge-Messung 390×844/1080×1920 ohne Überlappung/Querscrollen; 1920×1080 alle 339 Zielgrößen in 22 Zuständen unverändert. Ausnahme SVG-Dartmarker (Dartfelder
+  bieten dieselbe Korrektur). Seriell grün: Node 510, Static 28, Security 86, Viewport 22, Produkt 18, UI-Flows 18, Korrektur 56.
+- Merge `a650d7c`. Damit F3.8 vollständig; Softwarepakete bis auf Freigaben und Hardware (HW2/Phase 4) abgeschlossen.
