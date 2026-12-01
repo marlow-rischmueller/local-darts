@@ -140,6 +140,40 @@ def test_cricket_modes_have_unique_radio_buttons_and_keep_round_options(page, se
     assert "Runde 1 von 5" in page.js("document.querySelector('#turn-technical').textContent")
 
 
+def test_random_and_hidden_cricket_keep_separate_bull_controls_and_render_hidden_targets(page, server):
+    page.goto(server + "/")
+    random_mode = "#overview-modes button[data-mode='cricket-random-v1']"
+    page.wait(f"document.querySelector(\"{random_mode}\")?.textContent.includes('Vorschau')")
+    page.click(random_mode)
+    modes = ("cricket-random", "cricket-hidden", "round-the-world")
+    selectors = [f"#start-{mode}-options input[type=radio]" for mode in modes]
+    random_bull, hidden_bull, world_bull = selectors
+    page.wait(f"!!document.querySelector(\"{random_bull}[value='0']\")")
+    assert page.js(f"""
+        new Set(["{random_bull}[value='1']", "{hidden_bull}[value='1']", "{world_bull}[value='1']"]
+          .map(selector => document.querySelector(selector).name)).size
+    """) == 3
+    page.click(f"{random_bull}[value='0']")
+    page.click("#new input[type=radio][value='cricket-hidden-v1']")
+    assert page.js(f"document.querySelector(\"{hidden_bull}[value='1']\").checked")
+    page.click("#new input[type=radio][value='cricket-random-v1']")
+    assert page.js(f"document.querySelector(\"{random_bull}[value='0']\").checked")
+    page.click("#new input[type=radio][value='cricket-hidden-v1']")
+    page.js("document.querySelector('#start-cricket-hidden-options [name=target_count]').value = '3'")
+    page.js("document.querySelector('#new').p2.value = 'Ben'")
+    page.click("#start-play")
+    page.wait("!document.querySelector('#game').hidden")
+    targets = "document.querySelector('#players .active .legs').textContent.split(' · ').slice(0, 4)"
+    assert page.js(targets) == ["?"] * 4
+    page.click_text("#mult button", "Single")
+    page.click("#bull")
+    page.wait(f"{targets}[0] === 'Bull: 1'")
+    assert page.js(targets) == ["Bull: 1", "?", "?", "?"]
+    assert page.js(
+        "document.querySelector('#players .card:not(.active) .legs').textContent.split(' · ').slice(0, 4)"
+    ) == ["Bull: 0", "?", "?", "?"]
+
+
 def test_shutdown_sheet_cancel_then_exit(page, tmp_path):
     proc, base = start_server(tmp_path / "data")
     try:
