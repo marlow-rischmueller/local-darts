@@ -130,7 +130,9 @@ class GotchaRules:
 def match_statistics(state, **_options) -> dict:
     players = {name: {"points": score, "darts": 0} for name, score in state.scoreboard.scores.items()}
     for visit in state.visits:
-        players[visit.player]["darts"] += len(counted_darts(visit))
+        # Der Bust-Slot zählt die gebuchten Darts bis einschließlich des Überwurfs.
+        bust_slot = next((dart.slot for dart in visit.darts if dart.effect == "Bust"), None)
+        players[visit.player]["darts"] += bust_slot if bust_slot is not None else len(counted_darts(visit))
     return {"stats_version": STATS_VERSION, "match_id": state.config.match_id,
             "players": list(state.config.players), "match": players, "legs": []}
 
