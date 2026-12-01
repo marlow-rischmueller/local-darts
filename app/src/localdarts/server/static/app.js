@@ -2,6 +2,7 @@ import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, k
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules, syncSegments } from "./profiles_ui.js";
 import { modeLabel } from "./modes/index.js";
+import { createTournamentUI } from "./tournaments.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
   sequenceRunning, startSequence, claimClick, OWNER_GESTURE, OWNER_CLICK,
@@ -9,6 +10,15 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const profilesUI = createProfileUI({ $, api, el, show, enterMatch });
+const tournamentsUI = createTournamentUI({
+  $, api, el, show, enterMatch, showOverview,
+  currentMatch: () => app.matchId,
+  returnToMatchBracket: (id) => {
+    const finished = ["BEENDET", "ABGEBROCHEN"].includes(app.state?.status);
+    returnToStart(finished ? app.matchId : null);
+    tournamentsUI.open(id);
+  },
+});
 const BANNERS = {
   HISTORISCHER_KONFLIKT: "Historischer Konflikt: Korrektur widerspricht dem Spielverlauf",
   SIEGER: "Sieger",
@@ -1584,6 +1594,7 @@ function returnToStart(finishedMatchId = null) {
   app.vm = null;
   app.live = null;
   app.matchId = null;
+  tournamentsUI.matchChanged(null);
   app.avatarsMatch = null;
   watchExports(null);
   app.correcting = null;
@@ -1782,6 +1793,8 @@ function enterMatch(id, initialState = null) {
   clearTimeout(app.timer);
   invalidateLiveStatus();
   app.matchId = id;
+  tournamentsUI.hide();
+  tournamentsUI.matchChanged(id);
   show($("overview-msg"), "");
   moveCalibrationPanel();
   updateGameNavigation();
@@ -2048,6 +2061,7 @@ function setupOverview() {
       const { code, data } = await api("POST", "/api/shutdown", {});
       if (code !== 200 || data?.status !== "shutting_down") throw new Error();
       dialog.close();
+      tournamentsUI.hide();
       for (const id of ["bar", "overview", "start", "game", "start-export-notice", "backup-warning"]) $(id).hidden = true;
       $("stopped").hidden = false;
       const socket = app.socket;
@@ -2079,17 +2093,21 @@ async function main() {
   moveCalibrationPanel();
   buildPad();
   profilesUI.setup();
+  tournamentsUI.setup();
+  const tournament = new URLSearchParams(location.search).get("tournament");
   if (app.matchId) {
     $("overview").hidden = true;
     updateGameNavigation();
     profilesUI.loadModes();
     watchExports(app.matchId);
+    tournamentsUI.matchChanged(app.matchId);
     try { await loadState(); } catch { setConn(false, "Keine Verbindung"); }
     connect();
   } else {
     setConn(true, "Bereit");
     refreshStartProfiles();
     loadResumable();
+    if (tournament) tournamentsUI.open(tournament);
   }
 }
 

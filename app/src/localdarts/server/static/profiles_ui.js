@@ -74,6 +74,74 @@ export function readRules(form) {
   };
 }
 
+function option(value, label) {
+  const row = document.createElement("option");
+  row.textContent = label;
+  row.value = value;
+  return row;
+}
+
+export function syncModeRules(form) {
+  const groups = forms.get(form);
+  if (!groups) return;
+  const select = field(form, "rules_version");
+  syncSegments(select);
+  for (const [version, { group, controls }] of groups) {
+    group.hidden = version !== select.value;
+    for (const { input } of controls) input.disabled = group.hidden;
+  }
+}
+
+export function buildModeRules(form, prefix, container, modes, defaultMode, el) {
+  const select = field(form, "rules_version");
+  select.replaceChildren(...modes.map((mode) => {
+    const item = option(mode.rules_version, modeLabel(mode));
+    item.defaultSelected = mode.rules_version === defaultMode;
+    return item;
+  }));
+  select.parentElement.parentElement.hidden = false;
+  select.value = defaultMode;
+  syncSegments(select, true);
+
+  const groups = new Map();
+  for (const mode of modes) {
+    const group = el("div", "opts");
+    group.id = `${prefix}-${mode.form_id}-options`;
+    const controls = mode.fields.map((spec) => {
+      const label = el("label", "", spec.label);
+      const input = el(spec.choices ? "select" : "input");
+      input.name = spec.name;
+      if (spec.choices) {
+        input.id = `${group.id}-${spec.name}`;
+        input.replaceChildren(...spec.choices.map(({ value, label }) => {
+          const item = option(value, label);
+          item.defaultSelected = value === spec.default;
+          return item;
+        }));
+      } else {
+        input.type = spec.type === "integer" ? "number" : "text";
+        input.defaultValue = spec.default;
+        if (spec.minimum != null) input.min = spec.minimum;
+        const maximum = spec.form_maximum ?? spec.maximum;
+        if (maximum != null) input.max = maximum;
+        if (spec.type === "integer") input.inputMode = "numeric";
+        input.required = true;
+      }
+      input.value = spec.default;
+      label.append(input);
+      group.append(label);
+      return { spec, input };
+    });
+    groups.set(mode.rules_version, { group, controls });
+  }
+  container.replaceChildren(...[...groups.values()].map(({ group }) => group));
+  forms.set(form, groups);
+  for (const { controls } of groups.values()) {
+    for (const { input } of controls) if (input.options) syncSegments(input);
+  }
+  syncModeRules(form);
+}
+
 export function createProfileUI({ $, api, el, show, enterMatch }) {
   const startForm = $("new");
   const teamMode = $("team-mode");
@@ -107,14 +175,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   const selectedMode = () => modeFor(field(startForm, "rules_version").value);
 
   function syncRuleOptions(form) {
-    const groups = forms.get(form);
-    if (!groups) return;
-    const select = field(form, "rules_version");
-    syncSegments(select);
-    for (const [version, { group, controls }] of groups) {
-      group.hidden = version !== select.value;
-      for (const { input } of controls) input.disabled = group.hidden;
-    }
+    syncModeRules(form);
     if (form === startForm) {
       const teamsAllowed = selectedMode()?.teams !== false;
       teamMode.closest(".team-toggle").hidden = !teamsAllowed;
@@ -134,56 +195,6 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     syncRuleOptions(form);
   }
 
-  function buildRuleOptions(form, prefix) {
-    const select = field(form, "rules_version");
-    select.replaceChildren(...[...catalog.values()].map((mode) => {
-      const item = option(mode.rules_version, modeLabel(mode));
-      item.defaultSelected = mode.rules_version === defaultMode;
-      return item;
-    }));
-    select.parentElement.parentElement.hidden = false;
-    select.value = defaultMode;
-    syncSegments(select, true);
-
-    const groups = new Map();
-    for (const mode of catalog.values()) {
-      const group = el("div", "opts");
-      group.id = `${prefix}-${mode.form_id}-options`;
-      const controls = mode.fields.map((spec) => {
-        const label = el("label", "", spec.label);
-        const input = el(spec.choices ? "select" : "input");
-        input.name = spec.name;
-        if (spec.choices) {
-          input.id = `${group.id}-${spec.name}`;
-          input.replaceChildren(...spec.choices.map(({ value, label }) => {
-            const item = option(value, label);
-            item.defaultSelected = value === spec.default;
-            return item;
-          }));
-        } else {
-          input.type = spec.type === "integer" ? "number" : "text";
-          input.defaultValue = spec.default;
-          if (spec.minimum != null) input.min = spec.minimum;
-          const maximum = spec.form_maximum ?? spec.maximum;
-          if (maximum != null) input.max = maximum;
-          if (spec.type === "integer") input.inputMode = "numeric";
-          input.required = true;
-        }
-        input.value = spec.default;
-        label.append(input);
-        group.append(label);
-        return { spec, input };
-      });
-      groups.set(mode.rules_version, { group, controls });
-    }
-    $(`${prefix}-rules`).replaceChildren(...[...groups.values()].map(({ group }) => group));
-    forms.set(form, groups);
-    for (const { controls } of groups.values()) {
-      for (const { input } of controls) if (input.options) syncSegments(input);
-    }
-    syncRuleOptions(form);
-  }
-
   function loadModes() {
     if (defaultMode) return Promise.resolve(true);
     if (modesRequest) return modesRequest;
@@ -192,8 +203,10 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       catalog = new Map(data.modes.map((mode) => [mode.rules_version, mode]));
       if (!catalog.has(data.default)) return false;
       defaultMode = data.default;
-      buildRuleOptions(startForm, "start");
-      buildRuleOptions(editForm, "profile");
+      const modes = [...catalog.values()];
+      buildModeRules(startForm, "start", $("start-rules"), modes, defaultMode, el);
+      buildModeRules(editForm, "profile", $("profile-rules"), modes, defaultMode, el);
+      syncRuleOptions(startForm);
       refreshChoices();
       return true;
     }).catch(() => false).finally(() => { modesRequest = null; });
@@ -209,12 +222,6 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       return true;
     }).catch(() => false).finally(() => { catalogRequest = null; });
     return catalogRequest;
-  }
-
-  function option(value, label) {
-    const row = el("option", "", label);
-    row.value = value;
-    return row;
   }
 
   function syncChoices() {

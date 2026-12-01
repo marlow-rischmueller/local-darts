@@ -30,6 +30,7 @@ from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
 from localdarts.storage.profiles import DuplicatePlayers, ProfileError, ProfileSlotError
+from localdarts.storage.tournaments import TOURNAMENT_MODES, TournamentMatch, pairing_config
 
 from .hub import Hub, Subscription
 from .backups import CHECK_INTERVAL_S, Backups
@@ -46,6 +47,7 @@ from .security import SecurityMiddleware
 from .serialize import state_json, to_json
 from .settings import Settings
 from .shutdown import Shutdown
+from .tournaments import AbortTournament, NewTournament, StartPairing, overview as tournament_overview
 
 STATIC_DIR = Path(__file__).parent / "static"
 _DB_FILE = "localdarts.db"
@@ -167,7 +169,7 @@ class Matches:
     def write_failed(self) -> bool:
         return any(session.write_failed for session in tuple(self._sessions.values()))
 
-    def create(self, body: NewMatch) -> MatchView | JSONResponse:
+    def create(self, body: NewMatch, *, tournament_match: TournamentMatch | None = None) -> MatchView | JSONResponse:
         match_id = body.match_id or uuid4().hex
         try:
             config = body.to_config(match_id) if body.lineup is None else None
@@ -191,7 +193,7 @@ class Matches:
                                                          bots_by_slot=bots_by_slot,
                                                          teams=[team.model_dump() for team in body.teams]
                                                          if body.teams is not None else None)
-                    else:
+                    elif tournament_match is None:
                         self.store.validate_match_profiles(config)
                     # Regelabhängige Aufstellungen prüfen, bevor eine laufende Partie ersetzt wird.
                     config.spec.rules(config)
@@ -219,11 +221,22 @@ class Matches:
                         raise StorageError("Spielabbruch vor Neustart fehlgeschlagen")
                     self._publish(old_id, old.state())
 
-                session = GameSession.start(self.store, config, self.clock())
+                session = GameSession.start(self.store, config, self.clock(), tournament_match=tournament_match)
             self._sessions[match_id] = session
             self._bot_match_id = match_id if config.bots else None
             self.exports.request(match_id)
             return session.state()
+
+    def start_tournament(self, tournament_id: str, pair_id: int) -> MatchView | JSONResponse:
+        # Derselbe Lock wie für Korrektur, Wiederaufnahme und normalen Spielstart.
+        with self._lock, self.store.lock:
+            bracket = tournament_overview(self.store, tournament_id)
+            if bracket["next_pairing_id"] != pair_id:
+                raise HTTPException(409, "tournament_pairing_unavailable")
+            pair = next(row for row in bracket["pairings"] if row["pair_id"] == pair_id)
+            seeds = pair["seeds"]
+            body = NewMatch(**pairing_config(bracket, seeds))
+            return self.create(body, tournament_match=TournamentMatch(tournament_id, pair_id, seeds))
 
     def command(self, match_id: str, body) -> JSONResponse:
         with self._lock:
@@ -614,18 +627,67 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def get_profile_stats(profile_id: str) -> dict:
         return profile_statistics(store, profile_id)
 
-    @app.post("/api/matches")
-    def create_match(body: Body) -> JSONResponse:
-        parsed = _parse_body(NewMatch, body)
+    def start_bound_match(create: Callable[[], MatchView | JSONResponse]) -> JSONResponse:
         with binding_lock:
             if conflict := calibration_binding_conflict():
                 return conflict
-            result = matches.create(parsed)
+            result = create()
             if isinstance(result, JSONResponse):
                 return result
             bridge.start()
             bridge.attach(result.match_id)
         return JSONResponse(state_json(result), 201)
+
+    @app.get("/api/tournaments")
+    def list_tournaments() -> dict:
+        with store.lock:
+            return {
+                "modes": [mode_for(version).describe() for version in TOURNAMENT_MODES],
+                "tournaments": [
+                    tournament_overview(store, tournament_id) for tournament_id in store.tournament_ids()
+                ],
+            }
+
+    @app.post("/api/tournaments", status_code=201)
+    def create_tournament(body: Body) -> dict:
+        parsed = _parse_body(NewTournament, body)
+        with store.lock:
+            try:
+                tournament_id = store.create_tournament(parsed.slots(), parsed.rule_data(), parsed.random_seed(), clock())
+            except DuplicatePlayers:
+                raise HTTPException(422, "duplicate_players") from None
+            return tournament_overview(store, tournament_id)
+
+    @app.get("/api/tournaments/by-match/{match_id}")
+    def tournament_for_match(match_id: str) -> dict:
+        return {"tournament_id": store.tournament_for_match(match_id)}
+
+    @app.get("/api/tournaments/{tournament_id}")
+    def get_tournament(tournament_id: str) -> dict:
+        with store.lock:
+            return tournament_overview(store, tournament_id)
+
+    @app.post("/api/tournaments/{tournament_id}/start")
+    def start_tournament_match(tournament_id: str, body: Body) -> JSONResponse:
+        parsed = _parse_body(StartPairing, body)
+        return start_bound_match(lambda: matches.start_tournament(tournament_id, parsed.pair_id))
+
+    @app.post("/api/tournaments/{tournament_id}/abort")
+    def abort_tournament(tournament_id: str, body: Body) -> dict:
+        if body:
+            _parse_body(AbortTournament, body)
+        with store.lock:
+            bracket = tournament_overview(store, tournament_id)
+            if bracket["status"] == "finished":
+                raise HTTPException(409, "tournament_finished")
+            if bracket["status"] != "aborted":
+                store.abort_tournament(tournament_id)
+            return tournament_overview(store, tournament_id)
+
+    @app.post("/api/matches")
+    def create_match(body: Body) -> JSONResponse:
+        parsed = _parse_body(NewMatch, body)
+        return start_bound_match(lambda: matches.create(parsed))
 
     @app.get("/api/matches/{match_id}")
     def get_match(match_id: str) -> dict:

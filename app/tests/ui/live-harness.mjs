@@ -7,6 +7,7 @@ import * as logic from "../../src/localdarts/server/static/logic.js";
 import * as correction from "../../src/localdarts/server/static/correction.js";
 import * as profiles from "../../src/localdarts/server/static/profiles_ui.js";
 import * as modes from "../../src/localdarts/server/static/modes/index.js";
+import * as tournaments from "../../src/localdarts/server/static/tournaments.js";
 
 class Element {
   constructor(tag = "div") {
@@ -80,6 +81,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   nodes.get("turn-status").append(nodes.get("turn-instruction"), nodes.get("turn-technical"));
   nodes.get("play-title").parentElement = new Element();
   nodes.get("start").append(new Element("h1"));
+  nodes.get("tournament-form").elements = { count: new Element("select"), rules_version: new Element("select") };
   const mult = [1, 2, 3].map((m) => Object.assign(new Element("button"), { dataset: { m: String(m) } }));
   const document = {
     getElementById: (id) => nodes.get(id) ?? null,
@@ -115,9 +117,11 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/correction\.js["'];?/m, "const $1 = correction;");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/profiles_ui\.js["'];?/m, "const $1 = profiles;");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/modes\/index\.js["'];?/m, "const $1 = modes;");
+  source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/tournaments\.js["'];?/m, "const $1 = tournaments;");
   const search = `?match=m1${requestTimeoutMs === null ? "" : `&request_timeout_ms=${requestTimeoutMs}`}`;
   const context = {
-    logic, board, correction, profiles, modes, document, location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
+    logic, board, correction, profiles, modes, tournaments, document,
+    location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
     window: { scrollTo() {} },
     URL, URLSearchParams, AbortController, WebSocket: Socket,
     history: { replaceState() {} },
@@ -137,6 +141,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
       }
       if (init.method === "POST" && postResponse) return postResponse(url, init);
       const data = url === "/api/live" ? live
+        : url.startsWith("/api/tournaments/by-match/") ? { tournament_id: null }
         : url === "/api/matches?unfinished=true" ? { matches: matchList }
         : init.method === "POST" ? { status: "ACCEPTED", state: matchState } : matchState;
       return { status: 200, json: async () => data };
