@@ -4,6 +4,7 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 `docs/archiv/TASKS-bis-2026-11-22.md`. Status: `OFFEN`, `VORBEREITET`, `IMPL`, `REVIEW`, `FERTIG`, `BLOCKIERT`.
 
 ## Aktiv
+- **HW2 Mi 02.12. abends** (nur nach „HW2 bereit“). Danach: Merge B, Paket R (Regelblätter freigegeben E-133: Status vorschau → freigegeben), Flake Profilstatistik-Browsertest.
 - **F3.11 (Stand 01.12. abends, PAUSE auf Nutzerwunsch):** A gemergt; B fertig auf Branch (Merge nach HW2); C Tests `0eeb88a`, Umsetzung offen; X (X01 freier Startwert 2–100001/Handicap) und D1/D1+/D2/D3 offen. Spezifikation `docs/pakete/F3.11-…md`.
 | ID | Ziel | Klasse | Abhängig | Status |
 |---|---|---|---|---|

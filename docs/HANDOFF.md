@@ -431,3 +431,13 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Codex-Wochenlimit bis 07.12. 12:49 (Session C `01a232f1-5c57-7420-bb22-fd96f6c934eb`). **Nutzerentscheidung offen:** warten oder Claude-Subagenten (E-77).
 - Wartet auf Nutzer: Regelblatt-Freigabe (`.local/berichte/Regelblaetter-Freigabe.html`), „HW2 bereit“ (Mi 02.12. abends, Checkliste `.local/hw2/checkliste.html`).
 - Berichte: `.local/berichte/Zwischenbericht-2026-12-01-abend.html`, Plan `.local/berichte/Plan-Ausbullen-Spieler-Turnier.html` (freigegeben).
+
+### Wiedereinstieg 02.12.2026 (neue Session) – HW2 heute abends mit dem Nutzer
+1. **Regelblätter:** alle 33 freigegeben (E-133). Paket R (Status vorschau → freigegeben) erst **nach** HW2.
+2. **HW2 vorbereiten:** Hauptlinie `feature/mvp-auto-x01` (Software komplett + F3.11 A `e268d53`) ist der Prüfstand; App-Suite `app6.txt` 3049/2 Flakes
+   (vorbestehend, nicht durch A), Node 514/0; Vision `vision2.txt` 4901/0. **Keine Merges bis HW2 vorbei.**
+3. **HW2 nur nach Nutzermeldung „HW2 bereit“**: Ablauf `docs/pakete/HW2-testsitzung.md`, Checkliste `.local/hw2/checkliste.html` (Teil A Start, B Live-501 mit
+   fester Prüfmenge SHA `69a017cc…`, C1–C10 neue Funktionen; Paket A Reihenfolge ist neu – beim Spielstart mit nutzen). Start `tools\Start-Live501.ps1 -Live`.
+   Ergebnisse mit Status `AKTUELLE_HARDWARE` und Datenreferenz dokumentieren; Rohaufnahmen nie ändern.
+4. **Nach HW2:** B mergen (`feature/f311b-ausbullen-auto` `003052a`, danach App-Suite), Paket R, Flake `test_profile_statistics_browser` stabilisieren,
+   dann C (Tests `0eeb88a`), X, D. Codex-Wochenlimit bis 07.12. 12:49 – Nutzerentscheidung offen: warten oder Claude-Subagenten (E-77).
