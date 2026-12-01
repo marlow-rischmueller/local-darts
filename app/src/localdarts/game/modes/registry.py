@@ -3,7 +3,7 @@
 from .base import ModeSpec, Rules
 from . import (
     around_the_clock, bobs_27, catch_40, checkout_training, count_up, cricket, fixed_checkout,
-    highscore, round_the_world, segment_training, target_training, x01,
+    halve_it, highscore, round_the_world, segment_training, shanghai, target_training, x01,
 )
 
 DEFAULT_MODE = x01.SPEC.rules_version
@@ -29,6 +29,9 @@ _MODES = {
         catch_40.SPEC,
         target_training.SPEC,
         fixed_checkout.SPEC,
+        shanghai.SPEC,
+        halve_it.HALVE_IT,
+        halve_it.BERMUDA,
     )
 }
 
