@@ -41,11 +41,11 @@ def test_training_previews_hide_unsupported_lineup_and_start_with_selected_optio
 
 def test_bull_choices_keep_separate_radio_selections_on_mode_switch(page, server):
     page.goto(server + "/")
-    page.wait("document.querySelector(\"#overview-modes button[data-mode='around-the-clock-v1']\")")
+    page.wait("!!document.querySelector(\"#overview-modes button[data-mode='around-the-clock-v1']\")")
     page.click("#overview-modes button[data-mode='around-the-clock-v1']")
     clock = "#start-around-the-clock-options input[type=radio]"
     bobs = "#start-bobs-27-options input[type=radio]"
-    page.wait(f"document.querySelector(\"{clock}[value='0']\")")
+    page.wait(f"!!document.querySelector(\"{clock}[value='0']\")")
     for mode, field, other in (("around-the-clock", clock, bobs), ("bobs-27", bobs, clock)):
         page.click(f"#new input[type=radio][value='{mode}-v1']")
         assert page.js(f"document.querySelector(\"{field}[value='1']\").checked")

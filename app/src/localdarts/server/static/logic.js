@@ -107,6 +107,7 @@ function turnStatusFor(s, previous, live, capabilities, display) {
     return status("Board leer? Bitte alle Darts ziehen.", `${reason}${removalHint}`);
   }
 
+  if (display.turn_instruction) return status(display.turn_instruction);
   const darts = (s.darts || []).filter((d) => d.visit_id === s.current_visit_id && !d.removed);
   if (display.provisional || darts.length >= 3 || phase === "VORLAEUFIG_GESPERRT") {
     const result = display.provisional ? `${display.provisional.text}. ` : "";

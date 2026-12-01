@@ -193,7 +193,6 @@ class GameState:
         visit = self.current
         visit.closed = True
         visit.won = visit.goal_reached
-        visit.confirmed_turn_outcome = visit.turn_outcome
         self.may_resume = False
         if data["via"] == VIA_MANUAL_NEXT:
             self.armed = False  # EVT-09: Next ist kein Boardnachweis
@@ -243,8 +242,7 @@ class GameState:
                 self._before_current = scoreboard.copy()
             scoreboard.play(visit)
             if reconcile and visit.closed:
-                if (visit.goal_reached != visit.won
-                        or visit.turn_outcome != visit.confirmed_turn_outcome):
+                if visit.goal_reached != visit.won:
                     self._reconcile(index, visit)
                 elif visit.visit_id in self.conflicts:
                     self.conflicts.remove(visit.visit_id)  # Widerspruch durch Korrektur aufgelöst
@@ -266,9 +264,7 @@ class GameState:
             self.conflicts.append(visit.visit_id)  # EVT-13: Legs bleiben der letzte Stand
             return
         del self.visits[index + 1 :]  # F-7a: Folgevisits ohne Darts entfallen
-        if visit.goal_reached != visit.won:
-            visit.closed = visit.won = visit.goal_reached
-        visit.confirmed_turn_outcome = visit.turn_outcome
+        visit.closed = visit.won = visit.goal_reached
 
     def status(self) -> MatchStatus:
         if self.aborted:
