@@ -1,4 +1,4 @@
-"""Cricket Standard, Cut-Throat und No Score mit gemeinsamem Markestand."""
+"""Cricket-Varianten mit gemeinsamer Wertung für Marks und Punkte."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from copy import copy
 from dataclasses import replace
 from enum import Enum
 from functools import partial
+from hashlib import sha256
 from typing import Self, TYPE_CHECKING
 
 from .base import ConfigField, FinishExample, ModeSpec, RulesView, STATS_VERSION, Visit, counted_darts
@@ -15,9 +16,12 @@ if TYPE_CHECKING:
 
 
 _TARGETS = (15, 16, 17, 18, 19, 20, 25)
+_TACTICS_TARGETS = (*range(10, 21), 25)
 _CLOSED = 3
 _MIN_PLAYERS = 2
 _ROUND_LIMIT = ConfigField("rounds", "Rundenlimit", 20, minimum=5, maximum=50)
+_TARGET_COUNT = ConfigField("target_count", "Anzahl Zahlen", 6, minimum=3, maximum=10)
+_INCLUDE_BULL = ConfigField("include_bull", "Bull als Ziel", 1, ((0, "Ohne Bull"), (1, "Mit Bull")))
 
 
 class _Scoring(Enum):
@@ -29,13 +33,16 @@ class _Scoring(Enum):
 class CricketRules:
     reopen_on_correction = True
 
-    def __init__(self, config: MatchConfig, *, scoring: _Scoring) -> None:
+    def __init__(self, config: MatchConfig, *, scoring: _Scoring, targets: tuple[int, ...] = _TARGETS,
+                 hidden: bool = False) -> None:
         if len(config.players) < _MIN_PLAYERS:
             raise ValueError(f"{config.spec.name} benötigt mindestens {_MIN_PLAYERS} Spieler")
         self.config = config
         self.scoring = scoring
+        self.targets = targets
+        self.hidden = hidden
         self.round_limit = config.options.get("rounds")
-        self.marks = {name: dict.fromkeys(_TARGETS, 0) for name in config.players}
+        self.marks = {name: dict.fromkeys(targets, 0) for name in config.players}
         self.scores = dict.fromkeys(config.players, 0)
         self.turn = 0
         self.active_player = config.players[0]
@@ -97,7 +104,7 @@ class CricketRules:
             slot += int(not dart.removed)
             voided = visit.stopped and not dart.removed
             marks, points = 0, 0
-            if not (dart.removed or voided) and dart.segment.base in _TARGETS:
+            if not (dart.removed or voided) and dart.segment.base in self.targets:
                 marks, points = self._apply_hit(player, dart.segment.base, dart.segment.multiplier)
                 self.pending_winner = self._winner_by_closing()
                 visit.stopped = self.pending_winner is not None
@@ -128,14 +135,20 @@ class CricketRules:
         provisional = None
         if show_hint and self.pending_winner is not None:
             provisional = {"kind": "CRICKET_CHECKOUT", "text": f"{self.pending_winner} erfüllt die Siegbedingung"}
+        visible = self.targets
+        if self.hidden:
+            # Der erste gültige Treffer erzeugt Marks. Korrekturen können ihn wieder aus der Wertung nehmen.
+            visible = tuple(target for target in self.targets
+                            if any(marks[target] for marks in self.marks.values()))
+        labels = tuple((target, "Bull" if target == 25 else str(target)) for target in visible)
+        placeholders = ["?"] * (len(self.targets) - len(visible))
         return RulesView(
             scores=self.scores.copy(),
             presentation={
                 "cards": {
                     name: {
                         "value": self.scores[name],
-                        "detail": " · ".join(f"{'Bull' if target == 25 else target}: {marks}"
-                                             for target, marks in targets.items()),
+                        "detail": " · ".join([f"{label}: {targets[target]}" for target, label in labels] + placeholders),
                     }
                     for name, targets in self.marks.items()
                 },
@@ -151,6 +164,15 @@ class CricketRules:
                 "stats_columns": [["Spieler", "name"], ["Marks", "marks"], ["Punkte", "points"], ["Darts", "darts"]],
             },
         )
+
+
+def _random_rules(config: MatchConfig, *, hidden: bool = False) -> CricketRules:
+    # Stabile Reihenfolge ohne Zustand eines Zufallsgenerators, auch bei Replay und Wiederherstellung.
+    ranked = sorted(range(1, 21), key=lambda number: sha256(f"{number}:{config.match_id}".encode("utf-8")).digest())
+    targets = tuple(sorted(ranked[:config.options["target_count"]]))
+    if config.options["include_bull"]:
+        targets += (25,)
+    return CricketRules(config, scoring=_Scoring.STANDARD, targets=targets, hidden=hidden)
 
 
 def match_statistics(state, **_options) -> dict:
@@ -175,10 +197,19 @@ class _CricketSpec(ModeSpec):
         return {**super().describe(), "minimum_players": _MIN_PLAYERS}
 
 
+_MARKS = ("Single, Double und Triple geben 1, 2 und 3 Marks. "
+          "Single Bull gibt 1 Mark, Bull 2 Marks. Bei 3 Marks ist ein Ziel geschlossen.")
 _HELP = (
     ("Ablauf", "Zwei bis vier Einzelspieler werfen reihum. Eine Aufnahme umfasst bis zu drei Darts."),
-    ("Marks", "15 bis 20 und Bull sind die Ziele. Single, Double und Triple geben 1, 2 und 3 Marks. "
-              "Single Bull gibt 1 Mark, Bull 2 Marks. Bei 3 Marks ist ein Ziel geschlossen."),
+    ("Marks", f"15 bis 20 und Bull sind die Ziele. {_MARKS}"),
+)
+_STANDARD_SCORING_HELP = (
+    ("Punkte", "Überzählige Marks auf einem eigenen geschlossenen Ziel zählen für den Werfer, "
+               "solange das Ziel bei mindestens einem Gegner offen ist."),
+    ("Sieg", "Alle Ziele schließen und mindestens so viele Punkte wie jeder Gegner haben. "
+             "Der Sieg gilt mit der Bestätigung der Aufnahme."),
+    ("Rundenlimit", "Nach {rounds} Runden gewinnt die höchste Punktzahl, dann die höhere Anzahl Marks. "
+                    "Bei erneutem Gleichstand endet die Partie unentschieden."),
 )
 _FINISH = FinishExample((("T15", "T16", "T17"), (), ("T18", "T19", "T20"), (), ("D25", "S25")))
 
@@ -197,12 +228,7 @@ def _spec(scoring: _Scoring, form_id: str, name: str, help_sections: tuple[tuple
 
 STANDARD = _spec(
     _Scoring.STANDARD, "cricket-standard", "Cricket Standard",
-    (("Punkte", "Überzählige Marks auf einem eigenen geschlossenen Ziel zählen für den Werfer, "
-                "solange das Ziel bei mindestens einem Gegner offen ist."),
-     ("Sieg", "Alle Ziele schließen und mindestens so viele Punkte wie jeder Gegner haben. "
-              "Der Sieg gilt mit der Bestätigung der Aufnahme."),
-     ("Rundenlimit", "Nach {rounds} Runden gewinnt die höchste Punktzahl, dann die höhere Anzahl Marks. "
-                     "Bei erneutem Gleichstand endet die Partie unentschieden.")),
+    _STANDARD_SCORING_HELP,
     "D20 und T20 schließen die 20 und bringen 40 Punkte, solange die 20 bei einem Gegner offen ist.",
 )
 CUT_THROAT = _spec(
@@ -220,4 +246,39 @@ NO_SCORE = _spec(
     (("Sieg", "Wer zuerst alle Ziele schließt, gewinnt mit Bestätigung der Aufnahme. "
               "Es gibt keine Punkte und kein Rundenlimit."),),
     "D20 und T20 schließen die 20 mit einem Mark des T20. Die übrigen zwei Marks verfallen.",
+)
+
+
+def _standard_help(targets: str) -> tuple[tuple[str, str], ...]:
+    return (_HELP[0], ("Ziele", targets), ("Marks", _MARKS), *_STANDARD_SCORING_HELP)
+
+
+TACTICS = replace(
+    STANDARD, rules_version="cricket-tactics-v1", name="Cricket Tactics", form_id="cricket-tactics",
+    rules=partial(CricketRules, scoring=_Scoring.STANDARD, targets=_TACTICS_TARGETS),
+    help_sections=_standard_help("10 bis 20 und Bull sind die Ziele."),
+    help_example=("T10 und D10 schließen die 10 und bringen 20 Punkte, solange die 10 bei einem Gegner offen ist.",),
+    finish_example=FinishExample((("T10", "T11", "T12"), (), ("T13", "T14", "T15"), (),
+                                  ("T16", "T17", "T18"), (), ("T19", "T20", "D25"), (), ("S25",))),
+)
+_RANDOM_TARGET_HELP = ("Alle spielen auf denselben {target_count} zufälligen Zahlen von 1 bis 20. "
+                       "Die Bull-Option legt fest, ob Bull dazugehört.")
+RANDOM = replace(
+    STANDARD, rules_version="cricket-random-v1", name="Cricket Random", form_id="cricket-random",
+    fields=(_ROUND_LIMIT, _TARGET_COUNT, _INCLUDE_BULL), summary=("rounds", "target_count", "include_bull"),
+    rules=_random_rules,
+    help_sections=_standard_help(f"{_RANDOM_TARGET_HELP} Die Spielerkarten zeigen die Ziele ab Spielbeginn."),
+    help_example=("Gehört die 19 zum Zielset, schließen T19 und D19 die 19 und bringen 38 Punkte, "
+                  "solange sie bei einem Gegner offen ist.",),
+    # Die Vertragsbeispiele starten mit Match-ID „mode-contract“.
+    finish_example=FinishExample((("T1", "T2", "T7"), (), ("T9", "T13", "T20"), (), ("D25", "S25"))),
+)
+HIDDEN = replace(
+    RANDOM, rules_version="cricket-hidden-v1", name="Cricket Hidden", form_id="cricket-hidden",
+    rules=partial(_random_rules, hidden=True),
+    help_sections=_standard_help(
+        f"{_RANDOM_TARGET_HELP} Jedes Ziel erscheint als „?“, bis ein gültiger Treffer es für alle aufdeckt. "
+        "Entfällt durch eine Korrektur der letzte gültige Treffer, wird das Ziel wieder verdeckt."
+    ),
+    help_example=("Gehört die 19 zum Zielset, deckt T19 sie auf und schreibt dem Werfer sofort 3 Marks gut.",),
 )
