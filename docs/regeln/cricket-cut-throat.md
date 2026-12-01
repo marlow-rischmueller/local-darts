@@ -11,7 +11,7 @@ Regelversion `cricket-cut-throat-v1`. Bis zur Nutzerfreigabe erscheint der Modus
 
 ## Spielende und Korrektur
 
-- Wer alle Ziele geschlossen und höchstens so viele Punkte wie jeder Gegner hat, gewinnt mit Bestätigung der Aufnahme. Sobald ein Dart diese Bedingung erfüllt, ist die Aufnahme gesperrt. Der Sieg kann auch während einer gegnerischen Aufnahme vorbereitet werden, wenn Strafpunkte die Rangfolge ändern.
+- Wer alle Ziele geschlossen und höchstens so viele Punkte wie jeder Gegner hat, gewinnt mit Bestätigung der Aufnahme. Sobald ein Dart diese Bedingung erfüllt, ist die Aufnahme gesperrt. Der Sieg kann auch während einer gegnerischen Aufnahme vorbereitet werden, wenn Strafpunkte die Rangfolge ändern. Erfüllen durch denselben Dart mehrere Spieler die Bedingung, gewinnt der Spieler, der in der Wurfreihenfolge zuerst kommt (Vorschlag, zur Freigabe).
 - Das Rundenlimit beträgt standardmäßig 20, einstellbar von 5 bis 50 vollständigen Runden. Nach der letzten Bestätigung gewinnt die niedrigste Punktzahl, bei Gleichstand die höhere Summe der Marks. Bleibt Gleichstand, endet das Spiel unentschieden.
 - Eine Feldkorrektur berechnet neu, für wen Ziele offen waren und wem spätere Darts Punkte geben. Sie kann die letzte Aufnahme nach Spielende zur erneuten Bestätigung öffnen. Bei einem vorgezogenen Sieg in einer bereits bestätigten Aufnahme bleiben die Folgeaufnahmen samt Wurfreihenfolge und Spielerzuordnung erhalten. Darts nach dem Siegtreffer werden entwertet. Nach einem Serverneustart gilt die bestehende Einschränkung für bereits beendete Spiele.
 
