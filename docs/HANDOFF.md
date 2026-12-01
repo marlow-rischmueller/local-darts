@@ -396,3 +396,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.10g Turnier integriert **`b7ca02e`** (E-122, Schema 4). Nächstes: Suiten vor HW2 (wegen Schemawechsel), dann F3.10h Statistik.
 - Vor Schema 4: Sicherungskopie Live-DB (Schema 3) `%USERPROFILE%\LocalDartsData\snapshots\live501-app-vor-schema4-2026-12-01` (SHA256 daddf4dc…, integrity ok). App-Suite nach `b7ca02e` läuft.
 - Verifikation `c3117fc` (Schema 4): App 2934 bestanden/4 Skip/1 rot → `test_real_old_database_copy…` erwartete Live-DB v2 (seit 30.11. v3, vorher wegen SCHEMA_VERSION 3 übersprungen); Test prüft jetzt auch v3→v4 inkl. Profile, 25/25 grün. Node 507/0. (`.local/verify-hw2/app2.txt`)
+- F3.10h1 Statistik: Codex-Session `01a23116-912f-70d3-ad3a-417fd7baccd1`, Test-Commit `8335816`, Umsetzung uncommittet im Worktree f310c; 5h-Limit bis 14:03 → Fortsetzung derselben Session (Browsertests seriell, committen).
