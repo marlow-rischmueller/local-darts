@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from localdarts.game import MatchConfig, EventType, MatchStatus
+from localdarts.game import MatchConfig, EventType
 from localdarts.game.modes.base import ModeSpec
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.game.events import thaw
@@ -30,21 +30,6 @@ def _game_from_events(events) -> GameState:
     for event in events:
         game.apply(event)
     return game
-
-
-def profile_statistics(store, profile_id: str) -> dict:
-    aggregate = mode_for(DEFAULT_MODE).profile_statistics
-    if aggregate is None:
-        return {"profile_id": profile_id}
-
-    def rows(reader):
-        for match_id, player in reader.profile_matches(profile_id):
-            game = _game_from_events(reader.load_events(match_id))
-            if game.config.spec.profile_statistics is aggregate and game.status() is MatchStatus.BEENDET:
-                yield match_statistics(game, include_first9_totals=True)["match"][player]
-
-    with store.read_snapshot() as reader:
-        return {"profile_id": profile_id, **aggregate(rows(reader))}
 
 
 def _statistics(game, events) -> dict:

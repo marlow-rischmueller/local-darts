@@ -1,5 +1,6 @@
 import { orderBullOffLineup } from "./bull-off.js";
 import { openBullOff } from "./bull-off-ui.js";
+import { createProfileStatsUI } from "./profile_stats_ui.js";
 import { modeLabel } from "./modes/index.js";
 import { legacySummary, readLegacyRules, writeLegacyRules } from "./modes/x01.js";
 
@@ -156,6 +157,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   let modesRequest = null;
   let teamNames = TEAM_KEYS.map((key) => `Team ${key}`);
   let bullOff = null;
+  const statistics = createProfileStatsUI({ $, api, el, show, loadModes, modes: () => [...catalog.values()] });
   // Unverändert übernommene Gastplätze behalten den gespeicherten Namen, auch wenn er leer ist.
   const savedGuests = new Map();
 
@@ -306,6 +308,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
       writeRules(editForm, row.prefs);
     }
     syncRuleOptions(editForm);
+    $("profile-stats-open").hidden = !row;
     $("profile-archive").hidden = !row;
     $("profile-archive").classList.toggle("danger", Boolean(row && !row.archived));
     $("profile-archive").textContent = row?.archived ? "Reaktivieren" : "Archivieren";
@@ -323,6 +326,7 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
   function setEditBusy(value) {
     editBusy = value;
     editor.disabled = value;
+    $("profile-stats-open").disabled = value;
     $("profile-fields").disabled = value || !icons.size;
   }
 
@@ -585,6 +589,10 @@ export function createProfileUI({ $, api, el, show, enterMatch }) {
     $("start-preferred").addEventListener("click", () => start("preferred"));
     $("profiles-open").addEventListener("click", openEditor);
     $("profiles-close").addEventListener("click", () => $("profiles-dialog").close());
+    $("profile-stats-open").addEventListener("click", () => {
+      const row = profiles.get(editor.value);
+      if (row) statistics.open(row);
+    });
     editor.addEventListener("change", () => { editNotice(""); showEditProfile(); });
     editForm.addEventListener("change", (event) => {
       if (event.target.name === "rules_version") syncRuleOptions(editForm);

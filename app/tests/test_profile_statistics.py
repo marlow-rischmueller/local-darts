@@ -92,7 +92,7 @@ def test_x01_formulas_from_corrected_visits(client, history):
     assert x01["average"] == 93.41
     assert x01["first9_average"] == 90.23
     assert x01["single_dart_averages"] == {"1": 33.2, "2": 32, "3": 27.89}
-    assert x01["average_to_170"] == 129.6
+    assert x01["average_to_170"] == 135.6  # 3 × (180 + 140 + 132) / (3 + 3 + 4)
     assert (x01["darts_per_leg"], x01["best_leg_darts"], x01["worst_leg_darts"]) == (9.67, 8, 12)
     assert (x01["legs_won"], x01["checkout_chances"], x01["checkout_rate"]) == (3, 5, 0.6)
     assert x01["highest_finish"] == 121
@@ -155,7 +155,7 @@ def test_time_filter_uses_finish_in_utc_and_supports_whole_days(client, history)
     assert stats(client, history, **{"to": "", "from": ""})["totals"]["matches"] == 2
     empty = stats(client, history, **{"from": "1970-01-02"})
     assert empty["totals"]["matches"] == 0 and empty["modes"] == {}
-    assert stats(client, history, mode="cricket-v1")["totals"]["matches"] == 0
+    assert stats(client, history, mode="cricket-standard-v1")["totals"]["matches"] == 0
 
 
 @pytest.mark.parametrize("query", [
