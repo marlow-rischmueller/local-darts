@@ -124,3 +124,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 01.12.: Worktree/Branch `f310a`/`feature/f310a-rules` nach Merge entfernt (Restordner ggf. vom Nutzer löschbar).
 - 01.12.: Worktree/Branch `u3`/`feature/u3-produktreife` nach Merge entfernt (Restordner ggf. vom Nutzer löschbar).
 - 01.12.: Worktree/Branch `f310b`/`feature/f310b-training` nach Merge entfernt (Restordner ggf. vom Nutzer löschbar).
+- 01.12.: Worktree/Branch `hw2t`/`feature/hw2-auswertung` nach Merge entfernt.
