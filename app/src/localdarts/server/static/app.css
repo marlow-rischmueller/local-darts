@@ -341,6 +341,7 @@ body:has(#overview:not([hidden])) #header-settings :is(#rules-open, #display-ope
 .players[data-count="4"] .name { font-size: 1em; }
 .players[data-count="4"] .rest { font-size: clamp(2em, 5vmin, 2.8em); }
 .legs { color: var(--dim); font-size: .8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.legs.wrap { white-space: normal; }
 .checkout { grid-column: 1 / -1; color: var(--accent); font-size: 1.15em; font-weight: 750; }
 
 #board-panel {
