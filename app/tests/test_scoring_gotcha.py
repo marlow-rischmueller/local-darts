@@ -7,7 +7,7 @@ import pytest
 from helpers import GameDriver
 from localdarts.game import Match, MatchConfig, MatchStatus, VisitPhase
 from localdarts.storage import EventStore, GameSession
-from test_server_support import SAME, client, clock  # noqa: F401
+from test_server_support import SAME, client, clock, command, dart, new_match, next_visit, ok  # noqa: F401
 
 
 MODE = "gotcha-v1"
@@ -45,6 +45,22 @@ def test_bust_reverts_whole_visit_including_opponent_effects(mode, reset_to):
     assert game.view.scores == {"A": 87, "B": reset_to}
     assert not any(d.voided for d in game.visit_darts())
     assert game.view.presentation["visit_points"] == 76
+
+
+@pytest.mark.parametrize("mode", [MODE, "elimination-v1"])
+def test_statistics_count_through_bust_without_adding_points(client, mode):
+    match_id = new_match(client, players=["A", "B"], rules_version=mode, target_score=101)["match_id"]
+    first = ok(dart(client, match_id, "S20"))["darts"][0]
+    ok(dart(client, match_id, "T20"))
+    ok(dart(client, match_id, "T20"))
+    confirmed = ok(next_visit(client, match_id))
+    stats_url = f"/api/matches/{match_id}/stats"
+    assert client.get(stats_url).json()["match"]["A"] == {"points": 0, "darts": 3}
+
+    corrected = ok(command(client, match_id, "correct_dart", dart_id=first["dart_id"],
+                           base_revision=confirmed["revision"], segment="T20"))
+    assert corrected["darts"][-1]["voided"]
+    assert client.get(stats_url).json()["match"]["A"] == {"points": 0, "darts": 2}
 
 
 def test_exact_goal_locks_until_confirmed_and_correction_reopens():
