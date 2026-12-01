@@ -58,6 +58,49 @@ def test_bull_choices_keep_separate_radio_selections_on_mode_switch(page, server
     assert page.js(f"document.querySelector(\"{bobs}[value='0']\").checked")
 
 
+def test_round_the_world_bull_radio_is_unique_by_mode_and_field(page, server):
+    page.goto(server + "/")
+    world_mode = "#overview-modes button[data-mode='round-the-world-v1']"
+    page.wait(f"document.querySelector(\"{world_mode}\")?.textContent.includes('Vorschau')")
+    page.click(world_mode)
+    world = "#start-round-the-world-options input[type=radio]"
+    clock = "#start-around-the-clock-options input[type=radio]"
+    page.wait(f"!!document.querySelector(\"{world}[value='1']\")")
+    assert page.js(f"""
+        new Set(["{world}[value='1']", "{clock}[value='1']", "{clock}[value='ANY']"]
+          .map(selector => document.querySelector(selector).name)).size
+    """) == 3
+    page.click(f"{world}[value='0']")
+    page.click("#new input[type=radio][value='around-the-clock-v1']")
+    assert page.js(f"document.querySelector(\"{clock}[value='1']\").checked")
+    page.click("#new input[type=radio][value='round-the-world-v1']")
+    assert page.js(f"document.querySelector(\"{world}[value='0']\").checked")
+    page.click("#start-play")
+    page.wait("!document.querySelector('#game').hidden")
+    assert page.js("document.querySelector('#players .active .checkout').textContent") == "Ziel: 1"
+    assert "Runde 1 von 20" in page.js("document.querySelector('#turn-technical').textContent")
+
+
+def test_checkout_previews_share_attempt_option_and_render_hint(page, server):
+    page.goto(server + "/")
+    for mode in ("checkout-121", "random-checkout", "finish-170"):
+        button = f"#overview-modes button[data-mode='{mode}-v1']"
+        page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')")
+        page.click(button)
+        group = f"#start-{mode}-options"
+        page.wait(f"!document.querySelector('{group}').hidden")
+        assert page.js(f"document.querySelector('{group} [name=attempts]').value") == "10"
+        assert page.js("document.querySelector('#team-mode').closest('.team-toggle').hidden")
+        if mode != "finish-170":
+            page.js(f"document.querySelector('{group} [name=attempts]').value = '50'")
+            page.click("#setup-back")
+    page.js("document.querySelector('#start-finish-170-options [name=attempts]').value = '1'")
+    page.click("#start-play")
+    page.wait("!document.querySelector('#game').hidden")
+    assert page.js("document.querySelector('#players .active .checkout').dataset.checkout") == "T20 T20 D25"
+    assert "Versuch 1 von 1" in page.js("document.querySelector('#turn-technical').textContent")
+
+
 def test_shutdown_sheet_cancel_then_exit(page, tmp_path):
     proc, base = start_server(tmp_path / "data")
     try:
