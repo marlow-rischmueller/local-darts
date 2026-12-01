@@ -298,6 +298,17 @@ class _MatchReader:
     def profile_matches(self, profile_id: str) -> list[tuple[str, str]]:
         return self._read(profiles.MATCH_LINKS + " ORDER BY m.rowid", (profile_id,))
 
+    def recent_terminal_profile_matches(self, profile_id: str, limit: int) -> list[tuple[str, str]]:
+        return self._read(profiles.MATCH_LINKS + """
+            AND EXISTS (
+                SELECT 1 FROM schema_meta AS finished
+                WHERE finished.key = ? || m.match_id AND finished.value = CAST(
+                    (SELECT MAX(seq) FROM events WHERE match_id = m.match_id) AS TEXT
+                )
+            )
+            ORDER BY m.rowid DESC LIMIT ?
+            """, (profile_id, _FINISHED_MATCH_PREFIX, limit))
+
 
 class EventStore:
     """Eine Verbindung, ein Lock: sicher für gemeinsamen Zugriff mehrerer Threads."""
