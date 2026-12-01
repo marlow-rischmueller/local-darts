@@ -21,6 +21,38 @@ def test_overview_opens_setup_and_lists_server_modes(page, server):
     page.wait("!document.querySelector('#start').hidden")
 
 
+def test_exercise_previews_keep_form_groups_and_options_independent(page, server):
+    page.goto(server + "/")
+    target_mode = "#overview-modes button[data-mode='target-training-v1']"
+    page.wait(f"document.querySelector(\"{target_mode}\")?.textContent.includes('Vorschau')")
+    page.click(target_mode)
+    target = "#start-target-training-options"
+    highscore = "#start-highscore-options"
+    checkout = "#start-checkout-training-options"
+    page.wait(f"!document.querySelector('{target}').hidden")
+    assert page.js("""
+        document.querySelector('#new input[type=radio][value="target-training-v1"]').name !==
+        document.querySelector('#profile-form input[type=radio][value="target-training-v1"]').name
+    """)
+    page.js(f"document.querySelector('{target} input[name=targets]').value = '7, Bull'")
+    for mode, group, field, default in (
+        ("catch-40", "#start-catch-40-options", None, None),
+        ("highscore", highscore, "rounds", "10"),
+        ("checkout-training", checkout, "checkout_start", "170"),
+    ):
+        page.click(f"#new input[type=radio][value='{mode}-v1']")
+        assert page.js(f"!document.querySelector('{group}').hidden")
+        if field:
+            assert page.js(f"document.querySelector('{group} input[name={field}]').value") == default
+        assert page.js("document.querySelector('#team-mode').closest('.team-toggle').hidden")
+
+    page.click("#new input[type=radio][value='target-training-v1']")
+    assert page.js(f"document.querySelector('{target} input[name=targets]').value") == "7, Bull"
+    page.click("#start-play")
+    page.wait("!document.querySelector('#game').hidden")
+    assert page.js("document.querySelector('#players .active .checkout').textContent") == "Ziel: 7"
+
+
 def test_training_previews_hide_unsupported_lineup_and_start_with_selected_options(page, server):
     page.goto(server + "/")
     for mode in ("around-the-clock", "bobs-27", "segment-training"):
