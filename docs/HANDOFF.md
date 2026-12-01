@@ -413,3 +413,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.11 B: Codex `01a232bc-8b80-7b33-a3a0-1191d4176e0c` Tests `4b018aa`, Umsetzung uncommittet im Worktree f310c; 5h-Limit → Fortsetzung 19:08 automatisch (`.local/reviews/f311b-impl-1b.*`).
 - E-130: A gemergt **`e268d53`**; B-Merge nur bei Review ok + grünen Suiten bis Mi 12:00. Vor HW2 App-Suite auf finalem Stand nötig.
 - F3.11 B umgesetzt `4b018aa`/`b88bde1`/`c9088b9`/`c1f6b0f` (Codex `01a232bc-…`, Tests laut Codex grün). Review 1 läuft (`.local/reviews/f311b-review-1.*`).
+- F3.11 B Review 1 `01a232d8-4692-7903-9857-5ff581cf06b6`: nein (B1 Reopen-Sperre nach Ausbullen-Abbruch, B2 Kamerabindung nach Wiederöffnen); R1 Browserentwurf, R2 Client-Vertrauen, R3 RULE-004. Nachbesserung läuft (`f311b-impl-2`).
