@@ -15,9 +15,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
+from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.profile_fields import profile_rule_data
 
-from . import profiles, tournaments
+from . import ghosts, profiles, tournaments
 
 SCHEMA_VERSION = 4  # v4 (F3.10g): Turniere und Partieverknüpfungen
 # Invariante I-S: Nur diese Versionen werden geöffnet, gesichert und geprüft, und zwar vor jeder Änderung.
@@ -296,6 +297,17 @@ class _MatchReader:
 
     def profile_matches(self, profile_id: str) -> list[tuple[str, str]]:
         return self._read(profiles.MATCH_LINKS + " ORDER BY m.rowid", (profile_id,))
+
+    def recent_terminal_profile_matches(self, profile_id: str, limit: int) -> list[tuple[str, str]]:
+        return self._read(profiles.MATCH_LINKS + """
+            AND EXISTS (
+                SELECT 1 FROM schema_meta AS finished
+                WHERE finished.key = ? || m.match_id AND finished.value = CAST(
+                    (SELECT MAX(seq) FROM events WHERE match_id = m.match_id) AS TEXT
+                )
+            )
+            ORDER BY m.rowid DESC LIMIT ?
+            """, (profile_id, _FINISHED_MATCH_PREFIX, limit))
 
 
 class EventStore:
@@ -629,25 +641,43 @@ class EventStore:
 
     def lineup_config(self, match_id: str, slots: Sequence[tuple[int, str | None, str | None]],
                       rules: dict, *, use_profile_prefs: bool, bots_by_slot: dict[int, dict[str, int]],
+                      ghosts_by_slot: dict[int, tuple[str, int]] | None = None,
                       teams: list[dict] | None = None) -> MatchConfig:
         with self._lock:
+            ghost_slots = ghosts_by_slot or {}
             assignments, preferred = profiles.resolve_lineup(
-                self._db(), [place for place in slots if place[0] not in bots_by_slot],
+                self._db(), [place for place in slots if place[0] not in bots_by_slot and place[0] not in ghost_slots],
             )
             if use_profile_prefs and preferred is None:
                 raise ValueError("Für Profilregeln ist ein Profil erforderlich")
+            rules = profile_rule_data(preferred) if use_profile_prefs else rules
+            bot_places = {slot: (f"Bot {bot['level']}", bot) for slot, bot in bots_by_slot.items()}
+            if ghost_slots:
+                version = rules.get("rules_version", DEFAULT_MODE)
+                if version != DEFAULT_MODE:
+                    raise ValueError("Ghosts werden nur in X01 unterstützt")
+                options = mode_for(version).validate({key: value for key, value in rules.items() if key != "rules_version"})
+                reader = _MatchReader(self._read, self._lock)
+                for slot, (profile_id, limit) in sorted(ghost_slots.items()):
+                    name, _ = profiles.active_profile(self._db(), profile_id, slot)
+                    legs = ghosts.select_legs(reader, profile_id, options, limit)
+                    if not legs:
+                        raise ghosts.NoMatchingGhostLeg(
+                            f"Für Ghost von {name} gibt es kein passendes gewonnenes Leg mit diesem Startwert und diesen Ein-/Ausgangsregeln."
+                        )
+                    bot_places[slot] = (f"Ghost von {name}", {"profile_id": profile_id, "limit": limit, "legs": legs})
             bots = {}
-            if bots_by_slot:
+            if bot_places:
                 reserved = set(assignments)
                 humans = iter(assignments.items())
                 assignments = {}
                 for slot, _, _ in sorted(slots):
-                    bot = bots_by_slot.get(slot)
-                    if bot is None:
+                    if slot not in bot_places:
                         name, profile_id = next(humans)
                         assignments[name] = profile_id
                         continue
-                    label = name = f"Bot {bot['level']}"
+                    label, bot = bot_places[slot]
+                    name = label
                     suffix = 2
                     while name in reserved:
                         name = f"{label} ({suffix})"
@@ -656,7 +686,7 @@ class EventStore:
                     assignments[name] = None
                     bots[name] = bot
             data = {
-                **(profile_rule_data(preferred) if use_profile_prefs else rules),
+                **rules,
                 "match_id": match_id, "players": tuple(assignments), "profiles": assignments,
                 "bots": bots or None,
             }

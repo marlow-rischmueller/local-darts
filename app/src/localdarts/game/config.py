@@ -4,8 +4,9 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from .dart import parse_segment
 from .events import FrozenMapping, freeze, thaw
-from .modes.base import ModeSpec
+from .modes.base import ModeSpec, SLOTS_PER_VISIT
 from .modes.registry import DEFAULT_MODE, mode_for
 from .modes.x01 import START_SCORES, InRule, OutRule  # bisherige öffentliche Importe
 
@@ -14,6 +15,9 @@ MAX_TEAMS = 4
 MAX_TEAM_SIZE = 2
 MAX_TEAM_PLAYERS = MAX_TEAMS * MAX_TEAM_SIZE
 BOT_LEVELS = tuple(range(20, 101, 10))
+MAX_GHOST_LEGS = 5
+MAX_GHOST_DARTS_PER_LEG = 60
+MAX_GHOST_VISITS_PER_LEG = 60
 PROFILE_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _PROFILE_UUID = re.compile(PROFILE_ID_PATTERN)
 
@@ -22,13 +26,36 @@ def is_profile_id(value: object) -> bool:
     return isinstance(value, str) and _PROFILE_UUID.fullmatch(value) is not None
 
 
+def _validate_ghost(bot: Mapping) -> None:
+    limit, legs = bot["limit"], bot["legs"]
+    if (not is_profile_id(bot["profile_id"]) or type(limit) is not int
+            or not isinstance(legs, (list, tuple)) or not 1 <= len(legs) <= limit <= MAX_GHOST_LEGS):
+        raise ValueError("Ungültige Ghost-Quelle")
+    for leg in legs:
+        if (not isinstance(leg, Mapping) or leg.keys() != {"match_id", "leg", "visits"}
+                or not isinstance(leg["match_id"], str) or not leg["match_id"]
+                or type(leg["leg"]) is not int or leg["leg"] < 1):
+            raise ValueError("Ungültige Herkunft des Ghost-Legs")
+        visits = leg["visits"]
+        if not isinstance(visits, (list, tuple)) or not 1 <= len(visits) <= MAX_GHOST_VISITS_PER_LEG or not visits[-1]:
+            raise ValueError("Ghost benötigt ein vollständiges Quell-Leg")
+        for visit in visits:
+            if (not isinstance(visit, (list, tuple)) or len(visit) > SLOTS_PER_VISIT
+                    or any(not isinstance(code, str) for code in visit)):
+                raise ValueError("Ungültige Aufnahme im Ghost-Leg")
+            for code in visit:
+                parse_segment(code)
+        if sum(map(len, visits)) > MAX_GHOST_DARTS_PER_LEG:
+            raise ValueError("Zu viele Darts im Ghost-Leg")
+
+
 @dataclass(frozen=True, init=False)
 class MatchConfig:
     match_id: str
     players: tuple[str, ...]
     rules_version: str
     profiles: Mapping[str, str | None] | None
-    bots: Mapping[str, Mapping[str, int]] | None
+    bots: Mapping[str, Mapping] | None
     teams: Sequence[Mapping] | None
     options: Mapping
 
@@ -81,6 +108,11 @@ class MatchConfig:
             for name, bot in self.bots.items():
                 if self.profiles and self.profiles[name] is not None:
                     raise ValueError("Bot kann kein Spielerprofil verwenden")
+                if isinstance(bot, Mapping) and bot.keys() == {"profile_id", "limit", "legs"}:
+                    if self.rules_version != DEFAULT_MODE:
+                        raise ValueError("Ghosts werden nur in X01 unterstützt")
+                    _validate_ghost(bot)
+                    continue
                 if not isinstance(bot, Mapping) or bot.keys() != {"level", "seed"}:
                     raise ValueError("Bot benötigt Stufe und Seed")
                 if type(bot["level"]) is not int or bot["level"] not in BOT_LEVELS:
@@ -138,7 +170,7 @@ class MatchConfig:
         if self.profiles is not None:
             data["profiles"] = dict(self.profiles)
         if self.bots is not None:
-            data["bots"] = {name: dict(bot) for name, bot in self.bots.items()}
+            data["bots"] = thaw(self.bots)
         if self.teams is not None:
             data["teams"] = thaw(self.teams)
         return data

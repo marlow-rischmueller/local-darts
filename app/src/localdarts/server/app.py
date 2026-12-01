@@ -29,6 +29,7 @@ from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
+from localdarts.storage.ghosts import NoMatchingGhostLeg
 from localdarts.storage.profiles import DuplicatePlayers, ProfileError, ProfileSlotError
 from localdarts.storage.tournaments import TOURNAMENT_MODES, TournamentMatch, pairing_config
 
@@ -182,6 +183,7 @@ class Matches:
                 raise HTTPException(409, "match_exists" if existing == match_id else "match_id_case_conflict")
             # Profilprüfung und Spielstart verwenden denselben Profilstand.
             with self.store.lock:
+                unfinished = None
                 try:
                     if config is None:
                         slots = [place.to_values() for place in body.lineup]
@@ -189,9 +191,17 @@ class Matches:
                             place.slot: {"level": place.bot_level, "seed": secrets.randbits(64)}
                             for place in body.lineup if place.bot_level is not None
                         }
+                        ghosts_by_slot = {
+                            place.slot: (place.ghost_profile_id, place.ghost_legs)
+                            for place in body.lineup if place.ghost_profile_id is not None
+                        }
+                        if ghosts_by_slot:
+                            # Auch ältere Partien brauchen für die Quellsuche gültige Abschlussvermerke.
+                            unfinished = self.store.load_unfinished_matches()
                         config = self.store.lineup_config(match_id, slots, body.rule_data(),
                                                          use_profile_prefs=body.use_profile_prefs,
                                                          bots_by_slot=bots_by_slot,
+                                                         ghosts_by_slot=ghosts_by_slot,
                                                          teams=[team.model_dump() for team in body.teams]
                                                          if body.teams is not None else None)
                     elif tournament_match is None:
@@ -200,10 +210,13 @@ class Matches:
                     config.spec.rules(config)
                 except DuplicatePlayers:
                     raise HTTPException(422, "duplicate_players") from None
+                except NoMatchingGhostLeg as exc:
+                    return JSONResponse({"detail": "ghost_no_matching_leg", "message": str(exc)}, 422)
                 except ValueError:
                     raise _invalid() from None
 
-                unfinished = self.store.load_unfinished_matches()
+                if unfinished is None:
+                    unfinished = self.store.load_unfinished_matches()
                 unknown = [{"match_id": old_id, "status": "STATUS_UNKLAR"}
                            for old_id, match in unfinished.items() if match is None]
                 if unknown:
@@ -302,7 +315,7 @@ class Matches:
                     raise RuntimeError(f"Resume von {match_id} ohne Recovery-Modus")
                 self._sessions[match_id] = session
                 self._publish(match_id, view)
-            self._bot_match_id = match_id if view.bot_levels else None
+            self._bot_match_id = match_id if view.bot_levels or getattr(view, "ghost_sources", None) else None
         return _envelope(200, "ACCEPTED", "", view)
 
     def play_bot(self) -> str | None:
@@ -313,8 +326,10 @@ class Matches:
                 return None
             session = self._sessions[mid]
             view = session.state()
-            if (view.status is not MatchStatus.LAEUFT or view.mode is OperatingMode.PAUSE
-                    or view.current_player not in view.bot_levels):
+            if view.status is not MatchStatus.LAEUFT or view.mode is OperatingMode.PAUSE:
+                return None
+            if (view.current_player not in (view.bot_levels or {})
+                    and view.current_player not in (getattr(view, "ghost_sources", None) or {})):
                 return None
 
             visit = view.current_visit_id
@@ -330,7 +345,8 @@ class Matches:
                 draw_slot = 1 + sum(dart.source is Source.BOT for dart in darts)
                 bot_throw = mode_for(view.rules_version).bot_throw
                 segment, position = bot_throw(config, bot, view, slot, draw_slot)
-                command = RecordDart(command_id, at, visit, segment, Source.BOT, view.revision, position)
+                command = (ManualNext(command_id, at, visit) if segment is None
+                           else RecordDart(command_id, at, visit, segment, Source.BOT, view.revision, position))
             outcome = session.handle(command)
             if outcome.status == "ACCEPTED":
                 self._publish(mid, session.state())

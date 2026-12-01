@@ -66,6 +66,11 @@ function visitNumber(id, phases = {}) {
   return index >= 0 ? index + 1 : "?";
 }
 
+function isBotTurn(state) {
+  return Object.hasOwn(state.bot_levels ?? {}, state.current_player)
+    || Object.hasOwn(state.ghost_sources ?? {}, state.current_player);
+}
+
 function turnStatusFor(s, previous, live, capabilities, display) {
   const number = visitNumber(s.current_visit_id, s.visit_phases);
   const phase = s.phase || (s.visit_phases || {})[s.current_visit_id];
@@ -77,7 +82,7 @@ function turnStatusFor(s, previous, live, capabilities, display) {
   if (s.status === "ABGEBROCHEN") return status("Spiel abgebrochen.");
   if (s.status === "HISTORISCH_KONFLIKT") return status("Spielverlauf prüfen. Eine Korrektur widerspricht dem gespeicherten Stand.");
   if (s.mode === "PAUSE") return status("Spiel pausiert. Zum Weiterspielen „Fortsetzen“ wählen.", "Pause.");
-  if (s.bot_levels && Object.hasOwn(s.bot_levels, s.current_player)) {
+  if (isBotTurn(s)) {
     if (phase === "VORLAEUFIG_GESPERRT") {
       const result = display.provisional ? `${display.provisional.text}. ` : "";
       return status(`${result}Bot-Aufnahme wird bestätigt.`);
@@ -153,7 +158,7 @@ function gameActionFlags(s, live) {
   if (s.warnings?.includes("darts_entwertet")) flags.push("Darts entwertet · Aufnahme prüfen.");
   if (s.warnings?.includes("next_bei_belegtem_board")) flags.push("Vor dem nächsten Wurf · Alle Darts ziehen.");
   if (s.status !== "LAEUFT" || ["MANUELL", "PAUSE", "RECOVERY_PRUEFUNG"].includes(s.mode) || !live?.enabled
-      || (s.bot_levels && Object.hasOwn(s.bot_levels, s.current_player))) return flags;
+      || isBotTurn(s)) return flags;
 
   const actions = {
     dart_verworfen: "Dart verworfen · Wurf manuell nachtragen.",
