@@ -133,6 +133,10 @@
           <label id="team-choice-8" hidden>Team <select name="team8" aria-label="Team für Spieler 8"></select></label>
         </div>
       </fieldset>
+      <div class="bull-off-setup">
+        <button type="button" id="bull-off-open" aria-haspopup="dialog" aria-describedby="bull-off-summary" hidden>Ausbullen</button>
+        <p id="bull-off-summary" class="hint" role="status" hidden></p>
+      </div>
       <div id="start-rules">
       <div id="start-x01-options" class="opts">
         <label>Startwert
@@ -165,6 +169,13 @@
     <p id="start-msg" class="notice" role="alert" hidden></p>
     <div id="setup-resume"></div>
   </main>
+  <dialog id="bull-off-dialog" class="sheet" aria-labelledby="bull-off-title">
+    <h2 id="bull-off-title">Ausbullen</h2>
+    <p id="bull-off-prompt" tabindex="-1" autofocus></p>
+    <ol id="bull-off-order" hidden></ol>
+    <div id="bull-off-choices"></div>
+    <button type="button" id="bull-off-cancel">Abbrechen</button>
+  </dialog>
   <dialog id="replace-confirm" class="confirm" aria-label="Neues Spiel starten" aria-describedby="replace-warning">
       <p id="replace-warning"></p>
       <form method="dialog" class="replace-actions">

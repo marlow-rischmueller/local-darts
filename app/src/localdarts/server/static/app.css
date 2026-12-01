@@ -245,6 +245,11 @@ body:has(#overview:not([hidden])) #header-settings :is(#rules-open, #display-ope
 .setup-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); }
 .setup-actions button { min-height: max(2.4em, 44px); }
 .setup-actions .primary { font-size: 1.1em; padding-inline: var(--space-3); }
+.bull-off-setup:has(button:not([hidden])) { margin-bottom: var(--space-2); }
+.bull-off-setup .hint, #bull-off-dialog { overflow-wrap: anywhere; }
+#bull-off-open, #bull-off-dialog button { min-height: max(2.4em, 44px); }
+#bull-off-choices { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+#bull-off-choices button[aria-pressed="true"] { background: var(--accent-tint); border-color: var(--accent); }
 #last-setup { max-inline-size: min(22rem, 100%); }
 #last-setup-summary { margin-top: var(--space-half); overflow-wrap: anywhere; }
 #start-msg, #profiles-msg { margin-top: var(--gap); overflow-wrap: anywhere; }
