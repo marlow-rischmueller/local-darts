@@ -693,3 +693,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Review 2 B2 (gespeicherte Partien der Erstfassung `6792908` mit anderer Zählweise) entfällt: Erstfassung nie integriert/genutzt, keine Daten.
   Grundsatz bleibt: nach Integration Regeländerung nur mit neuer `rules_version`.
 - Merge `eeae584`; Modi als Vorschau bis Nutzerfreigabe.
+
+## E-115 (01.12.2026, Manager, E-96): F3.10b2 integriert
+- Codex `9f23d72`/`b0f01ae`/`cab6288` (Session `01a22fd3-24a7-7230-a8b2-1078b61ae2da`), Kern/X01 bytegleich; Review 1 (`01a22fdf-ffc8-7261-9d07-0219648ed250`)
+  nur B1: Korrektur eines früheren 121-Versuchs wertet spätere Versuche gegen das neue Ziel um (ohne Konfliktmeldung).
+- Als Restrisiko angenommen: in der UI ist nur die letzte Aufnahme korrigierbar (E-113), B1 nur per direkter API erreichbar; Neuberechnung
+  späterer Aufnahmen entspricht X01. Verworfen: Konfliktmechanismus je Modus (Kerneingriff, vgl. E-114).
+- Merge `3529bf0`; alle vier Modi „Vorschau“ bis Regelfreigabe.
