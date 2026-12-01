@@ -359,7 +359,7 @@ def test_cricket_modes_have_unique_radio_buttons_and_keep_round_options(page, se
         page.click(f"#new input[type=radio][value='{mode}-v1']")
         page.wait(f"!document.querySelector('#start-{mode}-options').hidden")
         assert page.js(f"document.querySelector('#new [name=rules_version]').value") == f"{mode}-v1"
-        assert page.js('document.querySelector("#lineup-legend").textContent') == "Spieler (2 bis 4)"
+        assert page.js('document.querySelector("#lineup-legend").textContent') == "Spieler (2 bis 100)"
     assert page.js("""
         [...document.querySelectorAll('#new input[type=radio]:checked')]
           .filter(input => input.value.startsWith('cricket-')).length
