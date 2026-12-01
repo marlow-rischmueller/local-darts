@@ -3,6 +3,104 @@
 from test_ui_flows import call, edge, page, pytestmark, server, start_server, stop  # noqa: F401
 
 
+def open_bull_off_setup(page, server, names):
+    page.goto(server + "/")
+    page.click("#new-game")
+    page.wait("!document.querySelector('#start').hidden")
+    for slot, name in enumerate(names, 1):
+        page.js(f"""(() => {{
+            const input = document.querySelector('#new [name=p{slot}]');
+            input.value = '{name}';
+            input.dispatchEvent(new Event('input', {{bubbles: true}}));
+        }})()""")
+
+
+def bull_off_name(page):
+    return page.js("document.querySelector('#bull-off-prompt').textContent")
+
+
+def start_bull_off_match(page, server):
+    page.click("#start-play")
+    page.wait("!document.querySelector('#game').hidden")
+    mid = page.js("new URLSearchParams(location.search).get('match')")
+    return (call(server, "GET", f"/api/matches/{mid}/config"),
+            call(server, "GET", f"/api/matches/{mid}"))
+
+
+def test_bull_off_hit_ties_repeat_only_the_leaders_and_start_in_rank_order(page, server):
+    page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
+    open_bull_off_setup(page, server, ("Anna", "Ben", "Cem", "Dana"))
+    page.click("#bull-off-open")
+    assert page.js("document.querySelector('#bull-off-dialog').open")
+    page.click_text("#bull-off-choices button", "Nach Treffer")
+    assert page.js("""[...document.querySelectorAll('#bull-off-choices button')]
+        .every(button => button.getBoundingClientRect().height >= 44)""")
+    for name, result in (("Anna", "kein Bull"), ("Ben", "Bull"), ("Cem", "Outer Bull"), ("Dana", "Bull")):
+        assert name in bull_off_name(page)
+        page.click_text("#bull-off-choices button", result)
+
+    for first, second in (("Outer Bull", "Outer Bull"), ("kein Bull", "Bull")):
+        assert "Gleichstand" in bull_off_name(page)
+        page.click_text("#bull-off-choices button", "Wiederholen")
+        for name, result in (("Ben", first), ("Dana", second)):
+            assert name in bull_off_name(page)
+            page.click_text("#bull-off-choices button", result)
+
+    assert page.js("[...document.querySelectorAll('#bull-off-order li')].map(li => li.textContent)") == [
+        "Dana", "Ben", "Cem", "Anna",
+    ]
+    assert call(server, "GET", "/api/matches")["matches"] == []
+    page.click_text("#bull-off-choices button", "Übernehmen")
+    page.wait("!document.querySelector('#bull-off-dialog').open")
+    config, state = start_bull_off_match(page, server)
+    assert config["players"] == ["Dana", "Ben", "Cem", "Anna"]
+    assert state["current_player"] == "Dana"
+    assert state["scores"] == dict.fromkeys(config["players"], 501)
+
+
+def test_bull_off_distance_ranks_teams_and_preserves_membership(page, server):
+    open_bull_off_setup(page, server, ("Anna", "Ben", "Cem", "Dana"))
+    page.click("#team-mode")
+    page.js("""(() => {
+        const team = document.querySelector('#new [name=team4]');
+        team.value = 'C';
+        team.dispatchEvent(new Event('change', {bubbles: true}));
+    })()""")
+    page.click("#bull-off-open")
+    page.click_text("#bull-off-choices button", "Nach Abstand")
+    page.click_text("#bull-off-choices button", "Gleichstand")
+    page.click_text("#bull-off-choices button", "Team B")
+    page.click_text("#bull-off-choices button", "Team A")
+    page.click_text("#bull-off-choices button", "Gleichstand übernehmen")
+    page.click_text("#bull-off-choices button", "Team C")
+    page.click_text("#bull-off-choices button", "Wiederholen")
+    assert page.js("""[...document.querySelectorAll('#bull-off-choices button')].map(b => b.textContent)
+        .filter(label => label.startsWith('Team '))""") == ["Team A", "Team B"]
+    page.click_text("#bull-off-choices button", "Team B")
+    page.click_text("#bull-off-choices button", "Team A")
+    page.click_text("#bull-off-choices button", "Übernehmen")
+    config, state = start_bull_off_match(page, server)
+    assert config["teams"] == [
+        {"name": "Team B", "players": ["Ben"]},
+        {"name": "Team A", "players": ["Anna", "Cem"]},
+        {"name": "Team C", "players": ["Dana"]},
+    ]
+    assert state["current_player"] == "Ben"
+
+
+def test_bull_off_cancel_keeps_the_form_order(page, server):
+    open_bull_off_setup(page, server, ("Anna", "Ben"))
+    page.click("#bull-off-open")
+    page.click_text("#bull-off-choices button", "Nach Abstand")
+    page.click_text("#bull-off-choices button", "Ben")
+    page.click_text("#bull-off-choices button", "Anna")
+    page.click("#bull-off-cancel")
+    page.wait("!document.querySelector('#bull-off-dialog').open")
+    config, state = start_bull_off_match(page, server)
+    assert config["players"] == ["Anna", "Ben"]
+    assert state["current_player"] == "Anna"
+
+
 def test_overview_opens_setup_and_lists_server_modes(page, server):
     page.goto(server + "/")
     page.wait("!document.querySelector('#overview').hidden")
