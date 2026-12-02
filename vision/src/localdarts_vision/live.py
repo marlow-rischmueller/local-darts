@@ -12,11 +12,16 @@ Festlegungen aus den Abnahmetests (Abweichungen vom Wortlaut des Vertrags, in PK
 - Im eigenständigen Aufruf kann der Worker vor der ersten Marke bereit sein. Darts davor tragen `binding` 0.
   Im Serverbetrieb wartet der Worker mit laufender Bildquelle im Standby auf die erste Spielbindung.
 - P1.2a (E-63/E-69): Die Leer-Referenz aus `_arm` gilt als unbestätigt. Bis zu einer erfolgreichen
-  `reference_recapture` (Nutzerbestätigung „Board ist leer“) gehen weder `dart` noch irgendeine Board-Zeile des
-  Automaten hinaus (auch kein `UNBEKANNT` wie `bilder_fehlen`, PK-19c-Mehrdeutigkeit oder `referenz_veraltet`),
-  sondern nur je Marke einmal `board UNBEKANNT` mit `evidence: "leerbild_bestaetigen"`. Die Aufnahme ist frühestens
-  `REFERENCE_SETTLE_S` nach dem ersten vollständigen Bildsatz möglich; ein Generationswechsel einer Kamera
-  (Wiederverbindung) beginnt die Einregelzeit neu.
+  `reference_recapture` gehen weder `dart` noch irgendeine Board-Zeile des Automaten hinaus (auch kein `UNBEKANNT`
+  wie `bilder_fehlen`, PK-19c-Mehrdeutigkeit oder `referenz_veraltet`), sondern nur je Marke einmal
+  `board UNBEKANNT` mit `evidence: "leerbild_bestaetigen"`. Die Aufnahme ist frühestens `REFERENCE_SETTLE_S` nach dem
+  ersten vollständigen Bildsatz möglich; ein Generationswechsel einer Kamera (Wiederverbindung) beginnt die
+  Einregelzeit neu.
+- K1 (E-136): Ist die Referenz unbestätigt, startet der Worker dieselbe Prüfung selbst (`request_id` `auto-<n>`,
+  Frische, Identität, Ruhe, Lagekompensation, Objektveto) und übernimmt die Referenz bei Erfolg ohne Nutzerklick;
+  nach einem Fehlschlag frühestens `AUTO_REFERENCE_RETRY_S` später erneut. Der Zustand steht dauerhaft in jeder
+  `status`-Zeile (`reference`). Ein verworfener Dart erzeugt immer `dart_discarded`. `--manual-reference` schaltet die
+  Automatik ab (nur Nutzerbestätigung wie E-63).
 - Board-Zeilen gibt es erst ab der ersten Marke. `BELEGT` zusammen mit einem Dart wird nicht gesondert gemeldet.
 - Nach Ausfall der Bilder oder der Quelle wertet der Worker erst nach dem nächsten `reset_visit` wieder
   (nur `UNBEKANNT` und `LEER` gehen vorher hinaus; `LEER` hebt die Sperre auf, siehe Nachtrag Runde 1).
@@ -85,7 +90,20 @@ OUTPUT_LIMIT_EXIT = 4
 REFERENCE_SETTLE_S = 8.0
 RECAPTURE_LIGHT_CHANGED_FRACTION = 0.25
 RECAPTURE_LIGHT_HINT = " Starke Helligkeitsänderung – Lichtring / Board-Licht prüfen."
-CONFIRM_EVIDENCE = "leerbild_bestaetigen"  # board UNBEKANNT: Leer-Referenz noch nicht vom Nutzer bestätigt
+CONFIRM_EVIDENCE = "leerbild_bestaetigen"  # board UNBEKANNT: Leer-Referenz noch nicht bestätigt
+# K1 (E-136): Abstand automatischer Leerbildversuche nach einem Versuch (Zeit von `clock`); ein Versuch braucht selbst
+# mindestens 1 s Ruhe plus Objektprüfung. Kein Dauerlauf, solange ein Objekt im Board steckt.
+AUTO_REFERENCE_RETRY_S = 3.0
+AUTO_REFERENCE_PREFIX = "auto-"
+REFERENCE_TEXTS = {
+    "einregeln": "Kameras regeln ein – Leerbild folgt automatisch.",
+    "pruefen": "Leerbild wird automatisch geprüft – Board frei lassen.",
+    "licht": "Licht oder Bild hat sich geändert – bitte kurz warten.",
+    "warten": "Leerbild noch nicht übernommen – neuer Versuch folgt automatisch.",
+    "manuell": "Board leer? Darts entfernen, dann „Leerbild neu aufnehmen“.",
+}
+# Abbrüche, die nichts über das Board aussagen: bisherige Ursache bleibt sichtbar.
+_NEUTRAL_RECAPTURE_ENDS = ("Spielbindung", "Automatische", "Bildquelle", "Capture", "Kamera während")
 # PK-19c (E-51): Belege, mit denen detection/machine.py eine unklare Kamerazuordnung sperrt (_ambiguous_assignment →
 # _lock). Bewusst NICHT: keine_referenz, zeitruecksprung, bilder_fehlen, kamera_zeit_ungueltig (Bereitschaft/
 # Kameraausfall), referenz_veraltet (eigene Board-Capture), grosse_abdeckung, unklare_aenderung (Entnahme/Abdeckung).
@@ -112,6 +130,17 @@ class _ReferenceCandidate:
     at: float
     metadata: dict
     veto: Future[object_veto.ObjectVetoResult]
+
+
+def _auto_reference_cause(message: str, objects: Sequence[str]) -> tuple[str, str]:
+    """K1: Ursache und Klartext eines fehlgeschlagenen automatischen Leerbildversuchs."""
+    if objects:
+        return "objekt", f"Objekt erkannt (Kamera {', '.join(objects)}) – bitte entfernen."
+    if "regeln noch ein" in message:
+        return "einregeln", REFERENCE_TEXTS["einregeln"]
+    if "Licht" in message or "verändert" in message:
+        return "licht", REFERENCE_TEXTS["licht"]
+    return "warten", REFERENCE_TEXTS["warten"]
 
 
 def _parse_devices(text: str) -> list[int]:
@@ -160,6 +189,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Optional: Originalbilder und Diagnose je Dart außerhalb Git speichern")
     parser.add_argument("--max-ambiguity-captures", type=_non_negative_int, default=DEFAULT_MAX_AMBIGUITY_CAPTURES,
                         help="Höchstzahl Captures bei unklarer Kamerazuordnung je Worker-Lauf (Standard 100)")
+    parser.add_argument("--manual-reference", action="store_true",
+                        help="Leer-Referenz nur nach Nutzerbestätigung übernehmen (ohne automatische Aufnahme, E-63)")
     return parser
 
 
@@ -218,6 +249,7 @@ class _Worker:
         self._context: dict = {}
         self._ambiguity_captures = 0            # PK-19c: Mehrdeutigkeits-Captures dieses Worker-Laufs
         self._recapture_seen: set[str] = set()
+        self._auto_reference_count = 0          # K1: eindeutige auto-<n> je Worker-Lauf
         self._reference_pending_input = False
         self._reference_pending_inputs = 0
         self._binding = 0
@@ -258,6 +290,8 @@ class _Worker:
         self._reference_confirmed = False       # nur eine Nutzerbestätigung kann die Referenz freigeben
         self._confirm_hint_binding: int | None = None
         self._recapture: dict | None = None
+        self._auto_reference_at: float | None = None  # K1: frühester nächster automatischer Versuch
+        self._reference_cause = "einregeln"
 
     # --- Ausgabe ----------------------------------------------------------------------------------
 
@@ -335,7 +369,9 @@ class _Worker:
     def _status(self, ready: bool, reason: str, *, force: bool = False) -> None:
         dropouts = {}
         cameras = self._camera_status(dropouts=dropouts)
-        key = (ready, reason, self._calibration_text, tuple(sorted((k, v["status"]) for k, v in cameras.items())))
+        reference = self._reference_status()
+        key = (ready, reason, self._calibration_text, tuple(sorted((k, v["status"]) for k, v in cameras.items())),
+               None if reference is None else tuple(sorted(reference.items())))
         now = time.monotonic()
         if not force and key == self._status_key and now - self._status_sent < HEARTBEAT_S:
             return
@@ -348,9 +384,25 @@ class _Worker:
         metrics = self._process_metrics.sample(now)
         message = {"type": "status", "binding": self._binding, "ready": ready, "reason": reason,
                    "cameras": cameras, "calibration": calibration}
+        if reference is not None:
+            message["reference"] = reference
         if metrics is not None:
             message["metrics"] = {**metrics, "cameras": dropouts}
         self._emit(message)
+
+    def _auto_reference_enabled(self) -> bool:
+        return (not getattr(self._args, "manual_reference", False) and self._capture is not None
+                and not self._capture_broken)
+
+    def _reference_status(self) -> dict | None:
+        """K1: dauerhaft sichtbarer Zustand der Leer-Referenz (None ohne Automat oder im Standby)."""
+        if self._machine is None or self._standby:
+            return None
+        if self._reference_confirmed:
+            return {"confirmed": True}
+        cause = self._reference_cause if self._auto_reference_enabled() else "manuell"
+        text = getattr(self, "_reference_text", None) if cause == "objekt" else None
+        return {"confirmed": False, "cause": cause, "message": text or REFERENCE_TEXTS[cause]}
 
     def _error(self, code: str, message: str) -> None:
         if message != self._last_error:
@@ -374,6 +426,10 @@ class _Worker:
                         self._seq += 1
                         self._capture_dart(event, self._seq, disposition="discarded")
                     self._note("Dart verworfen (Rebinding, Ausfall oder Leerbild unbestätigt)")
+                    if self._binding != 0:  # K1: nie still verwerfen; die Bridge zeigt einen Hinweis
+                        reason = ("leerbild_unbestaetigt" if not self._reference_confirmed
+                                  else "ausfall" if self._untrusted else "marke")
+                        self._emit({"type": "dart_discarded", "binding": self._binding, "reason": reason})
                     continue
                 self._send_dart(event, capture=capture)
             elif isinstance(event, BoardChanged):
@@ -524,6 +580,7 @@ class _Worker:
         elif kind == "reference_recapture":
             if self._stop.is_set():
                 return
+            message = {k: v for k, v in message.items() if k != "automatic"}  # nur der Worker selbst setzt es
             with self._rebind_lock:
                 self._reference_pending_inputs += 1
                 self._reference_pending_input = True
@@ -1196,6 +1253,7 @@ class _Worker:
                 drop_darts = self._rebinds != gen or self._pending_rebinds > 0
             self._send_events(events, drop_darts=drop_darts)
             self._resend_leer()
+            self._maybe_auto_reference(gen)
         else:
             events = self._machine.feed(None, at)
             self._track_reference(at, {})  # no renewal without a complete image set
@@ -1227,6 +1285,31 @@ class _Worker:
         self._note(f"Leerbild {state}: {message}; {json.dumps(event, ensure_ascii=True)}")
         self._emit(event)
 
+    def _maybe_auto_reference(self, gen: int) -> None:
+        """K1 (E-136): unbestätigte Referenz selbst prüfen und übernehmen, sobald die Bedingungen erfüllt sind."""
+        if (self._reference_confirmed or self._recapture is not None or self._reference_pending_input
+                or self._binding == 0 or self._standby or self._machine is None
+                or not self._auto_reference_enabled() or self._stop.is_set() or self._shutting_down.is_set()):
+            return
+        now = self._clock()
+        if self._settle_since is None or now - self._settle_since < REFERENCE_SETTLE_S:
+            return
+        if self._auto_reference_at is not None and now < self._auto_reference_at:
+            return
+        if any(thread is not None and thread.is_alive()
+               for thread in (self._recapture_mask_thread, self._veto_thread)):
+            return
+        with self._rebind_lock:
+            if self._rebinds != gen or self._pending_rebinds:
+                return
+        self._auto_reference_count += 1
+        self._auto_reference_at = now + AUTO_REFERENCE_RETRY_S
+        if self._reference_cause == "einregeln":
+            self._reference_cause = "pruefen"
+        self._start_recapture({"type": "reference_recapture",
+                               "request_id": f"{AUTO_REFERENCE_PREFIX}{self._auto_reference_count}",
+                               "binding": self._binding, "confirmed": True, "automatic": True})
+
     def _start_recapture(self, message):
         if self._stop.is_set() or self._shutting_down.is_set():
             return
@@ -1234,6 +1317,10 @@ class _Worker:
         if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
             self._note("reference_recapture ohne gültige request_id ignoriert")
             return
+        automatic = message.get("automatic") is True
+        if self._recapture is not None and self._recapture.get("automatic") and not automatic:
+            # Die Nutzeraufnahme hat Vorrang vor einem laufenden automatischen Versuch.
+            self._end_recapture("failed", "Automatische Leerbildprüfung zugunsten der Nutzeraufnahme beendet.")
         if self._recapture is not None and request_id == self._recapture["request_id"]:
             self._reference_event(request_id, self._recapture["binding"], "checking", "Leerbildaufnahme läuft bereits.")
             return
@@ -1275,7 +1362,8 @@ class _Worker:
             return
         if self._stop.is_set() or self._shutting_down.is_set():
             return
-        pending = self._recapture = {"request_id": request_id, "binding": binding, "check": check}
+        pending = self._recapture = {"request_id": request_id, "binding": binding, "check": check,
+                                     "automatic": automatic}
         self._capture.journal("input", {**message, "context": self._context})
         self._prepare_recapture_masks(pending)
 
@@ -1315,6 +1403,11 @@ class _Worker:
         pending = self._recapture
         if pending is None:
             return
+        if pending.get("automatic"):
+            self._auto_reference_at = self._clock() + AUTO_REFERENCE_RETRY_S
+            if state == "failed" and not message.startswith(_NEUTRAL_RECAPTURE_ENDS):
+                self._reference_cause, self._reference_text = _auto_reference_cause(
+                    message, pending.get("objects") or ())
         try:
             if state == "failed":
                 message += " Laufenden Durchgang bei Bedarf manuell bestätigen."
@@ -1457,6 +1550,8 @@ class _Worker:
             if self._recapture is not pending:
                 return
             veto_measurements = dataclasses.asdict(veto)
+            pending["objects"] = [cid for cid in veto.vetoed_cameras
+                                  if getattr(veto.cameras.get(cid), "reason", None) == "objekt_im_board"]
             rejection = self._object_veto_rejection(veto)
             if rejection is not None and any(camera.insufficient_drift_evidence for camera in veto.cameras.values()):
                 rejection += RECAPTURE_LIGHT_HINT
