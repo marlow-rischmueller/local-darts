@@ -837,3 +837,17 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Folgen: Paket K2 (Qualitätslogik) entfällt als kritisches Paket; Anzeigeentfernung wird Teil von U-Neu; Veto-Feinabstimmung nur noch optional für interne Statistik.
 - Grund: HW2 73/75 `UNSICHER` bei 62/66 automatisch korrekt – Markierung ohne Aussagekraft; Buchung war ohnehin identisch.
 - Verworfen: Logik neu abstimmen und Anzeige behalten (kein Nutzen für den Spieler); Status ganz entfernen (verliert Entwicklungsmessgröße).
+
+## E-136 (02.12.2026, Nutzer + Manager): Leerbild automatisch (K1); Arbeitsauftrag bis Prototyp
+- Nutzer: Leerbild beim Spielstart automatisch; nur bei erkanntem Dart/Fremdkörper Meldung „entfernen“ – so viel wie möglich automatisch.
+  Nach Worker-Neustart nie stilles Verwerfen (HW2 B5).
+- Manager-Umsetzung (ändert E-63 für den Normalfall): Die Leer-Referenz wird **automatisch** übernommen, wenn Frische, Identität, Ruhe und
+  **Objektveto** bestehen und **kein Durchgang mit aktiven (nicht entnommenen) Darts** gebunden ist (Spielstart, nach abgeschlossener Entnahme).
+  Bei Veto: Klartext „Objekt erkannt (Kamera …) – bitte entfernen“, danach erneuter automatischer Versuch. Nach Neustart **mit** aktiven Darts
+  im Durchgang (B5-Fall) bleibt eine Ein-Tipp-Bestätigung nach dem Ziehen (Restrisiko E-63: Veto übersieht dünne Strukturen); Zustand und
+  Aufforderung sind immer sichtbar, verworfene Darts erzeugen immer einen Hinweis. Meldetexte nennen die Ursache (Licht, Neustart, Objekt).
+- Klasse kritisch: Tests zuerst, unabhängiges Review in getrennter Session. Bestätigung per Replay/Tests; Hardwarebestätigung im nächsten HW-Test.
+- Arbeitsauftrag Nutzer: Reihenfolge K1 → F3.11 B (B3/B4) → klickbarer Entwurf U-Neu, danach Pause mit Bericht + Prototyp im Browser.
+  Claude-Subagenten erlaubt, höchstens 2 parallel (E-77-Modellwahl); Codex gesperrt bis 07.12.
+- Verworfen: vollautomatisch auch mit aktiven Darts im Durchgang (E-63-Messung: 26/248 synthetische Restobjekte übersehen);
+  weiter immer manuell (Nutzerwunsch).
