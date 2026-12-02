@@ -1,0 +1,149 @@
+/* U-Neu: Profile & Statistik auf STAT2 (/api/profiles/{id}/stats, /api/stats/compare, /api/stats/h2h).
+   #/profile          Profilliste und Vergleich ausgewählter Spieler
+   #/profile/<id>     Profil mit allen Kennzahlen, Verlauf und Head-to-Head gegen einen wählbaren Gegner */
+import { PERIODS, periodParam, metricText, compareRows, durationText, routeHash } from "./model.js";
+import { lineChart, EMPTY_TEXT } from "./chart.js";
+import { $, esc, setHTML, api, head } from "./ui.js";
+
+// Auswahl bleibt beim Wechsel zwischen Profilseiten erhalten (Sitzung).
+const P = { period: "all", compare: new Set(), opponent: null };
+const q = encodeURIComponent;
+
+function periodSeg(scope) {
+  return `<div class="seg" role="group" aria-label="Zeitraum" data-scope="${scope}">${PERIODS.map((p) =>
+    `<button type="button" data-period="${p.key}" aria-pressed="${p.key === P.period}">${esc(p.label)}</button>`).join("")}</div>`;
+}
+
+const kpi = (value, label, key = "") => `<div class="kpi"${key ? ` data-kpi="${key}"` : ""}><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
+const rate = (v) => metricText(v, "Anteil 0-1");
+const n = (v) => metricText(v, "");
+
+function profileMarkup(stats) {
+  const ext = stats.extended ?? {};
+  const x01 = stats.modes?.["x01-v1"]?.metrics ?? {};
+  const res = ext.results ?? {};
+  const totals = stats.totals ?? {};
+  if (!totals.matches && !res.matches) return `<p class="empty mt">${EMPTY_TEXT}</p>`;
+  const vs = ext.visit_scores ?? {};
+  const co = ext.checkout ?? {};
+  const doubles = Object.entries(co.doubles ?? {}).sort((a, b) => b[1].attempts - a[1].attempts).slice(0, 8);
+  const rings = ext.distribution?.rings;
+  const ringLabels = { single: "Single", double: "Double", triple: "Triple", outer_bull: "25", inner_bull: "Bull", miss: "Miss" };
+  return `<h3 class="mt">Ergebnisse</h3><div class="kpis" id="profile-kpis">
+      ${kpi(`${n(res.wins)} / ${n(res.matches ?? totals.matches)}`, "Siege / Spiele", "wins")}${kpi(rate(res.win_rate), "Siegquote")}
+      ${kpi(`${n(ext.legs?.won)} : ${n(ext.legs?.lost)}`, "Legs gewonnen : verloren")}${kpi(`${n(ext.sets?.won)} : ${n(ext.sets?.lost)}`, "Sets gewonnen : verloren")}
+      ${kpi(durationText(totals.match_seconds?.sum), "Spielzeit")}${kpi(n(ext.matches_vs_bots), "Spiele gegen Bots")}</div>
+    <h3>Wurfleistung (X01)</h3><div class="kpis">
+      ${kpi(metricText(stats.average, ""), "3-Dart-Average (Punkte)", "average")}${kpi(metricText(stats.first9_average, ""), "First-9-Average (Punkte)")}
+      ${kpi(n(vs.count_60_plus), "60+")}${kpi(n(vs.count_100_plus), "100+")}${kpi(n(vs.count_140_plus), "140+")}${kpi(n(vs.count_180 ?? stats.count_180), "180er")}
+      ${kpi(rate(x01.bust_rate), "Bust-Quote")}${kpi(rate(ext.bull?.rate), "Bull-Quote")}</div>
+    <h3>Checkout</h3><div class="kpis">
+      ${kpi(rate(stats.checkout_rate), "Checkout-Quote (Legs)")}${kpi(rate(co.dart_rate), `Doppelquote${co.dart_attempts ? ` (${co.dart_hits}/${co.dart_attempts} Darts)` : ""}`)}
+      ${kpi(n(x01.highest_finish), "Höchstes Finish (Punkte)")}${kpi(n(x01.best_leg_darts), "Bestes Leg (Darts)")}${kpi(metricText(x01.darts_per_leg, ""), "Darts je Leg")}</div>
+    <h3>Average-Verlauf</h3>${lineChart([{ name: "", points: ext.average_history?.points ?? [] }], ext.average_history?.axis)}
+    <div class="pair mt">
+      <div><h3>Doppel im Checkout</h3>${doubles.length ? `<table><thead><tr><th>Feld</th><th>Versuche</th><th>Treffer</th><th>Quote</th></tr></thead><tbody>
+        ${doubles.map(([f, d]) => `<tr><td>${esc(f)}</td><td>${n(d.attempts)}</td><td>${n(d.hits)}</td><td>${rate(d.rate)}</td></tr>`).join("")}</tbody></table>`
+        : '<p class="dim">Noch keine Checkout-Versuche.</p>'}</div>
+      <div><h3>Trefferverteilung</h3>${rings ? `<table><thead><tr><th>Bereich</th><th>Darts</th><th>Anteil</th></tr></thead><tbody>
+        ${Object.entries(ringLabels).map(([k, label]) => `<tr><td>${label}</td><td>${n(rings[k])}</td><td>${ext.distribution.darts ? rate(rings[k] / ext.distribution.darts) : "–"}</td></tr>`).join("")}</tbody></table>`
+        : '<p class="dim">Keine Daten.</p>'}</div></div>`;
+}
+
+function h2hMarkup(h) {
+  if (h.message || !h.matches?.total) return `<p class="empty">${esc(h.message || "Noch keine gemeinsamen Spiele im Zeitraum")}.</p>`.replace("..", ".");
+  const a = h.a.name, b = h.b.name;
+  const st = h.statistics ?? {};
+  const row = (label, key, unit = "") => `<tr><td>${esc(label)}</td><td>${metricText(st.a?.[key], unit)}</td><td>${metricText(st.b?.[key], unit)}</td></tr>`;
+  return `<div class="kpis" id="h2h-score">${kpi(`${n(h.matches.a_wins)} : ${n(h.matches.b_wins)}`, `Siege ${a} : ${b}`, "h2h-wins")}
+      ${h.legs ? kpi(`${n(h.legs.a)} : ${n(h.legs.b)}`, "Legs") : ""}${h.sets ? kpi(`${n(h.sets.a)} : ${n(h.sets.b)}`, "Sets") : ""}
+      ${kpi(n(h.matches.total), "Gemeinsame Spiele")}</div>
+    <table><thead><tr><th>Kennzahl</th><th>${esc(a)}</th><th>${esc(b)}</th></tr></thead><tbody>
+      ${row("3-Dart-Average (Punkte)", "average")}${row("First-9-Average (Punkte)", "first9_average")}${row("Darts", "darts")}
+      ${row("140+", "count_140_plus")}${row("180er", "count_180")}${row("Höchstes Finish (Punkte)", "highest_finish")}</tbody></table>
+    <h3 class="mt">Average je gemeinsamem Spiel</h3>
+    ${lineChart([{ name: a, points: h.average_history?.series?.a ?? [] }, { name: b, points: h.average_history?.series?.b ?? [] }], h.average_history?.axis)}
+    <h3 class="mt">Letzte Spiele</h3><ul class="list">${(h.recent ?? []).map((m) => `<li><span class="grow">${esc(new Date(m.date).toLocaleDateString("de-DE"))}</span>
+      <span>${m.winner === "a" ? esc(a) : m.winner === "b" ? esc(b) : "Andere"} gewinnt${m.result?.legs ? ` · Legs ${m.result.legs.a}:${m.result.legs.b}` : ""}</span></li>`).join("")}</ul>`;
+}
+
+function compareMarkup(c) {
+  const rows = compareRows(c);
+  const names = c.profiles.map((p) => p.name);
+  return `<div class="tablewrap"><table id="compare-table"><thead><tr><th>Kennzahl</th>${names.map((x) => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>
+      ${rows.map((r) => `<tr data-metric="${esc(r.key)}"><td>${esc(r.label)}${r.unit && !["Anteil 0-1", "Aufnahmen"].includes(r.unit) ? ` <span class="dim">(${esc(r.unit)})</span>` : ""}</td>
+        ${r.cells.map((cell) => `<td${cell.best ? ' class="best"' : ""}>${esc(cell.text)}${cell.best ? '<span class="sr"> (bester Wert)</span> ★' : ""}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    <p class="dim">★ = bester Wert. Werte nur aus beendeten Spielen; „–“ = keine Daten.</p>
+    <h3 class="mt">Average-Verlauf</h3>
+    ${lineChart(c.profiles.map((p) => ({ name: p.name, points: p.average_history?.points ?? [] })), c.profiles[0]?.average_history?.axis)}`;
+}
+
+export async function renderProfiles(view, id, _sub, { loadModes }) {
+  setHTML(view, `<div class="page">${head("Profile & Statistik")}<p class="dim">Lade …</p></div>`);
+  const [r] = await Promise.all([api("GET", "/api/profiles"), loadModes()]);
+  const page = $(".page", view);
+  if (!page) return;
+  const profiles = r.code === 200 ? r.data.profiles : [];
+  const current = profiles.find((p) => p.profile_id === id) ?? null;
+  const others = profiles.filter((p) => p.profile_id !== id);
+  if (current && !others.some((p) => p.profile_id === P.opponent)) P.opponent = others[0]?.profile_id ?? null;
+  for (const pid of [...P.compare]) if (!profiles.some((p) => p.profile_id === pid)) P.compare.delete(pid);
+
+  const list = `<nav class="card plist-nav" aria-label="Profile"><h2>Profile</h2>${profiles.length ? profiles.map((p) => `<a class="plink" href="${routeHash("profile", p.profile_id)}"
+      ${p.profile_id === id ? 'aria-current="page"' : ""}><span class="avatar" aria-hidden="true">${esc(p.name.slice(0, 1).toUpperCase())}</span><b>${esc(p.name)}</b></a>`).join("")
+    : '<p class="empty">Noch keine Profile. Profile lassen sich vorerst in der bisherigen Oberfläche anlegen.</p>'}</nav>`;
+  const detail = current
+    ? `<section class="card" aria-labelledby="pn" data-profile="${esc(current.profile_id)}"><h2 id="pn">${esc(current.name)}</h2>${periodSeg("profile")}
+        <div id="profile-stats"><p class="dim mt">Lade Statistik …</p></div></section>
+      <section class="card" aria-labelledby="hh"><h2 id="hh">Head-to-Head</h2>${others.length
+        ? `<div class="seg" role="group" aria-label="Gegner">${others.map((p) => `<button type="button" data-opponent="${esc(p.profile_id)}" aria-pressed="${p.profile_id === P.opponent}">gegen ${esc(p.name)}</button>`).join("")}</div>
+          <div id="h2h" class="mt"></div>` : '<p class="dim">Für ein Head-to-Head wird ein zweites Profil benötigt.</p>'}</section>`
+    : `<section class="card" aria-labelledby="vg"><h2 id="vg">Vergleich</h2>
+        <p class="dim">Spieler wählen (2 bis 8). Einzelstatistik: Profil links antippen.</p>
+        <div class="chips" role="group" aria-label="Spieler für Vergleich">${profiles.map((p) => `<button type="button" class="chip" data-compare="${esc(p.profile_id)}" aria-pressed="${P.compare.has(p.profile_id)}">${esc(p.name)}</button>`).join("")}</div>
+        <div class="mt">${periodSeg("compare")}</div><div id="compare" class="mt"></div></section>`;
+  setHTML(page, `${head(current ? current.name : "Profile & Statistik")}<div class="prof">${list}<div class="pdetail">${detail}</div></div>`);
+
+  const loadProfile = async () => {
+    const s = await api("GET", `/api/profiles/${q(current.profile_id)}/stats?${periodParam(P.period)}`);
+    const box = $("#profile-stats");
+    if (box) setHTML(box, s.code === 200 ? profileMarkup(s.data) : '<p class="notice mt">Statistik konnte nicht geladen werden.</p>');
+  };
+  const loadH2H = async () => {
+    const box = $("#h2h");
+    if (!box || !P.opponent) return;
+    const s = await api("GET", `/api/stats/h2h?a=${q(current.profile_id)}&b=${q(P.opponent)}&${periodParam(P.period)}&limit=10`);
+    if ($("#h2h") === box) setHTML(box, s.code === 200 ? h2hMarkup(s.data) : '<p class="notice">Head-to-Head konnte nicht geladen werden.</p>');
+  };
+  const loadCompare = async () => {
+    const box = $("#compare");
+    if (!box) return;
+    const ids = profiles.map((p) => p.profile_id).filter((pid) => P.compare.has(pid));
+    if (ids.length < 2) { setHTML(box, '<p class="dim">Mindestens zwei Spieler wählen.</p>'); return; }
+    const s = await api("GET", `/api/stats/compare?profiles=${ids.map(q).join(",")}&${periodParam(P.period)}`);
+    if ($("#compare") === box) setHTML(box, s.code === 200 ? compareMarkup(s.data) : '<p class="notice">Vergleich konnte nicht geladen werden.</p>');
+  };
+  const reload = () => (current ? Promise.all([loadProfile(), loadH2H()]) : loadCompare());
+
+  page.addEventListener("click", (event) => {
+    const period = event.target.closest("[data-period]");
+    const opp = event.target.closest("[data-opponent]");
+    const cmp = event.target.closest("[data-compare]");
+    if (period) {
+      P.period = period.dataset.period;
+      for (const node of page.querySelectorAll("[data-period]")) node.setAttribute("aria-pressed", String(node.dataset.period === P.period));
+      reload();
+    } else if (opp) {
+      P.opponent = opp.dataset.opponent;
+      for (const node of page.querySelectorAll("[data-opponent]")) node.setAttribute("aria-pressed", String(node === opp));
+      loadH2H();
+    } else if (cmp) {
+      const pid = cmp.dataset.compare;
+      if (P.compare.has(pid)) P.compare.delete(pid);
+      else if (P.compare.size < 8) P.compare.add(pid);
+      cmp.setAttribute("aria-pressed", String(P.compare.has(pid)));
+      loadCompare();
+    }
+  });
+  await reload();
+}
