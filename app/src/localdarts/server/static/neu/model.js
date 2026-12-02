@@ -241,9 +241,15 @@ export function niceTicks(min, max, count = 4) {
   return ticks;
 }
 
-// Ein Satz für die Moduskachel; bei Cricket der unterscheidende (zweite) Satz.
+// Kurzer Text für die Moduskachel: bei Cricket der unterscheidende (letzte) Satz, sonst Sätze bis ca. 40 Zeichen.
 export function modeTeaser(mode) {
-  const sentences = modeTldr(mode).match(/[^.!?]+[.!?]/g) ?? [modeTldr(mode)];
-  const pick = mode?.form_id?.startsWith("cricket") && sentences.length > 1 ? sentences[sentences.length - 1] : sentences[0];
-  return String(pick ?? "").trim();
+  const text = modeTldr(mode);
+  const sentences = (text.match(/[^.!?]+[.!?]/g) ?? [text]).map((s) => s.trim()).filter(Boolean);
+  if (mode?.form_id?.startsWith("cricket") && sentences.length > 1) return sentences[sentences.length - 1];
+  let out = "";
+  for (const s of sentences) {
+    out = out ? `${out} ${s}` : s;
+    if (out.length >= 40) break;
+  }
+  return out;
 }
