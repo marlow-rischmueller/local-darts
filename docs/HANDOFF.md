@@ -536,3 +536,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Beide Worktrees mit venv-Junctions (vor Entfernen `rmdir`). TEMP kurz halten (`…\Temp\un`, `…\Temp\st2`).
 - Danach geplant: STAT2-UI in neuer Oberfläche (Vergleich/H2H), K1-Folgepunkte (Retry-Abstand, Knopftext, 2 Tests; kritisch → Review).
 - 9:00: laufende Arbeiten abschließen, Stand sichern, Bericht `.local/berichte/`.
+- Nachtplan vom Nutzer bestätigt (02.12. ~23:30): (1) STAT2 und U-Neu prüfen/mergen (STAT2 zuerst) → (2) U-Neu weiter: Profile/Statistik
+  inkl. Vergleich/H2H, weitere Modi in neuer Spielansicht, Systembereich inkl. „Sicherung jetzt anlegen“, CPU-Systemanteil, Checkliste →
+  (3) K1-Folgepunkte (kritisch: Tests zuerst + Review) → (4) V1 Kalibrier-Fit parallel (nur mit Gleichheitsnachweis) → (5) R, C, X, D.
+  Nicht ohne Nutzer: Umschalten auf neue UI, Hardware. 08:27 Abschluss-Erinnerung (Cron, nur Session).
