@@ -229,8 +229,8 @@ dialog .rules { max-height: 60vh; overflow: auto; }
 .win .check { width: clamp(64px, 12vmin, 120px); height: clamp(64px, 12vmin, 120px); border-radius: 50%; background: var(--ok-tint); color: var(--ok); display: grid; place-items: center; animation: pulse 2.4s ease-in-out infinite; }
 .win .check svg { width: 55%; height: 55%; stroke-width: 3; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 clamp(10px, 3vmin, 28px) rgb(130 225 169 / 14%); } }
-.win .kpis { width: min(100%, 880px); margin: 0; }
-.win .kpi { background: var(--panel); box-shadow: var(--shadow-card); } .win .kpi b { font-size: clamp(1.6rem, 5vmin, 3rem); }
+.win .kpis { width: min(92vw, 880px); margin: 0; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.win .kpi { background: var(--panel); box-shadow: var(--shadow-card); } .win .kpi b { font-size: clamp(1.6rem, 5vmin, 3rem); white-space: nowrap; }
 .win .acts { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 .win .acts .btn { min-width: 200px; }
 .win .others { color: var(--dim); }
