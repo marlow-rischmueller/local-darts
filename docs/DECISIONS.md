@@ -823,3 +823,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Folgearbeit nach HW2 (Paket R, Klasse normal): Modusstatus `vorschau` → `freigegeben` in den ModeSpecs, „(Vorschau)“-Hinweise und
   „Bis zur Nutzerfreigabe…“-Sätze in `docs/regeln/` anpassen, betroffene Tests. Nicht vor HW2 (Hauptlinie eingefroren). Ausnahme: der neue
   Kamera-Ausbullen-Modus bleibt Vorschau bis zur Messabnahme RULE-004.
+
+## E-134 (02.12.2026, Nutzer): HW2-Umfang angepasst; Autostart zurückgestellt
+- Handytests B6/C7 gestrichen (derzeit unwichtig). Teil D (Autostart/Update) verschoben; Autostart gilt als überflüssig, solange die
+  Desktop-Verknüpfung zuverlässig startet. C2/C3/C8 bewusst übersprungen. Prüfmenge Teil B nur grob in Zielrichtung geworfen (Bericht vermerkt).
+- Verworfen: Autostart weiter als HW-Abnahmepunkt führen (kein Nutzen für den Nutzer derzeit).

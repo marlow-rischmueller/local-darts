@@ -72,3 +72,10 @@ Jede Testdatei in eigenem Prozess, seriell (Speicherschutz; freier RAM ≥ 10 GB
   (Prozessstart bei Speichermangel), einzeln 56/56 grün; App abgebrochen (Speicherschutz) → durch diesen Lauf ersetzt.
 | T2 Export-Entkopplung (E-86) | FERTIG `4bdefb5` | App 1977 bestanden / 0 fehlgeschlagen / 4 Skip, Node 463/0 (`.local/verify-4bdefb5/`, SIMULIERT/Tests); Hardware NOT_RUN |
 | S1 Replay linear (E-76) | FERTIG `f9029c1` | App 2008 bestanden/3 rot (T3-Testregression `test_live_supervisor`, behoben `3977823`, 22/22)/4 Skip, Node 463/0 (`.local/verify-s1/`); Orakel mit Kopie der echten DB grün; Bench SIMULIERT |
+
+## HW2 02.12.2026 (Code `e268d53`, Kalibrierung `2026-12-02_172728`, AKTUELLE_HARDWARE; Auswertung REPLAY)
+- Bericht `.local/hw2/auswertung-2026-12-02/auswertung.{html,json}` (Match `0722b408…`, Prüfmenge SHA `69a017cc…`, Quellen unverändert, Inventar-SHA `60f3d9d3…`).
+- 66 Darts (60 Prüfmenge grob gezielt + 6 Extra/B5): 62 automatisch korrekt (93,9 %), 2 korrigiert (1 Draht, 1 außerhalb), 2 fehlend nachgetragen
+  (B5-Restart, still verworfen), **0 Fehlbuchungen**. S/T/D/Bull je 100 % automatisch korrekt. Latenz Bild → Buchung Median 654 ms, p95 682 ms, max 708 ms (n=64).
+- Qualitätsanzeige: 73 von 75 Erkennungen `UNSICHER`, 2 `SICHER` (capture.json beider Läufe) → Befund „unsicher“-Logik zu streng.
+- Kalibrierung A: RMS Fit 0,55–0,68 mm, CV 0,70–0,76 mm, ~22 s. Licht (B4) bestanden. Worker-Neustart (B5) teilweise: kein Verlust/Doppel, aber stille Sperre ohne Hinweis.
