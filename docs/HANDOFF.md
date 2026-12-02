@@ -510,3 +510,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Volle App-Suite folgt zusammen mit K1-Integration (allein laufen lassen).
 - Manager-Testläufe: `TEMP/TMP` = Scratchpad außerhalb des Repos (in `.local` verweigert der Store „Datenstamm in Git-Repository“). Liegengeblieben:
   `.local/tmp-manager/` (eigener Fehlversuch, klein) – Löschen erst nach Nutzerfreigabe.
+- **K1 fertig** (Opus `a787c0cfaa4f1d204`): `e94aa21` Tests rot, `c29c5db` Testumgebung, `a054e6a` Umsetzung (Details E-136). Agent: Vision
+  4806 bestanden/106 Skip/3 xfail, UI 518/518, App 3052/6 Skip/3 rot (Edge: Training einzeln grün, Statistik-Flake bekannt, Tastatur-Test
+  zeitabhängig auch ohne K1 rot). Ausgaben `.local/verify-k1/`. `merge-tree` mit `fcc5ea3` konfliktfrei.
+  Unabhängiges Review läuft (Opus `a94ce0448da9660b2`, frische Session, Diffs `.local/reviews/k1-*-diff.txt`).

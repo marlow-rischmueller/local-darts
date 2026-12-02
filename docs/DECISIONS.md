@@ -854,3 +854,10 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Claude-Subagenten erlaubt, höchstens 2 parallel (E-77-Modellwahl); Codex gesperrt bis 07.12.
 - Verworfen: vollautomatisch auch mit aktiven Darts im Durchgang (E-63-Messung: 26/248 synthetische Restobjekte übersehen);
   weiter immer manuell (Nutzerwunsch).
+- Umsetzungsdetails K1 (Opus-Subagent, Manager übernimmt): Worker startet nach 8 s Einregeln selbst `reference_recapture` (Versuche `auto-<n>`,
+  alle Prüfungen inkl. Objektveto), Retry 3 s nach Fehlschlag (nicht während laufender Maske/Veto); jede `status`-Zeile trägt `reference`
+  (`confirmed` bzw. `cause`/`message`: einregeln, pruefen, objekt, licht, warten, manuell); neue Zeile `dart_discarded{binding,reason}` →
+  Bridge `notice="dart_verworfen"`; `--manual-reference` schaltet die Automatik ab (Testumgebung standardmäßig manuell, K1-Tests mit Automatik);
+  manuelle Aufnahme hat Vorrang vor einem laufenden Auto-Versuch; Auto-Übernahme mit aktiven Darts schützt den Durchgang (P1.4/E-78).
+  Verworfen: bei `referenz_veraltet` automatisch neu aufnehmen (Neuaufnahme bei bestätigter Referenz im laufenden Spiel liegt außerhalb K1) –
+  stattdessen Text „bitte kurz warten …“. Restrisiko: Dart während eines Auto-Versuchs → Versuch scheitert, Dart als verworfen gemeldet.
