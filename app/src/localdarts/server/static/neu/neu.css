@@ -273,3 +273,26 @@ dialog .rules { max-height: 60vh; overflow: auto; }
 .pair .side .ico { width: 1em; height: 1em; }
 .pair .tag { justify-self: start; }
 #t-more summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+
+/* System (U-Neu Teil 2) */
+.sys .card { margin-top: var(--space-2); }
+.row-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.sys-msg { font-weight: 600; margin: var(--space-1) 0; }
+.sys-msg:empty { display: none; }
+.sys-msg[data-tone="ok"] { color: var(--ok); } .sys-msg[data-tone="bad"] { color: var(--bad); } .sys-msg[data-tone="warn"] { color: var(--warn); }
+.sys .pill { padding: 4px 12px; border-radius: 999px; font-weight: 600; white-space: nowrap; background: var(--control); color: var(--dim); }
+.sys .pill.ok { background: var(--ok-tint); color: var(--ok); } .sys .pill.bad { background: var(--bad-tint); color: var(--bad); }
+.sys .pill.warn { background: var(--warn-tint); color: var(--warn); }
+.sys pre.cmd { white-space: pre-wrap; word-break: break-all; background: var(--control); padding: 12px 16px; border-radius: var(--radius-control); font-size: .85rem; }
+.sys details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--accent); font-weight: 600; }
+table.cams { width: 100%; border-collapse: collapse; margin-top: var(--space-1); }
+table.cams th, table.cams td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--separator); }
+table.cams .num { text-align: right; font-variant-numeric: tabular-nums; }
+.cal-help dt { font-weight: 600; margin-top: var(--space-1); } .cal-help dd { margin: 4px 0 0; color: var(--dim); }
+.sys-acts { display: flex; gap: var(--space-1); flex-wrap: wrap; margin-top: var(--space-2); }
+.snapshots { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-1); margin-top: var(--space-2); }
+.snapshots:empty { display: none; }
+.snap { margin: 0; } .snap img { width: 100%; border-radius: var(--radius-control); display: block; }
+.snap figcaption { font-weight: 600; margin-bottom: 4px; }
+.switch { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 600; }
+.switch input { width: 24px; height: 24px; }

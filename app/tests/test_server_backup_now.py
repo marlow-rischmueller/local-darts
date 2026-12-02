@@ -34,6 +34,9 @@ def test_manual_backup_creates_verified_generation_and_is_listed(settings):
         assert (saved / "files/calibration/active/S15/board.json").read_text() == "S15"
         listing = client.get("/api/backups").json()["generations"]
         assert body["name"] in [g["name"] for g in listing]
+        # Bestehende Rotation 7/4/3: je Tag bleibt die neueste gültige Generation; die ältere desselben Tages
+        # wird erst nach erfolgreicher Prüfung der neuen entfernt.
+        assert generations(settings) == [saved]
         assert client.get("/api/health").json()["backup_failed"] is False
         assert tmp_dirs(settings) == []
         # Ohne Sicherheitskopf (CSRF-Schutz wie alle schreibenden Endpunkte) keine Sicherung.
