@@ -77,6 +77,8 @@ function turnStatusFor(s, previous, live, capabilities, display) {
   const heading = `${display.progress ? `${display.progress} · ` : ""}Aufnahme ${number} · ${phase === "FINAL" ? "bestätigt" : "vorläufig"}`;
   const status = (instruction, detail = "", prefix = "") =>
     ({ instruction, detail: `${prefix}${heading}.${detail ? ` ${detail}` : ""}` });
+  const bull = display.bull_off;
+  if (s.status === "BEENDET" && bull) return status("Startreihenfolge ermittelt.");
   if (s.status === "BEENDET" && display.draw_label && !s.winner) return status(`${display.draw_label}.`);
   if (s.status === "BEENDET") return status(`Spiel gewonnen${s.winner ? `: ${s.winner}` : ""}.`);
   if (s.status === "ABGEBROCHEN") return status("Spiel abgebrochen.");
@@ -90,6 +92,7 @@ function turnStatusFor(s, previous, live, capabilities, display) {
     return status(`${s.current_player} wirft.`);
   }
   if (s.mode === "RECOVERY_PRUEFUNG") return status("Board prüfen – Wiederherstellung bestätigen.");
+  if (bull?.position_missing) return status("Position fehlt. Dart per Boardklick korrigieren oder Wurf wiederholen.");
   const manual = live?.enabled === false || s.mode === "MANUELL";
   if (!manual && s.board === "UNBEKANNT" && live?.board_evidence === "referenz_veraltet"
       && capabilities.canRecaptureEmpty) {
@@ -99,9 +102,10 @@ function turnStatusFor(s, previous, live, capabilities, display) {
   if (!manual && live?.board_evidence === "leerbild_bestaetigen" && capabilities.canRecaptureEmpty) {
     return status("Board leer? Darts entfernen, Hand weg, dann „Leerbild neu aufnehmen“.");
   }
+  const nextLabel = bull ? "Weiter" : "Nächster Spieler · manuell bestätigen";
   const recovery = capabilities.canRecaptureEmpty
-    ? 'Leerbild neu aufnehmen oder Aufnahme mit „Nächster Spieler · manuell bestätigen“ bestätigen.'
-    : 'Aufnahme mit „Nächster Spieler · manuell bestätigen“ bestätigen.';
+    ? `Leerbild neu aufnehmen oder Aufnahme mit „${nextLabel}“ bestätigen.`
+    : `Aufnahme mit „${nextLabel}“ bestätigen.`;
   const removalHint = `Board prüfen – bitte alle Darts entfernen. Board leer und Anzeige bleibt? ${recovery}`;
   // A discarded-dart notice may outlive the lock. Never request takeout just
   // because of that stale notice when the current state permits another dart.
@@ -205,7 +209,8 @@ export function viewModel(state, previousState = null, live = null, capabilities
     shownVisit = [...allDarts].reverse().find((d) => !d.removed)?.visit_id ?? shownVisit;
   }
   const mine = allDarts.filter((d) => d.visit_id === shownVisit);
-  const slots = [1, 2, 3].map((n) => {
+  const slots = Array.from({ length: display.slots_per_visit ?? 3 }, (_, index) => {
+    const n = index + 1;
     const d = mine.find((x) => !x.removed && x.slot === n);
     if (!d) {
       return { segment: null, uncertain: false, corrected: false, empty: true, dartId: null };

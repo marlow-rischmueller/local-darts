@@ -7,7 +7,7 @@ from .commands import Source
 from .config import MatchConfig
 from .dart import Segment, parse_segment
 from .events import REVISION_EVENTS, Event, EventType, thaw
-from .modes.base import DartView, MatchView, SLOTS_PER_VISIT, Visit
+from .modes.base import DartView, MatchView, Visit
 from .modes.registry import rules_for
 
 VIA_TAKEOUT = "TAKEOUT"
@@ -52,6 +52,7 @@ class GameState:
 
     def __init__(self, config: MatchConfig) -> None:
         self.config = config
+        self.slots_per_visit = config.spec.slots_per_visit
         self.revision = 0
         self.calibration = None
         self.mode = OperatingMode.AUTOMATIK_FREI
@@ -96,7 +97,7 @@ class GameState:
             if visit.visit_id in self.conflicts:
                 return VisitPhase.HISTORISCH_KONFLIKT
             return VisitPhase.FINAL
-        if visit.goal_reached or visit.stopped or sum(not d.removed for d in visit.darts) >= SLOTS_PER_VISIT:
+        if visit.goal_reached or visit.stopped or sum(not d.removed for d in visit.darts) >= self.slots_per_visit:
             return VisitPhase.VORLAEUFIG_GESPERRT
         return VisitPhase.OFFEN
 

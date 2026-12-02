@@ -17,6 +17,17 @@ export function modeLabel(mode) {
 }
 
 export function rulesHelp(config, mode) {
+  if (config?.rules_version === "bull-off-v1") {
+    return {
+      known: true, title: "Ausbullen mit Kamera",
+      note: "Vorschau – Messgenauigkeit noch nicht abgenommen (RULE-004)",
+      sections: [
+        { heading: "Zug", text: "Ein Dart pro Spieler oder Team. Die angezeigte Position durch Ziehen oder mit „Weiter“ bestätigen. Fehlt die Position, per Boardklick korrigieren oder den Wurf wiederholen." },
+        { heading: "Rangfolge", text: "Bull vor Outer Bull, danach folgen die übrigen Treffer nach Abstand und zuletzt die Fehlwürfe. Gleiche Bullringe, weniger als 3,0 mm Differenz zwischen benachbarten Abständen und mehrere Fehlwürfe bilden je eine Gruppe. Jede Gruppe wirft unter sich nach." },
+      ],
+      example: ["25, 27 und 29 mm bilden eine Gruppe. Beide benachbarten Unterschiede liegen unter 3,0 mm."],
+    };
+  }
   if (!mode?.help_sections?.length) {
     return adapter(config?.rules_version)?.help(config)
       ?? (mode ? { known: false, title: modeLabel(mode), sections: [], example: [], note: "" } : x01.help(config));

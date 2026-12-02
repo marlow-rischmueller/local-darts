@@ -122,6 +122,8 @@ def validate_profile(row: dict, *, trim_name: bool = False) -> dict:
         validate_training_goals(prefs["training_goals"])
     try:
         spec = mode_for(prefs.get("rules_version", DEFAULT_MODE))
+        if not spec.selectable:
+            raise ValueError(f"{spec.name} ist keine Spielvorgabe")
         own = {field.name: field for field in spec.fields}
         for key in prefs.keys() - {"rules_version", "training_goals"}:
             if key in own:
