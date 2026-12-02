@@ -2,7 +2,7 @@ import { rankBullRound } from "./bull-off.js";
 
 const HITS = [["Bull", 2], ["Outer Bull", 1], ["kein Bull", 0]];
 
-export function openBullOff({ $, el, participants, onApply }) {
+export function openBullOff({ $, el, participants, onApply, onCamera }) {
   const dialog = $("bull-off-dialog");
   const prompt = $("bull-off-prompt");
   const choices = $("bull-off-choices");
@@ -89,9 +89,14 @@ export function openBullOff({ $, el, participants, onApply }) {
 
   preview.hidden = true;
   $("bull-off-cancel").onclick = () => dialog.close();
+  const camera = button("Mit Kamera", () => {
+    onCamera();
+    dialog.close();
+  });
+  camera.disabled = participants.size < 2;
   render("Wie wollt ihr ausbullen?",
     button("Nach Treffer", () => begin(nextHit)),
-    button("Nach Abstand", () => begin(nextDistance)));
+    button("Nach Abstand", () => begin(nextDistance)), camera);
   dialog.showModal();
   prompt.focus();
 }

@@ -9,7 +9,7 @@ import {
 } from "./correction.js";
 
 const $ = (id) => document.getElementById(id);
-const profilesUI = createProfileUI({ $, api, el, show, enterMatch });
+const profilesUI = createProfileUI({ $, api, el, show, enterMatch, uuid });
 const tournamentsUI = createTournamentUI({
   $, api, el, show, enterMatch, showOverview,
   currentMatch: () => app.matchId,
@@ -240,7 +240,7 @@ function applyState(state) {
   }
   if (app.state && state.revision > app.state.revision) app.previousState = app.state;
   app.state = state;
-  refreshStats();
+  if (!state.presentation?.bull_off) refreshStats();
   if (state.profiles && app.avatarsMatch !== state.match_id) {
     app.avatarsMatch = state.match_id;
     profilesUI.refreshCardAvatars().then((loaded) => {
@@ -660,6 +660,33 @@ function appendPlayerName(node, name, active) {
   if (ghost) node.append(el("small", "ghost-source", `Quelle · Leg ${ghost.leg} · ${ghost.match_id}`));
 }
 
+const bullDistance = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
+const describeBullDistance = (distance) => `${bullDistance.format(distance)} mm`;
+
+function renderBullOff(bull, ended) {
+  $("bull-off-live").hidden = !bull;
+  if (!bull) return;
+  const state = app.state;
+  const name = state.teams?.find((team) => team.players.includes(state.current_player))?.name ?? state.current_player;
+  const turn = ended ? "" : `${bull.rethrow ? `Nachwurf · ${bull.throwers.join(", ")} · ` : ""}${name} ist dran`;
+  const distance = bull.distance_mm === null ? "" : describeBullDistance(bull.distance_mm);
+  const text = [turn, distance].filter(Boolean).join(" · ");
+  if ($("bull-off-turn").textContent !== text) show($("bull-off-turn"), text);
+  let rank = 1;
+  $("bull-off-rank").replaceChildren(...bull.ranking.map((group) => {
+    const entries = group.map(({ name, segment, distance_mm }) => `${name} · ${segment} · ${describeBullDistance(distance_mm)}`);
+    const row = el("li", "", entries.join(" / ") + (group.length > 1 ? " (Gleichstand)" : ""));
+    row.value = rank;
+    rank += group.length;
+    return row;
+  }));
+  $("bull-off-rank").hidden = bull.ranking.length === 0;
+  const busy = app.inflight.size > 0;
+  $("bull-off-apply").hidden = !bull.order.length || !profilesUI.cameraSetup(state.match_id);
+  $("bull-off-apply").disabled = busy;
+  $("bull-off-live-cancel").disabled = busy;
+}
+
 function render() {
   if (!app.state || !$("stopped").hidden) return;
   renderLive(); // Update control availability before computing the status instruction.
@@ -668,6 +695,7 @@ function render() {
   const vm = viewModel(app.state, app.previousState, app.live, { canRecaptureEmpty, stats: app.stats });
   app.vm = vm;
   const ended = vm.status === "BEENDET" || vm.status === "ABGEBROCHEN";
+  const bull = vm.presentation.bull_off;
   const canCorrectAtEnd = ended && correctionAllowed();
   $("start").hidden = true;
   $("overview").hidden = true;
@@ -683,7 +711,7 @@ function render() {
   const text = vm.banner === "SIEGER" ? `Sieger: ${vm.winner}`
     : vm.banner === "UNENTSCHIEDEN" ? vm.presentation.draw_label
     : BANNERS[vm.banner] || vm.presentation.provisional?.banner || vm.presentation.provisional?.text;
-  show(banner, text);
+  show(banner, bull && vm.banner === "SIEGER" ? "" : text);
   banner.dataset.kind = vm.banner || "";
 
   const box = $("players");
@@ -703,10 +731,11 @@ function render() {
     } else {
       appendPlayerName(head, p.name, p.active);
     }
-    card.append(head, el("div", "rest", String(p.rest)));
+    card.append(head);
     const detail = vm.presentation.cards?.[p.name]?.detail;
     const detailClass = vm.presentation.wrap_card_detail ? "legs wrap" : "legs";
-    card.append(el("div", detailClass, [detail, p.average || "Ø –"].filter(Boolean).join(" · ")));
+    if (!bull) card.append(el("div", "rest", String(p.rest)),
+      el("div", detailClass, [detail, p.average || "Ø –"].filter(Boolean).join(" · ")));
     if (p.active && vm.checkout) {
       const label = vm.presentation.goal_label;
       const hint = el("div", "checkout", label ? `${label}: ${vm.checkout.text}` : vm.checkout.text);
@@ -735,7 +764,7 @@ function render() {
     const arcadeEffect = vm.presentation.arcade && typeof s.points === "string";
     if (!s.empty) marks.push(s.source === "MANUELL" ? "manuell ergänzt" :
       `${s.corrected ? "manuell bestätigt; Automatik: " : ""}${s.uncertain ? "UNSICHER" : "SICHER"}`);
-    if (!s.empty) {
+    if (!s.empty && !bull) {
       const effect = s.voided && !arcadeEffect ? 0 : s.points;
       const text = Number.isFinite(effect) ? `${effect} ${vm.presentation.dart_unit ?? "Punkte"}`
         : vm.presentation.dart_effect_labels?.[effect] ?? String(effect);
@@ -776,7 +805,7 @@ function render() {
   const keyText = keyEntryText({ ...app.keys, multiplier: app.multiplier });
   $("pad-hint").textContent = (idx >= 0 ? `Dart ${idx + 1} korrigieren: neues Feld wählen` : app.manualAdd !== null ? manualAddHint(app.manualAdd) : "Dart eingeben") + (keyText ? ` · ${keyText}` : "");
   $("cancel-correct").hidden = idx < 0 && app.manualAdd === null;
-  const lock = ended && !(canCorrectAtEnd && idx >= 0);
+  const lock = bull ? ended || (!vm.visit.slots[0].empty && idx < 0) : ended && !(canCorrectAtEnd && idx >= 0);
   for (const b of document.querySelectorAll("#mult button")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.m) === app.multiplier));
     b.disabled = lock;
@@ -784,7 +813,8 @@ function render() {
   for (const b of document.querySelectorAll("#numbers button, #miss")) b.disabled = lock;
   $("bull").disabled = lock || app.multiplier === 3;
   $("game").setAttribute("aria-busy", String(app.inflight.size > 0));
-  $("next").disabled = ended || app.inflight.has("next");
+  $("next").textContent = bull ? "Weiter" : "Nächster Spieler · manuell bestätigen";
+  $("next").disabled = ended || app.inflight.has("next") || Boolean(bull && (bull.distance_mm === null || vm.mode === "PAUSE"));
   $("pause").disabled = ended || app.inflight.has("mode");
   $("pause-label").textContent = vm.mode === "PAUSE" ? "Fortsetzen" : "Pause";
   $("pause").dataset.paused = String(vm.mode === "PAUSE");
@@ -794,12 +824,13 @@ function render() {
     && selected.visit_id === app.state.current_visit_id && app.state.phase !== "FINAL";
   $("remove-dart").hidden = !editable;
   $("reset-correction").hidden = !editable || !selected.corrected;
-  $("new-501").hidden = !ended;
+  $("new-501").hidden = !ended || Boolean(bull);
   $("new-501").textContent = vm.presentation.restart_label ?? "Neues Spiel";
   $("end-test").hidden = false;
   $("report-download").href = `/api/matches/${encodeURIComponent(app.matchId)}/report`;
   $("stats-csv").href = `/api/matches/${encodeURIComponent(app.matchId)}/stats.csv`;
-  $("stats-csv").hidden = !ended;
+  $("stats-csv").hidden = !ended || Boolean(bull);
+  renderBullOff(bull, ended);
   renderStats(ended, vm);
   renderDiagnostics();
   if (ended && $("confirm").open) $("confirm").close();
@@ -1233,6 +1264,8 @@ function onKeyDown(ev) {
    Vorrang haben Spielende, laufende Korrekturgeste und laufende Korrektur. */
 function keyEntryAllowed(ev) {
   if (ev.repeat || !app.state) return false;
+  if (app.vm?.presentation.bull_off && (app.state.status === "BEENDET"
+    || (!app.vm.visit.slots[0].empty && !app.correcting))) return false;
   if (["BEENDET", "ABGEBROCHEN"].includes(app.state.status) && !(app.correcting && correctionAllowed())) return false;
   if (app.gesture.mode !== "idle" && app.gesture.mode !== "selected") return false;
   return !correctionBusy();
@@ -1574,6 +1607,7 @@ function renderBoard() {
   svg.classList.toggle("has-markers", draggable);
   $("board-hint").textContent = app.manualAdd !== null ? `${manualAddHint(app.manualAdd)}. Escape bricht ab.`
     : app.correcting ? "Treffer ziehen oder auf das gewünschte Feld klicken."
+    : app.vm.presentation.bull_off ? "Treffer ziehen oder Dart 1 auswählen und auf das Board klicken."
     : "Treffer ziehen oder Dart 1–3 auswählen und auf das Board klicken.";
   reconcileCorrection();
 }
@@ -1681,7 +1715,32 @@ function buildPad() {
     const st = app.state;
     if (!st) return;
     const visit = st.current_visit_id;
-    send((cid) => newCommand("manual_next", { visit_id: visit }, () => cid), "next", 500);
+    send((cid) => newCommand("manual_next", { visit_id: visit }, () => cid), "next", st.presentation?.bull_off ? 0 : 500);
+  });
+  $("bull-off-apply").addEventListener("click", async () => {
+    const state = app.state;
+    if (!state?.presentation?.bull_off?.order.length || app.inflight.size) return;
+    app.inflight.add("apply-bull-off");
+    render();
+    show($("notice"), "");
+    try {
+      const message = await profilesUI.applyCameraBullOff(state);
+      if (app.matchId === state.match_id) show($("notice"), message);
+    } catch { show($("notice"), "Spielstart konnte nicht bestätigt werden. Bitte erneut versuchen."); }
+    finally {
+      app.inflight.delete("apply-bull-off");
+      render();
+    }
+  });
+  $("bull-off-live-cancel").addEventListener("click", async () => {
+    const state = app.state;
+    if (!state?.presentation?.bull_off || app.inflight.size) return;
+    const ended = state.status === "BEENDET" || state.status === "ABGEBROCHEN";
+    if (!ended && !await send((cid) => newCommand("abort", {}, () => cid), "abort")) return;
+    if (app.matchId !== state.match_id) return;
+    await profilesUI.restoreCameraSetup(state.match_id);
+    returnToStart(state.match_id);
+    openSetup();
   });
   $("pause").addEventListener("click", () => {
     const mode = app.vm && app.vm.mode === "PAUSE" ? "AUTOMATIK_FREI" : "PAUSE";
@@ -1798,6 +1857,12 @@ function enterMatch(id, initialState = null) {
   previousSocket?.close();
   clearTimeout(app.timer);
   invalidateLiveStatus();
+  if (id !== app.matchId) {
+    app.correcting = null;
+    app.manualAdd = null;
+    app.inputVisit = null;
+    app.multiplier = 1;
+  }
   app.matchId = id;
   tournamentsUI.hide();
   tournamentsUI.matchChanged(id);
