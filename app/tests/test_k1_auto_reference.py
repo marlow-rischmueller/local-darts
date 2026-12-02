@@ -138,3 +138,27 @@ def test_restart_clears_reference_state_until_new_status(env):
     status(env, {"confirmed": True})
     _crash_and_restart(env)
     assert env.bridge.status()["reference"] is None
+
+
+def test_k1b_leer_lost_during_failed_user_request_is_accepted_when_worker_repeats_it(env):
+    """K1b Punkt 3 (Bridge-Seite): Ein LEER unter der Aufnahme-Marke, das während der Nutzeraufnahme eintrifft,
+    wird verworfen (auch ein gleichzeitiger Auto-Erfolg ändert den Nutzerzustand nicht). Scheitert die Aufnahme, nimmt
+    die Bridge das vom Worker wiederholte LEER (K1b) an; das Board bleibt nicht UNBEKANNT."""
+    from test_reference_recapture import finish_reference, request_reference
+
+    env.start()
+    env.ready()
+    status(env, SETTLING)
+    request = request_reference(env, "d" * 32)
+    assert env.binding() == request["binding"]
+    auto_success(env)
+    env.board(1, "LEER", evidence="leerbild_neu")
+    assert not env.view().armed, "während der Nutzeraufnahme keine Board-Zeile"
+    assert env.bridge.status()["reference_recapture"]["state"] == "checking"
+    finish_reference(env, request, state="failed")
+    assert env.bridge.status()["reference_recapture"]["state"] == "failed"
+    env.board(2, "LEER", evidence="referenz_bestaetigt")
+    view = env.view()
+    assert view.armed and view.board is BoardState.LEER_VERIFIZIERT
+    env.dart(3, "T20")
+    assert [c for _, c in _active(env.view())] == ["T20"]
