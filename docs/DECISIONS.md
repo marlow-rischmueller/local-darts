@@ -828,3 +828,12 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - Handytests B6/C7 gestrichen (derzeit unwichtig). Teil D (Autostart/Update) verschoben; Autostart gilt als überflüssig, solange die
   Desktop-Verknüpfung zuverlässig startet. C2/C3/C8 bewusst übersprungen. Prüfmenge Teil B nur grob in Zielrichtung geworfen (Bericht vermerkt).
 - Verworfen: Autostart weiter als HW-Abnahmepunkt führen (kein Nutzen für den Nutzer derzeit).
+
+## E-135 (02.12.2026, Nutzer): Keine „sicher/unsicher“-Anzeige im Spiel; F-08 präzisiert
+- Im Spiel wird keine Qualitätskennzeichnung mehr angezeigt (kein Text, kein Marker-Unterschied). Der Spieler sieht jeden Treffer in Score und
+  virtuellem Board und korrigiert bei Bedarf per Klick. F-08 gilt damit als erfüllt durch sichtbare Position + einfache Korrektur; keine stille Falschbuchung bleibt Pflicht.
+- Intern bleibt die Qualität erhalten (Journal, Captures, Auswertung, Testmodus, Service-Bereich).
+- Ausnahme bleibt: nicht erkannter Dart, Sperre oder Fehlerzustand → immer klarer Hinweis mit nächstem Schritt (kein Qualitätsetikett, sondern Handlungszustand).
+- Folgen: Paket K2 (Qualitätslogik) entfällt als kritisches Paket; Anzeigeentfernung wird Teil von U-Neu; Veto-Feinabstimmung nur noch optional für interne Statistik.
+- Grund: HW2 73/75 `UNSICHER` bei 62/66 automatisch korrekt – Markierung ohne Aussagekraft; Buchung war ohnehin identisch.
+- Verworfen: Logik neu abstimmen und Anzeige behalten (kein Nutzen für den Spieler); Status ganz entfernen (verliert Entwicklungsmessgröße).
