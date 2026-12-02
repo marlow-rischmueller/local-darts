@@ -91,9 +91,16 @@ function turnStatusFor(s, previous, live, capabilities, display) {
   }
   if (s.mode === "RECOVERY_PRUEFUNG") return status("Board prüfen – Wiederherstellung bestätigen.");
   const manual = live?.enabled === false || s.mode === "MANUELL";
+  // K1 (E-136): unbestätigte Leer-Referenz – Klartext des Servers (Ursache: Einregeln, Objekt, Licht, Neustart),
+  // dauerhaft sichtbar, bis die automatische Übernahme gelingt. Verworfene Darts stehen im Detail.
+  if (!manual && typeof live?.reference_hint === "string" && live.reference_hint) {
+    const discarded = live.notice === "dart_verworfen" ? "Dart verworfen; Wurf manuell nachtragen." : "";
+    return status(live.reference_hint, discarded);
+  }
   if (!manual && s.board === "UNBEKANNT" && live?.board_evidence === "referenz_veraltet"
       && capabilities.canRecaptureEmpty) {
-    return status("Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen.");
+    return status("Licht oder Bild hat sich geändert – bitte kurz warten. "
+      + "Bleibt die Meldung: alle Darts entfernen, dann Leerbild neu aufnehmen.");
   }
   // P1.2a: Nach Worker-Start ist die Leer-Referenz unbestätigt. Bitte, kein Fehler; der Text nennt den echten Knopf.
   if (!manual && live?.board_evidence === "leerbild_bestaetigen" && capabilities.canRecaptureEmpty) {
