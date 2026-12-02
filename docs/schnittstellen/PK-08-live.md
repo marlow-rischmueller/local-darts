@@ -75,7 +75,8 @@ Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erke
   Zeilen ändern es nicht. Ausfall, Besuchswechsel, angenommener Dart und erfolgreiche
   Neuaufnahme löschen es; die nächste gültige Boardmeldung ersetzt es.
   Bei Spielzustand `UNBEKANNT` und `board_evidence="referenz_veraltet"` zeigt die UI
-  „Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen“,
+  „Licht oder Bild hat sich geändert – bitte kurz warten. Bleibt die Meldung: alle Darts entfernen, dann
+  Leerbild neu aufnehmen“ (K1, vorher „Board nicht als leer erkannt …“),
   sofern der bedienbare Neuaufnahme-Knopf (`data-action="recapture-empty"`) vorhanden ist.
 
 ## Präzisierung nach Testentwurf (06.11.2026)
@@ -432,3 +433,40 @@ Die Protokollversion bleibt 1.
   Identitätsreferenzen, und der Worker meldet die neue `calibration` im Status. Bei Fehlern bleibt die
   bisherige Kalibrierung aktiv. Ein früherer gültiger Ordner lässt sich mit demselben Kommando
   wieder aktivieren. Die Kalibrierordner bleiben erhalten.
+
+## K1: Leer-Referenz automatisch, nie stilles Verwerfen (02.12.2026, E-136)
+Ändert P1.2a/E-63 für den Normalfall. Additiv; ältere Gegenseiten ignorieren die neuen Felder/Typen.
+- **Automatik (Worker):** Ist die Leer-Referenz unbestätigt (Prozessstart, `rearm`, nach Standby) und gibt es eine
+  Marke ≠ 0, startet der Worker selbst die unveränderte Prüfung `reference_recapture` (Frische, Identität, Ruhe,
+  Lagekompensation, Objektveto, Archiv, Schlusstor) mit `request_id="auto-<n>"` (je Worker-Lauf fortlaufend) unter
+  seiner aktuellen Marke, frühestens `REFERENCE_SETTLE_S` nach dem ersten vollständigen Bildsatz. Nach jedem Versuch
+  frühestens `AUTO_REFERENCE_RETRY_S` = 3 s (Zeit von `clock`) der nächste; solange Bewegungsmaske oder
+  Objektprüfung eines Versuchs noch laufen, keiner. Erfolg: wie die Nutzeraufnahme `reference_recapture
+  state="succeeded"`, dann `board LEER evidence="leerbild_neu"`. Voraussetzung wie bisher: Capture-Archiv
+  (`--test-data-dir`). `--manual-reference` schaltet die Automatik ab (nur Nutzerbestätigung wie E-63).
+  Eine Nutzeraufnahme (`reference_recapture` von der Bridge) beendet einen laufenden automatischen Versuch; das Feld
+  `automatic` in Eingabezeilen wird ignoriert.
+- **Zustand in `status` (Worker → Bridge):** optionales Feld `reference`: `{"confirmed": true}` oder
+  `{"confirmed": false, "cause": c, "message": Text}` mit `c` ∈ `einregeln` (Einregelzeit läuft), `pruefen`
+  (Versuch läuft), `objekt` („Objekt erkannt (Kamera …) – bitte entfernen.“), `licht` („Licht oder Bild hat sich
+  geändert – bitte kurz warten.“; Bewegung/Bildänderung während der Prüfung), `warten` (sonstige Ablehnung, neuer
+  Versuch folgt), `manuell` (Automatik aus oder kein Archiv: „Board leer? Darts entfernen, dann „Leerbild neu
+  aufnehmen“.“). Fehlt ohne Automat und im Standby. Eine Änderung löst sofort eine `status`-Zeile aus, sonst
+  Herzschlag. Der P1.2a-Hinweis `board UNBEKANNT/leerbild_bestaetigen` bleibt unverändert (einmal je Marke).
+- **Verworfener Dart (Worker → Bridge):** neuer Typ `{type:"dart_discarded", binding, reason}` mit `reason` ∈
+  `leerbild_unbestaetigt`, `ausfall`, `marke` für jeden Dart, den der Worker nicht als `dart` sendet (ab Marke ≠ 0).
+  Die Bridge zählt ihn als `discarded` und setzt `notice="dart_verworfen"` (Zeilen eines anderen Laufs oder vor
+  dem aktuellen Moduswechsel: `stale`). Spielkommandos entstehen daraus nie.
+- **Bridge:** `/api/live` enthält zusätzlich `reference` (letzter Worker-Zustand, `null` bis zur ersten Statuszeile
+  eines Laufs bzw. bei älterem Worker) und `reference_hint` (Klartext oder `null`): gesetzt, solange der Lauf bereit,
+  ein Spiel gebunden und `reference.confirmed=false` ist. Im geschützten Durchgang (P1.4/E-78, Neustart mit Darts)
+  lautet er „Erkennung neu gestartet – bitte Darts ziehen; bisherige Darts bleiben gezählt.“ (bei Ursache `licht`
+  plus deren Text), sonst `reference.message`. `reference_recapture` mit `request_id` `auto-…` verändert den
+  Nutzer-Aufnahmezustand `reference_recapture` nicht; nur `state="succeeded"` wirkt: Hat der aktuelle Durchgang
+  aktive Darts, wird er geschützt (E-78, wie bei der Nutzeraufnahme) – auch wenn die Meldung wegen neuerer Marke
+  verworfen wird –, damit das folgende LEER ihn nie als Entnahme schließt; bei gültiger Marke wird
+  `board_evidence` gelöscht. Ohne aktive Darts schärft das folgende LEER den Durchgang wie bisher.
+- **UI:** `reference_hint` ist die Spielanweisung (vor allen Board-Hinweisen), verworfene Darts stehen im Detail;
+  die Live-Zeile zeigt ihn ebenfalls. Der Knopf „Leerbild neu aufnehmen“ bleibt als Rückfall.
+- **Restrisiko (E-63):** Das Objektveto übersieht dünne/farbgleiche Strukturen (Messung 26/248 synthetisch). Deshalb
+  bleibt ein Durchgang mit aktiven Darts nach automatischer Übernahme bis „Weiter“ manuell (E-78).

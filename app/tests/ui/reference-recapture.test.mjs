@@ -252,7 +252,7 @@ test("stale reference evidence offers the real recapture button on the first liv
   const h = await liveHarness({ ...state, board: "UNBEKANNT", armed: false }, live);
   await h.message({ type: "live", live: { ...live, board_evidence: "referenz_veraltet" } });
   assert.match(h.nodes.get("turn-status").textContent,
-    /Board nicht als leer erkannt – alle Darts entfernen, dann Leerbild neu aufnehmen/);
+    /Licht oder Bild hat sich geändert – bitte kurz warten\. Bleibt die Meldung: alle Darts entfernen, dann Leerbild neu aufnehmen/);
   assert.equal(h.nodes.get("reference-recapture").hidden, false);
   assert.equal(h.nodes.get("reference-recapture").disabled, false);
   await h.click("reference-recapture");
