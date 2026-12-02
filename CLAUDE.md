@@ -9,6 +9,7 @@ Neuere ausdrückliche Nutzeranweisungen haben Vorrang.
 - Anforderungen: `docs/01-pflichtenheft.md`, Anforderungen v0.2 unter `.local/quellen_2026-11-03/` (Neuaufbau aus dem ZIP
   im Projektstamm), Initialauftrag `docs/quellen/Initialauftrag_2026-11-05.md`.
 - Architektur Ist-Stand: `docs/02-architektur.md`; Schnittstellen `docs/schnittstellen/`.
+- Oberfläche: Gestaltungsregeln `docs/DESIGN.md` (verbindlich für jede UI-Arbeit, E-137).
 
 ## Produkt
 Lokale, offline lauffähige Steel-Darts-Software: drei OV9732-Kameras, Treffererkennung lokal auf der CPU (klassisch/
