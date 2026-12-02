@@ -521,3 +521,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   aus Spielanweisung; fehlende Tests: Nutzeraufnahme bricht Auto-Versuch ab, neue Marke/`reset_visit` während Auto-Versuch.
   Vorbestehender Flake: `vision/tests/test_reference_recapture.py::test_any_capture_error_before_exchange_disables_capture_and_preserves_state[prepared_board]`
   (auch auf `fcc5ea3` 2/6 rot).
+- Verifikation `4a49e0e` (App-Suite allein, `.local/verify-4a49e0e/`): 3054 bestanden, 26 rot → 23 durch zu langen TEMP-Pfad (Scratchpad;
+  SQLite „unable to open database file“ in backups/export/live501_tools) – mit kurzem `TEMP=C:\Users\Darts\AppData\Local\Temp\mt` 61/61 grün;
+  3 Edge-Zeitflakes (confirmation 49/49, training + keyboard einzeln wiederholt grün). Node 518/518. Lehre: TEMP immer kurz halten.
+- **PAUSE (Nutzerauftrag erfüllt):** Bericht `.local/berichte/Pause-Bericht-2026-12-02.html` + Prototyp im Browser geöffnet. Keine weiteren
+  Subagenten ohne neue Freigabe. Nächstes: Nutzerrückmeldung zum Prototyp → U-Neu (inkl. K1-Folgepunkte: Retry-Abstand/CPU, Knopftext, 2 Tests).
