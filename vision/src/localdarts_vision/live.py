@@ -19,9 +19,10 @@ Festlegungen aus den Abnahmetests (Abweichungen vom Wortlaut des Vertrags, in PK
   Einregelzeit neu.
 - K1 (E-136): Ist die Referenz unbestätigt, startet der Worker dieselbe Prüfung selbst (`request_id` `auto-<n>`,
   Frische, Identität, Ruhe, Lagekompensation, Objektveto) und übernimmt die Referenz bei Erfolg ohne Nutzerklick;
-  nach einem Fehlschlag frühestens `AUTO_REFERENCE_RETRY_S` später erneut. Der Zustand steht dauerhaft in jeder
-  `status`-Zeile (`reference`). Ein verworfener Dart erzeugt immer `dart_discarded`. `--manual-reference` schaltet die
-  Automatik ab (nur Nutzerbestätigung wie E-63).
+  nach einem Fehlschlag frühestens `AUTO_REFERENCE_BACKOFF_S` später erneut (K1b: 3 s → 6 s → 10 s, solange ein
+  Objekt steckt; kurz nach neuer Marke, Bewegungsablehnung oder deutlicher Bildänderung). Der Zustand steht dauerhaft
+  in jeder `status`-Zeile (`reference`). Ein verworfener Dart erzeugt immer `dart_discarded`. `--manual-reference`
+  schaltet die Automatik ab (nur Nutzerbestätigung wie E-63).
 - Board-Zeilen gibt es erst ab der ersten Marke. `BELEGT` zusammen mit einem Dart wird nicht gesondert gemeldet.
 - Nach Ausfall der Bilder oder der Quelle wertet der Worker erst nach dem nächsten `reset_visit` wieder
   (nur `UNBEKANNT` und `LEER` gehen vorher hinaus; `LEER` hebt die Sperre auf, siehe Nachtrag Runde 1).
@@ -94,7 +95,19 @@ CONFIRM_EVIDENCE = "leerbild_bestaetigen"  # board UNBEKANNT: Leer-Referenz noch
 # K1 (E-136): Abstand automatischer Leerbildversuche nach einem Versuch (Zeit von `clock`); ein Versuch braucht selbst
 # mindestens 1 s Ruhe plus Objektprüfung. Kein Dauerlauf, solange ein Objekt im Board steckt.
 AUTO_REFERENCE_RETRY_S = 3.0
+# K1b: Steckt ein Objekt dauerhaft, wächst der Abstand je Ablehnung (ein Versuch kostet Maske, Kandidat und
+# Objektprüfung; mit festen 3 s lief das dauerhaft). Kurz (erste Stufe) nach neuer Marke, nach Bewegungs-/
+# Lichtablehnung und sobald sich das Bild gegenüber dem Stand nach dem letzten Versuch deutlich ändert (Darts ziehen).
+AUTO_REFERENCE_BACKOFF_S = (AUTO_REFERENCE_RETRY_S, 6.0, 10.0)
+AUTO_REFERENCE_CHANGE_STRIDE = 8        # jedes 8. Pixel je Richtung (1280×720 → 160×90), ohne Umrechnung
+AUTO_REFERENCE_CHANGE_LEVEL = 40        # Intensitätsstufen in einem Farbkanal
+AUTO_REFERENCE_CHANGE_MIN_PX = 12       # so viele geänderte Stichprobenpixel in einer Kamera gelten als deutlich
 AUTO_REFERENCE_PREFIX = "auto-"
+# K1b: Erst ab diesem Alter gilt ein noch laufender Masken-/Objektprüf-Thread eines früheren Versuchs als hängend
+# (Neustarthinweis). Jünger: Die Maske der neuen Aufnahme entsteht parallel; die Objektprüfung wartet auf die alte.
+RECAPTURE_THREAD_HANG_S = 8.0
+RECAPTURE_THREAD_HANG_TEXT = (
+    "{what} und hängt offenbar. Live-Server beenden und mit Start-Live501.ps1 -Live erneut starten.")
 REFERENCE_TEXTS = {
     "einregeln": "Kameras regeln ein – Leerbild folgt automatisch.",
     "pruefen": "Leerbild wird automatisch geprüft – Board frei lassen.",
@@ -291,6 +304,8 @@ class _Worker:
         self._confirm_hint_binding: int | None = None
         self._recapture: dict | None = None
         self._auto_reference_at: float | None = None  # K1: frühester nächster automatischer Versuch
+        self._auto_reference_failures = 0       # K1b: Ablehnungen in Folge (Stufe in AUTO_REFERENCE_BACKOFF_S)
+        self._auto_reference_watch: dict | None = None  # K1b: Stichprobenbild nach dem letzten Versuch
         self._reference_cause = "einregeln"
 
     # --- Ausgabe ----------------------------------------------------------------------------------
@@ -743,6 +758,10 @@ class _Worker:
                     self._binding = binding
                 self._rebinds += 1
                 self._context = dict(context or {})
+                # K1b: neue Marke (z. B. nächster Durchgang): automatischer Leerbildversuch wieder im kurzen Abstand.
+                self._auto_reference_failures = 0
+                if self._auto_reference_at is not None:
+                    self._auto_reference_at = min(self._auto_reference_at, self._clock() + AUTO_REFERENCE_RETRY_S)
                 if mode is not None:
                     self._reset_session_state(standby=mode == "standby")
                     if self._calibrations:
@@ -1253,7 +1272,7 @@ class _Worker:
                 drop_darts = self._rebinds != gen or self._pending_rebinds > 0
             self._send_events(events, drop_darts=drop_darts)
             self._resend_leer()
-            self._maybe_auto_reference(gen)
+            self._maybe_auto_reference(gen, current)
         else:
             events = self._machine.feed(None, at)
             self._track_reference(at, {})  # no renewal without a complete image set
@@ -1285,7 +1304,7 @@ class _Worker:
         self._note(f"Leerbild {state}: {message}; {json.dumps(event, ensure_ascii=True)}")
         self._emit(event)
 
-    def _maybe_auto_reference(self, gen: int) -> None:
+    def _maybe_auto_reference(self, gen: int, frames: dict) -> None:
         """K1 (E-136): unbestätigte Referenz selbst prüfen und übernehmen, sobald die Bedingungen erfüllt sind."""
         if (self._reference_confirmed or self._recapture is not None or self._reference_pending_input
                 or self._binding == 0 or self._standby or self._machine is None
@@ -1295,7 +1314,9 @@ class _Worker:
         if self._settle_since is None or now - self._settle_since < REFERENCE_SETTLE_S:
             return
         if self._auto_reference_at is not None and now < self._auto_reference_at:
-            return
+            self._watch_auto_reference(frames, now)
+            if now < self._auto_reference_at:
+                return
         if any(thread is not None and thread.is_alive()
                for thread in (self._recapture_mask_thread, self._veto_thread)):
             return
@@ -1304,11 +1325,43 @@ class _Worker:
                 return
         self._auto_reference_count += 1
         self._auto_reference_at = now + AUTO_REFERENCE_RETRY_S
+        self._auto_reference_watch = None
         if self._reference_cause == "einregeln":
             self._reference_cause = "pruefen"
         self._start_recapture({"type": "reference_recapture",
                                "request_id": f"{AUTO_REFERENCE_PREFIX}{self._auto_reference_count}",
                                "binding": self._binding, "confirmed": True, "automatic": True})
+
+    def _watch_auto_reference(self, frames: dict, now: float) -> None:
+        """K1b: Deutliche Bildänderung seit dem letzten Versuch (z. B. Darts gezogen) setzt den Abstand auf kurz.
+
+        Nur Planung: Jede Übernahme durchläuft weiter alle Prüfungen. Stichprobe ohne Umrechnung, daher billig."""
+        step = AUTO_REFERENCE_CHANGE_STRIDE
+        sample = {cid: frames[cid][::step, ::step].copy() for cid in self._calibrations if cid in frames}
+        previous = self._auto_reference_watch
+        if previous is None:
+            self._auto_reference_watch = sample
+            return
+        for cid, image in sample.items():
+            before = previous.get(cid)
+            if before is None or before.shape != image.shape:
+                changed = True
+            else:
+                diff = cv2.absdiff(before, image)
+                if diff.ndim == 3:
+                    diff = diff.max(axis=2)
+                changed = int((diff > AUTO_REFERENCE_CHANGE_LEVEL).sum()) >= AUTO_REFERENCE_CHANGE_MIN_PX
+            if changed:
+                self._auto_reference_watch = sample
+                self._auto_reference_failures = 0
+                self._auto_reference_at = min(self._auto_reference_at, now + AUTO_REFERENCE_RETRY_S)
+                return
+
+    @staticmethod
+    def _thread_hung(thread: threading.Thread | None) -> bool:
+        """K1b: Thread eines früheren Versuchs läuft noch und ist älter als RECAPTURE_THREAD_HANG_S."""
+        return (thread is not None and thread.is_alive()
+                and time.monotonic() - getattr(thread, "started_monotonic", 0.0) >= RECAPTURE_THREAD_HANG_S)
 
     def _start_recapture(self, message):
         if self._stop.is_set() or self._shutting_down.is_set():
@@ -1318,6 +1371,11 @@ class _Worker:
             self._note("reference_recapture ohne gültige request_id ignoriert")
             return
         automatic = message.get("automatic") is True
+        if not automatic:
+            # K1b: Solange die Nutzeraufnahme läuft, verwirft die Bridge Board-Zeilen; ein LEER aus der Zeit zwischen
+            # ihrer neuen Marke und diesem Auftrag ging dort verloren. Scheitert die Aufnahme, sendet `_resend_leer`
+            # das bestätigte LEER unter der aktuellen Marke erneut (bei Erfolg folgt ohnehin `leerbild_neu`).
+            self._leer_binding = None
         if self._recapture is not None and self._recapture.get("automatic") and not automatic:
             # Die Nutzeraufnahme hat Vorrang vor einem laufenden automatischen Versuch.
             self._end_recapture("failed", "Automatische Leerbildprüfung zugunsten der Nutzeraufnahme beendet.")
@@ -1340,8 +1398,9 @@ class _Worker:
             reason = "Live-Erkennung nicht bereit; Leerbild abgebrochen."
         elif self._capture is None:
             reason = "Capture-Archiv nicht aktiviert; Leerbild kann nicht sicher gesichert werden."
-        elif self._recapture_mask_thread is not None and self._recapture_mask_thread.is_alive():
-            reason = "Vorherige Bewegungsmaske wird noch aufgebaut. Bitte erneut aufnehmen."
+        elif self._thread_hung(self._recapture_mask_thread):
+            # Jünger: Die neue Maske entsteht parallel; der alte Thread veröffentlicht nur für seinen Versuch.
+            reason = RECAPTURE_THREAD_HANG_TEXT.format(what="Vorherige Bewegungsmaske wird noch aufgebaut")
         elif self._settle_since is None or self._clock() - self._settle_since < REFERENCE_SETTLE_S:
             reason = (f"Kameras regeln noch ein; Leerbild frühestens {REFERENCE_SETTLE_S:g} s nach dem "
                       "Kamerastart übernehmen.")
@@ -1396,6 +1455,7 @@ class _Worker:
                     self._control_failed(exc)
 
         thread = threading.Thread(target=build, name="live-recapture-mask", daemon=True)
+        thread.started_monotonic = time.monotonic()
         thread.start()
         self._recapture_mask_thread = thread
 
@@ -1404,10 +1464,19 @@ class _Worker:
         if pending is None:
             return
         if pending.get("automatic"):
-            self._auto_reference_at = self._clock() + AUTO_REFERENCE_RETRY_S
+            escalate = False
             if state == "failed" and not message.startswith(_NEUTRAL_RECAPTURE_ENDS):
                 self._reference_cause, self._reference_text = _auto_reference_cause(
                     message, pending.get("objects") or ())
+                # K1b: Bewegung/Licht heißt, das Bild ändert sich gerade (z. B. Darts werden gezogen): kurz bleiben.
+                escalate = self._reference_cause != "licht"
+            if escalate:
+                stage = min(self._auto_reference_failures, len(AUTO_REFERENCE_BACKOFF_S) - 1)
+                self._auto_reference_failures += 1
+            else:
+                stage = self._auto_reference_failures = 0
+            self._auto_reference_at = self._clock() + AUTO_REFERENCE_BACKOFF_S[stage]
+            self._auto_reference_watch = None
         try:
             if state == "failed":
                 message += " Laufenden Durchgang bei Bedarf manuell bestätigen."
@@ -1441,9 +1510,8 @@ class _Worker:
             if cid not in self._veto_contexts:
                 detail = self._veto_context_errors.get(cid, "Prüfkontext fehlt")
                 raise RecaptureRejected(f"Objektprüfung nicht möglich (Kamera {cid}: {detail}).")
-        if self._veto_thread is not None and self._veto_thread.is_alive():
-            raise RecaptureRejected("Vorherige Objektprüfung läuft noch. Falls sie hängen bleibt, den Live-Server "
-                                   "beenden und mit Start-Live501.ps1 -Live erneut starten.")
+        if self._previous_veto_running():
+            raise RecaptureRejected("Vorherige Objektprüfung läuft noch – bitte gleich erneut versuchen.")
         contexts = self._veto_contexts
         result = Future()
 
@@ -1454,9 +1522,17 @@ class _Worker:
                 result.set_exception(exc)
 
         thread = threading.Thread(target=evaluate, name="live-object-veto", daemon=True)
+        thread.started_monotonic = time.monotonic()
         thread.start()
         self._veto_thread = thread
         return result
+
+    def _previous_veto_running(self) -> bool:
+        """K1b: Nie zwei Objektprüfungen gleichzeitig. Die eines beendeten Versuchs (automatisch oder Nutzer) wird
+        kurz abgewartet; erst ein hängender Thread lehnt mit Neustarthinweis ab."""
+        if self._thread_hung(self._veto_thread):
+            raise RecaptureRejected(RECAPTURE_THREAD_HANG_TEXT.format(what="Vorherige Objektprüfung läuft noch"))
+        return self._veto_thread is not None and self._veto_thread.is_alive()
 
     def _object_veto_rejection(self, result: object_veto.ObjectVetoResult) -> str | None:
         # Fail closed even if an incomplete result would otherwise say ok.
@@ -1509,6 +1585,8 @@ class _Worker:
             if prepared is None:
                 if not check.feed(frames, metadata, at):
                     return
+                if self._previous_veto_running():
+                    return  # K1b: Ruhe weiter prüfen; Kandidat erst, wenn die Prüfung des Vorversuchs endet
                 # Use one snapshot for the candidate, object veto and original images in the archive.
                 snapshot = check.current
                 candidate_frames = snapshot.images
