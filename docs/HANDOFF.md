@@ -505,3 +505,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Subagenten erlaubt, max. 2 parallel. Laufend: **K1** (Opus, Worktree `.local/worktrees/k1`, Branch `feature/k1-leerbild-auto`, Basis `00f96cb`;
   Auftrag inkl. Nachtrag „auch nach Neustart automatisch“) und **Prototyp** (Sonnet, `.local/prototyp-u-neu/`, nur Entwurf).
 - Danach: F3.11 B (B3/B4, Opus) → je unabhängiges Review (frische Session) für K1 und B → Merge → Bericht.
+- **Prototyp fertig** (Sonnet): `.local/prototyp-u-neu/index.html` (+ `screens/`), nur X01 mit Logik; Lücken im Agentenbericht (andere Modi nur Setup, Board nicht per Tastatur).
+- **F3.11 B gemergt** `31d0e49` (Manager-Diff `dbc58db..003052a` B3/B4 ok, nach 2 Reviews E-100). `test_bull_off.py` 21/21 (`.local/verify-31d0e49/bull_off-4.txt`).
+  Volle App-Suite folgt zusammen mit K1-Integration (allein laufen lassen).
+- Manager-Testläufe: `TEMP/TMP` = Scratchpad außerhalb des Repos (in `.local` verweigert der Store „Datenstamm in Git-Repository“). Liegengeblieben:
+  `.local/tmp-manager/` (eigener Fehlversuch, klein) – Löschen erst nach Nutzerfreigabe.
