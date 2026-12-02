@@ -118,6 +118,9 @@ export function bestOf(config) {
 
 /* Aufstellung ------------------------------------------------------------------------------------------------- */
 export const MAX_PLAYERS = 4;
+export const MAX_TEAM_PLAYERS = 8; // Teams: bis 4 Teams zu je 2 Spielern
+export const TEAM_NAMES = Object.freeze(["Team A", "Team B", "Team C", "Team D"]);
+export const maxPlayers = (teams) => (teams ? MAX_TEAM_PLAYERS : MAX_PLAYERS);
 export const BOT_LEVELS = Object.freeze([20, 30, 40, 50, 60, 70, 80, 90, 100]);
 
 // Eintrag: {kind: "profile"|"guest"|"bot"|"ghost", id?, name?, level?}
@@ -136,10 +139,15 @@ export function placeFor(entry, slot) {
   return { slot, guest_name: entry.name ?? "" };
 }
 
-export function lineupProblem(entries, mode) {
+export function lineupProblem(entries, mode, teams = false) {
   const min = mode?.minimum_players ?? 1;
   if (entries.length < min) return min > 1 ? `Bitte mindestens ${min} Spieler wählen.` : "Bitte Spieler hinzufügen.";
-  if (entries.length > MAX_PLAYERS) return `Höchstens ${MAX_PLAYERS} Spieler.`;
+  if (entries.length > maxPlayers(teams)) return `Höchstens ${maxPlayers(teams)} Spieler.`;
+  if (teams) {
+    const sizes = TEAM_NAMES.map((_, t) => entries.filter((e) => (e.team ?? 0) === t).length);
+    if (sizes.filter(Boolean).length < 2) return "Für Teams mindestens zwei Teams bilden.";
+    if (sizes.some((n) => n > 2)) return "Höchstens zwei Spieler je Team.";
+  }
   if (entries.some((e) => e.kind === "guest" && !e.name?.trim())) return "Gastname fehlt – bitte eingeben.";
   if (mode && !mode.bots && entries.some((e) => e.kind === "bot" || e.kind === "ghost")) {
     return `${mode.name} unterstützt keine Bots.`;
@@ -149,27 +157,41 @@ export function lineupProblem(entries, mode) {
   return "";
 }
 
-export function matchBody(mode, values, entries) {
+export function matchBody(mode, values, entries, teams = false) {
   const rules = { rules_version: mode.rules_version };
   for (const field of mode.fields) {
     const value = values?.[field.name] ?? field.default;
     rules[field.name] = field.type === "integer" ? Number(value) : value;
   }
-  return { ...rules, lineup: entries.map((entry, index) => placeFor(entry, index + 1)) };
+  const body = { ...rules, lineup: entries.map((entry, index) => placeFor(entry, index + 1)) };
+  if (teams) body.teams = teamsFor(entries);
+  return body;
+}
+
+// Teams in Reihenfolge des ersten Auftretens in der Aufstellung; Plätze = Positionen der Aufstellung.
+export function teamsFor(entries) {
+  const order = [];
+  entries.forEach((e) => { const t = e.team ?? 0; if (!order.includes(t)) order.push(t); });
+  return order.map((t) => ({ name: TEAM_NAMES[t], players: entries.flatMap((e, i) => ((e.team ?? 0) === t ? [i + 1] : [])) }));
 }
 
 // Gespeicherte Konfiguration (/api/matches/{id}/config bzw. /api/match-setup/last) → Einträge in Wurfreihenfolge.
 export function entriesFromConfig(config) {
   const profiles = config?.profiles ?? {};
   const bots = config?.bots ?? {};
-  return (config?.players ?? []).map((name) => {
+  const teamOf = (name) => {
+    const index = (config?.teams ?? []).findIndex((team) => team.players.includes(name));
+    return index < 0 ? {} : { team: index };
+  };
+  return (config?.players ?? []).map((name) => ({ ...entryFor(name), ...teamOf(name) }));
+  function entryFor(name) {
     if (Object.hasOwn(bots, name)) {
       const bot = bots[name];
       return bot.profile_id ? { kind: "ghost", id: bot.profile_id, ...(bot.limit ? { legs: bot.limit } : {}) }
         : { kind: "bot", level: bot.level };
     }
     return profiles[name] ? { kind: "profile", id: profiles[name] } : { kind: "guest", name };
-  });
+  }
 }
 
 export function valuesFromConfig(mode, config) {

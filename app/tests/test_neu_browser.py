@@ -322,3 +322,23 @@ def test_profiles_statistics_compare_and_h2h(page, server):
     assert page.js("document.querySelector('#compare-table tr[data-metric=average] td.best')?.textContent.includes('105,33')")
     assert page.js("!!document.querySelector('#compare svg.chart')")
     no_errors(page)
+
+
+def test_team_setup_starts_team_match(page, server):
+    ids = profiles(server, "Anna", "Ben", "Clara")
+    open_neu(page, server, "#/setup/x01")
+    page.wait("!!document.querySelector('[data-act=teams]')", "Teams wählbar")
+    page.click("[data-act=teams][data-val='1']")
+    for name in ("Anna", "Ben", "Clara"):
+        page.wait(f"!!document.querySelector(\"[data-act=add-profile][data-id='{ids[name]}']\")", name)
+        page.click(f"[data-act=add-profile][data-id='{ids[name]}']")
+    page.wait("document.querySelectorAll('select[data-team]').length === 3", "Teamwahl je Spieler")
+    assert page.js("[...document.querySelectorAll('select[data-team]')].map((s) => s.value)") == ["0", "1", "0"]
+    page.click("[data-act=start]")
+    page.wait("location.hash.startsWith('#/spiel/') && document.querySelectorAll('#g .player').length === 2", "Teamspiel offen")
+    mid = page.js("location.hash.split('/')[2]")
+    st = state(server, mid)
+    assert [t["name"] for t in st["teams"]] == ["Team A", "Team B"]
+    assert st["teams"][0]["players"] == ["Anna", "Clara"]
+    assert "Anna" in page.js("document.querySelector('#g .player').textContent")
+    no_errors(page)
