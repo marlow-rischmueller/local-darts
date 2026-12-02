@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   parseRoute, routeHash, parentRoute, groupModes, categoryOf, modeTldr, modeTeaser, bestOf, lineupProblem, matchBody,
-  entriesFromConfig, rematchBody, moveItem, startErrorText, periodQuery, niceTicks, modeSummary,
+  entriesFromConfig, rematchBody, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText,
 } from "../../src/localdarts/server/static/neu/model.js";
 
 const X01 = {
@@ -109,15 +109,36 @@ test("Startfehler in Klartext, Kalibrierkonflikt mit Servertext", () => {
   assert.match(startErrorText(422, { detail: "duplicate_players" }), /verschieden/);
 });
 
-test("Zeitraum → from-Parameter, Achsenteilung rund", () => {
-  const now = new Date(2026, 11, 3, 7, 0);
-  assert.equal(periodQuery("all", now), "");
-  assert.equal(periodQuery("7d", now), "from=2026-11-27");
-  assert.equal(periodQuery("30d", now), "from=2026-11-04");
+test("Zeitraum → STAT2-period, Achsenteilung rund", () => {
+  assert.equal(periodParam("all"), "period=all");
+  assert.equal(periodParam("365d"), "period=365d");
+  assert.equal(periodParam("quatsch"), "period=all");
   assert.deepEqual(niceTicks(41, 79), [40, 50, 60, 70, 80]);
   assert.ok(niceTicks(50, 50).length >= 2);
 });
 
 test("Kurzbeschreibung der Optionen", () => {
   assert.equal(modeSummary(X01, { start_score: 301, out_rule: "DOUBLE" }), "301 · Double Out");
+});
+
+test("Kennzahlen nach Einheit; fehlend nie als 0", () => {
+  assert.equal(metricText(0.5, "Anteil 0-1"), "50 %");
+  assert.equal(metricText(null, "Anteil 0-1"), "–");
+  assert.equal(metricText(105.333, "Punkte"), "105,33");
+  assert.equal(metricText(121, "Punkte"), "121");
+  assert.equal(durationText(3725), "1 h 2 min");
+  assert.equal(metricText(42, "Sekunden"), "42 s");
+});
+
+test("Vergleich: bester Wert nur eindeutig und nach Richtung", () => {
+  const rows = compareRows({
+    metrics: [{ key: "average", label: "Avg", unit: "Punkte", better: "higher" }, { key: "best_leg_darts", label: "Bestes Leg", unit: "Darts", better: "lower" },
+      { key: "count_180", label: "180er", unit: "Aufnahmen", better: "higher" }, { key: "playtime_s", label: "Zeit", unit: "Sekunden", better: null }],
+    profiles: [{ metrics: { average: 60, best_leg_darts: 15, count_180: 1, playtime_s: 10 } }, { metrics: { average: 70.5, best_leg_darts: null, count_180: 1, playtime_s: 20 } }],
+  });
+  assert.deepEqual(rows[0].cells.map((c) => c.best), [false, true]);
+  assert.deepEqual(rows[1].cells.map((c) => c.text), ["15", "–"]);
+  assert.deepEqual(rows[1].cells.map((c) => c.best), [false, false]);
+  assert.deepEqual(rows[2].cells.map((c) => c.best), [false, false]);
+  assert.deepEqual(rows[3].cells.map((c) => c.best), [false, false]);
 });

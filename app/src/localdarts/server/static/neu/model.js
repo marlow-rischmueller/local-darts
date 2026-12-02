@@ -213,20 +213,47 @@ export function startErrorText(code, data) {
 export const de1 = (n) => (Number.isFinite(n) ? n.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "–");
 export const percent = (r) => (Number.isFinite(r) ? `${Math.round(r * 100)} %` : "–");
 
-/* Profile: Zeitraum → Abfrageparameter (Datum JJJJ-MM-TT, lokal); Achsenteilung für Diagramme. */
+/* Profile: Zeitraum (STAT2: period=all|365d|90d|30d|7d, Server-Uhr) und Darstellung von Kennzahlen. */
 export const PERIODS = Object.freeze([
-  { key: "all", label: "Insgesamt", days: null },
-  { key: "12m", label: "12 Monate", days: 365 },
-  { key: "30d", label: "30 Tage", days: 30 },
-  { key: "7d", label: "7 Tage", days: 7 },
+  { key: "all", label: "Insgesamt" },
+  { key: "365d", label: "12 Monate" },
+  { key: "90d", label: "90 Tage" },
+  { key: "30d", label: "30 Tage" },
+  { key: "7d", label: "7 Tage" },
 ]);
 
-export function periodQuery(key, now = new Date()) {
-  const period = PERIODS.find((p) => p.key === key) ?? PERIODS[0];
-  if (!period.days) return "";
-  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - period.days + 1);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `from=${from.getFullYear()}-${pad(from.getMonth() + 1)}-${pad(from.getDate())}`;
+export const periodParam = (key) => `period=${PERIODS.some((p) => p.key === key) ? key : "all"}`;
+
+// Wert einer Kennzahl nach Einheit (STAT2-Metadaten) als Text; fehlend → „–“ (nie 0).
+export function metricText(value, unit) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "–";
+  const n = Number(value);
+  if (unit === "Anteil 0-1") return `${(n * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %`;
+  if (unit === "Sekunden") return durationText(n);
+  if (Number.isInteger(n)) return n.toLocaleString("de-DE");
+  return n.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+}
+
+export function durationText(seconds) {
+  const s = Math.round(Number(seconds) || 0);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+// Vergleich: je Kennzahl Zeile mit Werten je Profil; bester Wert markiert (nur wenn eindeutig besser bestimmbar).
+export function compareRows(compare) {
+  const profiles = compare?.profiles ?? [];
+  return (compare?.metrics ?? []).map((m) => {
+    const values = profiles.map((p) => p.metrics?.[m.key] ?? null);
+    const numbers = values.filter((v) => Number.isFinite(v));
+    let best = null;
+    if (m.better && numbers.length > 1) {
+      const target = m.better === "higher" ? Math.max(...numbers) : Math.min(...numbers);
+      if (numbers.filter((v) => v === target).length === 1) best = values.indexOf(target);
+    }
+    return { key: m.key, label: m.label, unit: m.unit, cells: values.map((v, i) => ({ text: metricText(v, m.unit), best: i === best })) };
+  });
 }
 
 export function niceTicks(min, max, count = 4) {

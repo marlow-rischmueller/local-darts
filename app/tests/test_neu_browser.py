@@ -93,7 +93,7 @@ def test_router_back_and_addresses(page, server):
     page.js("history.back()")
     page.wait("location.hash === '#/start' && !!document.querySelector('[data-category]')", "zurück auf Start")
     page.js("location.hash = '#/profile'")
-    page.wait("!!document.querySelector('.split')", "Profile")
+    page.wait("!!document.querySelector('.prof')", "Profile")
     page.js("location.hash = '#/system'")
     page.wait("!!document.querySelector('.tabs')", "System")
     page.click("[data-act=back]")
@@ -262,4 +262,63 @@ def test_live_hint_visible_in_plain_text(page, server):
     page.wait(f"document.querySelector('#g-status').textContent.includes({json.dumps(hint)})", "Live-Hinweis sichtbar")
     text = page.js("document.querySelector('#g').innerText")
     assert "SICHER" not in text.upper().replace("SICHERUNG", "")
+    no_errors(page)
+
+
+def play_x01(server, ids, order, plan):
+    st = call(server, "POST", "/api/matches", {"rules_version": "x01-v1", "start_score": 301,
+              "lineup": [{"slot": i + 1, "profile_id": ids[n]} for i, n in enumerate(order)]})
+    mid, k, idx = st["match_id"], 0, {n: 0 for n in order}
+    while st["status"] == "LAEUFT":
+        p = st["current_player"]
+        visit_ = plan[p][idx[p]]
+        idx[p] += 1
+        for seg in visit_:
+            k += 1
+            st = call(server, "POST", f"/api/matches/{mid}/commands", {"type": "record_dart", "command_id": f"{mid}-{k}",
+                      "visit_id": st["current_visit_id"], "segment": seg, "source": "MANUELL"})["state"]
+        k += 1
+        st = call(server, "POST", f"/api/matches/{mid}/commands", {"type": "manual_next", "command_id": f"{mid}-{k}",
+                  "visit_id": st["current_visit_id"]})["state"]
+
+
+def test_profiles_statistics_compare_and_h2h(page, server):
+    ids = profiles(server, "Anna", "Ben", "Clara")
+    play_x01(server, ids, ["Anna", "Ben"], {"Anna": [["T20"] * 3, ["T20", "T7", "D20"]], "Ben": [["S1"] * 3] * 3})
+    play_x01(server, ids, ["Ben", "Anna"], {"Ben": [["T20"] * 3, ["T20", "T7", "D20"]], "Anna": [["S5"] * 3] * 3})
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source=HOOKS + """
+      window.__gets = [];
+      const nf = window.fetch.bind(window);
+      window.fetch = (url, init) => { if (!init || !init.method || init.method === 'GET') window.__gets.push(String(url)); return nf(url, init); };
+    """)
+    page.cdp("Emulation.setDeviceMetricsOverride", width=1080, height=1920, deviceScaleFactor=1, mobile=False)
+    page.goto(f"{server}/neu#/start")
+    page.wait("!!document.querySelector('[data-category]')", "Start")
+    page.js(f"location.hash = '#/profile/{ids['Anna']}'")
+    page.wait("!!document.querySelector('#profile-kpis') && !!document.querySelector('#h2h-score')", "Profil + H2H")
+    assert page.js("document.querySelector('[data-kpi=wins] b').textContent") == "1 / 2"
+    chart = page.js("document.querySelector('#profile-stats svg.chart').textContent")
+    assert "3-Dart-Average (Punkte)" in chart and "Spiel (Datum)" in chart
+    assert page.js("document.querySelector('[data-kpi=h2h-wins] b').textContent") == "1 : 1"
+    assert page.js("document.querySelectorAll('#h2h svg.chart .legend .series').length") == 2
+    # Zeitraum: neue Abfrage mit period=7d für Profil und H2H.
+    page.click("[data-period='7d']")
+    page.wait("window.__gets.some((u) => u.includes('/stats?period=7d')) && window.__gets.some((u) => u.includes('/api/stats/h2h') && u.includes('period=7d'))", "7 Tage geladen")
+    page.wait("document.querySelector('[data-kpi=wins] b')?.textContent === '1 / 2'", "Kennzahlen im Zeitraum")
+    # Gegner ohne gemeinsame Spiele: Klartext.
+    page.click(f"[data-opponent='{ids['Clara']}']")
+    page.wait("document.querySelector('#h2h').textContent.includes('Noch keine gemeinsamen Spiele')", "leeres H2H")
+    # Vergleich auf der Profilübersicht; Zurück führt zur vorigen Seite.
+    page.click("[data-act=back]")
+    page.wait("location.hash === '#/start'", "Zurück = vorige Seite")
+    page.js("location.hash = '#/profile'")
+    page.wait("document.querySelectorAll('[data-compare]').length === 3", "Vergleichsauswahl")
+    page.click(f"[data-compare='{ids['Anna']}']")
+    page.wait("document.querySelector('#compare').textContent.includes('Mindestens zwei')", "Hinweis bei einem Spieler")
+    page.click(f"[data-compare='{ids['Ben']}']")
+    page.wait("!!document.querySelector('#compare-table')", "Vergleichstabelle")
+    head = page.js("[...document.querySelectorAll('#compare-table th')].map((t) => t.textContent)")
+    assert head[1:] == ["Anna", "Ben"], head
+    assert page.js("document.querySelector('#compare-table tr[data-metric=average] td.best')?.textContent.includes('105,33')")
+    assert page.js("!!document.querySelector('#compare svg.chart')")
     no_errors(page)
