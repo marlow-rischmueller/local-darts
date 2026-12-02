@@ -493,7 +493,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   kritisch zuerst: (12) stille Sperre nach Worker-Neustart + (5) automatisches Leerbild; Besprechung (9) „unsicher“. Codex bis 07.12. gesperrt.
 - Bericht `.local/berichte/HW2-Bericht-2026-12-02.html` (Ergebnis, „unsicher“-Analyse: 42/73 `textur_unbekannt`, 15 `mehrdeutig`, 6 `drahtnah`;
   Paketvorschlag K1 → K2 → B → U-Neu-Entwurf → U-Neu+F1/V1 → R/C/X/D; Empfehlung Oberfläche neu aufbauen, Fundament behalten, Apple-HIG-Tabelle).
-  **Wartet auf Nutzer:** Freigabe Paketliste, Besprechung „unsicher“ (soll es etwas auslösen?), U-Neu ja/nein + Entwurf zuerst, danach Subagenten vs. Codex-Warten.
+  **Wartet auf Nutzer:** Freigabe Paketliste, Besprechung „unsicher“ erledigt (E-135: keine Anzeige im Spiel, K2 entfällt), U-Neu ja/nein + Entwurf zuerst, danach Subagenten vs. Codex-Warten.
 - **Beleg für (9) „unsicher“:** `last_detection` in derselben Datei: S20, 3 Kameras, Streuung 0,098 mm, Drahtabstand 12,8 mm → trotzdem `UNSICHER`.
 - **Nach HW2 mit Nutzer besprechen (9): Logik „unsicher“** – Eindruck Nutzer: fast alle Darts als unsicher angezeigt, obwohl korrekt; auch in
   früheren Tests. Vor Besprechung aus HW2-Daten belegen (Anteil unsicher bei korrekt/falsch, Gründe), dann Schwellen/Logik überdenken (kein falsches SICHER bleibt Pflicht).
