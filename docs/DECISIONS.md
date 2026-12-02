@@ -848,7 +848,7 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Aufforderung sind immer sichtbar, verworfene Darts erzeugen immer einen Hinweis. Meldetexte nennen die Ursache (Licht, Neustart, Objekt).
 - Nachtrag 02.12. (Nutzer: Priorität „möglichst alles automatisch ohne Eingaben“): Auch nach Neustart mit aktiven Darts automatisch –
   Hinweis „Erkennung neu gestartet – bitte Darts ziehen“, Übernahme erst wenn Objektveto frei; manueller Knopf bleibt Rückfall.
-  Restrisiko E-63 (dünne Restobjekte) bewusst akzeptiert, Nachmessung im nächsten HW-Test.
+  Restrisiko E-63 (dünne Restobjekte) vom Nutzer ausdrücklich akzeptiert (02.12.), Nachmessung im nächsten HW-Test.
 - Klasse kritisch: Tests zuerst, unabhängiges Review in getrennter Session. Bestätigung per Replay/Tests; Hardwarebestätigung im nächsten HW-Test.
 - Arbeitsauftrag Nutzer: Reihenfolge K1 → F3.11 B (B3/B4) → klickbarer Entwurf U-Neu, danach Pause mit Bericht + Prototyp im Browser.
   Claude-Subagenten erlaubt, höchstens 2 parallel (E-77-Modellwahl); Codex gesperrt bis 07.12.
