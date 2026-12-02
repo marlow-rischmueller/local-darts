@@ -545,3 +545,10 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Laufend zusätzlich: **K1b** (Opus `a39daa0711e80e34b`, Worktree `.local/worktrees/k1b`, Branch `feature/k1b-folgepunkte`, Basis `1b22825`;
   Backoff/CPU, Knopftext, Auto-Erfolg während Nutzeraufnahme, 2 fehlende Tests; kritisch → danach unabhängiges Review). U-Neu-Agent über
   STAT2-API informiert.
+- **U-Neu Teil 1 gemergt `c9f155a`** (Opus `a08daa8a6f53c8840`; Manager-Diff: rein additiv, nur Route `GET /neu` + `static/neu/`; Screenshots
+  gesichtet). Agent: Node 544/544, Edge 23 Dateien 263 bestanden + 1 bekannter Flake (einzeln grün), `test_neu_browser.py` 7/7,
+  `.local/verify-uneu/` (+ `screens/`). Festlegungen Teil 1: Statuszeile nur bei Handlungsbedarf, `turnDetail` nie angezeigt (E-135),
+  Checkout mit „Weiter“ bestätigen, Spiel→Sieg ersetzt Verlaufseintrag, Tastaturkorrektur ohne Position (Feldmitte).
+- Laufend: **U-Neu Teil 2** (Opus `af33ab96332087d76`, gleicher Worktree `uneu`, Branch `feature/uneu2-oberflaeche`, Basis `c9f155a`):
+  alle Modi in neuer Spielansicht, Turnier, Systembereich inkl. „Sicherung jetzt anlegen“ (F1, Tests zuerst) und CPU-Systemanteil,
+  Umlaute/Teamnamen/Ghost-Legs. Ausgaben `.local/verify-uneu2/`. Abgabe spätestens 07:45.
