@@ -281,7 +281,7 @@ def preconfirmed_worker_class(live):
 
 class Worker:
     def __init__(self, monkeypatch, calibration_dir, *, compensate=stub_compensate, extra_args=(),
-                 real_sleep=False, confirmed=True) -> None:
+                 real_sleep=False, confirmed=True, auto_reference=False) -> None:
         from localdarts_vision import live
 
         if compensate is not None:
@@ -292,7 +292,10 @@ class Worker:
         self.live = live
         self.source = FakeSource()
         self.stdin, self.out, self.err = PipeIn(), PipeOut(), io.StringIO()
-        self.argv = ["--calibration-dir", str(calibration_dir), *extra_args]
+        # K1 (E-136): Bestandstests prüfen den manuellen Bestätigungsweg (E-63) bzw. den Betrieb danach; die
+        # automatische Leerbildübernahme prüft test_k1_auto_reference.py (`auto_reference=True`).
+        manual = [] if auto_reference else ["--manual-reference"]
+        self.argv = ["--calibration-dir", str(calibration_dir), *extra_args, *manual]
         self.code = None
         self.error: BaseException | None = None
         self.index = 0
