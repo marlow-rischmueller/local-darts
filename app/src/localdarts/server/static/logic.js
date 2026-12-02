@@ -450,9 +450,12 @@ function processValue(value, unit) {
   return Number.isFinite(value) && value >= 0 ? `${PROCESS_NUMBER.format(value)} ${unit}` : "–";
 }
 
+// CPU als Anteil am Gesamtsystem (alle Kerne, wie der Task-Manager); RAM als Arbeitsspeicher des Prozesses.
 export function cameraProcessRows(live) {
-  return [["Worker", live?.metrics], ["Server", live?.server_metrics]].map(([label, metrics]) =>
-    `${label} · CPU ${processValue(metrics?.cpu_percent, "%")} · RAM ${processValue(metrics?.rss_mb, "MB")}`);
+  return [["Worker", live?.metrics], ["Server", live?.server_metrics]].map(([label, metrics]) => {
+    const cpu = processValue(metrics?.cpu_percent, "%");
+    return `${label} · CPU ${cpu === "–" ? cpu : `${cpu} des Systems`} · RAM ${processValue(metrics?.rss_mb, "MB")}`;
+  });
 }
 
 export function cameraOverall(live) {
