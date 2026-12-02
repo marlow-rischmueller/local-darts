@@ -441,3 +441,10 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
    Ergebnisse mit Status `AKTUELLE_HARDWARE` und Datenreferenz dokumentieren; Rohaufnahmen nie ändern.
 4. **Nach HW2:** B mergen (`feature/f311b-ausbullen-auto` `003052a`, danach App-Suite), Paket R, Flake `test_profile_statistics_browser` stabilisieren,
    dann C (Tests `0eeb88a`), X, D. Codex-Wochenlimit bis 07.12. 12:49 – Nutzerentscheidung offen: warten oder Claude-Subagenten (E-77).
+
+### HW2-Vorbereitung 02.12.2026 (Manager, ohne Hardware) – erledigt
+- HEAD `32695d4` = `e268d53` + nur Doku → Suiten `app6.txt`/`vision2.txt` gelten weiter, kein erneuter Lauf. Arbeitsbaum sauber (nur die zwei bekannten untracked Quelldateien).
+- Prüfmenge SHA256 `69a017cc…c0e` = `.sha256`-Datei ✓. Kalibrierung `calibration\2026-11-06_abend` gegen Manifest 40/40 ✓.
+- Neue Sicherung (nur angelegt): `LocalDartsData\snapshots\live501-app-vor-hw2-2026-12-02` (App-DB, camera_assignment, gesamte `calibration`) + `….sha256` (113 Dateien).
+- Auswertung bereit: `vision/tools/hw2_auswertung.py <live501> --match letztes --pruefmenge .local\hw2\pruefmenge.json --out <Ordner>` (Test `test_hw2_auswertung.py`).
+- Keine Python-/Server-Prozesse aktiv; C: 60 GB frei, RAM ~9,8 GB frei. Desktop-Verknüpfung `LocalDarts.lnk` vorhanden. Wartet auf „HW2 bereit“.
