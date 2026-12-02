@@ -13,6 +13,7 @@ import { createGame } from "./game.js";
 import { renderProfiles } from "./profiles.js";
 import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
+import { createSystem } from "./system.js";
 
 const view = $("#view");
 const S = {
@@ -26,6 +27,7 @@ const S = {
 };
 const tournaments = createTournaments({ view, loadProfiles: () => loadProfiles(), route: () => S.route,
   enterMatch: (state, id = null) => { if (state) game.prime(state); location.hash = routeHash("spiel", state?.match_id ?? id); } });
+const system = createSystem({ view });
 const game = createGame({ view, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v) });
 
 /* Daten ------------------------------------------------------------------------------------------------------- */
@@ -286,38 +288,10 @@ function finalTable(state, mode) {
     <td class="num">${esc(r.value)}</td></tr>`).join("")}</tbody></table>`;
 }
 
-/* System ------------------------------------------------------------------------------------------------------ */
-async function renderSystem(tab) {
-  const tabs = { sicherungen: "Sicherungen", service: "Kameras & Kalibrierung", beenden: "Beenden" };
-  const current = Object.hasOwn(tabs, tab) ? tab : "sicherungen";
-  const nav = `<nav class="tabs" aria-label="Systembereiche">${Object.entries(tabs).map(([k, t]) =>
-    `<a href="${routeHash("system", k)}" ${k === current ? 'aria-current="page"' : ""}>${esc(t)}</a>`).join("")}</nav>`;
-  let body = "";
-  if (current === "service") {
-    body = `<div class="card"><h2>Kameras, Kalibrierung und Service</h2><p class="dim">Diese Bereiche sind noch nicht in die neue Oberfläche übernommen.
-      Sie stehen vollständig in der bisherigen Oberfläche bereit.</p><p class="mt"><a class="btn primary" href="/">Bisherige Oberfläche öffnen</a></p></div>`;
-  } else if (current === "beenden") {
-    body = `<div class="card"><h2>LocalDarts beenden</h2><p class="dim">Laufende Spiele sind gespeichert und lassen sich nach dem Neustart fortsetzen.</p>
-      <p class="mt"><button type="button" class="btn danger" data-act="quit">${ico("power")} LocalDarts beenden</button></p></div>`;
-  } else {
-    body = `<div class="card"><h2>Sicherungen</h2><ul class="list" id="backups"><li class="dim">Lade …</li></ul>
-      <p class="dim mt" id="restore-hint"></p></div>`;
-  }
-  setHTML(view, `<div class="page">${head("System")}${nav}${body}</div>`);
-  if (current === "sicherungen") {
-    const r = await api("GET", "/api/backups");
-    const list = $("#backups");
-    if (!list) return;
-    const rows = r.code === 200 ? r.data.generations ?? [] : [];
-    setHTML(list, rows.length ? rows.map((g) => `<li><span>${esc(g.name ?? g.created_at ?? JSON.stringify(g))}</span><span class="dim">${esc(g.size_text ?? "")}</span></li>`).join("")
-      : `<li class="dim">${r.code === 200 ? "Noch keine Sicherung vorhanden." : "Sicherungen konnten nicht geladen werden."}</li>`);
-    if (r.data?.restore_command) $("#restore-hint").textContent = `Wiederherstellen: ${r.data.restore_command}`;
-  }
-}
-
 /* Router ------------------------------------------------------------------------------------------------------ */
 function route() {
   game.leave();
+  system.leave();
   S.route = parseRoute(location.hash);
   if (!location.hash || !S.route.known) { replaceHash(routeHash("start")); return; }
   view.className = "";
@@ -334,7 +308,7 @@ function route() {
   if (page === "spiel") return loadModes().then(() => { if (S.route.page === "spiel") game.enter(id); });
   if (page === "sieg") return done(renderWin(id));
   if (page === "profile") return done(renderProfiles(view, id, sub, { loadModes }));
-  if (page === "system") return done(renderSystem(id));
+  if (page === "system") return done(system.render(id));
   if (page === "turnier") return done(tournaments.render(id));
 }
 
@@ -376,15 +350,12 @@ document.addEventListener("click", async (event) => {
   if (S.route.page === "sieg" && act === "rematch" && S.rematch) {
     return createMatch(S.rematch, (t) => { $("#win-notice").textContent = t; });
   }
-  if (S.route.page === "system" && act === "quit") {
-    if (!await ask("LocalDarts beenden?", "Laufende Spiele bleiben gespeichert.", "Beenden", { danger: true })) return;
-    const r = await api("POST", "/api/shutdown", {});
-    toast(r.code === 200 ? "LocalDarts wird beendet." : "Beenden ist hier nicht verfügbar.");
-  }
+  if (S.route.page === "system") return system.action(act, node);
 });
 
 document.addEventListener("change", (event) => {
   const node = event.target;
+  if (S.route?.page === "system") return system.change(node);
   if (S.route?.page !== "setup" || (!node.dataset?.add && node.dataset?.team === undefined && node.dataset?.ghostlegs === undefined)) return;
   const mode = modeByForm(S.route.id);
   const setup = mode && setupFor(mode);

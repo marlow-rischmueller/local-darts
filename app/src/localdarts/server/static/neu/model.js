@@ -481,3 +481,40 @@ export function tournamentListLabel(item) {
   const state = item.winner ? `Turniersieger: ${item.participants[item.winner - 1]?.name}` : TOURNAMENT_STATUS[item.status] ?? "";
   return { title: `${item.mode_name} · ${(item.participants ?? []).length} Teilnehmer`, names, state };
 }
+
+/* System (U-Neu Teil 2) --------------------------------------------------------------------------------------- */
+export const SYSTEM_TABS = Object.freeze({
+  sicherungen: "Sicherungen", kameras: "Kameras", kalibrierung: "Kalibrierung", service: "Service", beenden: "Beenden",
+});
+export const systemTab = (tab) => (Object.hasOwn(SYSTEM_TABS, tab ?? "") ? tab : "sicherungen");
+
+const BACKUP_REASON = {
+  startup: "Beim Start", scheduled: "Täglich", manual: "Von Hand", "pre-update": "Vor Update",
+  "pre-migration": "Vor Datenumstellung", "pre-restore": "Vor Wiederherstellung",
+};
+const BACKUP_STATUS = { verified: ["Geprüft", "ok"], defective: ["Defekt", "bad"], failed: ["Unvollständig", "bad"] };
+
+function backupDate(iso) {
+  const d = typeof iso === "string" ? new Date(iso) : null;
+  if (!d || !Number.isFinite(d.getTime())) return "Datum unbekannt";
+  return d.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+// Neueste zuerst; Grund und Status als Klartext.
+export function backupRows(data) {
+  const list = Array.isArray(data?.generations) ? data.generations : [];
+  return list.map((g) => {
+    const [status, tone] = BACKUP_STATUS[g?.status] ?? ["Unbekannt", "warn"];
+    return { name: String(g?.name ?? ""), when: backupDate(g?.created_at), at: Date.parse(g?.created_at ?? "") || 0,
+      reason: BACKUP_REASON[g?.reason] ?? (g?.reason ? String(g.reason) : "Grund unbekannt"), status, tone };
+  }).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name));
+}
+
+// Antwort von POST /api/backups/now als kurze Rückmeldung.
+export function backupNowText(code, data) {
+  if (code === 201) return { ok: true, text: "Sicherung angelegt und geprüft." };
+  if (code === 409) return { ok: false, text: "Eine Sicherung läuft bereits. Bitte kurz warten." };
+  if (code === 507) return { ok: false, text: "Zu wenig freier Speicherplatz für eine Sicherung." };
+  if (code === 0) return { ok: false, text: "Keine Antwort vom Server. Bitte erneut versuchen." };
+  return { ok: false, text: typeof data?.message === "string" && data.message ? data.message : "Sicherung fehlgeschlagen." };
+}
