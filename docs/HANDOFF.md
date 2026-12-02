@@ -500,3 +500,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **UI-Wunsch (10), Spielansicht minimalistisch:** zentral nur virtuelles Dartboard + aktuelle Scores, im Checkoutbereich Checkout-Vorschläge. Alles andere
   ausblenden/nur bei Bedarf (z. B. Zahlenfeld zur Eingabe entfällt, Korrektur per Klick aufs virtuelle Board). Je nach Fenstergröße derzeit überladen.
   Orientierung: Gestaltungsprinzipien von Apple-Apps, Anmutung ähnlich Autodarts (nur als Stilreferenz, nichts übernehmen).
+
+### Arbeitsauftrag 02.12.2026 abends (E-136): K1 → F3.11 B → U-Neu-Prototyp, dann PAUSE mit Bericht + Prototyp im Browser
+- Subagenten erlaubt, max. 2 parallel. Laufend: **K1** (Opus, Worktree `.local/worktrees/k1`, Branch `feature/k1-leerbild-auto`, Basis `00f96cb`;
+  Auftrag inkl. Nachtrag „auch nach Neustart automatisch“) und **Prototyp** (Sonnet, `.local/prototyp-u-neu/`, nur Entwurf).
+- Danach: F3.11 B (B3/B4, Opus) → je unabhängiges Review (frische Session) für K1 und B → Merge → Bericht.
