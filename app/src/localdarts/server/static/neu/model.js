@@ -99,7 +99,8 @@ export function modeSummary(mode, config) {
     const field = mode.fields.find((f) => f.name === name);
     if (!field) return "";
     const value = config?.[name] ?? field.default;
-    return field.choices ? choiceLabel(field, value) : `${value} ${field.label}`;
+    if (field.choices) return choiceLabel(field, value);
+    return field.type === "integer" ? `${value} ${field.label}` : String(value); // Freitext (z. B. Zielliste) ohne Erklärtext
   }).filter(Boolean);
   if (mode.show_name_in_summary) parts.unshift(mode.name);
   return parts.join(" · ");
@@ -157,23 +158,38 @@ export function lineupProblem(entries, mode, teams = false) {
   return "";
 }
 
-export function matchBody(mode, values, entries, teams = false) {
+export function matchBody(mode, values, entries, teams = false, teamNames = TEAM_NAMES) {
   const rules = { rules_version: mode.rules_version };
   for (const field of mode.fields) {
     const value = values?.[field.name] ?? field.default;
     rules[field.name] = field.type === "integer" ? Number(value) : value;
   }
   const body = { ...rules, lineup: entries.map((entry, index) => placeFor(entry, index + 1)) };
-  if (teams) body.teams = teamsFor(entries);
+  if (teams) body.teams = teamsFor(entries, teamNames);
   return body;
 }
 
 // Teams in Reihenfolge des ersten Auftretens in der Aufstellung; Plätze = Positionen der Aufstellung.
-export function teamsFor(entries) {
+export function teamsFor(entries, names = TEAM_NAMES) {
   const order = [];
   entries.forEach((e) => { const t = e.team ?? 0; if (!order.includes(t)) order.push(t); });
-  return order.map((t) => ({ name: TEAM_NAMES[t], players: entries.flatMap((e, i) => ((e.team ?? 0) === t ? [i + 1] : [])) }));
+  return order.map((t) => ({ name: teamName(names, t), players: entries.flatMap((e, i) => ((e.team ?? 0) === t ? [i + 1] : [])) }));
 }
+
+// Eigener Teamname (getrimmt) oder Standardname „Team A“ …
+export const teamName = (names, index) => String(names?.[index] ?? "").trim() || TEAM_NAMES[index];
+
+export function teamNameProblem(entries, names) {
+  const used = [...new Set(entries.map((e) => e.team ?? 0))].map((t) => teamName(names, t).toLowerCase());
+  if (new Set(used).size !== used.length) return "Teamnamen müssen verschieden sein.";
+  return "";
+}
+
+/* Ghost: Anzahl der jüngsten Legs des Profils, aus denen der Ghost seine Aufnahmen nimmt (Server: ghost_legs 1–5). */
+export const GHOST_LEGS = Object.freeze([1, 2, 3, 4, 5]);
+
+// Teamnamen aus einer gespeicherten Konfiguration (Reihenfolge = Teamindex der Einträge).
+export const teamNamesFromConfig = (config) => (config?.teams ?? []).map((t) => t.name);
 
 // Gespeicherte Konfiguration (/api/matches/{id}/config bzw. /api/match-setup/last) → Einträge in Wurfreihenfolge.
 export function entriesFromConfig(config) {
@@ -301,4 +317,81 @@ export function modeTeaser(mode) {
     if (out.length >= 40) break;
   }
   return out;
+}
+
+/* Ausbullen ohne Kamera (wie bisherige Oberfläche, bull-off.js): erst Verfahren wählen, dann je Teilnehmer
+   Treffer (Bull/Outer Bull/kein Bull) oder Abstand-Reihenfolge; Gleichstand an der Spitze → nur diese wiederholen. */
+export const BULL_HITS = Object.freeze([["Bull", 2], ["Outer Bull", 1], ["kein Bull", 0]]);
+
+export function bullStart(ids) {
+  return { phase: "choose", method: null, order: [...ids], contenders: [...ids], scores: {}, tied: [] };
+}
+
+export function bullMethod(state, method) {
+  return { ...state, phase: method, method, scores: {}, tied: [] };
+}
+
+// Nächster Teilnehmer beim Treffer-Verfahren (oder null, wenn alle geworfen haben).
+export const bullNextHit = (state) => state.contenders.find((id) => !Object.hasOwn(state.scores, id)) ?? null;
+export const bullRemaining = (state) => state.contenders.filter((id) => !Object.hasOwn(state.scores, id));
+
+export function bullHit(state, rank) {
+  const id = bullNextHit(state);
+  if (id === null) return state;
+  return bullCheck({ ...state, scores: { ...state.scores, [id]: rank } });
+}
+
+// Abstand: die gewählte Gruppe (ein Teilnehmer oder mehrere mit gleichem Abstand) ist die nächstbeste.
+export function bullDistance(state, group) {
+  const rank = state.contenders.length - Object.keys(state.scores).length;
+  const scores = { ...state.scores };
+  for (const id of group) scores[id] = rank;
+  return bullCheck({ ...state, scores });
+}
+
+function bullCheck(state) {
+  if (bullRemaining(state).length) return state;
+  const ranked = [...state.contenders].sort((a, b) => state.scores[b] - state.scores[a]);
+  const leaders = ranked.filter((id) => state.scores[id] === state.scores[ranked[0]]);
+  const order = [...ranked, ...state.order.filter((id) => !state.contenders.includes(id))];
+  if (leaders.length > 1) return { ...state, order, phase: "tie", tied: leaders };
+  return { ...state, order, phase: "result", tied: [] };
+}
+
+export function bullRepeat(state) {
+  return { ...state, phase: state.method, contenders: state.tied, scores: {}, tied: [] };
+}
+
+// Ergebnis auf die Aufstellung anwenden: Einzel → Einträge in Reihenfolge; Teams → Teams in Reihenfolge, je Team
+// bleibt die Reihenfolge der Mitglieder.
+export function applyBullOrder(entries, order, teams) {
+  if (teams) return order.flatMap((t) => entries.filter((e) => (e.team ?? 0) === t));
+  return order.map((i) => entries[i]);
+}
+
+/* Cricket: Marks je Zahl aus der Server-Darstellung „15: 2 · 16: 0 · … · ?“ (Hidden: „?“ = noch verdeckt). */
+export function cricketMarks(detail) {
+  const parts = String(detail ?? "").split(" · ").filter(Boolean);
+  if (!parts.length) return null;
+  const out = [];
+  for (const part of parts) {
+    if (part === "?") { out.push({ label: "?", marks: null }); continue; }
+    const m = /^(\d{1,2}|Bull): (\d+)$/.exec(part);
+    if (!m) return null;
+    out.push({ label: m[1], marks: Number(m[2]) });
+  }
+  return out;
+}
+
+// Symbol nach Cricket-Konvention: 0 –, 1 /, 2 X, 3+ ⊗ (geschlossen); Text für Screenreader.
+export function markSymbol(marks) {
+  if (marks === null) return { sym: "?", text: "verdeckt" };
+  if (marks >= 3) return { sym: "⊗", text: "geschlossen" };
+  return { sym: ["–", "/", "X"][marks], text: `${marks} ${marks === 1 ? "Mark" : "Marks"}` };
+}
+
+/* Siegseite für Nicht-X01-Modi: Endstand je Spieler/Team aus dem Anzeige-Modell (viewModel), Sieger markiert. */
+export function finalRows(vm) {
+  return (vm?.players ?? []).map((p) => ({ name: p.name, value: p.rest, members: p.members ?? null,
+    label: vm.scoreLabel ?? "Punkte", winner: p.name === vm.winner }));
 }

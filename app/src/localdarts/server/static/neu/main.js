@@ -3,12 +3,15 @@
 import {
   parseRoute, routeHash, parentRoute, groupModes, modeTldr, modeTeaser, modeRules, modeSummary, fieldDefaults, bestOf,
   entryLabel, lineupProblem, matchBody, entriesFromConfig, valuesFromConfig, rematchBody, moveItem, startErrorText,
-  BOT_LEVELS, MAX_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent,
+  BOT_LEVELS, MAX_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
+  GHOST_LEGS, applyBullOrder,
 } from "./model.js";
+import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
 import { $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage } from "./ui.js";
 import { createGame } from "./game.js";
 import { renderProfiles } from "./profiles.js";
+import { bullOffDialog } from "./bulloff.js";
 
 const view = $("#view");
 const S = {
@@ -120,14 +123,16 @@ function setupFor(mode) {
     const entries = (saved?.entries ?? last).filter((e) => e.kind === "guest" || e.kind === "bot"
       || S.profiles.has(e.id)).filter((e) => mode.bots || (e.kind !== "bot" && e.kind !== "ghost"));
     const teams = mode.teams !== false && Boolean(saved ? saved.teams : S.lastConfig?.rules_version === mode.rules_version && S.lastConfig?.teams);
-    setup = { entries: entries.slice(0, maxPlayers(teams)), teams, values: { ...fieldDefaults(mode), ...(saved?.values ?? {}) }, more: false };
+    const lastNames = S.lastConfig?.rules_version === mode.rules_version ? teamNamesFromConfig(S.lastConfig) : [];
+    setup = { entries: entries.slice(0, maxPlayers(teams)), teams, values: { ...fieldDefaults(mode), ...(saved?.values ?? {}) }, more: false,
+      teamNames: Array.isArray(saved?.teamNames) ? saved.teamNames : lastNames.map((n, i) => (n === TEAM_NAMES[i] ? "" : n)) };
     S.setups.set(mode.form_id, setup);
   }
   return setup;
 }
 
 function saveSetup(mode, setup) {
-  storage.set(`localdarts.neu.setup.${mode.form_id}`, { entries: setup.entries, values: setup.values, teams: setup.teams });
+  storage.set(`localdarts.neu.setup.${mode.form_id}`, { entries: setup.entries, values: setup.values, teams: setup.teams, teamNames: setup.teamNames });
 }
 
 function fieldControl(field, value) {
@@ -158,7 +163,8 @@ function renderSetup(form) {
   const { entries, values } = setup;
   const teams = setup.teams;
   const limit = maxPlayers(teams);
-  const problem = lineupProblem(entries, mode, teams);
+  const problem = setupProblem(mode, setup);
+  const usedTeams = teams ? [...new Set(entries.map((e) => e.team ?? 0))].sort() : [];
   const used = new Set(entries.filter((e) => e.kind === "profile").map((e) => e.id));
   const free = [...S.profiles.values()].filter((p) => !used.has(p.profile_id));
   const ghostOk = mode.bots && mode.form_id === "x01";
@@ -174,7 +180,8 @@ function renderSetup(form) {
       <ol class="rows" id="lineup">${entries.map((e, i) => `<li class="row" data-i="${i}"><span class="n">${i + 1}</span>
         ${e.kind === "guest" ? `<input class="input" data-guest="${i}" data-focus="g${i}" value="${esc(e.name ?? "")}" placeholder="Name des Gasts" aria-label="Name von Gast ${i + 1}" maxlength="64">`
           : `<span class="nm">${esc(entryLabel(e, S.profiles))}</span>`}
-        ${teams ? `<select class="input team" data-team="${i}" data-focus="t${i}" aria-label="Team von ${esc(entryLabel(e, S.profiles))}">${TEAM_NAMES.map((t, k) => `<option value="${k}" ${(e.team ?? 0) === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
+        ${e.kind === "ghost" ? `<select class="input ghostlegs" data-ghostlegs="${i}" data-focus="l${i}" aria-label="Legs für den Ghost">${GHOST_LEGS.map((n) => `<option value="${n}" ${(e.legs ?? 5) === n ? "selected" : ""}>${n === 1 ? "letztes Leg" : `letzte ${n} Legs`}</option>`).join("")}</select>` : ""}
+        ${teams ? `<select class="input team" data-team="${i}" data-focus="t${i}" aria-label="Team von ${esc(entryLabel(e, S.profiles))}">${TEAM_NAMES.map((t, k) => `<option value="${k}" ${(e.team ?? 0) === k ? "selected" : ""}>${esc(teamName(setup.teamNames, k))}</option>`).join("")}</select>` : ""}
         <button type="button" class="btn ghost" data-act="mv" data-i="${i}" data-d="-1" data-focus="u${i}" aria-label="${esc(entryLabel(e, S.profiles))} nach oben" ${i === 0 ? "disabled" : ""}>${ico("up")}</button>
         <button type="button" class="btn ghost" data-act="mv" data-i="${i}" data-d="1" data-focus="d${i}" aria-label="${esc(entryLabel(e, S.profiles))} nach unten" ${i === entries.length - 1 ? "disabled" : ""}>${ico("down")}</button>
         <button type="button" class="btn ghost" data-act="rm" data-i="${i}" aria-label="${esc(entryLabel(e, S.profiles))} entfernen">${ico("x")}</button></li>`).join("")}</ol>
@@ -182,8 +189,11 @@ function renderSetup(form) {
         <button type="button" class="chip" data-act="add-guest" data-focus="guest">+ Gast</button>
         ${mode.bots ? `<select class="input" data-add="bot" aria-label="Bot hinzufügen"><option value="">+ Bot …</option>${BOT_LEVELS.map((l) => `<option value="${l}">Bot ${l}</option>`).join("")}</select>` : ""}
         ${ghostOk && S.profiles.size ? `<select class="input" data-add="ghost" aria-label="Ghost hinzufügen"><option value="">+ Ghost …</option>${[...S.profiles.values()].map((p) => `<option value="${esc(p.profile_id)}">Ghost von ${esc(p.name)}</option>`).join("")}</select>` : ""}</div>` : ""}
+      ${teams ? `<div class="teamnames" aria-label="Teamnamen">${usedTeams.map((k) => `<label class="opt"><span>Name ${esc(TEAM_NAMES[k])}</span>
+        <input class="input" data-teamname="${k}" data-focus="n${k}" value="${esc(setup.teamNames?.[k] ?? "")}" placeholder="${esc(TEAM_NAMES[k])}" maxlength="64"></label>`).join("")}</div>` : ""}
       <p class="dim mt">${teams ? "Teams werfen abwechselnd, im Team wechseln sich die Spieler ab. Bis 4 Teams zu je 2 Spielern."
-        : "Die Reihenfolge ist die Wurfreihenfolge; mit den Pfeilen ändern."}</p></section>
+        : "Die Reihenfolge ist die Wurfreihenfolge; mit den Pfeilen ändern."}
+        ${(teams ? usedTeams.length : entries.length) > 1 ? ` Oder per <button type="button" class="btn" data-act="bull" data-focus="bull" ${problem ? "disabled" : ""}>Ausbullen</button> festlegen.` : ""}</p></section>
     ${main ? `<section class="card" aria-labelledby="mo"><h2 id="mo">${esc(main.label)}</h2>${fieldControl(main, values[main.name])}</section>` : ""}
     ${more.length ? `<details class="card" id="more" ${setup.more ? "open" : ""}><summary>Weitere Optionen${best.active ? ` · ${esc(best.text)}` : ""}</summary>
       ${more.map(optRow).join("")}${mode.form_id === "x01" ? `<p class="dim">${best.active ? esc(best.text) : "Ein Leg entscheidet das Spiel."} „Legs je Set“ und „Sets“ geben an, wie viele zum Sieg nötig sind.</p>` : ""}</details>` : ""}
@@ -192,6 +202,23 @@ function renderSetup(form) {
       <p class="dim center" id="setup-problem">${esc(problem)}</p></div></div>`);
   view.scrollTop = keep;
   if (focusKey) $(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+function setupProblem(mode, setup) {
+  return lineupProblem(setup.entries, mode, setup.teams) || (setup.teams ? teamNameProblem(setup.entries, setup.teamNames) : "");
+}
+
+// Ausbullen ohne Kamera: Ergebnis ordnet die Aufstellung (bei Teams die Teams) neu; danach wie gewohnt starten.
+async function runBullOff(mode, setup) {
+  const participants = new Map(setup.teams
+    ? [...new Set(setup.entries.map((e) => e.team ?? 0))].map((t) => [t, teamName(setup.teamNames, t)])
+    : setup.entries.map((e, i) => [i, entryLabel(e, S.profiles)]));
+  const order = await bullOffDialog(participants);
+  if (!order || S.route.page !== "setup" || S.route.id !== mode.form_id) return;
+  setup.entries = applyBullOrder(setup.entries, order, setup.teams);
+  saveSetup(mode, setup);
+  renderSetup(mode.form_id);
+  $("#setup-notice").textContent = `Startreihenfolge: ${order.map((id) => participants.get(id)).join(" → ")}`;
 }
 
 function setupAction(act, node) {
@@ -217,8 +244,9 @@ function setupAction(act, node) {
   }
   if (act === "start") {
     saveSetup(mode, setup);
-    return createMatch(matchBody(mode, setup.values, setup.entries, setup.teams), (t) => { $("#setup-notice").textContent = t; });
+    return createMatch(matchBody(mode, setup.values, setup.entries, setup.teams, setup.teamNames), (t) => { $("#setup-notice").textContent = t; });
   }
+  if (act === "bull") return runBullOff(mode, setup);
   saveSetup(mode, setup);
   renderSetup(mode.form_id);
   if (act === "add-guest") $(`[data-guest="${setup.entries.length - 1}"]`)?.focus();
@@ -250,12 +278,22 @@ async function renderWin(id) {
     ${x01 && w.checkout.length && w.winner ? `<p class="co">Checkout ${w.checkoutPoints ?? ""} · ${esc(w.checkout.join(" · "))}</p>` : ""}
     ${kpis}
     ${x01 ? `<p class="others">${w.others.map((o) => `${esc(o.name)}: noch ${esc(o.score)}`).join(" · ")}</p>`
-      : `<p class="others">${Object.entries(state.scores ?? {}).map(([n, v]) => `${esc(n)}: ${esc(v)}`).join(" · ")}</p>`}
+      : finalTable(state, mode)}
     <div class="acts">${!ended ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${S.rematch && ended ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
       <a class="btn big" href="#/start">Neues Spiel</a></div>
     <p class="notice" id="win-notice" role="alert"></p></section>`);
   $("#wn").focus({ preventScroll: true });
+}
+
+// Endstand für alle Nicht-X01-Modi: gleiche Werte und Einheit wie in der Spielansicht, Sieger zuerst markiert.
+function finalTable(state, mode) {
+  const rows = finalRows(viewModel(state));
+  if (!rows.length) return "";
+  return `<table class="final" aria-label="Endstand${mode ? ` ${esc(mode.name)}` : ""}"><thead><tr><th scope="col">${state.teams ? "Team" : "Spieler"}</th>
+    <th scope="col" class="num">${esc(rows[0].label)}</th></tr></thead><tbody>${rows.map((r) => `<tr${r.winner ? ' class="winner"' : ""} data-final="${esc(r.name)}">
+    <td>${r.winner ? `${ico("check")} ` : ""}${esc(r.name)}${r.members ? ` <span class="dim">(${esc(r.members.join(", "))})</span>` : ""}${r.winner ? '<span class="sr"> (Sieger)</span>' : ""}</td>
+    <td class="num">${esc(r.value)}</td></tr>`).join("")}</tbody></table>`;
 }
 
 /* System ------------------------------------------------------------------------------------------------------ */
@@ -355,11 +393,12 @@ document.addEventListener("click", async (event) => {
 
 document.addEventListener("change", (event) => {
   const node = event.target;
-  if (S.route?.page !== "setup" || (!node.dataset?.add && node.dataset?.team === undefined)) return;
+  if (S.route?.page !== "setup" || (!node.dataset?.add && node.dataset?.team === undefined && node.dataset?.ghostlegs === undefined)) return;
   const mode = modeByForm(S.route.id);
   const setup = mode && setupFor(mode);
   if (!setup || !node.value) return;
   if (node.dataset.team !== undefined) setup.entries[Number(node.dataset.team)].team = Number(node.value);
+  else if (node.dataset.ghostlegs !== undefined) setup.entries[Number(node.dataset.ghostlegs)].legs = Number(node.value);
   else {
     const team = setup.teams ? { team: setup.entries.length % 2 } : {};
     setup.entries.push(node.dataset.add === "bot" ? { kind: "bot", level: Number(node.value), ...team } : { kind: "ghost", id: node.value, ...team });
@@ -376,10 +415,17 @@ document.addEventListener("input", (event) => {
   if (!setup) return;
   if (node.dataset.guest !== undefined) setup.entries[Number(node.dataset.guest)].name = node.value;
   else if (node.dataset.field) setup.values[node.dataset.field] = node.value;
-  else return;
+  else if (node.dataset.teamname !== undefined) {
+    setup.teamNames = [...(setup.teamNames ?? [])];
+    setup.teamNames[Number(node.dataset.teamname)] = node.value;
+    document.querySelectorAll(`select[data-team] option[value="${Number(node.dataset.teamname)}"]`)
+      .forEach((o) => { o.textContent = teamName(setup.teamNames, Number(node.dataset.teamname)); });
+  } else return;
   saveSetup(mode, setup);
-  const problem = lineupProblem(setup.entries, mode, setup.teams);
+  const problem = setupProblem(mode, setup);
   $("[data-act=start]").disabled = Boolean(problem);
+  const bull = $("[data-act=bull]");
+  if (bull) bull.disabled = Boolean(problem);
   $("#setup-problem").textContent = problem;
   $("#tldr").textContent = modeTldr(mode, setup.values);
 });

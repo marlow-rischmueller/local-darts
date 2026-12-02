@@ -1,7 +1,7 @@
 /* U-Neu: Anzeige-Modell der Spielansicht (rein). Baut auf viewModel() der bisherigen Oberfläche auf,
    zeigt aber keine Kennzeichnung der Erkennungssicherheit (E-135) und eine Statuszeile nur, wenn etwas zu tun ist. */
 import { viewModel } from "../logic.js";
-import { bestOf } from "./model.js";
+import { bestOf, cricketMarks } from "./model.js";
 import { fieldLabel } from "./fieldnav.js";
 
 const ENDED = new Set(["BEENDET", "ABGEBROCHEN"]);
@@ -69,9 +69,13 @@ export function buildGameView(state, { live = null, config = null, stats = null,
   const display = vm.presentation ?? {};
   const players = vm.players.map((p) => {
     const row = stats?.[state.teams ? "teams" : "match"]?.[p.name];
+    const detail = display.legacy_stats ? "" : display.cards?.[p.name]?.detail ?? "";
+    // Cricket: Marks je Zahl als eigene Zeile statt Fließtext (gleiche Serverdaten).
+    const marks = String(state.rules_version ?? "").startsWith("cricket") ? cricketMarks(detail) : null;
     return {
       ...p,
-      detail: display.legacy_stats ? "" : display.cards?.[p.name]?.detail ?? "",
+      marks,
+      detail: marks ? "" : detail,
       average: Number.isFinite(row?.average) ? row.average : null,
       darts: Number.isInteger(row?.darts) ? row.darts : null,
     };
