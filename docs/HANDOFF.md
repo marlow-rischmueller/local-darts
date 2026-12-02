@@ -540,3 +540,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   inkl. Vergleich/H2H, weitere Modi in neuer Spielansicht, Systembereich inkl. „Sicherung jetzt anlegen“, CPU-Systemanteil, Checkliste →
   (3) K1-Folgepunkte (kritisch: Tests zuerst + Review) → (4) V1 Kalibrier-Fit parallel (nur mit Gleichheitsnachweis) → (5) R, C, X, D.
   Nicht ohne Nutzer: Umschalten auf neue UI, Hardware. 08:27 Abschluss-Erinnerung (Cron, nur Session).
+- **STAT2 gemergt `1b22825`** (Sonnet, Manager-Diff; Agent: App ohne Browser 2879/6 Skip, `.local/verify-stat2/app-suite.txt`; Manager:
+  Statistiktests 24/24). Worktree/Branch entfernt. Details E-137-Nachtrag.
+- Laufend zusätzlich: **K1b** (Opus `a39daa0711e80e34b`, Worktree `.local/worktrees/k1b`, Branch `feature/k1b-folgepunkte`, Basis `1b22825`;
+  Backoff/CPU, Knopftext, Auto-Erfolg während Nutzeraufnahme, 2 fehlende Tests; kritisch → danach unabhängiges Review). U-Neu-Agent über
+  STAT2-API informiert.
