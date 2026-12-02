@@ -118,12 +118,24 @@ details[open].card summary::after { transform: rotate(-90deg); }
 table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--separator); }
 th { color: var(--dim); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; }
-.chart { width: 100%; height: auto; display: block; }
+.chart { width: 100%; height: auto; max-height: 440px; display: block; }
 .chart .grid line { stroke: var(--separator); stroke-width: 1; }
-.chart .axis { fill: var(--dim); font: 12px var(--font); }
-.chart .title { fill: var(--dim); font: 600 12px var(--font); }
-.chart polyline { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-.chart circle { fill: var(--accent); }
+.chart .axis { fill: var(--dim); font: 14px var(--font); }
+.chart .title { fill: var(--dim); font: 600 14px var(--font); }
+.chart polyline { fill: none; stroke: var(--sc, var(--accent)); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.chart .series circle, .chart .series rect, .chart .series path { fill: var(--sc, var(--accent)); }
+.chart .s1 { --sc: #e8743b; } .chart .s2 { --sc: #19a979; } .chart .s3 { --sc: #a05fd6; }
+.chart .s1 polyline { stroke-dasharray: 7 4; } .chart .s3 polyline { stroke-dasharray: 2 4; }
+.page h3 { font-size: 1.05rem; margin: var(--space-2) 0 4px; }
+.tablewrap { overflow-x: auto; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-2) calc(var(--space-2) * 1.5); }
+.prof { display: grid; gap: var(--space-2); align-items: start; }
+.pdetail { display: grid; gap: var(--space-2); min-width: 0; }
+.plist-nav { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.plist-nav h2 { flex-basis: 100%; }
+@media (min-width: 1400px) { .prof { grid-template-columns: 300px 1fr; } .plist-nav { display: block; } }
+td.best { font-weight: 700; color: var(--ok); }
+.chip[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); border-style: solid; border-color: var(--accent-fill); }
 .empty { color: var(--dim); padding: var(--space-2) 0; }
 
 /* System */
