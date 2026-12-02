@@ -138,3 +138,5 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 01.12.: Branch `feature/f310h2-trainingsziele` nach Merge gelöscht; Worktree `f310c` weiter für F3.10i2.
 - 01.12.: Branch `feature/f310i2-ghost` nach Merge gelöscht; Worktree `f310c` detached (frei).
 - 01.12.: Branch `feature/f38d-touch` nach Merge gelöscht.
+- 02.12.: Branches `feature/f311a-reihenfolge` und `feature/f311b-ausbullen-auto` nach Merge gelöscht (B gemergt `31d0e49`).
+- 02.12.: Worktree `.local/worktrees/k1` (venv-Junctions vorher gelöst) und Branch `feature/k1-leerbild-auto` nach Merge `4a49e0e` entfernt.

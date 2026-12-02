@@ -514,3 +514,10 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   4806 bestanden/106 Skip/3 xfail, UI 518/518, App 3052/6 Skip/3 rot (Edge: Training einzeln grün, Statistik-Flake bekannt, Tastatur-Test
   zeitabhängig auch ohne K1 rot). Ausgaben `.local/verify-k1/`. `merge-tree` mit `fcc5ea3` konfliktfrei.
   Unabhängiges Review läuft (Opus `a94ce0448da9660b2`, frische Session, Diffs `.local/reviews/k1-*-diff.txt`).
+- **Review K1: FREIGABE** (kein blockierender Befund; gezielte Tests grün, `.local/verify-k1/review-*.txt`). **Gemergt `4a49e0e`.**
+  Folgepunkte (nicht blockierend): (1) CPU bei steckendem Objekt ~30–40 % eines Kerns durch 3-s-Retry → Abstand erhöhen/Backoff;
+  (2) Knopf während laufendem Auto-Versuch → alarmierender Text „Vorherige Objektprüfung läuft noch … Live-Server beenden“;
+  (3) seltener Ablauf Auto-Erfolg während Nutzeraufnahme → Board bleibt UNBEKANNT bis erneute Aufnahme; (5) „Dart verworfen“ verschwindet
+  aus Spielanweisung; fehlende Tests: Nutzeraufnahme bricht Auto-Versuch ab, neue Marke/`reset_visit` während Auto-Versuch.
+  Vorbestehender Flake: `vision/tests/test_reference_recapture.py::test_any_capture_error_before_exchange_disables_capture_and_preserves_state[prepared_board]`
+  (auch auf `fcc5ea3` 2/6 rot).
