@@ -2,7 +2,7 @@
    Spielregeln und Buchung bleiben auf dem Server; hier wird nur aufbereitet. */
 
 /* Adressen ---------------------------------------------------------------------------------------------------- */
-const PAGES = new Set(["start", "setup", "spiel", "sieg", "profile", "system"]);
+const PAGES = new Set(["start", "setup", "spiel", "sieg", "profile", "system", "turnier"]);
 
 export function parseRoute(hash) {
   const raw = String(hash ?? "").replace(/^#\/?/, "");
@@ -23,6 +23,7 @@ export function routeHash(page, id = null, sub = null) {
 export function parentRoute(route) {
   if (route.page === "profile" && route.id) return routeHash("profile");
   if (route.page === "system" && route.id) return routeHash("system");
+  if (route.page === "turnier" && route.id) return routeHash("turnier");
   return routeHash("start");
 }
 
@@ -394,4 +395,89 @@ export function markSymbol(marks) {
 export function finalRows(vm) {
   return (vm?.players ?? []).map((p) => ({ name: p.name, value: p.rest, members: p.members ?? null,
     label: vm.scoreLabel ?? "Punkte", winner: p.name === vm.winner }));
+}
+
+/* Turnier (K.-o., 4–8 Teilnehmer; Server: /api/tournaments). Gleicher Funktionsumfang wie tournaments.js. */
+export const TOURNAMENT_MIN = 4;
+export const TOURNAMENT_MAX = 8;
+export const TOURNAMENT_STATUS = Object.freeze({
+  active: "Läuft", aborted: "Abgebrochen", finished: "Beendet",
+  bye: "Freilos", ready: "Spielbereit", running: "Läuft gerade", waiting: "Offen",
+});
+
+export function tournamentProblem(entries) {
+  if (entries.length < TOURNAMENT_MIN) return `Bitte mindestens ${TOURNAMENT_MIN} Teilnehmer wählen.`;
+  if (entries.length > TOURNAMENT_MAX) return `Höchstens ${TOURNAMENT_MAX} Teilnehmer.`;
+  if (entries.some((e) => e.kind === "guest" && !e.name?.trim())) return "Gastname fehlt – bitte eingeben.";
+  const names = entries.filter((e) => e.kind === "guest").map((e) => e.name.trim().toLowerCase());
+  if (new Set(names).size !== names.length) return "Gastnamen müssen verschieden sein.";
+  return "";
+}
+
+export function tournamentBody(mode, values, entries, seeding = "input") {
+  const rules = { rules_version: mode.rules_version };
+  for (const field of mode.fields) {
+    const value = values?.[field.name] ?? field.default;
+    rules[field.name] = field.type === "integer" ? Number(value) : value;
+  }
+  return {
+    participants: entries.map((e) => (e.kind === "profile" ? { profile_id: e.id } : { guest_name: e.name.trim() })),
+    seeding: seeding === "random" ? "random" : "input",
+    rules,
+  };
+}
+
+export function tournamentErrorText(code, data) {
+  if (data?.detail === "duplicate_players") return "Jeder Teilnehmer braucht einen eigenen Namen.";
+  if (data?.detail === "profile_unavailable") return "Ein Profil ist nicht mehr verfügbar. Bitte neu auswählen.";
+  if (code === 422) return "Bitte Teilnehmer und Spielregeln prüfen.";
+  if (code === 0) return "Keine Verbindung zum Server.";
+  return "Das Speichern des Turniers konnte nicht bestätigt werden.";
+}
+
+const ROUND_NAMES = ["Finale", "Halbfinale", "Viertelfinale"];
+
+// Turnierbaum: Runden in Spielreihenfolge, je Paarung Namen, Sieger, Zustand und Hinweise.
+export function bracketRounds(data) {
+  const pairings = data?.pairings ?? [];
+  if (!pairings.length) return [];
+  const name = (seed) => data.participants?.[seed - 1]?.name ?? "?";
+  const last = Math.max(...pairings.map((p) => p.round));
+  const rounds = [];
+  for (const p of pairings) {
+    let round = rounds.find((r) => r.round === p.round);
+    if (!round) {
+      round = { round: p.round, label: ROUND_NAMES[last - p.round] ?? `Runde ${p.round}`, pairs: [] };
+      rounds.push(round);
+    }
+    round.pairs.push({
+      id: p.pair_id,
+      sides: p.seeds.map((seed) => ({
+        name: seed ? name(seed) : p.status === "bye" ? "Freilos" : "Noch offen",
+        open: !seed,
+        winner: Boolean(seed) && seed === p.winner,
+      })),
+      status: p.status,
+      statusText: TOURNAMENT_STATUS[p.status] ?? p.status,
+      note: p.locked && p.match_id ? (p.result_changed
+        ? "Partieergebnis geändert. Der Platz in der Folgerunde bleibt festgeschrieben."
+        : "Sieger beim Start der Folgerunde festgeschrieben.") : "",
+      matchId: p.match_id && p.status !== "running" ? p.match_id : null,
+      next: p.pair_id === data.next_pairing_id,
+    });
+  }
+  return rounds.sort((a, b) => a.round - b.round);
+}
+
+export function tournamentHeadline(data) {
+  const winner = data?.winner ? data.participants?.[data.winner - 1]?.name : null;
+  if (winner) return { text: `Turniersieger: ${winner}`, tone: "ok" };
+  if (data?.status === "aborted") return { text: "Turnier abgebrochen", tone: "bad" };
+  return { text: "", tone: "" };
+}
+
+export function tournamentListLabel(item) {
+  const names = (item.participants ?? []).map((p) => p.name).join(" · ");
+  const state = item.winner ? `Turniersieger: ${item.participants[item.winner - 1]?.name}` : TOURNAMENT_STATUS[item.status] ?? "";
+  return { title: `${item.mode_name} · ${(item.participants ?? []).length} Teilnehmer`, names, state };
 }

@@ -8,10 +8,11 @@ import {
 } from "./model.js";
 import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
-import { $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage } from "./ui.js";
+import { $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage, fieldControl } from "./ui.js";
 import { createGame } from "./game.js";
 import { renderProfiles } from "./profiles.js";
 import { bullOffDialog } from "./bulloff.js";
+import { createTournaments } from "./tournament.js";
 
 const view = $("#view");
 const S = {
@@ -23,6 +24,8 @@ const S = {
   route: null,
   busy: false,
 };
+const tournaments = createTournaments({ view, loadProfiles: () => loadProfiles(), route: () => S.route,
+  enterMatch: (state, id = null) => { if (state) game.prime(state); location.hash = routeHash("spiel", state?.match_id ?? id); } });
 const game = createGame({ view, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v) });
 
 /* Daten ------------------------------------------------------------------------------------------------------- */
@@ -94,7 +97,7 @@ async function renderStart() {
         <b>${esc(m.name)}${m.status === "vorschau" ? ' <span class="tag t-info">Vorschau</span>' : ""}</b><span class="d">${esc(modeTeaser(m))}</span></a>`).join("")}</div></section>`).join("")}
     <section class="cat" aria-labelledby="cat-turnier" data-category="turnier"><header><h2 id="cat-turnier">Turnier</h2>
       <span class="dim">K.-o.-Turniere mit 4 bis 8 Teilnehmern.</span></header><div class="tiles">
-      <a class="card tile" href="/"><b>Turnier</b><span class="d">Turniere laufen vorerst in der bisherigen Oberfläche.</span></a></div></section>
+      <a class="card tile" href="${routeHash("turnier")}" data-mode="turnier"><b>Turnier</b><span class="d">K.-o.-Turnier mit Turnierbaum und Freilosen.</span></a></div></section>
     ${modes.length ? "" : '<p class="notice">Spielmodi konnten nicht geladen werden.</p>'}</div>`);
   S.lastConfig = config;
 }
@@ -133,22 +136,6 @@ function setupFor(mode) {
 
 function saveSetup(mode, setup) {
   storage.set(`localdarts.neu.setup.${mode.form_id}`, { entries: setup.entries, values: setup.values, teams: setup.teams, teamNames: setup.teamNames });
-}
-
-function fieldControl(field, value) {
-  const id = `f-${field.name}`;
-  if (field.choices) {
-    return `<div class="seg" role="group" aria-label="${esc(field.label)}">${field.choices.map((c) =>
-      `<button type="button" data-act="opt" data-name="${esc(field.name)}" data-val="${esc(JSON.stringify(c.value))}" aria-pressed="${c.value === value}">${esc(c.label)}</button>`).join("")}</div>`;
-  }
-  if (field.type === "integer") {
-    const max = field.form_maximum ?? field.maximum ?? 99;
-    return `<div class="stepper" role="group" aria-label="${esc(field.label)}">
-      <button type="button" class="btn" data-act="step" data-name="${esc(field.name)}" data-d="-1" aria-label="${esc(field.label)} verringern" ${value <= field.minimum ? "disabled" : ""}>−</button>
-      <output id="${id}" aria-live="polite">${esc(value)}</output>
-      <button type="button" class="btn" data-act="step" data-name="${esc(field.name)}" data-d="1" aria-label="${esc(field.label)} erhöhen" ${value >= max ? "disabled" : ""}>+</button></div>`;
-  }
-  return `<input class="input" id="${id}" data-field="${esc(field.name)}" value="${esc(value)}" aria-label="${esc(field.label)}">`;
 }
 
 function renderSetup(form) {
@@ -255,8 +242,10 @@ function setupAction(act, node) {
 /* Sieg -------------------------------------------------------------------------------------------------------- */
 async function renderWin(id) {
   setHTML(view, `<section class="win"><p class="dim">Lade Ergebnis …</p></section>`);
-  const [st, stats, cfg] = await Promise.all([api("GET", `/api/matches/${encodeURIComponent(id)}`),
-    api("GET", `/api/matches/${encodeURIComponent(id)}/stats`), api("GET", `/api/matches/${encodeURIComponent(id)}/config`), loadModes()]);
+  const [st, stats, cfg, , tour] = await Promise.all([api("GET", `/api/matches/${encodeURIComponent(id)}`),
+    api("GET", `/api/matches/${encodeURIComponent(id)}/stats`), api("GET", `/api/matches/${encodeURIComponent(id)}/config`), loadModes(),
+    api("GET", `/api/tournaments/by-match/${encodeURIComponent(id)}`)]);
+  const tournamentId = tour.code === 200 ? tour.data?.tournament_id ?? null : null;
   if (S.route.page !== "sieg" || S.route.id !== id) return;
   if (st.code !== 200) {
     setHTML(view, `<div class="page">${head("Ergebnis")}<p class="notice">Spiel nicht gefunden.</p></div>`);
@@ -265,7 +254,7 @@ async function renderWin(id) {
   const state = st.data;
   const w = winSummary(state, stats.data);
   const mode = modeByVersion(state.rules_version);
-  S.rematch = cfg.code === 200 && mode ? rematchBody(mode, cfg.data) : null;
+  S.rematch = cfg.code === 200 && mode && !tournamentId ? rematchBody(mode, cfg.data) : null; // Turnierpartie: keine Revanche
   const x01 = state.rules_version === "x01-v1";
   const kpis = x01 && w.winner ? `<div class="kpis"><div class="kpi"><b>${de1(w.average)}</b><span>3-Dart-Average</span></div>
       <div class="kpi"><b>${w.highest ?? "–"}</b><span>Höchste Aufnahme</span></div>
@@ -281,6 +270,7 @@ async function renderWin(id) {
       : finalTable(state, mode)}
     <div class="acts">${!ended ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${S.rematch && ended ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
+      ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
       <a class="btn big" href="#/start">Neues Spiel</a></div>
     <p class="notice" id="win-notice" role="alert"></p></section>`);
   $("#wn").focus({ preventScroll: true });
@@ -334,7 +324,7 @@ function route() {
   view.scrollTop = 0;
   const { page, id, sub } = S.route;
   document.title = { start: "LocalDarts", setup: "Spiel einrichten · LocalDarts", spiel: "Spiel · LocalDarts", sieg: "Ergebnis · LocalDarts",
-    profile: "Profile · LocalDarts", system: "System · LocalDarts" }[page];
+    profile: "Profile · LocalDarts", system: "System · LocalDarts", turnier: "Turnier · LocalDarts" }[page];
   const done = (p) => Promise.resolve(p).then(() => {
     if (page !== "spiel" && page !== "sieg") $("h1", view)?.focus({ preventScroll: true });
   });
@@ -345,6 +335,7 @@ function route() {
   if (page === "sieg") return done(renderWin(id));
   if (page === "profile") return done(renderProfiles(view, id, sub, { loadModes }));
   if (page === "system") return done(renderSystem(id));
+  if (page === "turnier") return done(tournaments.render(id));
 }
 
 /* Verlauf: jeder Eintrag trägt seine Tiefe in history.state. „Zurück“ geht zur vorigen Seite der App; ohne
@@ -381,6 +372,7 @@ document.addEventListener("click", async (event) => {
   if (S.route.page === "start" && act === "repeat") return repeatLast();
   if (S.route.page === "start" && act === "resume") return resumeMatch(node.dataset.id);
   if (S.route.page === "setup") return setupAction(act, node);
+  if (S.route.page === "turnier") return tournaments.action(act, node);
   if (S.route.page === "sieg" && act === "rematch" && S.rematch) {
     return createMatch(S.rematch, (t) => { $("#win-notice").textContent = t; });
   }
@@ -409,6 +401,7 @@ document.addEventListener("change", (event) => {
 
 document.addEventListener("input", (event) => {
   const node = event.target;
+  if (S.route?.page === "turnier") return tournaments.input(node);
   if (S.route?.page !== "setup") return;
   const mode = modeByForm(S.route.id);
   const setup = mode && setupFor(mode);

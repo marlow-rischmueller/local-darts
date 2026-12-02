@@ -229,3 +229,62 @@ def test_ghost_leg_count_is_sent(page, server):
     ghost = next(v for v in cfg["bots"].values() if v.get("profile_id"))
     assert ghost["limit"] == 1, cfg["bots"]
     no_errors(page)
+
+
+def finish_x01_301(server, mid, prefix):
+    """Erster Spieler gewinnt ein 301-Leg (T20 T20 T20 | Gegner S1×3 | T20 T7 D20)."""
+    st = state(server, mid)
+    for i, segs in enumerate([["T20", "T20", "T20"], ["S1", "S1", "S1"], ["T20", "T7", "D20"]]):
+        for n, seg in enumerate(segs):
+            st = call(server, "POST", f"/api/matches/{mid}/commands", {"type": "record_dart", "command_id": f"{prefix}{i}{n}",
+                      "visit_id": st["current_visit_id"], "segment": seg, "source": "MANUELL"})["state"]
+        st = call(server, "POST", f"/api/matches/{mid}/commands", {"type": "manual_next", "command_id": f"{prefix}n{i}",
+                  "visit_id": st["current_visit_id"]})["state"]
+    return st
+
+
+def test_tournament_create_play_and_abort(page, server):
+    open_neu(page, server, "#/start")
+    page.wait("!!document.querySelector('a.tile[data-mode=turnier]')", "Turnier-Kachel")
+    page.click("a.tile[data-mode=turnier]")
+    page.wait("location.hash === '#/turnier' && !!document.querySelector('[data-turnier=liste]')", "Turnierliste")
+    page.click("[data-t=new]")
+    page.wait("location.hash === '#/turnier/neu' && !!document.querySelector('[data-turnier=neu]')", "Formular")
+    assert page.js("document.querySelector('[data-act=t-create]').disabled")
+    for name in ("Anna", "Ben", "Clara", "Dora", "Emil"):
+        page.click("[data-act=t-add-guest]")
+        page.js(f"(() => {{ const i = [...document.querySelectorAll('[data-tguest]')].pop(); i.value = {name!r}; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+    page.click("[data-act=opt][data-name=start_score][data-val='301']")
+    page.wait("!document.querySelector('[data-act=t-create]').disabled", "Anlegen möglich")
+    page.click("[data-act=t-create]")
+    page.wait("location.hash.startsWith('#/turnier/') && !!document.querySelector('[data-turnier=baum]')", "Turnierbaum")
+    tid = page.js("document.querySelector('[data-turnier=baum]').dataset.tid")
+    data = call(server, "GET", f"/api/tournaments/{tid}")
+    assert [p["name"] for p in data["participants"]] == ["Anna", "Ben", "Clara", "Dora", "Emil"]
+    assert data["rules"]["start_score"] == 301
+    labels = page.js("[...document.querySelectorAll('.bround h2')].map((h) => h.textContent)")
+    assert labels == ["Viertelfinale", "Halbfinale", "Finale"], labels
+    assert page.js("[...document.querySelectorAll('.pair .side')].some((s) => s.textContent.includes('Freilos'))")
+    nxt = page.js("document.querySelector('[data-act=t-next]').textContent")
+    assert "Dora gegen Emil" in nxt, nxt
+    page.click("[data-act=t-next]")
+    page.wait("location.hash.startsWith('#/spiel/') && !!document.querySelector('#g .player')", "Turnierpartie offen")
+    mid = page.js("location.hash.split('/')[2]")
+    assert finish_x01_301(server, mid, "t")["status"] == "BEENDET"
+    page.wait(f"location.hash === '#/sieg/{mid}' && !!document.querySelector('[data-act-link=turnier]')", "Sieg mit Turnierlink")
+    assert page.js("!document.querySelector('[data-act=rematch]')")  # keine Revanche in Turnierpartien
+    page.click("[data-act-link=turnier]")
+    page.wait(f"location.hash === '#/turnier/{tid}' && !!document.querySelector('.pair .side.won')", "Sieger im Baum")
+    won = page.js("[...document.querySelectorAll('.pair[data-status=finished] .side.won')].map((s) => s.textContent.trim())")
+    assert won == ["Dora (weiter)"] or won == ["Dora"], won
+    assert page.js("!!document.querySelector('.pair[data-status=finished] a[href^=\"#/sieg/\"]')")
+    page.click("[data-act=t-abort]")
+    page.wait("document.querySelector('#dlg').open", "Abbruch-Dialog")
+    page.click("#dlg-ok")
+    page.wait("document.querySelector('.tbanner')?.textContent.includes('abgebrochen')", "Turnier abgebrochen")
+    assert call(server, "GET", f"/api/tournaments/{tid}")["status"] == "aborted"
+    page.click("[data-act=back]")  # Zurück = vorige Seite (Siegseite der Partie)
+    page.wait(f"location.hash === '#/sieg/{mid}'", "zurück zur Siegseite")
+    page.js("location.hash = '#/turnier'")
+    page.wait("document.querySelectorAll('.tlist li').length === 1 && document.querySelector('.tlist .tag').textContent === 'Abgebrochen'", "Liste mit Turnier")
+    no_errors(page)
