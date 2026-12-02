@@ -448,3 +448,52 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Neue Sicherung (nur angelegt): `LocalDartsData\snapshots\live501-app-vor-hw2-2026-12-02` (App-DB, camera_assignment, gesamte `calibration`) + `….sha256` (113 Dateien).
 - Auswertung bereit: `vision/tools/hw2_auswertung.py <live501> --match letztes --pruefmenge .local\hw2\pruefmenge.json --out <Ordner>` (Test `test_hw2_auswertung.py`).
 - Keine Python-/Server-Prozesse aktiv; C: 60 GB frei, RAM ~9,8 GB frei. Desktop-Verknüpfung `LocalDarts.lnk` vorhanden. Wartet auf „HW2 bereit“.
+
+### HW2 läuft (02.12.2026 ab ~17:20, „HW2 bereit“ erteilt) – Befunde laufend
+- Start `tools\Start-Live501.ps1 -Live` (Log `.local/hw2/start-live-2026-12-02.log`), Server nur 127.0.0.1:8765.
+- **Gestrichen (Nutzer):** B6 und C7 (Handy) – derzeit unwichtig. Hinweis: Server bindet nur localhost, Handyzugriff bräuchte LAN-Bindung (später).
+- **A1/A2 AKTUELLE_HARDWARE:** Kalibrierung `calibration\2026-12-02_172728` angenommen; RMS Fit/CV S15 0,643/0,697, S16 0,552/0,696, S20 0,683/0,76 mm
+  (Grenze 1,5). Dauer laut Dateizeiten: Leerbilder 17:27:28–37,6 (~9 s, 8 Bilder je Kamera à 1 s), Fit seriell S15 ~5 s, S16 ~4 s, S20 ~4 s → gesamt ~22 s.
+- **Befunde UI (Pakete nach HW2):** (1) Checkliste nennt „Ampel“ – UI zeigt Textzeile „Kalibrierung gut …“ (Doku anpassen). (2) Checkliste: Service/Testmodus
+  nur im Menü eines laufenden Spiels. (3) X01-Einstellungsseite zeigt oben nochmals alle Spielmodi mit vertikaler Schrift – unbrauchbar, soll weg.
+  (4) **Designvorgabe Nutzer: primär vertikaler TV (Hochformat)** – bei allen UI-Paketen berücksichtigen.
+- **Wunsch Nutzer:** Kalibrierung visualisieren – Live-Bilder der 3 Kameras mit überlagertem virtuellem Board (Ringe/Sektoren) zur Sichtprüfung statt nur Zahl.
+  Statisch existiert je Kamera `overlay.png` im Kalibrierordner. Standbild reicht vorerst; Live-Überlagerung später besser.
+- **Wünsche Nutzer (02.12., Pakete nach HW2):** (5) Leerbild-Bestätigung beim Spielstart automatisch; nur bei erkanntem Dart/Fremdkörper Meldung
+  „entfernen + bestätigen“ – so viel wie möglich automatisch. (6) Kalibrier-Fit der 3 Kameras parallelisieren, falls ohne großen Aufwand.
+  (7) Manuelle Feinkorrektur der Kalibrierung **nicht nötig**, solange die Automatik gut genug ist (Nutzer, 02.12.) (Eindruck: S16 Linie bei D17 ungenau; CV-Fold Sektoren 2/17/3/19 = 0,72 mm, unauffällig).
+  (8) Design: primär Hochformat-TV, muss aber in allen Orientierungen/Fenstergrößen dynamisch funktionieren (responsiv).
+- B1 erledigt: Spiel mit 2 Spielern, Startreihenfolge (Paket A) angepasst – funktioniert. Testmodus aktiv.
+- **A4 AKTUELLE_HARDWARE (Nutzerangabe, Daten im Testmodus-Spiel der App-DB):** 6 Kontrollwürfe (2 Durchgänge), Ziele nicht getroffen, aber alle 6 Treffer
+  im richtigen Segment erkannt. Exakte Nachrechnung über Bestätigungsexport nach HW2. Teil A abgeschlossen.
+- **Teil B:** A4-Spiel abgebrochen, neues Spiel 501 DO 2 Spieler, Testmodus an. Nutzer wirft die Prüfmenge nur **grob in Zielrichtung** (Bereich/Draht/
+  außerhalb), Ground Truth = Bestätigung. Abweichung vom Prüfplan im Bericht vermerken (Verteilung angenähert, nicht exakt).
+- Durchgänge 1–10 geworfen (~Abend 02.12.), weiter mit B4 Licht.
+- **B4 AKTUELLE_HARDWARE (Nutzerbeobachtung):** Raumlicht aus/an → keine Fehlbuchung; bei Licht aus Sperre „Darts entfernen oder Leerbild neu
+  aufnehmen“, nach Licht an automatisch zurück zu „Dart 1 bitte werfen“. Bestanden. Befund (11, UI): Meldetext passt nicht zur Ursache
+  (Lichtänderung, kein Dart) – Klartext wie „Lichtverhältnisse geändert, warte…“ prüfen.
+- B1–B3: alle 20 Durchgänge geworfen (Nutzer wartete nicht nach D10/D15, da Checkliste das nicht sagte → Checkliste ergänzen). Auswertung nach HW2.
+- **B5 AKTUELLE_HARDWARE – TEILWEISE / BEFUND KRITISCH (12):** Extra-Durchgang nach Prüfmenge, Dart 1 S20 gebucht + steckend; Worker 16204 um
+  18:21:53 hart beendet, Neustart nach ~2 s (restarts=1). Dart 1 blieb genau einmal gebucht ✓. UI: „Board leer? Bitte alle Darts ziehen“, nach Ziehen
+  **keine** Aufforderung zur Leerbild-Bestätigung; Dart 2/3 still verworfen (stderr „Dart verworfen (Rebinding, Ausfall oder Leerbild unbestätigt)“),
+  `automation: aktiv`, `notice: null`. Erwartet: klarer Sperrzustand + Aufforderung (bzw. künftig automatisches Leerbild, Wunsch 5). Daten:
+  `.local/hw2/live-nach-b5.json`. Klasse kritisch (Kameraverwaltung/Spielzustand) → Tests zuerst + unabhängiges Review.
+  Erholung: Nutzer zog Darts, „Leerbild neu aufnehmen“ manuell → 3 Kontrolldarts wieder erkannt ✓.
+- **Teil C (Nutzer, AKTUELLE_HARDWARE):** C2/C3/C8 bewusst übersprungen. C1 Count Up ✓ (Summe/Sieger korrekt). C4 Werte da (3× 29,7 FPS, 0 Aussetzer).
+  C10 Monster Hunt Treffer passen. C5/C9 nicht gefunden (s. u.). Befunde/Wünsche (Pakete nach HW2):
+  (13) Siegbildschirm zu unauffällig → hervorgehoben + Spielübersicht mit mehr Statistik. (14) CPU-Anzeige „Worker 124 %“ = Anteil eines Kerns
+  (i3-10100, 8 Threads ≈ 16 % gesamt; Taskmanager 20–25 % gesamt) → als Systemanteil anzeigen. (15) F3.4: keine „Sicherung jetzt anlegen“ in der UI
+  (nur Liste + Konsolenbefehl zum Wiederherstellen; nur GET /api/backups) – Checkliste/Spezifikation vs. Stand prüfen, Knopf ergänzen.
+  (16) Profilstatistik nur über Profile verwalten → Profil wählen → „Statistik“ (versteckt bis Auswahl) – nicht auffindbar, sichtbarer machen.
+  (17) Nicht-Standardmodi brauchen Kurzregel (TL;DR) auf der Einstellungsseite vor Spielstart; Monster Hunt intuitiver. (18) Browser-Zurück
+  funktioniert in der App nicht (History/Routing).
+- C6 Beenden ✓ (Server-Prozess Ende Code 130, alle Prozesse weg, Port frei). Teil D verschoben, Autostart zurückgestellt (E-134). **HW2 beendet.**
+- Auswertung Teil B in `STATUS.md` (HW2 02.12.): 62/66 automatisch korrekt, 0 Fehlbuchungen, Latenz Median 654 ms; 73/75 `UNSICHER`.
+- **Nächste Schritte:** Bericht an Nutzer im UI-Stil; Merge B nach B3/B4-Nachbesserung (E-131); Paketliste aus Befunden (1)–(18) priorisieren,
+  kritisch zuerst: (12) stille Sperre nach Worker-Neustart + (5) automatisches Leerbild; Besprechung (9) „unsicher“. Codex bis 07.12. gesperrt.
+- **Beleg für (9) „unsicher“:** `last_detection` in derselben Datei: S20, 3 Kameras, Streuung 0,098 mm, Drahtabstand 12,8 mm → trotzdem `UNSICHER`.
+- **Nach HW2 mit Nutzer besprechen (9): Logik „unsicher“** – Eindruck Nutzer: fast alle Darts als unsicher angezeigt, obwohl korrekt; auch in
+  früheren Tests. Vor Besprechung aus HW2-Daten belegen (Anteil unsicher bei korrekt/falsch, Gründe), dann Schwellen/Logik überdenken (kein falsches SICHER bleibt Pflicht).
+- **UI-Wunsch (10), Spielansicht minimalistisch:** zentral nur virtuelles Dartboard + aktuelle Scores, im Checkoutbereich Checkout-Vorschläge. Alles andere
+  ausblenden/nur bei Bedarf (z. B. Zahlenfeld zur Eingabe entfällt, Korrektur per Klick aufs virtuelle Board). Je nach Fenstergröße derzeit überladen.
+  Orientierung: Gestaltungsprinzipien von Apple-Apps, Anmutung ähnlich Autodarts (nur als Stilreferenz, nichts übernehmen).
