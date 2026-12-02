@@ -1,0 +1,304 @@
+/* U-Neu (E-137): reine, DOM-freie Logik der neuen Oberfläche: Adressen, Modus-Katalog, Aufstellung, Anzeige-Werte.
+   Spielregeln und Buchung bleiben auf dem Server; hier wird nur aufbereitet. */
+
+/* Adressen ---------------------------------------------------------------------------------------------------- */
+const PAGES = new Set(["start", "setup", "spiel", "sieg", "profile", "system"]);
+
+export function parseRoute(hash) {
+  const raw = String(hash ?? "").replace(/^#\/?/, "");
+  const parts = raw.split("/").filter(Boolean).map((part) => {
+    try { return decodeURIComponent(part); } catch { return part; }
+  });
+  const page = PAGES.has(parts[0]) ? parts[0] : "start";
+  const known = PAGES.has(parts[0]) || raw === "";
+  return { page, id: known ? parts[1] ?? null : null, sub: known ? parts[2] ?? null : null, known };
+}
+
+export function routeHash(page, id = null, sub = null) {
+  return `#/${[page, id, sub].filter((x) => x !== null && x !== undefined && x !== "")
+    .map((x) => encodeURIComponent(String(x))).join("/")}`;
+}
+
+// Logische Elternseite, wenn es keine vorige Seite in dieser Sitzung gibt (z. B. direkt aufgerufene Adresse).
+export function parentRoute(route) {
+  if (route.page === "profile" && route.id) return routeHash("profile");
+  if (route.page === "system" && route.id) return routeHash("system");
+  return routeHash("start");
+}
+
+/* Modus-Katalog ----------------------------------------------------------------------------------------------- */
+export const CATEGORIES = Object.freeze([
+  { key: "x01", title: "X01", text: "Der Klassiker: von 301, 501 oder 701 auf genau 0." },
+  { key: "cricket", title: "Cricket", text: "15 bis 20 und Bull schließen, Punkte sammeln." },
+  { key: "training", title: "Training & Übungen", text: "Checkouts, Segmente und Ziele gezielt üben." },
+  { key: "party", title: "Party", text: "Für Runden mit Freunden: schnelle Spiele mit Pfiff." },
+  { key: "other", title: "Weitere Modi", text: "" },
+]);
+
+const TRAINING = new Set(["checkout-121", "random-checkout", "finish-170", "checkout-training", "segment-training",
+  "target-training", "around-the-clock", "bobs-27", "round-the-world", "catch-40"]);
+const PARTY = new Set(["count-up", "highscore", "shanghai", "halve-it", "bermuda", "killer", "gotcha", "elimination",
+  "monster-hunt", "fruit-samurai"]);
+
+export function categoryOf(mode) {
+  const id = mode?.form_id ?? "";
+  if (id === "x01") return "x01";
+  if (id.startsWith("cricket")) return "cricket";
+  if (TRAINING.has(id)) return "training";
+  if (PARTY.has(id)) return "party";
+  return "other";
+}
+
+export function groupModes(modes) {
+  const groups = CATEGORIES.map((category) => ({ ...category, modes: [] }));
+  for (const mode of modes ?? []) {
+    if (mode.rules_version === "bull-off-v1") continue; // Ausbullen gehört in den Spielstart, nicht in die Moduswahl
+    groups.find((group) => group.key === categoryOf(mode)).modes.push(mode);
+  }
+  return groups.filter((group) => group.modes.length);
+}
+
+export const fieldDefaults = (mode) => Object.fromEntries((mode?.fields ?? []).map((f) => [f.name, f.default]));
+
+const X01_TLDR = "Von {start_score} genau auf 0 herunterwerfen. Wer überwirft, dessen Aufnahme zählt nicht.";
+
+function fillText(text, values) {
+  return String(text).replace(/\{(\w+)\}/g, (_, name) => String(values?.[name] ?? ""));
+}
+
+// Kurzregel (TL;DR): erster Satz der ersten Regel-Abschnitte, Platzhalter mit den gewählten Werten gefüllt.
+export function modeTldr(mode, values = null) {
+  const data = { ...fieldDefaults(mode), ...(values ?? {}) };
+  if (mode?.form_id === "x01") {
+    const out = { DOUBLE: " Der letzte Dart muss ein Double sein.", MASTER: " Der letzte Dart muss ein Double oder Triple sein." };
+    return fillText(X01_TLDR, data) + (out[data.out_rule] ?? "");
+  }
+  // Cricket-Varianten teilen „Ablauf“; erst ab „Marks“ unterscheiden sie sich.
+  const sections = (mode?.help_sections ?? []).slice(mode?.form_id?.startsWith("cricket") ? 1 : 0);
+  if (!sections.length) return "";
+  const texts = sections.slice(0, 2).map((s) => fillText(s.text, data));
+  const first = (text) => (/^(.*?[.!?])(\s|$)/.exec(text)?.[1] ?? text);
+  return texts.map(first).join(" ");
+}
+
+export function modeRules(mode, values = null) {
+  const data = { ...fieldDefaults(mode), ...(values ?? {}) };
+  return {
+    sections: (mode?.help_sections ?? []).map((s) => ({ heading: s.heading, text: fillText(s.text, data) })),
+    example: (mode?.help_example ?? []).map((text) => fillText(text, data)),
+  };
+}
+
+export function choiceLabel(field, value) {
+  return field?.choices?.find((c) => c.value === value)?.label ?? String(value);
+}
+
+export function modeSummary(mode, config) {
+  if (!mode) return "";
+  const parts = (mode.summary ?? []).map((name) => {
+    const field = mode.fields.find((f) => f.name === name);
+    if (!field) return "";
+    const value = config?.[name] ?? field.default;
+    return field.choices ? choiceLabel(field, value) : `${value} ${field.label}`;
+  }).filter(Boolean);
+  if (mode.show_name_in_summary) parts.unshift(mode.name);
+  return parts.join(" · ");
+}
+
+/* Best of: legs_to_win_set / sets_to_win_match sind „Erster mit n“. */
+export function bestOf(config) {
+  const legs = Number(config?.legs_to_win_set) || 1;
+  const sets = Number(config?.sets_to_win_match) || 1;
+  const active = legs > 1 || sets > 1;
+  const text = !active ? "" : sets > 1
+    ? `Best of ${2 * sets - 1} Sets · je Set Best of ${2 * legs - 1} Legs`
+    : `Best of ${2 * legs - 1} Legs`;
+  return { active, legs, sets, showSets: sets > 1, text };
+}
+
+/* Aufstellung ------------------------------------------------------------------------------------------------- */
+export const MAX_PLAYERS = 4;
+export const MAX_TEAM_PLAYERS = 8; // Teams: bis 4 Teams zu je 2 Spielern
+export const TEAM_NAMES = Object.freeze(["Team A", "Team B", "Team C", "Team D"]);
+export const maxPlayers = (teams) => (teams ? MAX_TEAM_PLAYERS : MAX_PLAYERS);
+export const BOT_LEVELS = Object.freeze([20, 30, 40, 50, 60, 70, 80, 90, 100]);
+
+// Eintrag: {kind: "profile"|"guest"|"bot"|"ghost", id?, name?, level?}
+export function entryLabel(entry, profiles = new Map()) {
+  if (entry.kind === "profile") return profiles.get(entry.id)?.name ?? "Profil";
+  if (entry.kind === "guest") return entry.name?.trim() || "Gast";
+  if (entry.kind === "bot") return `Bot ${entry.level}`;
+  if (entry.kind === "ghost") return `Ghost von ${profiles.get(entry.id)?.name ?? "Profil"}`;
+  return "?";
+}
+
+export function placeFor(entry, slot) {
+  if (entry.kind === "profile") return { slot, profile_id: entry.id };
+  if (entry.kind === "bot") return { slot, bot_level: entry.level };
+  if (entry.kind === "ghost") return { slot, ghost_profile_id: entry.id, ...(entry.legs ? { ghost_legs: entry.legs } : {}) };
+  return { slot, guest_name: entry.name ?? "" };
+}
+
+export function lineupProblem(entries, mode, teams = false) {
+  const min = mode?.minimum_players ?? 1;
+  if (entries.length < min) return min > 1 ? `Bitte mindestens ${min} Spieler wählen.` : "Bitte Spieler hinzufügen.";
+  if (entries.length > maxPlayers(teams)) return `Höchstens ${maxPlayers(teams)} Spieler.`;
+  if (teams) {
+    const sizes = TEAM_NAMES.map((_, t) => entries.filter((e) => (e.team ?? 0) === t).length);
+    if (sizes.filter(Boolean).length < 2) return "Für Teams mindestens zwei Teams bilden.";
+    if (sizes.some((n) => n > 2)) return "Höchstens zwei Spieler je Team.";
+  }
+  if (entries.some((e) => e.kind === "guest" && !e.name?.trim())) return "Gastname fehlt – bitte eingeben.";
+  if (mode && !mode.bots && entries.some((e) => e.kind === "bot" || e.kind === "ghost")) {
+    return `${mode.name} unterstützt keine Bots.`;
+  }
+  const names = entries.filter((e) => e.kind === "guest").map((e) => e.name.trim().toLowerCase());
+  if (new Set(names).size !== names.length) return "Gastnamen müssen verschieden sein.";
+  return "";
+}
+
+export function matchBody(mode, values, entries, teams = false) {
+  const rules = { rules_version: mode.rules_version };
+  for (const field of mode.fields) {
+    const value = values?.[field.name] ?? field.default;
+    rules[field.name] = field.type === "integer" ? Number(value) : value;
+  }
+  const body = { ...rules, lineup: entries.map((entry, index) => placeFor(entry, index + 1)) };
+  if (teams) body.teams = teamsFor(entries);
+  return body;
+}
+
+// Teams in Reihenfolge des ersten Auftretens in der Aufstellung; Plätze = Positionen der Aufstellung.
+export function teamsFor(entries) {
+  const order = [];
+  entries.forEach((e) => { const t = e.team ?? 0; if (!order.includes(t)) order.push(t); });
+  return order.map((t) => ({ name: TEAM_NAMES[t], players: entries.flatMap((e, i) => ((e.team ?? 0) === t ? [i + 1] : [])) }));
+}
+
+// Gespeicherte Konfiguration (/api/matches/{id}/config bzw. /api/match-setup/last) → Einträge in Wurfreihenfolge.
+export function entriesFromConfig(config) {
+  const profiles = config?.profiles ?? {};
+  const bots = config?.bots ?? {};
+  const teamOf = (name) => {
+    const index = (config?.teams ?? []).findIndex((team) => team.players.includes(name));
+    return index < 0 ? {} : { team: index };
+  };
+  return (config?.players ?? []).map((name) => ({ ...entryFor(name), ...teamOf(name) }));
+  function entryFor(name) {
+    if (Object.hasOwn(bots, name)) {
+      const bot = bots[name];
+      return bot.profile_id ? { kind: "ghost", id: bot.profile_id, ...(bot.limit ? { legs: bot.limit } : {}) }
+        : { kind: "bot", level: bot.level };
+    }
+    return profiles[name] ? { kind: "profile", id: profiles[name] } : { kind: "guest", name };
+  }
+}
+
+export function valuesFromConfig(mode, config) {
+  return Object.fromEntries((mode?.fields ?? []).map((f) => [f.name, config?.[f.name] ?? f.default]));
+}
+
+// Revanche: gleiche Regeln, Startreihenfolge um einen Platz weiter (der bisher Zweite beginnt).
+export function rematchBody(mode, config) {
+  const entries = entriesFromConfig(config);
+  if (config?.teams?.length) { // Teams: Reihenfolge bleibt, Plätze wie gespeichert
+    const body = matchBody(mode, valuesFromConfig(mode, config), entries);
+    body.teams = config.teams.map((team) => ({ name: team.name, players: team.players.map((p) => config.players.indexOf(p) + 1) }));
+    return body;
+  }
+  const rotated = entries.length > 1 ? [...entries.slice(1), entries[0]] : entries;
+  return matchBody(mode, valuesFromConfig(mode, config), rotated);
+}
+
+export function moveItem(list, index, delta) {
+  const target = index + delta;
+  if (index < 0 || index >= list.length || target < 0 || target >= list.length) return list;
+  const copy = [...list];
+  [copy[index], copy[target]] = [copy[target], copy[index]];
+  return copy;
+}
+
+/* Startfehler → Klartext (gleiche Fälle wie die bisherige Oberfläche). */
+export function startErrorText(code, data) {
+  const detail = data?.detail;
+  if (code === 409 && detail === "calibration_in_progress") return data.message || "Ein Kalibrierauftrag läuft. Bitte warten.";
+  if (code === 409 && detail === "match_status_unknown") return "Spielstatus unklar. Der Start eines neuen Spiels ist gesperrt.";
+  if (code === 422 && detail === "ghost_no_matching_leg") return data.message || "Für den Ghost gibt es kein passendes Leg.";
+  if (code === 409 && detail === "profile_unavailable") return "Ein gewähltes Profil ist nicht mehr verfügbar – bitte neu wählen.";
+  if (code === 422 && detail === "empty_guest_name") return "Gastname fehlt – bitte eingeben.";
+  if (code === 422 && detail === "duplicate_players") return "Spielernamen müssen verschieden sein.";
+  if (code === 503) return "Spiel nicht gespeichert. Bitte erneut versuchen.";
+  return "Spiel konnte nicht angelegt werden. Bitte die Eingaben prüfen.";
+}
+
+/* Zahlen ------------------------------------------------------------------------------------------------------ */
+export const de1 = (n) => (Number.isFinite(n) ? n.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "–");
+export const percent = (r) => (Number.isFinite(r) ? `${Math.round(r * 100)} %` : "–");
+
+/* Profile: Zeitraum (STAT2: period=all|365d|90d|30d|7d, Server-Uhr) und Darstellung von Kennzahlen. */
+export const PERIODS = Object.freeze([
+  { key: "all", label: "Insgesamt" },
+  { key: "365d", label: "12 Monate" },
+  { key: "90d", label: "90 Tage" },
+  { key: "30d", label: "30 Tage" },
+  { key: "7d", label: "7 Tage" },
+]);
+
+export const periodParam = (key) => `period=${PERIODS.some((p) => p.key === key) ? key : "all"}`;
+
+// Wert einer Kennzahl nach Einheit (STAT2-Metadaten) als Text; fehlend → „–“ (nie 0).
+export function metricText(value, unit) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "–";
+  const n = Number(value);
+  if (unit === "Anteil 0-1") return `${(n * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %`;
+  if (unit === "Sekunden") return durationText(n);
+  if (Number.isInteger(n)) return n.toLocaleString("de-DE");
+  return n.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+}
+
+export function durationText(seconds) {
+  const s = Math.round(Number(seconds) || 0);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+// Vergleich: je Kennzahl Zeile mit Werten je Profil; bester Wert markiert (nur wenn eindeutig besser bestimmbar).
+export function compareRows(compare) {
+  const profiles = compare?.profiles ?? [];
+  return (compare?.metrics ?? []).map((m) => {
+    const values = profiles.map((p) => p.metrics?.[m.key] ?? null);
+    const numbers = values.filter((v) => Number.isFinite(v));
+    let best = null;
+    if (m.better && numbers.length > 1) {
+      const target = m.better === "higher" ? Math.max(...numbers) : Math.min(...numbers);
+      if (numbers.filter((v) => v === target).length === 1) best = values.indexOf(target);
+    }
+    return { key: m.key, label: m.label, unit: m.unit, cells: values.map((v, i) => ({ text: metricText(v, m.unit), best: i === best })) };
+  });
+}
+
+export function niceTicks(min, max, count = 4) {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return [];
+  if (min === max) { min = Math.max(0, min - 10); max += 10; }
+  const raw = (max - min) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((s) => s >= raw);
+  const ticks = [];
+  for (let v = Math.floor(min / step) * step; v <= max + step * 1e-9; v += step) ticks.push(Math.round(v * 1000) / 1000);
+  if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
+  return ticks;
+}
+
+// Kurzer Text für die Moduskachel: bei Cricket der unterscheidende (letzte) Satz, sonst Sätze bis ca. 40 Zeichen.
+export function modeTeaser(mode) {
+  const text = modeTldr(mode);
+  const sentences = (text.match(/[^.!?]+[.!?]/g) ?? [text]).map((s) => s.trim()).filter(Boolean);
+  if (mode?.form_id?.startsWith("cricket") && sentences.length > 1) return sentences[sentences.length - 1];
+  let out = "";
+  for (const s of sentences) {
+    out = out ? `${out} ${s}` : s;
+    if (out.length >= 40) break;
+  }
+  return out;
+}

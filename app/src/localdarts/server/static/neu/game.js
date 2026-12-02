@@ -1,0 +1,431 @@
+/* U-Neu: Spielansicht. Board, Scores, Checkout-Vorschlag, Legs/Sets; Korrektur per Tippen und per Pfeiltasten.
+   Zustand kommt vom Server (GET + WebSocket); jede Eingabe ist ein Kommando an /api/matches/{id}/commands. */
+import { boardMarkup, segmentAt, clickToBoard } from "../board.js";
+import { arcadeBoardMarkup } from "../modes/index.js";
+import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
+import { buildGameView, currentDarts, canEnterDarts, canCorrect, isEnded, dartPoint } from "./gameview.js";
+import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fieldLabel } from "./fieldnav.js";
+import { modeSummary, modeRules, de1 } from "./model.js";
+import { $, esc, setHTML, api, ico, toast, ask, uuid, rulesMarkup } from "./ui.js";
+
+const VIEWBOX = "-240 -240 480 480";
+const BOARD_EDGE_MM = 225;
+
+export function createGame({ view, onEnded, modeFor }) {
+  const G = {
+    active: false, matchId: null, state: null, primed: null, live: null, config: null, stats: null, statsKey: null,
+    statsBusy: false, socket: null, timer: null, attempt: 0, sel: null, keys: keyEntryInit(), keyTimer: null,
+    inflight: new Set(), menuOpen: false, seen: new Set(), gv: null,
+  };
+
+  /* Ein- und Austritt ----------------------------------------------------------------------------------------- */
+  function prime(state) { G.primed = state; }
+
+  function enter(id) {
+    leave();
+    Object.assign(G, { active: true, matchId: id, state: null, live: null, config: null, stats: null, statsKey: null,
+      sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0 });
+    view.className = "game";
+    setHTML(view, `<div class="stage"><div class="game" id="g" data-match="${esc(id)}">
+      <div class="topbar"><span class="label" id="g-label"></span><span class="throw" id="g-throw" aria-live="polite"></span>
+        <button type="button" class="btn ghost" id="g-menu" aria-haspopup="true" aria-expanded="false" aria-label="Menü">${ico("more")}</button></div>
+      <div class="boardcell" id="g-bc">${boardMarkup({ id: "g-board", viewBox: VIEWBOX, arcadeOverlay: true })}</div>
+      <section class="scores" aria-label="Spielstand">
+        <div class="status" id="g-status" role="status" aria-live="polite"></div>
+        <div class="plist" id="g-players"></div>
+        <div class="visit" id="g-visit"></div>
+        <div id="g-co"></div>
+        <p class="hint" id="g-hint"></p>
+      </section></div></div>`);
+    $("#g-board").setAttribute("aria-label", "Dartboard. Feld antippen, um einen Dart einzutragen oder einen gewählten Dart zu korrigieren.");
+    $("#g-board").addEventListener("click", onBoardClick);
+    $("#g-menu").addEventListener("click", toggleMenu);
+    $("#g").addEventListener("click", onGameClick);
+    if (G.primed?.match_id === id) applyState(G.primed);
+    G.primed = null;
+    api("GET", `/api/matches/${encodeURIComponent(id)}/config`).then((r) => {
+      if (G.matchId === id && r.code === 200) { G.config = r.data; render(); }
+    });
+    loadState().then((code) => {
+      if (G.matchId !== id || !G.active) return;
+      if (code === 404) showMissing();
+      else connect();
+    });
+  }
+
+  function leave() {
+    if (!G.active) return;
+    G.active = false;
+    const ws = G.socket;
+    G.socket = null;
+    ws?.close();
+    clearTimeout(G.timer);
+    clearTimeout(G.keyTimer);
+    G.matchId = null;
+  }
+
+  function showMissing() {
+    setHTML($("#g-status"), `${ico("warn")}<span class="grow">Spiel nicht gefunden.</span><a class="btn" href="#/start">Zur Startseite</a>`);
+    $("#g-status").className = "status warn";
+  }
+
+  /* Serverzustand ---------------------------------------------------------------------------------------------- */
+  async function loadState() {
+    const id = G.matchId;
+    const r = await api("GET", `/api/matches/${encodeURIComponent(id)}`);
+    if (G.matchId === id && r.code === 200) applyState(r.data);
+    return r.code;
+  }
+
+  function applyState(state) {
+    if (!G.active || !state || state.match_id !== G.matchId) return;
+    if (G.state && state.revision < G.state.revision) return;
+    if (G.state && G.state.current_visit_id !== state.current_visit_id) {
+      G.sel = null;
+      clearTimeout(G.keyTimer);
+      G.keys = keyEntryInit();
+    }
+    G.state = state;
+    if (state.status === "BEENDET") { onEnded(state.match_id); return; }
+    refreshStats();
+    render();
+  }
+
+  async function refreshStats() {
+    const st = G.state;
+    const key = st && `${st.match_id}:${st.revision}`;
+    if (!st || G.statsBusy || G.statsKey === key || st.presentation?.bull_off) return;
+    G.statsBusy = true;
+    try {
+      const r = await api("GET", `/api/matches/${encodeURIComponent(st.match_id)}/stats`);
+      if (r.code === 200 && G.matchId === st.match_id) { G.stats = r.data; G.statsKey = key; render(); }
+    } finally {
+      G.statsBusy = false;
+    }
+    if (G.state && G.statsKey !== `${G.state.match_id}:${G.state.revision}` && G.statsKey === key) refreshStats();
+  }
+
+  function connect() {
+    if (!G.active) return;
+    const url = new URL(`/ws/matches/${encodeURIComponent(G.matchId)}`, location.href);
+    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(url);
+    G.socket = ws;
+    ws.onopen = () => { if (G.socket === ws) G.attempt = 0; };
+    ws.onmessage = (event) => {
+      if (G.socket !== ws) return;
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (msg.type === "state") applyState(msg.state);
+      if (msg.type === "live") { G.live = msg.live; render(); }
+    };
+    ws.onclose = () => {
+      if (G.socket !== ws) return;
+      G.live = null;
+      render();
+      G.timer = setTimeout(async () => {
+        if (G.socket !== ws) return;
+        await loadState();
+        if (G.socket === ws) connect();
+      }, nextPollDelay(G.attempt++));
+    };
+    ws.onerror = () => ws.close();
+  }
+
+  /* Kommandos: neue command_id je bewusster Aktion; nur Transportwiederholung nutzt dieselbe. */
+  async function send(fields, lockKey) {
+    if (!G.state || G.inflight.has(lockKey)) return false;
+    const id = G.matchId;
+    const command = { ...fields, command_id: uuid() };
+    G.inflight.add(lockKey);
+    let r = { code: 0 };
+    try {
+      for (let attempt = 0; attempt < 3 && r.code === 0; attempt++) {
+        r = await api("POST", `/api/matches/${encodeURIComponent(id)}/commands`, command);
+      }
+    } finally {
+      G.inflight.delete(lockKey);
+    }
+    if (G.matchId !== id) return false;
+    const d = r.data ?? {};
+    if (d.state) applyState(d.state);
+    if (r.code === 200) return true;
+    if (r.code === 0) toast("Keine Antwort vom Server. Bitte Stand prüfen und erneut versuchen.");
+    else if (d.status === "CONFLICT") toast("Der Stand hat sich geändert. Bitte Eingabe prüfen und wiederholen.");
+    else if (r.code === 503 || d.status === "NOT_SAVED") toast("Aktion nicht gespeichert. Bitte erneut versuchen.");
+    else if (d.reason === "resume_required") toast("Spiel muss zuerst fortgesetzt werden.");
+    else toast(d.message || `Nicht übernommen (${d.reason || d.detail || r.code}).`);
+    loadState();
+    return false;
+  }
+
+  function submitSegment(segment, position = null) {
+    const st = G.state;
+    if (!st) return;
+    const pos = position ? { position } : {};
+    if (G.sel) {
+      const dart = currentDarts(st).find((d) => d.dart_id === G.sel.dartId);
+      if (!dart || !canCorrect(st)) { G.sel = null; render(); return; }
+      G.sel = null;
+      render();
+      return send({ type: "correct_dart", dart_id: dart.dart_id, segment, base_revision: st.revision, ...pos }, `correct:${dart.dart_id}`);
+    }
+    if (!canEnterDarts(st)) {
+      toast(st.mode === "PAUSE" ? "Spiel pausiert." : currentDarts(st).length >= 3 || st.phase !== "OFFEN"
+        ? "Aufnahme abgeschlossen – bitte Darts ziehen und „Weiter“." : "Gerade ist keine Eingabe möglich.");
+      return;
+    }
+    if (G.inflight.has("dart")) { toast("Vorige Eingabe wird noch gespeichert."); return; }
+    return send({ type: "record_dart", visit_id: st.current_visit_id, segment, source: "MANUELL", ...pos }, "dart");
+  }
+
+  function undo() {
+    const st = G.state;
+    const darts = st ? currentDarts(st) : [];
+    if (!darts.length || !canCorrect(st)) return;
+    G.sel = null;
+    const last = darts[darts.length - 1];
+    send({ type: "remove_dart", dart_id: last.dart_id, base_revision: st.revision }, `remove:${last.dart_id}`);
+  }
+
+  function next() {
+    const st = G.state;
+    if (!st) return;
+    G.sel = null;
+    send({ type: "manual_next", visit_id: st.current_visit_id }, "next");
+  }
+
+  function togglePause() {
+    const st = G.state;
+    if (!st) return;
+    send({ type: "set_mode", mode: st.mode === "PAUSE" ? "AUTOMATIK_FREI" : "PAUSE" }, "mode");
+  }
+
+  async function abort() {
+    if (!await ask("Spiel abbrechen?", "Der Spielstand wird als abgebrochen gespeichert.", "Spiel abbrechen", { danger: true })) return;
+    if (await send({ type: "abort" }, "abort")) location.hash = "#/start";
+  }
+
+  async function showRules() {
+    const mode = modeFor(G.state?.rules_version);
+    const rules = mode ? modeRules(mode, G.config ?? {}) : { sections: [], example: [] };
+    const body = rules.sections.length ? rulesMarkup(rules) : "<p>X01: Von der Startpunktzahl genau auf 0. Wer überwirft, dessen Aufnahme zählt nicht.</p>";
+    await ask(mode?.name ?? "Regeln", "", null, { body, cancel: "Schließen" });
+  }
+
+  /* Auswahl und Korrektur -------------------------------------------------------------------------------------- */
+  function selectDart(index, stage = "field") {
+    const darts = currentDarts(G.state);
+    const dart = darts[index];
+    if (!dart || !canCorrect(G.state)) return;
+    G.sel = { dartIndex: dart.slot - 1, dartId: dart.dart_id, stage, field: fieldFromSegment(dart.segment) };
+    render();
+  }
+
+  function onBoardClick(event) {
+    if (!G.state) return;
+    const marker = event.target.closest(".mk");
+    if (marker) {
+      const index = currentDarts(G.state).findIndex((d) => d.dart_id === marker.dataset.dartId);
+      if (G.sel?.dartId === marker.dataset.dartId) G.sel = null;
+      else return selectDart(index);
+      return render();
+    }
+    const svg = $("#g-board");
+    const p = clickToBoard(event.clientX, event.clientY, svg.getBoundingClientRect(), VIEWBOX);
+    if (Math.hypot(p.x_mm, p.y_mm) > BOARD_EDGE_MM) return;
+    const segment = segmentAt(p.x_mm, p.y_mm);
+    if (segment) submitSegment(segment, [Math.round(p.x_mm * 10) / 10, Math.round(p.y_mm * 10) / 10]);
+  }
+
+  function onGameClick(event) {
+    const node = event.target.closest("[data-g]");
+    if (!node || node.disabled) return;
+    const act = node.dataset.g;
+    if (act !== "menu") closeMenu();
+    if (act === "chip") {
+      const index = Number(node.dataset.i);
+      if (G.sel?.dartIndex === index) { G.sel = null; render(); } else selectDart(currentDarts(G.state).findIndex((d) => d.slot === index + 1));
+    }
+    if (act === "undo") undo();
+    if (act === "next") next();
+    if (act === "resume" || act === "pause") togglePause();
+    if (act === "deselect") { G.sel = null; render(); }
+    if (act === "home") location.hash = "#/start";
+    if (act === "abort") abort();
+    if (act === "rules") showRules();
+  }
+
+  function onKeyDown(event) {
+    if (!G.active || !G.state || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (document.querySelector("dialog[open]")) return;
+    const target = event.target;
+    const tag = target?.tagName?.toLowerCase();
+    if (["input", "select", "textarea"].includes(tag)) return;
+    if (event.key === "Escape") {
+      if (G.menuOpen) { closeMenu(); $("#g-menu")?.focus(); event.preventDefault(); return; }
+      if (G.sel) { G.sel = null; render(); event.preventDefault(); }
+      return;
+    }
+    if (G.menuOpen) return;
+    const darts = currentDarts(G.state);
+    if (event.key.startsWith("Arrow")) {
+      if (G.sel?.stage === "field") {
+        G.sel.field = moveField(G.sel.field, event.key);
+        render();
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        if (!darts.length || !canCorrect(G.state)) return;
+        const current = G.sel ? darts.findIndex((d) => d.dart_id === G.sel.dartId) : -1;
+        const index = current < 0 ? (event.key === "ArrowLeft" ? darts.length - 1 : 0)
+          : Math.max(0, Math.min(darts.length - 1, current + (event.key === "ArrowRight" ? 1 : -1)));
+        selectDart(index, "dart");
+      } else if (G.sel) {
+        G.sel.stage = "field";
+        G.sel.field = moveField(G.sel.field, event.key);
+        render();
+      } else return;
+      event.preventDefault();
+      return;
+    }
+    if (event.key === "Enter" && G.sel && (tag === "body" || target === view || target?.closest?.("#g-bc") || target?.dataset?.g === "chip")) {
+      event.preventDefault();
+      if (G.sel.stage === "dart") { G.sel.stage = "field"; render(); } else submitSegment(segmentOf(G.sel.field));
+      return;
+    }
+    if (event.repeat) return;
+    const r = keyEntry(G.keys, event.key, Date.now(), event);
+    if (r.action.type !== "none") event.preventDefault();
+    applyKeyEntry(r);
+  }
+
+  function runKeyAction(action) {
+    for (let a = action; a; a = a.then) {
+      if (a.type === "submit") submitSegment(a.segment);
+      if (a.type === "reject") toast("Triple Bull gibt es nicht.");
+    }
+  }
+
+  function applyKeyEntry(r) {
+    clearTimeout(G.keyTimer);
+    G.keys = r.state;
+    runKeyAction(r.action);
+    if (G.keys.digit !== null) {
+      G.keyTimer = setTimeout(() => {
+        const t = keyEntryTimeout(G.keys, Date.now());
+        G.keys = t.state;
+        runKeyAction(t.action);
+        render();
+      }, KEY_ENTRY_WAIT_MS);
+    }
+    render();
+  }
+
+  /* Menü -------------------------------------------------------------------------------------------------------- */
+  function toggleMenu(event) {
+    event.stopPropagation();
+    if (G.menuOpen) { closeMenu(); return; }
+    const st = G.state;
+    G.menuOpen = true;
+    const box = document.createElement("div");
+    box.className = "menu";
+    box.id = "g-menu-box";
+    box.setAttribute("role", "menu");
+    const ended = isEnded(st);
+    setHTML(box, `<button type="button" role="menuitem" data-g="undo" ${G.gv?.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
+      <button type="button" role="menuitem" data-g="pause" ${!st || ended ? "disabled" : ""}>${ico(st?.mode === "PAUSE" ? "play" : "pause")} ${st?.mode === "PAUSE" ? "Fortsetzen" : "Pause"}</button>
+      <button type="button" role="menuitem" data-g="rules">${ico("book")} Regeln</button>
+      <hr><a role="menuitem" href="/?match=${encodeURIComponent(G.matchId)}">${ico("gear")} Bisherige Oberfläche</a>
+      <a role="menuitem" href="#/start">${ico("home")} Startseite</a>
+      <button type="button" role="menuitem" data-g="abort" ${ended ? "disabled" : ""}>${ico("x")} Spiel abbrechen</button>`);
+    $(".topbar").append(box);
+    $("#g-menu").setAttribute("aria-expanded", "true");
+    box.querySelector("button:not([disabled]), a")?.focus();
+  }
+
+  function closeMenu() {
+    $("#g-menu-box")?.remove();
+    G.menuOpen = false;
+    $("#g-menu")?.setAttribute("aria-expanded", "false");
+  }
+
+  document.addEventListener("click", (event) => {
+    if (G.menuOpen && !event.target.closest(".menu") && !event.target.closest("#g-menu")) closeMenu();
+  });
+  document.addEventListener("keydown", onKeyDown);
+
+  /* Darstellung ------------------------------------------------------------------------------------------------ */
+  function render() {
+    if (!G.active || !G.state || !$("#g")) return;
+    const st = G.state;
+    if (G.sel && !currentDarts(st).some((d) => d.dart_id === G.sel.dartId)) G.sel = null;
+    const selection = G.sel ? { ...G.sel, segment: G.sel.stage === "field" ? segmentOf(G.sel.field) : null } : null;
+    const gv = buildGameView(st, { live: G.live, config: G.config, stats: G.stats, selection });
+    G.gv = gv;
+    const mode = modeFor(st.rules_version);
+    const summary = mode && G.config ? modeSummary(mode, G.config) : "";
+    const label = [mode && !mode.show_name_in_summary ? mode.name : "", summary, gv.progress].filter(Boolean).join(" · ");
+    $("#g-label").textContent = label || mode?.name || "";
+    $("#g-throw").textContent = gv.throwLabel;
+    const focusKey = document.activeElement?.dataset?.g ? `${document.activeElement.dataset.g}:${document.activeElement.dataset.i ?? ""}` : null;
+
+    const s = gv.status;
+    const statusNode = $("#g-status");
+    statusNode.className = `status${s?.tone === "warn" ? " warn" : ""}`;
+    setHTML(statusNode, s ? `${ico(s.tone === "warn" ? "warn" : "info")}<span class="grow" id="g-status-text">${esc(s.text)}${s.detail ? `<small>${esc(s.detail)}</small>` : ""}</span>
+      ${s.action ? `<button type="button" class="btn" data-g="${s.action.kind}">${esc(s.action.label)}</button>` : ""}` : "");
+
+    setHTML($("#g-players"), gv.players.map((p) => {
+      const meta = [p.members ? p.members.join(" · ") : "", p.average !== null ? `Ø ${de1(p.average)}` : "",
+        p.darts !== null && gv.vm.presentation.legacy_stats ? `${p.darts} Darts` : "", p.detail].filter(Boolean).join(" · ");
+      return `<div class="player" data-player="${esc(p.name)}" ${p.active ? 'aria-current="true"' : ""}><div class="pi">
+        <span class="p-name">${esc(p.name)}${p.active ? '<span class="sr"> (am Wurf)</span>' : ""}</span>
+        <span class="p-score" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span>
+        ${gv.best.active ? `<span class="p-legs"><span class="tag t-info" data-legs="${p.legs}">Legs ${p.legs}</span>${gv.best.showSets ? `<span class="tag t-info" data-sets="${p.sets}">Sets ${p.sets}</span>` : ""}</span>` : ""}
+        ${meta ? `<span class="p-meta">${esc(meta)}</span>` : ""}</div></div>`;
+    }).join(""));
+
+    const keyText = keyEntryText(G.keys);
+    setHTML($("#g-visit"), gv.slots.map((slot) => slot.empty
+      ? `<span class="dchip empty" aria-label="Dart ${slot.index + 1} offen">–</span>`
+      : `<button type="button" class="dchip" data-g="chip" data-i="${slot.index}" aria-pressed="${G.sel?.dartIndex === slot.index}"
+          aria-label="Dart ${slot.index + 1}: ${esc(slot.label)}. Zum Korrigieren antippen">${esc(slot.label)}</button>`).join("")
+      + `<span class="vsum" aria-label="Summe der Aufnahme">${gv.bust ? "Bust" : esc(gv.sum)}</span>
+      <div class="vacts"><button type="button" class="btn" data-g="undo" ${gv.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
+        <button type="button" class="btn" data-g="next" ${gv.canNext ? "" : "disabled"}>${ico("next")} Weiter</button></div>`);
+
+    setHTML($("#g-co"), gv.checkout ? `<div class="checkout"><small>${esc(gv.checkoutLabel)}</small><b>${esc(gv.checkout)}</b></div>` : "");
+    $("#g-hint").textContent = keyText || (currentDarts(st).length && canCorrect(st)
+      ? "Korrigieren: Dart antippen, dann richtiges Feld – oder Pfeiltasten und Enter."
+      : canEnterDarts(st) ? "Eingabe: Feld im Board antippen oder Tastatur (z. B. T20, D16, B, M)." : "");
+
+    renderBoard(st);
+    if (focusKey) {
+      const [g, i] = focusKey.split(":");
+      $(`#g [data-g="${g}"]${i ? `[data-i="${i}"]` : ""}`)?.focus({ preventScroll: true });
+    }
+  }
+
+  function renderBoard(st) {
+    const svg = $("#g-board");
+    const arcade = svg.querySelector('[data-layer="arcade"]');
+    if (arcade) setHTML(arcade, arcadeBoardMarkup(G.gv.vm.presentation.arcade));
+    const darts = currentDarts(st);
+    const markers = darts.map((d) => {
+      const point = dartPoint(d) ?? fieldCenter(fieldFromSegment(d.segment));
+      const [x, y] = [point[0], -point[1]];
+      const selected = G.sel?.dartId === d.dart_id;
+      const fresh = !G.seen.has(`${d.dart_id}:${d.segment}`);
+      G.seen.add(`${d.dart_id}:${d.segment}`);
+      return `<g class="mk${selected ? " sel" : ""}${fresh ? " pop" : ""}" data-dart-id="${esc(d.dart_id)}" transform="translate(${x} ${y})"
+        role="button" aria-label="Dart ${d.slot}: ${esc(fieldLabel(d.segment))}">
+        <circle class="m-hit" r="16"/>${selected ? '<circle class="m-sel" r="13"/>' : ""}<circle class="m-dot" r="8"/>
+        <text class="m-num" y="0.5">${d.slot}</text><text class="m-lab" y="${y > 0 ? -16 : 26}">${esc(fieldLabel(d.segment))}</text></g>`;
+    }).join("");
+    setHTML(svg.querySelector('[data-layer="markers"]'), markers);
+    setHTML(svg.querySelector('[data-layer="selection"]'), G.sel?.stage === "field"
+      ? `<path class="field-sel" d="${fieldOutline(G.sel.field)}" data-field-sel="${esc(segmentOf(G.sel.field))}"/>` : "");
+  }
+
+  return { prime, enter, leave };
+}
+

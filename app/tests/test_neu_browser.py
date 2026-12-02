@@ -1,0 +1,344 @@
+"""U-Neu (E-137): neue Oberfläche unter /neu in echtem Edge (CDP, ohne Kamera, manueller Betrieb)."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from test_ui_flows import call, edge, page, server, state  # noqa: F401
+
+pytestmark = pytest.mark.browser
+
+# WebSocket-Instanzen merken, damit ein Test eine Live-Meldung wie vom Server einspielen kann.
+HOOKS = """
+  window.__errs = [];
+  window.addEventListener('error', (e) => window.__errs.push(String(e.message)));
+  window.addEventListener('unhandledrejection', (e) => window.__errs.push('rej ' + String(e.reason)));
+  window.__sockets = [];
+  const NativeWS = window.WebSocket;
+  window.WebSocket = class extends NativeWS { constructor(...a) { super(...a); window.__sockets.push(this); } };
+"""
+
+
+def open_neu(page, server, hash_="#/start", size=(1080, 1920)):
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source=HOOKS)
+    page.cdp("Emulation.setDeviceMetricsOverride", width=size[0], height=size[1], deviceScaleFactor=1, mobile=False)
+    page.goto(f"{server}/neu{hash_}")
+
+
+def no_errors(page):
+    assert page.js("window.__errs") == []
+
+
+def profiles(server, *names):
+    return {n: call(server, "POST", "/api/profiles", {"name": n})["profile_id"] for n in names}
+
+
+def key(page, k):
+    named = {"ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40, "Enter": 13, "Escape": 27}
+    if k in named:
+        extra = {"text": "\r"} if k == "Enter" else {}
+        page.cdp("Input.dispatchKeyEvent", type="keyDown", key=k, code=k, windowsVirtualKeyCode=named[k], **extra)
+        page.cdp("Input.dispatchKeyEvent", type="keyUp", key=k, code=k, windowsVirtualKeyCode=named[k])
+        return
+    code = f"Digit{k}" if k.isdigit() else f"Key{k.upper()}"
+    page.cdp("Input.dispatchKeyEvent", type="keyDown", key=k, code=code, text=k, windowsVirtualKeyCode=ord(k.upper()))
+    page.cdp("Input.dispatchKeyEvent", type="keyUp", key=k, code=code, windowsVirtualKeyCode=ord(k.upper()))
+
+
+def board_click(page, x_mm, y_mm):
+    x, y = page.js(f"""(() => {{ const r = document.querySelector('#g-board').getBoundingClientRect();
+      const s = Math.min(r.width, r.height) / 480;
+      return [r.left + r.width / 2 + {x_mm} * s, r.top + r.height / 2 - {y_mm} * s]; }})()""")
+    for t in ("mousePressed", "mouseReleased"):
+        page.cdp("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
+
+
+def visit(page):
+    return page.js("[...document.querySelectorAll('#g-visit .dchip')].map((c) => c.textContent.trim())")
+
+
+def wait_visit(page, expected, what):
+    page.wait(f"JSON.stringify([...document.querySelectorAll('#g-visit .dchip')].map((c) => c.textContent.trim())) === {json.dumps(json.dumps(expected, separators=(',', ':'), ensure_ascii=False))}", what)
+
+
+def current_darts(server, mid):
+    st = state(server, mid)
+    return [d for d in st["darts"] if d["visit_id"] == st["current_visit_id"] and not d["removed"]]
+
+
+def start_x01(page, server, legs=1):
+    ids = profiles(server, "Anna", "Ben")
+    open_neu(page, server, "#/setup/x01")
+    page.wait("!!document.querySelector('[data-act=add-profile]')", "Setup bereit")
+    page.click(f"[data-act=add-profile][data-id='{ids['Anna']}']")
+    page.wait(f"!!document.querySelector(\"[data-act=add-profile][data-id='{ids['Ben']}']\")", "Ben wählbar")
+    page.click(f"[data-act=add-profile][data-id='{ids['Ben']}']")
+    page.click("[data-act=opt][data-name=start_score][data-val='301']")
+    if legs > 1:
+        page.js("document.querySelector('#more').open = true")
+        for _ in range(legs - 1):
+            page.click("[data-act=step][data-name=legs_to_win_set][data-d='1']")
+        page.wait(f"document.querySelector('#more summary').textContent.includes('Best of {2 * legs - 1} Legs')", "Best of im Setup")
+    page.click("[data-act=start]")
+    page.wait("location.hash.startsWith('#/spiel/') && !!document.querySelector('#g .player')", "Spiel offen")
+    return page.js("location.hash.split('/')[2]")
+
+
+def test_router_back_and_addresses(page, server):
+    open_neu(page, server, "")
+    page.wait("location.hash === '#/start' && !!document.querySelector('[data-category]')", "Start")
+    page.click("a.tile[data-mode='x01']")
+    page.wait("location.hash === '#/setup/x01' && !!document.querySelector('[data-setup=x01]')", "Setup X01")
+    page.js("history.back()")
+    page.wait("location.hash === '#/start' && !!document.querySelector('[data-category]')", "zurück auf Start")
+    page.js("location.hash = '#/profile'")
+    page.wait("!!document.querySelector('.prof')", "Profile")
+    page.js("location.hash = '#/system'")
+    page.wait("!!document.querySelector('.tabs')", "System")
+    page.click("[data-act=back]")
+    page.wait("location.hash === '#/profile'", "Zurück-Knopf = vorige Seite")
+    page.js("history.back()")
+    page.wait("location.hash === '#/start'", "Browser-Zurück = vorige Seite")
+    # Direkt aufgerufene Unterseite: Zurück führt zur logischen Elternseite, nicht aus der App.
+    page.goto("about:blank")
+    page.goto(f"{server}/neu#/system/beenden")
+    page.wait("!!document.querySelector('[data-act=back]')", "System direkt")
+    page.click("[data-act=back]")
+    page.wait("location.hash === '#/system'", "Elternseite")
+    page.click("[data-act=back]")
+    page.wait("location.hash === '#/start'", "Elternseite der Elternseite")
+    assert page.js("location.pathname") == "/neu"
+    no_errors(page)
+
+
+def test_start_page_categories_with_rules(page, server):
+    open_neu(page, server)
+    page.wait("document.querySelectorAll('[data-category]').length >= 4", "Kategorien")
+    cats = page.js("[...document.querySelectorAll('[data-category]')].map((c) => c.dataset.category)")
+    assert cats[:4] == ["x01", "cricket", "training", "party"], cats
+    tiles = page.js("""[...document.querySelectorAll('a.tile[data-mode]')].map((t) => ({
+      mode: t.dataset.mode, href: t.getAttribute('href'), text: t.querySelector('.d')?.textContent.trim() ?? '' }))""")
+    assert len(tiles) >= 20
+    for t in tiles:
+        assert t["href"] == f"#/setup/{t['mode']}", t
+        assert len(t["text"]) > 15, t  # jede Kachel nennt eine Kurzregel
+    # Kein großer Start-Knopf ohne eigene Funktion auf der Startseite.
+    assert page.js("[...document.querySelectorAll('button')].filter((b) => /^\\s*Spiel starten\\s*$/.test(b.textContent)).length") == 0
+    no_errors(page)
+
+
+def test_x01_book_correct_by_click_and_keys_then_win(page, server):
+    mid = start_x01(page, server)
+    assert page.js("document.querySelector('#g-throw').textContent") == "Dart 1 von 3"
+    board_click(page, 0, 103)  # T20
+    wait_visit(page, ["T20", "–", "–"], "T20 gebucht")
+    board_click(page, -30, 125)  # S5
+    wait_visit(page, ["T20", "5", "–"], "S5 gebucht")
+    darts = current_darts(server, mid)
+    assert [d["segment"] for d in darts] == ["T20", "S5"]
+    assert darts[0]["source"] == "MANUELL" and darts[0]["position"] is not None
+    assert page.js("document.querySelector('#g-throw').textContent") == "Dart 3 von 3"
+
+    # Korrektur per Klick: Dart 2 wählen, dann Feld im Board.
+    page.click("#g-visit [data-g=chip][data-i='1']")
+    page.wait("document.querySelector('#g-status').textContent.includes('Dart 2 ändern')", "Auswahl sichtbar")
+    board_click(page, 0, 166)  # D20
+    wait_visit(page, ["T20", "D20", "–"], "Korrektur per Klick")
+    assert current_darts(server, mid)[1]["corrected"] is True
+
+    # Korrektur per Tastatur: ← wählt letzten Dart, Enter → Feldwahl, ↑/→ bewegen, Enter bestätigt.
+    key(page, "ArrowLeft")
+    page.wait("document.querySelector('#g-status').textContent.includes('Dart 2 ändern')", "Dart per Pfeil")
+    key(page, "ArrowLeft")
+    page.wait("document.querySelector('#g-status').textContent.includes('Dart 1 ändern')", "Dart 1 per Pfeil")
+    key(page, "Enter")
+    page.wait("!!document.querySelector('[data-field-sel]')", "Feldwahl sichtbar")
+    assert page.js("document.querySelector('[data-field-sel]').dataset.fieldSel") == "T20"
+    key(page, "ArrowRight")  # T1
+    key(page, "ArrowUp")  # D1
+    page.wait("document.querySelector('[data-field-sel]')?.dataset.fieldSel === 'D1'", "Feld D1 gewählt")
+    key(page, "Escape")
+    page.wait("!document.querySelector('[data-field-sel]') && document.querySelector('#g-status').textContent === ''", "Esc bricht ab")
+    assert [d["segment"] for d in current_darts(server, mid)] == ["T20", "D20"]
+    key(page, "ArrowRight")
+    key(page, "Enter")
+    key(page, "ArrowDown")  # S20 → ... Dart 1 ist T20: ↓ = S20
+    page.wait("document.querySelector('[data-field-sel]')?.dataset.fieldSel === 'S20'", "S20 gewählt")
+    key(page, "Enter")
+    wait_visit(page, ["20", "D20", "–"], "Korrektur per Tastatur")
+    assert [d["segment"] for d in current_darts(server, mid)] == ["S20", "D20"]
+
+    # Tastatureingabe T/D/S+Zahl, B, M: dritter Dart T19.
+    for ch in "T19":
+        key(page, ch)
+    wait_visit(page, ["20", "D20", "T19"], "T19 getippt")
+    page.wait("document.querySelector('#g-status').textContent.includes('Weiter')", "Ziehen-Hinweis mit Weiter")
+    page.click("#g-status [data-g=next]")
+    page.wait("document.querySelector('.player[aria-current] .p-name').textContent.startsWith('Ben')", "Ben am Wurf")
+    key(page, "M")
+    wait_visit(page, ["Miss", "–", "–"], "Miss getippt")
+    key(page, "B")
+    wait_visit(page, ["Miss", "25", "–"], "B = 25")
+    page.click("#g-visit [data-g=undo]")
+    wait_visit(page, ["Miss", "–", "–"], "Rückgängig")
+    page.click("#g-visit [data-g=next]")
+    page.wait("document.querySelector('.player[aria-current] .p-name').textContent.startsWith('Anna')", "Anna am Wurf")
+
+    # Anna: Rest 301-20-40-57 = 184 → T20 T20 … dann über API zu Ende spielen und Siegseite prüfen.
+    st = state(server, mid)
+    assert st["scores"]["Anna"] == 184
+    for n, seg in enumerate(["T20", "T20", "T8"]):
+        call(server, "POST", f"/api/matches/{mid}/commands", {"type": "record_dart", "command_id": f"w{n}",
+             "visit_id": st["current_visit_id"], "segment": seg, "source": "MANUELL"})
+    st = state(server, mid)
+    call(server, "POST", f"/api/matches/{mid}/commands", {"type": "manual_next", "command_id": "wn1", "visit_id": st["current_visit_id"]})
+    st = state(server, mid)
+    for n, seg in enumerate(["S1", "S1", "S1"]):
+        call(server, "POST", f"/api/matches/{mid}/commands", {"type": "record_dart", "command_id": f"b{n}",
+             "visit_id": st["current_visit_id"], "segment": seg, "source": "MANUELL"})
+    st = state(server, mid)
+    call(server, "POST", f"/api/matches/{mid}/commands", {"type": "manual_next", "command_id": "wn2", "visit_id": st["current_visit_id"]})
+    page.wait("document.querySelector('.player[aria-current] .p-name').textContent.startsWith('Anna') && document.querySelector('.player[aria-current] .p-score').textContent === '40'", "Rest 40")
+    page.wait("document.querySelector('#g-co').textContent.includes('D20')", "Checkout-Vorschlag")
+    board_click(page, 0, 166)  # D20 → Checkout, Bestätigung mit „Weiter“
+    page.wait("!!document.querySelector('#g-status [data-g=next]')", "Weiter nach Checkout")
+    shot_text = page.js("document.querySelector('#g-status').textContent")
+    assert "SICHER" not in shot_text.upper()
+    page.click("#g-status [data-g=next]")
+    page.wait(f"location.hash === '#/sieg/{mid}' && !!document.querySelector('.win h1')", "Siegseite")
+    assert page.js("document.querySelector('.win h1').textContent") == "Anna"
+    assert "D20" in page.js("document.querySelector('.win .co').textContent")
+    assert page.js("document.querySelectorAll('.win .kpi').length") >= 3
+    assert page.js("!!document.querySelector('[data-act=rematch]')")
+    # Zurück vom Sieg führt nicht in die beendete Spielansicht.
+    page.js("history.back()")
+    page.wait("location.hash === '#/setup/x01'", "Zurück zum Setup")
+    page.js("history.forward()")
+    page.wait("location.hash.startsWith('#/sieg/')", "wieder Sieg")
+    page.wait("!!document.querySelector('[data-act=rematch]')", "Revanche-Knopf")
+    page.click("[data-act=rematch]")
+    page.wait(f"location.hash.startsWith('#/spiel/') && location.hash !== '#/spiel/{mid}' && !!document.querySelector('#g .player')", "Revanche läuft")
+    first = page.js("document.querySelector('.player[aria-current] .p-name').textContent")
+    assert first.startswith("Ben"), first  # Startreihenfolge rotiert
+    no_errors(page)
+
+
+def test_best_of_legs_display(page, server):
+    mid = start_x01(page, server, legs=2)
+    page.wait("document.querySelector('#g-label').textContent.includes('Best of 3 Legs')", "Best of in Kopfzeile")
+    assert page.js("document.querySelectorAll('#g-players [data-legs]').length") == 2
+    st = state(server, mid)
+    # Anna gewinnt Leg 1 per API (301 = T20 T20 T20 | T20 T7 D20).
+    seq = [("Anna", ["T20", "T20", "T20"]), ("Ben", ["S1", "S1", "S1"]), ("Anna", ["T20", "T7", "D20"])]
+    for i, (_, segs) in enumerate(seq):
+        for n, seg in enumerate(segs):
+            r = call(server, "POST", f"/api/matches/{mid}/commands", {"type": "record_dart", "command_id": f"l{i}{n}",
+                     "visit_id": st["current_visit_id"], "segment": seg, "source": "MANUELL"})
+            st = r["state"]
+        # Auch der Checkout wird mit „Weiter“ bestätigt.
+        st = call(server, "POST", f"/api/matches/{mid}/commands", {"type": "manual_next", "command_id": f"ln{i}",
+                  "visit_id": st["current_visit_id"]})["state"]
+    page.wait("document.querySelector('#g-players [data-player=Anna] [data-legs]')?.dataset.legs === '1'", "Leg gezählt")
+    assert page.js("document.querySelector('#g-label').textContent").count("Leg 2") == 1
+    assert location_is_game(page, mid)
+    no_errors(page)
+
+
+def location_is_game(page, mid):
+    return page.js("location.hash") == f"#/spiel/{mid}"
+
+
+def test_live_hint_visible_in_plain_text(page, server):
+    mid = start_x01(page, server)
+    page.wait("window.__sockets.some((s) => s.readyState === 1)", "WebSocket offen")
+    st = state(server, mid)
+    if st["mode"] != "AUTOMATIK_FREI":
+        call(server, "POST", f"/api/matches/{mid}/commands", {"type": "set_mode", "command_id": "m1", "mode": "AUTOMATIK_FREI"})
+    hint = "Board leer? Darts entfernen und Hand weg – Leerbild wird automatisch übernommen."
+    live = {"enabled": True, "reference_hint": hint, "board_evidence": "leerbild_bestaetigen"}
+    page.js(f"""(() => {{ const ws = window.__sockets.find((s) => s.readyState === 1);
+      ws.dispatchEvent(new MessageEvent('message', {{ data: JSON.stringify({{ type: 'live', live: {json.dumps(live)} }}) }})); }})()""")
+    page.wait(f"document.querySelector('#g-status').textContent.includes({json.dumps(hint)})", "Live-Hinweis sichtbar")
+    text = page.js("document.querySelector('#g').innerText")
+    assert "SICHER" not in text.upper().replace("SICHERUNG", "")
+    no_errors(page)
+
+
+def play_x01(server, ids, order, plan):
+    st = call(server, "POST", "/api/matches", {"rules_version": "x01-v1", "start_score": 301,
+              "lineup": [{"slot": i + 1, "profile_id": ids[n]} for i, n in enumerate(order)]})
+    mid, k, idx = st["match_id"], 0, {n: 0 for n in order}
+    while st["status"] == "LAEUFT":
+        p = st["current_player"]
+        visit_ = plan[p][idx[p]]
+        idx[p] += 1
+        for seg in visit_:
+            k += 1
+            st = call(server, "POST", f"/api/matches/{mid}/commands", {"type": "record_dart", "command_id": f"{mid}-{k}",
+                      "visit_id": st["current_visit_id"], "segment": seg, "source": "MANUELL"})["state"]
+        k += 1
+        st = call(server, "POST", f"/api/matches/{mid}/commands", {"type": "manual_next", "command_id": f"{mid}-{k}",
+                  "visit_id": st["current_visit_id"]})["state"]
+
+
+def test_profiles_statistics_compare_and_h2h(page, server):
+    ids = profiles(server, "Anna", "Ben", "Clara")
+    play_x01(server, ids, ["Anna", "Ben"], {"Anna": [["T20"] * 3, ["T20", "T7", "D20"]], "Ben": [["S1"] * 3] * 3})
+    play_x01(server, ids, ["Ben", "Anna"], {"Ben": [["T20"] * 3, ["T20", "T7", "D20"]], "Anna": [["S5"] * 3] * 3})
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source=HOOKS + """
+      window.__gets = [];
+      const nf = window.fetch.bind(window);
+      window.fetch = (url, init) => { if (!init || !init.method || init.method === 'GET') window.__gets.push(String(url)); return nf(url, init); };
+    """)
+    page.cdp("Emulation.setDeviceMetricsOverride", width=1080, height=1920, deviceScaleFactor=1, mobile=False)
+    page.goto(f"{server}/neu#/start")
+    page.wait("!!document.querySelector('[data-category]')", "Start")
+    page.js(f"location.hash = '#/profile/{ids['Anna']}'")
+    page.wait("!!document.querySelector('#profile-kpis') && !!document.querySelector('#h2h-score')", "Profil + H2H")
+    assert page.js("document.querySelector('[data-kpi=wins] b').textContent") == "1 / 2"
+    chart = page.js("document.querySelector('#profile-stats svg.chart').textContent")
+    assert "3-Dart-Average (Punkte)" in chart and "Spiel (Datum)" in chart
+    assert page.js("document.querySelector('[data-kpi=h2h-wins] b').textContent") == "1 : 1"
+    assert page.js("document.querySelectorAll('#h2h svg.chart .legend .series').length") == 2
+    # Zeitraum: neue Abfrage mit period=7d für Profil und H2H.
+    page.click("[data-period='7d']")
+    page.wait("window.__gets.some((u) => u.includes('/stats?period=7d')) && window.__gets.some((u) => u.includes('/api/stats/h2h') && u.includes('period=7d'))", "7 Tage geladen")
+    page.wait("document.querySelector('[data-kpi=wins] b')?.textContent === '1 / 2'", "Kennzahlen im Zeitraum")
+    # Gegner ohne gemeinsame Spiele: Klartext.
+    page.click(f"[data-opponent='{ids['Clara']}']")
+    page.wait("document.querySelector('#h2h').textContent.includes('Noch keine gemeinsamen Spiele')", "leeres H2H")
+    # Vergleich auf der Profilübersicht; Zurück führt zur vorigen Seite.
+    page.click("[data-act=back]")
+    page.wait("location.hash === '#/start'", "Zurück = vorige Seite")
+    page.js("location.hash = '#/profile'")
+    page.wait("document.querySelectorAll('[data-compare]').length === 3", "Vergleichsauswahl")
+    page.click(f"[data-compare='{ids['Anna']}']")
+    page.wait("document.querySelector('#compare').textContent.includes('Mindestens zwei')", "Hinweis bei einem Spieler")
+    page.click(f"[data-compare='{ids['Ben']}']")
+    page.wait("!!document.querySelector('#compare-table')", "Vergleichstabelle")
+    head = page.js("[...document.querySelectorAll('#compare-table th')].map((t) => t.textContent)")
+    assert head[1:] == ["Anna", "Ben"], head
+    assert page.js("document.querySelector('#compare-table tr[data-metric=average] td.best')?.textContent.includes('105,33')")
+    assert page.js("!!document.querySelector('#compare svg.chart')")
+    no_errors(page)
+
+
+def test_team_setup_starts_team_match(page, server):
+    ids = profiles(server, "Anna", "Ben", "Clara")
+    open_neu(page, server, "#/setup/x01")
+    page.wait("!!document.querySelector('[data-act=teams]')", "Teams wählbar")
+    page.click("[data-act=teams][data-val='1']")
+    for name in ("Anna", "Ben", "Clara"):
+        page.wait(f"!!document.querySelector(\"[data-act=add-profile][data-id='{ids[name]}']\")", name)
+        page.click(f"[data-act=add-profile][data-id='{ids[name]}']")
+    page.wait("document.querySelectorAll('select[data-team]').length === 3", "Teamwahl je Spieler")
+    assert page.js("[...document.querySelectorAll('select[data-team]')].map((s) => s.value)") == ["0", "1", "0"]
+    page.click("[data-act=start]")
+    page.wait("location.hash.startsWith('#/spiel/') && document.querySelectorAll('#g .player').length === 2", "Teamspiel offen")
+    mid = page.js("location.hash.split('/')[2]")
+    st = state(server, mid)
+    assert [t["name"] for t in st["teams"]] == ["Team A", "Team B"]
+    assert st["teams"][0]["players"] == ["Anna", "Clara"]
+    assert "Anna" in page.js("document.querySelector('#g .player').textContent")
+    no_errors(page)

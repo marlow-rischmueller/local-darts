@@ -972,6 +972,11 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
 
+    @app.get("/neu")
+    def index_new() -> FileResponse:
+        # U-Neu (E-137): neue Oberfläche parallel zur alten; Navigation nur über den Hash (#/start …).
+        return FileResponse(STATIC_DIR / "neu" / "index.html")
+
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 
