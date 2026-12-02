@@ -255,3 +255,21 @@ dialog .rules { max-height: 60vh; overflow: auto; }
 .bull-acts { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
 .bull-acts .btn { min-height: var(--tap); }
 .bull-order { font-size: 1.2rem; margin: var(--space-1) 0; padding-left: 1.4em; }
+/* Turnier */
+.tlist li { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; }
+.tlist a { display: grid; gap: 2px; color: inherit; text-decoration: none; flex: 1; min-height: var(--tap); }
+.tacts { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-2) 0; }
+.tbanner { display: flex; align-items: center; gap: var(--space-1); font-size: 1.25rem; font-weight: 600; padding: var(--space-2); border-radius: var(--radius-card); }
+.tbanner.ok { background: var(--ok-tint); color: var(--ok); } .tbanner.bad { background: var(--bad-tint); color: var(--bad); }
+.bracket { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: var(--space-2); overflow-x: auto; padding-bottom: var(--space-1); }
+@media (max-aspect-ratio: 1/1) { .bracket { grid-auto-flow: row; grid-auto-columns: auto; } }
+.bround ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.bround h2 { margin-bottom: var(--space-1); }
+.pair { display: grid; gap: 4px; padding: 12px var(--space-2); }
+.pair.next { box-shadow: inset 0 0 0 2px var(--accent); }
+.pair .side { display: flex; align-items: center; gap: 6px; font-size: 1.05rem; }
+.pair .side.won { font-weight: 700; color: var(--ok); }
+.pair .side.open { color: var(--dim); font-style: italic; }
+.pair .side .ico { width: 1em; height: 1em; }
+.pair .tag { justify-self: start; }
+#t-more summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
