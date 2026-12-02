@@ -140,3 +140,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 01.12.: Branch `feature/f38d-touch` nach Merge gelöscht.
 - 02.12.: Branches `feature/f311a-reihenfolge` und `feature/f311b-ausbullen-auto` nach Merge gelöscht (B gemergt `31d0e49`).
 - 02.12.: Worktree `.local/worktrees/k1` (venv-Junctions vorher gelöst) und Branch `feature/k1-leerbild-auto` nach Merge `4a49e0e` entfernt.
+- 03.12.: Worktree `.local/worktrees/stat2` (Junctions gelöst) und Branch `feature/stat2-statistik` nach Merge `1b22825` entfernt.
