@@ -15,11 +15,12 @@ const S = {
   modes: null,          // Katalog aus /api/modes
   profiles: new Map(),  // profile_id → Profil
   setups: new Map(),    // form_id → {entries, values, more}
-  navCount: 0,          // Seitenwechsel in dieser Sitzung (für „Zurück“)
+  depth: 0,             // Tiefe des aktuellen Verlaufseintrags in dieser App (0 = Einstieg; für „Zurück“)
+  replacing: false,     // nächster hashchange ersetzt den Eintrag (gleiche Tiefe)
   route: null,
   busy: false,
 };
-const game = createGame({ view, onEnded: (id) => location.replace(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v) });
+const game = createGame({ view, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v) });
 
 /* Daten ------------------------------------------------------------------------------------------------------- */
 async function loadModes() {
@@ -278,7 +279,7 @@ async function renderSystem(tab) {
 function route() {
   game.leave();
   S.route = parseRoute(location.hash);
-  if (!location.hash || !S.route.known) { location.replace(routeHash("start")); return; }
+  if (!location.hash || !S.route.known) { replaceHash(routeHash("start")); return; }
   view.className = "";
   view.scrollTop = 0;
   const { page, id, sub } = S.route;
@@ -296,12 +297,31 @@ function route() {
   if (page === "system") return done(renderSystem(id));
 }
 
-function goBack() {
-  if (S.navCount > 0) history.back();
-  else location.hash = parentRoute(S.route);
+/* Verlauf: jeder Eintrag trägt seine Tiefe in history.state. „Zurück“ geht zur vorigen Seite der App; ohne
+   vorige Seite (direkt aufgerufene Adresse) zur logischen Elternseite, statt die App zu verlassen. */
+function replaceHash(hash) {
+  S.replacing = true;
+  location.replace(hash);
 }
 
-window.addEventListener("hashchange", () => { S.navCount++; route(); });
+function trackDepth() {
+  const known = history.state?.neuDepth;
+  if (Number.isInteger(known)) S.depth = known;
+  else {
+    if (!S.replacing) S.depth += 1;
+    history.replaceState({ ...(history.state ?? {}), neuDepth: S.depth }, "");
+  }
+  S.replacing = false;
+}
+
+function goBack() {
+  if (S.depth > 0) history.back();
+  else replaceHash(parentRoute(S.route));
+}
+
+if (!Number.isInteger(history.state?.neuDepth)) history.replaceState({ ...(history.state ?? {}), neuDepth: 0 }, "");
+S.depth = history.state.neuDepth;
+window.addEventListener("hashchange", () => { trackDepth(); route(); });
 
 document.addEventListener("click", async (event) => {
   const node = event.target.closest("[data-act]");
