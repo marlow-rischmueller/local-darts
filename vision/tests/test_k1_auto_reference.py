@@ -12,6 +12,8 @@ Echter Worker (in-process) mit Attrappen-Quelle, echter DetectionMachine und Obj
 """
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from test_live_worker import (  # noqa: F401 - Fixtures
@@ -20,7 +22,18 @@ from test_live_worker import (  # noqa: F401 - Fixtures
 )
 from test_p12a_confirmed_reference import HINT, automatic, start
 
+pytestmark = pytest.mark.usefixtures("completed_object_veto")  # Bildklassifikator selbst: test_live_object_veto
+
 DARTS = Scene((S20,))
+
+
+def pace(worker, scene, seconds, chunk=0.5):
+    """Bildsätze in Abschnitten wie bei echter Bildrate: Die Bewegungsmaske eines Versuchs entsteht in einem eigenen
+    Thread; ein Rückstau von mehr als 32 Bildsätzen bricht jeden Versuch ab (MAX_MASK_BACKLOG)."""
+    for _ in range(round(seconds / chunk)):
+        worker.show(scene, chunk)
+        worker.settle()
+        time.sleep(0.05)
 
 
 def autos(worker, state=None):
@@ -34,9 +47,8 @@ def reference_status(worker):
 
 
 def test_game_start_takes_reference_automatically_without_user_request(make_worker, tmp_path):
-    worker = start(make_worker, tmp_path)
-    worker.show(EMPTY, 2.0)
-    worker.settle()
+    worker = start(make_worker, tmp_path, auto_reference=True)
+    pace(worker, EMPTY, 2.0)
     done = wait_until(lambda: autos(worker, "succeeded"), "automatische Leerbildübernahme", timeout=10)
     assert done[0]["binding"] == 1
     leer = [m for m in worker.messages("board") if m["board"] == "LEER"]
@@ -48,7 +60,7 @@ def test_game_start_takes_reference_automatically_without_user_request(make_work
 
 
 def test_status_reports_unconfirmed_reference_while_settling(make_worker, tmp_path):
-    worker = start(make_worker, tmp_path, settled=False)
+    worker = start(make_worker, tmp_path, settled=False, auto_reference=True)
     ref = reference_status(worker)
     assert ref is not None and ref["confirmed"] is False and ref["cause"] == "einregeln", ref
     assert isinstance(ref["message"], str) and ref["message"]
@@ -57,9 +69,8 @@ def test_status_reports_unconfirmed_reference_while_settling(make_worker, tmp_pa
 
 def test_object_veto_blocks_shows_camera_and_retries_until_removed(make_worker, tmp_path, completed_object_veto):
     completed_object_veto.add("S20")
-    worker = start(make_worker, tmp_path, DARTS)
-    worker.show(DARTS, 3.0)
-    worker.settle()
+    worker = start(make_worker, tmp_path, DARTS, auto_reference=True)
+    pace(worker, DARTS, 3.0)
     failed = wait_until(lambda: autos(worker, "failed"), "Veto-Ablehnung", timeout=10)
     assert failed
     assert automatic(worker.messages()) == [], "kein LEER und kein Dart trotz unbestätigter Referenz"
@@ -68,14 +79,12 @@ def test_object_veto_blocks_shows_camera_and_retries_until_removed(make_worker, 
     assert ref["message"] == "Objekt erkannt (Kamera S20) – bitte entfernen."
     # Retry interval: no busy loop. 6 s source time permits at most a few attempts.
     before = {m["request_id"] for m in autos(worker)}
-    worker.show(DARTS, 6.0)
-    worker.settle()
+    pace(worker, DARTS, 6.0)
     attempts = {m["request_id"] for m in autos(worker)} - before
     assert 1 <= len(attempts) <= 3, attempts
     # Darts gezogen, Veto frei: automatische Übernahme ohne Nutzerklick.
     completed_object_veto.clear()
-    worker.show(EMPTY, 6.0)
-    worker.settle()
+    pace(worker, EMPTY, 6.0)
     wait_until(lambda: autos(worker, "succeeded"), "Übernahme nach Entfernen", timeout=10)
     assert reference_status(worker) == {"confirmed": True}
     leer = [m for m in worker.messages("board") if m["board"] == "LEER"]
@@ -85,9 +94,8 @@ def test_object_veto_blocks_shows_camera_and_retries_until_removed(make_worker, 
 def test_discarded_dart_while_unconfirmed_is_reported_on_the_protocol(make_worker, tmp_path, completed_object_veto):
     """HW2-B5: verworfene Darts verschwanden still (nur stderr)."""
     completed_object_veto.update({"S16", "S20"})          # z. B. Darts aus der Zeit vor dem Neustart
-    worker = start(make_worker, tmp_path)
-    worker.show(DARTS, 4.0)
-    worker.settle()
+    worker = start(make_worker, tmp_path, auto_reference=True)
+    pace(worker, DARTS, 4.0)
     discarded = wait_until(lambda: worker.messages("dart_discarded"), "dart_discarded", timeout=10)
     assert discarded[0]["binding"] == 1 and discarded[0]["reason"] == "leerbild_unbestaetigt"
     assert worker.messages("dart") == []
