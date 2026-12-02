@@ -861,3 +861,16 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   manuelle Aufnahme hat Vorrang vor einem laufenden Auto-Versuch; Auto-Übernahme mit aktiven Darts schützt den Durchgang (P1.4/E-78).
   Verworfen: bei `referenz_veraltet` automatisch neu aufnehmen (Neuaufnahme bei bestätigter Referenz im laufenden Spiel liegt außerhalb K1) –
   stattdessen Text „bitte kurz warten …“. Restrisiko: Dart während eines Auto-Versuchs → Versuch scheitert, Dart als verworfen gemeldet.
+
+## E-137 (02.12.2026, Nutzer + Manager): Entwurf U-Neu freigegeben; Gestaltungsregeln verbindlich; Nachtarbeit bis 03.12. 9 Uhr
+- Nutzer: Grunddesign und Hochkant-Layout passen. Änderungswünsche: Profile/Statistik deutlich mehr Kennzahlen, Zeitraumwahl,
+  Spielervergleich gesamt und Head-to-Head, Achsenbeschriftung im Average-Verlauf, Zurück führt zur vorherigen Seite (nicht zum
+  zuletzt gewählten Profil); kein großer „Spiel starten“-Knopf ohne eigene Funktion, Modi nach Kategorien; Spielansicht mit
+  Legs/Sets bei „Best of“, Korrektur per Pfeiltasten. Gestaltungsregeln dokumentieren → `docs/DESIGN.md` (verbindlich).
+- Freigabe: selbstständig weiterarbeiten, bis 2 passende Claude-Subagenten parallel, bis 03.12.2026 9:00; dann laufende Arbeiten
+  abschließen, Stand sichern, Bericht.
+- Manager-Umsetzung: Neue Oberfläche parallel zur alten unter eigener Adresse (Fundament Server/Regeln/Logikmodule bleibt),
+  Bildschirm für Bildschirm; Umschalten erst bei Funktionsgleichheit. Statistik-Erweiterung serverseitig aus dem Ereignisverlauf
+  (STAT-010, Formeln `08_Statistikformeln_und_weitere_Defaults.md`), getrennt von der UI. Prüfklasse UI/Statistik normal
+  (Tests + Manager-Diff); Buchungswege bleiben serverseitig abgesichert.
+- Verworfen: alte Oberfläche weiter flicken (E-45, strukturelle Befunde); Framework/Build einführen (Leitplanken).
