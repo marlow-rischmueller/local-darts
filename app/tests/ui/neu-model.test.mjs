@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   parseRoute, routeHash, parentRoute, groupModes, categoryOf, modeTldr, modeTeaser, bestOf, lineupProblem, matchBody,
-  entriesFromConfig, rematchBody, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText,
+  entriesFromConfig, rematchBody, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor,
 } from "../../src/localdarts/server/static/neu/model.js";
 
 const X01 = {
@@ -141,4 +141,18 @@ test("Vergleich: bester Wert nur eindeutig und nach Richtung", () => {
   assert.deepEqual(rows[1].cells.map((c) => c.best), [false, false]);
   assert.deepEqual(rows[2].cells.map((c) => c.best), [false, false]);
   assert.deepEqual(rows[3].cells.map((c) => c.best), [false, false]);
+});
+
+test("Teams: bis 4 Teams zu je 2, Startanfrage mit Plätzen, Konfiguration rundläuft", () => {
+  const e = (team, id) => ({ kind: "profile", id, team });
+  assert.match(lineupProblem([e(0, "a"), e(0, "b")], X01, true), /zwei Teams/);
+  assert.match(lineupProblem([e(0, "a"), e(0, "b"), e(0, "c"), e(1, "d")], X01, true), /zwei Spieler je Team/);
+  assert.equal(lineupProblem([e(1, "a"), e(0, "b"), e(1, "c"), e(0, "d"), e(2, "e")], X01, true), "");
+  assert.match(lineupProblem(Array.from({ length: 5 }, (_, i) => e(i % 2, `p${i}`)), X01, false), /Höchstens 4/);
+  assert.deepEqual(teamsFor([e(1, "a"), e(0, "b"), e(1, "c")]), [{ name: "Team B", players: [1, 3] }, { name: "Team A", players: [2] }]);
+  const body = matchBody(X01, {}, [e(0, "a"), e(1, "b")], true);
+  assert.deepEqual(body.teams, [{ name: "Team A", players: [1] }, { name: "Team B", players: [2] }]);
+  assert.equal(matchBody(X01, {}, [e(0, "a")]).teams, undefined);
+  const config = { players: ["Anna", "Ben"], profiles: { Anna: "pa", Ben: "pb" }, teams: [{ name: "Rot", players: ["Anna"] }, { name: "Blau", players: ["Ben"] }] };
+  assert.deepEqual(entriesFromConfig(config), [{ kind: "profile", id: "pa", team: 0 }, { kind: "profile", id: "pb", team: 1 }]);
 });

@@ -3,7 +3,7 @@
 import {
   parseRoute, routeHash, parentRoute, groupModes, modeTldr, modeTeaser, modeRules, modeSummary, fieldDefaults, bestOf,
   entryLabel, lineupProblem, matchBody, entriesFromConfig, valuesFromConfig, rematchBody, moveItem, startErrorText,
-  BOT_LEVELS, MAX_PLAYERS, de1, percent,
+  BOT_LEVELS, MAX_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent,
 } from "./model.js";
 import { winSummary } from "./gameview.js";
 import { $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage } from "./ui.js";
@@ -118,15 +118,16 @@ function setupFor(mode) {
     const saved = storage.get(`localdarts.neu.setup.${mode.form_id}`);
     const last = S.lastConfig ? entriesFromConfig(S.lastConfig) : [];
     const entries = (saved?.entries ?? last).filter((e) => e.kind === "guest" || e.kind === "bot"
-      || S.profiles.has(e.id)).filter((e) => mode.bots || (e.kind !== "bot" && e.kind !== "ghost")).slice(0, MAX_PLAYERS);
-    setup = { entries, values: { ...fieldDefaults(mode), ...(saved?.values ?? {}) }, more: false };
+      || S.profiles.has(e.id)).filter((e) => mode.bots || (e.kind !== "bot" && e.kind !== "ghost"));
+    const teams = mode.teams !== false && Boolean(saved ? saved.teams : S.lastConfig?.rules_version === mode.rules_version && S.lastConfig?.teams);
+    setup = { entries: entries.slice(0, maxPlayers(teams)), teams, values: { ...fieldDefaults(mode), ...(saved?.values ?? {}) }, more: false };
     S.setups.set(mode.form_id, setup);
   }
   return setup;
 }
 
 function saveSetup(mode, setup) {
-  storage.set(`localdarts.neu.setup.${mode.form_id}`, { entries: setup.entries, values: setup.values });
+  storage.set(`localdarts.neu.setup.${mode.form_id}`, { entries: setup.entries, values: setup.values, teams: setup.teams });
 }
 
 function fieldControl(field, value) {
@@ -155,7 +156,9 @@ function renderSetup(form) {
   const keep = view.scrollTop;
   const focusKey = document.activeElement?.dataset?.focus;
   const { entries, values } = setup;
-  const problem = lineupProblem(entries, mode);
+  const teams = setup.teams;
+  const limit = maxPlayers(teams);
+  const problem = lineupProblem(entries, mode, teams);
   const used = new Set(entries.filter((e) => e.kind === "profile").map((e) => e.id));
   const free = [...S.profiles.values()].filter((p) => !used.has(p.profile_id));
   const ghostOk = mode.bots && mode.form_id === "x01";
@@ -166,18 +169,21 @@ function renderSetup(form) {
   setHTML(view, `<div class="page" data-setup="${esc(mode.form_id)}">${head(mode.name)}
     <section class="card tldr" aria-label="Kurzregel">${ico("info")}<div><b>Kurzregel</b><p id="tldr">${esc(modeTldr(mode, values))}</p>
       ${mode.help_sections?.length ? `<details><summary>Ganze Regel</summary>${rulesMarkup(modeRules(mode, values))}</details>` : ""}</div></section>
-    <section class="card" aria-labelledby="sp"><h2 id="sp">Spieler <span class="dim">(${min === MAX_PLAYERS ? min : `${min} bis ${MAX_PLAYERS}`})</span></h2>
+    <section class="card" aria-labelledby="sp"><h2 id="sp">Spieler <span class="dim">(${min === limit ? min : `${min} bis ${limit}`})</span></h2>
+      ${mode.teams !== false ? `<div class="seg mb" role="group" aria-label="Spielform"><button type="button" data-act="teams" data-val="0" aria-pressed="${!teams}">Einzeln</button><button type="button" data-act="teams" data-val="1" aria-pressed="${teams}">Teams</button></div>` : ""}
       <ol class="rows" id="lineup">${entries.map((e, i) => `<li class="row" data-i="${i}"><span class="n">${i + 1}</span>
         ${e.kind === "guest" ? `<input class="input" data-guest="${i}" data-focus="g${i}" value="${esc(e.name ?? "")}" placeholder="Name des Gasts" aria-label="Name von Gast ${i + 1}" maxlength="64">`
           : `<span class="nm">${esc(entryLabel(e, S.profiles))}</span>`}
+        ${teams ? `<select class="input team" data-team="${i}" data-focus="t${i}" aria-label="Team von ${esc(entryLabel(e, S.profiles))}">${TEAM_NAMES.map((t, k) => `<option value="${k}" ${(e.team ?? 0) === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
         <button type="button" class="btn ghost" data-act="mv" data-i="${i}" data-d="-1" data-focus="u${i}" aria-label="${esc(entryLabel(e, S.profiles))} nach oben" ${i === 0 ? "disabled" : ""}>${ico("up")}</button>
         <button type="button" class="btn ghost" data-act="mv" data-i="${i}" data-d="1" data-focus="d${i}" aria-label="${esc(entryLabel(e, S.profiles))} nach unten" ${i === entries.length - 1 ? "disabled" : ""}>${ico("down")}</button>
         <button type="button" class="btn ghost" data-act="rm" data-i="${i}" aria-label="${esc(entryLabel(e, S.profiles))} entfernen">${ico("x")}</button></li>`).join("")}</ol>
-      ${entries.length < MAX_PLAYERS ? `<div class="chips" id="add">${free.map((p) => `<button type="button" class="chip" data-act="add-profile" data-id="${esc(p.profile_id)}" data-focus="p${esc(p.profile_id)}">+ ${esc(p.name)}</button>`).join("")}
+      ${entries.length < limit ? `<div class="chips" id="add">${free.map((p) => `<button type="button" class="chip" data-act="add-profile" data-id="${esc(p.profile_id)}" data-focus="p${esc(p.profile_id)}">+ ${esc(p.name)}</button>`).join("")}
         <button type="button" class="chip" data-act="add-guest" data-focus="guest">+ Gast</button>
         ${mode.bots ? `<select class="input" data-add="bot" aria-label="Bot hinzufügen"><option value="">+ Bot …</option>${BOT_LEVELS.map((l) => `<option value="${l}">Bot ${l}</option>`).join("")}</select>` : ""}
         ${ghostOk && S.profiles.size ? `<select class="input" data-add="ghost" aria-label="Ghost hinzufügen"><option value="">+ Ghost …</option>${[...S.profiles.values()].map((p) => `<option value="${esc(p.profile_id)}">Ghost von ${esc(p.name)}</option>`).join("")}</select>` : ""}</div>` : ""}
-      <p class="dim mt">Die Reihenfolge ist die Wurfreihenfolge; mit den Pfeilen ändern.</p></section>
+      <p class="dim mt">${teams ? "Teams werfen abwechselnd, im Team wechseln sich die Spieler ab. Bis 4 Teams zu je 2 Spielern."
+        : "Die Reihenfolge ist die Wurfreihenfolge; mit den Pfeilen ändern."}</p></section>
     ${main ? `<section class="card" aria-labelledby="mo"><h2 id="mo">${esc(main.label)}</h2>${fieldControl(main, values[main.name])}</section>` : ""}
     ${more.length ? `<details class="card" id="more" ${setup.more ? "open" : ""}><summary>Weitere Optionen${best.active ? ` · ${esc(best.text)}` : ""}</summary>
       ${more.map(optRow).join("")}${mode.form_id === "x01" ? `<p class="dim">${best.active ? esc(best.text) : "Ein Leg entscheidet das Spiel."} „Legs je Set“ und „Sets“ geben an, wie viele zum Sieg nötig sind.</p>` : ""}</details>` : ""}
@@ -201,11 +207,17 @@ function setupAction(act, node) {
   }
   if (act === "mv") setup.entries = moveItem(setup.entries, i, Number(node.dataset.d));
   if (act === "rm") setup.entries.splice(i, 1);
-  if (act === "add-profile") setup.entries.push({ kind: "profile", id: node.dataset.id });
-  if (act === "add-guest") setup.entries.push({ kind: "guest", name: "" });
+  const nextTeam = () => (setup.teams ? { team: setup.entries.length % 2 } : {});
+  if (act === "add-profile") setup.entries.push({ kind: "profile", id: node.dataset.id, ...nextTeam() });
+  if (act === "add-guest") setup.entries.push({ kind: "guest", name: "", ...nextTeam() });
+  if (act === "teams") {
+    setup.teams = node.dataset.val === "1";
+    if (setup.teams) setup.entries.forEach((e, k) => { e.team ??= k % 2; });
+    else setup.entries = setup.entries.slice(0, MAX_PLAYERS);
+  }
   if (act === "start") {
     saveSetup(mode, setup);
-    return createMatch(matchBody(mode, setup.values, setup.entries), (t) => { $("#setup-notice").textContent = t; });
+    return createMatch(matchBody(mode, setup.values, setup.entries, setup.teams), (t) => { $("#setup-notice").textContent = t; });
   }
   saveSetup(mode, setup);
   renderSetup(mode.form_id);
@@ -343,11 +355,15 @@ document.addEventListener("click", async (event) => {
 
 document.addEventListener("change", (event) => {
   const node = event.target;
-  if (S.route?.page !== "setup" || !node.dataset?.add) return;
+  if (S.route?.page !== "setup" || (!node.dataset?.add && node.dataset?.team === undefined)) return;
   const mode = modeByForm(S.route.id);
   const setup = mode && setupFor(mode);
   if (!setup || !node.value) return;
-  setup.entries.push(node.dataset.add === "bot" ? { kind: "bot", level: Number(node.value) } : { kind: "ghost", id: node.value });
+  if (node.dataset.team !== undefined) setup.entries[Number(node.dataset.team)].team = Number(node.value);
+  else {
+    const team = setup.teams ? { team: setup.entries.length % 2 } : {};
+    setup.entries.push(node.dataset.add === "bot" ? { kind: "bot", level: Number(node.value), ...team } : { kind: "ghost", id: node.value, ...team });
+  }
   saveSetup(mode, setup);
   renderSetup(mode.form_id);
 });
@@ -362,7 +378,7 @@ document.addEventListener("input", (event) => {
   else if (node.dataset.field) setup.values[node.dataset.field] = node.value;
   else return;
   saveSetup(mode, setup);
-  const problem = lineupProblem(setup.entries, mode);
+  const problem = lineupProblem(setup.entries, mode, setup.teams);
   $("[data-act=start]").disabled = Boolean(problem);
   $("#setup-problem").textContent = problem;
   $("#tldr").textContent = modeTldr(mode, setup.values);
