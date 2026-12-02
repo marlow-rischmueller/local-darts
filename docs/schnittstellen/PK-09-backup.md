@@ -46,6 +46,13 @@ RestoreInterruptedError(StorageError)  # aus store, backup und storage importier
 
 Nach E-99 prüft der Server beim Start und danach stündlich auf eine fällige lokale Sicherung. Jeder Serverordner mit eigener `localdarts.db` hat einen eigenen Unterordner `backups/`. Ein fälliger Lauf verwendet dieselbe Vollprüfung des Bestands für Fälligkeit und Rotation 7/4/3. Ob sich der Spielstand geändert hat, ergibt sich aus den letzten Einträgen in den SQLite-Änderungsprotokollen und den Hashes der Nebendateien. `GET /api/backups` nutzt Manifest und Dateimetadaten und zeigt Defekte aus der letzten Vollprüfung des laufenden Servers an.
 
+**Manuelle Sicherung (F1, U-Neu Teil 2):** `POST /api/backups/now` (Kopf `X-LocalDarts`) führt einen Sicherungslauf mit denselben
+Schritten wie ein fälliger Timer-Lauf aus (Bestandsprüfung, Platzprüfung, Nebendateien, Verifikation, Rotation 7/4/3), nur ohne
+Fälligkeitsprüfung; Grund im Manifest `manual` (nicht geschützt, normale Rotation). Timer-Tick und manueller Lauf schließen sich über
+eine Sperre aus. Antworten: `201 {name, reason, status, created_at}`; `409 backup_running` (Lauf aktiv, nichts angelegt);
+`507 backup_no_space`; `503 backup_failed`/`backup_cancelled`. Fehler setzen wie beim Timer `backup_failed` in `/api/health`,
+der nächste Erfolg löscht ihn. Antworten enthalten keine Pfade. Der Spielbetrieb läuft während der Sicherung weiter.
+
 Vor einer Servergeneration muss auf dem Zielvolume mindestens das Dreifache der Größe von Datenbank, WAL und Nebendateien zusammen plus 200 MB frei sein. Bei Platzmangel überspringt der Server die Sicherung und meldet `backup_failed` in `GET /api/health` und in der UI. Die Prüfung misst den verfügbaren Platz zum Zeitpunkt des Starts. Beim Serverstopp signalisiert der Server den Abbruch des Sicherungslaufs und wartet höchstens eine Sekunde auf den Worker. Die Aufbewahrung von Produktdiagnosedaten ist ein eigenes späteres Paket.
 
 `Start-Live501.ps1` übergibt Datenstamm, Serverordner und bei Live-Betrieb die aktive Kalibrierung. Die Vorgabe dafür ist `%USERPROFILE%\LocalDartsData\calibration\2026-11-06_abend`. Der Standard für eine vorhandene Serverkonfiguration ist `<Datenstamm>/server.json`, alternativ `--config-file`.
