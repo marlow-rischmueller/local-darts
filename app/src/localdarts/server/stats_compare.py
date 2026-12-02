@@ -18,7 +18,7 @@ COMPARE_METRICS = [
     {"key": "leg_win_rate", "label": "Siegquote (Legs)", "unit": "Anteil 0-1", "better": "higher"},
     {"key": "checkout_rate", "label": "Checkout-Quote (Legs)", "unit": "Anteil 0-1", "better": "higher"},
     {"key": "checkout_dart_rate", "label": "Doppelquote (Checkout-Darts)", "unit": "Anteil 0-1", "better": "higher"},
-    {"key": "highest_finish", "label": "Hoechstes Finish", "unit": "Punkte", "better": "higher"},
+    {"key": "highest_finish", "label": "Höchstes Finish", "unit": "Punkte", "better": "higher"},
     {"key": "best_leg_darts", "label": "Bestes Leg", "unit": "Darts", "better": "lower"},
     {"key": "darts_per_leg", "label": "Darts je Leg", "unit": "Darts", "better": "lower"},
     {"key": "count_60_plus", "label": "60+", "unit": "Aufnahmen", "better": "higher"},
