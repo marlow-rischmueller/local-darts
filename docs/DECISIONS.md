@@ -874,3 +874,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   (STAT-010, Formeln `08_Statistikformeln_und_weitere_Defaults.md`), getrennt von der UI. Prüfklasse UI/Statistik normal
   (Tests + Manager-Diff); Buchungswege bleiben serverseitig abgesichert.
 - Verworfen: alte Oberfläche weiter flicken (E-45, strukturelle Befunde); Framework/Build einführen (Leitplanken).
+- STAT2 (Nachtrag 03.12., Manager): Statistik-Erweiterung rein ableitend aus dem Ereignisverlauf, keine Schema-Änderung (STAT-010).
+  `period=all|365d|90d|30d|7d` (Server-Uhr, Bezug Matchende UTC) schließt `from/to` aus (422). Head-to-Head nur Spiele mit beiden
+  Profilen in verschiedenen Teams; Bots/Ghosts ausgeschlossen, Bot-Spiele in Profilstatistik gezählt und mit `matches_vs_bots`
+  gekennzeichnet. Quoten ohne Nenner `null` statt 0 %. Erweiterte Kennzahlen vorerst nur X01. Verworfen: persistierte Statistiktabellen
+  (Integrität/Neuberechenbarkeit); Cache erst bei gemessenem Bedarf.

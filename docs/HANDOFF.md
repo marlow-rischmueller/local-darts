@@ -526,3 +526,22 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   3 Edge-Zeitflakes (confirmation 49/49, training + keyboard einzeln wiederholt grün). Node 518/518. Lehre: TEMP immer kurz halten.
 - **PAUSE (Nutzerauftrag erfüllt):** Bericht `.local/berichte/Pause-Bericht-2026-12-02.html` + Prototyp im Browser geöffnet. Keine weiteren
   Subagenten ohne neue Freigabe. Nächstes: Nutzerrückmeldung zum Prototyp → U-Neu (inkl. K1-Folgepunkte: Retry-Abstand/CPU, Knopftext, 2 Tests).
+
+### Nachtarbeit 02.→03.12.2026 bis 9:00 (E-137): U-Neu umsetzen, Statistik erweitern
+- Gestaltungsregeln `docs/DESIGN.md` (verbindlich, in CLAUDE.md verlinkt), E-137 `721f507`.
+- Laufend: **U-Neu** (Opus `a08daa8a6f53c8840`, Worktree `.local/worktrees/uneu`, Branch `feature/uneu-oberflaeche`, neue UI unter eigener
+  Adresse parallel zur alten; Schritte Router → Start/Kategorien → Setup → Spielansicht inkl. Pfeiltasten-Korrektur/Legs-Sets → Sieg →
+  Profile-Gerüst; Ausgaben `.local/verify-uneu/`) und **STAT2** (Sonnet `a3512aeaff12a18b7`, Worktree `.local/worktrees/stat2`, Branch
+  `feature/stat2-statistik`: mehr Kennzahlen, `period=`, `/api/stats/compare`, `/api/stats/h2h`, Achsen-Metadaten; `.local/verify-stat2/`).
+  Beide Worktrees mit venv-Junctions (vor Entfernen `rmdir`). TEMP kurz halten (`…\Temp\un`, `…\Temp\st2`).
+- Danach geplant: STAT2-UI in neuer Oberfläche (Vergleich/H2H), K1-Folgepunkte (Retry-Abstand, Knopftext, 2 Tests; kritisch → Review).
+- 9:00: laufende Arbeiten abschließen, Stand sichern, Bericht `.local/berichte/`.
+- Nachtplan vom Nutzer bestätigt (02.12. ~23:30): (1) STAT2 und U-Neu prüfen/mergen (STAT2 zuerst) → (2) U-Neu weiter: Profile/Statistik
+  inkl. Vergleich/H2H, weitere Modi in neuer Spielansicht, Systembereich inkl. „Sicherung jetzt anlegen“, CPU-Systemanteil, Checkliste →
+  (3) K1-Folgepunkte (kritisch: Tests zuerst + Review) → (4) V1 Kalibrier-Fit parallel (nur mit Gleichheitsnachweis) → (5) R, C, X, D.
+  Nicht ohne Nutzer: Umschalten auf neue UI, Hardware. 08:27 Abschluss-Erinnerung (Cron, nur Session).
+- **STAT2 gemergt `1b22825`** (Sonnet, Manager-Diff; Agent: App ohne Browser 2879/6 Skip, `.local/verify-stat2/app-suite.txt`; Manager:
+  Statistiktests 24/24). Worktree/Branch entfernt. Details E-137-Nachtrag.
+- Laufend zusätzlich: **K1b** (Opus `a39daa0711e80e34b`, Worktree `.local/worktrees/k1b`, Branch `feature/k1b-folgepunkte`, Basis `1b22825`;
+  Backoff/CPU, Knopftext, Auto-Erfolg während Nutzeraufnahme, 2 fehlende Tests; kritisch → danach unabhängiges Review). U-Neu-Agent über
+  STAT2-API informiert.
