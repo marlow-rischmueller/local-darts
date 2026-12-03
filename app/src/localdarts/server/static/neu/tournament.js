@@ -1,13 +1,16 @@
 /* Turnier-Baukasten, Gruppenwertung und K.-o.-Baum. */
 import {
   routeHash, entryLabel, moveItem, builderProblem, builderBody, tournamentErrorText, bracketRounds, tournamentHeadline,
-  tournamentListLabel, fieldDefaults, modeTldr, BUILDER_MAX, BUILDER_MIN, TOURNAMENT_STATUS,
+  tournamentListLabel, fieldDefaults, modeTldr, groupOptions, BUILDER_MAX, BUILDER_MIN, TOURNAMENT_STATUS,
 } from "./model.js";
 import { $, esc, setHTML, api, ico, ask, head, storage, fieldControl, handicapInput, updateHandicapLabel } from "./ui.js";
 import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
 
 const ROOT = "/api/tournaments";
 const KEY = "localdarts.neu.turnier";
+const drawRules = "Zufall mischt die Eingabereihenfolge mit einem gespeicherten Seed. Gruppen werden für neue Turniere abwechselnd vorwärts und rückwärts besetzt. Die besten Setzplätze liegen in verschiedenen Hälften des K.-o.-Baums und erhalten zuerst ein Freilos.";
+const groupRules = "Es zählen Siege, dann Legdifferenz (bei Partienserien Partiedifferenz), dann Siege im direkten Vergleich der Gleichplatzierten. Bleibt ein Gleichstand, entscheidet Ausbullen.";
+const info = (label, rules) => `<details><summary>${label}</summary><p class="dim">${rules}</p></details>`;
 
 export function createTournaments({ view, loadProfiles, route, enterMatch }) {
   const T = { modes: [], profiles: new Map(), form: null, bracket: null, busy: false };
@@ -59,11 +62,31 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
   const formMode = (phase) => T.modes.find((m) => m.rules_version === phase.version) ?? T.modes[0];
   const phaseValues = (phase, mode) => ({ ...fieldDefaults(mode), ...phase.values[mode.rules_version] });
   const newPhase = (kind) => ({ kind, version: T.modes[0].rules_version, values: {}, best_of: "1",
-    ...(kind === "groups" ? { group_count: "1", advance: "2" } : { round_best_of: {} }) });
+    ...(kind === "groups" ? { groupBy: "size" } : { round_best_of: {} }) });
   const save = () => storage.set(KEY, T.form);
-  const groupedCount = (phase) => Math.min(BUILDER_MAX, Number(phase.group_count) * Number(phase.advance)) || 2;
-  const number = (label, key, value, max, step = 1) => `<label class="opt"><span>${esc(label)}</span>
-    <input class="input" type="number" min="1" max="${max}" step="${step}" data-phase-field="${key}" value="${esc(value)}"></label>`;
+  const number = (label, key, value, max, step = 1, min = 1) => `<label class="opt"><span>${esc(label)}</span>
+    <input class="input" type="number" min="${min}" max="${max}" step="${step}" data-phase-field="${key}" value="${esc(value)}"></label>`;
+
+  function groupSummary(options, hasNext) {
+    if (!options.smallest) return "Mindestens zwei Spieler je Gruppe erforderlich.";
+    const size = options.smallest === options.largest ? options.smallest : `${options.smallest}–${options.largest}`;
+    const layout = `${options.groups} ${options.groups === 1 ? "Gruppe" : "Gruppen"} mit je ${size} Spielern.`;
+    return hasNext && options.next ? `${layout} Es kommen ${options.next} Spieler in die nächste Phase.` : layout;
+  }
+
+  function groupFields(phase, count, hasNext) {
+    const options = groupOptions(phase, count);
+    const bySize = options.field === "group_size";
+    return `<div class="seg" role="group" aria-label="Gruppenaufteilung">
+      <button type="button" data-act="t-group-by" data-val="size" aria-pressed="${bySize}">Nach Gruppengröße</button>
+      <button type="button" data-act="t-group-by" data-val="count" aria-pressed="${!bySize}">Nach Gruppenanzahl</button></div>
+      ${number(bySize ? "Gruppengröße (höchstens)" : "Gruppenanzahl", options.field,
+        phase[options.field] ?? options.requested, bySize ? BUILDER_MAX : Math.max(1, Math.floor(count / 2)), 1, bySize ? 2 : 1)}
+      <p class="dim" data-group-recommended ${phase[options.field] == null ? "" : "hidden"}>Empfehlung</p>
+      ${number("Weiterkommende je Gruppe", "advance", phase.advance ?? options.advance, Math.max(1, options.smallest))}
+      <p class="dim" data-advance-recommended ${phase.advance == null ? "" : "hidden"}>Empfehlung</p>
+      <p class="dim" data-group-summary aria-live="polite">${groupSummary(options, hasNext)}</p>`;
+  }
 
   function roundFields(phase, count) {
     const rounds = Math.ceil(Math.log2(Math.max(2, count)));
@@ -97,8 +120,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       <p class="dim">${esc(modeTldr(mode, values))}</p>
       ${fields.slice(0, 1).map(optRow).join("")}
       ${number(mode.form_id === "x01" ? "Best of Legs" : "Best of Partien", "best_of", phase.best_of, 39, 2)}
-      ${phase.kind === "groups" ? number("Gruppen", "group_count", phase.group_count, BUILDER_MAX / 2)
-        + number("Weiterkommende je Gruppe", "advance", phase.advance, BUILDER_MAX)
+      ${phase.kind === "groups" ? groupFields(phase, count, i < T.form.phases.length - 1)
         : `<details data-phase-rounds ${phase.roundsOpen ? "open" : ""}><summary>Best of je Runde</summary><div data-round-fields>
           ${roundFields(phase, count)}</div></details>`}
       ${fields.length > 1 ? `<details data-phase-more ${phase.more ? "open" : ""}><summary>Weitere Optionen</summary>${fields.slice(1).map(optRow).join("")}</details>` : ""}</section>`;
@@ -114,7 +136,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     let count = f.entries.length;
     const phaseMarkup = f.phases.map((phase, i) => {
       const markup = drawPhase(phase, i, count);
-      if (phase.kind === "groups") count = groupedCount(phase);
+      if (phase.kind === "groups") count = groupOptions(phase, count).next;
       return markup;
     }).join("");
     setHTML(view, `<div class="page" data-turnier="neu">${head("Neues Turnier")}
@@ -132,7 +154,8 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
         <div class="opt mt"><span>Setzliste</span><div class="seg" role="group" aria-label="Setzliste">
           <button type="button" data-act="t-seed" data-val="input" aria-pressed="${f.seeding === "input"}">Wie eingegeben</button>
           <button type="button" data-act="t-seed" data-val="random" aria-pressed="${f.seeding === "random"}">Zufällig</button>
-          <button type="button" data-act="t-seed" data-val="profile_average" aria-pressed="${f.seeding === "profile_average"}">Profil-Average</button></div></div></section>
+          <button type="button" data-act="t-seed" data-val="profile_average" aria-pressed="${f.seeding === "profile_average"}">Profil-Average</button></div></div>
+        ${info("Regeln zur Setzliste", drawRules)}</section>
       <h2 class="mt">Spielphasen</h2>${phaseMarkup}
       <div class="acts tacts"><button type="button" class="btn" data-act="t-add-group">${ico("plus")} Gruppenphase</button>
         ${f.phases.some((phase) => phase.kind === "knockout") ? "" : `<button type="button" class="btn" data-act="t-add-knockout">${ico("plus")} K.-o.-Phase</button>`}</div>
@@ -177,6 +200,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     const decision = data.pairings.find((p) => p.pair_id === data.next_tiebreak_id);
     setHTML(view, `<div class="page" data-turnier="baum" data-tid="${esc(data.tournament_id)}">${head(data.phases ? "Turnier" : "Turnierbaum")}
       <p class="dim">${esc(data.mode_name)} · ${data.participants.length} Teilnehmer</p>
+      ${data.phases ? info("Regeln zur Setzliste", `${drawRules}${data.seed == null ? "" : ` Seed dieses Turniers: ${esc(data.seed)}.`}`) : ""}
       ${top.text ? `<p class="tbanner ${top.tone}" role="status">${top.tone === "ok" ? ico("check") : ico("warn")} ${esc(top.text)}</p>` : ""}
       ${data.status === "finished" && !data.winner ? '<p class="tbanner" role="status">Turnier beendet</p>' : ""}
       <div class="acts tacts">
@@ -197,11 +221,12 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
   function drawGroups(phase, participants, hasNext) {
     const name = (seed) => esc(participants[seed - 1].name);
     const difference = phase.rules.rules_version === "x01-v1" ? "Legdifferenz" : "Partiedifferenz";
-    return phase.groups.map((group) => `<section class="tgroup">
+    const criteria = { difference, direct: "Direkter Vergleich", bull_off: "Ausbullen hat entschieden", bull_off_needed: "Gleichstand: Ausbullen nötig" };
+    return info("Regeln zur Gruppenwertung", groupRules) + phase.groups.map((group) => `<section class="tgroup">
       <table class="final"><caption>Gruppe ${group.number}</caption><thead><tr><th scope="col">Spieler</th>
         <th scope="col" class="num">Spiele</th><th scope="col" class="num">Siege</th><th scope="col" class="num">${difference}</th></tr></thead>
       <tbody>${group.standings.map((row, i) => `<tr><th scope="row">${name(row.seed)}
-        ${row.tied ? '<small class="dim"> · Gleichstand</small>' : ""}
+        ${row.decided_by ? `<small class="dim"> · ${criteria[row.decided_by]}</small>` : ""}
         ${group.complete && (hasNext ? i < phase.advance : i === 0)
           ? `<small class="dim"> · ${hasNext ? "Weiter" : "Gruppensieg"}</small>` : ""}</th>
         <td class="num">${row.played}</td><td class="num">${row.wins}</td><td class="num">${row.leg_difference}</td></tr>`).join("")}</tbody></table>
@@ -274,6 +299,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     if (act === "t-add-profile") f.entries.push({ kind: "profile", id: node.dataset.id });
     if (act === "t-add-guest") f.entries.push({ kind: "guest", name: "" });
     if (act === "t-seed") f.seeding = node.dataset.val;
+    if (act === "t-group-by") phase.groupBy = node.dataset.val;
     if (act === "t-add-knockout") f.phases.push(newPhase("knockout"));
     if (act === "t-add-group") {
       const last = f.phases.findIndex(({ kind }) => kind === "knockout");
@@ -314,10 +340,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       const value = node.validity.badInput ? "?" : node.value;
       if (key.startsWith("round-")) phase.round_best_of[key.slice(6)] = value;
       else phase[key] = value;
-      if (key === "group_count" || key === "advance") {
-        const knockout = f.phases.at(-1), target = $("[data-round-fields]");
-        if (target) setHTML(target, roundFields(knockout, groupedCount(f.phases.at(-2))));
-      }
+      if (key === "group_count" || key === "group_size" || key === "advance") refreshGroupFields();
     } else if (phase && node.dataset.field) {
       const mode = formMode(phase);
       phase.values[mode.rules_version] = { ...phaseValues(phase, mode), [node.dataset.field]: node.value };
@@ -331,6 +354,30 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     const problem = formProblem();
     $("[data-act=t-create]").disabled = Boolean(problem);
     $("#t-problem").textContent = problem;
+  }
+
+  function refreshGroupFields() {
+    const { entries, phases } = T.form;
+    let count = entries.length;
+    for (const section of view.querySelectorAll("[data-phase]")) {
+      const i = Number(section.dataset.phase);
+      const phase = phases[i];
+      if (phase.kind === "knockout") {
+        setHTML(section.querySelector("[data-round-fields]"), roundFields(phase, count));
+        continue;
+      }
+      const options = groupOptions(phase, count);
+      const group = section.querySelector(`[data-phase-field="${options.field}"]`);
+      const advance = section.querySelector('[data-phase-field="advance"]');
+      if (options.field === "group_count") group.max = Math.max(1, Math.floor(count / 2));
+      advance.max = Math.max(1, options.smallest);
+      if (phase[options.field] == null) group.value = options.requested;
+      if (phase.advance == null) advance.value = options.advance;
+      section.querySelector("[data-group-recommended]").hidden = phase[options.field] != null;
+      section.querySelector("[data-advance-recommended]").hidden = phase.advance != null;
+      section.querySelector("[data-group-summary]").textContent = groupSummary(options, i < phases.length - 1);
+      count = options.next;
+    }
   }
 
   function rememberDetails() {

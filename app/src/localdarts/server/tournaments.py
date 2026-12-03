@@ -46,6 +46,7 @@ class Knockout(PhaseOptions):
 class Groups(PhaseOptions):
     kind: Literal["groups"]
     group_count: int = 1
+    group_size: Annotated[int, Field(ge=2, le=16)] | None = None
     advance: int = 1
 
 
@@ -90,7 +91,18 @@ class NewTournament(_Body):
     def phase_data(self) -> list[dict] | None:
         if self.phases is None:
             return None
-        return [phase.model_dump() | {"rules": rule_data(phase.rules)} for phase in self.phases]
+        count = len(self.participants)
+        phases = []
+        for phase in self.phases:
+            data = phase.model_dump(exclude_none=True) | {"rules": rule_data(phase.rules)}
+            if isinstance(phase, Groups):
+                if "group_size" in phase.model_fields_set:
+                    if phase.group_size is None or "group_count" in phase.model_fields_set:
+                        raise ValueError("Gruppengröße oder Gruppenanzahl angeben")
+                    data["group_count"] = (count + phase.group_size - 1) // phase.group_size
+                count = data["group_count"] * phase.advance
+            phases.append(data)
+        return phases
 
     def slots(self) -> list:
         return [

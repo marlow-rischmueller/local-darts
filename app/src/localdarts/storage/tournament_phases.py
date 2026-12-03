@@ -25,6 +25,7 @@ def group_standings(seeds, games):
     by_score = defaultdict(list)
     for row in rows.values():
         by_score[row["wins"], row["leg_difference"]].append(row["seed"])
+    win_counts = Counter(row["wins"] for row in rows.values())
     clashes = []
     ordered = []
     for score in sorted(by_score, reverse=True):
@@ -35,6 +36,11 @@ def group_standings(seeds, games):
             ranks[direct[seed]].append(seed)
         for rank in sorted(ranks, reverse=True):
             tied = ranks[rank]
+            for seed in tied:
+                if len(ranks) > 1:
+                    rows[seed]["decided_by"] = "direct"
+                elif len(cohort) == 1 and win_counts[score[0]] > 1:
+                    rows[seed]["decided_by"] = "difference"
             ordered.extend(rows[seed] for seed in tied)
             if len(tied) > 1:
                 clashes.append(tied)
@@ -124,10 +130,15 @@ class Phase:
 
     def round_robin(self):
         count = self.spec["group_count"]
+        groups = [self.entrants[index::count] for index in range(count)]
+        if self.setup.get("snake"):
+            groups = [[] for _ in range(count)]
+            for position, seed in enumerate(self.entrants):
+                row, column = divmod(position, count)
+                groups[column if row % 2 == 0 else count - 1 - column].append(seed)
         pair_number = 0
         complete = True
-        for index in range(count):
-            seeds = self.entrants[index::count]
+        for index, seeds in enumerate(groups):
             games = []
             for pair in combinations(seeds, 2):
                 pair_number += 1
@@ -147,11 +158,13 @@ class Phase:
                     start = next(i for i, row in enumerate(standings) if row["seed"] in ranks)
                     end = start + len(tied)
                     standings[start:end] = sorted(standings[start:end], key=lambda row: ranks[row["seed"]])
+                    for row in standings[start:end]:
+                        row["decided_by"] = "bull_off"
                 else:
                     pending = True
                     for row in standings:
                         if row["seed"] in tied:
-                            row["tied"] = True
+                            row.update(tied=True, decided_by="bull_off_needed")
             if pending:
                 complete = False
                 continue
