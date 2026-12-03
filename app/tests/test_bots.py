@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from helpers import driver
 from localdarts.game import InRule, OutRule, parse_segment
 
 LEVELS = tuple(range(20, 101, 10))
@@ -54,6 +55,58 @@ def test_bot_aims_at_first_checkout_dart_or_fallback(monkeypatch, rest, slot, in
     monkeypatch.setattr(random.Random, "gauss", lambda self, mu, sigma: mu)
     segment, _ = throw(7, 100, 1, slot, rest, in_rule, in_open, out_rule)
     assert segment == parse_segment(target)
+
+
+@pytest.mark.parametrize("start, targets", [
+    (2, ("D1", "D1", "D1", "D1")),
+    (3, ("D20", "T1", "S1", "S1")),
+    (4, ("D2", "D2", "D2", "D2")),
+    (40, ("D20", "D20", "D20", "D20")),
+    (41, ("D19", "D20", "T13", "S1")),
+])
+def test_bot_aim_at_small_start(monkeypatch, start, targets):
+    from localdarts.bots import throw
+
+    monkeypatch.setattr(random.Random, "gauss", lambda self, mu, sigma: mu)
+    for (in_rule, out_rule), target in zip(SMALL_START_RULES, targets, strict=True):
+        segment, _ = throw(33, 100, 1, 1, start, in_rule, False, out_rule)
+        assert segment.code == target, (start, in_rule, out_rule)
+
+
+SMALL_START_RULES = (
+    (InRule.DOUBLE, OutRule.DOUBLE),
+    (InRule.MASTER, OutRule.STRAIGHT),
+    (InRule.MASTER, OutRule.DOUBLE),
+    (InRule.STRAIGHT, OutRule.DOUBLE),
+)
+
+
+@pytest.mark.parametrize("in_rule, out_rule", SMALL_START_RULES)
+@pytest.mark.parametrize("start", [2, 3, 4, 40, 41])
+def test_level_100_bot_plays_small_start_within_300_darts(start, in_rule, out_rule):
+    from localdarts.bots import throw
+
+    game = driver(start_score=start, in_rule=in_rule, out_rule=out_rule)
+    darts = 0
+    for visit in range(1, 301):
+        for slot in (1, 2, 3):
+            view = game.view
+            segment, _ = throw(33, 100, visit, slot, view.scores["A"], in_rule, view.in_open, out_rule)
+            dart = game.play(segment.code)
+            darts += 1
+            if dart.checkout or dart.bust or darts == 300:
+                break
+        game.advance()
+        if game.view.winner or darts == 300:
+            break
+
+    if start == 3 and out_rule is OutRule.DOUBLE and in_rule is not InRule.STRAIGHT:
+        # D1 lässt den Bust-Rest 1. T1 kann bei Double-Out nicht abschließen.
+        assert game.view.scores == {"A": 3}
+        assert not game.view.in_open
+        assert game.view.winner is None
+    else:
+        assert game.view.winner == "A", f"Kein Checkout nach {darts} Darts"
 
 
 def test_bot_throw_is_deterministic_per_seed_visit_and_slot():
