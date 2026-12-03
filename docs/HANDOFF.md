@@ -686,3 +686,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Zwischenbericht 22 Uhr: `.local/berichte/Zwischenbericht-2026-12-03-22uhr.html`. Nächstes: F3.12c Meilensteine, dann MODE-008.
   Laufend: F3.12c Meilensteine Codex (`feature/milestones`, `.local/worktrees/ms`).
 - 21:38 Codex-5h-Limit (Meilensteine-Session `01a23da0-b292-7813-9d4e-20ca8ea0e1d6`, noch nichts geändert) bis 22:46 → dann `resume`. Inzwischen volle App-Suite mit Elo (`.local/verify-elo/`).
+- Verifikation `95339b9`+ (Elo): **App 3465 bestanden/6 Skip/0 rot, Node 614/614.**
