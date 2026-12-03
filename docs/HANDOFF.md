@@ -606,3 +606,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Auflagen vom Manager umgesetzt `760a869`: stdout→stderr im Fit-Kind + Isolationstest (Gegenprobe rot ohne Fix), BELOW_NORMAL;
   live_calibration/parallel/worker 101 grün). Restrisiko: kein E2E-Test mit echten Prozessen über den Worker. Worktree `v1` noch zu entfernen.
 - Nachtbericht `.local/berichte/Nachtbericht-2026-12-03.html` (12:35). C läuft (Agent `a8e7c8a1800a9851e`), danach Review + Merge + volle Suite.
+- **E-138 (Nutzer, nachmittags 03.12.):** Codex wieder frei (Sol medium), keine neuen Claude-Subagenten nach C. Nächste Schritte: C abschließen
+  (Agent `a8e7c8a1800a9851e`) → Codex-Review C → Tests/Merge → volle Regression → Paket „manuelle Sicherung nie automatisch löschen“ →
+  Flakes untersuchen → X → D → HW3-Vorbereitung.
