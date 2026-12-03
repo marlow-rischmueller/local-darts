@@ -68,6 +68,16 @@ def _finish_order(out_rule: OutRule) -> tuple[Segment, ...]:
     return _ORDER
 
 
+def opening_checkout(rest: int, in_rule: InRule, out_rule: OutRule) -> Segment | None:
+    """Ein Feld, das den Eingang öffnet und zugleich das Leg beendet."""
+    if rest > 60:
+        return None
+    return next(
+        (segment for segment in _finish_order(out_rule) if segment.points == rest and in_rule.accepts(segment)),
+        None,
+    )
+
+
 @lru_cache(maxsize=None)
 def _finals(out_rule: OutRule) -> dict[int, tuple[int, Segment]]:
     """Punktwert -> (Rang, bestes zulässiges Abschlussfeld)."""
