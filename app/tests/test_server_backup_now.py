@@ -7,7 +7,8 @@ import shutil
 from threading import Event
 from types import SimpleNamespace
 
-from localdarts.storage import backup
+from localdarts.server.backups import Backups
+from localdarts.storage import EventStore, backup
 from test_server_backups import Clock, generation, generations, settings, start, wait_for  # noqa: F401
 from test_server_support import SAME, dart, new_match, ok
 
@@ -34,15 +35,31 @@ def test_manual_backup_creates_verified_generation_and_is_listed(settings):
         assert (saved / "files/calibration/active/S15/board.json").read_text() == "S15"
         listing = client.get("/api/backups").json()["generations"]
         assert body["name"] in [g["name"] for g in listing]
-        # Bestehende Rotation 7/4/3: je Tag bleibt die neueste gültige Generation; die ältere desselben Tages
-        # wird erst nach erfolgreicher Prüfung der neuen entfernt.
-        assert generations(settings) == [saved]
+        # Die Start-Sicherung belegt den Tagesplatz, die manuelle bleibt zusätzlich erhalten.
+        assert generations(settings) == [initial, saved]
         assert client.get("/api/health").json()["backup_failed"] is False
         assert tmp_dirs(settings) == []
         # Ohne Sicherheitskopf (CSRF-Schutz wie alle schreibenden Endpunkte) keine Sicherung.
         assert client.post(NOW, json={}).status_code in (403, 400)
         # Die bestehende Liste bleibt nur lesend.
         assert client.post("/api/backups", headers=SAME, json={}).status_code == 405
+
+
+def test_run_now_keeps_all_manual_backups_across_days(settings):
+    clock = Clock()
+    runner = Backups(settings, clock)
+    EventStore(runner.database).close()
+    saved = []
+
+    for day in range(10):
+        if day:
+            clock.now += timedelta(days=1)
+        saved.append(runner.run_now().path)
+    saved.append(runner.run_now().path)  # auch bei exakter Zeitkollision
+
+    assert generations(settings) == saved
+    assert all(backup.verify_backup(path).ok for path in saved)
+    assert [entry.reason for entry in backup.list_backups(runner.directory).valid] == ["manual"] * len(saved)
 
 
 def test_manual_backup_refused_while_a_run_is_in_progress(settings, monkeypatch):
