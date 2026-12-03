@@ -531,8 +531,10 @@ def test_bkp_002_p_pre_update_generation_is_protected(tmp_path):
 
 def test_rotation_keeps_old_manual_backup_outside_all_windows(tmp_path):
     bdir, scheduled = daily_generations(tmp_path, 20, datetime(2026, 10, 10, 3))
-    manual = make_backup(tmp_path, bdir, db=small_db(tmp_path), now=datetime(2026, 1, 5, 3),
-                         reason="manual")
+    db = live_db(tmp_path, "small")
+    for month in (8, 9):
+        create_backup(db, bdir, now=datetime(2026, month, 20, 3))
+    manual = create_backup(db, bdir, now=datetime(2026, 1, 5, 3), reason="manual")
     before = tree_bytes(manual.path)
 
     result = rotate_backups(bdir, RotationPolicy(), now=NOW)
@@ -746,7 +748,7 @@ def test_sys_06_overwrite_default_safety_dir_is_backup_dir(tmp_path):
 def test_restore_refuses_to_replace_manual_backup(tmp_path, location):
     source = make_backup(tmp_path, extra_files=extras(tmp_path))
     target = tmp_path / "target"
-    manual = make_backup(tmp_path, target / location, reason="manual")
+    manual = make_backup(tmp_path, target / location, db=live_db(tmp_path, "small"), reason="manual")
     if location == ".":
         target = manual.path
     else:
@@ -763,12 +765,13 @@ def test_restore_refuses_to_replace_manual_backup(tmp_path, location):
 
 def test_restore_cli_refuses_manual_target_before_creating_lock_file(tmp_path):
     source = make_backup(tmp_path)
-    target = make_backup(tmp_path, reason="manual").path
+    target = make_backup(tmp_path, db=live_db(tmp_path, "small"), reason="manual").path
     before = tree_bytes(target)
 
     result = subprocess.run(
         [sys.executable, "-m", "localdarts.storage.restore", "--data-dir", str(target),
          str(source.path), "--overwrite"], capture_output=True, timeout=30,
+        env={**os.environ, "PYTHONPATH": str(Path(backup_module.__file__).parents[2])},
     )
 
     assert result.returncode == 1, result.stdout
@@ -781,7 +784,7 @@ def test_restore_leaves_existing_staging_directory_with_manual_backup(tmp_path, 
     target = tmp_path / "target"
     token = backup_module.uuid.uuid4()
     staging = target / f".restore-new-{token.hex}"
-    manual = make_backup(tmp_path, staging, reason="manual")
+    manual = make_backup(tmp_path, staging, db=live_db(tmp_path, "small"), reason="manual")
     before = tree_bytes(target)
     monkeypatch.setattr(backup_module.uuid, "uuid4", lambda: token)
 
