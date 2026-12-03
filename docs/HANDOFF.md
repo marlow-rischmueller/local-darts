@@ -627,3 +627,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Regel; > 20 als Nutzerfrage). Nachbesserung Codex (frisch, Sol medium) `.local/prompts/c-fix-1.md`, Log `.local/reviews/c-fix-1.*`. Danach Review 2 (letzte Runde).
 - **C gemergt `cb8b8f5`** nach Codex-Fix (`01a23bca-29c9-73a1-a747-85ff59c06df9`, 506 Py/598 Node/38 Edge) und Review 2 FREIGABE
   (`01a23bd6-e830-7581-8d1e-8c0e76583025`). Worktrees v1/f310c entfernt. Nächster Schritt: volle Regression `cb8b8f5` allein (`.local/verify-cb8b8f5/`).
+- Regression `cb8b8f5` App-Suite allein: **3239 bestanden, 6 Skip, 3 rot** = Replay-/Export-Prüfsummen (linear, determinism, x01_compat). Ursache C:
+  `player_order` in jedem Spielstand → Ausgabe nicht mehr byte-gleich. Manager-Fix `ffa9803`: nur ausgeben, wenn Namen JS-Ganzzahlschlüssel sind (nur
+  dann ordnet JS um). 81 grün (Guards + large_lineups + purity), Node logic 33. Die zwei früheren Flakes waren in diesem Lauf grün.
+  Node 598? siehe `.local/verify-cb8b8f5/node.txt`; Vision läuft. Killer-Hilfe/Regelblatt final 20 (Nutzer); manuelle Sicherungen rotieren nicht (Nutzer).
