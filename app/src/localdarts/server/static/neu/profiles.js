@@ -29,6 +29,28 @@ const kpi = (value, label, key = "") => `<div class="kpi"${key ? ` data-kpi="${k
 const rate = (v) => metricText(v, "Anteil 0-1");
 const n = (v) => metricText(v, "");
 
+const eloValue = (elo) => elo ? `${n(elo.value)}${elo.provisional ? " (vorläufig)" : ""}` : "–";
+const eloRow = (profiles) => profiles.some((p) => p.elo)
+  ? `<tr data-metric="elo"><td>X01-Elo (insgesamt)</td>${profiles.map((p) => `<td>${eloValue(p.elo)}</td>`).join("")}</tr>` : "";
+
+function eloMarkup(elo) {
+  if (!elo) return "";
+  const axis = { x: "Gewertete Partie (Nr.)", y: "X01-Elo (Punkte)", by_match: true };
+  return `<section class="mt" id="profile-elo"><h3>X01-Elo (insgesamt)</h3>
+    ${kpi(n(elo.value), `${elo.matches} ${elo.matches === 1 ? "gewertete Partie" : "gewertete Partien"}${elo.provisional ? " · vorläufig" : ""}`)}
+    ${elo.matches ? lineChart([{ name: "", points: elo.points }], axis) : '<p class="empty">Noch keine gewerteten X01-Partien.</p>'}
+    <details><summary>Wie wird die Spielstärke berechnet?</summary>
+      <p>Jedes Profil startet bei 1000 Punkten. Es zählen beendete X01-Partien mit mindestens zwei Seiten,
+        ausschließlich mit Profilspielern und ohne Testmodus. Korrekturen aktualisieren den gesamten Verlauf.</p>
+      <p>Der Sieger liegt vorn. Danach entscheiden gewonnene Sets, gewonnene Legs und der kleinste Anteil
+        der Restpunkte am Startwert. Bei Gleichstand zählt ein Unentschieden. Für jede Paarung gibt es
+        1 Punkt für Sieg, ½ für Gleichstand und 0 für Niederlage. Davon wird der erwartete Wert abgezogen.
+        Wer gegen stärkere Gegner gewinnt, gewinnt mehr Elo-Punkte.</p>
+      <p>Der Durchschnitt dieser Abweichungen wird mit 40 für die ersten zehn Partien, danach mit 32
+        multipliziert. Im Team zählt der mittlere Elo-Wert und die Änderung wird auf die Mitglieder verteilt.</p>
+    </details></section>`;
+}
+
 function profileMarkup(stats) {
   const ext = stats.extended ?? {};
   const x01 = stats.modes?.["x01-v1"]?.metrics ?? {};
@@ -62,14 +84,19 @@ function profileMarkup(stats) {
 }
 
 function h2hMarkup(h) {
-  if (h.message || !h.matches?.total) return `<p class="empty">${esc(h.message || "Noch keine gemeinsamen Spiele im Zeitraum")}.</p>`.replace("..", ".");
   const a = h.a.name, b = h.b.name;
+  const table = `<thead><tr><th>Kennzahl</th><th>${esc(a)}</th><th>${esc(b)}</th></tr></thead>`;
+  const elo = eloRow([h.a, h.b]);
+  if (h.message || !h.matches?.total) {
+    return `${elo ? `<table>${table}<tbody>${elo}</tbody></table>` : ""}
+      <p class="empty">${esc(h.message || "Noch keine gemeinsamen Spiele im Zeitraum")}.</p>`;
+  }
   const st = h.statistics ?? {};
   const row = (label, key, unit = "") => `<tr><td>${esc(label)}</td><td>${metricText(st.a?.[key], unit)}</td><td>${metricText(st.b?.[key], unit)}</td></tr>`;
   return `<div class="kpis" id="h2h-score">${kpi(`${n(h.matches.a_wins)} : ${n(h.matches.b_wins)}`, `Siege ${a} : ${b}`, "h2h-wins")}
       ${h.legs ? kpi(`${n(h.legs.a)} : ${n(h.legs.b)}`, "Legs") : ""}${h.sets ? kpi(`${n(h.sets.a)} : ${n(h.sets.b)}`, "Sets") : ""}
       ${kpi(n(h.matches.total), "Gemeinsame Spiele")}</div>
-    <table><thead><tr><th>Kennzahl</th><th>${esc(a)}</th><th>${esc(b)}</th></tr></thead><tbody>
+    <table>${table}<tbody>${elo}
       ${row("3-Dart-Average (Punkte)", "average")}${row("First-9-Average (Punkte)", "first9_average")}${row("Darts", "darts")}
       ${row("140+", "count_140_plus")}${row("180er", "count_180")}${row("Höchstes Finish (Punkte)", "highest_finish")}</tbody></table>
     <h3 class="mt">Average je gemeinsamem Spiel</h3>
@@ -82,6 +109,7 @@ function compareMarkup(c) {
   const rows = compareRows(c);
   const names = c.profiles.map((p) => p.name);
   return `<div class="tablewrap"><table id="compare-table"><thead><tr><th>Kennzahl</th>${names.map((x) => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>
+      ${eloRow(c.profiles)}
       ${rows.map((r) => `<tr data-metric="${esc(r.key)}"><td>${esc(r.label)}${r.unit && !["Anteil 0-1", "Aufnahmen"].includes(r.unit) ? ` <span class="dim">(${esc(r.unit)})</span>` : ""}</td>
         ${r.cells.map((cell) => `<td${cell.best ? ' class="best"' : ""}>${esc(cell.text)}${cell.best ? '<span class="sr"> (bester Wert)</span> ★' : ""}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
     <p class="dim">★ = bester Wert. Werte nur aus beendeten Spielen; „–“ = keine Daten.</p>
@@ -141,7 +169,8 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
     const s = await api("GET", `/api/profiles/${q(current.profile_id)}/stats?${periodParam(P.period)}`);
     const box = $("#profile-stats");
     trainingData = s.code === 200 ? s.data.training : null;
-    if (box) setHTML(box, s.code === 200 ? profileMarkup(s.data) + trainingMarkup(trainingRows(s.data.training, modes)) : '<p class="notice mt">Statistik konnte nicht geladen werden.</p>');
+    if (box) setHTML(box, s.code === 200 ? profileMarkup(s.data) + eloMarkup(s.data.elo) + trainingMarkup(trainingRows(s.data.training, modes))
+      : '<p class="notice mt">Statistik konnte nicht geladen werden.</p>');
     if (s.code === 200 && opened) { for (const v of opened) box?.querySelector(`[data-goal-mode="${v}"]`)?.setAttribute("open", ""); if (opened.size) $("#training-goals")?.setAttribute("open", ""); }
   };
   const loadH2H = async () => {

@@ -302,6 +302,11 @@ def test_profiles_statistics_compare_and_h2h(page, server):
     assert "3-Dart-Average (Punkte)" in chart and "Spiel (Datum)" in chart
     assert page.js("document.querySelector('[data-kpi=h2h-wins] b').textContent") == "1 : 1"
     assert page.js("document.querySelectorAll('#h2h svg.chart .legend .series').length") == 2
+    assert "2 gewertete Partien · vorläufig" in page.js("document.querySelector('#profile-elo').textContent")
+    assert page.js("!!document.querySelector('#profile-elo svg polyline')")
+    page.click("#profile-elo summary")
+    assert "1000" in page.js("document.querySelector('#profile-elo details p').innerText")
+    assert page.js("document.querySelector('#h2h [data-metric=elo]').textContent.includes('vorläufig')")
     # Zeitraum: neue Abfrage mit period=7d für Profil und H2H.
     page.click("[data-period='7d']")
     page.wait("window.__gets.some((u) => u.includes('/stats?period=7d')) && window.__gets.some((u) => u.includes('/api/stats/h2h') && u.includes('period=7d'))", "7 Tage geladen")
@@ -322,6 +327,7 @@ def test_profiles_statistics_compare_and_h2h(page, server):
     assert head[1:] == ["Anna", "Ben"], head
     assert page.js("document.querySelector('#compare-table tr[data-metric=average] td.best')?.textContent.includes('105,33')")
     assert page.js("!!document.querySelector('#compare svg.chart')")
+    assert page.js("document.querySelector('#compare [data-metric=elo]').textContent.includes('X01-Elo')")
     no_errors(page)
 
 
