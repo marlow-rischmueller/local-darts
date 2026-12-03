@@ -484,7 +484,7 @@ export function tournamentProblem(entries, min = TOURNAMENT_MIN, max = TOURNAMEN
 }
 
 export const BUILDER_MIN = 3;
-export const BUILDER_MAX = 100;
+export const BUILDER_MAX = 16;
 const validTournamentBestOf = (value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 39 && Number(value) % 2 === 1;
 
 export function builderProblem(entries, phases) {

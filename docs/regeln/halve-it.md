@@ -4,7 +4,7 @@ Regelversion `halve-it-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); 
 
 ## Ablauf und Wertung
 
-- Der Modus unterstützt 1 bis 100 Einzelspieler (F3.11 C). Teams und Bots sind ausgeschlossen.
+- Der Modus unterstützt 1 bis 16 Einzelspieler (F3.11 C). Teams und Bots sind ausgeschlossen.
 - Alle starten mit 40 Punkten. Die feste Zielfolge lautet **20, 16, Double, 17, Triple, 18, Bull, 19**. Jeder Spieler hat eine Aufnahme mit bis zu drei Darts je Ziel. Nach Bestätigung wechselt der Spieler. Nach dem letzten Spieler beginnt das nächste Ziel.
 - Auf ein Zahlenziel zählen alle Ringe der Zahl. Auf Double zählen alle Doppel einschließlich D25, auf Triple alle Dreifachen. Auf Bull zählen S25 und D25. Jeder Treffer addiert seinen Feldwert.
 - Bei Bestätigung ohne Zieltreffer halbiert sich der Stand einmal und wird abgerundet. Das gilt auch bei leeren Aufnahmen. Falsche Felder und MISS zählen 0. Bei einem Stand von 0 bleiben Fehlaufnahmen bei 0. Der nächste Treffer addiert wieder Punkte.

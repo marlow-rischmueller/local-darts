@@ -2,7 +2,7 @@
 
 Regelblatt vom 02.12.2026 (E-133), fortgeschrieben für den Turnier-Baukasten D1 (E-129 und E-132).
 
-Öffne **Turnier → Neues Turnier** in der neuen Oberfläche unter `/neu`. Wähle 3 bis 100 Profile oder Gäste
+Öffne **Turnier → Neues Turnier** in der neuen Oberfläche unter `/neu`. Wähle 3 bis 16 Profile oder Gäste
 mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Profile beim Anlegen.
 
 ## Setzliste und Phasen

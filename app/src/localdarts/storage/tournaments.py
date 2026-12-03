@@ -266,7 +266,7 @@ def check_tournaments(conn, version, results: dict[str, TournamentResult]) -> li
                 )
                 for place in participants
             )
-            if (not (3 <= len(names) <= 100 if phases is not None else 4 <= len(names) <= 8) or empty_name
+            if (not (3 <= len(names) <= 16 if phases is not None else 4 <= len(names) <= 8) or empty_name
                     or len(set(names)) != len(names) or len(set(ids)) != len(ids) or set(ids) - profile_ids):
                 raise ValueError("ungültige Teilnehmerliste oder fehlendes Profil")
             if seed is not None and (type(seed) is not int or not 0 <= seed < SEED_LIMIT):

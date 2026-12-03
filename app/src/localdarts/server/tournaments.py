@@ -50,7 +50,7 @@ class Groups(PhaseOptions):
 
 
 class NewTournament(_Body):
-    participants: Annotated[list[Guest | Profile], Field(min_length=3, max_length=100)]
+    participants: Annotated[list[Guest | Profile], Field(min_length=3, max_length=16)]
     rules: dict | None = None
     phases: list[Annotated[Knockout | Groups, Field(discriminator="kind")]] | None = None
     seeding: Literal["input", "random", "profile_average"] = "input"

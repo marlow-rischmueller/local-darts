@@ -91,11 +91,11 @@ def test_start_twelve_with_order_and_removable_places(page, server, method):
 @pytest.mark.parametrize("width,height,factor,mobile", ((1920, 1080, 1, False), (390, 844, 3, True)))
 @pytest.mark.parametrize("mode", ("x01-v1", "cricket-standard-v1"))
 def test_large_game_view_keeps_turn_cards_visible_and_scrolls(page, server, width, height, factor, mobile, mode):
-    players = names(20)
+    players = names(16)
     state = call(server, "POST", "/api/matches", {"players": players, "rules_version": mode})
     viewport(page, width, height, factor, mobile)
     page.goto(f"{server}/?match={state['match_id']}")
-    page.wait("document.querySelectorAll('#players .card').length === 20")
+    page.wait("document.querySelectorAll('#players .card').length === 16")
     assert json.loads(page.js(CHECK)) == []
     assert page.js("""(() => {
       const box = document.querySelector('#players'), queue = box.querySelector('.next-players');

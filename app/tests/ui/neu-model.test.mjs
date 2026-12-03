@@ -158,13 +158,13 @@ test("Teams: bis 4 Teams zu je 2, Startanfrage mit Plätzen, Konfiguration rundl
 });
 
 test("F3.11 C: Höchstzahl je Modus wie der Server, mit Bot/Ghost 4, Teams 8", () => {
-  const big = { ...X01, max_players: 100 };
+  const big = { ...X01, max_players: 16 };
   const guests = (n) => Array.from({ length: n }, (_, i) => ({ kind: "guest", name: `G${i}` }));
-  assert.equal(maxPlayers(false, big), 100);
+  assert.equal(maxPlayers(false, big), 16);
   assert.equal(maxPlayers(true, big), 8);
   assert.equal(maxPlayers(false, X01), 4);
-  assert.equal(lineupProblem(guests(100), big), "");
-  assert.match(lineupProblem(guests(101), big), /Höchstens 100 Spieler\./);
+  assert.equal(lineupProblem(guests(16), big), "");
+  assert.match(lineupProblem(guests(17), big), /Höchstens 16 Spieler\./);
   assert.match(lineupProblem([...guests(4), { kind: "bot", level: 50 }], big), /Höchstens 4 Spieler mit Bot oder Ghost/);
   assert.equal(lineupProblem([...guests(3), { kind: "bot", level: 50 }], big), "");
 });

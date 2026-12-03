@@ -6,12 +6,10 @@ from dataclasses import dataclass
 
 from .dart import parse_segment
 from .events import FrozenMapping, freeze, thaw
-from .modes.base import ModeSpec, SLOTS_PER_VISIT
+from .modes.base import MAX_PLAYERS, ModeSpec, SLOTS_PER_VISIT
 from .modes.registry import DEFAULT_MODE, mode_for
 from .modes.x01 import START_SCORE_FIELD, START_SCORES, InRule, OutRule  # bisherige öffentliche Importe
 
-# F3.11 C (E-129): technische Obergrenze als Eingabeschutz; die Höchstzahl je Modus steht in ModeSpec.max_players.
-MAX_PLAYERS = 100
 MAX_BOT_PLAYERS = 4  # Partien mit Bot oder Ghost behalten ihre bisherige Grenze.
 MAX_TEAMS = 4
 MAX_TEAM_SIZE = 2

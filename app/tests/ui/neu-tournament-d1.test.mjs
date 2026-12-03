@@ -21,7 +21,9 @@ test("Turnier-Baukasten sendet unabhängige Phasen und Setzliste", () => {
 test("Baukasten prüft Teilnehmergrenzen, Phasen und Best of", () => {
   assert.equal(builderProblem(entries, phases), "");
   assert.match(builderProblem(entries.slice(1), phases), /mindestens 3/);
-  assert.match(builderProblem(Array.from({ length: 101 }, (_, i) => ({ kind: "guest", name: String(i) })), phases), /Höchstens 100/);
+  const full = Array.from({ length: 16 }, (_, i) => ({ kind: "guest", name: String(i) }));
+  assert.equal(builderProblem(full, phases), "");
+  assert.match(builderProblem([...full, { kind: "guest", name: "17" }], phases), /Höchstens 16/);
   assert.match(builderProblem(entries, []), /Phase/);
   assert.match(builderProblem(entries, [{ ...phases[1], best_of: "2" }]), /ungerade/);
 });

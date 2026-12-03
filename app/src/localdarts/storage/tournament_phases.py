@@ -9,7 +9,7 @@ from localdarts.game.modes.registry import mode_for
 from .store import CorruptDatabaseError
 
 
-_PHASE_STRIDE = 10_000  # höchstens 4.950 Gruppenspiele; Ausbullen beginnt bei 5.001
+_PHASE_STRIDE = 10_000  # höchstens 120 Gruppenspiele; Ausbullen beginnt bei 5.001
 
 
 def group_standings(seeds, games):
