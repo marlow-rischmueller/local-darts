@@ -619,3 +619,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Static 63, Node 595 grün; Edge-Läufe der 4 Dateien ausstehend (nach C, seriell).
 - **BK1 gemergt `290fed6`** (Codex impl `01a23bb6-e543-76a2-9a51-6c93d99c44a0` Sol medium; Review frisch: 131 grün, Urteil KEINE FREIGABE wegen
   Rollback auf Alt-Release → Manager: Restrisiko, siehe DECISIONS E-138-Nachtrag). Worktree/Branch entfernt.
+- **C fertig auf Branch** (Claude-Opus `a8e7c8a1800a9851e`, letzter Claude-Subagent nach E-138; HEAD `dc0e9e1`): App ohne Browser 2954/6 Skip,
+  Node 597, Browser seriell 189/1 (neu2 Cricket „Dart 3“, einzeln 9/9), `.local/verify-c/`. Offen zur Nutzerbestätigung: **Killer ab 21 Spielern
+  mit geteilten Doubles** (Manager: vorläufig beibehalten, leicht änderbar). Laufend: Codex-Review C (`.local/reviews/c-review-1.*`, Sol medium).
