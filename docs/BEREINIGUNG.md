@@ -152,3 +152,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 03.12.2026: Worktree/Branch `d1pb` (`feature/d1plusb`, gemergt) entfernt; Restordner (gesperrter `.pytest_cache`) bleibt bis Löschfreigabe.
 - 03.12.2026: Worktree/Branch `d2` (`feature/d2-swiss`, gemergt) entfernt; Restordner ggf. bis Löschfreigabe.
 - 03.12.2026: Worktree/Branch `d3` (`feature/d3-double`, gemergt) entfernt; Restordner ggf. bis Löschfreigabe.
+- 03.12.2026: Worktree/Branch `snd` (`feature/caller`, gemergt) entfernt; Restordner ggf. bis Löschfreigabe.

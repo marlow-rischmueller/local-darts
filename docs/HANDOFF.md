@@ -678,3 +678,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - D3 impl `01a23d5d-9388-7dc0-bf0f-82467ecde302` (`f8ff364`..`f70d845`; Double Elimination + D2-Reste). Review 1 läuft.
 - D3 Review `01a23d67-9ca9-7f33-92df-93e6ab316d9f` **FREIGABE** (2 niedrig → im Caller-Auftrag). Merge. **D-Turnier komplett.** Laufend: F3.12a Punkteansage
   Codex (`feature/caller`, `.local/worktrees/snd`). Volle Suite nach Caller.
+- F3.12a Caller Codex `01a23d6b-1177-7ba0-8f56-69f28df7710b` (`476b9e5`, D3-Reste `24c09e4`, `a498eaa`), Manager-Diff (nur lokale Stimmen, kein Netz,
+  Audio optional mit try/catch), Merge. Volle App-Suite + Node läuft (`.local/verify-caller/`). Nächstes: F3.12b Elo.
