@@ -69,8 +69,8 @@ export function gameStatus(state, vm, live, selection = null) {
   };
 }
 
-export function buildGameView(state, { live = null, config = null, stats = null, selection = null } = {}) {
-  const vm = viewModel(state, null, live, { stats });
+export function buildGameView(state, { live = null, config = null, stats = null, selection = null, canRecaptureEmpty = false } = {}) {
+  const vm = viewModel(state, null, live, { stats, canRecaptureEmpty });
   const best = bestOf(config);
   const display = vm.presentation ?? {};
   const players = vm.players.map((p) => {
