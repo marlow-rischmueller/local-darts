@@ -580,3 +580,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Laufend: **U-Neu Teil 4** (Sonnet `aa589b2b43659fa97`, Worktree `uneu`, Branch `feature/uneu4-oberflaeche`, Basis `cbd4001`: Lücken aus
   Funktionsabgleich – Ausbullen im Verlauf, 800x600, Leerbild-Vorschau im Spiel, Test-Abzeichen, Anzeigeoptionen, Avatar/Ziele,
   Heatmap/Zeiten am Spielende; Abgabe 07:45) und V1. Volle App-Suite auf `cbd4001` läuft allein (`.local/verify-cbd4001/`).
+- Verifikation `cbd4001` volle App-Suite allein (TEMP kurz): **3160 bestanden, 6 Skip, 2 rot = bekannte Edge-Zeitflakes**
+  (`test_keyboard_entry_browser::test_one_five_sends_s15_and_b_and_m`, `test_profile_statistics_browser::test_overview_…`),
+  `.local/verify-cbd4001/full-app.txt`. Status SIMULIERT.
