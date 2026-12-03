@@ -58,7 +58,7 @@ def bind(page, server, mid):
 
 def test_cricket_setup_marks_and_win(page, server):
     open_neu(page, server, "#/setup/cricket-standard")
-    page.wait("!!document.querySelector('[data-setup=cricket-standard]')", "Setup Cricket")
+    page.wait("!!document.querySelector('[data-setup=cricket-standard]')", "Setup Cricket", timeout=30)  # erster Aufruf der Datei: kalter Edge-Start unter Volllast
     assert "Kurzregel" in page.js("document.querySelector('.tldr').textContent")
     assert page.js("!!document.querySelector('.tldr details')")  # ganze Regel einen Tipp entfernt
     for name in ("Anna", "Ben"):
