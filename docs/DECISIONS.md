@@ -910,3 +910,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - **Manuelle Sicherungen:** Entscheidung über Ausnahme von der Rotation bleibt beim Nutzer; **bis dahin dürfen manuell angelegte
   Sicherungen nicht automatisch gelöscht oder überschrieben werden** (Umsetzung als Datenintegritäts-Paket, kritisch).
 - Frühere Entscheidungen (z. B. Autostart) nicht ohne neue sachliche Grundlage wieder aufrollen. `/handoff` löst nur der Nutzer aus.
+- **Nachtrag E-138 BK1 (Manager, 03.12.):** `manual` geschützt in Rotation, Restore und Rückbau, belegt keinen Rotationsplatz; Kollision → Suffix.
+  Codex-Review `bk1-review-1` KEINE FREIGABE wegen Rollback auf eine Release-Version vor BK1 (deren Rotation kennt den Schutz nicht) → vom
+  Manager als Restrisiko akzeptiert (E-96: alter Code nicht änderbar; Update/Rollback-Ablauf zurückgestellt; tritt höchstens beim ersten Rollback
+  über BK1 hinweg auf). Weiteres Restrisiko: Restore-Quelle mit eingebetteter manueller Generation kann nach Abbruch den Rückbau sperren (selten).
+  Manuelle Sicherungen wachsen unbegrenzt; Platzmangel wird beim Sicherungslauf gemeldet. Verworfen: Schutz im Update-Skript (unnötige Komplexität).

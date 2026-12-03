@@ -617,3 +617,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   (2) `test_profile_statistics_browser`: `#overview-profiles` klickt den bis zum Profil-Laden gesperrten `#profiles-open` → früher Klick ging still
   verloren (**kleiner Produktfehler**). Fix: `#overview-profiles` ebenfalls gesperrt bis geladen; Tests (auch profile_training, viewport_matrix) warten.
   Static 63, Node 595 grün; Edge-Läufe der 4 Dateien ausstehend (nach C, seriell).
+- **BK1 gemergt `290fed6`** (Codex impl `01a23bb6-e543-76a2-9a51-6c93d99c44a0` Sol medium; Review frisch: 131 grün, Urteil KEINE FREIGABE wegen
+  Rollback auf Alt-Release → Manager: Restrisiko, siehe DECISIONS E-138-Nachtrag). Worktree/Branch entfernt.

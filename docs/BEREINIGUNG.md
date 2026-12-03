@@ -142,3 +142,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 02.12.: Worktree `.local/worktrees/k1` (venv-Junctions vorher gelöst) und Branch `feature/k1-leerbild-auto` nach Merge `4a49e0e` entfernt.
 - 03.12.: Worktree `.local/worktrees/stat2` (Junctions gelöst) und Branch `feature/stat2-statistik` nach Merge `1b22825` entfernt.
 - 03.12.: Worktree `.local/worktrees/k1b` (Junctions gelöst) und Branch `feature/k1b-folgepunkte` nach Merge `5a5059a` entfernt; Branches `feature/uneu-oberflaeche`, `feature/uneu2-oberflaeche` nach Merge gelöscht (Worktree `uneu` weiter für Teil 3).
+- 03.12.2026: Worktree `.local/worktrees/bk1` und Branch `feature/backup-manual-protect` nach Merge `290fed6` entfernt (venv-Junction vorher gelöst).
