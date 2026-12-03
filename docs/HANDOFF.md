@@ -666,3 +666,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Schema 6). Offen: Anwurf je Partie, Vorlagen → D1+b. Review 1 läuft.
 - D1+ Review 1 `01a23d03-9a64-7a82-a0b5-d6f9ddda8721`: **FREIGABE** (gering: Regeltext Aufgabe bei Serie → Manager korrigiert). Merge **`4494271`**.
   Volle App-Suite läuft (`.local/verify-d1plus/`). Nächstes: D1+b (Anwurf je Partie, Vorlagen), dann D2.
+- Verifikation D1+: App 3371/6 Skip/1 rot (v1-DB-Simulation kannte Schema-6-Tabelle nicht → generisch `tournament%`, `0d48178`), Node 604. Lehre: bei
+  Schemaänderung `tests/test_confirmation_api.py` in den Codex-Testumfang. Laufend: D1+b Codex (`feature/d1plusb`, `.local/worktrees/d1pb`).
