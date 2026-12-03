@@ -487,6 +487,31 @@ export const BUILDER_MIN = 3;
 export const BUILDER_MAX = 16;
 const validTournamentBestOf = (value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 39 && Number(value) % 2 === 1;
 
+export function groupOptions(phase, count) {
+  const bySize = phase.groupBy === "size";
+  const field = bySize ? "group_size" : "group_count";
+  const requested = Number(phase[field] ?? (bySize ? 4 : Math.ceil(count / 4)));
+  const groups = bySize ? Math.ceil(count / requested) : requested;
+  const valid = Number.isInteger(requested) && requested >= (bySize ? 2 : 1)
+    && requested <= BUILDER_MAX && groups >= 1 && groups <= Math.floor(count / 2);
+  const smallest = valid ? Math.floor(count / groups) : 0;
+  let recommended = 1;
+  let best = Infinity;
+  for (let advance = 1; advance <= smallest; advance++) {
+    const total = groups * advance;
+    if (total < 2) continue;
+    const byes = 2 ** Math.ceil(Math.log2(total)) - total;
+    const cost = byes * BUILDER_MAX + Math.abs(advance - 2);
+    if (cost < best) {
+      recommended = advance;
+      best = cost;
+    }
+  }
+  const advance = Number(phase.advance ?? recommended);
+  return { field, requested, groups, smallest, largest: valid ? Math.ceil(count / groups) : 0, advance,
+    next: valid && Number.isInteger(advance) && advance >= 1 && advance <= smallest ? groups * advance : 0 };
+}
+
 export function builderProblem(entries, phases) {
   const problem = tournamentProblem(entries, BUILDER_MIN, BUILDER_MAX);
   if (problem) return problem;
@@ -501,10 +526,8 @@ export function builderProblem(entries, phases) {
       return "Best of muss eine ungerade Zahl von 1 bis 39 sein.";
     }
     if (phase.kind === "groups") {
-      const groups = Number(phase.group_count), advance = Number(phase.advance);
-      if (!Number.isInteger(groups) || !Number.isInteger(advance) || groups < 1 || groups > Math.floor(count / 2)
-        || advance < 1 || advance > Math.floor(count / groups)) return "Bitte Gruppenzahl und Weiterkommende je Gruppe prüfen.";
-      count = groups * advance;
+      count = groupOptions(phase, count).next;
+      if (!count) return "Bitte Gruppenaufteilung und Weiterkommende je Gruppe prüfen.";
     }
   }
   return "";
@@ -522,9 +545,10 @@ export function builderBody(modes, entries, seeding, phases) {
     delete rules.sets_to_win_match;
     const data = { kind: phase.kind, rules, best_of: Number(phase.best_of) };
     if (phase.kind === "groups") {
-      data.group_count = Number(phase.group_count);
-      data.advance = Number(phase.advance);
-      count = data.group_count * data.advance;
+      const options = groupOptions(phase, count);
+      data[options.field] = options.requested;
+      data.advance = options.advance;
+      count = options.next;
     } else {
       const rounds = Math.ceil(Math.log2(count));
       data.round_best_of = Object.fromEntries(Object.entries(phase.round_best_of ?? {})

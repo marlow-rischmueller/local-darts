@@ -130,7 +130,7 @@ def create(conn, slots, rules: dict, seed: int | None, at: float, start_scores=N
         participants.sort(key=lambda place: (place["average"] is None, -(place["average"] or 0)))
     setup = {"participants": participants, "rules": rules, "seed": seed}
     if phases is not None:
-        setup.update(phases=phases, seeding=seeding)
+        setup.update(phases=phases, seeding=seeding, snake=True)
     tournament_id = uuid4().hex
     conn.execute("INSERT INTO tournaments VALUES (?, ?, ?)",
                  (tournament_id, at, json.dumps(setup, ensure_ascii=False, allow_nan=False)))
@@ -206,6 +206,10 @@ def validate_phases(phases, count, starts) -> None:
                 1 <= groups <= count // 2 and 1 <= advance <= count // groups
             ):
                 raise ValueError("Gruppenzahl oder Anzahl Weiterkommender ist ungültig")
+            if "group_size" in phase:
+                size = phase["group_size"]
+                if type(size) is not int or not 2 <= size <= 16 or groups != (count + size - 1) // size:
+                    raise ValueError("Ungültige Gruppengröße")
             count = groups * advance
             if count < 2 and index < len(phases) - 1:
                 raise ValueError("Mindestens zwei Spieler müssen in die nächste Phase weiterkommen")
@@ -280,6 +284,8 @@ def check_tournaments(conn, version, results: dict[str, TournamentResult]) -> li
                         raise ValueError("Handicap ist nur in X01 verfügbar")
                     START_SCORE_FIELD.value(place["start_score"])
             if phases is not None:
+                if "snake" in setup and setup["snake"] is not True:
+                    raise ValueError("Ungültige Gruppenverteilung")
                 seeding = setup["seeding"]
                 if seeding not in ("input", "random", "profile_average") or (seeding == "random") != (seed is not None):
                     raise ValueError("Ungültige Setzliste")
