@@ -55,8 +55,9 @@ from .serialize import state_json, to_json
 from .settings import Settings
 from .shutdown import Shutdown
 from .tournaments import (
-    AbortTournament, NewTournament, StartPairing, WithdrawParticipant, can_reopen_pairing,
-    overview as tournament_overview, phase_match_locked,
+    AbortTournament, NewTournament, StartPairing, StartTournamentMatch, TemplateName, TournamentTemplate,
+    WithdrawParticipant, can_reopen_pairing, load_template, overview as tournament_overview, phase_match_locked,
+    save_template, template_list,
 )
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -179,6 +180,13 @@ class Matches:
     def write_failed(self) -> bool:
         return any(session.write_failed for session in tuple(self._sessions.values()))
 
+    def _confirmed_bull(self, result) -> MatchView:
+        bull = self._view(result.match_id)
+        if (bull is None or bull.rules_version != BULL_OFF or bull.status is not MatchStatus.BEENDET
+                or bull.revision != result.revision):
+            raise HTTPException(409, "bull_off_result_changed")
+        return bull
+
     def create(self, body: NewMatch, *, tournament_match: TournamentMatch | None = None) -> MatchView | JSONResponse:
         match_id = body.match_id or uuid4().hex
         try:
@@ -192,11 +200,7 @@ class Matches:
             # Profilprüfung und Spielstart verwenden denselben Profilstand.
             with self.store.lock:
                 if body.bull_off_result is not None:
-                    result = body.bull_off_result
-                    bull = self._view(result.match_id)
-                    if (bull is None or bull.rules_version != BULL_OFF or bull.status is not MatchStatus.BEENDET
-                            or bull.revision != result.revision):
-                        raise HTTPException(409, "bull_off_result_changed")
+                    self._confirmed_bull(body.bull_off_result)
                 unfinished = None
                 try:
                     if config is None:
@@ -255,19 +259,51 @@ class Matches:
             self.exports.request(match_id)
             return session.state()
 
-    def start_tournament(self, tournament_id: str, pair_id: int, *, bull_off: bool = False) -> MatchView | JSONResponse:
+    def start_tournament(self, tournament_id: str, request: StartPairing, *, tiebreak=False,
+                         starter_bull=False) -> MatchView | JSONResponse:
         # Derselbe Lock wie für Korrektur, Wiederaufnahme und normalen Spielstart.
         with self._lock, self.store.lock:
             bracket = tournament_overview(self.store, tournament_id)
+            pair_id = request.pair_id
             if "phases" not in bracket and pair_id > 7:
                 raise _invalid()
-            key = "next_tiebreak_id" if bull_off else "next_pairing_id"
+            key = "next_tiebreak_id" if tiebreak else "next_pairing_id"
             if bracket.get(key) != pair_id:
                 raise HTTPException(409, "tournament_pairing_unavailable")
             pair = next(row for row in bracket["pairings"] if row["pair_id"] == pair_id)
             seeds = pair["seeds"]
             phase_index, best_of = pair.get("phase_index"), pair.get("best_of", 1)
-            body = NewMatch(**pairing_config(bracket, seeds, phase_index=phase_index, best_of=best_of))
+            needs_bull = pair.get("starter") == "bull_off" and pair["starter_seed"] is None
+            if starter_bull:
+                if not needs_bull:
+                    raise HTTPException(409, "tournament_pairing_unavailable")
+                config = pairing_config(bracket, seeds, phase_index=phase_index, best_of=0)
+                return self.create(NewMatch(rules_version=BULL_OFF, players=config["players"]))
+
+            starter = pair.get("starter_seed")
+            if isinstance(request, StartTournamentMatch):
+                supplied = request.starter_seed
+                result = request.bull_off_result
+                if (supplied is not None and result is not None
+                        or (supplied is None) != (request.expected_seeds is None)
+                        or not needs_bull and (supplied is not None or result is not None)):
+                    raise _invalid()
+                if request.expected_seeds is not None and tuple(request.expected_seeds) != tuple(seeds):
+                    raise HTTPException(409, "tournament_pairing_unavailable")
+                if result is not None:
+                    bull = self._confirmed_bull(result)
+                    names = {bracket["participants"][seed - 1]["name"]: seed for seed in seeds}
+                    if bull.scores.keys() != names.keys() or bull.winner not in names:
+                        raise HTTPException(409, "bull_off_result_changed")
+                    supplied = names[bull.winner]
+                if needs_bull:
+                    if supplied is None:
+                        raise HTTPException(409, "tournament_starter_bull_off_required")
+                    if supplied not in seeds:
+                        raise _invalid()
+                    starter = supplied
+            ordered = seeds[::-1] if starter is not None and starter != seeds[0] else seeds
+            body = NewMatch(**pairing_config(bracket, ordered, phase_index=phase_index, best_of=best_of))
             return self.create(body, tournament_match=TournamentMatch(tournament_id, pair_id, seeds, phase_index, best_of))
 
     def command(self, match_id: str, body, *, binding_conflict: JSONResponse | None = None) -> JSONResponse:
@@ -751,6 +787,33 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             bridge.attach(result.match_id)
         return JSONResponse(state_json(result), 201)
 
+    @app.get("/api/tournament-templates")
+    def list_tournament_templates() -> dict:
+        return {"templates": template_list(store)}
+
+    @app.post("/api/tournament-templates", status_code=201)
+    def create_tournament_template(body: Body) -> dict:
+        template = _parse_body(TournamentTemplate, body)
+        with store.lock:
+            return save_template(store, template)
+
+    @app.get("/api/tournament-templates/{template_id}")
+    def get_tournament_template(template_id: str) -> dict:
+        return {"id": template_id, **load_template(store, template_id).data()}
+
+    @app.patch("/api/tournament-templates/{template_id}")
+    def rename_tournament_template(template_id: str, body: Body) -> dict:
+        name = _parse_body(TemplateName, body).name
+        with store.lock:
+            template = load_template(store, template_id)
+            return save_template(store, template.model_copy(update={"name": name}), template_id)
+
+    @app.delete("/api/tournament-templates/{template_id}", status_code=204)
+    def delete_tournament_template(template_id: str) -> Response:
+        if not store.delete_tournament_template(template_id):
+            raise HTTPException(404, "tournament_template_not_found")
+        return Response(status_code=204)
+
     @app.get("/api/tournaments")
     def list_tournaments() -> dict:
         with store.lock:
@@ -795,13 +858,18 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.post("/api/tournaments/{tournament_id}/start")
     def start_tournament_match(tournament_id: str, body: Body) -> JSONResponse:
+        parsed = _parse_body(StartTournamentMatch, body)
+        return start_bound_match(lambda: matches.start_tournament(tournament_id, parsed))
+
+    @app.post("/api/tournaments/{tournament_id}/starter-bull-off")
+    def start_tournament_starter_bull_off(tournament_id: str, body: Body) -> JSONResponse:
         parsed = _parse_body(StartPairing, body)
-        return start_bound_match(lambda: matches.start_tournament(tournament_id, parsed.pair_id))
+        return start_bound_match(lambda: matches.start_tournament(tournament_id, parsed, starter_bull=True))
 
     @app.post("/api/tournaments/{tournament_id}/bull-off")
     def start_tournament_bull_off(tournament_id: str, body: Body) -> JSONResponse:
         parsed = _parse_body(StartPairing, body)
-        return start_bound_match(lambda: matches.start_tournament(tournament_id, parsed.pair_id, bull_off=True))
+        return start_bound_match(lambda: matches.start_tournament(tournament_id, parsed, tiebreak=True))
 
     @app.post("/api/tournaments/{tournament_id}/abort")
     def abort_tournament(tournament_id: str, body: Body) -> dict:

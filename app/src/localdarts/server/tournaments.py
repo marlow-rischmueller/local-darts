@@ -1,10 +1,12 @@
 """K.-o.-Plan aus Turnieraufstellung und dauerhaft gespeicherten Partieergebnissen."""
 
+import json
 import secrets
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import AfterValidator, Field, StringConstraints, ValidationError, model_validator
 
 from localdarts.game import MatchStatus
 from localdarts.game.config import reject_unfinishable_start
@@ -13,9 +15,11 @@ from localdarts.game.modes.x01 import START_SCORE_FIELD
 from localdarts.profile_fields import validate_profile_id
 from localdarts.storage import CorruptDatabaseError, EventStore
 from localdarts.storage.tournament_phases import overview as phase_overview
-from localdarts.storage.tournaments import SEED_LIMIT, normalize_guest_name, rule_data, validate_phases
+from localdarts.storage.tournaments import (
+    SEED_LIMIT, normalize_guest_name, rule_data, valid_best_of, validate_phase_rules, validate_phases,
+)
 
-from .schemas import _Body, _guest_name
+from .schemas import BullOffResult, _Body, _guest_name
 
 # Setzplatzreihenfolge in den Blättern, von oben nach unten.
 _BRACKETS = {4: (1, 4, 2, 3), 8: (1, 8, 4, 5, 2, 7, 3, 6)}
@@ -36,6 +40,7 @@ class Profile(Participant):
 class PhaseOptions(_Body):
     rules: dict = Field(default_factory=dict)
     best_of: int = 1
+    starter: Literal["seeded", "bull_off", "random"] = "seeded"
 
 
 class Knockout(PhaseOptions):
@@ -46,16 +51,20 @@ class Knockout(PhaseOptions):
 
 class Groups(PhaseOptions):
     kind: Literal["groups"]
-    group_count: int = 1
+    group_count: Annotated[int, Field(ge=1, le=8)] = 1
     group_size: Annotated[int, Field(ge=2, le=16)] | None = None
-    advance: int = 1
+    advance: Annotated[int, Field(ge=1, le=16)] = 1
+
+
+Phase = Annotated[Knockout | Groups, Field(discriminator="kind")]
+Seeding = Literal["input", "random", "profile_average"]
 
 
 class NewTournament(_Body):
     participants: Annotated[list[Guest | Profile], Field(min_length=3, max_length=16)]
     rules: dict | None = None
-    phases: list[Annotated[Knockout | Groups, Field(discriminator="kind")]] | None = None
-    seeding: Literal["input", "random", "profile_average"] = "input"
+    phases: list[Phase] | None = None
+    seeding: Seeding = "input"
     seed: Annotated[int, Field(ge=0, lt=SEED_LIMIT)] | None = None
 
     @model_validator(mode="after")
@@ -96,6 +105,8 @@ class NewTournament(_Body):
         phases = []
         for phase in self.phases:
             data = phase.model_dump(exclude_none=True) | {"rules": rule_data(phase.rules)}
+            if "starter" not in phase.model_fields_set:
+                del data["starter"]
             if isinstance(phase, Groups):
                 if "group_size" in phase.model_fields_set:
                     if phase.group_size is None or "group_count" in phase.model_fields_set:
@@ -122,8 +133,97 @@ class NewTournament(_Body):
                 if place.start_score is not None}
 
 
+class TemplateName(_Body):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class TemplateGroups(Groups):
+    group_by: Literal["size", "count"] | None = None
+
+
+class TournamentTemplate(TemplateName):
+    seeding: Seeding = "input"
+    phases: Annotated[list[Annotated[Knockout | TemplateGroups, Field(discriminator="kind")]], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def validate_phases(self):
+        counts = set(range(3, 17))
+        for index, phase in enumerate(self.phases):
+            validate_phase_rules(phase.model_dump() | {"rules": rule_data(phase.rules)})
+            if isinstance(phase, TemplateGroups):
+                if "group_size" in phase.model_fields_set and (
+                    phase.group_size is None or "group_count" in phase.model_fields_set
+                ):
+                    raise ValueError("Gruppengröße oder Gruppenanzahl angeben")
+                if (phase.group_by == "size" and "group_count" in phase.model_fields_set
+                        or phase.group_by == "count" and "group_size" in phase.model_fields_set):
+                    raise ValueError("Gruppeneinstellung passt nicht zur Einteilung")
+                next_counts = set()
+                size = phase.group_size or 4
+                fixed_count = phase.group_count if "group_count" in phase.model_fields_set else None
+                for count in counts:
+                    groups = fixed_count or (count + size - 1) // size
+                    if groups <= count // 2:
+                        limit = count // groups
+                        advances = (phase.advance,) if "advance" in phase.model_fields_set else range(1, limit + 1)
+                        next_counts.update(groups * advance for advance in advances if advance <= limit)
+                counts = next_counts if index == len(self.phases) - 1 else next_counts - {1}
+                if not counts:
+                    raise ValueError("Gruppenaufteilung passt zu keiner möglichen Teilnehmerzahl")
+            elif index != len(self.phases) - 1 or any(
+                key not in ("1", "2", "3", "4") or not valid_best_of(value)
+                for key, value in phase.round_best_of.items()
+            ):
+                raise ValueError("Ungültige K.-o.-Phase oder Rundenvorgabe")
+        return self
+
+    def data(self):
+        # Fehlende Gruppenwerte bleiben Empfehlungen für die spätere Teilnehmerzahl.
+        return {
+            "name": self.name, "seeding": self.seeding,
+            "phases": [phase.model_dump(exclude_unset=True) | {"rules": rule_data(phase.rules)}
+                       for phase in self.phases],
+        }
+
+
+def template_list(store):
+    items = []
+    for template_id, raw in store.tournament_template_rows():
+        try:
+            name = TemplateName(name=json.loads(raw)["name"]).name
+        except (ValueError, KeyError, TypeError):
+            name = "Ungültige Vorlage"
+        items.append({"id": template_id, "name": name})
+    return sorted(items, key=lambda item: (item["name"].casefold(), item["id"]))
+
+
+def load_template(store, template_id):
+    raw = store.tournament_template_json(template_id)
+    if raw is None:
+        raise HTTPException(404, "tournament_template_not_found")
+    try:
+        return TournamentTemplate.model_validate_json(raw)
+    except ValidationError:
+        raise HTTPException(422, "invalid_tournament_template") from None
+
+
+def save_template(store, template, template_id=None):
+    if any(item["name"].casefold() == template.name.casefold() and item["id"] != template_id
+           for item in template_list(store)):
+        raise HTTPException(409, "tournament_template_name_exists")
+    template_id = template_id or uuid4().hex
+    store.save_tournament_template(template_id, template.data())
+    return {"id": template_id, **template.data()}
+
+
 class StartPairing(_Body):
     pair_id: Annotated[int, Field(ge=1)]
+
+
+class StartTournamentMatch(StartPairing):
+    starter_seed: Annotated[int, Field(ge=1, le=16)] | None = None
+    expected_seeds: Annotated[list[int], Field(min_length=2, max_length=2)] | None = None
+    bull_off_result: BullOffResult | None = None
 
 
 class AbortTournament(_Body):
