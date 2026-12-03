@@ -12,7 +12,7 @@ from typing import Self
 
 from ..dart import Segment, parse_segment
 from .base import (
-    ConfigField, DartView, FinishExample, MatchView, ModeSpec, RulesView, SLOTS_PER_VISIT, STATS_VERSION, Visit,
+    ConfigField, DartView, FinishExample, MAX_PLAYERS, MatchView, ModeSpec, RulesView, SLOTS_PER_VISIT, STATS_VERSION, Visit,
 )
 from .base import counted_darts as _counted
 
@@ -595,7 +595,7 @@ _FIELDS = (
 
 SPEC = ModeSpec(
     rules_version="x01-v1", name="X01", status="freigegeben", fields=_FIELDS,
-    teams=True, bots=True, max_players=100, rules=X01Rules, statistics=match_statistics, form_id="x01",
+    teams=True, bots=True, max_players=MAX_PLAYERS, rules=X01Rules, statistics=match_statistics, form_id="x01",
     summary=("start_score", "out_rule"), show_name_in_summary=False, view_type=X01MatchView, dart_view_type=X01DartView,
     required_event_fields=("in_rule", "out_rule"),
     bot_throw=bot_throw, statistics_rows=statistics_rows, profile_statistics=aggregate_profile_statistics,

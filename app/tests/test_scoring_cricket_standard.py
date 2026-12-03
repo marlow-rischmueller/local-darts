@@ -134,5 +134,5 @@ def test_solo_is_rejected_before_it_can_replace_an_active_match(client, mode):
         assert response.status_code == 422
         assert get_state(client, "existing") == existing
     assert client.post("/api/matches", headers=SAME, json={
-        "players": [f"P{i}" for i in range(101)], "rules_version": mode,  # F3.11 C: Höchstzahl 100
+        "players": [f"P{i}" for i in range(17)], "rules_version": mode,  # E-139: Höchstzahl 16
     }).status_code == 422

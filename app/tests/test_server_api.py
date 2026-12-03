@@ -561,7 +561,7 @@ def test_malformed_json_422(client, raw):
 
 @pytest.mark.parametrize("body", [
     {}, {"players": []}, {"players": "Anna"}, {"players": [1, 2]},
-    {"players": [f"P{i}" for i in range(101)]}, {"players": ["A", "A"]},
+    {"players": [f"P{i}" for i in range(17)]}, {"players": ["A", "A"]},
     {"players": ["A"], "start_score": 100002}, {"players": ["A"], "start_score": "501"},
     {"players": ["A"], "in_rule": "NOPE"}, {"players": ["A"], "out_rule": 1},
     {"players": ["A"], "legs_to_win_set": 0}, {"players": ["A"], "sets_to_win_match": -1},

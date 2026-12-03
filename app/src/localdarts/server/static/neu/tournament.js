@@ -97,7 +97,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       <p class="dim">${esc(modeTldr(mode, values))}</p>
       ${fields.slice(0, 1).map(optRow).join("")}
       ${number(mode.form_id === "x01" ? "Best of Legs" : "Best of Partien", "best_of", phase.best_of, 39, 2)}
-      ${phase.kind === "groups" ? number("Gruppen", "group_count", phase.group_count, 50)
+      ${phase.kind === "groups" ? number("Gruppen", "group_count", phase.group_count, BUILDER_MAX / 2)
         + number("Weiterkommende je Gruppe", "advance", phase.advance, BUILDER_MAX)
         : `<details data-phase-rounds ${phase.roundsOpen ? "open" : ""}><summary>Best of je Runde</summary><div data-round-fields>
           ${roundFields(phase, count)}</div></details>`}

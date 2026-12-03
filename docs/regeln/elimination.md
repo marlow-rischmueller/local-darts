@@ -2,7 +2,7 @@
 
 Freigegeben durch den Nutzer am 02.12.2026 (E-133).
 
-Für zwei bis 100 Einzelspieler. Start bei 0, bis zu drei Darts pro Aufnahme, Ziel **301 Punkte** (einstellbar
+Für zwei bis 16 Einzelspieler. Start bei 0, bis zu drei Darts pro Aufnahme, Ziel **301 Punkte** (einstellbar
 **101–501**). Feldwerte, Bust, gesperrte Aufnahme bei exaktem Ziel, Bestätigung und Korrekturen laufen wie
 bei [Gotcha](gotcha.md).
 

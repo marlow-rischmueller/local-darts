@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from ..dart import Segment
     from ..state import BoardState, MatchStatus, OperatingMode, VisitPhase
 
+MAX_PLAYERS = 16  # E-139: technische Obergrenze für alle Modi.
 SLOTS_PER_VISIT = 3
 STATS_VERSION = 3
 

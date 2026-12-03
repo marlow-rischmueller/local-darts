@@ -8,7 +8,7 @@ from enum import Enum
 from functools import partial
 from typing import Self, TYPE_CHECKING
 
-from .base import FinishExample, ModeSpec, RulesView, Visit
+from .base import FinishExample, MAX_PLAYERS, ModeSpec, RulesView, Visit
 from .segment_training import match_statistics, statistics_rows
 
 if TYPE_CHECKING:
@@ -115,7 +115,7 @@ class HalveItRules:
 
 HALVE_IT = ModeSpec(
     rules_version="halve-it-v1", name="Halve-It", status="freigegeben", fields=(),
-    teams=False, bots=False, max_players=100, rules=partial(HalveItRules, targets=HALVE_IT_TARGETS),
+    teams=False, bots=False, max_players=MAX_PLAYERS, rules=partial(HalveItRules, targets=HALVE_IT_TARGETS),
     statistics=match_statistics, statistics_rows=statistics_rows, form_id="halve-it", summary=(),
     help_sections=(
         ("Ablauf", "Alle starten mit 40 Punkten. Die Ziele sind 20, 16, Double, 17, Triple, 18, Bull und 19. "

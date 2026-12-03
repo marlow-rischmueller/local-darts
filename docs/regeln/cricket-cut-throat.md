@@ -4,7 +4,7 @@ Regelversion `cricket-cut-throat-v1`. Freigegeben durch den Nutzer am 02.12.2026
 
 ## Ablauf und Wertung
 
-- Zwei bis 100 Einzelspieler werfen reihum bis zu drei Darts je Aufnahme. Bestätigtes Ziehen oder „Nächster Spieler“ beendet die Aufnahme. Auch eine leere Aufnahme zählt zur Runde. Teams und Bots sind ausgeschlossen.
+- Zwei bis 16 Einzelspieler werfen reihum bis zu drei Darts je Aufnahme. Bestätigtes Ziehen oder „Nächster Spieler“ beendet die Aufnahme. Auch eine leere Aufnahme zählt zur Runde. Teams und Bots sind ausgeschlossen.
 - Alle starten mit null Marks und null Punkten. Ziele sind 15 bis 20 und Bull. Single, Double und Triple geben 1, 2 und 3 Marks. S25 gibt 1 Mark, D25 gibt 2 Marks. Andere Felder und MISS verbrauchen einen Dart ohne Wertung.
 - Ein Ziel ist bei 3 Marks geschlossen. Jeder überzählige Mark, auch auf dem Dart zum Schließen, belastet **jeden Gegner mit offenem Ziel** mit dem Zielwert in Punkten. Bei Bull sind das 25 Punkte je Mark. Der Werfer und Gegner mit geschlossenem Ziel erhalten dadurch keine Punkte.
 - Die Spielerkarten zeigen je Ziel 0 bis 3 Marks und die Punktzahl. Beim Dart stehen neu gebuchte Marks und die Punkte je betroffenem Gegner.
