@@ -573,3 +573,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **Review K1b: FREIGABE MIT AUFLAGEN** (Opus `a92f5e427803bc69d`, `.local/verify-k1b/review-*.txt`); Auflage (a) in DECISIONS (E-136-Nachtrag
   K1b) festgehalten, (b) bekannter Flake: `vision/tests/test_live_object_veto.py::test_v1_confirmed_request_with_steckenden_darts_blocks_weiter`
   (lastabhängig, `real_sleep`, schon vor K1b in `.local/l1/manager/vision-suite-2/3.log`). **K1b gemergt `5a5059a`**, Worktree/Branch entfernt.
+- Laufend (04:20): **V1** Kalibrier-Fit parallel (Opus `a79ec8cd3f5c1606c`, Worktree `.local/worktrees/v1`, Branch `feature/v1-kalibrierung-parallel`,
+  Basis `6ffbb98`; Pflicht Gleichheitsnachweis parallel==seriell; `.local/verify-v1/`; Abgabe 08:00) und U-Neu Teil 3.
