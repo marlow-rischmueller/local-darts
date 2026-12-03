@@ -211,6 +211,12 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
         ${decision ? `<button type="button" class="btn primary big" data-act="t-bull">${ico("play")} Ausbullen starten · Gruppe ${decision.group}</button>` : ""}
         ${data.status === "active" ? `<button type="button" class="btn danger" data-act="t-abort">${ico("x")} Turnier abbrechen</button>` : ""}</div>
       <p class="notice" id="t-notice" role="alert">${esc(message)}</p>
+      ${data.withdrawn?.length ? `<p class="dim">Aufgegeben oder nicht angetreten:
+        ${data.withdrawn.map((seed) => esc(data.participants[seed - 1].name)).join(", ")}</p>` : ""}
+      ${data.withdrawable?.length ? `<details><summary>Aufgabe oder Nichtantritt eintragen</summary>
+        <ul class="list">${data.withdrawable.map((seed) => `<li>
+          <button type="button" class="btn ghost" data-act="t-withdraw" data-seed="${seed}">${esc(data.participants[seed - 1].name)}</button>
+        </li>`).join("")}</ul></details>` : ""}
       ${phases.map((phase, index) => {
         const title = phase.kind === "groups" ? "Gruppenphase" : "K.-o.-Phase";
         const heading = data.phases ? `<h2 class="mt">${title}${phases.length > 1 ? ` · Phase ${index + 1}` : ""}</h2>` : "";
@@ -234,18 +240,20 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
   function drawGroups(phase, participants, hasNext) {
     const name = (seed) => esc(participants[seed - 1].name);
     const difference = phase.rules.rules_version === "x01-v1" ? "Legdifferenz" : "Partiedifferenz";
-    const criteria = { difference, direct: "Direkter Vergleich", bull_off: "Ausbullen hat entschieden", bull_off_needed: "Gleichstand: Ausbullen nötig" };
+    const criteria = { difference: `${difference} entscheidet`, direct: "Direkter Vergleich entscheidet",
+      bull_off: "Ausbullen hat entschieden", bull_off_needed: "Gleichstand: Ausbullen nötig" };
     return info("Regeln zur Gruppenwertung", groupRules) + phase.groups.map((group) => `<section class="tgroup">
       <table class="final"><caption>Gruppe ${group.number}</caption><thead><tr><th scope="col">Spieler</th>
         <th scope="col" class="num">Spiele</th><th scope="col" class="num">Siege</th><th scope="col" class="num">${difference}</th></tr></thead>
       <tbody>${group.standings.map((row, i) => `<tr><th scope="row">${name(row.seed)}
-        ${row.decided_by ? `<small class="dim"> · ${criteria[row.decided_by]}</small>` : ""}
-        ${group.complete && (hasNext ? i < phase.advance : i === 0)
+        ${row.withdrawn ? '<small class="dim"> · Aufgabe</small>' :
+          row.decided_by ? `<small class="dim"> · ${criteria[row.decided_by]}</small>` : ""}
+        ${group.complete && !row.withdrawn && (hasNext ? i < phase.advance : i === 0)
           ? `<small class="dim"> · ${hasNext ? "Weiter" : "Gruppensieg"}</small>` : ""}</th>
         <td class="num">${row.played}</td><td class="num">${row.wins}</td><td class="num">${row.leg_difference}</td></tr>`).join("")}</tbody></table>
       <details><summary>Partien</summary><ul class="list">${phase.pairings.filter((pair) => pair.group === group.number).map((pair) => `<li>
         <span>${pair.best_of ? pair.seeds.map(name).join(" gegen ") : `Ausbullen · ${pair.seeds.map(name).join(", ")}`}</span>
-        <span class="dim">${pair.match_id && pair.best_of ? `${pair.score.join(":")} · ` : ""}${esc(TOURNAMENT_STATUS[pair.status] ?? "Abgebrochen")}</span>
+        <span class="dim">${(pair.match_id || pair.status === "forfeit") && pair.best_of ? `${pair.score.join(":")} · ` : ""}${esc(TOURNAMENT_STATUS[pair.status] ?? "Abgebrochen")}</span>
         ${pair.match_id && pair.status !== "running" ? `<a class="btn ghost" href="${routeHash("sieg", pair.match_id)}">Partie ansehen</a>` : ""}</li>`).join("")}</ul></details>
       </section>`).join("");
   }
@@ -294,12 +302,30 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     else notice("Das Turnier konnte nicht abgebrochen werden.");
   }
 
+  async function withdraw(seed) {
+    const data = T.bracket;
+    if (!data || T.busy) return;
+    T.busy = true;
+    try {
+      const name = data.participants[seed - 1].name;
+      if (!await ask("Aufgabe oder Nichtantritt eintragen?", `${name} verliert alle offenen Partien. Der Eintrag ist endgültig.`,
+        "Aufgabe eintragen", { danger: true, cancel: "Zurück" })) return;
+      const r = await api("POST", `${ROOT}/${encodeURIComponent(data.tournament_id)}/withdraw`, { seed });
+      if (current().id !== data.tournament_id) return;
+      if (r.code === 200) drawBracket(r.data);
+      else notice("Die Aufgabe konnte nicht eingetragen werden. Bitte Turnierstatus prüfen.");
+    } finally {
+      T.busy = false;
+    }
+  }
+
   /* Ereignisse (von main.js weitergereicht) ------------------------------------------------------------------- */
   function action(act, node) {
     if (act === "t-next") return play(false);
     if (act === "t-bull") return play(false, true);
     if (act === "t-resume") return play(true);
     if (act === "t-abort") return abort();
+    if (act === "t-withdraw") return withdraw(Number(node.dataset.seed));
     if (!T.form || current().id !== "neu") return;
     const f = T.form;
     const position = Number(node.closest("[data-phase]")?.dataset.phase);

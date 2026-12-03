@@ -472,6 +472,7 @@ export const TOURNAMENT_MAX = 8;
 export const TOURNAMENT_STATUS = Object.freeze({
   active: "Läuft", aborted: "Abgebrochen", finished: "Beendet",
   bye: "Freilos", ready: "Spielbereit", running: "Läuft gerade", waiting: "Offen",
+  forfeit: "Kampflos gewertet", cancelled: "Entfällt",
 });
 
 export function tournamentProblem(entries, min = TOURNAMENT_MIN, max = TOURNAMENT_MAX) {
@@ -605,13 +606,13 @@ export function bracketRounds(data) {
     round.pairs.push({
       id: p.pair_id,
       sides: p.seeds.map((seed) => ({
-        name: seed ? name(seed) : p.status === "bye" ? "Freilos" : "Noch offen",
+        name: seed ? name(seed) : p.status === "bye" ? "Freilos" : p.status === "forfeit" ? "Kein Gegner" : "Noch offen",
         open: !seed,
         winner: Boolean(seed) && seed === p.winner,
       })),
       status: p.status,
       statusText: TOURNAMENT_STATUS[p.status] ?? p.status,
-      note: p.phase_index !== undefined ? (p.status === "bye" ? "" : `Best of ${p.best_of}${p.match_id ? ` · ${p.score.join(":")}` : ""}`) :
+      note: p.phase_index !== undefined ? (p.status === "bye" ? "" : `Best of ${p.best_of}${p.match_id || p.status === "forfeit" ? ` · ${p.score.join(":")}` : ""}`) :
         p.locked && p.match_id ? (p.result_changed
         ? "Partieergebnis geändert. Der Platz in der Folgerunde bleibt festgeschrieben."
         : "Sieger beim Start der Folgerunde festgeschrieben.") : "",

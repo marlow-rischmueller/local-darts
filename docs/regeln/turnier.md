@@ -48,12 +48,26 @@ mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Pr
   aus beendeten Partien. Der X01-3-Dart-Average ist dreimal die Summe der Punkte geteilt durch die Summe der
   gewerteten Darts aus diesen Partien. Ohne solche Darts bleibt der Average leer.
 
+## Aufgabe und Nichtantritt
+
+- Im Baukasten-Turnier ist **Aufgabe oder Nichtantritt eintragen** vor der ersten oder zwischen zwei Partien verfügbar.
+  Der Eintrag gilt für das restliche Turnier und wird dauerhaft ans Journal angehängt. Gespielte Ergebnisse
+  und bereits kampflos entschiedene Paarungen bleiben gewertet.
+- Eine offene Paarung mit einem verbleibenden Gegner zählt kampflos als Sieg mit der nötigen Anzahl Legs
+  oder Partien zu null. Sind beide Spieler bereits ausgeschieden, ergibt die Paarung 0:0 ohne Sieger.
+  Kampflos gewonnene Paarungen zählen zu den Siegen, die Wertung erzeugt keine Legs oder Darts für die Statistik.
+- In Gruppen stehen Teilnehmer mit Aufgabe hinter den verbliebenen Spielern. Sind mehr Plätze für die nächste
+  Phase vorgesehen als Spieler verbleiben, bleiben die entsprechenden Startplätze mit Aufgabe im Plan.
+  Im K.-o. kann sich ein Spieler auch durch einen leeren Platz aus einer Paarung ohne Sieger qualifizieren.
+  In der Abschlusstabelle stehen Teilnehmer mit Aufgabe gemeinsam am Ende.
+
 ## Fortsetzen, korrigieren und abbrechen
 
 - **Nächstes Spiel** startet die erste spielbereite Paarung. **Partie fortsetzen** führt nach einer Unterbrechung
   zur gespeicherten Partie. Über den Link auf der Ergebnisseite gelangst du zur Turnierübersicht.
 - Bei einem Baukasten-Turnier steht ein Ergebnis für die Wertung fest, sobald die nächste Turnierpartie
-  startet. Bis dahin kann die zulässige Korrektur das Ergebnis oder die nächste Paarung ändern.
+  startet oder eine Aufgabe eingetragen wird. Bis dahin kann die zulässige Korrektur das Ergebnis oder
+  die nächste Paarung ändern.
 - Eine abgebrochene Partie hat keinen Sieger. Starte die Paarung erneut. Frühere Versuche bleiben im
   Spielverlauf erhalten. **Turnier abbrechen** beendet die Turnierwertung und behält den Spielplan und
   alle Partien. Eine laufende Partie kann separat fortgesetzt werden.
