@@ -4,6 +4,50 @@ from test_neu2_browser import call, finish_x01_301, no_errors, open_neu
 from test_ui_flows import edge, page, pytestmark, server  # noqa: F401
 
 
+def test_double_setup_and_brackets_at_1080x1920(page, server):
+    page.cdp("Emulation.setDeviceMetricsOverride", width=1080, height=1920, deviceScaleFactor=1, mobile=False)
+    open_neu(page, server, "#/turnier/neu")
+    page.wait("!!document.querySelector('[data-turnier=neu]')", "Turnieraufbau")
+    for seed in range(1, 17):
+        page.click("[data-act=t-add-guest]")
+        page.js(f"""(() => {{
+            const input = [...document.querySelectorAll('[data-tguest]')].pop();
+            input.value = 'Gast {seed} mit einem langen Anzeigenamen';
+            input.dispatchEvent(new Event('input', {{bubbles: true}}));
+        }})()""")
+    page.click("[data-act=t-rm-phase]")
+    page.click("[data-act=t-add-double]")
+    page.click("[data-phase-rounds] > summary")
+    page.js("""(() => {
+        const input = document.querySelector('[data-phase-field=final_best_of]');
+        input.value = '3';
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+    })()""")
+    page.click("[data-act=t-create]")
+    page.wait("!!document.querySelector('[data-bracket=final]')", "Grand Final im Spielplan")
+    tid = page.js("document.querySelector('[data-turnier=baum]').dataset.tid")
+    tournament = call(server, "GET", f"/api/tournaments/{tid}")
+    assert tournament["phases"][0]["kind"] == "double_elimination"
+    assert next(row for row in tournament["pairings"] if row["bracket"] == "final")["best_of"] == 3
+    assert page.js("document.querySelectorAll('[data-bracket=winner] [data-pair]').length") == 15
+    assert page.js("document.querySelectorAll('[data-bracket=loser] [data-pair]').length") == 14
+    assert page.js("""document.documentElement.scrollWidth <= innerWidth &&
+        [...document.querySelectorAll('[data-bracket] .bracket')].every(b => b.scrollWidth <= b.clientWidth)""")
+    page.click("[data-act=t-next]")
+    page.wait("location.hash.startsWith('#/spiel/') && !!document.querySelector('#g .player')", "Partie offen")
+    no_errors(page)
+
+
+def test_swiss_rules_explain_priority_of_cross_pairings(page, server):
+    open_neu(page, server, "#/turnier/neu")
+    page.wait("!!document.querySelector('[data-turnier=neu]')", "Turnieraufbau")
+    page.click("[data-act=t-add-swiss]")
+    text = page.js("""[...document.querySelectorAll('summary')]
+        .find(s => s.textContent === 'Swiss-Regeln').nextElementSibling.textContent""")
+    assert "zuerst die Anzahl der Ausweichpaarungen" in text
+    assert "danach ihr Gesamtbilanzabstand" in text
+
+
 def test_builder_creates_and_plays_group_at_1080x1920(page, server):
     page.cdp("Emulation.setDeviceMetricsOverride", width=1080, height=1920, deviceScaleFactor=1, mobile=False)
     open_neu(page, server, "#/turnier/neu")

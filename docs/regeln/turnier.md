@@ -1,6 +1,6 @@
 # Lokales Turnier
 
-Regelblatt vom 02.12.2026 (E-133), fortgeschrieben für den Turnier-Baukasten mit Swiss (E-129, E-132, E-139 und E-140).
+Regelblatt vom 02.12.2026 (E-133), fortgeschrieben für den Turnier-Baukasten mit Swiss und Double Elimination (E-129, E-132, E-139 und E-140).
 
 Öffne **Turnier → Neues Turnier** in der neuen Oberfläche unter `/neu`. Wähle 3 bis 16 Profile oder Gäste
 mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Profile beim Anlegen.
@@ -12,11 +12,12 @@ mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Pr
   Regeln zur Setzliste des angelegten Turniers.
 - **Profil-Average** sortiert absteigend nach dem 3-Dart-Average aus abgeschlossenen X01-Partien des Profils.
   Gäste und Profile ohne Average folgen danach. Bei gleichem oder fehlendem Average gilt die Eingabereihenfolge.
-- Du kannst Gruppen- und Swiss-Phasen einrichten. Eine K.-o.-Phase kann das Turnier abschließen.
+- Du kannst Gruppen- und Swiss-Phasen einrichten. K.-o. oder Double Elimination sind als letzte Phase möglich.
   Je Phase wählst du X01, Gotcha oder Elimination, die Modusoptionen und ein ungerades **Best of**. Bei X01
   zählen die Legs innerhalb einer Partie. Bei Gotcha und Elimination zählen die Siege in einzelnen Partien.
 - In X01 kannst du den Startwert je Phase und optional einen abweichenden Startwert je Teilnehmer festlegen.
-  Eine K.-o.-Runde kann ein eigenes Best of erhalten. Ohne Rundenvorgabe gilt das Best of der Phase.
+  Für jede Runde eines K.-o.-, Winner- oder Loser-Brackets sowie für das Grand Final kannst du ein eigenes
+  Best of festlegen. Ohne Rundenvorgabe gilt das Best of der Phase.
 
 ## Anwurf
 
@@ -34,7 +35,7 @@ mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Pr
 
 Unter **Neues Turnier → Eigene Vorlagen** kannst du den Aufbau unter einem Namen speichern, laden,
 umbenennen und löschen. Eine Vorlage enthält die Phasen mit Spielregeln, Gruppen- und Swiss-Einstellungen,
-Anwurf und Setzlistenart. Die Empfehlungen werden aus der aktuellen Teilnehmerzahl
+K.-o.- und Double-Elimination-Einstellungen, Anwurf und Setzlistenart. Die Empfehlungen werden aus der aktuellen Teilnehmerzahl
 berechnet. Die aktuelle Teilnehmerliste mit ihren Handicaps bleibt beim Laden erhalten. Vorlagen sind
 Teil der Datenbanksicherung.
 
@@ -90,9 +91,29 @@ Teil der Datenbanksicherung.
   mehrfache Begegnungen mehrfach zählen. Ein Freilos hat keinen Gegner. Endet das Turnier mit Swiss,
   gewinnt der erste Weiterkommende. Die Abschlusstabelle zählt auch Swiss-Freilose als Siege.
 - Die Anzahl der Weiterkommenden steht erst nach der Phase fest. Nachfolgende Gruppen reduzieren
-  bei Bedarf die Gruppenanzahl und die Zahl der Weiterkommenden pro Gruppe. Bei null oder einem
-  Weiterkommenden endet eine folgende Gruppen- oder K.-o.-Phase ohne Partie. Die automatischen
+  bei Bedarf die Gruppenanzahl und die Zahl der Weiterkommenden pro Gruppe. Bei einer Größenvorgabe
+  für neue Turniere nach Swiss beträgt das zulässige Maximum mindestens drei. Bei einer Obergrenze
+  von zwei ließe sich eine ungerade Teilnehmerzahl nicht in Gruppen mit je mindestens zwei
+  Spielern aufteilen. Bei null oder einem Weiterkommenden endet eine folgende Gruppen-, K.-o.- oder
+  Double-Elimination-Phase ohne Partie. Die automatischen
   Swiss-Schwellen einer Folgephase richten sich nach ihrer tatsächlichen Teilnehmerzahl.
+
+## Double Elimination
+
+- Double Elimination ist als letzte Phase für 3 bis 16 Teilnehmer vorgesehen. Setzung und Freilose des
+  Winner Brackets folgen den K.-o.-Regeln. Der unterlegene Spieler einer gewerteten Partie oder Serie
+  wechselt nach der ersten Niederlage ins Loser Bracket.
+- Im Loser Bracket treffen zunächst die Verlierer aus benachbarten Paarungen der ersten Winner-Runde
+  aufeinander. Danach wechseln sich Runden unter den verbliebenen Spielern und Runden mit neu
+  hinzugekommenen Verlierern aus dem Winner Bracket ab. Rücken mehrere Spieler aus derselben
+  Winner-Runde nach, tauschen benachbarte Absteiger ihre Zweige, um frühe Wiederholungen zu vermeiden.
+  Ein leerer Platz lässt den Gegner per Freilos weiterkommen. Eine zweite Niederlage beendet die Teilnahme.
+- Die Sieger der beiden Bäume spielen das Grand Final. Eine Partie oder Serie entscheidet ohne Reset.
+  Der Sieger erhält Platz 1, der Verlierer Platz 2, auch wenn dieser erst dort seine erste Niederlage
+  erleidet. Die übrigen Plätze folgen absteigend der Ausscheiderunde im Loser Bracket. Wer in
+  derselben Runde ausscheidet, teilt sich den Platz.
+- Erreichen infolge einer Swiss-Phase nur zwei Spieler Double Elimination, entscheidet im Winner Bracket ihre erste Begegnung über
+  die Zuordnung für das Grand Final. Der Sieger vertritt das Winner Bracket, der Verlierer das Loser Bracket.
 
 ## Aufgabe und Nichtantritt
 
@@ -109,6 +130,8 @@ Teil der Datenbanksicherung.
   In der Abschlusstabelle stehen Teilnehmer mit Aufgabe gemeinsam am Ende.
 - In Swiss bleibt die ausgeloste Runde bestehen. Eine offene Paarung wird kampflos gewertet. Teilnehmer
   mit Aufgabe werden in späteren Runden ausgelassen und verlieren einen etwaigen Platz in der Folgephase.
+- Bei Double Elimination endet die Teilnahme mit der Aufgabe oder dem Nichtantritt. Ist eine Paarung im
+  Winner Bracket dadurch entschieden, wechselt der ausgeschiedene Spieler nicht ins Loser Bracket.
 
 ## Fortsetzen, korrigieren und abbrechen
 
