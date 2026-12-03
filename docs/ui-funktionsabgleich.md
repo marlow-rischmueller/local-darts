@@ -1,9 +1,9 @@
 # Funktionsabgleich bisherige Oberfläche (`/`) ↔ neue Oberfläche (`/neu`)
 
-Stand 03.12.2026, Paket U-Neu Teil 3 (Branch `feature/uneu3-oberflaeche`). Grundlage: `static/index.html`, `app.js`,
+Stand 03.12.2026, Paket U-Neu Teil 4 (Branch `feature/uneu4-oberflaeche`, Basis Teil 3). Grundlage: `static/index.html`, `app.js`,
 `profiles_ui.js`, `profile_stats_ui.js`, `backups.js`, `tournaments.js` gegen `static/neu/*.js`. Methode: Abgleich der
 Dialoge/Bereiche aus `index.html` und der aufgerufenen Server-Endpunkte; geprüft per Code und Edge-Browsertests
-(`tests/test_neu*_browser.py`), nicht per Hardware. „ja*“ = in diesem Paket ergänzt.
+(`tests/test_neu*_browser.py`), nicht per Hardware. „ja*“ = in Teil 3 ergänzt, „ja**“ = in Teil 4 ergänzt.
 
 | Funktion | alt | neu | Bemerkung |
 |---|---|---|---|
@@ -25,9 +25,9 @@ Dialoge/Bereiche aus `index.html` und der aufgerufenen Server-Endpunkte; geprüf
 | Verbindungsanzeige (Server weg) | ja | ja* | Klartext in der Statuszeile, automatische Neuverbindung |
 | Live-Hinweise / Sperren im Klartext | ja | ja | ohne sicher/unsicher-Kennzeichnung (E-135) |
 | Technische Detailzeile Live (`turnDetail`) | ja | teilweise | nur unter System › Service › Testspiel › Diagnose (JSON) |
-| Leerbild neu aufnehmen (`reference-recapture`) inkl. Kamerabild-Vorschau | ja | nein | **offen** – mehrstufiger Ablauf mit Request-IDs; eigenes kleines Paket |
+| Leerbild neu aufnehmen (`reference-recapture`) inkl. Kamerabild-Vorschau | ja | ja** | Spielansicht, nur bei Bedarf (Statuszeile/Live-Hinweis); Logik 1:1 aus `app.js` in `neu/reference.js` (Request-/Kontext-IDs, 20-s-Grenze, Kamerabilder aus `/api/live/snapshot`) |
 | Spielstatistik im Spiel (Ø, Darts) | ja | ja | |
-| Statistikblock bei Spielende (Heatmaps, Zeiten) | ja | teilweise | Siegseite mit Kennzahlen; Heatmaps/Zeiten **offen** |
+| Statistikblock bei Spielende (Heatmaps, Zeiten) | ja | ja** | Siegseite: Spieldauer, aufklappbar Zeiten je Leg und Treffer-Heatmap je Spieler (Achsen in mm, Legende); Quelle `/api/matches/{id}/stats` (Heatmap nur X01) |
 | Spielbericht (JSON) und `stats.csv` herunterladen | ja | ja* | Links auf der Ergebnisseite |
 | Abgebrochenes Spiel: Ergebnisseite | ja | ja* | Titel „Spiel abgebrochen“, kein „Zum Spiel“ |
 | Spielverlauf (abgeschlossene Spiele) | ja | ja* | Profile › Spielverlauf (aufklappbar), führt zur Ergebnisseite |
@@ -36,10 +36,10 @@ Dialoge/Bereiche aus `index.html` und der aufgerufenen Server-Endpunkte; geprüf
 | Profile anlegen | ja | ja* | Profile-Seite |
 | Profil umbenennen | ja | ja* | „Profil bearbeiten“ |
 | Profil archivieren / wiederherstellen | ja | ja* | mit Rückfrage; Archiv-Liste aufklappbar |
-| Profil-Avatar und Vorlieben (`prefs`, „bevorzugte Einstellungen“) | ja | nein | **offen** |
-| Trainingsziele je Modus (`prefs.training_goals`) | ja | nein | **offen** |
+| Profil-Avatar und Vorlieben (`prefs`, „bevorzugte Einstellungen“) | ja | ja** | Profil bearbeiten › Avatar und Vorlieben (Modus + Regelfelder), gleiche API |
+| Trainingsziele je Modus (`prefs.training_goals`) | ja | ja** | Profilstatistik › Trainingsziele (setzen/ändern/löschen, Fortschritt) |
 | Profilstatistik, Vergleich, Head-to-Head | ja | ja | neu ausführlicher (STAT2) |
-| Anzeigeoptionen (Schriftgröße, Kontrast, Bewegung) | ja | nein | **offen**; neue UI folgt Systemeinstellung reduzierte Bewegung nur per CSS |
+| Anzeigeoptionen (Schriftgröße, Kontrast, Bewegung) | ja | ja** | System › Service › Anzeige; lokal gespeichert (gleicher Schlüssel wie bisher), CSS-Variablen/Klassen auf `<html>` |
 | Kamerastatus | ja | ja | System › Kameras |
 | Kalibrierung (Status, Bestätigung) | ja | ja | System › Kalibrierung |
 | Sicherungen, Wiederherstellungsbefehl, „jetzt sichern“ | ja | ja | System › Sicherungen |
@@ -48,13 +48,14 @@ Dialoge/Bereiche aus `index.html` und der aufgerufenen Server-Endpunkte; geprüf
 | Testspiel beenden (`end-test`) | ja | ja* | System › Service |
 | Diagnoseaufnahmen ein/aus | ja | ja | System › Service |
 | Diagnose (Spielzustand/Live/Bestätigung als JSON) | ja | ja* | System › Service › Testspiel › Diagnose |
-| Testmodus im Spiel automatisch sichtbar | ja | nein | **offen**: alte UI öffnete das Service-Panel; neu nur über Menü |
+| Testmodus im Spiel automatisch sichtbar | ja | ja** | Abzeichen „Test“ in der Kopfzeile (Bestätigungsdokument `meta.confirmation_mode`); Bestätigung über Menü „Test & Bestätigung“ |
+| Ausbullen im Spielverlauf / Ergebnisseite | – | ja** | Verlauf beschriftet „Ausbullen“; Ergebnisseite zeigt Rangfolge statt „Gewinner/Punkte“ |
 | Rechner herunterfahren / Beenden | ja | ja | System |
 | Link zur bisherigen Oberfläche | – | ja | nur noch als unauffälliger Rückfall unter System › Service |
 
-## Offene größere Lücken
-1. Leerbild neu aufnehmen mit Kamerabild-Vorschau (Live, Request-/Kontext-IDs, Zeitgrenze) – Spielansicht.
-2. Anzeigeoptionen (Schriftgröße, Kontrast, Bewegung).
-3. Profil-Avatar, bevorzugte Einstellungen und Trainingsziele.
-4. Statistikblock am Spielende mit Heatmaps und Zeiten.
-5. Testmodus in der Spielansicht kenntlich machen bzw. Bestätigung direkt anbieten.
+## Offene Lücken (nach Teil 4)
+- Zahlenfeld im Spiel bewusst nicht vorgesehen (DESIGN.md).
+- Technische Detailzeile Live nur unter System › Service › Diagnose.
+- Hoher Kontrast: eine dunkle Palette (unabhängig vom Systemschema); keine getrennte helle Variante.
+- Heatmap nur für X01 (andere Modi liefern keine Positionsdaten in `/stats`).
+- Alle Punkte dieses Teils per Node-/Edge-Test (simuliert), nicht mit Kamerahardware geprüft.
