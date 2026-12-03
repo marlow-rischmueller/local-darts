@@ -885,3 +885,14 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   `_leer_binding` zurück – **bewusst**: Folge ist höchstens ein zusätzliches, wahres `LEER referenz_bestaetigt` unter derselben Marke.
   Deckel 10 s beibehalten (Review: 20 s halbiert Last nur noch, verdoppelt Wartezeit bei versagender Änderungserkennung); Nachmessung
   CPU bei steckendem Dart im nächsten HW-Test. Verworfen: fester längerer Abstand; freundliche Ablehnung statt Warten; zwei Vetos parallel.
+- **Nachtrag U-Neu Teil 2–4 (Manager, 03.12. nachts, normal/Manager-Diff):** Ausbullen ohne Kamera als Setup-Blatt; Turnierpartien
+  ohne „Revanche“, stattdessen „Zum Turnierbaum“; Cricket-Marks aus `presentation.cards.detail`; „Sicherung jetzt anlegen“ als eigener
+  Endpunkt `POST /api/backups/now` (Grund `manual`, unterliegt der normalen Rotation – Schutz vor Rotation ist Nutzerfrage);
+  `cpu_percent` = Anteil am Gesamtsystem (÷ `os.cpu_count()`, max. 100 %). Teil 3: eigener localStorage-Schlüssel
+  `localdarts.neu.bullOffSetup.v1`; Bestätigungsmodus/Test/Diagnose unter System › Service; Rückfall-Link zur alten UI nur dort;
+  Zahlenfeld bleibt weg (DESIGN.md); Profilverwaltung (anlegen/archivieren) in der neuen UI. Teil 4: Ausbullen-Partien bleiben im
+  Spielverlauf, beschriftet „Ausbullen“, Ergebnisseite zeigt Rangfolge; `GET /api/matches` liefert additiv `rules_version`;
+  Anzeigeoptionen unter System › Service (Schlüssel `localdarts.display.v1` mit alter UI geteilt); Leerbild-Bereich nur bei Bedarf
+  (Beweislage `leerbild_bestaetigen`/`referenz_veraltet`, Live-Hinweis, Board unbekannt, laufende/fehlgeschlagene Aufnahme);
+  Heatmap am Spielende nur X01 (andere Modi liefern keine Positionen in `/stats`); Balken ohne Inline-Style (`<progress>`, CSP-Test).
+  Verworfen: Ausbullen-Partien ausfiltern (Nutzer fände sie nicht wieder); neuer System-Tab „Anzeige“ (Tab-Liste per Test fixiert).

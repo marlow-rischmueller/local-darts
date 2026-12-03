@@ -587,3 +587,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   neu-Browser 7/9/7/5 + neu3 11/12 (Startflake, einzeln grün), `.local/verify-uneu4/`. App ohne Browser auf `24489bf` läuft (Manager).
 - Laufend (05:10): **Paket R** Regelblätter-Status (Sonnet `a51c4d73c2685bbcc`, Worktree `uneu`, Branch `feature/r-regelblaetter`; Kamera-
   Ausbullen bleibt Vorschau; `.local/verify-r/`) und V1.
+- 05:34 Manager-Fix `5b81fdb`: `endstats.js` Inline-`style` → `<progress>` (App ohne Browser auf `24489bf`: 2919/1 rot genau dieser
+  statische Sicherheitstest; danach static 35, Node endstats 6, neu4-Browser 7 grün). Volle Suite auf neuem Stand folgt nach R.
+- **V1 fertig auf Branch** `feature/v1-kalibrierung-parallel` (`28fd707`, `ad2da11`; Opus `a79ec8cd3f5c1606c`): Fit je Kamera in
+  spawn-Prozessen, Frist 120 s, `cv2.setNumThreads(1)`. Gleichheitsnachweis REPLAY (`.local/verify-v1/compare_*.txt`): HW2-Satz 4 Läufe
+  seriell/parallel 40/40 Dateien gleich, Fit 14–19 s → 8–11 s; 1106-Satz gleich (Quelle ≠ wegen Metadaten). Kalibriertests 592,
+  App-Kalibrierung 30, Node 6 grün. Erkennungsnah → unabhängiges Review (frische Opus-Session) vor Merge.
