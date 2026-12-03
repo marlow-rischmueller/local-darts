@@ -602,3 +602,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   danach vollständig: **4925 bestanden, 3 Skip, 4 xfail** (`.local/verify-v1/pytest_vision_full.txt`). C-Stand: Merge Hauptlinie `2f16689`/
   `b736756`, Server `bfe7363`, neue UI `399d905`, alte UI uncommittet in Arbeit. 12:30: C-Agent fortgesetzt (Abschluss 13:45), V1-Review
   (frische Opus-Session, `.local/reviews/v1-review-claude.md`) gestartet.
+- **V1 gemergt `c3b8247`** (Review frische Opus-Session `a013a207d75d5fe0e`: FREIGABE MIT AUFLAGEN, `.local/reviews/v1-review-claude.md`;
+  Auflagen vom Manager umgesetzt `760a869`: stdout→stderr im Fit-Kind + Isolationstest (Gegenprobe rot ohne Fix), BELOW_NORMAL;
+  live_calibration/parallel/worker 101 grün). Restrisiko: kein E2E-Test mit echten Prozessen über den Worker. Worktree `v1` noch zu entfernen.
+- Nachtbericht `.local/berichte/Nachtbericht-2026-12-03.html` (12:35). C läuft (Agent `a8e7c8a1800a9851e`), danach Review + Merge + volle Suite.
