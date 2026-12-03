@@ -575,3 +575,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   (lastabhängig, `real_sleep`, schon vor K1b in `.local/l1/manager/vision-suite-2/3.log`). **K1b gemergt `5a5059a`**, Worktree/Branch entfernt.
 - Laufend (04:20): **V1** Kalibrier-Fit parallel (Opus `a79ec8cd3f5c1606c`, Worktree `.local/worktrees/v1`, Branch `feature/v1-kalibrierung-parallel`,
   Basis `6ffbb98`; Pflicht Gleichheitsnachweis parallel==seriell; `.local/verify-v1/`; Abgabe 08:00) und U-Neu Teil 3.
+- **U-Neu Teil 3 gemergt `cbd4001`** (Opus `af56a57a9915c8fca`; Manager-Diff: nur static/neu + Tests + `docs/ui-funktionsabgleich.md`).
+  Agent: Node 567/567, neu-Browserdateien 7/9/12/5 + bull_off 4 + confirmation 49 grün, `.local/verify-uneu3/`.
+- Laufend: **U-Neu Teil 4** (Sonnet `aa589b2b43659fa97`, Worktree `uneu`, Branch `feature/uneu4-oberflaeche`, Basis `cbd4001`: Lücken aus
+  Funktionsabgleich – Ausbullen im Verlauf, 800x600, Leerbild-Vorschau im Spiel, Test-Abzeichen, Anzeigeoptionen, Avatar/Ziele,
+  Heatmap/Zeiten am Spielende; Abgabe 07:45) und V1. Volle App-Suite auf `cbd4001` läuft allein (`.local/verify-cbd4001/`).
