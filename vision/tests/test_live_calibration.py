@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 import pytest
 
-from localdarts_vision import live
+from localdarts_vision import live, live_calibration
 from localdarts_vision.calibration import CalibrationError
 from localdarts_vision.calibration import fit_cli
 from test_live_worker import CAMERAS, EMPTY, SEED, FakeSource, calibration_dir, isolated, make_worker, wait_until
@@ -48,6 +48,8 @@ def setup(tmp_path, calibration_dir, make_worker, monkeypatch):
     pointer = root / "active.json"
     pointer.write_text(json.dumps(manifest(old), indent=2), encoding="utf-8")
     monkeypatch.setenv("LOCALDARTS_LIVE_MANAGED", "1")
+    # Ersetzte fit_cli.calibrate_fit gibt es nur in diesem Prozess: parallel in Threads statt Prozessen (V1).
+    monkeypatch.setattr(live_calibration, "FIT_IN_PROCESSES", False)
     monkeypatch.setattr(FakeSource, "frame_metadata", lambda source: {
         camera: {"source_t": source.at, "generation": 1, "identity_valid": True} for camera in CAMERAS
     }, raising=False)

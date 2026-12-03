@@ -3,9 +3,13 @@ from __future__ import annotations
 
 import json
 import math
+import multiprocessing
+import os
+import sys
 import threading
 import time
 from concurrent.futures import Future
+from multiprocessing.pool import ThreadPool
 from pathlib import Path
 
 import cv2
@@ -18,6 +22,14 @@ from .recording.format import format_utc, utc_now
 
 IMAGE_COUNT = 8
 INTERVAL_S = 1.0
+# V1: Der Fit ist überwiegend Python-/numpy-Code unter der GIL; Threads bremsen sich aus (REPLAY: seriell
+# ~13 s, drei Threads ~17 s, drei Prozesse ~5-6 s). Eigene Prozesse (spawn) je Kamera, im Worker-Job-Objekt.
+# False: Threads im selben Prozess, nur für Tests mit ersetztem fit_cli.calibrate_fit.
+FIT_IN_PROCESSES = True
+FIT_POLL_S = 0.1
+# Ein abgestürzter Pool-Prozess liefert nie ein Ergebnis (multiprocessing.Pool): Frist statt Hängen.
+# Normal ~5 s je Satz (HW2), unter Last seriell bis ~20 s gemessen.
+FIT_TIMEOUT_S = 120.0
 
 
 def _rms(value):
@@ -48,6 +60,57 @@ def camera_fit_result(folder: Path) -> dict:
     if not isinstance(report, dict):
         raise CalibrationError(f"{folder.name}: Fit-Bericht muss ein JSON-Objekt sein.")
     return _camera_result(report)
+
+
+def fit_camera(camera: str, images: Path, start: Path, out: Path) -> dict:
+    """Fit einer Kamera; Ablehnungen und erwartete Fehler werden zum Kameraergebnis."""
+    try:
+        fit_cli.calibrate_fit(camera=camera, images=images, start=start, out=out, confirm_board_empty=True)
+        return camera_fit_result(out)
+    except fit_cli.FitRejected as exc:
+        return _camera_result(exc.report, str(exc))
+    except (CalibrationError, OSError, ValueError, cv2.error) as exc:
+        return _camera_result({}, str(exc))
+
+
+_BELOW_NORMAL_PRIORITY_CLASS = 0x4000
+
+
+def _init_fit_process() -> None:
+    # stdout des Workers ist der JSON-Lines-Kanal zur App: im Kind auf stderr umlenken (V1-Review Auflage 1).
+    sys.stdout.flush()
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    # Fit neben laufender Erkennung: niedrigere Priorität (V1-Review Empfehlung).
+    if sys.platform == "win32":
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), _BELOW_NORMAL_PRIORITY_CLASS)
+    # Drei Fits auf vier Kernen: keine zusätzlichen OpenCV-Threads je Prozess. Numerisch gleich (V1-Nachweis).
+    cv2.setNumThreads(1)
+
+
+def fit_cameras(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event) -> dict:
+    """Fittet alle Kameras gleichzeitig; Ergebnis in Eingabereihenfolge wie beim seriellen Fit.
+
+    Unerwartete Ausnahmen werden erst nach Ende aller Fits in Kamerareihenfolge weitergegeben.
+    Bei `stop` werden laufende Prozesse beendet; ihre Teilausgaben liegen nur im Staging-Ordner.
+    """
+    if stop.is_set():
+        raise CalibrationError("Worker wird beendet.")
+    if FIT_IN_PROCESSES:
+        pool = multiprocessing.get_context("spawn").Pool(len(jobs), initializer=_init_fit_process)
+    else:
+        pool = ThreadPool(len(jobs))
+    with pool:  # __exit__ beendet die Prozesse (terminate), auch bei Abbruch
+        pending = {cid: pool.apply_async(fit_camera, (cid, *job)) for cid, job in jobs.items()}
+        deadline = time.monotonic() + FIT_TIMEOUT_S
+        while not all(result.ready() for result in pending.values()):
+            if stop.wait(FIT_POLL_S):
+                raise CalibrationError("Worker wird beendet.")
+            if time.monotonic() >= deadline:
+                raise CalibrationError(f"Kalibrier-Fit nicht innerhalb von {FIT_TIMEOUT_S:g} s beendet.")
+        return {cid: result.get() for cid, result in pending.items()}
 
 
 class CalibrationCapture:
@@ -114,19 +177,8 @@ class CalibrationCapture:
         self._pending.mkdir()
         folder = self._pending / IMAGES_DIR
         write_empty_set(folder, self.images)
-        cameras = {}
-        for cid in self.images:
-            if stop.is_set():
-                raise CalibrationError("Worker wird beendet.")
-            target = self._pending / cid
-            try:
-                fit_cli.calibrate_fit(camera=cid, images=folder / cid, start=self.start / cid / BOARD_FILE,
-                                      out=target, confirm_board_empty=True)
-                cameras[cid] = camera_fit_result(target)
-            except fit_cli.FitRejected as exc:
-                cameras[cid] = _camera_result(exc.report, str(exc))
-            except (CalibrationError, OSError, ValueError, cv2.error) as exc:
-                cameras[cid] = _camera_result({}, str(exc))
+        cameras = fit_cameras({cid: (folder / cid, self.start / cid / BOARD_FILE, self._pending / cid)
+                               for cid in self.images}, stop)
         if stop.is_set():
             raise CalibrationError("Worker wird beendet.")
         summary = {"created_at": format_utc(utc_now()), "images": IMAGE_COUNT, "start": str(self.start),
