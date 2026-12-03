@@ -1,4 +1,6 @@
-# Ghost-Bot in X01 (Vorschau, F3.10i2)
+# Ghost-Bot in X01 (F3.10i2)
+
+Freigegeben durch den Nutzer am 02.12.2026 (E-133).
 
 Wähle im Spielstart unter „Bot hinzufügen“ den Eintrag „Ghost von …“ für ein aktives Profil. Der Ghost belegt einen Spielerplatz. Das Profil kann gleichzeitig als Mensch gegen den Ghost antreten.
 

@@ -155,7 +155,7 @@ def test_preview_descriptions_and_minimum_lineup(client, mode):
     assert response.status_code == 200
     modes = {row["rules_version"]: row for row in response.json()["modes"]}
     spec = modes[mode]
-    assert spec["status"] == "vorschau" and spec["teams"] is False and spec["bots"] is False
+    assert spec["status"] == "freigegeben" and spec["teams"] is False and spec["bots"] is False
     assert spec["minimum_players"] == 2
     assert spec["form_id"] == mode.removesuffix("-v1")
     assert len({item["form_id"] for item in modes.values()}) == len(modes)

@@ -1,6 +1,6 @@
 # Cricket Hidden (Vorschlag, F3.10c2)
 
-Regelversion `cricket-hidden-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Cricket Hidden (Vorschau)“.
+Regelversion `cricket-hidden-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Cricket Hidden“.
 
 ## Ablauf und Aufdecken
 

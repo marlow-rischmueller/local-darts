@@ -20,13 +20,13 @@ from test_server_support import (  # noqa: F401
     ("gotcha-v1", "gotcha", "target_score", "Zielpunktzahl", 301, 101, 501),
     ("elimination-v1", "elimination", "target_score", "Zielpunktzahl", 301, 101, 501),
 ])
-def test_party_modes_are_registered_as_previews_for_two_to_four_players(
+def test_party_modes_are_registered_as_released_for_two_to_four_players(
     client, version, form_id, field, label, default, minimum, maximum,
 ):
     modes = client.get("/api/modes").json()["modes"]
     spec = next((mode for mode in modes if mode["rules_version"] == version), None)
     assert spec is not None, f"{version} fehlt in /api/modes"
-    assert spec["status"] == "vorschau" and spec["form_id"] == form_id
+    assert spec["status"] == "freigegeben" and spec["form_id"] == form_id
     assert spec["minimum_players"] == 2 and not spec["teams"] and not spec["bots"]
     assert spec["fields"] == [{
         "name": field, "label": label, "default": default, "type": "integer",

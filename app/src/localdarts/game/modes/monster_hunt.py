@@ -125,7 +125,7 @@ class MonsterHuntRules(ArcadeRules[Lineup]):
 
 
 SPEC = ModeSpec(
-    rules_version="monster-hunt-v1", name="Monster Hunt", status="vorschau",
+    rules_version="monster-hunt-v1", name="Monster Hunt", status="freigegeben",
     fields=(rounds_field(8), ConfigField(
         "difficulty", "Schwierigkeit", Difficulty.MITTEL,
         ((Difficulty.LEICHT, "Leicht"), (Difficulty.MITTEL, "Mittel"), (Difficulty.SCHWER, "Schwer")),

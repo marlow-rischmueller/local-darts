@@ -1,6 +1,6 @@
 # Round the World (Vorschlag, F3.10b2)
 
-Regelversion `round-the-world-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Round the World (Vorschau)“.
+Regelversion `round-the-world-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Round the World“.
 Für diesen Modus gilt dieses Blatt anstelle des Abschnitts im [Trainingsblatt](training.md).
 
 ## Ablauf und Wertung

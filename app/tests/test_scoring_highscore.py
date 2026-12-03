@@ -50,6 +50,6 @@ def test_invalid_rounds(client, rounds):
 
 def test_preview_describes_rounds(client):
     spec = next(row for row in client.get("/api/modes").json()["modes"] if row["rules_version"] == MODE)
-    assert (spec["status"], spec["teams"], spec["bots"]) == ("vorschau", False, False)
+    assert (spec["status"], spec["teams"], spec["bots"]) == ("freigegeben", False, False)
     rounds, = spec["fields"]
     assert (rounds["name"], rounds["default"], rounds["minimum"], rounds["maximum"]) == ("rounds", 10, 1, 30)

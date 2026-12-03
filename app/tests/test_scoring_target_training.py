@@ -76,7 +76,7 @@ def test_invalid_options(client, options):
 
 def test_preview_and_statistics_api(client):
     spec = next(row for row in client.get("/api/modes").json()["modes"] if row["rules_version"] == MODE)
-    assert (spec["status"], spec["teams"], spec["bots"]) == ("vorschau", False, False)
+    assert (spec["status"], spec["teams"], spec["bots"]) == ("freigegeben", False, False)
     targets, rounds = spec["fields"]
     assert (targets["name"], targets["type"], targets["default"]) == ("targets", "string", "20, 19, 18, Bull")
     assert (rounds["name"], rounds["default"], rounds["minimum"], rounds["maximum"]) == (

@@ -1,6 +1,8 @@
-# Spielerstatistik (Vorschau)
+# Spielerstatistik
 
-**Formel-Gate offen.** Die folgenden Formeln für F3.10h1 stehen zur Nutzerfreigabe. Die Vorschau ist über **Übersicht → Profile verwalten → Profil → Statistik** erreichbar.
+Freigegeben durch den Nutzer am 02.12.2026 (E-133).
+
+Die folgenden Formeln für F3.10h1 sind freigegeben. Die Statistik ist über **Übersicht → Profile verwalten → Profil → Statistik** erreichbar.
 
 ## Auswahl und Dauer
 
@@ -34,7 +36,7 @@ Die X01-Averages und Quoten werden aus den summierten Zählern berechnet. Bei le
 
 ## Andere Modi und Trend
 
-Für die numerischen Einzelwerte der vorhandenen Modusstatistik zeigt die Vorschau Summe, arithmetischen Mittelwert und höchsten gemeldeten Wert. Das gilt auch für numerische Kennzahlen pro Zielfeld. Leere Werte werden bei der Aggregation übersprungen.
+Für die numerischen Einzelwerte der vorhandenen Modusstatistik zeigt die Statistik Summe, arithmetischen Mittelwert und höchsten gemeldeten Wert. Das gilt auch für numerische Kennzahlen pro Zielfeld. Leere Werte werden bei der Aggregation übersprungen.
 
 Je Modus zeigt der Trend chronologisch einen Wert pro Partie am bestätigten Enddatum. Bei X01 ist das der 3-Dart-Average. Andere Modi verwenden die erste vorhandene Kennzahl in der Reihenfolge Average, Marks, Punkte, Bestwert, Erfolgsquote, Ziele, Leben. Falls keine davon vorliegt, gilt die erste numerische Moduskennzahl. Ohne Messwert entfällt der Punkt.
 

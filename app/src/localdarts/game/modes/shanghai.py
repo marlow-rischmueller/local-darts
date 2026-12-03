@@ -97,7 +97,7 @@ class ShanghaiRules:
 
 
 SPEC = ModeSpec(
-    rules_version="shanghai-v1", name="Shanghai", status="vorschau",
+    rules_version="shanghai-v1", name="Shanghai", status="freigegeben",
     fields=(ConfigField("rounds", "Runden", 7, minimum=1, maximum=20),),
     teams=False, bots=False, rules=ShanghaiRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="shanghai", summary=("rounds",),

@@ -1,6 +1,6 @@
 # 121 Checkout (Vorschlag, F3.10b2)
 
-Regelversion `checkout-121-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „121 Checkout (Vorschau)“.
+Regelversion `checkout-121-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „121 Checkout“.
 Für diesen Modus gilt dieses Blatt anstelle des Abschnitts im [Trainingsblatt](training.md).
 
 ## Ablauf und Wertung

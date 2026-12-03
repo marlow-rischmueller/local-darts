@@ -73,7 +73,7 @@ def test_invalid_bull_option_rejected(client, value):
 
 def test_api_describes_preview_and_bull_option(client):
     spec = next(row for row in client.get("/api/modes").json()["modes"] if row["rules_version"] == MODE)
-    assert (spec["status"], spec["teams"], spec["bots"]) == ("vorschau", False, False)
+    assert (spec["status"], spec["teams"], spec["bots"]) == ("freigegeben", False, False)
     assert len(spec["fields"]) == 1
     field = spec["fields"][0]
     assert field["name"] == "include_bull" and field["default"] == 1

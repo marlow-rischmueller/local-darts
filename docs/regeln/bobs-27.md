@@ -1,6 +1,6 @@
 # Bob’s 27 (Vorschlag, F3.10b1)
 
-Regelversion `bobs-27-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Bob’s 27 (Vorschau)“.
+Regelversion `bobs-27-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Bob’s 27“.
 Für diesen Modus gilt dieses Blatt anstelle des Abschnitts im [Trainingsblatt](training.md).
 
 ## Ablauf und Wertung

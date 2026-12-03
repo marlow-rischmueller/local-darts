@@ -1,6 +1,6 @@
 # Cricket Random (Vorschlag, F3.10c2, RULE-005)
 
-Regelversion `cricket-random-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Cricket Random (Vorschau)“.
+Regelversion `cricket-random-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Cricket Random“.
 
 ## Ablauf und Optionen
 

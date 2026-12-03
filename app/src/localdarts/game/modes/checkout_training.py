@@ -214,7 +214,7 @@ _DOUBLE_OUT = (
 )
 
 CHECKOUT_121 = ModeSpec(
-    rules_version="checkout-121-v1", name="121 Checkout", status="vorschau",
+    rules_version="checkout-121-v1", name="121 Checkout", status="freigegeben",
     fields=_FIELDS, teams=False, bots=False,
     rules=partial(CheckoutTrainingRules, starting_score=_target_121, max_visits=3, rank_by_best=True),
     statistics=match_statistics, statistics_rows=statistics_rows, form_id="checkout-121", summary=("attempts",),
@@ -229,7 +229,7 @@ CHECKOUT_121 = ModeSpec(
 )
 
 RANDOM_CHECKOUT = ModeSpec(
-    rules_version="random-checkout-v1", name="Random Checkout", status="vorschau",
+    rules_version="random-checkout-v1", name="Random Checkout", status="freigegeben",
     fields=_FIELDS, teams=False, bots=False,
     rules=partial(CheckoutTrainingRules, starting_score=_random_target, max_visits=1),
     statistics=match_statistics, statistics_rows=statistics_rows, form_id="random-checkout", summary=("attempts",),
@@ -244,7 +244,7 @@ RANDOM_CHECKOUT = ModeSpec(
 )
 
 FINISH_170 = ModeSpec(
-    rules_version="finish-170-v1", name="170er-Finish", status="vorschau",
+    rules_version="finish-170-v1", name="170er-Finish", status="freigegeben",
     fields=_FIELDS, teams=False, bots=False,
     rules=partial(CheckoutTrainingRules, starting_score=_target_170, max_visits=1),
     statistics=match_statistics, statistics_rows=statistics_rows, form_id="finish-170", summary=("attempts",),

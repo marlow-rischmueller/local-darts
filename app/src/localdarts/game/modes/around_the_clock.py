@@ -114,7 +114,7 @@ def statistics_rows(stats: dict):
 
 
 SPEC = ModeSpec(
-    rules_version="around-the-clock-v1", name="Around the Clock", status="vorschau",
+    rules_version="around-the-clock-v1", name="Around the Clock", status="freigegeben",
     fields=(
         ConfigField("include_bull", "Bull am Ende", 1, ((0, "Ohne Bull"), (1, "Mit Bull"))),
         ConfigField("ring", "Gültige Ringe", Ring.ANY,
