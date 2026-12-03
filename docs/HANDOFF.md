@@ -631,3 +631,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   `player_order` in jedem Spielstand → Ausgabe nicht mehr byte-gleich. Manager-Fix `ffa9803`: nur ausgeben, wenn Namen JS-Ganzzahlschlüssel sind (nur
   dann ordnet JS um). 81 grün (Guards + large_lineups + purity), Node logic 33. Die zwei früheren Flakes waren in diesem Lauf grün.
   Node 598? siehe `.local/verify-cb8b8f5/node.txt`; Vision läuft. Killer-Hilfe/Regelblatt final 20 (Nutzer); manuelle Sicherungen rotieren nicht (Nutzer).
+- Regression Vision `cb8b8f5` (Echtdaten `.local`, ohne LIVE501): **4913 bestanden, 14 Skip, 4 xfail**. Node 598/598. App 3239 + 3 behoben (siehe oben).
+- Laufend: **Paket X** Codex Sol medium im Worktree `uneu` (Branch `feature/x-startwert` @ `c2e7b9f`), Prompt `.local/prompts/x-impl-1.md`, Log `.local/reviews/x-impl-1.*`.
+  HW3-Checkliste `.local/hw3/checkliste.html` (ohne Handy, E-134).
