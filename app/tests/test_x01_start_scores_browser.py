@@ -65,11 +65,11 @@ def test_neu_handicap_suggestion_is_opt_in_for_match_and_tournament(page, server
     assert page.js("[...document.querySelectorAll('#setup-handicap input')].map(e => e.value)") == ["", ""]
     set_field(page, "input[name=start_score]", "701")
     page.click("#setup-handicap [data-handicap-apply]")
-    assert page.js("[...document.querySelectorAll('#setup-handicap input')].map(e => e.value)") == ["700", "280"]
+    assert page.js("[...document.querySelectorAll('#setup-handicap input')].map(e => e.value)") == ["701", "280"]
     page.click("[data-act=start]")
     page.wait("location.hash.startsWith('#/spiel/')")
     mid = page.js("location.hash.split('/')[2]")
-    assert call(server, "GET", f"/api/matches/{mid}/config")["start_scores"] == [700, 280]
+    assert call(server, "GET", f"/api/matches/{mid}/config")["start_scores"] == [701, 280]
 
     page.js("location.hash = '#/turnier/neu'")
     for name in ids:
@@ -79,4 +79,4 @@ def test_neu_handicap_suggestion_is_opt_in_for_match_and_tournament(page, server
     set_field(page, "#t-handicap [data-handicap-slot='3']", "301")
     assert page.js("[...document.querySelectorAll('#t-handicap input')].map(e => e.value)") == ["", "", "301"]
     page.click("#t-handicap [data-handicap-apply]")
-    assert page.js("[...document.querySelectorAll('#t-handicap input')].map(e => e.value)") == ["500", "200", "301"]
+    assert page.js("[...document.querySelectorAll('#t-handicap input')].map(e => e.value)") == ["501", "200", "301"]

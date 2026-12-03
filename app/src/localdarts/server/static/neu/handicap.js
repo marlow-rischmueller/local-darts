@@ -3,7 +3,7 @@ import { api, esc, setHTML } from "./ui.js";
 
 export function handicapScores(base, groups, averages) {
   const start = parseStartScore(base);
-  if (start === null) return [];
+  if (start === null || start < 10) return [];
   const eligible = groups.flatMap((group) => {
     const values = group.profiles.map((id) => id && averages[id]);
     if (!values.every((value) => Number.isFinite(value) && value > 0)) return [];
@@ -14,8 +14,10 @@ export function handicapScores(base, groups, averages) {
   const min = Math.ceil(START_SCORE_MIN / 10) * 10;
   const max = Math.floor(START_SCORE_MAX / 10) * 10;
   return eligible.map((group) => {
+    // Die stärkste Seite behält den gemeinsamen Startwert unverändert; alle anderen erhalten weniger, nie mehr.
+    if (group.average === best) return { ...group, score: start };
     const rounded = 10 * Math.round(start * group.average / best / 10);
-    return { ...group, score: Math.max(min, Math.min(max, rounded)) };
+    return { ...group, score: Math.min(start, Math.max(min, Math.min(max, rounded))) };
   });
 }
 
