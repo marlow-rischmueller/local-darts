@@ -189,6 +189,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
 
   function slotNode(i) {
     const box = el("div", "player-choice");
+    box.id = `player-choice-${i}`;
     const label = el("label", "", `Spieler ${i} `);
     const select = el("select");
     select.name = `profile${i}`;
@@ -212,6 +213,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     team.append(teamSelect);
     const remove = el("button", "", "Entfernen");
     remove.type = "button";
+    remove.id = `remove-player-${i}`;
     remove.dataset.removePlayer = String(i);
     remove.setAttribute("aria-label", `Spieler ${i} entfernen`);
     box.append(label, error, input, team, remove);
@@ -221,13 +223,14 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   // Formularplätze auf n bringen (mindestens 4); neue Plätze erhalten Profil-, Bot- und Teamauswahl.
   function setSlotCount(n) {
     const target = Math.max(FIXED_SLOTS, n);
+    if (target === slotCount) return;
     const values = allSlots().map((i) => choice(i).value);
     while (slotCount > target) {
-      guest(slotCount).closest(".player-choice").remove();
+      $(`player-choice-${slotCount}`).remove();
       savedGuests.delete(slotCount);
       slotCount -= 1;
     }
-    const anchor = $("add-player").closest("p");
+    const anchor = $("lineup-add");
     while (slotCount < target) {
       slotCount += 1;
       anchor.before(slotNode(slotCount));
@@ -330,14 +333,14 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     for (const i of allSlots()) {
       guest(i).hidden = Boolean(choice(i).value);
       $(`team-choice-${i}`).hidden = !teamMode.checked;
-      const remove = guest(i).closest(".player-choice").querySelector("[data-remove-player]");
+      const remove = i > FIXED_SLOTS ? $(`remove-player-${i}`) : null;
       if (remove) remove.hidden = teamMode.checked || i <= FIXED_SLOTS;
     }
     const minimum = selectedMode()?.minimum_players ?? 1;
     const maximum = Number.isInteger(selectedMode()?.max_players) ? selectedMode().max_players : FIXED_SLOTS;
     $("lineup-legend").textContent = teamMode.checked ? "2–4 Teams mit je 1–2 Spielern"
       : `Spieler (${minimum === maximum ? minimum : `${minimum} bis ${maximum}`})`;
-    $("add-player").closest("p").hidden = teamMode.checked;
+    $("lineup-add").hidden = teamMode.checked;
     $("add-player").disabled = startBusy || slotCount >= slotLimit();
     const preferred = availableSlots().some((i) => profiles.get(choice(i).value)?.archived === false);
     $("start-play").disabled = startBusy;
