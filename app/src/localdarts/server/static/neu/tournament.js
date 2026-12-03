@@ -122,7 +122,9 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       ${number(mode.form_id === "x01" ? "Best of Legs" : "Best of Partien", "best_of", phase.best_of, 39, 2)}
       ${phase.kind === "groups" ? groupFields(phase, count, i < T.form.phases.length - 1)
         : `<details data-phase-rounds ${phase.roundsOpen ? "open" : ""}><summary>Best of je Runde</summary><div data-round-fields>
-          ${roundFields(phase, count)}</div></details>`}
+          ${roundFields(phase, count)}</div></details>
+          <label class="opt"><span>Spiel um Platz 3</span><input type="checkbox" data-phase-field="third_place"
+            ${phase.third_place ? "checked" : ""}></label>`}
       ${fields.length > 1 ? `<details data-phase-more ${phase.more ? "open" : ""}><summary>Weitere Optionen</summary>${fields.slice(1).map(optRow).join("")}</details>` : ""}</section>`;
   }
 
@@ -215,7 +217,18 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
         if (phase.status === "waiting") return `${heading}<p class="dim">Teilnehmer stehen nach der vorigen Phase fest.</p>`;
         return heading + (phase.kind === "groups" ? drawGroups(phase, data.participants, index < phases.length - 1)
           : drawRounds(bracketRounds({ ...data, pairings: phase.pairings })));
-      }).join("")}</div>`);
+      }).join("")}${data.standings?.length ? drawStandings(data) : ""}</div>`);
+  }
+
+  function drawStandings(data) {
+    const format = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
+    return `<table class="final mt"><caption>Abschlusstabelle</caption><thead><tr>
+      <th scope="col">Platz</th><th scope="col">Spieler</th><th scope="col" class="num">Siege</th>
+      <th scope="col" class="num">Legs</th><th scope="col" class="num">3-Dart-Average</th></tr></thead>
+      <tbody>${data.standings.map((row) => `<tr><td>${row.place}</td>
+        <th scope="row">${esc(data.participants[row.seed - 1].name)}</th>
+        <td class="num">${row.wins}</td><td class="num">${row.legs}</td>
+        <td class="num">${row.average == null ? "–" : format.format(row.average)}</td></tr>`).join("")}</tbody></table>`;
   }
 
   function drawGroups(phase, participants, hasNext) {
@@ -337,7 +350,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       f.entries[Number(node.dataset.handicapSlot) - 1].startScore = node.validity.badInput ? "?" : node.value;
     } else if (node.dataset.phaseField) {
       const key = node.dataset.phaseField;
-      const value = node.validity.badInput ? "?" : node.value;
+      const value = node.type === "checkbox" ? node.checked : node.validity.badInput ? "?" : node.value;
       if (key.startsWith("round-")) phase.round_best_of[key.slice(6)] = value;
       else phase[key] = value;
       if (key === "group_count" || key === "group_size" || key === "advance") refreshGroupFields();

@@ -2,7 +2,7 @@
 
 import json
 from collections import Counter, defaultdict
-from itertools import combinations
+from itertools import combinations, zip_longest
 
 from localdarts.game import MatchStatus
 from localdarts.game.modes.registry import mode_for
@@ -10,6 +10,7 @@ from .store import CorruptDatabaseError
 
 
 _PHASE_STRIDE = 10_000  # höchstens 120 Gruppenspiele; Ausbullen beginnt bei 5.001
+_THIRD_PLACE = 16  # Der K.-o.-Baum benutzt höchstens die Nummern 1 bis 15.
 
 
 def group_standings(seeds, games):
@@ -48,12 +49,13 @@ def group_standings(seeds, games):
 
 
 class Phase:
-    def __init__(self, load_result, setup, index, entrants, attempts):
+    def __init__(self, load_result, setup, index, entrants, attempts, statistics):
         self.load_result = load_result
         self.setup = setup
         self.index = index
         self.entrants = entrants
         self.attempts = attempts
+        self.statistics = statistics
         self.spec = setup["phases"][index]
         self.offset = index * _PHASE_STRIDE
         self.pairings = []
@@ -93,6 +95,11 @@ class Phase:
                 row.update(status="finished", winner=winner, order=[names[name] for name in state.order])
             elif state.legs is not None:
                 row.update(status="finished", winner=winner, score=state.legs)
+                for i, seed in enumerate(seeds):
+                    self.statistics[seed]["legs"] += state.legs[i]
+                    if state.darts:
+                        self.statistics[seed]["points"] += state.points[i]
+                        self.statistics[seed]["darts"] += state.darts[i]
             else:
                 wins[winner] += 1
                 row["score"] = tuple(wins[seed] for seed in seeds)
@@ -100,6 +107,8 @@ class Phase:
                     row.update(status="finished", winner=winner)
                 else:
                     row["status"] = "ready"
+        if best_of and row["status"] == "finished":
+            self.statistics[row["winner"]]["wins"] += 1
         self.pairings.append(row)
         return row
 
@@ -126,6 +135,14 @@ class Phase:
             width //= 2
             round_number += 1
         self.winner = rows[1]["winner"]
+        if self.spec.get("third_place") and 3 in rows:
+            semifinals = (rows[2], rows[3])
+            if all(row["winner"] is not None for row in semifinals):
+                losers = [loser(row) for row in semifinals]
+                if None not in losers:
+                    bronze = self.result(_THIRD_PLACE, tuple(losers), self.spec["best_of"],
+                                         round=round_number - 1, third_place=True)
+                    return self.winner is not None and bronze["winner"] is not None
         return self.winner is not None
 
     def round_robin(self):
@@ -184,6 +201,44 @@ class Phase:
         }
 
 
+def loser(row):
+    return next((seed for seed in row["seeds"] if seed != row["winner"]), None)
+
+
+def placements(phases, statistics):
+    tiers = []
+    placed = set()
+
+    def add(seeds):
+        tier = [seed for seed in seeds if seed is not None and seed not in placed]
+        if tier:
+            tiers.append(tier)
+            placed.update(tier)
+
+    for phase in reversed(phases):
+        if phase["kind"] == "groups":
+            for rank in zip_longest(*(group["standings"] for group in phase["groups"])):
+                add(row["seed"] for row in rank if row is not None)
+            continue
+        by_round = defaultdict(list)
+        for pair in phase["pairings"]:
+            if pair.get("third_place") or pair["pair_id"] % _PHASE_STRIDE == 1:
+                add((pair["winner"],))
+                add((loser(pair),))
+            else:
+                by_round[pair["round"]].append(loser(pair))
+        for round_number in sorted(by_round, reverse=True):
+            add(by_round[round_number])
+    rows = []
+    for tier in tiers:
+        place = len(rows) + 1
+        for seed in sorted(tier):
+            stats = statistics[seed]
+            average = round(3 * stats["points"] / stats["darts"], 2) if stats["darts"] else None
+            rows.append({"seed": seed, "place": place, "wins": stats["wins"], "legs": stats["legs"], "average": average})
+    return rows
+
+
 def overview(setup, journal, load_result):
     attempts = defaultdict(lambda: defaultdict(list))
     aborted = False
@@ -196,9 +251,10 @@ def overview(setup, journal, load_result):
             latest = match_id
 
     entrants = list(range(1, len(setup["participants"]) + 1))
+    statistics = defaultdict(Counter)
     phases = []
     for index, spec in enumerate(setup["phases"]):
-        phase = Phase(load_result, setup, index, entrants, attempts.pop(index, {}))
+        phase = Phase(load_result, setup, index, entrants, attempts.pop(index, {}), statistics)
         current = phase.project()
         phases.append(current)
         if current["status"] == "active":
@@ -228,4 +284,5 @@ def overview(setup, journal, load_result):
         "mode_name": mode_for(current["rules"]["rules_version"]).name,
         "winner": phase.winner if status == "finished" else None, "active_match_id": active_match_id,
         "next_pairing_id": next_pairing, "next_tiebreak_id": next_tiebreak,
+        "standings": placements(phases, statistics) if status == "finished" else [],
     }

@@ -764,7 +764,8 @@ class EventStore:
             cached = self._tournament_results.get(match_id)
             if cached is not None and cached[0] == seq:
                 return cached[1]
-            result = tournaments.TournamentResult.from_view(self.load_match(match_id).state())
+            match = self.load_match(match_id)
+            result = tournaments.TournamentResult.from_view(match.state(), match.statistics)
             if result.status in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN):
                 self._tournament_results[match_id] = (seq, result)
             else:

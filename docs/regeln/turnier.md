@@ -40,6 +40,13 @@ mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Pr
   Der Baum wird auf die nächste Zweierpotenz aufgefüllt. Die besten Setzplätze erhalten zuerst ein
   Freilos. Der Sieger des Finales ist Turniersieger. Endet das Turnier mit
   mehreren Gruppen, zeigen die Tabellen die jeweiligen Gruppensieger.
+- Das optionale Spiel um Platz 3 findet nach dem Finale zwischen den beiden Halbfinalverlierern statt.
+  Es gilt das Best of der Phase. Gibt es nur einen Halbfinalverlierer, erhält er Platz 3 direkt.
+- Die Abschlusstabelle reiht nach erreichter Phase und in K.-o.-Phasen nach erreichter Runde.
+  Wer in derselben Runde ausscheidet, teilt sich den Platz, sofern das Spiel um Platz 3 ihn nicht entscheidet.
+  In Gruppen zählen die Gruppenränge. Die Tabelle zählt gewonnene Paarungen und tatsächlich gewonnene X01-Legs
+  aus beendeten Partien. Der X01-3-Dart-Average ist dreimal die Summe der Punkte geteilt durch die Summe der
+  gewerteten Darts aus diesen Partien. Ohne solche Darts bleibt der Average leer.
 
 ## Fortsetzen, korrigieren und abbrechen
 
