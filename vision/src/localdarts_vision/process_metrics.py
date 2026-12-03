@@ -1,4 +1,4 @@
-"""Sekündliche CPU- und Speichermessung des eigenen Prozesses."""
+"""Sekündliche CPU- und Speichermessung des eigenen Prozesses; CPU als Anteil am Gesamtsystem (alle Kerne)."""
 
 import ctypes
 import math
@@ -67,7 +67,9 @@ class ProcessMetrics:
             total = _cpu_seconds()
             percent = None
             if previous_at is not None and total is not None and self._cpu is not None:
-                percent = 100.0 * (total - self._cpu) / (now - previous_at)
-                percent = min(max(0.0, percent), 100.0 * (os.cpu_count() or 1))
+                # Anteil am Gesamtsystem wie im Task-Manager (0–100 %), nicht je Kern (HW2: 124 % auf 4 Kernen).
+                cores = os.cpu_count() or 1
+                percent = 100.0 * (total - self._cpu) / (now - previous_at) / cores
+                percent = min(max(0.0, percent), 100.0)
             self._sampled_at, self._cpu = now, total
             return {"cpu_percent": percent, "rss_mb": _rss_mb()}

@@ -798,3 +798,102 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Grenze, nur Eingabeschutz. Verworfen: 8 (Anzeige-Grenze, Nutzer will Liste/Rotation stattdessen).
 - Swiss nach LoL-Worlds-Art (Bilanzgruppen, W/L-Schwellen). Mehrere Boards/Zeitplan nur als Idee (Spezifikation „Ideen für später“).
 - Ersetzt E-127 (5–8 Spieler entfällt). Merge nach HW2.
+
+## E-130 (01.12.2026, Manager auf Nutzerfrage): F3.11 vor HW2 teilweise integrieren
+- A (nur UI, Manager-Diff, Edge 83/83) jetzt gemergt `e268d53`. B nur bei Review ohne schweren Befund und grünen App-/Vision-Suiten bis Mi 02.12. 12:00,
+  dann optionaler HW2-Punkt C11 (Ausbullen mit Kamera, grobe Plausibilität; Messschieber-Abnahme RULE-004 später). C/D nach HW2. Prüfmenge HW2 Teil B unverändert.
+- Verworfen: alles vor HW2 (zu wenig Prüfzeit), nichts vor HW2 (Nutzer möchte mittesten).
+
+## E-131 (01.12.2026, Manager): F3.11 B nicht vor HW2
+- Review 2 (`01a232e5-ded7-7e82-a890-52df749c9a11`): B1/B2 behoben, neue Blocker B3 (Kalibriersperre trifft reine Positionskorrektur beendeter X01) und
+  B4 (Ausbullen-Start löscht Bot-Zuordnung einer beendeten X01-Partie). Beide berühren X01/Live-501. Nach zwei negativen Reviews (E-45/E-100) kein
+  Risiko für HW2: B bleibt auf dem Branch, Nachbesserung B3/B4 mit Regressionstests, danach Manager-Diff und Merge nach HW2. HW2 testet A, nicht B.
+- Verworfen: B mit Restfehlern vor HW2 mergen (Gefahr für Live-501-Prüfung).
+
+## E-132 (01.12.2026, Nutzer): D1+ freigegeben inkl. Handicap; X01 freier Startwert je Spieler
+- Paket X: X01-Startwert frei 2–9999, optional je Spieler/Team verschieden (Standard gleich); Turnier nutzt es manuell. Reihenfolge A → B → C → X → D.
+- Manager-Festlegungen: Bereich 2–9999 (Double-Out-Minimum), Eingabe eingeklappt, keine Automatik aus Average (E-95).
+- Nachtrag Nutzer 01.12.: Bereich jede ganze Zahl 2–100001 (statt 9999; Obergrenze auf 1 endend, „Dart-Charakter“).
+
+## E-133 (02.12.2026, Nutzer): Alle 33 Regelblätter freigegeben
+- Freigabe auf Stand `70f867d` über `.local/berichte/Regelblaetter-Freigabe.html`: alle 33 Blätter FREIGEGEBEN (x01, ausbullen, 13 Training,
+  7 Cricket, 6 Party, 2 Arcade, turnier, ghost-bot, statistik). Nutzer behält sich spätere Anpassungen/Ergänzungen vor.
+- Später beschlossene Änderungen bleiben gültig und gehen vor: X01 freier Startwert/Handicap (E-132), Ausbullen mit Kamera (E-129/E-131),
+  Startreihenfolge (E-129/E-130), Spielerzahl (E-129), Turnier-Baukasten (E-129/E-132). Deren Regelblätter werden mit den Paketen fortgeschrieben.
+- Folgearbeit nach HW2 (Paket R, Klasse normal): Modusstatus `vorschau` → `freigegeben` in den ModeSpecs, „(Vorschau)“-Hinweise und
+  „Bis zur Nutzerfreigabe…“-Sätze in `docs/regeln/` anpassen, betroffene Tests. Nicht vor HW2 (Hauptlinie eingefroren). Ausnahme: der neue
+  Kamera-Ausbullen-Modus bleibt Vorschau bis zur Messabnahme RULE-004.
+- Umgesetzt 03.12.2026 (Paket R): alle ModeSpecs außer `bull-off-v1` auf `freigegeben`, Regelblätter mit Freigabevermerk; Vorschau-Abzeichen folgen dem Serverstatus. MODE-008 (KANN) bleibt offen.
+
+## E-134 (02.12.2026, Nutzer): HW2-Umfang angepasst; Autostart zurückgestellt
+- Handytests B6/C7 gestrichen (derzeit unwichtig). Teil D (Autostart/Update) verschoben; Autostart gilt als überflüssig, solange die
+  Desktop-Verknüpfung zuverlässig startet. C2/C3/C8 bewusst übersprungen. Prüfmenge Teil B nur grob in Zielrichtung geworfen (Bericht vermerkt).
+- Verworfen: Autostart weiter als HW-Abnahmepunkt führen (kein Nutzen für den Nutzer derzeit).
+
+## E-135 (02.12.2026, Nutzer): Keine „sicher/unsicher“-Anzeige im Spiel; F-08 präzisiert
+- Im Spiel wird keine Qualitätskennzeichnung mehr angezeigt (kein Text, kein Marker-Unterschied). Der Spieler sieht jeden Treffer in Score und
+  virtuellem Board und korrigiert bei Bedarf per Klick. F-08 gilt damit als erfüllt durch sichtbare Position + einfache Korrektur; keine stille Falschbuchung bleibt Pflicht.
+- Intern bleibt die Qualität erhalten (Journal, Captures, Auswertung, Testmodus, Service-Bereich).
+- Ausnahme bleibt: nicht erkannter Dart, Sperre oder Fehlerzustand → immer klarer Hinweis mit nächstem Schritt (kein Qualitätsetikett, sondern Handlungszustand).
+- Folgen: Paket K2 (Qualitätslogik) entfällt als kritisches Paket; Anzeigeentfernung wird Teil von U-Neu; Veto-Feinabstimmung nur noch optional für interne Statistik.
+- Grund: HW2 73/75 `UNSICHER` bei 62/66 automatisch korrekt – Markierung ohne Aussagekraft; Buchung war ohnehin identisch.
+- Verworfen: Logik neu abstimmen und Anzeige behalten (kein Nutzen für den Spieler); Status ganz entfernen (verliert Entwicklungsmessgröße).
+
+## E-136 (02.12.2026, Nutzer + Manager): Leerbild automatisch (K1); Arbeitsauftrag bis Prototyp
+- Nutzer: Leerbild beim Spielstart automatisch; nur bei erkanntem Dart/Fremdkörper Meldung „entfernen“ – so viel wie möglich automatisch.
+  Nach Worker-Neustart nie stilles Verwerfen (HW2 B5).
+- Manager-Umsetzung (ändert E-63 für den Normalfall): Die Leer-Referenz wird **automatisch** übernommen, wenn Frische, Identität, Ruhe und
+  **Objektveto** bestehen und **kein Durchgang mit aktiven (nicht entnommenen) Darts** gebunden ist (Spielstart, nach abgeschlossener Entnahme).
+  Bei Veto: Klartext „Objekt erkannt (Kamera …) – bitte entfernen“, danach erneuter automatischer Versuch. Nach Neustart **mit** aktiven Darts
+  im Durchgang (B5-Fall) bleibt eine Ein-Tipp-Bestätigung nach dem Ziehen (Restrisiko E-63: Veto übersieht dünne Strukturen); Zustand und
+  Aufforderung sind immer sichtbar, verworfene Darts erzeugen immer einen Hinweis. Meldetexte nennen die Ursache (Licht, Neustart, Objekt).
+- Nachtrag 02.12. (Nutzer: Priorität „möglichst alles automatisch ohne Eingaben“): Auch nach Neustart mit aktiven Darts automatisch –
+  Hinweis „Erkennung neu gestartet – bitte Darts ziehen“, Übernahme erst wenn Objektveto frei; manueller Knopf bleibt Rückfall.
+  Restrisiko E-63 (dünne Restobjekte) vom Nutzer ausdrücklich akzeptiert (02.12.), Nachmessung im nächsten HW-Test.
+- Klasse kritisch: Tests zuerst, unabhängiges Review in getrennter Session. Bestätigung per Replay/Tests; Hardwarebestätigung im nächsten HW-Test.
+- Arbeitsauftrag Nutzer: Reihenfolge K1 → F3.11 B (B3/B4) → klickbarer Entwurf U-Neu, danach Pause mit Bericht + Prototyp im Browser.
+  Claude-Subagenten erlaubt, höchstens 2 parallel (E-77-Modellwahl); Codex gesperrt bis 07.12.
+- Verworfen: vollautomatisch auch mit aktiven Darts im Durchgang (E-63-Messung: 26/248 synthetische Restobjekte übersehen);
+  weiter immer manuell (Nutzerwunsch).
+- Umsetzungsdetails K1 (Opus-Subagent, Manager übernimmt): Worker startet nach 8 s Einregeln selbst `reference_recapture` (Versuche `auto-<n>`,
+  alle Prüfungen inkl. Objektveto), Retry 3 s nach Fehlschlag (nicht während laufender Maske/Veto); jede `status`-Zeile trägt `reference`
+  (`confirmed` bzw. `cause`/`message`: einregeln, pruefen, objekt, licht, warten, manuell); neue Zeile `dart_discarded{binding,reason}` →
+  Bridge `notice="dart_verworfen"`; `--manual-reference` schaltet die Automatik ab (Testumgebung standardmäßig manuell, K1-Tests mit Automatik);
+  manuelle Aufnahme hat Vorrang vor einem laufenden Auto-Versuch; Auto-Übernahme mit aktiven Darts schützt den Durchgang (P1.4/E-78).
+  Verworfen: bei `referenz_veraltet` automatisch neu aufnehmen (Neuaufnahme bei bestätigter Referenz im laufenden Spiel liegt außerhalb K1) –
+  stattdessen Text „bitte kurz warten …“. Restrisiko: Dart während eines Auto-Versuchs → Versuch scheitert, Dart als verworfen gemeldet.
+
+## E-137 (02.12.2026, Nutzer + Manager): Entwurf U-Neu freigegeben; Gestaltungsregeln verbindlich; Nachtarbeit bis 03.12. 9 Uhr
+- Nutzer: Grunddesign und Hochkant-Layout passen. Änderungswünsche: Profile/Statistik deutlich mehr Kennzahlen, Zeitraumwahl,
+  Spielervergleich gesamt und Head-to-Head, Achsenbeschriftung im Average-Verlauf, Zurück führt zur vorherigen Seite (nicht zum
+  zuletzt gewählten Profil); kein großer „Spiel starten“-Knopf ohne eigene Funktion, Modi nach Kategorien; Spielansicht mit
+  Legs/Sets bei „Best of“, Korrektur per Pfeiltasten. Gestaltungsregeln dokumentieren → `docs/DESIGN.md` (verbindlich).
+- Freigabe: selbstständig weiterarbeiten, bis 2 passende Claude-Subagenten parallel, bis 03.12.2026 9:00; dann laufende Arbeiten
+  abschließen, Stand sichern, Bericht.
+- Manager-Umsetzung: Neue Oberfläche parallel zur alten unter eigener Adresse (Fundament Server/Regeln/Logikmodule bleibt),
+  Bildschirm für Bildschirm; Umschalten erst bei Funktionsgleichheit. Statistik-Erweiterung serverseitig aus dem Ereignisverlauf
+  (STAT-010, Formeln `08_Statistikformeln_und_weitere_Defaults.md`), getrennt von der UI. Prüfklasse UI/Statistik normal
+  (Tests + Manager-Diff); Buchungswege bleiben serverseitig abgesichert.
+- Verworfen: alte Oberfläche weiter flicken (E-45, strukturelle Befunde); Framework/Build einführen (Leitplanken).
+- STAT2 (Nachtrag 03.12., Manager): Statistik-Erweiterung rein ableitend aus dem Ereignisverlauf, keine Schema-Änderung (STAT-010).
+  `period=all|365d|90d|30d|7d` (Server-Uhr, Bezug Matchende UTC) schließt `from/to` aus (422). Head-to-Head nur Spiele mit beiden
+  Profilen in verschiedenen Teams; Bots/Ghosts ausgeschlossen, Bot-Spiele in Profilstatistik gezählt und mit `matches_vs_bots`
+  gekennzeichnet. Quoten ohne Nenner `null` statt 0 %. Erweiterte Kennzahlen vorerst nur X01. Verworfen: persistierte Statistiktabellen
+  (Integrität/Neuberechenbarkeit); Cache erst bei gemessenem Bedarf.
+- K1b (Nachtrag 03.12., Manager nach unabhängigem Review „Freigabe mit Auflagen“): Backoff 3/6/10 s bei Ablehnungen in Folge,
+  Rücksetzen auf 3 s durch Bildänderung (Stichprobe), neue Marke, Licht-/Bewegungsablehnung; Nutzeraufnahme wartet auf laufende
+  Vorprüfung statt abzulehnen, Neustarthinweis erst ab 8 s Thread-Alter. Jeder Nutzerauftrag (auch sofort abgelehnte) setzt
+  `_leer_binding` zurück – **bewusst**: Folge ist höchstens ein zusätzliches, wahres `LEER referenz_bestaetigt` unter derselben Marke.
+  Deckel 10 s beibehalten (Review: 20 s halbiert Last nur noch, verdoppelt Wartezeit bei versagender Änderungserkennung); Nachmessung
+  CPU bei steckendem Dart im nächsten HW-Test. Verworfen: fester längerer Abstand; freundliche Ablehnung statt Warten; zwei Vetos parallel.
+- **Nachtrag U-Neu Teil 2–4 (Manager, 03.12. nachts, normal/Manager-Diff):** Ausbullen ohne Kamera als Setup-Blatt; Turnierpartien
+  ohne „Revanche“, stattdessen „Zum Turnierbaum“; Cricket-Marks aus `presentation.cards.detail`; „Sicherung jetzt anlegen“ als eigener
+  Endpunkt `POST /api/backups/now` (Grund `manual`, unterliegt der normalen Rotation – Schutz vor Rotation ist Nutzerfrage);
+  `cpu_percent` = Anteil am Gesamtsystem (÷ `os.cpu_count()`, max. 100 %). Teil 3: eigener localStorage-Schlüssel
+  `localdarts.neu.bullOffSetup.v1`; Bestätigungsmodus/Test/Diagnose unter System › Service; Rückfall-Link zur alten UI nur dort;
+  Zahlenfeld bleibt weg (DESIGN.md); Profilverwaltung (anlegen/archivieren) in der neuen UI. Teil 4: Ausbullen-Partien bleiben im
+  Spielverlauf, beschriftet „Ausbullen“, Ergebnisseite zeigt Rangfolge; `GET /api/matches` liefert additiv `rules_version`;
+  Anzeigeoptionen unter System › Service (Schlüssel `localdarts.display.v1` mit alter UI geteilt); Leerbild-Bereich nur bei Bedarf
+  (Beweislage `leerbild_bestaetigen`/`referenz_veraltet`, Live-Hinweis, Board unbekannt, laufende/fehlgeschlagene Aufnahme);
+  Heatmap am Spielende nur X01 (andere Modi liefern keine Positionen in `/stats`); Balken ohne Inline-Style (`<progress>`, CSP-Test).
+  Verworfen: Ausbullen-Partien ausfiltern (Nutzer fände sie nicht wieder); neuer System-Tab „Anzeige“ (Tab-Liste per Test fixiert).

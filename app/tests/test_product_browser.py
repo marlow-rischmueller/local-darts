@@ -129,7 +129,7 @@ def test_party_previews_keep_start_and_profile_controls_independent(page, server
     page.goto(server + "/")
     for mode in ("shanghai", "halve-it", "bermuda"):
         button = f"#overview-modes button[data-mode='{mode}-v1']"
-        page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')")
+        page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{button}\")?.textContent ?? '')")
     page.click("#overview-modes button[data-mode='shanghai-v1']")
     shanghai = "#start-shanghai-options"
     page.wait(f"!document.querySelector('{shanghai}').hidden")
@@ -160,7 +160,7 @@ def test_killer_gotcha_elimination_have_independent_setup_controls(page, server)
     page.goto(server + "/")
     for mode in ("killer", "gotcha", "elimination"):
         button = f"#overview-modes button[data-mode='{mode}-v1']"
-        page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')")
+        page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{button}\")?.textContent ?? '')")
     page.click("#overview-modes button[data-mode='gotcha-v1']")
     page.wait("!document.querySelector('#start-gotcha-options').hidden")
     assert page.js("""
@@ -192,7 +192,7 @@ def test_killer_gotcha_elimination_have_independent_setup_controls(page, server)
 def test_exercise_previews_keep_form_groups_and_options_independent(page, server):
     page.goto(server + "/")
     target_mode = "#overview-modes button[data-mode='target-training-v1']"
-    page.wait(f"document.querySelector(\"{target_mode}\")?.textContent.includes('Vorschau')")
+    page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{target_mode}\")?.textContent ?? '')")
     page.click(target_mode)
     target = "#start-target-training-options"
     highscore = "#start-highscore-options"
@@ -225,7 +225,7 @@ def test_training_previews_hide_unsupported_lineup_and_start_with_selected_optio
     page.goto(server + "/")
     for mode in ("around-the-clock", "bobs-27", "segment-training"):
         button = f"#overview-modes button[data-mode='{mode}-v1']"
-        page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')")
+        page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{button}\")?.textContent ?? '')")
         page.click(button)
         page.wait(f"!document.querySelector('#start-{mode}-options').hidden")
         assert page.js("document.querySelector('#team-mode').closest('.team-toggle').hidden")
@@ -243,7 +243,7 @@ def test_arcade_previews_draw_objects_and_show_dart_effects(page, server):
     page.goto(server + "/")
     for mode in ("monster-hunt", "fruit-samurai"):
         button = f"#overview-modes button[data-mode='{mode}-v1']"
-        page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')")
+        page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{button}\")?.textContent ?? '')")
         page.click(button)
         page.wait(f"!document.querySelector('#start-{mode}-options').hidden")
         assert page.js("document.querySelector('#team-mode').closest('.team-toggle').hidden")
@@ -309,7 +309,7 @@ def test_bull_choices_keep_separate_radio_selections_on_mode_switch(page, server
 def test_round_the_world_bull_radio_is_unique_by_mode_and_field(page, server):
     page.goto(server + "/")
     world_mode = "#overview-modes button[data-mode='round-the-world-v1']"
-    page.wait(f"document.querySelector(\"{world_mode}\")?.textContent.includes('Vorschau')")
+    page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{world_mode}\")?.textContent ?? '')")
     page.click(world_mode)
     world = "#start-round-the-world-options input[type=radio]"
     clock = "#start-around-the-clock-options input[type=radio]"
@@ -333,7 +333,7 @@ def test_checkout_previews_share_attempt_option_and_render_hint(page, server):
     page.goto(server + "/")
     for mode in ("checkout-121", "random-checkout", "finish-170"):
         button = f"#overview-modes button[data-mode='{mode}-v1']"
-        page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')")
+        page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{button}\")?.textContent ?? '')")
         page.click(button)
         group = f"#start-{mode}-options"
         page.wait(f"!document.querySelector('{group}').hidden")
@@ -352,7 +352,7 @@ def test_checkout_previews_share_attempt_option_and_render_hint(page, server):
 def test_cricket_modes_have_unique_radio_buttons_and_keep_round_options(page, server):
     page.goto(server + "/")
     standard = "#overview-modes button[data-mode='cricket-standard-v1']"
-    page.wait(f"document.querySelector(\"{standard}\")?.textContent.includes('Vorschau')")
+    page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{standard}\")?.textContent ?? '')")
     page.click(standard)
     modes = ("cricket-standard", "cricket-cut-throat", "cricket-no-score")
     for mode in modes:
@@ -391,7 +391,7 @@ def test_cricket_modes_have_unique_radio_buttons_and_keep_round_options(page, se
 def test_random_and_hidden_cricket_keep_separate_bull_controls_and_render_hidden_targets(page, server):
     page.goto(server + "/")
     random_mode = "#overview-modes button[data-mode='cricket-random-v1']"
-    page.wait(f"document.querySelector(\"{random_mode}\")?.textContent.includes('Vorschau')")
+    page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{random_mode}\")?.textContent ?? '')")
     page.click(random_mode)
     modes = ("cricket-random", "cricket-hidden", "round-the-world")
     selectors = [f"#start-{mode}-options input[type=radio]" for mode in modes]

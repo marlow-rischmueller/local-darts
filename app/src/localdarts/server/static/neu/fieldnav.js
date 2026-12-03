@@ -1,0 +1,71 @@
+/* U-Neu: Feldwahl per Pfeiltasten (rein, ohne DOM). Ein Feld ist {ring, number}.
+   Ringe von innen nach außen: Bull (D25), 25 (S25), Single, Triple, Double, Miss.
+   ←/→ wechselt die Zahl gegen bzw. im Uhrzeigersinn, ↑/↓ den Ring nach außen bzw. innen. */
+import { SEGMENT_ORDER } from "../board.js";
+
+export const RINGS = Object.freeze(["DB", "SB", "S", "T", "D", "M"]);
+
+export function fieldFromSegment(segment, fallbackNumber = 20) {
+  const s = String(segment ?? "");
+  if (s === "D25") return { ring: "DB", number: fallbackNumber };
+  if (s === "S25") return { ring: "SB", number: fallbackNumber };
+  if (s === "MISS") return { ring: "M", number: fallbackNumber };
+  const m = /^([SDT])(\d{1,2})$/.exec(s);
+  if (m && SEGMENT_ORDER.includes(Number(m[2]))) return { ring: m[1], number: Number(m[2]) };
+  return { ring: "S", number: fallbackNumber };
+}
+
+export function segmentOf(field) {
+  if (field.ring === "DB") return "D25";
+  if (field.ring === "SB") return "S25";
+  if (field.ring === "M") return "MISS";
+  return `${field.ring}${field.number}`;
+}
+
+export function fieldLabel(segment) {
+  if (segment === "D25") return "Bull";
+  if (segment === "S25") return "25";
+  if (segment === "MISS") return "Miss";
+  return String(segment ?? "").replace(/^S/, "");
+}
+
+export function moveField(field, key) {
+  const ring = RINGS.indexOf(field.ring);
+  if (key === "ArrowUp") return { ...field, ring: RINGS[Math.min(RINGS.length - 1, ring + 1)] };
+  if (key === "ArrowDown") return { ...field, ring: RINGS[Math.max(0, ring - 1)] };
+  if (key === "ArrowLeft" || key === "ArrowRight") {
+    const index = SEGMENT_ORDER.indexOf(field.number);
+    const step = key === "ArrowRight" ? 1 : -1;
+    const number = SEGMENT_ORDER[(index + step + SEGMENT_ORDER.length) % SEGMENT_ORDER.length];
+    // Auf Bull, 25 oder Miss wechselt eine Seitwärtstaste zurück auf die Zahl (Single), damit sie sichtbar wirkt.
+    return { ring: ["DB", "SB", "M"].includes(field.ring) ? "S" : field.ring, number };
+  }
+  return field;
+}
+
+/* Mittelpunkt eines Feldes in Board-Millimetern (x rechts, y oben); Single = äußerer Single-Bereich. */
+const RADIUS = { DB: 0, SB: 11, S: 134, T: 103.4, D: 166, M: 195 };
+export function fieldCenter(field) {
+  const r = RADIUS[field.ring];
+  if (!r) return [0, 0];
+  const angle = SEGMENT_ORDER.indexOf(field.number) * 18 * Math.PI / 180;
+  const round = (v) => Math.round(v * 10) / 10;
+  if (field.ring === "SB") return [0, -r];
+  return [round(r * Math.sin(angle)), round(r * Math.cos(angle))];
+}
+
+/* Umriss eines Feldes als SVG-Pfad (SVG-Koordinaten: y nach unten), für die Hervorhebung der Auswahl. */
+const BANDS = { S: [107.4, 162], T: [99.4, 107.4], D: [162, 170], M: [170, 205] };
+export function fieldOutline(field) {
+  if (field.ring === "DB") return circle(6.35);
+  if (field.ring === "SB") return `${circle(15.9)} ${circle(6.35)}`;
+  const [inner, outer] = BANDS[field.ring];
+  const centre = SEGMENT_ORDER.indexOf(field.number) * 18;
+  const p = (r, a) => { const t = a * Math.PI / 180; return `${(r * Math.sin(t)).toFixed(2)} ${(-r * Math.cos(t)).toFixed(2)}`; };
+  const wedge = (i, o) => `M ${p(i, centre - 9)} L ${p(o, centre - 9)} A ${o} ${o} 0 0 1 ${p(o, centre + 9)} L ${p(i, centre + 9)} A ${i} ${i} 0 0 0 ${p(i, centre - 9)} Z`;
+  return field.ring === "S" ? `${wedge(15.9, 99.4)} ${wedge(inner, outer)}` : wedge(inner, outer);
+}
+
+function circle(r) {
+  return `M ${-r} 0 A ${r} ${r} 0 1 0 ${r} 0 A ${r} ${r} 0 1 0 ${-r} 0 Z`;
+}

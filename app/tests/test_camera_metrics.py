@@ -73,3 +73,17 @@ def test_failed_windows_memory_query_yields_null_and_cpu_stays_independent(monke
     assert sampler.sample(10) == {"cpu_percent": None, "rss_mb": None}
     assert sampler.sample(10.5) is None
     assert sampler.sample(11) == {"cpu_percent": 100, "rss_mb": None}
+
+
+def test_cpu_percent_is_share_of_whole_system_not_per_core(monkeypatch):
+    """HW2: Server zeigte 124 % (je Kern) statt ~25 % wie der Task-Manager auf dem i3-10100 (4 Kerne/8 Threads)."""
+    from localdarts import process_metrics
+
+    times = iter((0.0, 1.24, 1.24, 20.0))
+    monkeypatch.setattr(process_metrics, "os", SimpleNamespace(
+        times=lambda: SimpleNamespace(user=next(times), system=0), cpu_count=lambda: 8))
+    sampler = process_metrics.ProcessMetrics()
+    assert sampler.sample(0)["cpu_percent"] is None
+    assert sampler.sample(1)["cpu_percent"] == 15.5  # 1,24 CPU-Sekunden je Sekunde auf 8 logischen Kernen
+    assert sampler.sample(2)["cpu_percent"] == 0
+    assert sampler.sample(3)["cpu_percent"] == 100  # nie über 100 % des Systems

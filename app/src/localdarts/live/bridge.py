@@ -182,6 +182,21 @@ def _worker_metrics(raw: dict) -> dict:
 # E-78: one visible text for every protected (manual-only) visit.
 _VISIT_GUARD_NOTICE = ("Automatik für diesen Durchgang pausiert: Treffer bleiben erhalten. "
                        "Weitere Darts manuell eintragen, dann „Nächster Spieler · manuell bestätigen“.")
+# K1 (E-136): automatische Leerbildversuche des Workers; unbestätigte Referenz im geschützten Durchgang.
+_AUTO_REFERENCE_PREFIX = "auto-"
+_RESTART_HINT = "Erkennung neu gestartet – bitte Darts ziehen; bisherige Darts bleiben gezählt."
+
+
+def _worker_reference(message: dict) -> dict | None:
+    """K1: Zustand der Leer-Referenz aus einer status-Zeile (fehlt bei älteren Workern)."""
+    reference = message.get("reference")
+    if reference is None:
+        return None
+    if not isinstance(reference, dict) or not isinstance(reference.get("confirmed"), bool):
+        raise _ProtocolError("status.reference")
+    if reference["confirmed"]:
+        return {"confirmed": True}
+    return {"confirmed": False, "cause": _text(reference, "cause"), "message": _text(reference, "message")}
 
 
 class _Run:
@@ -404,6 +419,7 @@ class LiveBridge:
         self._reference_timer: threading.Timer | None = None
         self._snapshot: _Snapshot | None = None
         self._board_evidence: str | None = None
+        self._worker_reference: dict | None = None  # K1: letzter Referenzzustand des laufenden Workers
         # match -> visit, independent of worker runs. E-78: that visit is manual only.
         self._reference_visit_guards: dict[str, str] = {}
 
@@ -438,7 +454,21 @@ class LiveBridge:
                 "reference_context_id": self._reference_context_id(run),
                 "board_evidence": self._board_evidence,
                 "visit_guard": _VISIT_GUARD_NOTICE if self._attached in self._reference_visit_guards else None,
+                "reference": copy.deepcopy(self._worker_reference),
+                "reference_hint": self._reference_hint(run),
             }
+
+    def _reference_hint(self, run: _Run | None) -> str | None:
+        """K1: Klartext, solange die Leer-Referenz unbestätigt ist (unter _lock)."""
+        reference = self._worker_reference
+        if (run is None or not run.ready or self._attached is None or not isinstance(reference, dict)
+                or reference.get("confirmed") is not False):
+            return None
+        message = reference.get("message") or None
+        if self._attached in self._reference_visit_guards:
+            # Neustart/Fortsetzen mit Darts im Durchgang: Darts ziehen, die Übernahme folgt automatisch.
+            return _RESTART_HINT + (f" {message}" if reference.get("cause") == "licht" and message else "")
+        return message
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -959,6 +989,7 @@ class LiveBridge:
             run.wait_for_empty = number > 1
             self._run = run
             self._reason, self._cameras, self._calibration = "", {}, ""
+            self._worker_reference = None
             attached = self._attached
             if attached is None and self._notice in ("worker_ausfall", "worker_fehler"):
                 self._notice = None
@@ -1086,6 +1117,7 @@ class LiveBridge:
             "board": self._on_board,
             "error": self._on_error,
             "reference_recapture": self._on_reference_recapture,
+            "dart_discarded": self._on_dart_discarded,
             "snapshot": self._on_snapshot,
             "calibration_result": self._on_calibration,
             "calibration_activated": self._on_calibration,
@@ -1190,6 +1222,7 @@ class LiveBridge:
         metrics = message.get("metrics")
         metrics_fields = {"metrics": _worker_metrics(metrics)} if isinstance(metrics, dict) else {}
         reason = _text(message, "reason")
+        reference = _worker_reference(message)
         calibration = message.get("calibration", "")
         loaded = isinstance(calibration, dict) and "error" not in calibration
         failed = isinstance(calibration, dict) and "error" in calibration
@@ -1225,7 +1258,8 @@ class LiveBridge:
                     if match_id is not None:
                         run.calibration_refresh_needed = False
                 ready = ready and not run.calibration_refresh_needed
-                fields = dict(reason=reason, cameras=cameras, calibration=calibration, **metrics_fields)
+                fields = dict(reason=reason, cameras=cameras, calibration=calibration,
+                              worker_reference=reference, **metrics_fields)
                 if ready and not (run.blocked or run.standby) and self._notice in ("worker_ausfall", "worker_fehler"):
                     fields["notice"] = None
                 self._publish_status(**fields)
@@ -1299,7 +1333,52 @@ class LiveBridge:
         with self._lock:
             return self._reference_recapture is not None and self._reference_recapture["state"] == "checking"
 
+    def _on_dart_discarded(self, run: _Run, message: dict) -> None:
+        """K1: Der Worker hat einen Dart verworfen (z. B. Leer-Referenz unbestätigt). Nie still: Hinweis setzen."""
+        reason = _text(message, "reason")
+        with self._lock:
+            if (self._run is not run or run.retiring or self._attached is None
+                    or not self._status_matches_mode(run, message)):
+                self._count("stale")
+                return
+        log.info("Worker verwarf einen Dart (%s)", reason)
+        self._count("discarded")
+        self._publish_status(notice="dart_verworfen")
+
+    def _on_auto_reference(self, run: _Run, message: dict) -> None:
+        """K1: automatische Leerbildübernahme des Workers. Nur der Erfolg zählt; Fortschritt steht im status.
+
+        Bei aktiven Darts im Durchgang wird dieser geschützt (E-78, wie bei der Nutzeraufnahme), auch wenn die
+        Meldung selbst wegen einer neueren Marke verworfen wird: Das folgende LEER schließt ihn nie als Entnahme."""
+        state = message.get("state")
+        if state not in ("checking", "succeeded", "failed"):
+            raise _ProtocolError("reference_recapture.state")
+        if state != "succeeded":
+            return
+        target = self._target(run)
+        if target is None:
+            return
+        match_id, session = target
+        with getattr(session, "_lock", self._sync_lock), self._sync_lock:
+            with self._lock:
+                if self._run is not run or run.retiring or self._attached != match_id:
+                    self._count("discarded")
+                    return
+            view = session.state()
+            if any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts):
+                with self._lock:
+                    added = self._reference_visit_guards.get(match_id) != view.current_visit_id
+                    self._reference_visit_guards[match_id] = view.current_visit_id
+                if added:
+                    self._emit("live", match_id)
+            if self._valid_binding(run, session, message):
+                self._publish_status(board_evidence=None)
+
     def _on_reference_recapture(self, run: _Run, message: dict) -> None:
+        request_id = message.get("request_id")
+        if isinstance(request_id, str) and request_id.startswith(_AUTO_REFERENCE_PREFIX):
+            self._on_auto_reference(run, message)
+            return
         with self._lock:
             current = self._reference_recapture
             if (not current or current["state"] != "checking" or self._run is not run or run.retiring

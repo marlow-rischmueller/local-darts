@@ -1,6 +1,6 @@
 # Cricket Tactics (Vorschlag, F3.10c2)
 
-Regelversion `cricket-tactics-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Cricket Tactics (Vorschau)“.
+Regelversion `cricket-tactics-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Cricket Tactics“.
 
 ## Ablauf und Wertung
 

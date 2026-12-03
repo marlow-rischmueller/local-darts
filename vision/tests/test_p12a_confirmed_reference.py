@@ -38,10 +38,12 @@ def _metadata(worker):
         cid: {"source_t": source.at, "generation": 1, "identity_valid": True} for cid in CAMERAS}
 
 
-def start(make_worker, tmp_path, scene=EMPTY, *, settled=True, bind=True, cast=False, first_at=0.0):
+def start(make_worker, tmp_path, scene=EMPTY, *, settled=True, bind=True, cast=False, first_at=0.0,
+          auto_reference=False):
     """Prozessstart: `source.start()` bei Quellzeit 0, erster vollständiger Bildsatz bei `first_at` (CameraRig öffnet
     im Hintergrund). `settled`: danach Bildsätze, bis die Einregelzeit ab dem ersten Bildsatz abgelaufen ist."""
-    worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "captures")], confirmed=False)
+    worker = make_worker(extra_args=["--test-data-dir", str(tmp_path / "captures")], confirmed=False,
+                         auto_reference=auto_reference)
     _metadata(worker)
     worker.index = round(first_at / DT)
     if cast:

@@ -60,7 +60,7 @@ def test_invalid_or_unsolvable_options(client, options):
 
 def test_preview_describes_start_and_attempts(client):
     spec = next(row for row in client.get("/api/modes").json()["modes"] if row["rules_version"] == MODE)
-    assert (spec["status"], spec["teams"], spec["bots"]) == ("vorschau", False, False)
+    assert (spec["status"], spec["teams"], spec["bots"]) == ("freigegeben", False, False)
     fields = {field["name"]: field for field in spec["fields"]}
     assert (fields["checkout_start"]["default"], fields["checkout_start"]["minimum"],
             fields["checkout_start"]["maximum"]) == (170, 2, 170)

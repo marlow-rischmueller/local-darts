@@ -1,6 +1,6 @@
 # Count Up (Vorschlag, F3.10a)
 
-Regelversion `count-up-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Count Up (Vorschau)“.
+Regelversion `count-up-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Count Up“.
 Für Count Up gilt dieser Vorschlag anstelle des Count-Up-Abschnitts im [Trainingsblatt](training.md).
 
 ## Ablauf und Wertung

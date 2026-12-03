@@ -1,6 +1,6 @@
 # Cricket No Score (Vorschlag, F3.10c1)
 
-Regelversion `cricket-no-score-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Cricket No Score (Vorschau)“.
+Regelversion `cricket-no-score-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Cricket No Score“.
 
 ## Ablauf und Wertung
 
