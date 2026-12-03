@@ -26,7 +26,10 @@ from typing import Any
 
 from localdarts.game import Event, Match
 
-from .store import SCHEMA_VERSION, SUPPORTED_VERSIONS, EventStore, RestoreInterruptedError, StorageError, check_version, parse_version
+from .store import (
+    SCHEMA_VERSION, SUPPORTED_VERSIONS, TOURNAMENT_TEMPLATE_PREFIX, EventStore,
+    RestoreInterruptedError, StorageError, check_version, parse_version,
+)
 from .profiles import check_profile_log
 from .tournaments import TournamentResult, check_tournaments
 from .backup_paths import is_link, plain_path, tree_files
@@ -706,12 +709,14 @@ def _db_revision(path: Path, *, immutable: bool = False) -> tuple:
             logs += ("tournament_withdrawals",)
         tails = tuple(conn.execute(f"SELECT rowid, * FROM {log} ORDER BY rowid DESC LIMIT 1").fetchone()
                       for log in logs)
-    return (schema, *tails)
+        templates = tuple(conn.execute("SELECT key, value FROM schema_meta WHERE key GLOB ? ORDER BY key",
+                                       (TOURNAMENT_TEMPLATE_PREFIX + "*",)))
+    return (schema, *tails, templates)
 
 
 def changed_since_backup(source: Path, generation: Path, extra_files: Mapping[str, Path],
                          cancelled: Cancellation = None) -> bool:
-    """Vergleicht die letzten Einträge der Append-only-Logs und die Nebendateien."""
+    """Vergleicht die letzten Journaleinträge, Turniervorlagen und Nebendateien."""
     generation = plain_path(generation)
     plain_path(generation / MANIFEST_NAME)
     manifest = _read_manifest(generation, [])

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { builderBody, builderProblem, groupOptions } from "../../src/localdarts/server/static/neu/model.js";
+import { builderBody, builderProblem, groupOptions, templateBody, templatePhases } from "../../src/localdarts/server/static/neu/model.js";
 
 const modes = [{ rules_version: "x01-v1", fields: [{ name: "start_score", type: "integer", default: 501 }] }];
 const entries = ["Anna", "Ben", "Cem"].map((name) => ({ kind: "guest", name }));
@@ -8,6 +8,21 @@ const phases = [
   { kind: "groups", version: "x01-v1", values: { "x01-v1": { start_score: "301" } }, best_of: "3", group_count: "1", advance: "3" },
   { kind: "knockout", version: "x01-v1", values: {}, best_of: "1", round_best_of: { 2: "5" } },
 ];
+
+test("Vorlage erhält Anwurf und Gruppenempfehlungen ohne Teilnehmer", () => {
+  const setup = [{ ...phases[0], groupBy: "count", group_count: undefined, starter: "bull_off" },
+    { ...phases[1], starter: "random" }];
+  const body = templateBody(modes, "Freitag", "random", setup);
+  assert.equal(body.participants, undefined);
+  assert.equal(body.phases[0].group_by, "count");
+  assert.equal(body.phases[0].group_count, undefined);
+  const restored = templatePhases(body);
+  assert.equal(restored[0].groupBy, "count");
+  const tournament = builderBody(modes, entries, "random", restored);
+  assert.equal(tournament.phases[0].group_count, 1);
+  assert.equal(tournament.phases[0].starter, "bull_off");
+  assert.equal(tournament.phases[1].starter, "random");
+});
 
 test("Turnier-Baukasten sendet unabhängige Phasen und Setzliste", () => {
   const body = builderBody(modes, entries, "profile_average", phases);

@@ -59,3 +59,64 @@ def test_group_recommendations_and_withdrawal_in_neu(page, server):
     assert tournament["withdrawn"] == [1]
     assert tournament["pairings"][0]["status"] == "forfeit"
     no_errors(page)
+
+
+def test_template_management_and_manual_bull_off_in_neu(page, server):
+    open_neu(page, server, "#/turnier/neu")
+    page.wait("!!document.querySelector('[data-turnier=neu]')", "Turnieraufbau")
+    page.click("[data-act=t-starter][data-val=bull_off]")
+    page.click("details:has([data-act=t-template-save]) > summary")
+    page.js("document.querySelector('#t-template-name').value = 'Freitag'")
+    page.click("[data-act=t-template-save]")
+    page.wait("document.querySelector('#t-template option:checked').textContent === 'Freitag'", "Vorlage gespeichert")
+    page.click("[data-act=t-starter][data-val=random]")
+    page.click("[data-act=t-template-load]")
+    page.wait("document.querySelector('[data-act=t-starter][data-val=bull_off]').getAttribute('aria-pressed') === 'true'",
+              "Anwurf aus Vorlage geladen")
+    assert page.js("document.querySelectorAll('[data-tguest]').length") == 0
+    page.js("document.querySelector('#t-template-name').value = 'Liga'")
+    page.click("[data-act=t-template-rename]")
+    page.wait("document.querySelector('#t-template option:checked').textContent === 'Liga'", "Vorlage umbenannt")
+    page.click("[data-act=t-template-delete]")
+    page.click("#dlg-ok")
+    page.wait("document.querySelectorAll('#t-template option').length === 1", "Vorlage gelöscht")
+    for name in ("Anna", "Ben", "Cem"):
+        page.click("[data-act=t-add-guest]")
+        page.js(f"(() => {{ const i = [...document.querySelectorAll('[data-tguest]')].pop(); i.value = {name!r}; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+    page.click("[data-act=t-create]")
+    page.wait("!!document.querySelector('[data-turnier=baum]')", "Turnier angelegt")
+    page.click("[data-act=t-next]")
+    page.click("[data-bull=method][data-id=distance]")
+    page.click("[data-bull=dist][data-id='3']")
+    page.click("[data-bull=dist][data-id='2']")
+    page.click("[data-bull=apply]")
+    page.wait("location.hash.startsWith('#/spiel/') && !!document.querySelector('#g .player')", "Turnierpartie offen")
+    mid = page.js("location.hash.split('/')[2]")
+    assert call(server, "GET", f"/api/matches/{mid}")["current_player"] == "Cem"
+    no_errors(page)
+
+
+def test_camera_bull_off_returns_to_tournament_match_in_neu(page, server):
+    tournament = call(server, "POST", "/api/tournaments", {
+        "participants": [{"guest_name": name} for name in ("Anna", "Ben", "Cem")],
+        "phases": [{"kind": "knockout", "starter": "bull_off"}],
+    })
+    open_neu(page, server, f"#/turnier/{tournament['tournament_id']}")
+    page.wait("!!document.querySelector('[data-act=t-next]')", "Turnier offen")
+    page.click("[data-act=t-next]")
+    page.click("[data-bull=camera]")
+    page.wait("location.hash.startsWith('#/spiel/') && !!document.querySelector('#g .player')", "Ausbullen offen")
+    mid = page.js("location.hash.split('/')[2]")
+    url = f"/api/matches/{mid}/commands"
+    state = call(server, "GET", f"/api/matches/{mid}")
+    for i, (segment, position) in enumerate((("S20", [25, 0]), ("D25", [3, 0]))):
+        state = call(server, "POST", url, {"type": "record_dart", "command_id": f"bull-{i}",
+                                         "visit_id": state["current_visit_id"], "segment": segment, "position": position})["state"]
+        state = call(server, "POST", url, {"type": "manual_next", "command_id": f"bull-next-{i}",
+                                         "visit_id": state["current_visit_id"]})["state"]
+    page.wait("!!document.querySelector('[data-g=bull-apply]')", "Ausbullergebnis übernehmen")
+    page.click("[data-g=bull-apply]")
+    page.wait(f"location.hash.startsWith('#/spiel/') && !location.hash.endsWith('{mid}')", "Turnierpartie offen")
+    started = page.js("location.hash.split('/')[2]")
+    assert call(server, "GET", f"/api/matches/{started}")["current_player"] == "Cem"
+    no_errors(page)
