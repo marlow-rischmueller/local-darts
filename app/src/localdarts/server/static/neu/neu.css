@@ -346,3 +346,11 @@ table.cams .num { text-align: right; font-variant-numeric: tabular-nums; }
 #history-list a { color: inherit; font-weight: 600; }
 .win .name.small { font-size: clamp(2rem, 8vmin, 4.5rem); }
 .win.bullresult .bull-order { text-align: left; font-size: clamp(1.1rem, 3vmin, 1.8rem); }
+/* Leerbild neu aufnehmen: nur bei Bedarf */
+.refbox { display: grid; gap: var(--space-1); justify-items: start; }
+.refbox[hidden], .refbox [hidden] { display: none; }
+.refbox .notice:empty { display: none; }
+.snaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; width: 100%; }
+.snapshot-tile { margin: 0; }
+.snapshot-tile figcaption { font-weight: 600; font-size: .85rem; display: flex; justify-content: space-between; gap: 6px; }
+.snapshot-tile img { width: 100%; height: auto; border-radius: 8px; display: block; }
