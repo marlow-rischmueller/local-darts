@@ -132,3 +132,15 @@ def test_tournament_start_values_follow_participants_after_seeding(client):
     scores = response.json()["scores"]
     assert len(scores) == 2
     assert scores == {name: names[name] for name in scores}
+
+
+@pytest.mark.parametrize(("in_rule", "out_rule", "status"), [
+    ("DOUBLE", "DOUBLE", 422), ("DOUBLE", "MASTER", 422), ("MASTER", "DOUBLE", 422),
+    ("MASTER", "MASTER", 201), ("STRAIGHT", "DOUBLE", 201), ("DOUBLE", "STRAIGHT", 201),
+])
+@pytest.mark.parametrize("body", [{"players": ["A"], "start_score": 3},
+                                  {"players": ["A", "B"], "start_score": 501, "start_scores": [501, 3]}])
+def test_server_rejects_unfinishable_start_three(client, in_rule, out_rule, status, body):
+    """Startwert 3 ist mit Double/Master-In und Double/Master-Out nie beendbar (außer Master/Master: T1)."""
+    response = client.post("/api/matches", headers=SAME, json=body | {"in_rule": in_rule, "out_rule": out_rule})
+    assert response.status_code == status, response.text
