@@ -370,6 +370,50 @@ export function applyBullOrder(entries, order, teams) {
   return order.map((i) => entries[i]);
 }
 
+/* Ausbullen mit Kamera (bull-off-v1, F3.11 B): gleiche Server-API wie die bisherige Oberfläche. Das Ausbullen ist eine eigene
+   Partie; Bots und Ghosts werfen dort nicht selbst, sondern stehen als Gast mit ihrem Namen (wie profiles_ui.cameraMatchBody). */
+export const CAMERA_BULL_KEY = "localdarts.neu.bullOffSetup.v1";
+
+export function cameraBullOffBody(entries, teams = false, teamNames = TEAM_NAMES, profiles = new Map()) {
+  const lineup = entries.map((e, i) => (e.kind === "bot" || e.kind === "ghost"
+    ? { slot: i + 1, guest_name: entryLabel(e, profiles) } : placeFor(e, i + 1)));
+  return { rules_version: "bull-off-v1", lineup, ...(teams ? { teams: teamsFor(entries, teamNames) } : {}) };
+}
+
+// Ergebnis des Servers (Namen der Spieler bzw. Teams) → IDs für applyBullOrder; null, wenn etwas nicht passt.
+export function cameraBullOrder(order, { players = [], entries = [], teams = false, teamNames = TEAM_NAMES } = {}) {
+  const keys = [...new Set(entries.map((e) => e.team ?? 0))];
+  const ids = order.map((name) => (teams ? keys.find((k) => teamName(teamNames, k) === name) : players.indexOf(name)));
+  const count = teams ? keys.length : entries.length;
+  if (ids.length !== count || ids.some((id) => id === undefined || id < 0) || new Set(ids).size !== ids.length) return null;
+  return ids;
+}
+
+// Anzeige des Kamera-Ausbullens: wer wirft, gemessener Abstand, Rangliste (Gleichstand gruppiert, Rang wie Wettkampf).
+export function bullOffView(state) {
+  const bull = state?.presentation?.bull_off;
+  if (!bull) return null;
+  const ended = state.status === "BEENDET" || state.status === "ABGEBROCHEN";
+  const name = state.teams?.find((t) => t.players.includes(state.current_player))?.name ?? state.current_player;
+  const mm = (d) => `${Number(d).toLocaleString("de-DE", { maximumFractionDigits: 2 })} mm`;
+  let rank = 1;
+  const ranking = (bull.ranking ?? []).map((group) => {
+    const row = { rank, tie: group.length > 1, text: group.map((t) => `${t.name} · ${fieldLabelOf(t.segment)} · ${mm(t.distance_mm)}`).join(" / ") };
+    rank += group.length;
+    return row;
+  });
+  return {
+    turn: ended ? "" : `${bull.rethrow ? `Nachwurf: ${bull.throwers.join(", ")} · ` : ""}${name} ist dran`,
+    distance: bull.distance_mm === null || bull.distance_mm === undefined ? "" : `Abstand zum Bull: ${mm(bull.distance_mm)}`,
+    missing: Boolean(bull.position_missing),
+    ranking,
+    order: [...(bull.order ?? [])],
+    done: state.status === "BEENDET" && (bull.order ?? []).length > 0,
+  };
+}
+
+const fieldLabelOf = (s) => (s === "D25" ? "Bull" : s === "S25" ? "Outer Bull" : s === "MISS" ? "daneben" : s);
+
 /* Cricket: Marks je Zahl aus der Server-Darstellung „15: 2 · 16: 0 · … · ?“ (Hidden: „?“ = noch verdeckt). */
 export function cricketMarks(detail) {
   const parts = String(detail ?? "").split(" · ").filter(Boolean);

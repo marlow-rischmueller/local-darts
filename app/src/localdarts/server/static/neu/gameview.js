@@ -29,6 +29,12 @@ export function canCorrect(state) {
   return Boolean(state) && state.status === "LAEUFT" && state.mode !== "PAUSE" && state.phase !== "FINAL" && !isBotTurn(state);
 }
 
+// Position korrigieren: wie canCorrect, zusätzlich nach Spielende, wenn der Modus es erlaubt (Kamera-Ausbullen).
+export function canCorrectPosition(state) {
+  if (canCorrect(state)) return true;
+  return Boolean(state) && state.status === "BEENDET" && state.mode !== "PAUSE" && Boolean(state.presentation?.can_correct_finished);
+}
+
 export const dartPoint = (d) => (d.corrected ? d.corrected_position : d.position);
 
 /* Statuszeile: {tone: "info"|"warn", text, detail, action: {kind, label}|null} oder null. */
@@ -52,7 +58,7 @@ export function gameStatus(state, vm, live, selection = null) {
   const instruction = vm.turnInstruction ?? "";
   const takeout = /entfernen|Darts ziehen/.test(instruction);
   if (PLAIN.test(instruction) && !flags.length) return null;
-  const warn = takeout ? false : Boolean(live?.reference_hint) || flags.length > 0 || /prüfen|gesperrt|ausgefallen/i.test(instruction);
+  const warn = vm.presentation?.bull_off?.position_missing ? true : takeout ? false : Boolean(live?.reference_hint) || flags.length > 0 || /prüfen|gesperrt|ausgefallen/i.test(instruction);
   const bust = state.provisional_bust;
   return {
     tone: bust || warn ? "warn" : "info",
@@ -81,7 +87,8 @@ export function buildGameView(state, { live = null, config = null, stats = null,
     };
   });
   const darts = currentDarts(state);
-  const slots = [0, 1, 2].map((i) => {
+  const perVisit = display.slots_per_visit ?? 3;
+  const slots = Array.from({ length: perVisit }, (_, i) => i).map((i) => {
     const d = darts.find((x) => x.slot === i + 1);
     return d ? { index: i, dartId: d.dart_id, segment: d.segment, label: fieldLabel(d.segment), corrected: Boolean(d.corrected), voided: Boolean(d.voided) }
       : { index: i, dartId: null, segment: null, label: "–", empty: true };
@@ -93,7 +100,7 @@ export function buildGameView(state, { live = null, config = null, stats = null,
     parts.push(best.text);
   }
   const running = state.status === "LAEUFT";
-  const dartNo = Math.min(3, darts.length + 1);
+  const dartNo = Math.min(perVisit, darts.length + 1);
   return {
     vm,
     best,
@@ -104,7 +111,8 @@ export function buildGameView(state, { live = null, config = null, stats = null,
     checkout: running ? vm.checkout?.text ?? null : null,
     checkoutLabel: display.goal_label ?? "Checkout",
     progress: parts.join(" · "),
-    throwLabel: running && !isBotTurn(state) && canEnterDarts(state) ? `Dart ${dartNo} von 3` : "",
+    throwLabel: running && !isBotTurn(state) && canEnterDarts(state) ? (perVisit === 1 ? "Ein Dart" : `Dart ${dartNo} von ${perVisit}`) : "",
+    showSum: display.show_visit_sum !== false,
     status: gameStatus(state, vm, live, selection),
     canUndo: canCorrect(state) && darts.length > 0,
     canNext: running && state.mode !== "PAUSE" && !isBotTurn(state),
