@@ -4,6 +4,9 @@
 import { PERIODS, periodParam, metricText, compareRows, durationText, routeHash } from "./model.js";
 import { lineChart, EMPTY_TEXT } from "./chart.js";
 import { $, esc, setHTML, api, head, ask } from "./ui.js";
+import { trainingRows, trainingMarkup, prefsMarkup, prefFieldsMarkup, prefModes, prefsBody, goalBody, goalValue, avatarIcon, avatarOptions } from "./profileprefs.js";
+
+const DEFAULT_MODE = "x01-v1";
 
 const PROFILE_MESSAGES = {
   profile_name_taken: "Dieser Profilname ist bereits vergeben.",
@@ -87,7 +90,8 @@ function compareMarkup(c) {
 
 export async function renderProfiles(view, id, _sub, { loadModes }) {
   setHTML(view, `<div class="page">${head("Profile & Statistik")}<p class="dim">Lade …</p></div>`);
-  const [r] = await Promise.all([api("GET", "/api/profiles?include_archived=true"), loadModes()]);
+  const [r, modes] = await Promise.all([api("GET", "/api/profiles?include_archived=true"), loadModes()]);
+  const avatars = r.code === 200 ? r.data.avatars ?? [] : [];
   const page = $(".page", view);
   if (!page) return;
   const all = r.code === 200 ? r.data.profiles : [];
@@ -99,7 +103,7 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
   for (const pid of [...P.compare]) if (!profiles.some((p) => p.profile_id === pid)) P.compare.delete(pid);
 
   const list = `<nav class="card plist-nav" aria-label="Profile"><h2>Profile</h2>${profiles.length ? profiles.map((p) => `<a class="plink" href="${routeHash("profile", p.profile_id)}"
-      ${p.profile_id === id ? 'aria-current="page"' : ""}><span class="avatar" aria-hidden="true">${esc(p.name.slice(0, 1).toUpperCase())}</span><b>${esc(p.name)}</b></a>`).join("")
+      ${p.profile_id === id ? 'aria-current="page"' : ""}><span class="avatar" aria-hidden="true">${esc(avatarIcon(avatars, p.avatar) || p.name.slice(0, 1).toUpperCase())}</span><b>${esc(p.name)}</b></a>`).join("")
     : '<p class="empty">Noch keine Profile.</p>'}
     <form class="pnew mt" id="profile-new"><input class="input" name="name" maxlength="64" placeholder="Name" aria-label="Name des neuen Profils" autocomplete="off" required>
       <button type="submit" class="btn">+ Profil anlegen</button></form><p class="notice" id="profile-msg" role="alert"></p>
@@ -110,7 +114,12 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
         <details class="pedit"><summary>Profil bearbeiten</summary><form id="profile-rename" class="pnew mt">
           <input class="input" name="name" maxlength="64" value="${esc(current.name)}" aria-label="Neuer Name" autocomplete="off" required>
           <button type="submit" class="btn">Umbenennen</button><button type="button" class="btn danger" data-archive="${esc(current.profile_id)}">Archivieren</button></form>
-          <p class="dim">Archivierte Profile erscheinen nicht mehr in der Auswahl; Statistik und Spiele bleiben erhalten.</p></details>
+          <p class="dim">Archivierte Profile erscheinen nicht mehr in der Auswahl; Statistik und Spiele bleiben erhalten.</p>
+          <form id="profile-prefs" class="prefs mt" aria-label="Avatar und bevorzugte Einstellungen"><h3>Avatar und Vorlieben</h3>
+            <label>Avatar <select class="input" name="avatar" id="pref-avatar">${avatarOptions(avatars, current.avatar)}</select></label>
+            ${prefsMarkup(modes, current.prefs, DEFAULT_MODE)}
+            <p class="dim">Bevorzugte Einstellungen gelten, wenn beim Spielstart „Bevorzugte Einstellungen“ gewählt wird.</p>
+            <div class="acts"><button type="submit" class="btn primary">Speichern</button></div></form></details>
         ${periodSeg("profile")}
         <div id="profile-stats"><p class="dim mt">Lade Statistik …</p></div></section>
       <section class="card" aria-labelledby="hh"><h2 id="hh">Head-to-Head</h2>${others.length
@@ -124,10 +133,14 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
         <ul class="list mt" id="history-list"><li class="dim">Lade …</li></ul></details></section>`;
   setHTML(page, `${head(current ? current.name : "Profile & Statistik")}<div class="prof">${list}<div class="pdetail">${detail}</div></div>`);
 
+  const opened = new Set();
+  let trainingData = null;
   const loadProfile = async () => {
     const s = await api("GET", `/api/profiles/${q(current.profile_id)}/stats?${periodParam(P.period)}`);
     const box = $("#profile-stats");
-    if (box) setHTML(box, s.code === 200 ? profileMarkup(s.data) : '<p class="notice mt">Statistik konnte nicht geladen werden.</p>');
+    trainingData = s.code === 200 ? s.data.training : null;
+    if (box) setHTML(box, s.code === 200 ? profileMarkup(s.data) + trainingMarkup(trainingRows(s.data.training, modes)) : '<p class="notice mt">Statistik konnte nicht geladen werden.</p>');
+    if (s.code === 200 && opened) { for (const v of opened) box?.querySelector(`[data-goal-mode="${v}"]`)?.setAttribute("open", ""); if (opened.size) $("#training-goals")?.setAttribute("open", ""); }
   };
   const loadH2H = async () => {
     const box = $("#h2h");
@@ -165,9 +178,28 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
     msg(profileError(res));
     return null;
   };
+  const flash = (form, text) => { const n = form.querySelector(".notice") ?? $("#profile-msg"); if (n) n.textContent = text; };
   page.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.target;
+    if (form.id === "profile-prefs" && current) {
+      const version = form.elements.namedItem("rules_version")?.value;
+      const mode = prefModes(modes).find((m) => m.rules_version === version);
+      const raw = Object.fromEntries([...form.querySelectorAll("[data-pref]")].map((i) => [i.dataset.pref, i.value]));
+      const body = { avatar: form.elements.namedItem("avatar").value,
+        ...(mode ? prefsBody(version, raw, mode, { defaultVersion: DEFAULT_MODE, hadVersion: Boolean(current.prefs?.rules_version) }) : {}) };
+      const row = await save(`/api/profiles/${q(current.profile_id)}`, "PATCH", body);
+      if (row) { await renderProfiles(view, id, _sub, { loadModes }); const n = $("#profile-msg"); if (n) n.textContent = "Gespeichert."; }
+      return;
+    }
+    if (form.dataset.goalForm && current) {
+      const version = form.dataset.goalForm;
+      const value = goalValue(form.elements.namedItem("metric").value, form.elements.namedItem("direction").value, form.elements.namedItem("target").value);
+      if (!value) { flash(form, "Bitte Kennzahl und Zielwert prüfen."); return; }
+      const res = await api("PATCH", `/api/profiles/${q(current.profile_id)}`, goalBody(version, value));
+      if (res.code === 200) { opened.add(version); await loadProfile(); } else flash(form, res.code === 422 ? "Bitte Kennzahl und Zielwert prüfen." : "Die Änderung konnte nicht gespeichert werden.");
+      return;
+    }
     const name = form.elements.namedItem("name").value.trim();
     if (!name) return;
     if (form.id === "profile-new") {
@@ -179,7 +211,27 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
     }
   });
 
+  page.addEventListener("change", (event) => {
+    const t = event.target;
+    if (t.id === "pref-mode") {
+      const mode = prefModes(modes).find((m) => m.rules_version === t.value);
+      setHTML($("#pref-fields"), prefFieldsMarkup(mode, mode?.rules_version === current?.prefs?.rules_version ? current.prefs : {}));
+    } else if (t.name === "metric" && t.closest("[data-goal-form]")) {
+      const goalForm = t.closest("[data-goal-form]");
+      const row = trainingRows(trainingData, modes).find((r) => r.version === goalForm.dataset.goalForm);
+      const m = row?.metrics?.[t.value];
+      const input = goalForm.elements.namedItem("target");
+      if (m) { input.min = m.min; input.max = m.max; input.step = m.step; }
+    }
+  });
   page.addEventListener("click", async (event) => {
+    const del = event.target.closest("[data-goal-delete]");
+    if (del && current) {
+      const version = del.dataset.goalDelete;
+      const res = await api("PATCH", `/api/profiles/${q(current.profile_id)}`, goalBody(version, null));
+      if (res.code === 200) { opened.add(version); await loadProfile(); } else flash(del.closest("form"), "Die Änderung konnte nicht gespeichert werden.");
+      return;
+    }
     const arch = event.target.closest("[data-archive]");
     const unarch = event.target.closest("[data-unarchive]");
     if (arch && current) {

@@ -365,3 +365,12 @@ html.hc { color-scheme: dark; --bg: #000; --panel: #0b0b0b; --control: #262626; 
 html.hc .card, html.hc .player, html.hc .btn, html.hc .status, html.hc .notice, html.hc .input, html.hc dialog { outline: 2px solid var(--fg); outline-offset: -2px; }
 html.hc .btn.primary { outline-color: var(--on-accent); }
 .disp-row { display: grid; gap: 6px; margin: var(--space-1) 0; }
+/* Profil: Avatar, Vorlieben, Trainingsziele */
+.prefs { display: grid; gap: var(--space-1); }
+.prefs label, .goalform label { display: grid; gap: 4px; font-weight: 600; }
+.prefgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-1); }
+details.goal { background: var(--panel); border-radius: var(--radius-control); padding: 8px 12px; margin-top: 8px; }
+details.goal > summary { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: var(--tap); align-items: center; cursor: pointer; font-weight: 600; }
+.goalform { display: grid; gap: var(--space-1); margin-top: 8px; }
+.goalform .notice:empty { display: none; }
+.goal progress { width: 100%; }
