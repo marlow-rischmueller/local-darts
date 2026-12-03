@@ -1,6 +1,6 @@
 # Lokales Turnier
 
-Regelblatt vom 02.12.2026 (E-133), fortgeschrieben für den Turnier-Baukasten D1+ (E-129, E-132, E-139 und E-140).
+Regelblatt vom 02.12.2026 (E-133), fortgeschrieben für den Turnier-Baukasten D1+b (E-129, E-132, E-139 und E-140).
 
 Öffne **Turnier → Neues Turnier** in der neuen Oberfläche unter `/neu`. Wähle 3 bis 16 Profile oder Gäste
 mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Profile beim Anlegen.
@@ -17,6 +17,26 @@ mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Pr
   zählen die Legs innerhalb einer Partie. Bei Gotcha und Elimination zählen die Siege in einzelnen Partien.
 - In X01 kannst du den Startwert je Phase und optional einen abweichenden Startwert je Teilnehmer festlegen.
   Eine K.-o.-Runde kann ein eigenes Best of erhalten. Ohne Rundenvorgabe gilt das Best of der Phase.
+
+## Anwurf
+
+- **Gesetzter beginnt** gibt dem Teilnehmer mit dem kleineren Setzplatz der Turnieraufstellung den Anwurf.
+- **Ausbullen** öffnet vor der ersten Partie einer Paarung das Ausbullen nach Treffer, Abstand oder mit Kamera.
+  Der Sieger beginnt. Ausbullen um den Anwurf zählt weder als Partie noch als Entscheidung bei Gruppengleichstand.
+- **Zufall** bestimmt den Anwurf aus Turnier-ID und Paarungsnummer. Der erste Bytewert des SHA-256-Hashes
+  der Zeichenfolge `Turnier-ID:Paarungsnummer` wählt bei geradem Wert den ersten und bei ungeradem
+  Wert den zweiten Spieler der angezeigten Paarung.
+- In X01 wechselt der Anwurf nach jedem Leg. In einer Partienserie wechselt er nach jeder gewerteten
+  Partie. Bei einem Abbruch hat der nächste Versuch denselben Anwurf. Ältere Turnierphasen ohne
+  gespeicherte Anwurfregel behalten die ursprüngliche Reihenfolge.
+
+## Eigene Vorlagen
+
+Unter **Neues Turnier → Eigene Vorlagen** kannst du den Aufbau unter einem Namen speichern, laden,
+umbenennen und löschen. Eine Vorlage enthält die Phasen mit Modus, Optionen, Best of, Gruppenaufteilung,
+Weiterkommenden und Anwurf sowie die Setzlistenart. Die Empfehlungen werden aus der aktuellen Teilnehmerzahl
+berechnet. Die aktuelle Teilnehmerliste mit ihren Handicaps bleibt beim Laden erhalten. Vorlagen sind
+Teil der Datenbanksicherung.
 
 ## Gruppen und K.-o.
 

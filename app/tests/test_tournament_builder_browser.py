@@ -94,3 +94,29 @@ def test_template_management_and_manual_bull_off_in_neu(page, server):
     mid = page.js("location.hash.split('/')[2]")
     assert call(server, "GET", f"/api/matches/{mid}")["current_player"] == "Cem"
     no_errors(page)
+
+
+def test_camera_bull_off_returns_to_tournament_match_in_neu(page, server):
+    tournament = call(server, "POST", "/api/tournaments", {
+        "participants": [{"guest_name": name} for name in ("Anna", "Ben", "Cem")],
+        "phases": [{"kind": "knockout", "starter": "bull_off"}],
+    })
+    open_neu(page, server, f"#/turnier/{tournament['tournament_id']}")
+    page.wait("!!document.querySelector('[data-act=t-next]')", "Turnier offen")
+    page.click("[data-act=t-next]")
+    page.click("[data-bull=camera]")
+    page.wait("location.hash.startsWith('#/spiel/') && !!document.querySelector('#g .player')", "Ausbullen offen")
+    mid = page.js("location.hash.split('/')[2]")
+    url = f"/api/matches/{mid}/commands"
+    state = call(server, "GET", f"/api/matches/{mid}")
+    for i, (segment, position) in enumerate((("S20", [25, 0]), ("D25", [3, 0]))):
+        state = call(server, "POST", url, {"type": "record_dart", "command_id": f"bull-{i}",
+                                         "visit_id": state["current_visit_id"], "segment": segment, "position": position})["state"]
+        state = call(server, "POST", url, {"type": "manual_next", "command_id": f"bull-next-{i}",
+                                         "visit_id": state["current_visit_id"]})["state"]
+    page.wait("!!document.querySelector('[data-g=bull-apply]')", "Ausbullergebnis übernehmen")
+    page.click("[data-g=bull-apply]")
+    page.wait(f"location.hash.startsWith('#/spiel/') && !location.hash.endsWith('{mid}')", "Turnierpartie offen")
+    started = page.js("location.hash.split('/')[2]")
+    assert call(server, "GET", f"/api/matches/{started}")["current_player"] == "Cem"
+    no_errors(page)
