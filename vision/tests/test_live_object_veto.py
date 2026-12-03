@@ -52,9 +52,10 @@ def start_worker(tmp_path, monkeypatch, board):
 
     monkeypatch.setattr(live._Worker, "_run", observe)
 
-    def start(*, reference=None, calibration=None, confirmed=False, binding=1, real_sleep=False):
+    def start(*, reference=None, calibration=None, confirmed=False, binding=1, real_sleep=False,
+              auto_reference=False):
         worker = Worker(monkeypatch, calibration or board[0], confirmed=confirmed,
-                        real_sleep=real_sleep,
+                        real_sleep=real_sleep, auto_reference=auto_reference,
                         extra_args=["--test-data-dir", str(tmp_path / "captures")])
         workers.append(worker)
         worker.start()
@@ -868,7 +869,11 @@ def blocked_veto(monkeypatch):
 
 
 @pytest.mark.parametrize("kind", ["bind", "rearm", "standby", "stop"])
-def test_v5_camera_reads_and_commands_continue_while_veto_is_blocked(start_worker, board, blocked_veto, kind):
+def test_v5_camera_reads_and_commands_continue_while_veto_is_blocked(start_worker, board, blocked_veto, kind,
+                                                                     monkeypatch):
+    # K1b: Eine noch junge Vorpruefung wartet die naechste Aufnahme ab (test_v5b_*); hier gilt die blockierte
+    # Pruefung sofort als haengend, damit der Neustarthinweis geprueft wird.
+    monkeypatch.setattr(live, 'RECAPTURE_THREAD_HANG_S', 0.0)
     worker, subject = start_worker()
     old = subject._machine
     before = len(worker.messages())
@@ -926,6 +931,59 @@ def test_v5_camera_reads_and_commands_continue_while_veto_is_blocked(start_worke
         assert terminal(worker) is None
     assert not any(m["state"] == "succeeded" for m in worker.messages("reference_recapture"))
     no_new_empty(worker, before)
+
+
+@pytest.mark.parametrize("owner", ["auto", "user"])
+def test_v5b_next_request_waits_for_previous_veto_instead_of_failing(start_worker, board, blocked_veto, owner):
+    """K1b Punkt 2: Läuft die Objektprüfung eines beendeten Versuchs (automatisch oder Nutzer) noch, wartet die neue
+    Aufnahme kurz darauf und prüft dann selbst – kein alarmierender Text, nie zwei Prüfungen gleichzeitig."""
+    entered, release, returned, calls = blocked_veto
+    worker, subject = start_worker(auto_reference=owner == "auto")
+    if owner == "auto":
+        def auto_veto():
+            if not entered.is_set():
+                feed(worker, board[1])
+            return entered.is_set()
+
+        wait_until(auto_veto, "Objektprüfung des Auto-Versuchs", timeout=7)
+        running = [m["request_id"] for m in worker.messages("reference_recapture")
+                   if m["request_id"].startswith("auto-")][-1]
+        request(worker)
+        ended = [m for m in worker.messages("reference_recapture") if m["request_id"] == running]
+        assert ended[-1]["state"] == "failed" and "Nutzeraufnahme" in ended[-1]["message"]
+        current, binding = REQUEST, 1
+    else:
+        request(worker)
+        feed(worker, board[1], 10)
+        assert entered.wait(2), "Veto-Prüfung fehlt"
+        worker.send(type="bind", binding=2)
+        wait_until(lambda: terminal(worker), "Abbruch durch Bindung", timeout=2)
+        current, binding = "next", 2
+        worker.send(type="reference_recapture", binding=2, request_id=current, confirmed=True)
+
+    def result():
+        return next((m for m in worker.messages("reference_recapture")
+                     if m["request_id"] == current and m["state"] in ("succeeded", "failed")), None)
+
+    wait_until(lambda: [m for m in worker.messages("reference_recapture") if m["request_id"] == current],
+               "Antwort auf neue Aufnahme", timeout=2)
+    feed(worker, board[1], 12)                       # Ruhe > 1 s: Kandidat bereit, Vorprüfung blockiert noch
+    assert result() is None, result()
+    assert len(calls) == 1 and not returned.is_set(), "höchstens eine aktive Objektprüfung"
+    release.set()
+    assert returned.wait(2)
+
+    def advance():
+        if result() is None:
+            feed(worker, board[1])
+        return result()
+
+    done = wait_until(advance, "Ende der neuen Aufnahme", timeout=7)
+    assert done["state"] == "succeeded" and done["binding"] == binding, done
+    assert len(calls) == 2, "eigene Objektprüfung nach der blockierten"
+    texts = " ".join(m["message"] for m in worker.messages("reference_recapture"))
+    assert "Live-Server" not in texts and "Start-Live501" not in texts
+    assert subject._reference_confirmed
 
 
 @pytest.mark.parametrize("fault", ["missing", "generation", "gap", "timeout"])

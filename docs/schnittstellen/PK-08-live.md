@@ -345,7 +345,8 @@ Der Aufruf des Workers ohne diese Einstellung behält das Verhalten vor der erst
   Generationswechsel während der Prüfung führen zu `failed`. Ein abgebrochener Prüflauf
   kann die Referenz nicht mehr übernehmen. Bei Stop endet die Aufnahme ohne Ergebniszeile.
   Hängt der Prüflauf dauerhaft, wird der Live-Server über seinen normalen Startweg neu gestartet
-  (`Start-Live501.ps1 -Live`).
+  (`Start-Live501.ps1 -Live`); die nächste Aufnahme nennt das erst ab `RECAPTURE_THREAD_HANG_S` = 8 s Laufzeit
+  der alten Prüfung, vorher wartet sie auf deren Ende (K1b).
 - Nach einem Worker-Neustart wartet die Bridge wie nach `rearm` auf ein unter der aktuellen
   Bindung angenommenes `LEER`. Bis dahin filtert sie `BELEGT` und Dartmeldungen. Das gilt
   auch, wenn eine manuelle Buchung einen Durchgang mit zuvor geschärfter Automatik ergänzt.
@@ -439,13 +440,27 @@ Die Protokollversion bleibt 1.
 - **Automatik (Worker):** Ist die Leer-Referenz unbestätigt (Prozessstart, `rearm`, nach Standby) und gibt es eine
   Marke ≠ 0, startet der Worker selbst die unveränderte Prüfung `reference_recapture` (Frische, Identität, Ruhe,
   Lagekompensation, Objektveto, Archiv, Schlusstor) mit `request_id="auto-<n>"` (je Worker-Lauf fortlaufend) unter
-  seiner aktuellen Marke, frühestens `REFERENCE_SETTLE_S` nach dem ersten vollständigen Bildsatz. Nach jedem Versuch
-  frühestens `AUTO_REFERENCE_RETRY_S` = 3 s (Zeit von `clock`) der nächste; solange Bewegungsmaske oder
+  seiner aktuellen Marke, frühestens `REFERENCE_SETTLE_S` nach dem ersten vollständigen Bildsatz. Abstand zum
+  nächsten Versuch (Zeit von `clock`, K1b): `AUTO_REFERENCE_BACKOFF_S` = 3 s → 6 s → 10 s (gedeckelt) bei
+  Ablehnungen in Folge (Objekt, sonstige Ablehnung); 3 s und Stufe zurück auf Anfang nach Ablehnung wegen Bewegung/
+  Licht (`licht`), nach neutralem Abbruch (z. B. neue Marke, Nutzeraufnahme), bei jeder neuen Marke und sobald sich
+  das Bild gegenüber dem ersten Bildsatz nach dem letzten Versuch deutlich ändert (Stichprobe jedes 8. Pixels,
+  ≥ 12 Pixel einer Kamera mit > 40 Stufen Differenz; z. B. Hand beim Ziehen) – dann frühestens 3 s nach der Änderung.
+  Die Änderungsprüfung plant nur; jede Übernahme durchläuft alle Prüfungen. Solange Bewegungsmaske oder
   Objektprüfung eines Versuchs noch laufen, keiner. Erfolg: wie die Nutzeraufnahme `reference_recapture
   state="succeeded"`, dann `board LEER evidence="leerbild_neu"`. Voraussetzung wie bisher: Capture-Archiv
   (`--test-data-dir`). `--manual-reference` schaltet die Automatik ab (nur Nutzerbestätigung wie E-63).
   Eine Nutzeraufnahme (`reference_recapture` von der Bridge) beendet einen laufenden automatischen Versuch; das Feld
-  `automatic` in Eingabezeilen wird ignoriert.
+  `automatic` in Eingabezeilen wird ignoriert. Läuft die Bewegungsmaske eines beendeten Versuchs noch, entsteht die
+  der Nutzeraufnahme parallel; läuft dessen Objektprüfung noch, prüft die Nutzeraufnahme weiter die Ruhe und startet
+  ihre eigene Objektprüfung erst danach (nie zwei gleichzeitig). Erst wenn ein solcher Thread älter als
+  `RECAPTURE_THREAD_HANG_S` = 8 s ist, scheitert die Aufnahme mit „… hängt offenbar. Live-Server beenden und mit
+  Start-Live501.ps1 -Live erneut starten.“ (K1b).
+- **LEER nach gescheiterter Nutzeraufnahme (K1b):** Die Bridge bindet vor jeder Nutzeraufnahme neu und verwirft
+  Board-Zeilen, solange sie läuft. Mit jedem Nutzerauftrag vergisst der Worker daher, unter welcher Marke er das
+  bestätigte LEER zuletzt gesendet hat; scheitert die Aufnahme, folgt bei bestätigter Referenz und ruhigem leerem
+  Board erneut `board LEER evidence="referenz_bestaetigt"` unter der aktuellen Marke (bei Erfolg ohnehin
+  `leerbild_neu`).
 - **Zustand in `status` (Worker → Bridge):** optionales Feld `reference`: `{"confirmed": true}` oder
   `{"confirmed": false, "cause": c, "message": Text}` mit `c` ∈ `einregeln` (Einregelzeit läuft), `pruefen`
   (Versuch läuft), `objekt` („Objekt erkannt (Kamera …) – bitte entfernen.“), `licht` („Licht oder Bild hat sich
