@@ -8,11 +8,11 @@ Ablaufvorlage und Werkzeuge wie HW2 (`docs/pakete/HW2-testsitzung.md`, `vision/t
 ## Vorbereitung (Manager, ohne Hardware)
 1. Hauptlinie vollständig grün (App-Suite allein, Node, Vision mit Echtdaten), Stand im Bericht.
 2. Sicherung der produktiven Kalibrierung + App-DB + `camera_assignment` als neuer Snapshot unter `LocalDartsData\snapshots\` mit SHA256 (nur anlegen).
-3. Checkliste `.local/hw3/checkliste.html` im Stil der Oberfläche (Handy/Druck).
+3. Checkliste `.local/hw3/checkliste.html` im Stil der Oberfläche (Druck/TV).
 4. Neue UI unter `/neu` auf 1080×1920 und 1920×1080 per Screenshot vorab geprüft.
 
 ## Vom Nutzer benötigt
-- 3 Darts, ca. 1,5 h, TV hochkant, Handy. Bereitschaftsmeldung „HW3 bereit“ – erst dann Kamerazugriff. Live-Server vorher beenden.
+- 3 Darts, ca. 1,5 h, TV hochkant (kein Handy: Handytests ruhen, E-134). Bereitschaftsmeldung „HW3 bereit“ – erst dann Kamerazugriff. Live-Server vorher beenden.
 
 ## Teil A – Neue Oberfläche am Hochkant-TV (ca. 30 min)
 | # | Handlung | Erwartet | Prüft |
