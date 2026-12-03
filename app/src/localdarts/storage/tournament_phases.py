@@ -7,6 +7,7 @@ from itertools import combinations, zip_longest
 from localdarts.game import MatchStatus
 from localdarts.game.modes.registry import mode_for
 from .store import CorruptDatabaseError
+from .tournaments import initial_starter
 
 
 _PHASE_STRIDE = 10_000  # höchstens 120 Gruppenspiele; Ausbullen beginnt bei 5.001
@@ -76,6 +77,8 @@ class Phase:
             "status": "waiting" if None in seeds else "ready", **details,
         }
         wins = Counter()
+        rule = self.spec.get("starter") if best_of and None not in seeds else None
+        starter = initial_starter(rule, self.setup["tournament_id"], pair_id, seeds) if rule else None
         for match_id, started_with, started_best_of, absent in matches:
             expected = seeds if cohort is None else tuple(seed for seed in cohort if seed not in absent)
             if (tuple(started_with) != tuple(expected) or started_best_of != best_of
@@ -83,7 +86,12 @@ class Phase:
                 raise CorruptDatabaseError(f"Turnierpartie {match_id}: Aufstellung oder Best of weicht ab")
             names = {self.setup["participants"][seed - 1]["name"]: seed for seed in started_with}
             state = self.load_result(match_id)
-            if state.players != tuple(names):
+            if rule and starter is None:
+                starter = names.get(state.players[0])
+            ordered = list(names)
+            if rule and starter == started_with[1]:
+                ordered.reverse()
+            if state.players != tuple(ordered):
                 raise CorruptDatabaseError(f"Turnierpartie {match_id}: Spieler weichen ab")
             row["match_id"] = match_id
             if state.status is MatchStatus.ABGEBROCHEN:
@@ -101,8 +109,10 @@ class Phase:
                 row.update(status="finished", winner=winner, seeds=tuple(started_with),
                            order=[names[name] for name in state.order])
             elif state.legs is not None:
-                row.update(status="finished", winner=winner, score=state.legs)
-                for i, seed in enumerate(seeds):
+                row.update(status="finished", winner=winner,
+                           score=tuple(state.legs[ordered.index(name)] for name in names))
+                for i, name in enumerate(ordered):
+                    seed = names[name]
                     self.statistics[seed]["legs"] += state.legs[i]
                     if state.darts:
                         self.statistics[seed]["points"] += state.points[i]
@@ -114,6 +124,10 @@ class Phase:
                     row.update(status="finished", winner=winner)
                 else:
                     row["status"] = "ready"
+                    if rule:
+                        starter = next(seed for seed in seeds if seed != starter)
+        if rule:
+            row.update(starter=rule, starter_seed=starter)
         if best_of and slots_ready and row["status"] not in ("running", "finished"):
             present = [seed for seed in seeds if seed is not None and seed not in self.withdrawn]
             if pair_id in self.walkovers:
