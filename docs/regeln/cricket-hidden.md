@@ -4,7 +4,7 @@ Regelversion `cricket-hidden-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-
 
 ## Ablauf und Aufdecken
 
-- Zwei bis vier Einzelspieler werfen reihum. Eine Aufnahme umfasst bis zu drei Darts. Sie endet beim bestätigten Ziehen oder mit „Nächster Spieler“. Auch eine leere Aufnahme zählt zur Runde. Teams und Bots sind ausgeschlossen.
+- Zwei bis 100 Einzelspieler werfen reihum. Eine Aufnahme umfasst bis zu drei Darts. Sie endet beim bestätigten Ziehen oder mit „Nächster Spieler“. Auch eine leere Aufnahme zählt zur Runde. Teams und Bots sind ausgeschlossen.
 - Die Match-ID bestimmt dasselbe gemeinsame Zielset wie bei [Cricket Random](cricket-random.md). Standard sind sechs verschiedene Zahlen von 1 bis 20 plus Bull. Einstellbar sind 3 bis 10 Zahlen sowie „Mit Bull“ oder „Ohne Bull“.
 - Jedes Ziel erscheint auf allen Karten zunächst als „?“. Der erste gültige Treffer auf ein Ziel deckt es sofort für alle auf und gibt dem Werfer die Marks des Treffers. Bereits sichtbare Ziele stehen in Zahlenreihenfolge mit Bull am Ende, gefolgt von den Fragezeichen für die übrigen Ziele. Felder außerhalb des Zielsets und MISS verbrauchen einen Dart ohne Wertung.
 

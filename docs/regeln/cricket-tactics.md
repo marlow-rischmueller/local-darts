@@ -4,7 +4,7 @@ Regelversion `cricket-tactics-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E
 
 ## Ablauf und Wertung
 
-- Zwei bis vier Einzelspieler werfen reihum. Eine Aufnahme umfasst bis zu drei Darts. Sie endet beim bestätigten Ziehen oder mit „Nächster Spieler“. Auch eine leere Aufnahme zählt zur Runde. Teams und Bots sind ausgeschlossen.
+- Zwei bis 100 Einzelspieler werfen reihum. Eine Aufnahme umfasst bis zu drei Darts. Sie endet beim bestätigten Ziehen oder mit „Nächster Spieler“. Auch eine leere Aufnahme zählt zur Runde. Teams und Bots sind ausgeschlossen.
 - Ziele sind die Zahlen 10 bis 20 sowie Bull. Die Spielerkarten zeigen je Ziel 0 bis 3 Marks und die Punktzahl. Die Dartanzeige nennt die neu gebuchten Marks und Punkte.
 - Gewertet wird wie bei [Cricket Standard](cricket-standard.md). Single, Double und Triple ergeben 1, 2 und 3 Marks. Single Bull (S25) gibt 1 Mark, Bull (D25) gibt 2 Marks. Andere Felder und MISS verbrauchen einen Dart ohne Wertung.
 - Bei 3 Marks ist ein Ziel geschlossen. Überzählige Marks bringen dem Werfer den Zielwert pro Mark, solange mindestens ein Gegner dieses Ziel offen hat. Bull zählt dabei 25 Punkte je überzähligem Mark.

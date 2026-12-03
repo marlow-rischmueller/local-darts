@@ -18,7 +18,9 @@ from localdarts.game import (
     Source,
     parse_segment,
 )
-from localdarts.game.config import BOT_LEVELS, MAX_GHOST_LEGS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE
+from localdarts.game.config import (
+    BOT_LEVELS, MAX_GHOST_LEGS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_SIZE, lineup_limit,
+)
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.profile_fields import DEFAULT_AVATAR, validate_profile_id
 
@@ -37,7 +39,7 @@ SegmentCode = Annotated[str, Field(max_length=8), AfterValidator(parse_segment)]
 Position = tuple[float, float]
 Revision = Annotated[int, Field(ge=0)]
 Player = Annotated[str, Field(min_length=1, max_length=64)]
-Slot = Annotated[int, Field(ge=1, le=MAX_TEAM_PLAYERS)]
+Slot = Annotated[int, Field(ge=1, le=MAX_PLAYERS)]
 
 # Die Leerzeichen von JavaScripts String.trim(), einschließlich BOM.
 _GUEST_WHITESPACE = (
@@ -164,11 +166,11 @@ class BullOffResult(_Body):
 class NewMatch(_Body):
     model_config = ConfigDict(extra="allow")
 
-    players: Annotated[list[str], Field(min_length=1, max_length=MAX_TEAM_PLAYERS)] | None = None
+    players: Annotated[list[str], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
     rules_version: str = DEFAULT_MODE
     match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
-    profiles: Annotated[dict[str, str | None], Field(max_length=MAX_TEAM_PLAYERS)] | None = None
-    lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_TEAM_PLAYERS)] | None = None
+    profiles: Annotated[dict[str, str | None], Field(max_length=MAX_PLAYERS)] | None = None
+    lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
     teams: Annotated[list[NewTeam], Field(min_length=2, max_length=MAX_TEAMS)] | None = None
     use_profile_prefs: bool = False
     replace_match_ids: list[Id] = Field(default_factory=list)
@@ -186,9 +188,14 @@ class NewMatch(_Body):
         else:
             refs = {place.slot for place in self.lineup}
         if self.teams is None:
-            if ("teams" in self.model_fields_set or len(refs) > MAX_PLAYERS
-                    or (self.lineup is not None and max(refs) > MAX_PLAYERS)):
+            bots = self.lineup is not None and any(
+                place.bot_level is not None or place.ghost_profile_id is not None for place in self.lineup
+            )
+            limit = lineup_limit(mode_for(self.rules_version), bots)
+            if "teams" in self.model_fields_set:
                 raise ValueError("Teamaufstellung erforderlich")
+            if len(refs) > limit or (self.lineup is not None and max(refs) > limit):
+                raise ValueError(f"Höchstens {limit} Spieler in diesem Modus")
         elif any(ref not in refs for team in self.teams for ref in team.players):
             raise ValueError("Team enthält unbekannte Spieler oder Plätze")
         return self
