@@ -58,3 +58,17 @@ test("Gruppenempfehlung berücksichtigt Teilnehmerzahl und lässt sich überschr
   assert.equal(body.phases[0].advance, 1);
   assert.equal(groupOptions(grouped, 10).next, 4);
 });
+
+test("Swiss sendet Rundenauslosung und Best of nach Bilanz, Vorlagen behalten automatische Schwellen", () => {
+  const swiss = { kind: "swiss", version: "x01-v1", values: {}, best_of: "1", first_round: "seeded", starter: "seeded",
+    win_target: "3", loss_limit: "", record_best_of: { "0-0": "3", "2-0": "5", "1-1": "7", "0-1": "" } };
+  const setup = [swiss, { ...phases[1], starter: "seeded" }];
+  assert.equal(builderProblem(entries, setup), "");
+  const body = builderBody(modes, entries, "input", setup);
+  assert.deepEqual(body.phases[0], { kind: "swiss", rules: { rules_version: "x01-v1", start_score: 501 },
+    best_of: 1, first_round: "seeded", starter: "seeded", win_target: 3, record_best_of: { "0-0": 3, "2-0": 5 } });
+  const template = templateBody(modes, "Swiss", "input", setup);
+  assert.equal(template.phases[0].loss_limit, undefined);
+  assert.deepEqual(builderBody(modes, entries, "input", templatePhases(template)), body);
+  assert.match(builderProblem(entries, [{ ...swiss, loss_limit: "0" }]), /1 bis 16/);
+});

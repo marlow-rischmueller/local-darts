@@ -284,11 +284,13 @@ class Matches:
             if isinstance(request, StartTournamentMatch):
                 supplied = request.starter_seed
                 result = request.bull_off_result
+                expected_seeds = request.expected_seeds
                 if (supplied is not None and result is not None
-                        or (supplied is None) != (request.expected_seeds is None)
+                        or supplied is not None and expected_seeds is None
+                        or expected_seeds is not None and supplied is None and "records" not in pair
                         or not needs_bull and (supplied is not None or result is not None)):
                     raise _invalid()
-                if request.expected_seeds is not None and tuple(request.expected_seeds) != tuple(seeds):
+                if expected_seeds is not None and tuple(expected_seeds) != tuple(seeds):
                     raise HTTPException(409, "tournament_pairing_unavailable")
                 if result is not None:
                     bull = self._confirmed_bull(result)
@@ -828,7 +830,7 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def create_tournament(body: Body) -> dict:
         parsed = _parse_body(NewTournament, body)
         with store.lock:
-            phases = parsed.phase_data()
+            phases = parsed.phase_data(create=True)
             rules = parsed.rule_data() if phases is None else phases[0]["rules"]
             slots = parsed.slots()
             averages = {}
