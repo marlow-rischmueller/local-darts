@@ -1,7 +1,7 @@
 /* Turnier-Baukasten und Spielplan. */
 import {
   routeHash, entryLabel, moveItem, builderProblem, builderBody, tournamentErrorText, bracketRounds, tournamentHeadline,
-  tournamentListLabel, fieldDefaults, modeTldr, groupOptions, swissTargets, templateBody, templatePhases,
+  tournamentListLabel, fieldDefaults, modeTldr, groupOptions, swissTargets, templateBody, templatePhases, isEliminationPhase,
   BUILDER_MAX, BUILDER_MIN, TOURNAMENT_STATUS,
 } from "./model.js";
 import { $, esc, setHTML, api, ico, ask, head, storage, fieldControl, handicapInput, updateHandicapLabel } from "./ui.js";
@@ -13,8 +13,9 @@ const TEMPLATES = "/api/tournament-templates";
 const KEY = "localdarts.neu.turnier";
 const drawRules = "Zufall mischt die Eingabereihenfolge mit einem gespeicherten Seed. Gruppen werden für neue Turniere abwechselnd vorwärts und rückwärts besetzt. Die besten Setzplätze liegen in verschiedenen Hälften des K.-o.-Baums und erhalten zuerst ein Freilos.";
 const groupRules = "Es zählen Siege, dann Legdifferenz (bei Partienserien Partiedifferenz), dann Siege im direkten Vergleich der Gleichplatzierten. Bleibt ein Gleichstand, entscheidet Ausbullen.";
-const swissRules = "Die erste Runde folgt der Setzliste oder wird mit gespeichertem Seed ausgelost. Danach spielen möglichst gleiche Bilanzen gegeneinander. In jeder ungeraden Bilanzgruppe erhält der niedrigste Setzplatz ohne bisheriges Freilos einen Sieg. Hatten alle eines, ist der niedrigste Setzplatz an der Reihe. Nach den Freilosen vermeidet die Auslosung Wiederholungen, wenn nötig durch Ausweichpaarungen mit möglichst naher Bilanz. Bei unvermeidbaren Wiederholungen kommen ältere Begegnungen zuerst infrage. Bei ungleicher Bilanz gilt das höhere Best of. Die Rangfolge ergibt sich aus mehr Siegen, weniger Niederlagen, Buchholz (Summe der Siege gewerteter Gegner) und Setzplatz.";
-const phaseLabels = { groups: "Gruppenphase", swiss: "Swiss-Phase", knockout: "K.-o.-Phase" };
+const swissRules = "Die erste Runde folgt der Setzliste oder wird mit gespeichertem Seed ausgelost. Danach spielen möglichst gleiche Bilanzen gegeneinander. In jeder ungeraden Bilanzgruppe erhält der niedrigste Setzplatz ohne bisheriges Freilos einen Sieg. Hatten alle eines, ist der niedrigste Setzplatz an der Reihe. Nach den Freilosen wählt die Auslosung die Runde mit den wenigsten Wiederholungen. Bei Gleichstand zählt zuerst die Anzahl der Ausweichpaarungen und danach ihr Gesamtbilanzabstand. Jeweils der kleinere Wert entscheidet. Bei unvermeidbaren Wiederholungen kommen ältere Begegnungen zuerst infrage. Bei ungleicher Bilanz gilt das höhere Best of. Die Rangfolge ergibt sich aus mehr Siegen, weniger Niederlagen, Buchholz (Summe der Siege gewerteter Gegner) und Setzplatz.";
+const doubleRules = "Alle beginnen im Winner Bracket. Die erste Niederlage führt ins Loser Bracket, die zweite zum Ausscheiden. Wo mehrere Verlierer aus derselben Winner-Runde nachrücken, wechseln benachbarte Spieler die Zweige, um frühe Wiederholungen zu vermeiden. Leere Plätze führen zu Freilosen. Im Grand Final treffen die beiden Bracket-Sieger in einer einzigen Partie oder Serie ohne Reset aufeinander. Ihr Ausgang entscheidet Platz 1 und 2. Die übrigen Plätze folgen der Ausscheiderunde im Loser Bracket.";
+const phaseLabels = { groups: "Gruppenphase", swiss: "Swiss-Phase", knockout: "K.-o.-Phase", double_elimination: "Double Elimination" };
 const starterLabels = { seeded: "Gesetzter beginnt", bull_off: "Ausbullen", random: "Zufall" };
 const starterRules = {
   seeded: "Der Spieler mit dem besseren Setzplatz beginnt.",
@@ -101,7 +102,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       <button type="button" data-act="t-group-by" data-val="size" aria-pressed="${bySize}">Nach Gruppengröße</button>
       <button type="button" data-act="t-group-by" data-val="count" aria-pressed="${!bySize}">Nach Gruppenanzahl</button></div>
       ${number(bySize ? "Gruppengröße (höchstens)" : "Gruppenanzahl", options.field,
-        phase[options.field] ?? options.requested, bySize ? BUILDER_MAX : Math.max(1, Math.floor(count / 2)), 1, bySize ? 2 : 1)}
+        phase[options.field] ?? options.requested, bySize ? BUILDER_MAX : Math.max(1, Math.floor(count / 2)), 1, bySize ? (variable ? 3 : 2) : 1)}
       <p class="dim" data-group-recommended ${phase[options.field] == null ? "" : "hidden"}>Empfehlung</p>
       ${number("Weiterkommende je Gruppe", "advance", phase.advance ?? options.advance, Math.max(1, options.smallest))}
       <p class="dim" data-advance-recommended ${phase.advance == null ? "" : "hidden"}>Empfehlung</p>
@@ -139,11 +140,18 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
 
   function roundFields(phase, count, variable) {
     const rounds = Math.ceil(Math.log2(Math.max(2, count)));
-    return Array.from({ length: rounds }, (_, index) => {
+    const upper = Array.from({ length: rounds }, (_, index) => {
       const round = index + 1;
       return number((!variable && ["Finale", "Halbfinale", "Viertelfinale"][rounds - round]) || `Runde ${round}`,
         `round-${round}`, phase.round_best_of[round] ?? "", 39, 2);
     }).join("");
+    if (phase.kind === "knockout") return upper;
+    const lower = Array.from({ length: 2 * rounds - 2 }, (_, index) => {
+      const round = index + 1;
+      return number(`Runde ${round}`, `loser-round-${round}`, phase.loser_round_best_of?.[round] ?? "", 39, 2);
+    }).join("");
+    return `<h3>Winner Bracket</h3>${upper}<h3>Loser Bracket</h3>${lower}
+      ${number("Grand Final", "final_best_of", phase.final_best_of ?? "", 39, 2)}`;
   }
 
   function formProblem() {
@@ -176,8 +184,8 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
         : phase.kind === "swiss" ? swissFields(phase, count)
         : `<details data-phase-rounds ${phase.roundsOpen ? "open" : ""}><summary>Best of je Runde</summary><div data-round-fields>
           ${roundFields(phase, count, variable)}</div></details>
-          <label class="opt"><span>Spiel um Platz 3</span><input type="checkbox" data-phase-field="third_place"
-            ${phase.third_place ? "checked" : ""}></label>`}
+          ${phase.kind === "knockout" ? `<label class="opt"><span>Spiel um Platz 3</span><input type="checkbox" data-phase-field="third_place"
+            ${phase.third_place ? "checked" : ""}></label>` : info("Double-Elimination-Regeln", doubleRules)}`}
       ${fields.length > 1 ? `<details data-phase-more ${phase.more ? "open" : ""}><summary>Weitere Optionen</summary>${fields.slice(1).map(optRow).join("")}</details>` : ""}</section>`;
   }
 
@@ -229,7 +237,8 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       <h2 class="mt">Spielphasen</h2>${phaseMarkup}
       <div class="acts tacts"><button type="button" class="btn" data-act="t-add-group">${ico("plus")} Gruppenphase</button>
         <button type="button" class="btn" data-act="t-add-swiss">${ico("plus")} Swiss-Phase</button>
-        ${f.phases.some((phase) => phase.kind === "knockout") ? "" : `<button type="button" class="btn" data-act="t-add-knockout">${ico("plus")} K.-o.-Phase</button>`}</div>
+        ${f.phases.some(isEliminationPhase) ? "" : `<button type="button" class="btn" data-act="t-add-knockout">${ico("plus")} K.-o.-Phase</button>
+          <button type="button" class="btn" data-act="t-add-double">${ico("plus")} Double Elimination</button>`}</div>
       <div class="startbar"><p class="notice" id="t-notice" role="alert"></p>
         <button type="button" class="btn primary big" data-act="t-create" ${problem ? "disabled" : ""}>${ico("play")} Turnier anlegen</button>
         <p class="dim center" id="t-problem">${esc(problem)}</p></div></div>`);
@@ -341,6 +350,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
           ${phase.starter ? info(`Anwurf · ${starterLabels[phase.starter]}`,
             `${starterRules[phase.starter]} Bei Best of wechselt der Anwurf nach jedem Leg oder jeder gewerteten Partie.`) : ""}` : "";
         if (phase.status === "waiting") return `${heading}<p class="dim">Teilnehmer stehen nach der vorigen Phase fest.</p>`;
+        if (phase.kind === "double_elimination") return heading + drawDouble(data, phase, index);
         const swiss = phase.kind === "swiss";
         return heading + (phase.kind === "groups" ? drawGroups(phase, data.participants, index < phases.length - 1)
           : (swiss ? drawSwiss(phase, data.participants) : "")
@@ -391,8 +401,21 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
         <td class="num">${row.wins}–${row.losses}</td><td class="num">${row.buchholz}</td><td>${states[row.status]}</td></tr>`).join("")}</tbody></table>`;
   }
 
-  function drawRounds(rounds, index, swiss) {
-    return `<div class="bracket" aria-label="${swiss ? "Swiss-Runden" : "Turnierbaum"}">${rounds.map((round) => {
+  function drawDouble(data, phase, index) {
+    const rules = info("Double-Elimination-Regeln", doubleRules);
+    if (!phase.pairings.length) return rules + '<p class="dim">Keine Paarung erforderlich.</p>';
+    return rules + [["winner", "Winner Bracket"], ["loser", "Loser Bracket"], ["final", "Grand Final"]]
+      .map(([bracket, label]) => {
+        const pairings = phase.pairings.filter((p) => p.bracket === bracket && (p.status !== "bye" || p.winner));
+        if (!pairings.length) return "";
+        const rounds = bracketRounds({ ...data, pairings });
+        return `<section data-bracket="${bracket}">${bracket === "final" ? "" : `<h3>${label}</h3>`}
+          ${drawRounds(rounds, `${index}-${bracket}`, false, label)}</section>`;
+      }).join("");
+  }
+
+  function drawRounds(rounds, index, swiss, label = swiss ? "Swiss-Runden" : "Turnierbaum") {
+    return `<div class="bracket" aria-label="${label}">${rounds.map((round) => {
       const id = `t-round-${index}-${round.round}`;
       return `<section class="bround" aria-labelledby="${id}"><h2 id="${id}">${esc(round.label)}</h2>
         <ul>${round.pairs.map((p) => `<li class="card pair${p.next ? " next" : ""}" data-pair="${p.id}" data-status="${esc(p.status)}">
@@ -421,7 +444,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
         if (order === "camera") action = "starter-bull-off";
         else Object.assign(body, { starter_seed: order[0], expected_seeds: pair.seeds });
       }
-      if (action === "start" && pair?.records) body.expected_seeds = pair.seeds;
+      if (action === "start" && (pair?.records || pair?.bracket)) body.expected_seeds = pair.seeds;
       const r = resume ? await api("POST", `/api/matches/${encodeURIComponent(data.active_match_id)}/resume`, {})
         : await api("POST", `${ROOT}/${encodeURIComponent(data.tournament_id)}/${action}`, body);
       if (r.code === 201) {
@@ -506,8 +529,9 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
     if (act === "t-starter") phase.starter = node.dataset.val;
     if (act === "t-group-by") phase.groupBy = node.dataset.val;
     if (act === "t-add-knockout") f.phases.push(newPhase("knockout"));
+    if (act === "t-add-double") f.phases.push(newPhase("double_elimination"));
     if (act === "t-add-group" || act === "t-add-swiss") {
-      const last = f.phases.findIndex(({ kind }) => kind === "knockout");
+      const last = f.phases.findIndex(isEliminationPhase);
       f.phases.splice(last === -1 ? f.phases.length : last, 0, newPhase(act === "t-add-group" ? "groups" : "swiss"));
     }
     if (act === "t-rm-phase") f.phases.splice(position, 1);
@@ -550,6 +574,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       const key = node.dataset.phaseField;
       const value = node.type === "checkbox" ? node.checked : node.validity.badInput ? "?" : node.value;
       if (key.startsWith("round-")) phase.round_best_of[key.slice(6)] = value;
+      else if (key.startsWith("loser-round-")) (phase.loser_round_best_of ??= {})[key.slice(12)] = value;
       else if (key.startsWith("record-")) (phase.record_best_of ??= {})[key.slice(7)] = value;
       else phase[key] = value;
       if (key === "first_round" && value === "seeded") delete phase.draw_seed;
@@ -578,7 +603,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
     for (const section of view.querySelectorAll("[data-phase]")) {
       const i = Number(section.dataset.phase);
       const phase = phases[i];
-      if (phase.kind === "knockout") {
+      if (isEliminationPhase(phase)) {
         setHTML(section.querySelector("[data-round-fields]"), roundFields(phase, count, variable));
         continue;
       }
