@@ -55,7 +55,8 @@ from .serialize import state_json, to_json
 from .settings import Settings
 from .shutdown import Shutdown
 from .tournaments import (
-    AbortTournament, NewTournament, StartPairing, can_reopen_pairing, overview as tournament_overview, phase_match_locked,
+    AbortTournament, NewTournament, StartPairing, WithdrawParticipant, can_reopen_pairing,
+    overview as tournament_overview, phase_match_locked,
 )
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -812,6 +813,20 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
                 raise HTTPException(409, "tournament_finished")
             if bracket["status"] != "aborted":
                 store.abort_tournament(tournament_id)
+            return tournament_overview(store, tournament_id)
+
+    @app.post("/api/tournaments/{tournament_id}/withdraw")
+    def withdraw_tournament_participant(tournament_id: str, body: Body) -> dict:
+        seed = _parse_body(WithdrawParticipant, body).seed
+        with store.lock:
+            bracket = tournament_overview(store, tournament_id)
+            if not 1 <= seed <= len(bracket["participants"]):
+                raise HTTPException(422, "invalid_request")
+            if seed in bracket.get("withdrawn", ()):
+                return bracket
+            if seed not in bracket.get("withdrawable", ()):
+                raise HTTPException(409, "tournament_withdrawal_unavailable")
+            store.withdraw_tournament_participant(tournament_id, seed)
             return tournament_overview(store, tournament_id)
 
     @app.post("/api/matches")

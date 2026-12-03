@@ -130,12 +130,17 @@ class AbortTournament(_Body):
     pass
 
 
+class WithdrawParticipant(_Body):
+    seed: Annotated[int, Field(ge=1, le=16)]
+
+
 def overview(store: EventStore, tournament_id: str) -> dict:
     setup = store.tournament_setup(tournament_id)
     if setup is None:
         raise HTTPException(404, "tournament_not_found")
     if "phases" in setup:
-        return phase_overview(setup, store.tournament_phase_journal(tournament_id), store.tournament_match_result)
+        return phase_overview(setup, store.tournament_phase_journal(tournament_id), store.tournament_match_result,
+                              store.tournament_withdrawals(tournament_id))
     participants = setup["participants"]
     leaves = _BRACKETS[4 if len(participants) == 4 else 8]
     journal = store.tournament_journal(tournament_id)
@@ -227,4 +232,5 @@ def phase_match_locked(store: EventStore, match_id: str, tournament_id: str | No
     if tournament_id is None:
         return False
     journal = store.tournament_phase_journal(tournament_id)
-    return bool(journal and journal[-1][2] != match_id)
+    exits = store.tournament_withdrawals(tournament_id)
+    return bool(journal and (journal[-1][2] != match_id or (exits and exits[-1][1] == len(journal))))

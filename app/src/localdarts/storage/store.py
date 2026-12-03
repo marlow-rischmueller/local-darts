@@ -22,9 +22,9 @@ from localdarts.profile_fields import profile_rule_data
 
 from . import ghosts, profiles, tournaments
 
-SCHEMA_VERSION = 5  # D1: Turnierphasen und Partieverknüpfungen
+SCHEMA_VERSION = 6  # D1+: Aufgaben im Turnier
 # Invariante I-S: Nur diese Versionen werden geöffnet, gesichert und geprüft, und zwar vor jeder Änderung.
-SUPPORTED_VERSIONS = (1, 2, 3, 4, 5)
+SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6)
 
 _SCHEMA_V1 = (
     "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
@@ -73,10 +73,11 @@ _SCHEMA_V2 = (
 _SCHEMA_V3 = profiles.SCHEMA
 _SCHEMA_V4 = tournaments.SCHEMA
 _SCHEMA_V5 = tournaments.SCHEMA_V5
+_SCHEMA_V6 = tournaments.SCHEMA_V6
 
 
 def _schemas():
-    return (_SCHEMA_V1, _SCHEMA_V2, _SCHEMA_V3, _SCHEMA_V4, _SCHEMA_V5)
+    return (_SCHEMA_V1, _SCHEMA_V2, _SCHEMA_V3, _SCHEMA_V4, _SCHEMA_V5, _SCHEMA_V6)
 
 
 def _catalog(conn: sqlite3.Connection) -> dict:
@@ -452,7 +453,7 @@ class EventStore:
         conn.execute("BEGIN IMMEDIATE")
         try:
             version = EventStore._verify_schema(conn)
-            if version == 4:
+            if version in (4, 5):
                 # Der Schreiblock hält den Altstand bis zur Sicherung und Migration stabil.
                 from datetime import datetime, timezone
 
@@ -462,7 +463,7 @@ class EventStore:
                     create_backup(path, path.parent / BACKUP_DIR, now=datetime.now(timezone.utc),
                                   reason="pre-migration")
                 except BackupError as exc:
-                    raise StorageError(f"Sicherung vor Umstellung auf Schema 5 fehlgeschlagen: {exc}") from exc
+                    raise StorageError(f"Sicherung vor Umstellung auf Schema {SCHEMA_VERSION} fehlgeschlagen: {exc}") from exc
             if version < SCHEMA_VERSION:
                 for statements in _schemas()[version:]:
                     for statement in statements:
@@ -757,6 +758,12 @@ class EventStore:
 
     def tournament_phase_journal(self, tournament_id: str) -> list:
         return tournaments.phase_journal(self._read, tournament_id)
+
+    def tournament_withdrawals(self, tournament_id: str) -> list:
+        return tournaments.withdrawals(self._read, tournament_id)
+
+    def withdraw_tournament_participant(self, tournament_id: str, seed: int) -> None:
+        self._transaction(lambda conn: tournaments.withdraw(conn, tournament_id, seed))
 
     def tournament_match_result(self, match_id: str) -> tournaments.TournamentResult:
         with self._lock:
