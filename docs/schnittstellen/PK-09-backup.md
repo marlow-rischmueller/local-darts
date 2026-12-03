@@ -52,6 +52,10 @@ Fälligkeitsprüfung; Grund im Manifest `manual` (nicht geschützt, normale Rota
 eine Sperre aus. Antworten: `201 {name, reason, status, created_at}`; `409 backup_running` (Lauf aktiv, nichts angelegt);
 `507 backup_no_space`; `503 backup_failed`/`backup_cancelled`. Fehler setzen wie beim Timer `backup_failed` in `/api/health`,
 der nächste Erfolg löscht ihn. Antworten enthalten keine Pfade. Der Spielbetrieb läuft während der Sicherung weiter.
+  Restrisiken (Review 03.12.): Beim Beenden wird ein laufender manueller Lauf nicht abgewartet (Abbruch über `_stop`, hartes
+  Prozessende); schlimmstenfalls bleibt ein `tmp-`Ordner, der als „failed“ gelistet wird – gültige Generationen bleiben erhalten.
+  Eine manuelle Sicherung ersetzt nach Verifikation die frühere desselben Tages (inkl. Nebendateien vom Tagesanfang). Scheitert nur
+  die Rotation, meldet der Endpunkt 503, obwohl eine geprüfte Generation angelegt wurde; Platzmangel während des Kopierens → 503 statt 507.
 
 Vor einer Servergeneration muss auf dem Zielvolume mindestens das Dreifache der Größe von Datenbank, WAL und Nebendateien zusammen plus 200 MB frei sein. Bei Platzmangel überspringt der Server die Sicherung und meldet `backup_failed` in `GET /api/health` und in der UI. Die Prüfung misst den verfügbaren Platz zum Zeitpunkt des Starts. Beim Serverstopp signalisiert der Server den Abbruch des Sicherungslaufs und wartet höchstens eine Sekunde auf den Worker. Die Aufbewahrung von Produktdiagnosedaten ist ein eigenes späteres Paket.
 
