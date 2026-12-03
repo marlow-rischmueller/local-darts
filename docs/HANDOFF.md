@@ -662,3 +662,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Grenzen 16 Codex `01a23cd0-0d90-7900-bba4-99340ac35a30` (`e5c2644`, Manager-Diff: nur Grenzwerte/Texte, Phasen-ID-Schritt unverändert) gemergt.
   Messung 16 TN/120 Gruppenspiele: kalt 4,5 s, warm 21 ms (SIMULIERT). 1067 Py/603 Node/11 Edge. Volle App-Suite läuft (`.local/verify-lim/`).
   Bericht `.local/berichte/Zwischenbericht-2026-12-03-abend.html`. Nächstes: D1+ (inkl. Gruppengröße, Nutzer).
+- D1+ impl Codex `01a23cf2-663a-7d02-951b-fa6eeff333cb` (Punkte 1–4: Empfehlungen, Snake, Erklärungen, Platz 3, Abschlusstabelle, Aufgabe/Nichtantritt;
+  Schema 6). Offen: Anwurf je Partie, Vorlagen → D1+b. Review 1 läuft.
