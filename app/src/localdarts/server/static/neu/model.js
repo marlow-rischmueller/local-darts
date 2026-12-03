@@ -1,6 +1,8 @@
 /* U-Neu (E-137): reine, DOM-freie Logik der neuen Oberfläche: Adressen, Modus-Katalog, Aufstellung, Anzeige-Werte.
    Spielregeln und Buchung bleiben auf dem Server; hier wird nur aufbereitet. */
 
+import { parseStartScore, startScoreOverrides, START_SCORE_ERROR } from "../modes/x01.js";
+
 /* Adressen ---------------------------------------------------------------------------------------------------- */
 const PAGES = new Set(["start", "setup", "spiel", "sieg", "profile", "system", "turnier"]);
 
@@ -100,6 +102,7 @@ export function modeSummary(mode, config) {
     const field = mode.fields.find((f) => f.name === name);
     if (!field) return "";
     const value = config?.[name] ?? field.default;
+    if (name === "start_score") return config?.start_scores ? "Handicap" : String(value);
     if (field.choices) return choiceLabel(field, value);
     return field.type === "integer" ? `${value} ${field.label}` : String(value); // Freitext (z. B. Zielliste) ohne Erklärtext
   }).filter(Boolean);
@@ -175,6 +178,14 @@ export function matchBody(mode, values, entries, teams = false, teamNames = TEAM
   }
   const body = { ...rules, lineup: entries.map((entry, index) => placeFor(entry, index + 1)) };
   if (teams) body.teams = teamsFor(entries, teamNames);
+  if (mode.form_id === "x01") {
+    body.start_score = parseStartScore(values?.start_score ?? rules.start_score);
+    if (body.start_score === null) throw new RangeError(START_SCORE_ERROR);
+    const raw = teams ? body.teams.map(({ players }) => values?.teamStartScores?.[entries[players[0] - 1].team ?? 0])
+      : entries.map((entry) => entry.startScore);
+    const scores = startScoreOverrides(raw, body.start_score);
+    if (scores) body.start_scores = scores;
+  }
   return body;
 }
 
@@ -208,7 +219,8 @@ export function entriesFromConfig(config) {
     const index = (config?.teams ?? []).findIndex((team) => team.players.includes(name));
     return index < 0 ? {} : { team: index };
   };
-  return (config?.players ?? []).map((name) => ({ ...entryFor(name), ...teamOf(name) }));
+  return (config?.players ?? []).map((name, index) => ({ ...entryFor(name), ...teamOf(name),
+    ...(!config.teams && config.start_scores ? { startScore: config.start_scores[index] } : {}) }));
   function entryFor(name) {
     if (Object.hasOwn(bots, name)) {
       const bot = bots[name];
@@ -223,14 +235,19 @@ export function valuesFromConfig(mode, config) {
   return Object.fromEntries((mode?.fields ?? []).map((f) => [f.name, config?.[f.name] ?? f.default]));
 }
 
+export function repeatBody(mode, config) {
+  const body = matchBody(mode, valuesFromConfig(mode, config), entriesFromConfig(config));
+  if (config.teams?.length) body.teams = config.teams.map((team) => ({
+    name: team.name, players: team.players.map((p) => config.players.indexOf(p) + 1),
+  }));
+  if (config.start_scores) body.start_scores = config.start_scores;
+  return body;
+}
+
 // Revanche: gleiche Regeln, Startreihenfolge um einen Platz weiter (der bisher Zweite beginnt).
 export function rematchBody(mode, config) {
   const entries = entriesFromConfig(config);
-  if (config?.teams?.length) { // Teams: Reihenfolge bleibt, Plätze wie gespeichert
-    const body = matchBody(mode, valuesFromConfig(mode, config), entries);
-    body.teams = config.teams.map((team) => ({ name: team.name, players: team.players.map((p) => config.players.indexOf(p) + 1) }));
-    return body;
-  }
+  if (config?.teams?.length) return repeatBody(mode, config);
   const rotated = entries.length > 1 ? [...entries.slice(1), entries[0]] : entries;
   return matchBody(mode, valuesFromConfig(mode, config), rotated);
 }
@@ -473,7 +490,13 @@ export function tournamentBody(mode, values, entries, seeding = "input") {
     rules[field.name] = field.type === "integer" ? Number(value) : value;
   }
   return {
-    participants: entries.map((e) => (e.kind === "profile" ? { profile_id: e.id } : { guest_name: e.name.trim() })),
+    participants: entries.map((e) => {
+      const place = e.kind === "profile" ? { profile_id: e.id } : { guest_name: e.name.trim() };
+      if (mode.form_id === "x01" && e.startScore !== undefined && e.startScore !== "") {
+        place.start_score = parseStartScore(e.startScore);
+      }
+      return place;
+    }),
     seeding: seeding === "random" ? "random" : "input",
     rules,
   };

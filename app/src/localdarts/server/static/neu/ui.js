@@ -1,5 +1,6 @@
 /* U-Neu: gemeinsame DOM-Hilfen (Server-Aufrufe, Markup, Symbole, Hinweise, Dialog). */
 import { escapeHTML } from "../board.js";
+import { START_SCORES, START_SCORE_MIN, START_SCORE_MAX } from "../modes/x01.js";
 
 export const esc = escapeHTML;
 export const $ = (selector, root = document) => root.querySelector(selector);
@@ -106,6 +107,12 @@ export const storage = {
 /* Regel-Feld eines Modus (Auswahl als Segmente, Zahl als Stepper, sonst Textfeld); data-act opt/step, data-field. */
 export function fieldControl(field, value) {
   const id = `f-${field.name}`;
+  if (field.name === "start_score") {
+    return `<input class="input" type="number" inputmode="numeric" name="start_score" data-field="start_score"
+      data-focus="start_score" aria-label="Startwert" min="${START_SCORE_MIN}" max="${START_SCORE_MAX}" step="1" value="${esc(value)}" required>
+      <div class="seg" role="group" aria-label="Startwert-Schnellwahl">${START_SCORES.map((score) =>
+        `<button type="button" data-act="opt" data-name="start_score" data-val="${score}" aria-pressed="${Number(value) === score}">${score}</button>`).join("")}</div>`;
+  }
   if (field.choices) {
     return `<div class="seg" role="group" aria-label="${esc(field.label)}">${field.choices.map((c) =>
       `<button type="button" data-act="opt" data-name="${esc(field.name)}" data-val="${esc(JSON.stringify(c.value))}" aria-pressed="${c.value === value}">${esc(c.label)}</button>`).join("")}</div>`;
@@ -118,4 +125,18 @@ export function fieldControl(field, value) {
       <button type="button" class="btn" data-act="step" data-name="${esc(field.name)}" data-d="1" aria-label="${esc(field.label)} erhöhen" ${value >= max ? "disabled" : ""}>+</button></div>`;
   }
   return `<input class="input" id="${id}" data-field="${esc(field.name)}" value="${esc(value)}" aria-label="${esc(field.label)}">`;
+}
+
+export function handicapInput(slot, label, value, common) {
+  return `<label class="opt"><span>${esc(label)}</span><input class="input" type="number" inputmode="numeric"
+    data-handicap-slot="${slot}" data-focus="hc${slot}" aria-label="Startwert für ${esc(label)}"
+    min="${START_SCORE_MIN}" max="${START_SCORE_MAX}" step="1" value="${esc(value ?? "")}"
+    placeholder="${esc(common)}"></label>`;
+}
+
+export function updateHandicapLabel(slot, label) {
+  const input = $(`[data-handicap-slot="${slot}"]`);
+  if (!input) return;
+  input.previousElementSibling.textContent = label;
+  input.setAttribute("aria-label", `Startwert für ${label}`);
 }

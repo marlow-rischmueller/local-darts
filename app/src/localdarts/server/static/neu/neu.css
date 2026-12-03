@@ -184,6 +184,8 @@ td.best { font-weight: 700; color: var(--ok); }
 .p-legs .tag { font-size: clamp(.8rem, 4cqw, 1rem); }
 .player[aria-current="true"] { background: var(--accent-tint); border-color: var(--accent); }
 .player[aria-current="true"] .p-score { font-size: clamp(2.8rem, 24cqw, 7rem); }
+.player .p-score.wide { font-size: clamp(1.7rem, 16cqw, 4.5rem); }
+.player[aria-current="true"] .p-score.wide { font-size: clamp(1.8rem, 18cqw, 5rem); }
 /* F3.11 C: ab 5 Spielern kompakt – aktiver Spieler groß, nächste zwei als Zeilen, Rest scrollbar. */
 .plist.compact { display: flex; flex-direction: column; gap: 6px; }
 .cricket-scroll { max-width: 100%; max-height: clamp(112px, calc(50dvh - 300px), 320px); overflow: auto; background: var(--panel); border-radius: var(--radius-card); }
@@ -298,7 +300,7 @@ dialog .rules { max-height: 60vh; overflow: auto; }
 .pair .side.open { color: var(--dim); font-style: italic; }
 .pair .side .ico { width: 1em; height: 1em; }
 .pair .tag { justify-self: start; }
-#t-more summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+#t-more summary, #t-handicap summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 
 /* System (U-Neu Teil 2) */
 .sys .card { margin-top: var(--space-2); }

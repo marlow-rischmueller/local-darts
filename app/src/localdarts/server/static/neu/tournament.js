@@ -4,7 +4,8 @@ import {
   routeHash, entryLabel, moveItem, tournamentProblem, tournamentBody, tournamentErrorText, bracketRounds, tournamentHeadline,
   tournamentListLabel, fieldDefaults, modeTldr, TOURNAMENT_MAX, TOURNAMENT_MIN,
 } from "./model.js";
-import { $, esc, setHTML, api, ico, ask, head, storage, fieldControl } from "./ui.js";
+import { $, esc, setHTML, api, ico, ask, head, storage, fieldControl, handicapInput, updateHandicapLabel } from "./ui.js";
+import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
 
 const ROOT = "/api/tournaments";
 const KEY = "localdarts.neu.turnier";
@@ -60,15 +61,23 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
   const formMode = () => T.modes.find((m) => m.rules_version === T.form.version) ?? T.modes[0];
   const save = () => storage.set(KEY, T.form);
 
+  function formProblem(mode, values) {
+    const problem = tournamentProblem(T.form.entries);
+    if (problem || mode.form_id !== "x01") return problem;
+    return parseStartScore(values.start_score) === null || T.form.entries.some(({ startScore }) =>
+      startScore !== undefined && startScore !== "" && parseStartScore(startScore) === null) ? START_SCORE_ERROR : "";
+  }
+
   function drawForm() {
     const f = T.form;
     const mode = formMode();
     const values = { ...fieldDefaults(mode), ...(f.values[mode.rules_version] ?? {}) };
-    const problem = tournamentProblem(f.entries);
+    const problem = formProblem(mode, values);
     const used = new Set(f.entries.filter((e) => e.kind === "profile").map((e) => e.id));
     const free = [...T.profiles.values()].filter((p) => !used.has(p.profile_id));
     const optRow = (fd) => `<div class="opt"><span>${esc(fd.label)}</span>${fieldControl(fd, values[fd.name])}</div>`;
     f.more = Boolean($("#t-more")?.open ?? f.more);
+    f.handicapOpen = Boolean($("#t-handicap")?.open ?? f.handicapOpen);
     const keep = view.scrollTop;
     const focusKey = document.activeElement?.dataset?.focus;
     setHTML(view, `<div class="page" data-turnier="neu">${head("Neues Turnier")}
@@ -81,6 +90,8 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
           <button type="button" class="btn ghost" data-act="t-rm" data-i="${i}" aria-label="${esc(entryLabel(e, T.profiles))} entfernen">${ico("x")}</button></li>`).join("")}</ol>
         ${f.entries.length < TOURNAMENT_MAX ? `<div class="chips">${free.map((p) => `<button type="button" class="chip" data-act="t-add-profile" data-id="${esc(p.profile_id)}" data-focus="tp${esc(p.profile_id)}">+ ${esc(p.name)}</button>`).join("")}
           <button type="button" class="chip" data-act="t-add-guest" data-focus="tguest">+ Gast</button></div>` : ""}
+        ${mode.form_id === "x01" && f.entries.length ? `<details id="t-handicap" ${f.handicapOpen ? "open" : ""}><summary>Handicap</summary>
+          ${f.entries.map((e, i) => handicapInput(i + 1, entryLabel(e, T.profiles), e.startScore, values.start_score)).join("")}</details>` : ""}
         <div class="opt mt"><span>Setzliste</span><div class="seg" role="group" aria-label="Setzliste">
           <button type="button" data-act="t-seed" data-val="input" aria-pressed="${f.seeding !== "random"}">Wie eingegeben</button>
           <button type="button" data-act="t-seed" data-val="random" aria-pressed="${f.seeding === "random"}">Zufällig</button></div></div>
@@ -101,6 +112,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     if (T.busy) return;
     const mode = formMode();
     const values = { ...fieldDefaults(mode), ...(T.form.values[mode.rules_version] ?? {}) };
+    if (formProblem(mode, values)) return;
     T.busy = true;
     notice("");
     try {
@@ -213,13 +225,25 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
   function input(node) {
     if (!T.form || current().id !== "neu") return;
     const f = T.form;
-    if (node.dataset.tguest !== undefined) f.entries[Number(node.dataset.tguest)].name = node.value;
-    else if (node.dataset.field) {
-      const mode = formMode();
+    const mode = formMode();
+    if (node.dataset.tguest !== undefined) {
+      const index = Number(node.dataset.tguest);
+      const entry = f.entries[index];
+      entry.name = node.value;
+      updateHandicapLabel(index + 1, entryLabel(entry, T.profiles));
+    } else if (node.dataset.handicapSlot !== undefined) {
+      f.entries[Number(node.dataset.handicapSlot) - 1].startScore = node.validity.badInput ? "?" : node.value;
+    } else if (node.dataset.field) {
       f.values = { ...f.values, [mode.rules_version]: { ...fieldDefaults(mode), ...(f.values[mode.rules_version] ?? {}), [node.dataset.field]: node.value } };
+      if (node.dataset.field === "start_score") {
+        document.querySelectorAll('[data-act=opt][data-name=start_score]').forEach((button) => {
+          button.setAttribute("aria-pressed", String(parseStartScore(node.value) === Number(button.dataset.val)));
+        });
+        document.querySelectorAll("#t-handicap input").forEach((input) => { input.placeholder = node.value; });
+      }
     } else return;
     save();
-    const problem = tournamentProblem(f.entries);
+    const problem = formProblem(mode, { ...fieldDefaults(mode), ...f.values[mode.rules_version] });
     $("[data-act=t-create]").disabled = Boolean(problem);
     $("#t-problem").textContent = problem;
   }
