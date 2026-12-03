@@ -529,6 +529,37 @@ def test_bkp_002_p_pre_update_generation_is_protected(tmp_path):
     assert protected.path.exists() and verify_backup(protected.path).ok
 
 
+def test_rotation_keeps_old_manual_backup_outside_all_windows(tmp_path):
+    bdir, scheduled = daily_generations(tmp_path, 20, datetime(2026, 10, 10, 3))
+    manual = make_backup(tmp_path, bdir, db=small_db(tmp_path), now=datetime(2026, 1, 5, 3),
+                         reason="manual")
+    before = tree_bytes(manual.path)
+
+    result = rotate_backups(bdir, RotationPolicy(), now=NOW)
+
+    assert scheduled[0].path in result.deleted
+    assert manual.path in result.kept
+    assert tree_bytes(manual.path) == before
+    assert verify_backup(manual.path).ok
+
+
+def test_rotation_keeps_scheduled_backup_containing_a_manual_backup(tmp_path):
+    db = small_db(tmp_path)
+    manual = make_backup(tmp_path, tmp_path / "source", db=db, reason="manual")
+    extras = {f"{manual.path.name}/{file.relative_to(manual.path).as_posix()}": file
+              for file in manual.path.rglob("*") if file.is_file()}
+    scheduled = make_backup(tmp_path, db=db, extra_files=extras)
+    nested = scheduled.path / "files" / manual.path.name
+    assert verify_backup(nested).ok
+    latest = make_backup(tmp_path, db=db, now=NOW + timedelta(days=1))
+
+    result = rotate_backups(scheduled.path.parent, RotationPolicy(daily=1, weekly=0, monthly=0),
+                            now=latest.created_at)
+
+    assert scheduled.path in result.kept
+    assert verify_backup(nested).ok
+
+
 # --- SYS-04: Backup bei laufendem Spiel -----------------------------------------------------
 def test_sys_04_open_visit_backup_restores_exact_snapshot_and_game_continues(tmp_path):
     """Backup bei offenem Visit (2 Darts); danach kommt Dart 3 live. Restore = Stand mit 2 Darts, spielbar."""
@@ -709,6 +740,56 @@ def test_sys_06_overwrite_default_safety_dir_is_backup_dir(tmp_path):
     out = restore_backup(b0.path, live_dir, overwrite=True, now=NOW + timedelta(hours=5))
     assert out.previous_backup is not None and out.previous_backup.parent == b0.path.parent
     assert out.previous_backup != b0.path
+
+
+@pytest.mark.parametrize("location", [".", "files/backups"])
+def test_restore_refuses_to_replace_manual_backup(tmp_path, location):
+    source = make_backup(tmp_path, extra_files=extras(tmp_path))
+    target = tmp_path / "target"
+    manual = make_backup(tmp_path, target / location, reason="manual")
+    if location == ".":
+        target = manual.path
+    else:
+        (target / "localdarts.db").write_bytes((source.path / "localdarts.db").read_bytes())
+    before = tree_bytes(target)
+
+    with pytest.raises(RestoreRefused, match="manuelle Sicherung"):
+        restore_backup(source.path, target, overwrite=True, now=NOW)
+
+    assert tree_bytes(target) == before
+    assert verify_backup(manual.path).ok
+    assert len(list_backups(source.path.parent).valid) == 1
+
+
+def test_restore_cli_refuses_manual_target_before_creating_lock_file(tmp_path):
+    source = make_backup(tmp_path)
+    target = make_backup(tmp_path, reason="manual").path
+    before = tree_bytes(target)
+
+    result = subprocess.run(
+        [sys.executable, "-m", "localdarts.storage.restore", "--data-dir", str(target),
+         str(source.path), "--overwrite"], capture_output=True, timeout=30,
+    )
+
+    assert result.returncode == 1, result.stdout
+    assert "manuelle Sicherung" in result.stderr.decode(errors="replace")
+    assert tree_bytes(target) == before
+
+
+def test_restore_leaves_existing_staging_directory_with_manual_backup(tmp_path, monkeypatch):
+    source = make_backup(tmp_path)
+    target = tmp_path / "target"
+    token = backup_module.uuid.uuid4()
+    staging = target / f".restore-new-{token.hex}"
+    manual = make_backup(tmp_path, staging, reason="manual")
+    before = tree_bytes(target)
+    monkeypatch.setattr(backup_module.uuid, "uuid4", lambda: token)
+
+    with pytest.raises(BackupError):
+        restore_backup(source.path, target)
+
+    assert tree_bytes(target) == before
+    assert verify_backup(manual.path).ok
 
 
 def test_sys_06_restore_into_empty_or_new_target_needs_no_overwrite(tmp_path):
@@ -896,6 +977,21 @@ def crash_process(b0, target, phase, *, mode="restore"):
 RESTORE_CRASHES = ["journal_synced", "hold_localdarts.db", "hold_localdarts.db-wal",
                    "hold_localdarts.db-shm", "hold_files", "install_localdarts.db", "install_files",
                    "journal_before_remove", "journal_removed", "old_cleanup"]
+
+
+@pytest.mark.parametrize("location", ["staging", "files"])
+def test_restore_recovery_preserves_manual_backup_in_cleanup_path(tmp_path, location):
+    source, target, _ = restore_case(tmp_path)
+    crash_process(source, target, "install_files")
+    directory = next(target.glob(".restore-new-*")) if location == "staging" else target / "files"
+    manual = make_backup(tmp_path, directory / "backups", reason="manual")
+    before = tree_bytes(target)
+
+    with pytest.raises(RestoreRefused, match="manuelle Sicherung"):
+        backup_module.recover_interrupted_restore(target)
+
+    assert tree_bytes(target) == before
+    assert verify_backup(manual.path).ok
 
 
 @pytest.mark.parametrize("phase", RESTORE_CRASHES)
