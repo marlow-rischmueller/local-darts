@@ -593,3 +593,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   spawn-Prozessen, Frist 120 s, `cv2.setNumThreads(1)`. Gleichheitsnachweis REPLAY (`.local/verify-v1/compare_*.txt`): HW2-Satz 4 Läufe
   seriell/parallel 40/40 Dateien gleich, Fit 14–19 s → 8–11 s; 1106-Satz gleich (Quelle ≠ wegen Metadaten). Kalibriertests 592,
   App-Kalibrierung 30, Node 6 grün. Erkennungsnah → unabhängiges Review (frische Opus-Session) vor Merge.
+- **Paket R gemergt `1293670`** (Sonnet `a51c4d73c2685bbcc`, `c50e120`; Manager-Diff: nur `status` vorschau→freigegeben in 21 ModeSpecs,
+  32 Regelblätter, Count-Up-Titel; Kamera-Ausbullen `bull-off-v1` bleibt Vorschau). Agent: App ohne Browser 2919/1 rot (endstats, bereits
+  behoben `5b81fdb`), Node 595, Browser product/bull_off/neu4 29 grün, `.local/verify-r/`.
+- Laufend (05:40): **Paket C** (Opus, Worktree `f310c`, Branch `feature/f311c-spielerzahl`, merged Hauptlinie zuerst; Abgabe 07:50,
+  `.local/verify-c/`); kritisch → Review vor Merge. V1 wartet auf Vision-Gesamtlauf, dann Review.
