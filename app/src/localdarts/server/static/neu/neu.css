@@ -354,3 +354,5 @@ table.cams .num { text-align: right; font-variant-numeric: tabular-nums; }
 .snapshot-tile { margin: 0; }
 .snapshot-tile figcaption { font-weight: 600; font-size: .85rem; display: flex; justify-content: space-between; gap: 6px; }
 .snapshot-tile img { width: 100%; height: auto; border-radius: 8px; display: block; }
+.testbadge { flex: none; align-self: center; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; }
+.testbadge[hidden] { display: none; }

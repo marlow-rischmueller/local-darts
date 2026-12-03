@@ -8,16 +8,19 @@ import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fiel
 import { modeSummary, modeRules, de1, markSymbol, bullOffView } from "./model.js";
 import { rulesHelp } from "../modes/index.js";
 import { $, esc, setHTML, api, ico, toast, ask, uuid, rulesMarkup } from "./ui.js";
+import { metaFields } from "../confirmation.js";
 import { createReference, createSnapshotPoller, snapshotTiles } from "./reference.js";
 
 const VIEWBOX = "-240 -240 480 480";
 const BOARD_EDGE_MM = 225;
+const TEST_POLL_MS = 15000;
 
 export function createGame({ view, onEnded, modeFor, bullOff = null }) {
   const G = {
     active: false, matchId: null, state: null, primed: null, live: null, config: null, stats: null, statsKey: null,
     statsBusy: false, socket: null, timer: null, attempt: 0, sel: null, keys: keyEntryInit(), keyTimer: null,
     inflight: new Set(), menuOpen: false, seen: new Set(), gv: null, bullNotice: "",
+    testMode: false, testAt: 0, testBusy: false,
   };
 
   // Leerbild neu aufnehmen (Live-Hinweise, Request-/Kontext-IDs): Logik in reference.js, erscheint nur bei Bedarf.
@@ -30,12 +33,13 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
   function enter(id) {
     leave();
     Object.assign(G, { active: true, matchId: id, state: null, live: null, config: null, stats: null, statsKey: null,
-      sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0, bullNotice: "", offline: false });
+      sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0, bullNotice: "", offline: false,
+      testMode: false, testAt: 0, testBusy: false });
     ref.reset();
     snapshots.sync(null);
     view.className = "game";
     setHTML(view, `<div class="stage"><div class="game" id="g" data-match="${esc(id)}">
-      <div class="topbar"><span class="label" id="g-label"></span><span class="throw" id="g-throw" aria-live="polite"></span>
+      <div class="topbar"><span class="label" id="g-label"></span><span class="tag t-info testbadge" id="g-test" role="status" hidden title="Testmodus: Bestätigungen für Aufnahmen werden gesammelt.">Test</span><span class="throw" id="g-throw" aria-live="polite"></span>
         <button type="button" class="btn ghost" id="g-menu" aria-haspopup="true" aria-expanded="false" aria-label="Menü">${ico("more")}</button></div>
       <div class="boardcell" id="g-bc">${boardMarkup({ id: "g-board", viewBox: VIEWBOX, arcadeOverlay: true })}</div>
       <section class="scores" aria-label="Spielstand">
@@ -104,7 +108,23 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     // Kamera-Ausbullen bleibt nach dem Ende in der Spielansicht: Rangliste, Korrektur, „Reihenfolge übernehmen“.
     if (state.status === "BEENDET" && !state.presentation?.bull_off) { onEnded(state.match_id); return; }
     refreshStats();
+    refreshTestMode();
     render();
+  }
+
+  // Testmodus (Bestätigungsmodus) kennzeichnen: gleiche Quelle wie bisherige Oberfläche (Bestätigungsdokument, meta.confirmation_mode).
+  async function refreshTestMode(force = false) {
+    const id = G.matchId;
+    if (!id || G.testBusy || (!force && Date.now() - G.testAt < TEST_POLL_MS)) return;
+    G.testBusy = true;
+    G.testAt = Date.now();
+    try {
+      const r = await api("GET", `/api/matches/${encodeURIComponent(id)}/confirmation`);
+      if (G.matchId === id && r.code === 200 && r.data?.match_id === id) {
+        const on = metaFields(r.data).mode;
+        if (on !== G.testMode) { G.testMode = on; render(); }
+      }
+    } finally { G.testBusy = false; }
   }
 
   async function refreshStats() {
@@ -466,6 +486,7 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
       ? "Korrigieren: Dart antippen, dann richtiges Feld – oder Pfeiltasten und Enter."
       : canEnterDarts(st) ? "Eingabe: Feld im Board antippen oder Tastatur (z. B. T20, D16, B, M)." : "");
 
+    $("#g-test").hidden = !G.testMode;
     renderRef(refView);
     renderBull(st);
     renderBoard(st);
