@@ -244,9 +244,19 @@ def validate_swiss(phase, count):
         raise ValueError("Ungültiges Best of für diese Swiss-Bilanz")
 
 
-def validate_phases(phases, count, starts) -> None:
+def validate_double(phase, rounds):
+    for key, limit in (("round_best_of", rounds), ("loser_round_best_of", 2 * rounds - 2)):
+        if any(round_number not in {str(n) for n in range(1, limit + 1)} or not valid_best_of(value)
+               for round_number, value in phase[key].items()):
+            raise ValueError("Ungültiges Best of für diese Double-Elimination-Runde")
+    if "final_best_of" in phase and not valid_best_of(phase["final_best_of"]):
+        raise ValueError("Ungültiges Best of für das Grand Final")
+
+
+def validate_phases(phases, count, starts, *, new=False) -> None:
     if not phases:
         raise ValueError("Mindestens eine Phase ist erforderlich")
+    after_swiss = False
     for index, phase in enumerate(phases):
         validate_phase_rules(phase, starts)
         if phase["kind"] == "knockout":
@@ -258,6 +268,10 @@ def validate_phases(phases, count, starts) -> None:
             for key, value in phase["round_best_of"].items():
                 if key not in {str(n) for n in range(1, rounds + 1)} or not valid_best_of(value):
                     raise ValueError("Ungültiges Best of für diese K.-o.-Runde")
+        elif phase["kind"] == "double_elimination":
+            if index != len(phases) - 1 or count < 3:
+                raise ValueError("Double Elimination benötigt mindestens drei Teilnehmer und schließt das Turnier ab")
+            validate_double(phase, (count - 1).bit_length())
         elif phase["kind"] == "groups":
             groups, advance = phase["group_count"], phase["advance"]
             if type(groups) is not int or type(advance) is not int or not (
@@ -268,6 +282,9 @@ def validate_phases(phases, count, starts) -> None:
                 size = phase["group_size"]
                 if type(size) is not int or not 2 <= size <= 16 or groups != (count + size - 1) // size:
                     raise ValueError("Ungültige Gruppengröße")
+                # Bestehende Journale mit dieser Einstellung behalten ihre damalige Einteilung.
+                if new and after_swiss and size == 2:
+                    raise ValueError("Nach Swiss muss die maximale Gruppengröße mindestens drei betragen")
             count = groups * advance
             if count < 2 and index < len(phases) - 1:
                 raise ValueError("Mindestens zwei Spieler müssen in die nächste Phase weiterkommen")
@@ -275,6 +292,7 @@ def validate_phases(phases, count, starts) -> None:
             if count < 3:
                 raise ValueError("Swiss benötigt mindestens drei Teilnehmer")
             validate_swiss(phase, count)
+            after_swiss = True
             # Die genaue Anzahl der Weiterkommenden steht erst später fest.
         else:
             raise ValueError("Unbekannte Turnierphase")

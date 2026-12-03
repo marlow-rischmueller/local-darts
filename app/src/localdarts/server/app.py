@@ -287,7 +287,7 @@ class Matches:
                 expected_seeds = request.expected_seeds
                 if (supplied is not None and result is not None
                         or supplied is not None and expected_seeds is None
-                        or expected_seeds is not None and supplied is None and "records" not in pair
+                        or expected_seeds is not None and supplied is None and "records" not in pair and "bracket" not in pair
                         or not needs_bull and (supplied is not None or result is not None)):
                     raise _invalid()
                 if expected_seeds is not None and tuple(expected_seeds) != tuple(seeds):

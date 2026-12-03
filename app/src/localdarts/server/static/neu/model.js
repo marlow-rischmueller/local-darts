@@ -487,6 +487,7 @@ export function tournamentProblem(entries, min = TOURNAMENT_MIN, max = TOURNAMEN
 export const BUILDER_MIN = 3;
 export const BUILDER_MAX = 16;
 const validTournamentBestOf = (value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 39 && Number(value) % 2 === 1;
+export const isEliminationPhase = ({ kind }) => kind === "knockout" || kind === "double_elimination";
 
 export function groupOptions(phase, count) {
   const bySize = phase.groupBy === "size";
@@ -531,7 +532,8 @@ export function builderProblem(entries, phases) {
   if (problem) return problem;
   if (!phases.length) return "Bitte mindestens eine Phase hinzufügen.";
   let count = entries.length;
-  for (const phase of phases) {
+  let afterSwiss = false;
+  for (const [index, phase] of phases.entries()) {
     if (count < 2) return "Mindestens zwei Spieler müssen in die nächste Phase weiterkommen.";
     const rounds = Math.ceil(Math.log2(count));
     const invalidRound = Object.entries(phase.round_best_of ?? {}).some(([round, value]) =>
@@ -540,7 +542,11 @@ export function builderProblem(entries, phases) {
       return "Best of muss eine ungerade Zahl von 1 bis 39 sein.";
     }
     if (phase.kind === "groups") {
-      count = groupOptions(phase, count).next;
+      const options = groupOptions(phase, count);
+      if (afterSwiss && options.field === "group_size" && options.requested === 2) {
+        return "Nach Swiss muss die maximale Gruppengröße mindestens drei betragen.";
+      }
+      count = options.next;
       if (!count) return "Bitte Gruppenaufteilung und Weiterkommende je Gruppe prüfen.";
     }
     if (phase.kind === "swiss") {
@@ -550,6 +556,16 @@ export function builderProblem(entries, phases) {
       }
       if (swissOverrides(phase, count).some(([, value]) => !validTournamentBestOf(value))) {
         return "Best of je Swiss-Bilanz muss eine ungerade Zahl von 1 bis 39 sein.";
+      }
+      afterSwiss = true;
+    }
+    if (phase.kind === "double_elimination") {
+      if (index !== phases.length - 1) return "Double Elimination muss das Turnier abschließen.";
+      if (count < 3) return "Double Elimination benötigt mindestens drei Teilnehmer.";
+      const lower = roundOverrides(phase.loser_round_best_of, 2 * rounds - 2);
+      if (lower.some(([, value]) => !validTournamentBestOf(value))
+          || (phase.final_best_of != null && phase.final_best_of !== "" && !validTournamentBestOf(phase.final_best_of))) {
+        return "Best of muss eine ungerade Zahl von 1 bis 39 sein.";
       }
     }
   }
@@ -568,11 +584,18 @@ function phaseBody(modes, phase) {
   return data;
 }
 
-function knockoutOptions(phase, rounds) {
-  const data = {};
-  if (phase.third_place) data.third_place = true;
-  data.round_best_of = Object.fromEntries(Object.entries(phase.round_best_of ?? {})
-    .filter(([round, value]) => Number(round) <= rounds && value !== "").map(([round, value]) => [round, Number(value)]));
+function roundOverrides(values, rounds) {
+  return Object.entries(values ?? {}).filter(([round, value]) => Number(round) <= rounds && value !== "");
+}
+
+function eliminationOptions(phase, rounds) {
+  const overrides = (values, limit) => Object.fromEntries(
+    roundOverrides(values, limit).map(([round, value]) => [round, Number(value)]));
+  const data = { round_best_of: overrides(phase.round_best_of, rounds) };
+  if (phase.kind === "double_elimination") {
+    data.loser_round_best_of = overrides(phase.loser_round_best_of, 2 * rounds - 2);
+    if (phase.final_best_of != null && phase.final_best_of !== "") data.final_best_of = Number(phase.final_best_of);
+  } else if (phase.third_place) data.third_place = true;
   return data;
 }
 
@@ -588,7 +611,7 @@ function swissOptions(phase, count) {
 export function templateBody(modes, name, seeding, phases) {
   return { name, seeding, phases: phases.map((phase) => {
     const data = phaseBody(modes, phase);
-    if (phase.kind === "knockout") return { ...data, ...knockoutOptions(phase, 4) };
+    if (isEliminationPhase(phase)) return { ...data, ...eliminationOptions(phase, 4) };
     if (phase.kind === "swiss") return { ...data, ...swissOptions(phase, BUILDER_MAX) };
     const groupBy = phase.groupBy === "size" ? "size" : "count";
     data.group_by = groupBy;
@@ -604,7 +627,7 @@ export function templatePhases(template) {
     ...phase, version: rules.rules_version, values: { [rules.rules_version]: rules },
     starter: phase.starter ?? "seeded",
     ...(phase.kind === "groups" ? { groupBy: group_by ?? (phase.group_count === undefined ? "size" : "count") }
-      : phase.kind === "knockout" ? { round_best_of: phase.round_best_of ?? {} } : {}),
+      : isEliminationPhase(phase) ? { round_best_of: phase.round_best_of ?? {} } : {}),
   }));
 }
 
@@ -623,7 +646,7 @@ export function builderBody(modes, entries, seeding, phases) {
     } else if (phase.kind === "swiss") {
       Object.assign(data, swissOptions(phase, count));
     } else {
-      Object.assign(data, knockoutOptions(phase, Math.ceil(Math.log2(count))));
+      Object.assign(data, eliminationOptions(phase, Math.ceil(Math.log2(count))));
     }
     return data;
   }) };
@@ -669,7 +692,8 @@ export function bracketRounds(data, swiss = false) {
     const roundNumber = p.third_place ? last + 1 : p.round;
     let round = rounds.find((r) => r.round === roundNumber);
     if (!round) {
-      const label = swiss ? `Runde ${p.round}` : ROUND_NAMES[last - p.round] ?? `Runde ${p.round}`;
+      const label = p.bracket === "final" ? "Grand Final"
+        : swiss || p.bracket === "loser" ? `Runde ${p.round}` : ROUND_NAMES[last - p.round] ?? `Runde ${p.round}`;
       round = { round: roundNumber, label: p.third_place ? "Spiel um Platz 3" : label, pairs: [] };
       rounds.push(round);
     }
