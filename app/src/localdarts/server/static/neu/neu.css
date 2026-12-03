@@ -304,3 +304,23 @@ table.cams .num { text-align: right; font-variant-numeric: tabular-nums; }
 .bullpanel .bturn { font-size: clamp(1.2rem, 4.5cqw, 2rem); font-weight: 700; margin: 0; }
 .bullpanel .bdist { font-size: clamp(1rem, 3.4cqw, 1.4rem); margin: 0; font-variant-numeric: tabular-nums; }
 .bullpanel .notice:empty { display: none; }
+
+/* Bestätigungsmodus (System › Service) */
+#cf-host { display: grid; gap: var(--space-2); }
+.cf-fields { margin-top: var(--space-1); }
+.cf-grid { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); margin-top: var(--space-1); }
+@media (min-width: 900px) { .cf-grid { grid-template-columns: minmax(260px, 2fr) 3fr; align-items: start; } }
+.cf-board svg { width: 100%; max-width: 520px; height: auto; display: block; margin: 0 auto; }
+.cf-board svg.tip-mode { cursor: crosshair; outline: 3px solid var(--accent); border-radius: 50%; }
+.list li.cf-item { flex-direction: column; align-items: stretch; padding: 8px 0; }
+.cf-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cf-tools .btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.cf-dart.verdict-richtig strong::before { content: "✓ "; color: var(--ok); }
+.cf-dart.verdict-unklar strong::before { content: "? "; color: var(--warn); }
+.tip-mark { stroke: var(--accent); stroke-width: 2.5; fill: none; }
+.cf-report { display: flex; gap: 8px; flex-wrap: wrap; margin-top: var(--space-1); }
+.cf-report .input { flex: 1; min-width: 200px; }
+.cf-matches li { border: 0; min-height: 0; padding: 4px 0; }
+#cf-json { max-height: 420px; overflow: auto; font-size: .8rem; }
+.fallback { text-align: center; font-size: .9rem; }
+.fallback a { color: var(--dim); }

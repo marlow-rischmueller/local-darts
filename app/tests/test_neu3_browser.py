@@ -134,3 +134,134 @@ def test_camera_bull_off_missing_position_repaired_by_board_click_and_after_relo
     new = page.js("location.hash.split('/')[2]")
     assert call(server, "GET", f"/api/matches/{new}/config")["players"] == ["Ben", "Anna"]
     no_errors(page)
+
+
+# --- Bestätigungsmodus (Testmodus) unter System › Service ----------------------------------------------------------
+
+TIP = [0.0, 103.0]  # Mitte des Triple-Rings der 20
+
+
+def start_test_match(server):
+    st = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})
+    mid = st["match_id"]
+    r = call(server, "POST", f"/api/matches/{mid}/commands", {"type": "record_dart", "command_id": uuid4().hex,
+                                                              "visit_id": st["current_visit_id"], "segment": "T20", "position": TIP, "source": "MANUELL"})
+    assert r["status"] == "ACCEPTED"
+    return mid
+
+
+def confirmation(server, mid):
+    return call(server, "GET", f"/api/matches/{mid}/confirmation")
+
+
+def svg_click(page, selector, x_mm, y_mm):
+    x, y = page.js(f"""(() => {{ const r = document.querySelector({selector!r}).getBoundingClientRect();
+      const s = Math.min(r.width, r.height) / 480;
+      return [r.left + r.width / 2 + {x_mm} * s, r.top + r.height / 2 - {y_mm} * s]; }})()""")
+    for t in ("mousePressed", "mouseReleased"):
+        page.cdp("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
+
+
+def test_confirmation_mode_from_game_menu(page, server):
+    mid = start_test_match(server)
+    open_neu(page, server, f"#/spiel/{mid}")
+    page.wait("!!document.querySelector('#g .player')", "Spiel offen")
+    page.click("#g-menu")
+    page.click("#g-menu-box [data-g=service]")
+    page.wait(f"location.hash === '#/system/service/{mid}' && document.querySelector('#cf-mode')?.disabled === false", "Service mit Spiel")
+    assert page.js("document.querySelector('#cf-mode').checked") is False
+    assert page.js("document.querySelector('#cf-body').hidden") is True
+    assert confirmation(server, mid)["meta"]["confirmation_mode"] is False
+    page.click("#cf-mode")
+    page.wait("!document.querySelector('#cf-body').hidden && !!document.querySelector('.cf-dart')", "Liste sichtbar")
+    assert confirmation(server, mid)["meta"]["confirmation_mode"] is True
+    # Wurfart und Dartmodell
+    page.js("(() => { const s = document.querySelector('#cf-throw'); s.value = 'wurf'; s.dispatchEvent(new Event('change', {bubbles: true})); })()")
+    page.js("(() => { const i = document.querySelector('#cf-model'); i.value = 'schwarz'; i.dispatchEvent(new Event('change', {bubbles: true})); })()")
+    page.wait("document.querySelector('#cf-summary').textContent.includes('offen')", "Zusammenfassung")
+    # Richtig
+    page.click(".cf-dart [data-act=cf-richtig]")
+    page.wait("!!document.querySelector('.cf-dart.verdict-richtig')", "richtig")
+    doc = confirmation(server, mid)
+    assert doc["meta"]["throw_mode"] == "wurf" and doc["meta"]["dart_model"] == "schwarz"
+    assert doc["darts"][0]["verdict"] == "richtig" and doc["darts"][0]["confirmed_field"] == "T20"
+    # Spitze setzen per Boardklick, dann löschen
+    page.click(".cf-dart [data-act=cf-tip]")
+    page.wait("!document.querySelector('#cf-tip-hint').hidden", "Spitzenmodus")
+    page.js("document.querySelector('#cf-board').scrollIntoView({block: 'center'})")
+    svg_click(page, "#cf-board", 0, 103)
+    page.wait("!!document.querySelector('#cf-board .tip-mark')", "Spitze markiert")
+    tip = confirmation(server, mid)["darts"][0]["tip_position_mm"]
+    assert abs(tip[0]) < 2 and abs(tip[1] - 103) < 2
+    page.click(".cf-dart [data-act=cf-cleartip]")
+    page.wait("!document.querySelector('#cf-board .tip-mark')", "Spitze gelöscht")
+    assert confirmation(server, mid)["darts"][0].get("tip_position_mm") is None
+    # Unklaren Fall melden
+    page.js("document.querySelector('#cf-note').value = 'zwei Darts im Bild'")
+    page.click("[data-act=cf-report]")
+    page.wait("document.querySelectorAll('#cf-amb li').length === 1", "Mehrdeutigkeit gelistet")
+    page.click("#cf-amb [data-act=cf-answer][data-val=nein]")
+    page.wait("document.querySelector('#cf-amb [data-val=nein]').getAttribute('aria-pressed') === 'true'", "Antwort")
+    assert confirmation(server, mid)["ambiguities"][0]["further_dart"] == "nein"
+    assert not page.js("document.querySelector('#cf-download').hidden")
+    # Spielstand unverändert: die Bestätigung sendet kein Spielkommando
+    assert state(server, mid)["scores"]["Anna"] == 441
+    # Änderung von außen (anderes Gerät) erscheint per Abgleich
+    call(server, "POST", f"/api/matches/{mid}/confirmation", {"type": "meta", "annotation_id": uuid4().hex, "dart_model": "silber"})
+    page.wait("document.querySelector('#cf-model').value === 'silber'", "fremde Änderung sichtbar", timeout=10)
+    # Ausschalten
+    page.click("#cf-mode")
+    page.wait("document.querySelector('#cf-body').hidden", "Liste aus")
+    assert confirmation(server, mid)["meta"]["confirmation_mode"] is False
+    no_errors(page)
+
+
+def test_service_picks_single_running_match_and_ends_test(page, server):
+    mid = start_test_match(server)
+    open_neu(page, server, "#/system/service")
+    page.wait(f"document.querySelector('#cf')?.dataset.match === {mid!r} && document.querySelector('#cf-mode')?.disabled === false", "Spiel gewählt")
+    assert page.js("!!document.querySelector('.fallback a[href=\"/\"]')")  # Rückfall unauffällig vorhanden
+    page.click("#cf-diag > summary")
+    page.wait("document.querySelector('#cf-json').textContent.includes('\"match\"') && document.querySelector('#cf-json').textContent.includes(" + json.dumps(mid) + ")", "Diagnose-JSON")
+    page.click("[data-act=cf-end]")
+    page.wait("document.querySelector('#dlg').open", "Rückfrage")
+    page.click("#dlg-ok")
+    page.wait("document.querySelector('#cf-end-msg').textContent !== ''", "Testende gemeldet")
+    text = page.js("document.querySelector('#cf-end-msg').textContent")
+    assert state(server, mid)["status"] == "ABGEBROCHEN"
+    assert text.startswith("Test beendet") or text == "Testende konnte nicht bestätigt werden."
+    no_errors(page)
+
+
+def test_service_without_running_match_explains(page, server):
+    open_neu(page, server, "#/system/service")
+    page.wait("document.querySelector('#cf')?.textContent.includes('Kein laufendes Spiel')", "Hinweis")
+    no_errors(page)
+
+
+DIAG_STUB = """
+window.__diag = { available: true, enabled: false };
+const realFetch = window.fetch.bind(window);
+window.fetch = async (url, init = {}) => {
+  if (String(url) === '/api/settings/diagnostic-captures') {
+    if (init.method === 'PUT') window.__diag = { ...window.__diag, enabled: JSON.parse(init.body).diagnostic_captures };
+    return new Response(JSON.stringify({ available: window.__diag.available, diagnostic_captures: window.__diag.enabled }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return realFetch(url, init);
+};
+"""
+
+
+def test_diagnostic_captures_switch(page, server):
+    open_neu(page, server, "#/start")
+    page.wait("!!document.querySelector('[data-category]')", "Start")
+    page.js(DIAG_STUB)
+    page.js("location.hash = '#/system/service'")
+    page.wait("!document.querySelector('#diag').disabled", "Schalter bereit")
+    assert page.js("document.querySelector('#diag').checked") is False
+    page.click("#diag")
+    page.wait("window.__diag.enabled === true && document.querySelector('#diag').checked && !document.querySelector('#diag').disabled", "eingeschaltet")
+    page.click("#diag")
+    page.wait("window.__diag.enabled === false && !document.querySelector('#diag').checked", "ausgeschaltet")
+    no_errors(page)

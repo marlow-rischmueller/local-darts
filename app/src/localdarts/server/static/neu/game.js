@@ -372,8 +372,8 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     setHTML(box, `<button type="button" role="menuitem" data-g="undo" ${G.gv?.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
       <button type="button" role="menuitem" data-g="pause" ${!st || ended ? "disabled" : ""}>${ico(st?.mode === "PAUSE" ? "play" : "pause")} ${st?.mode === "PAUSE" ? "Fortsetzen" : "Pause"}</button>
       <button type="button" role="menuitem" data-g="rules">${ico("book")} Regeln</button>
-      <hr><a role="menuitem" href="/?match=${encodeURIComponent(G.matchId)}">${ico("gear")} Bisherige Oberfläche</a>
-      <a role="menuitem" href="#/start">${ico("home")} Startseite</a>
+      <a role="menuitem" href="#/system/service/${encodeURIComponent(G.matchId)}" data-g="service">${ico("gear")} Test &amp; Bestätigung</a>
+      <hr><a role="menuitem" href="#/start">${ico("home")} Startseite</a>
       <button type="button" role="menuitem" data-g="abort" ${ended && !bull ? "disabled" : ""}>${ico("x")} ${bull ? "Ausbullen abbrechen" : "Spiel abbrechen"}</button>`);
     $(".topbar").append(box);
     $("#g-menu").setAttribute("aria-expanded", "true");
