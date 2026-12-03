@@ -32,7 +32,7 @@ function cricketTable(players) {
   </div>`;
 }
 
-export function createGame({ view, caller, onEnded, modeFor, bullOff = null }) {
+export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff = null }) {
   const G = {
     active: false, matchId: null, state: null, primed: null, live: null, config: null, stats: null, statsKey: null,
     statsBusy: false, socket: null, timer: null, attempt: 0, sel: null, keys: keyEntryInit(), keyTimer: null,
@@ -124,6 +124,7 @@ export function createGame({ view, caller, onEnded, modeFor, bullOff = null }) {
     const before = G.state;
     G.state = state;
     caller.observe(before, state);
+    milestones?.observe(state);
     if (state.presentation?.bull_off && !G.bullLookup) {
       G.bullLookup = true;
       const id = state.match_id;

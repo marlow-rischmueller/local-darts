@@ -130,6 +130,42 @@ def test_live_compares_against_saved_history_and_uses_current_revision(client):
     assert history.live('live')['items'] == []
 
 
+def test_partial_visits_busts_and_provisional_finish(client):
+    names = fixture_profiles(client, ('Anna', 'Ben'))
+    for mid, start, segments, expected in [
+        ('partial', 501, ('T20', 'T20'), set()),
+        ('bust', 140, ('T20', 'T20', 'T20'), set()),
+        ('finish', 140, ('T20', 'T20', 'D10'),
+         {'first_100', 'first_140', 'first_finish_100', 'highest_finish'}),
+    ]:
+        config = MatchConfig(mid, tuple(names), profiles=names, start_score=start)
+        match = Match.start(config, 100)
+        visit = match.state().current_visit_id
+        for i, segment in enumerate(segments):
+            accept(match, RecordDart(str(i), 110 + i, visit, parse_segment(segment), Source.MANUELL))
+        result = match_milestones(match.events)
+        assert not result.completed
+        assert {row['key'] for row in result.items} == expected
+
+
+def test_corrected_scoring_recomputes_records_in_completed_match(client):
+    names = fixture_profiles(client, ('Anna', 'Ben'))
+    for mid, at in [('older', 100), ('newer', 200)]:
+        match = nine(names, mid, at)
+        save(client, MatchConfig.from_data(match.events[0].data), match.events)
+    store = client.app.state.matches.store
+    history = MilestoneHistory(store)
+    assert achieved(history, names['Anna'])['first_180']['match_id'] == 'older'
+    old = store.load_match('older')
+    view = old.state()
+    outcome = old.handle(CorrectDart('remove-finish', 500, view.darts[-1].dart_id,
+                                     parse_segment('MISS'), view.revision))
+    assert outcome.status == 'ACCEPTED'
+    store.append('older', outcome.events, match_status=old.status())
+    assert achieved(history, names['Anna'])['first_180']['match_id'] == 'newer'
+    assert achieved(history, names['Anna'])['nine_darter']['match_id'] == 'newer'
+
+
 def test_16_profiles_1000_saved_matches_under_one_second(client):
     names = fixture_profiles(client, [f'Spieler {i}' for i in range(16)])
     for i in range(1000):
@@ -178,6 +214,28 @@ def test_tournament_win_uses_current_results_and_excludes_test_games(client, pha
     assert row['tournament_id'] == tournament['tournament_id'] and row['match_id'] == mid
     assert any(r['key'] == 'first_tournament' for r in history.live(mid)['items'])
     store = client.app.state.matches.store
+    # Die aktuelle Finalkorrektur öffnet das Turnier wieder und entfernt den Sieg.
+    view = client.get(f'/api/matches/{mid}').json()
+    response = client.post(f'/api/matches/{mid}/commands', headers=SAME, json={
+        'type': 'correct_dart', 'command_id': 'undo-final', 'dart_id': view['darts'][-1]['dart_id'],
+        'base_revision': view['revision'], 'segment': 'MISS',
+    })
+    assert response.status_code == 200, response.text
+    assert 'first_tournament' not in achieved(history, pid)
+    corrected = response.json()['state']
+    response = client.post(f'/api/matches/{mid}/commands', headers=SAME, json={
+        'type': 'correct_dart', 'command_id': 'restore-final', 'dart_id': view['darts'][-1]['dart_id'],
+        'base_revision': corrected['revision'], 'segment': 'D1',
+    })
+    assert response.status_code == 200, response.text
+    restored = response.json()['state']
+    response = client.post(f'/api/matches/{mid}/commands', headers=SAME, json={
+        'type': 'manual_next', 'command_id': 'confirm-restored-final',
+        'visit_id': restored['current_visit_id'],
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()['state']['status'] == 'BEENDET'
+    assert 'first_tournament' in achieved(history, pid)
     store.add_annotation(mid, annotation_id='test', kind='session_meta', key='', at=500,
                          data={'confirmation_mode': True})
     assert 'first_tournament' not in achieved(history, pid)

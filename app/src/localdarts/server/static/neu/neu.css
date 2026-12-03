@@ -254,6 +254,8 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wr
 dialog .rules { max-height: 60vh; overflow: auto; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 12px 18px; border-radius: 999px; font-weight: 600; z-index: 60; max-width: 92vw; box-shadow: 0 6px 20px rgb(0 0 0 / 35%); }
 #toast:empty { display: none; }
+#milestone-notice { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(92vw, 700px); padding: 12px 18px; border-radius: 14px; background: var(--fg); color: var(--bg); font-weight: 600; z-index: 59; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 35%); }
+#milestone-notice:empty { display: none; }
 
 /* Sieg */
 .win { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: var(--space-3); text-align: center; padding: var(--space-3);
