@@ -16,7 +16,8 @@ from localdarts.profile_fields import validate_profile_id
 from localdarts.storage import CorruptDatabaseError, EventStore
 from localdarts.storage.tournament_phases import overview as phase_overview
 from localdarts.storage.tournaments import (
-    SEED_LIMIT, normalize_guest_name, rule_data, valid_best_of, validate_phase_rules, validate_phases, validate_swiss,
+    SEED_LIMIT, normalize_guest_name, rule_data, valid_best_of, validate_double, validate_phase_rules,
+    validate_phases, validate_swiss,
 )
 
 from .schemas import BullOffResult, _Body, _guest_name
@@ -49,6 +50,13 @@ class Knockout(PhaseOptions):
     third_place: bool = False
 
 
+class DoubleElimination(PhaseOptions):
+    kind: Literal["double_elimination"]
+    round_best_of: dict[str, int] = Field(default_factory=dict)
+    loser_round_best_of: dict[str, int] = Field(default_factory=dict)
+    final_best_of: int | None = None
+
+
 class Groups(PhaseOptions):
     kind: Literal["groups"]
     group_count: Annotated[int, Field(ge=1, le=8)] = 1
@@ -71,7 +79,7 @@ class Swiss(PhaseOptions):
         return data
 
 
-Phase = Annotated[Knockout | Groups | Swiss, Field(discriminator="kind")]
+Phase = Annotated[Knockout | DoubleElimination | Groups | Swiss, Field(discriminator="kind")]
 Seeding = Literal["input", "random", "profile_average"]
 
 
@@ -98,7 +106,7 @@ class NewTournament(_Body):
         else:
             if "rules" in self.model_fields_set:
                 raise ValueError("Spielregeln werden je Phase angegeben")
-            validate_phases(phases, len(self.participants), self.start_scores_by_slot().values())
+            validate_phases(phases, len(self.participants), self.start_scores_by_slot().values(), new=True)
             x01 = any(item["rules"]["rules_version"] == DEFAULT_MODE for item in phases)
         for place in self.participants:
             if "start_score" in place.model_fields_set:
@@ -164,7 +172,8 @@ class TemplateGroups(Groups):
 
 class TournamentTemplate(TemplateName):
     seeding: Seeding = "input"
-    phases: Annotated[list[Annotated[Knockout | TemplateGroups | Swiss, Field(discriminator="kind")]], Field(min_length=1)]
+    phases: Annotated[list[Annotated[Knockout | DoubleElimination | TemplateGroups | Swiss,
+                                     Field(discriminator="kind")]], Field(min_length=1)]
 
     @model_validator(mode="after")
     def validate_phases(self):
@@ -196,6 +205,10 @@ class TournamentTemplate(TemplateName):
                 if not counts:
                     raise ValueError("Swiss benötigt mindestens drei Teilnehmer")
                 validate_swiss(phase.options(), max(counts))
+            elif isinstance(phase, DoubleElimination):
+                if index != len(self.phases) - 1 or max(counts) < 3:
+                    raise ValueError("Double Elimination muss das Turnier mit mindestens drei Teilnehmern abschließen")
+                validate_double(phase.model_dump(exclude_none=True), 4)
             elif index != len(self.phases) - 1 or any(
                 key not in ("1", "2", "3", "4") or not valid_best_of(value)
                 for key, value in phase.round_best_of.items()

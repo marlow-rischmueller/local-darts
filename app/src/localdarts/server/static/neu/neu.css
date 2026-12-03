@@ -298,6 +298,12 @@ dialog .rules { max-height: 60vh; overflow: auto; }
 .tbanner.ok { background: var(--ok-tint); color: var(--ok); } .tbanner.bad { background: var(--bad-tint); color: var(--bad); }
 .bracket { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: var(--space-2); overflow-x: auto; padding-bottom: var(--space-1); }
 @media (max-aspect-ratio: 1/1) { .bracket { grid-auto-flow: row; grid-auto-columns: auto; } }
+[data-bracket] .bracket { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); overflow: visible; }
+[data-bracket] .side span { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 900px) {
+  [data-bracket="winner"] .bracket { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  [data-bracket="loser"] .bracket { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .bround ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
 .bround h2 { margin-bottom: var(--space-1); }
 .pair { display: grid; gap: 4px; padding: 12px var(--space-2); }

@@ -9,6 +9,27 @@ const phases = [
   { kind: "knockout", version: "x01-v1", values: {}, best_of: "1", round_best_of: { 2: "5" } },
 ];
 
+test("Double Elimination erhält eigenes Best of je Baumrunde und für das Grand Final", () => {
+  const double = { ...phases[1], kind: "double_elimination", round_best_of: { 2: "5" },
+    loser_round_best_of: { 1: "3", 3: "9" }, final_best_of: "7" };
+  assert.equal(builderProblem(entries, [double]), "");
+  const fromTemplate = templatePhases(templateBody(modes, "Freitag", "input", [double]));
+  const [data] = builderBody(modes, entries, "input", fromTemplate).phases;
+  assert.deepEqual(data.round_best_of, { 2: 5 });
+  assert.deepEqual(data.loser_round_best_of, { 1: 3 });
+  assert.equal(data.final_best_of, 7);
+  assert.match(builderProblem(entries, [double, phases[0]]), /abschließen/);
+  assert.match(builderProblem(entries, [{ ...double, final_best_of: "2" }]), /ungerade/);
+});
+
+test("Nach Swiss lehnt der Baukasten eine maximale Gruppengröße von zwei ab", () => {
+  const six = ["Anna", "Ben", "Cem", "Dana", "Eli", "Flo"].map((name) => ({ kind: "guest", name }));
+  const swiss = { ...phases[1], kind: "swiss", win_target: "1", loss_limit: "1" };
+  const groups = { ...phases[0], groupBy: "size", group_size: "2", advance: "1" };
+  assert.match(builderProblem(six, [swiss, groups]), /Gruppengröße mindestens drei/);
+  assert.equal(builderProblem(six, [swiss, { ...groups, group_size: undefined }]), "");
+});
+
 test("Vorlage erhält Anwurf und Gruppenempfehlungen ohne Teilnehmer", () => {
   const setup = [{ ...phases[0], groupBy: "count", group_count: undefined, starter: "bull_off" },
     { ...phases[1], starter: "random" }];
