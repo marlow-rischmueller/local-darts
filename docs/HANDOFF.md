@@ -671,3 +671,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - D1+b impl `01a23d22-a696-7150-91be-bb164a1fc9ea`, Review `01a23d2f-6556-7441-ba3c-3c44703456e6` **FREIGABE**; Merge (Anwurf je Partie, Vorlagen in
   `schema_meta` mit Präfix). Restrisiken (niedrig): Vorlage mit Gruppen-Empfehlung + abweichender Weiterkommenden-Zahl braucht manuelle Korrektur;
   Kamera-Ausbullen-Zuordnung im Browserspeicher. Volle Suite nach D2 (gemeinsam). Laufend: D2 Swiss Codex (`feature/d2-swiss`, `.local/worktrees/d2`).
+- D2 impl `01a23d32-9c0d-7d60-9285-95fe9c5dff0e` (`40092e3`..`3238060`; Swiss, Schema 6 bleibt; 571 Py/606 Node/6 Edge). Review 1 läuft.
