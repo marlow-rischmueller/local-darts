@@ -195,7 +195,7 @@ export function viewModel(state, previousState = null, live = null, capabilities
   const sets = s.sets || {};
   const running = s.status !== "BEENDET" && s.status !== "ABGEBROCHEN";
   const stats = capabilities.stats || null; // F3.3: optional, nur Anzeige
-  const cards = s.teams || Object.keys(scores).map((name) => ({ name, players: [name] }));
+  const cards = s.teams || (s.player_order ?? Object.keys(scores)).map((name) => ({ name, players: [name] }));
   const currentTeam = cards.find((card) => card.players.includes(s.current_player))?.name;
   const players = cards.map(({ name, players: members }) => {
     const average = averageLabel(stats, name, s.teams ? "teams" : "match");

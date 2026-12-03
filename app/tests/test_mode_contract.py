@@ -15,26 +15,27 @@ from test_server_support import (  # noqa: F401
 )
 
 
-@pytest.mark.parametrize("version, form_id, field, label, default, minimum, maximum", [
-    ("killer-v1", "killer", "lives", "Leben", 3, 1, 5),
-    ("gotcha-v1", "gotcha", "target_score", "Zielpunktzahl", 301, 101, 501),
-    ("elimination-v1", "elimination", "target_score", "Zielpunktzahl", 301, 101, 501),
+@pytest.mark.parametrize("version, form_id, max_players, field, label, default, minimum, maximum", [
+    ("killer-v1", "killer", 20, "lives", "Leben", 3, 1, 5),
+    ("gotcha-v1", "gotcha", 100, "target_score", "Zielpunktzahl", 301, 101, 501),
+    ("elimination-v1", "elimination", 100, "target_score", "Zielpunktzahl", 301, 101, 501),
 ])
-def test_party_modes_are_registered_as_released_for_two_to_one_hundred_players(
-    client, version, form_id, field, label, default, minimum, maximum,
+def test_party_modes_are_registered_with_their_player_limits(
+    client, version, form_id, max_players, field, label, default, minimum, maximum,
 ):
     modes = client.get("/api/modes").json()["modes"]
     spec = next((mode for mode in modes if mode["rules_version"] == version), None)
     assert spec is not None, f"{version} fehlt in /api/modes"
     assert spec["status"] == "freigegeben" and spec["form_id"] == form_id
     assert spec["minimum_players"] == 2 and not spec["teams"] and not spec["bots"]
-    assert spec["max_players"] == 100
+    assert spec["max_players"] == max_players
     assert spec["fields"] == [{
         "name": field, "label": label, "default": default, "type": "integer",
         "minimum": minimum, "maximum": maximum,
     }]
     existing = new_match(client, match_id="existing", players=["A"])
-    for players in (["A"], [f"P{i}" for i in range(101)]):
+    for count in sorted({1, max_players + 1, 101}):
+        players = [f"P{i}" for i in range(count)]
         response = client.post("/api/matches", headers=SAME, json={
             "players": players, "rules_version": version, "replace_match_ids": ["existing"],
         })

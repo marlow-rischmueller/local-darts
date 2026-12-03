@@ -126,7 +126,7 @@ class X01MatchView(MatchView):
         "current_player", "current_visit_id", "phase", "visit_start_score", "in_open", "darts",
         "scores", "legs", "sets", "leg_number", "set_number", "winner", "provisional_checkout",
         "provisional_bust", "warnings", "conflict_visit_ids", "visit_phases", "out_rule", "checkout_hint",
-        "profiles", "bot_levels", "teams", "ghost_sources",
+        "profiles", "bot_levels", "teams", "ghost_sources", "player_order",
     )
 
 

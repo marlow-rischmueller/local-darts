@@ -42,7 +42,8 @@ def test_start_keeps_places_hidden_by_lineup_limit(page, server, restriction, li
     toggle(False)
     assert page.js("document.querySelector('#lineup-hidden').hidden")
     assert page.js("[...document.querySelectorAll('#new .player-choice')].every(row => row.getClientRects().length)")
-    assert page.js("[...document.querySelectorAll('#new .player-choice input')].map(input => input.value)") == players
+    assert page.js("""[...document.querySelectorAll('#new .player-choice input[type=text]')]
+        .map(input => input.value)""") == players
     assert page.js("document.querySelector('#new [name=profile12]').value") == profile["profile_id"]
     assert not page.js("document.querySelector('#new [name=p11]').disabled")
     if restriction == "Teams":

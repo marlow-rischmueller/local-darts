@@ -4,14 +4,12 @@ Freigegeben durch den Nutzer am 02.12.2026 (E-133).
 
 ## Ablauf und Wertung
 
-- Zwei bis 100 Einzelspieler werfen reihum bis zu drei Darts. Teams und Bots sind ausgeschlossen.
+- 2 bis 20 Spieler werfen einzeln reihum bis zu drei Darts. Teams und Bots sind ausgeschlossen.
+- Ob Killer mehr als 20 Spieler unterstützen soll, bleibt bis zur Nutzerentscheidung offen.
 - Alle starten mit **3 Leben**. Einstellbar sind **1–5 Leben**.
 - Jeder Startplatz erhält eine eigene Zahl von 1 bis 20. Dazu werden die Zahlen nach dem SHA-256-Hash der
   UTF-8-Zeichenfolge `killer-v1:<Zahl>:<Match-ID>` sortiert und in Startreihenfolge vergeben.
   Das Double bleibt während der gesamten Partie beim selben Spieler und steht auf seiner Karte.
-  Ab 21 Spielern wird die Rangfolge reihum erneut vergeben (Startplatz 21 erhält die Zahl von Startplatz 1 usw.);
-  ein Double gehört dann mehreren Spielern. Jeder Inhaber wird mit dem Treffer auf dieses Double zum Killer.
-  Trifft ein Killer ein geteiltes Double, verlieren alle anderen lebenden Inhaber je ein Leben, er selbst nicht.
 - Der erste Treffer auf das eigene Double macht den Werfer zum Killer. Ab dem nächsten Dart kostet jedes
   Double einer vergebenen Zahl deren Besitzer ein Leben. Das eigene Double kostet dann ein eigenes Leben.
 - Singles, Triples, Bull, Fehlwürfe und Doubles freier Zahlen oder ausgeschiedener Spieler haben keine Wirkung.
