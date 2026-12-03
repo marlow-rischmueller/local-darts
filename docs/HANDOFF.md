@@ -622,3 +622,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **C fertig auf Branch** (Claude-Opus `a8e7c8a1800a9851e`, letzter Claude-Subagent nach E-138; HEAD `dc0e9e1`): App ohne Browser 2954/6 Skip,
   Node 597, Browser seriell 189/1 (neu2 Cricket „Dart 3“, einzeln 9/9), `.local/verify-c/`. Offen zur Nutzerbestätigung: **Killer ab 21 Spielern
   mit geteilten Doubles** (Manager: vorläufig beibehalten, leicht änderbar). Laufend: Codex-Review C (`.local/reviews/c-review-1.*`, Sol medium).
+- Codex-Review C 1 (`01a23bc5-e242-7182-95b1-2a6e3127f1fc`): KEINE FREIGABE – alte UI kappt Plätze beim Team-/Bot-Wechsel; Killer-21+-Regel
+  Selbstverlust; neue UI Cricket ≥ 5 ohne Gegner-Marks; Kompakt-Reihenfolge aus Objektschlüsseln. Manager: Killer auf 20 begrenzen (keine unbestätigte
+  Regel; > 20 als Nutzerfrage). Nachbesserung Codex (frisch, Sol medium) `.local/prompts/c-fix-1.md`, Log `.local/reviews/c-fix-1.*`. Danach Review 2 (letzte Runde).
