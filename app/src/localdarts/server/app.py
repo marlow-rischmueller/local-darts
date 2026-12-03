@@ -41,6 +41,7 @@ from .backups import CHECK_INTERVAL_S, BackupBusy, Backups
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
 from .data_dir_lock import lock_data_dir
 from .elo import X01History
+from .milestones import MilestoneHistory
 from .exports import Exports
 from .profile_stats import profile_statistics, time_bound
 from .stats_compare import H2H_LIMIT_MAX, MAX_COMPARE, compare_statistics, head_to_head
@@ -757,6 +758,18 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         return lower, upper
 
     x01_history = X01History(store)
+    milestone_history = MilestoneHistory(store)
+
+    @app.get("/api/profiles/{profile_id}/milestones")
+    def get_profile_milestones(profile_id: str) -> dict:
+        with store.read_snapshot() as reader:
+            reader.profile_prefs(profile_id)
+        return milestone_history.profiles([profile_id])[profile_id]
+
+    @app.get("/api/matches/{match_id}/milestones")
+    def get_match_milestones(match_id: str) -> dict:
+        matches.view(match_id)
+        return milestone_history.live(match_id)
 
     @app.get("/api/profiles/{profile_id}/stats")
     def get_profile_stats(profile_id: str, mode: str = "all", from_: str = Query("", alias="from"),
