@@ -1,6 +1,7 @@
 """Append-only Turnieraufstellung und Verknüpfungen zu normalen Partien."""
 
 import json
+from hashlib import sha256
 import re
 from dataclasses import dataclass
 from random import Random
@@ -175,6 +176,15 @@ def journal(read, tournament_id: str) -> list:
     )
 
 
+def initial_starter(rule, tournament_id, pair_id, seeds):
+    if rule == "seeded":
+        return min(seeds)
+    if rule == "random":
+        key = f"{tournament_id}:{pair_id}".encode("ascii")
+        return seeds[sha256(key).digest()[0] % 2]
+    return None
+
+
 def pairing_config(setup: dict, seeds: tuple[int, ...], *, phase_index=None, best_of=1) -> dict:
     participants = [setup["participants"][seed - 1] for seed in seeds]
     rules = setup["rules"] if phase_index is None else setup["phases"][phase_index]["rules"]
@@ -205,17 +215,23 @@ def valid_best_of(value) -> bool:
     return type(value) is int and 1 <= value <= BEST_OF_MAX and value % 2 == 1
 
 
+def validate_phase_rules(phase, starts=()) -> None:
+    rules = phase["rules"]
+    if rules != rule_data(rules) or not valid_best_of(phase["best_of"]):
+        raise ValueError("Ungültige Phasenregeln oder Best of")
+    if "starter" in phase and phase["starter"] not in ("seeded", "bull_off", "random"):
+        raise ValueError("Ungültige Anwurfregel")
+    if rules["rules_version"] == DEFAULT_MODE:
+        reject_unfinishable_start(rules, {rules["start_score"], *starts})
+        if rules["legs_to_win_set"] != 1 or rules["sets_to_win_match"] != 1:
+            raise ValueError("In Turnierphasen bestimmt Best of die Anzahl der Legs")
+
+
 def validate_phases(phases, count, starts) -> None:
     if not phases:
         raise ValueError("Mindestens eine Phase ist erforderlich")
     for index, phase in enumerate(phases):
-        rules = phase["rules"]
-        if rules != rule_data(rules) or not valid_best_of(phase["best_of"]):
-            raise ValueError("Ungültige Phasenregeln oder Best of")
-        if rules["rules_version"] == DEFAULT_MODE:
-            reject_unfinishable_start(rules, {rules["start_score"], *starts})
-            if rules["legs_to_win_set"] != 1 or rules["sets_to_win_match"] != 1:
-                raise ValueError("In Turnierphasen bestimmt Best of die Anzahl der Legs")
+        validate_phase_rules(phase, starts)
         if phase["kind"] == "knockout":
             rounds = (count - 1).bit_length()
             if index != len(phases) - 1 or count < 2:
@@ -342,9 +358,13 @@ def check_tournaments(conn, version, results: dict[str, TournamentResult]) -> li
                     if (len(seeds) < 2 or (best_of != 0 and len(seeds) != 2) or len(set(seeds)) != len(seeds)
                             or any(type(s) is not int or not 1 <= s <= len(names) for s in seeds)):
                         raise ValueError("Ungültige Setzplätze für Partie " + match_id)
-                    config = pairing_config(setup, seeds, phase_index=index, best_of=best_of)
+                    # Die Projektion prüft den Anwurf in Journalreihenfolge. Hier werden
+                    # die zur gespeicherten Spielreihenfolge gehörenden Regeln und Profile geprüft.
+                    actual = json.loads(started)
+                    ordered = sorted(seeds, key=lambda s: actual["players"].index(participants[s - 1]["name"]))
+                    config = pairing_config(setup, ordered, phase_index=index, best_of=best_of)
                     expected = MatchConfig(match_id, **config).to_data()
-                    if json.loads(started) != expected:
+                    if actual != expected:
                         raise ValueError("Aufstellung oder Regeln von Partie " + match_id + " weichen ab")
                 entries = phase_journal(read, tournament_id)
                 overview({**setup, "tournament_id": tournament_id}, entries, results.__getitem__, exits)

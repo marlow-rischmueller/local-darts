@@ -1,19 +1,27 @@
 /* Turnier-Baukasten, Gruppenwertung und K.-o.-Baum. */
 import {
   routeHash, entryLabel, moveItem, builderProblem, builderBody, tournamentErrorText, bracketRounds, tournamentHeadline,
-  tournamentListLabel, fieldDefaults, modeTldr, groupOptions, BUILDER_MAX, BUILDER_MIN, TOURNAMENT_STATUS,
+  tournamentListLabel, fieldDefaults, modeTldr, groupOptions, templateBody, templatePhases, BUILDER_MAX, BUILDER_MIN, TOURNAMENT_STATUS,
 } from "./model.js";
 import { $, esc, setHTML, api, ico, ask, head, storage, fieldControl, handicapInput, updateHandicapLabel } from "./ui.js";
+import { bullOffDialog } from "./bulloff.js";
 import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
 
 const ROOT = "/api/tournaments";
+const TEMPLATES = "/api/tournament-templates";
 const KEY = "localdarts.neu.turnier";
 const drawRules = "Zufall mischt die Eingabereihenfolge mit einem gespeicherten Seed. Gruppen werden für neue Turniere abwechselnd vorwärts und rückwärts besetzt. Die besten Setzplätze liegen in verschiedenen Hälften des K.-o.-Baums und erhalten zuerst ein Freilos.";
 const groupRules = "Es zählen Siege, dann Legdifferenz (bei Partienserien Partiedifferenz), dann Siege im direkten Vergleich der Gleichplatzierten. Bleibt ein Gleichstand, entscheidet Ausbullen.";
+const starterLabels = { seeded: "Gesetzter beginnt", bull_off: "Ausbullen", random: "Zufall" };
+const starterRules = {
+  seeded: "Der Spieler mit dem besseren Setzplatz beginnt.",
+  bull_off: "Wer das Ausbullen gewinnt, beginnt die erste Partie der Paarung.",
+  random: "Die Turnier-ID und die Paarungsnummer bestimmen den Anwurf reproduzierbar.",
+};
 const info = (label, rules) => `<details><summary>${label}</summary><p class="dim">${rules}</p></details>`;
 
-export function createTournaments({ view, loadProfiles, route, enterMatch }) {
-  const T = { modes: [], profiles: new Map(), form: null, bracket: null, busy: false };
+export function createTournaments({ view, loadProfiles, route, enterMatch, rememberStarterBull }) {
+  const T = { modes: [], profiles: new Map(), form: null, bracket: null, busy: false, templates: [], templateId: "" };
 
   const current = () => route();
   const notice = (text) => { const n = $("#t-notice"); if (n) n.textContent = text; };
@@ -43,7 +51,9 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
 
   /* Neues Turnier --------------------------------------------------------------------------------------------- */
   async function renderForm() {
-    const [r] = await Promise.all([T.modes.length ? null : api("GET", ROOT), loadProfiles().then((p) => { T.profiles = p; })]);
+    const [r, templates] = await Promise.all([
+      T.modes.length ? null : api("GET", ROOT), api("GET", TEMPLATES), loadProfiles().then((p) => { T.profiles = p; }),
+    ]);
     if (r?.code === 200) T.modes = r.data.modes;
     if (current().page !== "turnier" || current().id !== "neu") return;
     if (!T.modes.length) {
@@ -54,14 +64,18 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       const saved = storage.get(KEY);
       const version = T.modes.some((m) => m.rules_version === saved?.version) ? saved.version : T.modes[0].rules_version;
       T.form = { entries: (saved?.entries ?? []).filter((e) => e.kind === "guest" || T.profiles.has(e.id)), seeding: saved?.seeding ?? "input",
-        phases: saved?.phases ?? [{ ...newPhase("knockout"), version, values: saved?.values ?? {} }] };
+        phases: saved?.phases?.map((phase) => ({ starter: "seeded", ...phase }))
+          ?? [{ ...newPhase("knockout"), version, values: saved?.values ?? {} }] };
     }
+    T.templates = templates.data?.templates ?? [];
+    if (!T.templates.some(({ id }) => id === T.templateId)) T.templateId = "";
     drawForm();
+    if (templates.code !== 200) $("#t-template-notice").textContent = "Vorlagen konnten nicht geladen werden.";
   }
 
   const formMode = (phase) => T.modes.find((m) => m.rules_version === phase.version) ?? T.modes[0];
   const phaseValues = (phase, mode) => ({ ...fieldDefaults(mode), ...phase.values[mode.rules_version] });
-  const newPhase = (kind) => ({ kind, version: T.modes[0].rules_version, values: {}, best_of: "1",
+  const newPhase = (kind) => ({ kind, version: T.modes[0].rules_version, values: {}, best_of: "1", starter: "seeded",
     ...(kind === "groups" ? { groupBy: "size" } : { round_best_of: {} }) });
   const save = () => storage.set(KEY, T.form);
   const number = (label, key, value, max, step = 1, min = 1) => `<label class="opt"><span>${esc(label)}</span>
@@ -120,6 +134,9 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       <p class="dim">${esc(modeTldr(mode, values))}</p>
       ${fields.slice(0, 1).map(optRow).join("")}
       ${number(mode.form_id === "x01" ? "Best of Legs" : "Best of Partien", "best_of", phase.best_of, 39, 2)}
+      <div class="opt"><span>Anwurf</span><div class="seg" role="group" aria-label="Anwurf">
+        ${Object.entries(starterLabels).map(([rule, label]) => `<button type="button" data-act="t-starter"
+          data-val="${rule}" data-focus="starter-${i}-${rule}" aria-pressed="${phase.starter === rule}">${label}</button>`).join("")}</div></div>
       ${phase.kind === "groups" ? groupFields(phase, count, i < T.form.phases.length - 1)
         : `<details data-phase-rounds ${phase.roundsOpen ? "open" : ""}><summary>Best of je Runde</summary><div data-round-fields>
           ${roundFields(phase, count)}</div></details>
@@ -135,6 +152,8 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     const free = [...T.profiles.values()].filter((p) => !used.has(p.profile_id));
     const keep = view.scrollTop;
     const focusKey = document.activeElement?.dataset?.focus;
+    const templatesOpen = $("#t-templates")?.open;
+    const templateName = $("#t-template-name")?.value;
     let count = f.entries.length;
     const phaseMarkup = f.phases.map((phase, i) => {
       const markup = drawPhase(phase, i, count);
@@ -142,6 +161,17 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       return markup;
     }).join("");
     setHTML(view, `<div class="page" data-turnier="neu">${head("Neues Turnier")}
+      <details id="t-templates" ${templatesOpen ? "open" : ""}><summary>Eigene Vorlagen</summary>
+        <label class="opt"><span>Vorlage</span><select class="input" id="t-template" data-focus="template">
+          <option value="">Vorlage auswählen</option>${T.templates.map(({ id, name }) =>
+            `<option value="${esc(id)}" ${id === T.templateId ? "selected" : ""}>${esc(name)}</option>`).join("")}
+        </select></label>
+        <label class="opt"><span>Name</span><input class="input" id="t-template-name" maxlength="80"
+          data-focus="template-name" value="${esc(templateName ?? "")}"></label>
+        <div class="acts tacts">${[["save", "Aufbau speichern"], ["load", "Laden"], ["rename", "Umbenennen"], ["delete", "Löschen"]]
+          .map(([act, label]) => `<button type="button" class="btn" data-act="t-template-${act}" data-focus="template-${act}"
+            ${act !== "save" && !T.templateId ? "disabled" : ""}>${label}</button>`).join("")}</div>
+        <p class="notice" id="t-template-notice" role="status"></p></details>
       <section class="card" aria-labelledby="tp"><h2 id="tp">Teilnehmer <span class="dim">(${BUILDER_MIN} bis ${BUILDER_MAX})</span></h2>
         <ol class="rows">${f.entries.map((e, i) => `<li class="row" data-i="${i}"><span class="n">${i + 1}</span>
           ${e.kind === "guest" ? `<input class="input" data-tguest="${i}" data-focus="tg${i}" value="${esc(e.name ?? "")}" placeholder="Name des Gasts" aria-label="Name von Gast ${i + 1}" maxlength="64">`
@@ -166,6 +196,52 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
         <p class="dim center" id="t-problem">${esc(problem)}</p></div></div>`);
     view.scrollTop = keep;
     if (focusKey) $(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  }
+
+  async function changeTemplate(action) {
+    if (T.busy) return;
+    const id = T.templateId;
+    const name = $("#t-template-name").value.trim();
+    const path = `${TEMPLATES}/${encodeURIComponent(id)}`;
+    const tell = (message) => { const node = $("#t-template-notice"); if (node) node.textContent = message; };
+    if ((action === "save" || action === "rename") && !name) {
+      $("#t-template-name").focus();
+      return tell("Bitte einen Namen für die Vorlage eingeben.");
+    }
+    T.busy = true;
+    try {
+      const selected = T.templates.find((item) => item.id === id);
+      if (action === "delete" && !await ask("Vorlage löschen?", selected.name, "Vorlage löschen", { danger: true })) return;
+      const r = action === "save" ? await api("POST", TEMPLATES, templateBody(T.modes, name, T.form.seeding, T.form.phases))
+        : action === "load" ? await api("GET", path)
+          : action === "rename" ? await api("PATCH", path, { name }) : await api("DELETE", path, {});
+      if (current().page !== "turnier" || current().id !== "neu") return;
+      if (![200, 201, 204].includes(r.code)) {
+        const messages = {
+          invalid_tournament_template: "Die gespeicherte Vorlage ist ungültig und konnte nicht geladen werden.",
+          tournament_template_name_exists: "Dieser Vorlagenname ist bereits vergeben.",
+          invalid_request: "Bitte die Phasen und Einstellungen der Vorlage prüfen.",
+          tournament_template_not_found: "Die Vorlage wurde nicht gefunden.",
+        };
+        return tell(messages[r.data?.detail] ?? "Die Vorlage konnte nicht verarbeitet werden.");
+      }
+      if (action === "load") {
+        rememberDetails();
+        T.form.phases = templatePhases(r.data);
+        T.form.seeding = r.data.seeding;
+        save();
+      } else {
+        T.templates = T.templates.filter((item) => item.id !== id || action === "save");
+        T.templateId = r.data?.id ?? "";
+        if (r.data) T.templates.push({ id: r.data.id, name: r.data.name });
+        T.templates.sort((a, b) => a.name.localeCompare(b.name, "de"));
+        $("#t-template-name").value = r.data?.name ?? "";
+      }
+      drawForm();
+      tell({ save: "Vorlage gespeichert.", load: "Vorlage geladen.", rename: "Vorlage umbenannt.", delete: "Vorlage gelöscht." }[action]);
+    } finally {
+      T.busy = false;
+    }
   }
 
   async function create() {
@@ -199,6 +275,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     const phases = data.phases ?? [{ kind: "knockout", pairings: data.pairings }];
     const next = data.pairings.find((p) => p.pair_id === data.next_pairing_id);
     const nextNames = next ? next.seeds.map((s) => data.participants[s - 1]?.name).join(" gegen ") : "";
+    const needsBull = next?.starter === "bull_off" && next.starter_seed == null;
     const decision = data.pairings.find((p) => p.pair_id === data.next_tiebreak_id);
     setHTML(view, `<div class="page" data-turnier="baum" data-tid="${esc(data.tournament_id)}">${head(data.phases ? "Turnier" : "Turnierbaum")}
       <p class="dim">${esc(data.mode_name)} · ${data.participants.length} Teilnehmer</p>
@@ -207,10 +284,12 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       ${data.status === "finished" && !data.winner ? '<p class="tbanner" role="status">Turnier beendet</p>' : ""}
       <div class="acts tacts">
         ${data.active_match_id ? `<button type="button" class="btn primary big" data-act="t-resume">${ico("play")} Partie fortsetzen</button>` : ""}
-        ${!data.active_match_id && next ? `<button type="button" class="btn primary big" data-act="t-next">${ico("play")} Nächstes Spiel: ${esc(nextNames)}</button>` : ""}
+        ${!data.active_match_id && next ? `<button type="button" class="btn primary big" data-act="t-next">${ico("play")}
+          ${needsBull ? "Um Anwurf ausbullen" : "Nächstes Spiel"}: ${esc(nextNames)}</button>` : ""}
         ${decision ? `<button type="button" class="btn primary big" data-act="t-bull">${ico("play")} Ausbullen starten · Gruppe ${decision.group}</button>` : ""}
         ${data.status === "active" ? `<button type="button" class="btn danger" data-act="t-abort">${ico("x")} Turnier abbrechen</button>` : ""}</div>
       <p class="notice" id="t-notice" role="alert">${esc(message)}</p>
+      ${next?.starter_seed != null ? `<p class="dim">Anwurf: ${esc(data.participants[next.starter_seed - 1].name)}</p>` : ""}
       ${data.withdrawn?.length ? `<p class="dim">Aufgegeben oder nicht angetreten:
         ${data.withdrawn.map((seed) => esc(data.participants[seed - 1].name)).join(", ")}</p>` : ""}
       ${data.withdrawable?.length ? `<details><summary>Aufgabe oder Nichtantritt eintragen</summary>
@@ -219,7 +298,9 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
         </li>`).join("")}</ul></details>` : ""}
       ${phases.map((phase, index) => {
         const title = phase.kind === "groups" ? "Gruppenphase" : "K.-o.-Phase";
-        const heading = data.phases ? `<h2 class="mt">${title}${phases.length > 1 ? ` · Phase ${index + 1}` : ""}</h2>` : "";
+        const heading = data.phases ? `<h2 class="mt">${title}${phases.length > 1 ? ` · Phase ${index + 1}` : ""}</h2>
+          ${phase.starter ? info(`Anwurf · ${starterLabels[phase.starter]}`,
+            `${starterRules[phase.starter]} Bei Best of wechselt der Anwurf nach jedem Leg oder jeder gewerteten Partie.`) : ""}` : "";
         if (phase.status === "waiting") return `${heading}<p class="dim">Teilnehmer stehen nach der vorigen Phase fest.</p>`;
         return heading + (phase.kind === "groups" ? drawGroups(phase, data.participants, index < phases.length - 1)
           : drawRounds(bracketRounds({ ...data, pairings: phase.pairings })));
@@ -273,11 +354,22 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     T.busy = true;
     notice("");
     try {
-      const r = resume
-        ? await api("POST", `/api/matches/${encodeURIComponent(data.active_match_id)}/resume`, {})
-        : await api("POST", `${ROOT}/${encodeURIComponent(data.tournament_id)}/${bull ? "bull-off" : "start"}`,
-          { pair_id: bull ? data.next_tiebreak_id : data.next_pairing_id });
-      if (r.code === 201) return enterMatch(r.data);
+      const body = { pair_id: bull ? data.next_tiebreak_id : data.next_pairing_id };
+      let action = bull ? "bull-off" : "start";
+      const pair = data.pairings.find((row) => row.pair_id === body.pair_id);
+      if (!resume && pair?.starter === "bull_off" && pair.starter_seed == null) {
+        const participants = new Map(pair.seeds.map((seed) => [seed, data.participants[seed - 1].name]));
+        const order = await bullOffDialog(participants);
+        if (!order || current().page !== "turnier" || current().id !== data.tournament_id) return;
+        if (order === "camera") action = "starter-bull-off";
+        else Object.assign(body, { starter_seed: order[0], expected_seeds: pair.seeds });
+      }
+      const r = resume ? await api("POST", `/api/matches/${encodeURIComponent(data.active_match_id)}/resume`, {})
+        : await api("POST", `${ROOT}/${encodeURIComponent(data.tournament_id)}/${action}`, body);
+      if (r.code === 201) {
+        if (action === "starter-bull-off") rememberStarterBull(r.data.match_id, data.tournament_id, body.pair_id);
+        return enterMatch(r.data);
+      }
       if (resume && r.code === 200) return enterMatch(r.data.state ?? null, data.active_match_id);
       if (r.data?.detail === "match_in_progress") {
         notice("Eine andere Partie läuft. Bitte sie zuerst beenden (Startseite → Spiel fortsetzen).");
@@ -289,6 +381,20 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     } finally {
       T.busy = false;
     }
+  }
+
+  async function applyStarterBull(state, { tournamentId, pairId }) {
+    const r = await api("POST", `${ROOT}/${encodeURIComponent(tournamentId)}/start`, {
+      pair_id: pairId, bull_off_result: { match_id: state.match_id, revision: state.revision },
+    });
+    if (r.code === 201) {
+      enterMatch(r.data);
+      return "";
+    }
+    if (r.data?.detail === "bull_off_result_changed") return "Das Ausbullen hat sich geändert. Bitte Ergebnis erneut prüfen.";
+    if (r.data?.detail === "tournament_pairing_unavailable") return "Die Paarung ist im Turnier nicht mehr zum Start verfügbar.";
+    if (r.data?.detail === "match_in_progress") return "Eine andere Partie läuft. Bitte sie zuerst beenden.";
+    return r.code === 0 ? "Keine Verbindung zum Server." : "Die Turnierpartie konnte nicht gestartet werden.";
   }
 
   async function abort() {
@@ -327,6 +433,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     if (act === "t-abort") return abort();
     if (act === "t-withdraw") return withdraw(Number(node.dataset.seed));
     if (!T.form || current().id !== "neu") return;
+    if (act.startsWith("t-template-")) return changeTemplate(act.slice("t-template-".length));
     const f = T.form;
     const position = Number(node.closest("[data-phase]")?.dataset.phase);
     const phase = f.phases[position];
@@ -338,6 +445,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     if (act === "t-add-profile") f.entries.push({ kind: "profile", id: node.dataset.id });
     if (act === "t-add-guest") f.entries.push({ kind: "guest", name: "" });
     if (act === "t-seed") f.seeding = node.dataset.val;
+    if (act === "t-starter") phase.starter = node.dataset.val;
     if (act === "t-group-by") phase.groupBy = node.dataset.val;
     if (act === "t-add-knockout") f.phases.push(newPhase("knockout"));
     if (act === "t-add-group") {
@@ -364,6 +472,12 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
 
   function input(node) {
     if (!T.form || current().id !== "neu") return;
+    if (node.id === "t-template") {
+      T.templateId = node.value;
+      $("#t-template-name").value = T.templates.find((item) => item.id === node.value)?.name ?? "";
+      for (const act of ["load", "rename", "delete"]) $("[data-act=t-template-" + act + "]").disabled = !node.value;
+      return;
+    }
     const f = T.form;
     const section = node.closest("[data-phase]");
     const phase = f.phases[Number(section?.dataset.phase)];
@@ -428,5 +542,5 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     }
   }
 
-  return { render, action, input };
+  return { render, action, input, applyStarterBull };
 }

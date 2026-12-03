@@ -137,6 +137,7 @@ _MAX_ANNOTATION_JSON = 65_536
 _INSERT ="INSERT INTO events (match_id, seq, type, at, command_id, data_json) VALUES (?,?,?,?,?,?)"
 _FINISHED_MATCH_PREFIX = "match_finished:"
 _DIAGNOSTIC_CAPTURES = "setting:diagnostic_captures"
+TOURNAMENT_TEMPLATE_PREFIX = "setting:tournament_template:"
 DIAGNOSTIC_CAPTURE_BINDING = "diagnostic_capture_binding"
 _SAVE_META = (
     "INSERT INTO schema_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
@@ -585,6 +586,23 @@ class EventStore:
 
     def set_diagnostic_captures(self, enabled: bool) -> None:
         self._transaction(lambda conn: conn.execute(_SAVE_META, (_DIAGNOSTIC_CAPTURES, json.dumps(enabled))))
+
+    def tournament_template_rows(self) -> list:
+        rows = self._read("SELECT key, value FROM schema_meta WHERE key GLOB ?", (TOURNAMENT_TEMPLATE_PREFIX + "*",))
+        return [(key.removeprefix(TOURNAMENT_TEMPLATE_PREFIX), value) for key, value in rows]
+
+    def tournament_template_json(self, template_id: str) -> str | None:
+        rows = self._read("SELECT value FROM schema_meta WHERE key=?", (TOURNAMENT_TEMPLATE_PREFIX + template_id,))
+        return rows[0][0] if rows else None
+
+    def save_tournament_template(self, template_id: str, data: dict) -> None:
+        key = TOURNAMENT_TEMPLATE_PREFIX + template_id
+        value = json.dumps(data, ensure_ascii=False, allow_nan=False)
+        self._transaction(lambda conn: conn.execute(_SAVE_META, (key, value)))
+
+    def delete_tournament_template(self, template_id: str) -> bool:
+        key = TOURNAMENT_TEMPLATE_PREFIX + template_id
+        return self._transaction(lambda conn: conn.execute("DELETE FROM schema_meta WHERE key=?", (key,)).rowcount) == 1
 
     def probe(self) -> None:
         """Probeschreiben in einer zurückgerollten Transaktion; StorageError bei Misserfolg."""
