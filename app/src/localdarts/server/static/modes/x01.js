@@ -5,12 +5,13 @@ import { DASH, decimal, statisticEntries } from "./base.js";
 export const version = "x01-v1";
 
 const LEGACY_FIELDS = ["start_score", "in_rule", "out_rule", "legs_to_win_set", "sets_to_win_match"];
-const NUMERIC_FIELDS = new Set(["start_score", "legs_to_win_set", "sets_to_win_match"]);
+const NUMERIC_FIELDS = new Set(["legs_to_win_set", "sets_to_win_match"]);
 
 export function readLegacyRules(form) {
   return Object.fromEntries(LEGACY_FIELDS.map((name) => {
     const item = form.elements.namedItem(name);
-    return [name, NUMERIC_FIELDS.has(name) ? Number(item.value) : item.value];
+    return [name, name === "start_score" ? parseStartScore(item.value)
+      : NUMERIC_FIELDS.has(name) ? Number(item.value) : item.value];
   }));
 }
 
@@ -23,7 +24,7 @@ export function writeLegacyRules(form, values, sync) {
 }
 
 export function legacySummary(config) {
-  return `${config.start_score} · ${OUT_RULES[config.out_rule]}`;
+  return `${config.start_scores ? "Handicap" : config.start_score} · ${OUT_RULES[config.out_rule]}`;
 }
 
 export function presentation(state) {
@@ -82,6 +83,21 @@ export function statsExtras(stats) {
 }
 
 export const START_SCORES = [301, 501, 701];
+export const START_SCORE_MIN = 2;
+export const START_SCORE_MAX = 100001;
+export const START_SCORE_ERROR = `Startwert muss eine ganze Zahl von ${START_SCORE_MIN} bis ${START_SCORE_MAX} sein.`;
+export const X01_STATS_SCOPE = "X01-Statistik umfasst 301, 501 und 701 mit gleichem Startwert für alle.";
+
+export function parseStartScore(value) {
+  const score = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  return Number.isInteger(score) && score >= START_SCORE_MIN && score <= START_SCORE_MAX ? score : null;
+}
+
+export function startScoreOverrides(values, common) {
+  const scores = values.map((value) => value === "" || value === undefined ? common : parseStartScore(value));
+  if (scores.includes(null)) throw new RangeError(START_SCORE_ERROR);
+  return scores.some((score) => score !== common) ? scores : undefined;
+}
 export const IN_RULES = { STRAIGHT: "Straight In", DOUBLE: "Double In", MASTER: "Master In" };
 export const OUT_RULES = { STRAIGHT: "Straight Out", DOUBLE: "Double Out", MASTER: "Master Out" };
 
@@ -98,11 +114,12 @@ const OUT_TEXT = {
 
 function validConfig(config) {
   if (!config || typeof config !== "object") return null;
-  const start = Number(config.start_score);
-  if (!START_SCORES.includes(start) || !(config.in_rule in IN_RULES) || !(config.out_rule in OUT_RULES)) return null;
+  const start = parseStartScore(config.start_score);
+  if (start === null || !(config.in_rule in IN_RULES) || !(config.out_rule in OUT_RULES)) return null;
   const count = (v) => (Number.isInteger(Number(v)) && Number(v) >= 1 ? Number(v) : 1);
   return {
     start_score: start, in_rule: config.in_rule, out_rule: config.out_rule,
+    start_scores: config.start_scores,
     legs_to_win_set: count(config.legs_to_win_set), sets_to_win_match: count(config.sets_to_win_match),
   };
 }
@@ -114,6 +131,7 @@ const CORRECTION_TEXT = "Ein falscher Dart wird angetippt und dann mit Multiplik
 function exampleLines(c) {
   const open = c.in_rule === "DOUBLE";
   const after = c.start_score - (open ? 160 : 180);
+  if (after <= 1) return ["Beim Überwerfen gilt wieder der Rest zu Beginn der Aufnahme."];
   const first = open
     ? `Aufnahme D20, T20, T20 = 160 Punkte (das Double öffnet): ${c.start_score} - 160 = ${after}.`
     : `Aufnahme T20, T20, T20 = 180 Punkte: ${c.start_score} - 180 = ${after}.`;
@@ -135,7 +153,7 @@ export function help(config) {
       known: false,
       title: "Regeln X01 (allgemein)",
       sections: [
-        section("Ziel", `Wer den Rest von ${START_SCORES.join(", ")} (je nach Spiel) als Erster genau auf 0 bringt, gewinnt das Leg.`),
+        section("Ziel", `Wer seinen Rest als Erster genau auf 0 bringt, gewinnt das Leg. Der Startwert ist frei wählbar. Schnellwahl: ${START_SCORES.join(", ")}.`),
         section("Eingang", `Wählbar: ${list(IN_RULES)}. Bei Straight In zählt jedes Feld, bei Double In erst ein Double, bei Master In erst ein Double oder Triple.`),
         section("Ausgang", `Wählbar: ${list(OUT_RULES)}. Der letzte Dart muss den Rest genau auf 0 bringen und zur Ausgangsregel passen.`),
         section("Überwerfen", "Unter 0, auf 0 mit falschem Feld oder (bei Double und Master Out) auf Rest 1 zählt die Aufnahme nicht; der Rest bleibt wie zu Beginn der Aufnahme."),
@@ -156,7 +174,8 @@ export function help(config) {
     known: true,
     title: `Regeln ${c.start_score} · ${IN_RULES[c.in_rule]} · ${OUT_RULES[c.out_rule]}`,
     sections: [
-      section("Ziel", `Jeder Spieler startet bei ${c.start_score}. Wer den Rest als Erster genau auf 0 bringt, gewinnt das Leg.`),
+      section("Ziel", `${c.start_scores ? "Mit Handicap gilt der eingestellte Startwert je Spieler oder Team." :
+        `Jeder Spieler startet bei ${c.start_score}.`} Wer den Rest als Erster genau auf 0 bringt, gewinnt das Leg.`),
       section("Eingang", `${IN_RULES[c.in_rule]}: ${IN_TEXT[c.in_rule]}`),
       section("Ausgang", `${OUT_RULES[c.out_rule]}: ${OUT_TEXT[c.out_rule]}`),
       section("Überwerfen", bustOne),

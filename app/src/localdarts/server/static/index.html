@@ -166,7 +166,7 @@
       <div id="start-rules">
       <div id="start-x01-options" class="opts">
         <label>Startwert
-          <select name="start_score"><option>301</option><option selected>501</option><option>701</option></select>
+          <input name="start_score" type="number" min="2" max="100001" step="1" value="501" inputmode="numeric" required>
         </label>
         <label>Eingang
           <select name="in_rule"><option value="STRAIGHT">Straight In</option><option value="DOUBLE">Double In</option><option value="MASTER">Master In</option></select>
@@ -182,6 +182,10 @@
         </label>
       </div>
       </div>
+      <details id="start-handicap" hidden>
+        <summary>Handicap</summary>
+        <div class="opts" id="start-handicap-fields"></div>
+      </details>
       <div class="setup-actions">
         <div id="last-setup" hidden>
           <button type="button" id="start-last" class="primary" aria-describedby="last-setup-summary">Wie zuletzt</button>
@@ -437,7 +441,7 @@
           <div id="profile-rules">
           <div id="profile-x01-options" class="opts">
             <label>Startwert
-              <select name="start_score"><option>301</option><option selected>501</option><option>701</option></select>
+              <input name="start_score" type="number" min="2" max="100001" step="1" value="501" inputmode="numeric" required>
             </label>
             <label>Eingang
               <select name="in_rule"><option value="STRAIGHT">Straight In</option><option value="DOUBLE">Double In</option><option value="MASTER">Master In</option></select>
