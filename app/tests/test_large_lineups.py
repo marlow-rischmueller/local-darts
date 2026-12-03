@@ -18,7 +18,7 @@ LARGE_MODES = {
     "x01-v1", "cricket-standard-v1", "cricket-cut-throat-v1", "cricket-no-score-v1",
     "cricket-tactics-v1", "cricket-random-v1", "cricket-hidden-v1",
     "elimination-v1", "gotcha-v1", "shanghai-v1", "halve-it-v1",
-    "bermuda-v1", "count-up-v1", "highscore-v1", "bull-off-v1",  # Ausbullen: Gruppen-Gleichstand im Turnier (D1)
+    "bermuda-v1", "count-up-v1", "highscore-v1", "killer-v1", "bull-off-v1",  # Ausbullen: Gruppen-Gleichstand im Turnier (D1)
 }
 
 
@@ -33,7 +33,7 @@ def lineup(players):
 @pytest.mark.parametrize("spec", (*all_modes(), mode_for(BULL_OFF)), ids=lambda spec: spec.rules_version)
 def test_mode_limits_are_enforced_by_core_and_api(client, spec):
     version = spec.rules_version
-    maximum = 20 if version == "killer-v1" else 100 if version in LARGE_MODES else 4
+    maximum = 16 if version in LARGE_MODES else 4
     players = names(maximum)
     if spec.selectable:
         catalog = {mode["rules_version"]: mode for mode in client.get("/api/modes").json()["modes"]}
@@ -81,7 +81,7 @@ def test_bot_parties_keep_their_four_player_limit(client, bot):
     assert response.json()["detail"] == "invalid_request"
 
 
-@pytest.mark.parametrize("count", (8, 20, 100))
+@pytest.mark.parametrize("count", (8, 12, 16))
 def test_x01_rotation_checkout_statistics_and_recovery(count, tmp_path):
     players = names(count)
     cfg = MatchConfig("large-x01", players, start_score=301)
@@ -125,12 +125,12 @@ def check_saved(session, command, outcome):
     assert session.handle(command) == outcome
 
 
-def test_killer_uses_twenty_distinct_doubles_and_rejects_twenty_one():
-    players = names(20)
+def test_killer_uses_sixteen_distinct_doubles_and_rejects_seventeen():
+    players = names(16)
     game = GameDriver(MatchConfig("killer-large", players, rules_version="killer-v1", lives=1))
     cards = game.view.presentation["cards"]
     targets = {name: cards[name]["detail"].split(" · ")[0] for name in players}
-    assert len(set(targets.values())) == 20
+    assert len(set(targets.values())) == 16
     game.play(targets[players[0]])
     game.play(targets[players[-1]])
     assert game.view.scores[players[0]] == 1
@@ -138,7 +138,7 @@ def test_killer_uses_twenty_distinct_doubles_and_rejects_twenty_one():
     game.advance()
     assert Match.replay(game.match.events).state() == game.view
     with pytest.raises(ValueError):
-        Match.start(MatchConfig("killer-overflow", names(21), rules_version="killer-v1"), 1)
+        Match.start(MatchConfig("killer-overflow", names(17), rules_version="killer-v1"), 1)
 
 
 def test_game_state_exposes_numeric_guests_in_throwing_order(client):

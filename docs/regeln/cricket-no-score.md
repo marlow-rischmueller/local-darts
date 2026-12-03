@@ -4,7 +4,7 @@ Regelversion `cricket-no-score-v1`. Freigegeben durch den Nutzer am 02.12.2026 (
 
 ## Ablauf und Wertung
 
-- Zwei bis 100 Einzelspieler werfen reihum bis zu drei Darts je Aufnahme. Bestätigtes Ziehen oder „Nächster Spieler“ beendet die Aufnahme. Teams und Bots sind ausgeschlossen.
+- Zwei bis 16 Einzelspieler werfen reihum bis zu drei Darts je Aufnahme. Bestätigtes Ziehen oder „Nächster Spieler“ beendet die Aufnahme. Teams und Bots sind ausgeschlossen.
 - Ziele sind 15 bis 20 und Bull. Single, Double und Triple geben 1, 2 und 3 Marks. S25 gibt 1 Mark, D25 gibt 2 Marks. Andere Felder und MISS verbrauchen einen Dart ohne Wirkung.
 - Bei 3 Marks ist ein Ziel geschlossen. Überzählige Marks verfallen, auch wenn Gegner das Ziel noch offen haben. Die Spielerkarten zeigen je Ziel 0 bis 3 Marks und stets 0 Punkte. Je Dart werden nur neu gebuchte Marks angezeigt.
 

@@ -9,7 +9,7 @@ from functools import partial
 from hashlib import sha256
 from typing import Self, TYPE_CHECKING
 
-from .base import ConfigField, FinishExample, ModeSpec, RulesView, STATS_VERSION, Visit, counted_darts
+from .base import ConfigField, FinishExample, MAX_PLAYERS, ModeSpec, RulesView, STATS_VERSION, Visit, counted_darts
 
 if TYPE_CHECKING:
     from ..config import MatchConfig
@@ -200,7 +200,7 @@ class _CricketSpec(ModeSpec):
 _MARKS = ("Single, Double und Triple geben 1, 2 und 3 Marks. "
           "Single Bull gibt 1 Mark, Bull 2 Marks. Bei 3 Marks ist ein Ziel geschlossen.")
 _HELP = (
-    ("Ablauf", "Zwei bis 100 Einzelspieler werfen reihum. Eine Aufnahme umfasst bis zu drei Darts."),
+    ("Ablauf", f"Zwei bis {MAX_PLAYERS} Einzelspieler werfen reihum. Eine Aufnahme umfasst bis zu drei Darts."),
     ("Marks", f"15 bis 20 und Bull sind die Ziele. {_MARKS}"),
 )
 _STANDARD_SCORING_HELP = (
@@ -219,7 +219,7 @@ def _spec(scoring: _Scoring, form_id: str, name: str, help_sections: tuple[tuple
     scored = scoring is not _Scoring.NO_SCORE
     return _CricketSpec(
         rules_version=f"{form_id}-v1", name=name, status="freigegeben",
-        fields=(_ROUND_LIMIT,) if scored else (), teams=False, bots=False, max_players=100,
+        fields=(_ROUND_LIMIT,) if scored else (), teams=False, bots=False, max_players=MAX_PLAYERS,
         rules=partial(CricketRules, scoring=scoring), statistics=match_statistics, statistics_rows=statistics_rows,
         form_id=form_id, summary=("rounds",) if scored else (),
         help_sections=(*_HELP, *help_sections), help_example=(help_example,), finish_example=_FINISH,

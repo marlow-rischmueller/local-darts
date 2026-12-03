@@ -7,7 +7,7 @@ from dataclasses import replace
 from hashlib import sha256
 from typing import Self, TYPE_CHECKING
 
-from .base import ConfigField, FinishExample, ModeSpec, RulesView, STATS_VERSION, Visit
+from .base import ConfigField, FinishExample, MAX_PLAYERS, ModeSpec, RulesView, STATS_VERSION, Visit
 
 if TYPE_CHECKING:
     from ..config import MatchConfig
@@ -148,11 +148,11 @@ class _KillerSpec(ModeSpec):
 
 SPEC = _KillerSpec(
     rules_version="killer-v1", name="Killer", status="freigegeben",
-    fields=(ConfigField("lives", "Leben", 3, minimum=1, maximum=5),), teams=False, bots=False, max_players=20,
+    fields=(ConfigField("lives", "Leben", 3, minimum=1, maximum=5),), teams=False, bots=False, max_players=MAX_PLAYERS,
     rules=KillerRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="killer", summary=("lives",),
     help_sections=(
-        ("Ablauf", "2 bis 20 Spieler werfen einzeln reihum (je Spieler ein eigenes Double). Die Anzeige zeigt für jeden sein festes Double."),
+        ("Ablauf", f"2 bis {MAX_PLAYERS} Spieler werfen einzeln reihum (je Spieler ein eigenes Double). Die Anzeige zeigt für jeden sein festes Double."),
         ("Killer werden", "Alle starten mit {lives} Leben. Der erste Treffer auf das eigene Double macht zum Killer."),
         ("Leben", "Als Killer zieht jedes weitere Double auf einer vergebenen Zahl dem Besitzer ein Leben ab. "
                   "Das eigene Double kostet dann ein eigenes Leben."),
