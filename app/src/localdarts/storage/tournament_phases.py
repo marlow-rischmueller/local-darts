@@ -6,7 +6,7 @@ from itertools import combinations
 
 from localdarts.game import MatchStatus
 from localdarts.game.modes.registry import mode_for
-from localdarts.storage import CorruptDatabaseError
+from .store import CorruptDatabaseError
 
 
 _PHASE_STRIDE = 10_000  # höchstens 4.950 Gruppenspiele; Ausbullen beginnt bei 5.001
@@ -42,8 +42,8 @@ def group_standings(seeds, games):
 
 
 class Phase:
-    def __init__(self, store, setup, index, entrants, attempts):
-        self.store = store
+    def __init__(self, load_result, setup, index, entrants, attempts):
+        self.load_result = load_result
         self.setup = setup
         self.index = index
         self.entrants = entrants
@@ -68,7 +68,7 @@ class Phase:
         for match_id, started_with, started_best_of in matches:
             if tuple(started_with) != tuple(seeds) or started_best_of != best_of:
                 raise CorruptDatabaseError(f"Turnierpartie {match_id}: Aufstellung oder Best of weicht ab")
-            state = self.store.tournament_match_result(match_id)
+            state = self.load_result(match_id)
             if state.players != tuple(names):
                 raise CorruptDatabaseError(f"Turnierpartie {match_id}: Spieler weichen ab")
             row["match_id"] = match_id
@@ -171,11 +171,11 @@ class Phase:
         }
 
 
-def overview(store, setup):
+def overview(setup, journal, load_result):
     attempts = defaultdict(lambda: defaultdict(list))
     aborted = False
     latest = None
-    for index, pair_id, match_id, seeds_json, best_of in store.tournament_phase_journal(setup["tournament_id"]):
+    for index, pair_id, match_id, seeds_json, best_of in journal:
         if match_id is None:
             aborted = True
         else:
@@ -185,7 +185,7 @@ def overview(store, setup):
     entrants = list(range(1, len(setup["participants"]) + 1))
     phases = []
     for index, spec in enumerate(setup["phases"]):
-        phase = Phase(store, setup, index, entrants, attempts.pop(index, {}))
+        phase = Phase(load_result, setup, index, entrants, attempts.pop(index, {}))
         current = phase.project()
         phases.append(current)
         if current["status"] == "active":

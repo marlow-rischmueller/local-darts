@@ -188,7 +188,7 @@ def test_group_standings_and_manual_bull_off(client):
 
 
 def test_group_ranking_prioritizes_wins_then_legs_then_direct_comparison():
-    from localdarts.server.tournament_phases import group_standings
+    from localdarts.storage.tournament_phases import group_standings
 
     def result(a, b, x, y):
         return {"seeds": (a, b), "score": (x, y), "winner": a if x > y else b}

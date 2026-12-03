@@ -240,8 +240,11 @@ def abort(conn, tournament_id: str) -> None:
     conn.execute(f"INSERT INTO {table} (tournament_id) VALUES (?)", (tournament_id,))
 
 
-def check_tournaments(conn, version=4) -> list[str]:
+def check_tournaments(conn, version, results: dict[str, TournamentResult]) -> list[str]:
     """Prüft Aufstellungen und Verknüpfungen in einem bereits geöffneten Backup."""
+    from .store import CorruptDatabaseError
+    from .tournament_phases import overview
+
     profile_ids = {row[0] for row in conn.execute("SELECT profile_id FROM profiles")}
     problems = []
     for tournament_id, raw in conn.execute("SELECT tournament_id, setup_json FROM tournaments"):
@@ -296,6 +299,8 @@ def check_tournaments(conn, version=4) -> list[str]:
                     expected = MatchConfig(match_id, **config).to_data()
                     if json.loads(started) != expected:
                         raise ValueError("Aufstellung oder Regeln von Partie " + match_id + " weichen ab")
+                entries = phase_journal(lambda sql, args: conn.execute(sql, args).fetchall(), tournament_id)
+                overview({**setup, "tournament_id": tournament_id}, entries, results.__getitem__)
                 continue
             sample = pairing_config(setup, (1, 2))
             if MatchConfig(tournament_id, **sample).to_data() != {"match_id": tournament_id, **sample}:
@@ -308,6 +313,6 @@ def check_tournaments(conn, version=4) -> list[str]:
                 expected = {"match_id": match_id, **pairing_config(setup, (first, second))}
                 if json.loads(started) != expected:
                     raise ValueError(f"Aufstellung oder Regeln von Partie {match_id} weichen ab")
-        except (IndexError, KeyError, TypeError, ValueError) as exc:
+        except (CorruptDatabaseError, IndexError, KeyError, TypeError, ValueError) as exc:
             problems.append(f"Turnier {tournament_id}: {exc}")
     return problems

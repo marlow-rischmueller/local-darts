@@ -12,10 +12,10 @@ from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.game.modes.x01 import START_SCORE_FIELD
 from localdarts.profile_fields import validate_profile_id
 from localdarts.storage import CorruptDatabaseError, EventStore
+from localdarts.storage.tournament_phases import overview as phase_overview
 from localdarts.storage.tournaments import SEED_LIMIT, normalize_guest_name, rule_data, validate_phases
 
 from .schemas import _Body, _guest_name
-from .tournament_phases import overview as phase_overview
 
 # Setzplatzreihenfolge in den Blättern, von oben nach unten.
 _BRACKETS = {4: (1, 4, 2, 3), 8: (1, 8, 4, 5, 2, 7, 3, 6)}
@@ -122,7 +122,7 @@ def overview(store: EventStore, tournament_id: str) -> dict:
     if setup is None:
         raise HTTPException(404, "tournament_not_found")
     if "phases" in setup:
-        return phase_overview(store, setup)
+        return phase_overview(setup, store.tournament_phase_journal(tournament_id), store.tournament_match_result)
     participants = setup["participants"]
     leaves = _BRACKETS[4 if len(participants) == 4 else 8]
     journal = store.tournament_journal(tournament_id)
