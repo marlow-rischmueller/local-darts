@@ -841,6 +841,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     show($("overview-last-summary"), $("last-setup-summary").textContent);
     if (loaded) refreshChoices();
     $("profiles-open").disabled = false;
+    $("overview-profiles").disabled = false;
   }
 
   async function refreshCardAvatars() {

@@ -227,6 +227,7 @@ def measure_screens(page, server):
     dialog("#system-dialog", "#overview-cameras", "#system-close")
     dialog("#shutdown-dialog", "#overview-shutdown", "#shutdown-no")
 
+    page.wait("!document.getElementById('overview-profiles').disabled", "Profile geladen")
     page.click("#overview-profiles")
     page.wait("document.querySelector('#profiles-dialog').open && !document.querySelector('#profile-edit').disabled")
     set_field(page, "#profile-edit", pid)
