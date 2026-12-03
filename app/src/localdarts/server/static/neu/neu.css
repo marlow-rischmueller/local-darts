@@ -12,7 +12,8 @@
   --dim: #505763; --separator: #d6dae2; --accent: #004da8; --accent-tint: #e6effc; --ok: #17613c; --ok-tint: #e4f5ea;
   --bad: #a4262c; --bad-tint: #fbeaea; --warn: #8a5300; --warn-tint: #fdf1de; --shadow-card: 0 1px 4px rgb(0 0 0 / 8%); } }
 * { box-sizing: border-box; }
-html { font-size: clamp(16px, 2.1vmin, 30px); }
+html { --fs: 1; font-size: calc(clamp(16px, 2.1vmin, 30px) * var(--fs)); }
+html.fs-125 { --fs: 1.25; } html.fs-150 { --fs: 1.5; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 1rem/1.45 var(--font); font-variant-numeric: tabular-nums;
   overflow: hidden; -webkit-tap-highlight-color: transparent; }
@@ -247,7 +248,7 @@ dialog .rules { max-height: 60vh; overflow: auto; }
 .win table.final .ico { width: 1em; height: 1em; vertical-align: -.1em; }
 .win table { max-width: 880px; }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+@media (prefers-reduced-motion: reduce) { html:not(.rm-off) *, html:not(.rm-off) *::before, html:not(.rm-off) *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 /* Teil 2: Setup-Ergänzungen, Ausbullen */
 .teamnames { display: grid; gap: var(--space-1); margin-top: var(--space-2); }
 .teamnames .opt .input { max-width: 16em; }
@@ -356,3 +357,11 @@ table.cams .num { text-align: right; font-variant-numeric: tabular-nums; }
 .snapshot-tile img { width: 100%; height: auto; border-radius: 8px; display: block; }
 .testbadge { flex: none; align-self: center; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; }
 .testbadge[hidden] { display: none; }
+/* Anzeigeoptionen (System › Service): reduzierte Bewegung und hoher Kontrast per Klasse auf <html> */
+html.rm *, html.rm *::before, html.rm *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+html.hc { color-scheme: dark; --bg: #000; --panel: #0b0b0b; --control: #262626; --fg: #fff; --dim: #f0f0f0; --separator: #fff;
+  --accent: #a8d4ff; --accent-fill: #0b5cd5; --accent-tint: #0f2a4d; --ok: #8dffb8; --ok-tint: #0b2a17; --bad: #ffb0ad; --bad-tint: #3a1011;
+  --warn: #ffd98a; --warn-tint: #33260a; --shadow-card: none; }
+html.hc .card, html.hc .player, html.hc .btn, html.hc .status, html.hc .notice, html.hc .input, html.hc dialog { outline: 2px solid var(--fg); outline-offset: -2px; }
+html.hc .btn.primary { outline-color: var(--on-accent); }
+.disp-row { display: grid; gap: 6px; margin: var(--space-1) 0; }
