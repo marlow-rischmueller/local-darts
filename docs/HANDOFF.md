@@ -634,3 +634,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Regression Vision `cb8b8f5` (Echtdaten `.local`, ohne LIVE501): **4913 bestanden, 14 Skip, 4 xfail**. Node 598/598. App 3239 + 3 behoben (siehe oben).
 - Laufend: **Paket X** Codex Sol medium im Worktree `uneu` (Branch `feature/x-startwert` @ `c2e7b9f`), Prompt `.local/prompts/x-impl-1.md`, Log `.local/reviews/x-impl-1.*`.
   HW3-Checkliste `.local/hw3/checkliste.html` (ohne Handy, E-134).
+- X impl Codex `01a23c28-f63f-7852-a24c-764ef2fe1bbd` (832 Py/601 Node/16 Edge). Review 1 `01a23c3b-dea7-74a0-8e4d-ccbde9706069`: KEINE FREIGABE –
+  Bot-Zielwahl vor Eingang bei kleinen Startwerten (D20 statt D1 bei 2 DI/DO; S2 bei MI); gering: Hinweis D1 vor Eingang; Restrisiko Ghost > 3600 akzeptiert.
+  Nachbesserung Codex frisch `.local/prompts/x-fix-1.md`, danach Review 2 (letzte Runde).
