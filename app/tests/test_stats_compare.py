@@ -196,6 +196,15 @@ def test_h2h_teams_same_team_is_no_encounter(client, ids):
     assert versus["recent"][0]["players"] == {"a": "Anna", "b": "Cleo"}
 
 
+def test_compare_and_head_to_head_filter_x01_handicap(client, played):
+    a, b, _ = played
+    save(client, *_finish(duel("handicap", a, b, 800, [("D1",)], start_scores=[2, 301])))
+    compare = client.get("/api/stats/compare", params={"profiles": f"{a},{b}"}).json()
+    assert [row["results"]["matches"] for row in compare["profiles"]] == [3, 3]
+    h2h = client.get("/api/stats/h2h", params={"a": a, "b": b}).json()
+    assert [row["match_id"] for row in h2h["recent"]] == ["g3", "g2", "g1"]
+
+
 def test_ghost_and_bot_matches_flagged(client, ids):
     a, _, _ = ids
     config = MatchConfig("bot", ("Anna", "Bot"), profiles={"Anna": a, "Bot": None}, start_score=301,

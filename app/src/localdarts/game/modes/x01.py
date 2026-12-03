@@ -102,7 +102,7 @@ def checkout_hint(rest: int, darts_left: int, out_rule: OutRule) -> tuple[str, .
     if not isinstance(rest, int) or isinstance(rest, bool) or rest < 1:
         return None
     darts = min(int(darts_left), MAX_DARTS)
-    if darts < 1:
+    if darts < 1 or rest > 60 * darts:
         return None
     return _search(rest, darts, out_rule)
 
@@ -585,6 +585,9 @@ SPEC = ModeSpec(
     summary=("start_score", "out_rule"), show_name_in_summary=False, view_type=X01MatchView, dart_view_type=X01DartView,
     required_event_fields=("in_rule", "out_rule"),
     bot_throw=bot_throw, statistics_rows=statistics_rows, profile_statistics=aggregate_profile_statistics,
-    timed_sections=timed_sections, report_fields=lambda config: {"start_score": config.start_score},
+    timed_sections=timed_sections, report_fields=lambda config: {
+        "start_score": config.start_score,
+        **({"start_scores": config.x01_start_by_team} if config.start_scores is not None else {}),
+    },
     finish_example=FinishExample((("T20", "T20", "T20"), (), ("T20", "T20", "T20"), (), ("T17", "D25", "D20"))),
 )
