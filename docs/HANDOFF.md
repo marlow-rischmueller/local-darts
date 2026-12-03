@@ -676,3 +676,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Verifikation D1+b+D2: App 3421/6 Skip/1 rot (neu2 Cricket, erster Seitenaufruf der Datei >10 s unter Volllast; 2. Auftreten → Wartezeit 30 s), Node 606.
   Laufend: D3 Codex.
 - D3 impl `01a23d5d-9388-7dc0-bf0f-82467ecde302` (`f8ff364`..`f70d845`; Double Elimination + D2-Reste). Review 1 läuft.
+- D3 Review `01a23d67-9ca9-7f33-92df-93e6ab316d9f` **FREIGABE** (2 niedrig → im Caller-Auftrag). Merge. **D-Turnier komplett.** Laufend: F3.12a Punkteansage
+  Codex (`feature/caller`, `.local/worktrees/snd`). Volle Suite nach Caller.
