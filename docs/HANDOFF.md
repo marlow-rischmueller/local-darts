@@ -560,3 +560,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Live-Überlagerung (gibt es auch alt nicht). Nutzerfrage für Bericht: manuelle Sicherung vor Tagesrotation schützen?
 - 5h-Limit 03:50 zurückgesetzt; K1b-Agent per Nachricht fortgesetzt. Review F1/CPU läuft (Opus `a309d5e4e4b10582e`,
   Diff `.local/reviews/uneu2-kritisch-diff.txt`). Merge U-Neu Teil 2 erst nach Freigabe.
+- **Review F1/CPU: FREIGABE MIT AUFLAGEN** (Opus `a309d5e4e4b10582e`; 25+6 Tests grün, `.local/verify-uneu2/review-*.txt`). Auflage
+  erfüllt: Restrisiken in PK-09 (`0c2c8b3`). **U-Neu Teil 2 gemergt `0f0b297`.** Optional später: `after_exit` auf `_run_lock` warten,
+  eigene Ausnahmeklasse für Platzmangel, 503 bei reinem Rotationsfehler präzisieren.
+- Laufend: **U-Neu Teil 3** (Opus `af56a57a9915c8fca`, Worktree `uneu`, Branch `feature/uneu3-oberflaeche`, Basis `0f0b297`): Kamera-
+  Ausbullen, Bestätigungsmodus/Diagnose/Testspiele, Funktionsabgleich `docs/ui-funktionsabgleich.md`; Abgabe 07:40. K1b läuft weiter.
+- Volle App-/Browser-Verifikation der Hauptlinie erst nach K1b-Merge (Ressourcen, E-46).
