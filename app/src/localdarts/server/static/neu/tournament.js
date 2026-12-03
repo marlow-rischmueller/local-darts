@@ -1,7 +1,8 @@
-/* Turnier-Baukasten, Gruppenwertung und K.-o.-Baum. */
+/* Turnier-Baukasten und Spielplan. */
 import {
   routeHash, entryLabel, moveItem, builderProblem, builderBody, tournamentErrorText, bracketRounds, tournamentHeadline,
-  tournamentListLabel, fieldDefaults, modeTldr, groupOptions, templateBody, templatePhases, BUILDER_MAX, BUILDER_MIN, TOURNAMENT_STATUS,
+  tournamentListLabel, fieldDefaults, modeTldr, groupOptions, swissTargets, templateBody, templatePhases,
+  BUILDER_MAX, BUILDER_MIN, TOURNAMENT_STATUS,
 } from "./model.js";
 import { $, esc, setHTML, api, ico, ask, head, storage, fieldControl, handicapInput, updateHandicapLabel } from "./ui.js";
 import { bullOffDialog } from "./bulloff.js";
@@ -12,6 +13,8 @@ const TEMPLATES = "/api/tournament-templates";
 const KEY = "localdarts.neu.turnier";
 const drawRules = "Zufall mischt die Eingabereihenfolge mit einem gespeicherten Seed. Gruppen werden für neue Turniere abwechselnd vorwärts und rückwärts besetzt. Die besten Setzplätze liegen in verschiedenen Hälften des K.-o.-Baums und erhalten zuerst ein Freilos.";
 const groupRules = "Es zählen Siege, dann Legdifferenz (bei Partienserien Partiedifferenz), dann Siege im direkten Vergleich der Gleichplatzierten. Bleibt ein Gleichstand, entscheidet Ausbullen.";
+const swissRules = "Die erste Runde folgt der Setzliste oder wird mit gespeichertem Seed ausgelost. Danach spielen möglichst gleiche Bilanzen gegeneinander. In jeder ungeraden Bilanzgruppe erhält der niedrigste Setzplatz ohne bisheriges Freilos einen Sieg. Hatten alle eines, ist der niedrigste Setzplatz an der Reihe. Nach den Freilosen vermeidet die Auslosung Wiederholungen, wenn nötig durch Ausweichpaarungen mit möglichst naher Bilanz. Bei unvermeidbaren Wiederholungen kommen ältere Begegnungen zuerst infrage. Bei ungleicher Bilanz gilt das höhere Best of. Die Rangfolge ergibt sich aus mehr Siegen, weniger Niederlagen, Buchholz (Summe der Siege gewerteter Gegner) und Setzplatz.";
+const phaseLabels = { groups: "Gruppenphase", swiss: "Swiss-Phase", knockout: "K.-o.-Phase" };
 const starterLabels = { seeded: "Gesetzter beginnt", bull_off: "Ausbullen", random: "Zufall" };
 const starterRules = {
   seeded: "Der Spieler mit dem besseren Setzplatz beginnt.",
@@ -76,19 +79,22 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
   const formMode = (phase) => T.modes.find((m) => m.rules_version === phase.version) ?? T.modes[0];
   const phaseValues = (phase, mode) => ({ ...fieldDefaults(mode), ...phase.values[mode.rules_version] });
   const newPhase = (kind) => ({ kind, version: T.modes[0].rules_version, values: {}, best_of: "1", starter: "seeded",
-    ...(kind === "groups" ? { groupBy: "size" } : { round_best_of: {} }) });
+    ...(kind === "groups" ? { groupBy: "size" } : kind === "swiss" ? { first_round: "random", record_best_of: {} }
+      : { round_best_of: {} }) });
   const save = () => storage.set(KEY, T.form);
-  const number = (label, key, value, max, step = 1, min = 1) => `<label class="opt"><span>${esc(label)}</span>
-    <input class="input" type="number" min="${min}" max="${max}" step="${step}" data-phase-field="${key}" value="${esc(value)}"></label>`;
+  const number = (label, key, value, max, step = 1, min = 1, placeholder = "") => `<label class="opt"><span>${esc(label)}</span>
+    <input class="input" type="number" min="${min}" max="${max}" step="${step}" data-phase-field="${key}"
+      value="${esc(value)}" placeholder="${esc(placeholder)}"></label>`;
 
-  function groupSummary(options, hasNext) {
+  function groupSummary(options, hasNext, variable) {
     if (!options.smallest) return "Mindestens zwei Spieler je Gruppe erforderlich.";
+    if (variable) return "Die Gruppeneinteilung richtet sich nach der Zahl der Weiterkommenden aus Swiss.";
     const size = options.smallest === options.largest ? options.smallest : `${options.smallest}–${options.largest}`;
     const layout = `${options.groups} ${options.groups === 1 ? "Gruppe" : "Gruppen"} mit je ${size} Spielern.`;
     return hasNext && options.next ? `${layout} Es kommen ${options.next} Spieler in die nächste Phase.` : layout;
   }
 
-  function groupFields(phase, count, hasNext) {
+  function groupFields(phase, count, hasNext, variable) {
     const options = groupOptions(phase, count);
     const bySize = options.field === "group_size";
     return `<div class="seg" role="group" aria-label="Gruppenaufteilung">
@@ -99,14 +105,43 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       <p class="dim" data-group-recommended ${phase[options.field] == null ? "" : "hidden"}>Empfehlung</p>
       ${number("Weiterkommende je Gruppe", "advance", phase.advance ?? options.advance, Math.max(1, options.smallest))}
       <p class="dim" data-advance-recommended ${phase.advance == null ? "" : "hidden"}>Empfehlung</p>
-      <p class="dim" data-group-summary aria-live="polite">${groupSummary(options, hasNext)}</p>`;
+      <p class="dim" data-group-summary aria-live="polite">${groupSummary(options, hasNext, variable)}</p>`;
   }
 
-  function roundFields(phase, count) {
+  function swissRecordFields(phase, count) {
+    const [wins, losses] = swissTargets(phase, count);
+    if ([wins, losses].some((n) => !Number.isInteger(n) || n < 1 || n > BUILDER_MAX)) return "";
+    const records = [];
+    for (let w = 0; w < wins; w++) {
+      for (let l = 0; l < losses; l++) records.push([w, l]);
+    }
+    const selected = records.some((record) => record.join("-") === phase.editRecord) ? phase.editRecord : "0-0";
+    return `<label class="opt"><span>Bilanz (Siege–Niederlagen)</span><select class="input" data-phase-field="editRecord">
+      ${records.map(([w, l]) => {
+        const key = `${w}-${l}`;
+        return `<option value="${key}" ${key === selected ? "selected" : ""}>${w}–${l}</option>`;
+      }).join("")}</select></label>
+      ${number("Best of für diese Bilanz", `record-${selected}`, phase.record_best_of?.[selected] ?? "", 39, 2, 1, phase.best_of)}`;
+  }
+
+  function swissFields(phase, count) {
+    const [suggested] = swissTargets({}, count);
+    const label = `Automatisch (bis ${suggested})`;
+    return `<label class="opt"><span>Erste Runde</span><select class="input" data-phase-field="first_round">
+      <option value="random" ${phase.first_round !== "seeded" ? "selected" : ""}>Zufällig</option>
+      <option value="seeded" ${phase.first_round === "seeded" ? "selected" : ""}>Nach Setzliste</option></select></label>
+      ${number("Siege zum Weiterkommen", "win_target", phase.win_target ?? "", BUILDER_MAX, 1, 1, label)}
+      ${number("Niederlagen zum Ausscheiden", "loss_limit", phase.loss_limit ?? "", BUILDER_MAX, 1, 1, label)}
+      <details data-phase-rounds ${phase.roundsOpen ? "open" : ""}><summary>Best of je Bilanz</summary>
+        <div data-swiss-record>${swissRecordFields(phase, count)}</div></details>
+      ${info("Swiss-Regeln", swissRules)}`;
+  }
+
+  function roundFields(phase, count, variable) {
     const rounds = Math.ceil(Math.log2(Math.max(2, count)));
     return Array.from({ length: rounds }, (_, index) => {
       const round = index + 1;
-      return number(["Finale", "Halbfinale", "Viertelfinale"][rounds - round] ?? `Runde ${round}`,
+      return number((!variable && ["Finale", "Halbfinale", "Viertelfinale"][rounds - round]) || `Runde ${round}`,
         `round-${round}`, phase.round_best_of[round] ?? "", 39, 2);
     }).join("");
   }
@@ -121,13 +156,13 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       startScore !== undefined && startScore !== "" && parseStartScore(startScore) === null) ? START_SCORE_ERROR : "";
   }
 
-  function drawPhase(phase, i, count) {
+  function drawPhase(phase, i, count, variable) {
     const mode = formMode(phase);
     const values = phaseValues(phase, mode);
     const fields = mode.fields.filter(({ name }) => name !== "legs_to_win_set" && name !== "sets_to_win_match");
     const optRow = (fd) => `<div class="opt"><span>${esc(fd.label)}</span>${fieldControl(fd, values[fd.name], `p${i}-`)}</div>`;
     return `<section class="card tphase" data-phase="${i}" aria-labelledby="phase-${i}">
-      <div class="opt"><h2 id="phase-${i}">${phase.kind === "groups" ? "Gruppenphase" : "K.-o.-Phase"}</h2>
+      <div class="opt"><h2 id="phase-${i}">${phaseLabels[phase.kind]}</h2>
         <button type="button" class="btn ghost" data-act="t-rm-phase" aria-label="Phase ${i + 1} entfernen">${ico("x")}</button></div>
       <div class="seg mb" role="group" aria-label="Spielmodus">${T.modes.map((m) =>
         `<button type="button" data-act="t-mode" data-val="${esc(m.rules_version)}" aria-pressed="${m.rules_version === mode.rules_version}">${esc(m.name)}</button>`).join("")}</div>
@@ -137,9 +172,10 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       <div class="opt"><span>Anwurf</span><div class="seg" role="group" aria-label="Anwurf">
         ${Object.entries(starterLabels).map(([rule, label]) => `<button type="button" data-act="t-starter"
           data-val="${rule}" data-focus="starter-${i}-${rule}" aria-pressed="${phase.starter === rule}">${label}</button>`).join("")}</div></div>
-      ${phase.kind === "groups" ? groupFields(phase, count, i < T.form.phases.length - 1)
+      ${phase.kind === "groups" ? groupFields(phase, count, i < T.form.phases.length - 1, variable)
+        : phase.kind === "swiss" ? swissFields(phase, count)
         : `<details data-phase-rounds ${phase.roundsOpen ? "open" : ""}><summary>Best of je Runde</summary><div data-round-fields>
-          ${roundFields(phase, count)}</div></details>
+          ${roundFields(phase, count, variable)}</div></details>
           <label class="opt"><span>Spiel um Platz 3</span><input type="checkbox" data-phase-field="third_place"
             ${phase.third_place ? "checked" : ""}></label>`}
       ${fields.length > 1 ? `<details data-phase-more ${phase.more ? "open" : ""}><summary>Weitere Optionen</summary>${fields.slice(1).map(optRow).join("")}</details>` : ""}</section>`;
@@ -155,9 +191,11 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
     const templatesOpen = $("#t-templates")?.open;
     const templateName = $("#t-template-name")?.value;
     let count = f.entries.length;
+    let variable = false;
     const phaseMarkup = f.phases.map((phase, i) => {
-      const markup = drawPhase(phase, i, count);
+      const markup = drawPhase(phase, i, count, variable);
       if (phase.kind === "groups") count = groupOptions(phase, count).next;
+      if (phase.kind === "swiss") variable = true;
       return markup;
     }).join("");
     setHTML(view, `<div class="page" data-turnier="neu">${head("Neues Turnier")}
@@ -190,6 +228,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
         ${info("Regeln zur Setzliste", drawRules)}</section>
       <h2 class="mt">Spielphasen</h2>${phaseMarkup}
       <div class="acts tacts"><button type="button" class="btn" data-act="t-add-group">${ico("plus")} Gruppenphase</button>
+        <button type="button" class="btn" data-act="t-add-swiss">${ico("plus")} Swiss-Phase</button>
         ${f.phases.some((phase) => phase.kind === "knockout") ? "" : `<button type="button" class="btn" data-act="t-add-knockout">${ico("plus")} K.-o.-Phase</button>`}</div>
       <div class="startbar"><p class="notice" id="t-notice" role="alert"></p>
         <button type="button" class="btn primary big" data-act="t-create" ${problem ? "disabled" : ""}>${ico("play")} Turnier anlegen</button>
@@ -297,13 +336,15 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
           <button type="button" class="btn ghost" data-act="t-withdraw" data-seed="${seed}">${esc(data.participants[seed - 1].name)}</button>
         </li>`).join("")}</ul></details>` : ""}
       ${phases.map((phase, index) => {
-        const title = phase.kind === "groups" ? "Gruppenphase" : "K.-o.-Phase";
+        const title = phaseLabels[phase.kind];
         const heading = data.phases ? `<h2 class="mt">${title}${phases.length > 1 ? ` · Phase ${index + 1}` : ""}</h2>
           ${phase.starter ? info(`Anwurf · ${starterLabels[phase.starter]}`,
             `${starterRules[phase.starter]} Bei Best of wechselt der Anwurf nach jedem Leg oder jeder gewerteten Partie.`) : ""}` : "";
         if (phase.status === "waiting") return `${heading}<p class="dim">Teilnehmer stehen nach der vorigen Phase fest.</p>`;
+        const swiss = phase.kind === "swiss";
         return heading + (phase.kind === "groups" ? drawGroups(phase, data.participants, index < phases.length - 1)
-          : drawRounds(bracketRounds({ ...data, pairings: phase.pairings })));
+          : (swiss ? drawSwiss(phase, data.participants) : "")
+            + drawRounds(bracketRounds({ ...data, pairings: phase.pairings }, swiss), index, swiss));
       }).join("")}${data.standings?.length ? drawStandings(data) : ""}</div>`);
   }
 
@@ -339,13 +380,29 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       </section>`).join("");
   }
 
-  function drawRounds(rounds) {
-    return `<div class="bracket" aria-label="Turnierbaum">${rounds.map((round) => `<section class="bround" aria-labelledby="r${round.round}"><h2 id="r${round.round}">${esc(round.label)}</h2>
+  function drawSwiss(phase, participants) {
+    const states = { active: "Im Rennen", qualified: "Weiter", eliminated: "Ausgeschieden", withdrawn: "Aufgabe" };
+    const pairing = phase.first_round === "seeded" ? "Erste Runde nach Setzliste." : `Seed der ersten Runde: ${esc(phase.draw_seed)}.`;
+    return `${info("Swiss-Regeln", `${swissRules} ${pairing}`)}
+      <p class="dim">${phase.win_target} Siege zum Weiterkommen · ${phase.loss_limit} Niederlagen zum Ausscheiden</p>
+      <table class="final"><caption>Swiss-Tabelle</caption><thead><tr><th scope="col">Spieler</th>
+        <th scope="col" class="num">Bilanz</th><th scope="col" class="num">Buchholz</th><th scope="col">Status</th></tr></thead>
+      <tbody>${phase.swiss_standings.map((row) => `<tr><th scope="row">${esc(participants[row.seed - 1].name)}</th>
+        <td class="num">${row.wins}–${row.losses}</td><td class="num">${row.buchholz}</td><td>${states[row.status]}</td></tr>`).join("")}</tbody></table>`;
+  }
+
+  function drawRounds(rounds, index, swiss) {
+    return `<div class="bracket" aria-label="${swiss ? "Swiss-Runden" : "Turnierbaum"}">${rounds.map((round) => {
+      const id = `t-round-${index}-${round.round}`;
+      return `<section class="bround" aria-labelledby="${id}"><h2 id="${id}">${esc(round.label)}</h2>
         <ul>${round.pairs.map((p) => `<li class="card pair${p.next ? " next" : ""}" data-pair="${p.id}" data-status="${esc(p.status)}">
           ${p.sides.map((s) => `<div class="side${s.winner ? " won" : ""}${s.open ? " open" : ""}">${s.winner ? ico("check") : ""}<span>${esc(s.name)}</span>${s.winner ? '<span class="sr"> (weiter)</span>' : ""}</div>`).join("")}
           ${p.status !== "bye" ? `<span class="tag ${p.status === "running" ? "t-info" : p.status === "finished" ? "t-ok" : ""}">${esc(p.next ? "Als Nächstes" : p.statusText)}</span>` : ""}
           ${p.note ? `<p class="dim">${esc(p.note)}</p>` : ""}
-          ${p.matchId ? `<a class="btn ghost" href="${routeHash("sieg", p.matchId)}">Partie ansehen</a>` : ""}</li>`).join("")}</ul></section>`).join("")}</div>`;
+          ${p.records ? `<p class="dim">Bilanz ${esc(p.records)}</p>` : ""}
+          ${p.pairingNotice ? `<p class="notice" data-swiss-pairing-notice>${esc(p.pairingNotice)}</p>` : ""}
+          ${p.matchId ? `<a class="btn ghost" href="${routeHash("sieg", p.matchId)}">Partie ansehen</a>` : ""}</li>`).join("")}</ul></section>`;
+    }).join("")}</div>`;
   }
 
   async function play(resume, bull = false) {
@@ -364,6 +421,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
         if (order === "camera") action = "starter-bull-off";
         else Object.assign(body, { starter_seed: order[0], expected_seeds: pair.seeds });
       }
+      if (action === "start" && pair?.records) body.expected_seeds = pair.seeds;
       const r = resume ? await api("POST", `/api/matches/${encodeURIComponent(data.active_match_id)}/resume`, {})
         : await api("POST", `${ROOT}/${encodeURIComponent(data.tournament_id)}/${action}`, body);
       if (r.code === 201) {
@@ -448,9 +506,9 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
     if (act === "t-starter") phase.starter = node.dataset.val;
     if (act === "t-group-by") phase.groupBy = node.dataset.val;
     if (act === "t-add-knockout") f.phases.push(newPhase("knockout"));
-    if (act === "t-add-group") {
+    if (act === "t-add-group" || act === "t-add-swiss") {
       const last = f.phases.findIndex(({ kind }) => kind === "knockout");
-      f.phases.splice(last === -1 ? f.phases.length : last, 0, newPhase("groups"));
+      f.phases.splice(last === -1 ? f.phases.length : last, 0, newPhase(act === "t-add-group" ? "groups" : "swiss"));
     }
     if (act === "t-rm-phase") f.phases.splice(position, 1);
     if (act === "t-mode") phase.version = node.dataset.val;
@@ -492,8 +550,12 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       const key = node.dataset.phaseField;
       const value = node.type === "checkbox" ? node.checked : node.validity.badInput ? "?" : node.value;
       if (key.startsWith("round-")) phase.round_best_of[key.slice(6)] = value;
+      else if (key.startsWith("record-")) (phase.record_best_of ??= {})[key.slice(7)] = value;
       else phase[key] = value;
-      if (key === "group_count" || key === "group_size" || key === "advance") refreshGroupFields();
+      if (key === "first_round" && value === "seeded") delete phase.draw_seed;
+      if (["group_count", "group_size", "advance", "editRecord", "win_target", "loss_limit", "best_of"].includes(key)) {
+        refreshPhaseFields(key === "editRecord" ? section : null);
+      }
     } else if (phase && node.dataset.field) {
       const mode = formMode(phase);
       phase.values[mode.rules_version] = { ...phaseValues(phase, mode), [node.dataset.field]: node.value };
@@ -509,14 +571,25 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
     $("#t-problem").textContent = problem;
   }
 
-  function refreshGroupFields() {
+  function refreshPhaseFields(focusRecord) {
     const { entries, phases } = T.form;
     let count = entries.length;
+    let variable = false;
     for (const section of view.querySelectorAll("[data-phase]")) {
       const i = Number(section.dataset.phase);
       const phase = phases[i];
       if (phase.kind === "knockout") {
-        setHTML(section.querySelector("[data-round-fields]"), roundFields(phase, count));
+        setHTML(section.querySelector("[data-round-fields]"), roundFields(phase, count, variable));
+        continue;
+      }
+      if (phase.kind === "swiss") {
+        const [suggested] = swissTargets({}, count);
+        for (const key of ["win_target", "loss_limit"]) {
+          section.querySelector(`[data-phase-field="${key}"]`).placeholder = `Automatisch (bis ${suggested})`;
+        }
+        setHTML(section.querySelector("[data-swiss-record]"), swissRecordFields(phase, count));
+        if (section === focusRecord) section.querySelector('[data-phase-field="editRecord"]').focus();
+        variable = true;
         continue;
       }
       const options = groupOptions(phase, count);
@@ -528,7 +601,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       if (phase.advance == null) advance.value = options.advance;
       section.querySelector("[data-group-recommended]").hidden = phase[options.field] != null;
       section.querySelector("[data-advance-recommended]").hidden = phase.advance != null;
-      section.querySelector("[data-group-summary]").textContent = groupSummary(options, i < phases.length - 1);
+      section.querySelector("[data-group-summary]").textContent = groupSummary(options, i < phases.length - 1, variable);
       count = options.next;
     }
   }
