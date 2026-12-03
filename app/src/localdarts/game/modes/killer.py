@@ -29,8 +29,11 @@ class KillerRules:
         numbers = sorted(range(1, 21), key=lambda number: sha256(
             f"killer-v1:{number}:{config.match_id}".encode("utf-8"),
         ).digest())
-        self.targets = dict(zip(config.players, numbers))
-        self.owners = {number: name for name, number in self.targets.items()}
+        # Ab 21 Spielern teilen sich mehrere Spieler ein Double (F3.11 C), Zuteilung reihum nach Startplatz.
+        self.targets = {name: numbers[index % len(numbers)] for index, name in enumerate(config.players)}
+        self.owners: dict[int, list[str]] = {}
+        for name, number in self.targets.items():
+            self.owners.setdefault(number, []).append(name)
         self.scores = dict.fromkeys(config.players, config.lives)
         self.killers: set[str] = set()
         self.turn = 0
@@ -52,19 +55,24 @@ class KillerRules:
         return self.config.player_at(self.turn - int(self.finished))
 
     def _hit(self, player: str, segment: Segment) -> int | str:
-        owner = self.owners.get(segment.base)
-        if segment.multiplier != 2 or owner is None or self.scores[owner] == 0:
+        owners = [name for name in self.owners.get(segment.base, ()) if self.scores[name] > 0]
+        if segment.multiplier != 2 or not owners:
             return 0
         if player not in self.killers:
-            if owner == player:
+            if player in owners:
                 self.killers.add(player)
                 return "Killer geworden"
             return 0
-        self.scores[owner] -= 1
+        # Teilt der Killer sein Double, treffen Doubles nur die anderen Inhaber.
+        victims = [name for name in owners if name != player] or owners
+        for victim in victims:
+            self.scores[victim] -= 1
         survivors = [name for name, lives in self.scores.items() if lives > 0]
         if len(survivors) == 1:
             self.pending_winner = survivors[0]
-        return "Eigenes Leben verloren" if owner == player else f"{owner}: −1 Leben"
+        if victims == [player]:
+            return "Eigenes Leben verloren"
+        return ", ".join(f"{victim}: −1 Leben" for victim in victims)
 
     def play(self, visit: Visit) -> None:
         player = visit.player
@@ -148,11 +156,11 @@ class _KillerSpec(ModeSpec):
 
 SPEC = _KillerSpec(
     rules_version="killer-v1", name="Killer", status="freigegeben",
-    fields=(ConfigField("lives", "Leben", 3, minimum=1, maximum=5),), teams=False, bots=False,
+    fields=(ConfigField("lives", "Leben", 3, minimum=1, maximum=5),), teams=False, bots=False, max_players=100,
     rules=KillerRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="killer", summary=("lives",),
     help_sections=(
-        ("Ablauf", "Zwei bis vier Einzelspieler werfen reihum. Die Anzeige zeigt für jeden sein festes Double."),
+        ("Ablauf", "Zwei bis 100 Einzelspieler werfen reihum. Die Anzeige zeigt für jeden sein festes Double."),
         ("Killer werden", "Alle starten mit {lives} Leben. Der erste Treffer auf das eigene Double macht zum Killer."),
         ("Leben", "Als Killer zieht jedes weitere Double auf einer vergebenen Zahl dem Besitzer ein Leben ab. "
                   "Das eigene Double kostet dann ein eigenes Leben."),
