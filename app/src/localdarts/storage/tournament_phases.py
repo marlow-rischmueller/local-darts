@@ -1,4 +1,4 @@
-"""Rekonstruiert den D1-Spielplan aus Aufstellung, Partieverknüpfungen und Spielergebnissen."""
+"""Rekonstruiert den Spielplan aus Aufstellung, Partieverknüpfungen und Spielergebnissen."""
 
 import json
 from collections import Counter, defaultdict
@@ -7,6 +7,7 @@ from itertools import combinations, zip_longest
 from localdarts.game import MatchStatus
 from localdarts.game.modes.registry import mode_for
 from .store import CorruptDatabaseError
+from .swiss import default_target, pair_round
 from .tournaments import initial_starter
 
 
@@ -52,7 +53,8 @@ def group_standings(seeds, games):
 
 
 class Phase:
-    def __init__(self, load_result, setup, index, entrants, attempts, statistics, withdrawn, walkovers):
+    def __init__(self, load_result, setup, index, entrants, attempts, statistics, withdrawn, walkovers,
+                 swiss_exits):
         self.load_result = load_result
         self.setup = setup
         self.index = index
@@ -61,12 +63,14 @@ class Phase:
         self.statistics = statistics
         self.withdrawn = withdrawn
         self.walkovers = walkovers
+        self.swiss_exits = swiss_exits
         self.spec = setup["phases"][index]
         self.offset = index * _PHASE_STRIDE
         self.pairings = []
         self.groups = []
         self.qualifiers = []
         self.winner = None
+        self.swiss_standings = []
 
     def result(self, number, seeds, best_of, *, cohort=None, slots_ready=True, **details):
         pair_id = self.offset + number
@@ -147,6 +151,9 @@ class Phase:
         return row
 
     def knockout(self):
+        if len(self.entrants) < 2:
+            self.winner = next((seed for seed in self.entrants if seed not in self.withdrawn), None)
+            return True
         leaves = [1, 2]
         while len(leaves) < len(self.entrants):
             leaves = [slot for seed in leaves for slot in (seed, len(leaves) * 2 + 1 - seed)]
@@ -185,7 +192,15 @@ class Phase:
         return rows[1]["status"] in _SETTLED
 
     def round_robin(self):
-        count = self.spec["group_count"]
+        if len(self.entrants) < 2:
+            self.qualifiers = [self.entrants]
+            self.winner = next((seed for seed in self.entrants if seed not in self.withdrawn), None)
+            return True
+        size = self.spec.get("group_size")
+        requested = (len(self.entrants) + size - 1) // size if size else self.spec["group_count"]
+        count = min(requested, len(self.entrants) // 2)
+        advance = min(self.spec["advance"], len(self.entrants) // count)
+        self.spec = {**self.spec, "group_count": count, "advance": advance}
         groups = [self.entrants[index::count] for index in range(count)]
         if self.setup.get("snake"):
             groups = [[] for _ in range(count)]
@@ -238,24 +253,92 @@ class Phase:
                 complete = False
                 continue
             group["complete"] = True
-            self.qualifiers.append([row["seed"] for row in standings[:self.spec["advance"]]])
+            self.qualifiers.append([row["seed"] for row in standings[:advance]])
         if complete and count == 1:
             candidate = self.qualifiers[0][0]
             self.winner = candidate if candidate not in self.withdrawn else None
         return complete
 
+    def swiss(self):
+        target = default_target(len(self.entrants))
+        wins = self.spec.get("win_target", target)
+        losses = self.spec.get("loss_limit", target)
+        self.spec = {**self.spec, "win_target": wins, "loss_limit": losses}
+        records = dict.fromkeys(self.entrants, (0, 0))
+        opponents = defaultdict(list)
+        had_bye = set()
+        history = {}
+        number = 0
+        complete = True
+        for round_number in range(1, wins + losses):
+            active = {seed: (w, l) for seed, (w, l) in records.items()
+                      if w < wins and l < losses and round_number <= self.swiss_exits.get(seed, wins + losses)}
+            if not active:
+                break
+            draw_seed = self.spec.get("draw_seed") if round_number == 1 else None
+            rows = []
+            for first, second in pair_round(active, had_bye, history, draw_seed):
+                number += 1
+                first_record = active[first]
+                second_record = active.get(second)
+                best_of = self.spec["record_best_of"].get("%s-%s" % first_record, self.spec["best_of"])
+                if second_record is not None:
+                    best_of = max(best_of, self.spec["record_best_of"].get("%s-%s" % second_record,
+                                                                          self.spec["best_of"]))
+                previous = history.get(tuple(sorted((first, second)))) if second is not None else None
+                rows.append(self.result(number, (first, second), best_of, round=round_number,
+                                        records=(first_record, second_record), rematch_round=previous,
+                                        cross_record=second is not None and first_record != second_record))
+            for row in rows:
+                if row["status"] not in _SETTLED:
+                    complete = False
+                    continue
+                winner = row["winner"]
+                if winner is None:
+                    continue
+                w, l = records[winner]
+                records[winner] = w + 1, l
+                other = loser(row)
+                if other is None:
+                    had_bye.add(winner)
+                    self.statistics[winner]["wins"] += 1
+                else:
+                    w, l = records[other]
+                    records[other] = w, l + 1
+                    opponents[winner].append(other)
+                    opponents[other].append(winner)
+                    history[tuple(sorted((winner, other)))] = round_number
+            if not complete:
+                break
+        for seed, (w, l) in records.items():
+            status = ("withdrawn" if seed in self.withdrawn else "qualified" if w >= wins
+                      else "eliminated" if l >= losses else "active")
+            self.swiss_standings.append({"seed": seed, "wins": w, "losses": l, "status": status,
+                                         "buchholz": sum(records[other][0] for other in opponents[seed])})
+        self.swiss_standings.sort(key=lambda row: (row["status"] == "withdrawn", -row["wins"],
+                                                  row["losses"], -row["buchholz"], row["seed"]))
+        qualified = [row["seed"] for row in self.swiss_standings if row["status"] == "qualified"]
+        if complete:
+            self.qualifiers = [qualified]
+            self.winner = qualified[0] if qualified else None
+        return complete
+
     def project(self):
-        complete = self.knockout() if self.spec["kind"] == "knockout" else self.round_robin()
+        kind = self.spec["kind"]
+        complete = {"knockout": self.knockout, "groups": self.round_robin, "swiss": self.swiss}[kind]()
         if self.attempts:
             raise CorruptDatabaseError(f"Turnier {self.setup['tournament_id']}: unbekannte Paarungen")
         return {
             **self.spec, "entrants": self.entrants, "pairings": self.pairings, "groups": self.groups,
             "status": "finished" if complete else "active",
+            **({"swiss_standings": self.swiss_standings} if kind == "swiss" else {}),
         }
 
     def withdrawable(self):
         if self.spec["kind"] == "groups":
             return [seed for seed in self.entrants if seed not in self.withdrawn]
+        if self.spec["kind"] == "swiss":
+            return [row["seed"] for row in self.swiss_standings if row["status"] in ("active", "qualified")]
         pending = {seed for row in self.pairings if row["status"] not in _SETTLED for seed in row["seeds"]}
         if (self.spec.get("third_place") and len(self.entrants) >= 4
                 and not any(row.get("third_place") for row in self.pairings)):
@@ -281,6 +364,13 @@ def placements(phases, statistics, withdrawn):
             placed.update(tier)
 
     for phase in reversed(phases):
+        if phase["kind"] == "swiss":
+            for row in phase["swiss_standings"]:
+                add((row["seed"],))
+            continue
+        if len(phase["entrants"]) == 1:
+            add(phase["entrants"])
+            continue
         if phase["kind"] == "groups":
             for rank in zip_longest(*(group["standings"] for group in phase["groups"])):
                 add(row["seed"] for row in rank if row is not None)
@@ -320,7 +410,10 @@ def overview(setup, journal, load_result, withdrawals=()):
         for phase in previous["phases"]:
             walkovers.update((row["pair_id"], (row["status"], row["winner"]))
                              for row in phase["pairings"] if row["status"] in ("bye", "forfeit"))
-        exits[seed] = (previous["current_phase"], position)
+        index = previous["current_phase"]
+        is_swiss = previous["phases"][index]["kind"] == "swiss"
+        swiss_round = max(row["round"] for row in previous["pairings"]) if is_swiss else None
+        exits[seed] = (index, position, swiss_round)
         after = position
     return _project(setup, journal, load_result, exits, walkovers)
 
@@ -333,7 +426,7 @@ def _project(setup, journal, load_result, exits, walkovers):
         if match_id is None:
             aborted = True
         else:
-            absent = {seed for seed, (_, after) in exits.items() if after <= position}
+            absent = {seed for seed, (_, after, _) in exits.items() if after <= position}
             attempts[index][pair_id].append((match_id, json.loads(seeds_json), best_of, absent))
             latest = match_id
 
@@ -341,8 +434,11 @@ def _project(setup, journal, load_result, exits, walkovers):
     statistics = defaultdict(Counter)
     phases = []
     for index, spec in enumerate(setup["phases"]):
-        withdrawn = {seed for seed, (phase_index, _) in exits.items() if phase_index <= index}
-        phase = Phase(load_result, setup, index, entrants, attempts.pop(index, {}), statistics, withdrawn, walkovers)
+        withdrawn = {seed for seed, (phase_index, _, _) in exits.items() if phase_index <= index}
+        swiss_exits = {seed: (round_number if phase_index == index else 0)
+                       for seed, (phase_index, _, round_number) in exits.items() if phase_index <= index}
+        phase = Phase(load_result, setup, index, entrants, attempts.pop(index, {}), statistics, withdrawn, walkovers,
+                      swiss_exits)
         current = phase.project()
         phases.append(current)
         if current["status"] == "active":
