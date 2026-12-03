@@ -4,11 +4,11 @@ import {
   parseRoute, routeHash, parentRoute, groupModes, modeTldr, modeTeaser, modeRules, modeSummary, fieldDefaults, bestOf,
   entryLabel, lineupProblem, matchBody, entriesFromConfig, valuesFromConfig, rematchBody, moveItem, startErrorText,
   BOT_LEVELS, MAX_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
-  GHOST_LEGS, applyBullOrder,
+  GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder,
 } from "./model.js";
 import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
-import { $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage, fieldControl } from "./ui.js";
+import { $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage, fieldControl, uuid } from "./ui.js";
 import { createGame } from "./game.js";
 import { renderProfiles } from "./profiles.js";
 import { bullOffDialog } from "./bulloff.js";
@@ -28,7 +28,8 @@ const S = {
 const tournaments = createTournaments({ view, loadProfiles: () => loadProfiles(), route: () => S.route,
   enterMatch: (state, id = null) => { if (state) game.prime(state); location.hash = routeHash("spiel", state?.match_id ?? id); } });
 const system = createSystem({ view });
-const game = createGame({ view, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v) });
+const game = createGame({ view, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
+  bullOff: { canApply: (id) => cameraSetup(id) !== null, apply: (st) => applyCameraBullOff(st), cancelled: (id) => cameraBullOffCancelled(id) } });
 
 /* Daten ------------------------------------------------------------------------------------------------------- */
 async function loadModes() {
@@ -47,8 +48,8 @@ async function loadProfiles() {
 }
 
 /* Spiel anlegen: läuft noch ein Spiel, fragt ein Dialog, ob es beendet werden soll (wie bisherige Oberfläche). */
-async function createMatch(body, notice) {
-  if (S.busy) return;
+async function createMatch(body, notice, { created = null } = {}) {
+  if (S.busy) return false;
   S.busy = true;
   notice("");
   try {
@@ -57,14 +58,25 @@ async function createMatch(body, notice) {
       const list = r.data.matches.map((m) => m.players.map((n) => `${n} ${m.scores?.[n] ?? ""}`.trim()).join(", ")).join(" · ");
       const yes = await ask("Laufendes Spiel beenden?", `Es läuft noch ein Spiel (${list}). Beim Start eines neuen Spiels wird es beendet.`,
         "Neues Spiel starten", { danger: true });
-      if (!yes) return;
+      if (!yes) return false;
       r = await api("POST", "/api/matches", { ...body, replace_match_ids: r.data.matches.map((m) => m.match_id) });
     }
+    // Feste match_id (Übernahme des Kamera-Ausbullens): „gibt es schon“ heißt, ein früherer Versuch kam an.
+    if (r.code === 409 && r.data?.detail === "match_exists" && body.match_id) {
+      created?.(body.match_id);
+      location.hash = routeHash("spiel", body.match_id);
+      return true;
+    }
     if (r.code === 201) {
+      created?.(r.data.match_id);
       game.prime(r.data);
       location.hash = routeHash("spiel", r.data.match_id);
-    } else if (r.code === 0) notice("Keine Verbindung zum Server.");
+      return true;
+    }
+    if (r.code === 0) notice("Keine Verbindung zum Server.");
+    else if (r.code === 409 && r.data?.detail === "bull_off_result_changed") notice("Das Ausbullen hat sich geändert. Bitte Ergebnis erneut prüfen.");
     else notice(startErrorText(r.code, r.data));
+    return false;
   } finally {
     S.busy = false;
   }
@@ -73,16 +85,17 @@ async function createMatch(body, notice) {
 /* Start ------------------------------------------------------------------------------------------------------- */
 async function renderStart() {
   setHTML(view, `<div class="page">${head("LocalDarts", { back: false })}<p class="dim">Lade …</p></div>`);
-  const [modes, , last, open] = await Promise.all([loadModes(), loadProfiles(),
-    api("GET", "/api/match-setup/last"), api("GET", "/api/matches?unfinished=true")]);
+  const [modes, , last, open, health] = await Promise.all([loadModes(), loadProfiles(),
+    api("GET", "/api/match-setup/last"), api("GET", "/api/matches?unfinished=true"), api("GET", "/api/health")]);
   if (S.route.page !== "start") return;
   const running = open.code === 200 ? open.data.matches : [];
   const config = last.code === 200 && last.data?.players?.length ? last.data : null;
   const lastMode = config && modeByVersion(config.rules_version);
   let hero = "";
   if (running.length) {
-    hero = `<button type="button" class="hero" data-act="resume" data-id="${esc(running[0].match_id)}"><b>${ico("play")} Spiel fortsetzen</b>
-      <span>${esc(running[0].players.join(", "))}</span></button>`;
+    // Mehrere offene Spiele (z. B. nach Absturz): jedes einzeln fortsetzbar, wie bisherige Oberfläche.
+    hero = running.map((m) => `<button type="button" class="hero" data-act="resume" data-id="${esc(m.match_id)}"><b>${ico("play")} Spiel fortsetzen</b>
+      <span>${esc(m.players.join(", "))}</span></button>`).join("");
   } else if (config && lastMode) {
     hero = `<button type="button" class="hero" data-act="repeat"><b>${ico("repeat")} Letztes Spiel wiederholen</b>
       <span>${esc(modeSummary(lastMode, config) || lastMode.name)} · ${esc(config.players.join(", "))}</span></button>`;
@@ -93,6 +106,7 @@ async function renderStart() {
     <div class="top-grid">${hero}
       <a class="card entry" href="#/profile"><b>${ico("chart")} Profile &amp; Statistik</b>
         <span class="dim">${esc(names || "Noch keine Profile angelegt")}</span><span class="more">Alle ansehen ›</span></a></div>
+    ${health.data?.backup_failed ? `<p class="notice" id="backup-warning">Die letzte Sicherung ist fehlgeschlagen. <a href="${routeHash("system", "sicherungen")}">Sicherungen prüfen</a></p>` : ""}
     <p class="notice" id="start-notice" role="alert"></p>
     ${groups.map((g) => `<section class="cat" aria-labelledby="cat-${g.key}" data-category="${g.key}"><header><h2 id="cat-${g.key}">${esc(g.title)}</h2>
       <span class="dim">${esc(g.text)}</span></header><div class="tiles">${g.modes.map((m) => `<a class="card tile" href="${routeHash("setup", m.form_id)}" data-mode="${esc(m.form_id)}">
@@ -204,10 +218,57 @@ async function runBullOff(mode, setup) {
     : setup.entries.map((e, i) => [i, entryLabel(e, S.profiles)]));
   const order = await bullOffDialog(participants);
   if (!order || S.route.page !== "setup" || S.route.id !== mode.form_id) return;
+  if (order === "camera") return startCameraBullOff(mode, setup);
   setup.entries = applyBullOrder(setup.entries, order, setup.teams);
   saveSetup(mode, setup);
   renderSetup(mode.form_id);
   $("#setup-notice").textContent = `Startreihenfolge: ${order.map((id) => participants.get(id)).join(" → ")}`;
+}
+
+/* Ausbullen mit Kamera (F3.11 B): eigene Partie bull-off-v1 mit Live-Erkennung; die eingerichtete Aufstellung wird lokal
+   gemerkt und nach dem Ausbullen in der ermittelten Reihenfolge gestartet (Server prüft bull_off_result). Gleicher Ablauf
+   und gleiche Server-API wie die bisherige Oberfläche (profiles_ui.js: cameraMatchBody, applyCameraBullOff). */
+function cameraSetup(matchId) {
+  const setup = storage.get(CAMERA_BULL_KEY);
+  return setup?.matchId === matchId && setup.formId ? setup : null;
+}
+
+async function startCameraBullOff(mode, setup) {
+  saveSetup(mode, setup);
+  const remember = { formId: mode.form_id, targetId: uuid(), entries: setup.entries, teams: setup.teams,
+    teamNames: setup.teamNames ?? [], values: setup.values };
+  await createMatch(cameraBullOffBody(setup.entries, setup.teams, setup.teamNames, S.profiles),
+    (t) => { const n = $("#setup-notice"); if (n) n.textContent = t; },
+    { created: (matchId) => storage.set(CAMERA_BULL_KEY, { ...remember, matchId }) });
+}
+
+async function applyCameraBullOff(state) {
+  const setup = cameraSetup(state.match_id);
+  const order = state.presentation?.bull_off?.order ?? [];
+  if (!setup || !order.length) return "Die Spielaufstellung ist hier nicht verfügbar.";
+  const [cfg] = await Promise.all([api("GET", `/api/matches/${encodeURIComponent(state.match_id)}/config`), loadModes(), loadProfiles()]);
+  if (cfg.code !== 200) return "Die Aufstellung des Ausbullens konnte nicht geladen werden.";
+  const mode = modeByForm(setup.formId);
+  const ids = cameraBullOrder(order, { players: cfg.data.players, entries: setup.entries, teams: setup.teams, teamNames: setup.teamNames });
+  if (!mode || !ids) return "Die Spielaufstellung passt nicht zum Ausbullen. Bitte neu einrichten.";
+  const entries = applyBullOrder(setup.entries, ids, setup.teams);
+  const body = { ...matchBody(mode, setup.values, entries, setup.teams, setup.teamNames), match_id: setup.targetId,
+    bull_off_result: { match_id: state.match_id, revision: state.revision } };
+  let message = "";
+  const ok = await createMatch(body, (t) => { message = t; }, { created: () => {
+    storage.set(CAMERA_BULL_KEY, null);
+    const kept = setupFor(mode);
+    kept.entries = entries; // Setup merkt sich die ermittelte Reihenfolge
+    saveSetup(mode, kept);
+  } });
+  return ok ? "" : message;
+}
+
+// Ausbullen abgebrochen: zurück zur unveränderten Aufstellung des Modus.
+function cameraBullOffCancelled(matchId) {
+  const setup = cameraSetup(matchId);
+  storage.set(CAMERA_BULL_KEY, null);
+  location.hash = setup ? routeHash("setup", setup.formId) : "#/start";
 }
 
 function setupAction(act, node) {
@@ -263,18 +324,20 @@ async function renderWin(id) {
       <div class="kpi"><b>${percent(w.doubleRate)}</b><span>Checkout-Quote${w.doubleAttempts ? ` (${w.doubleHits}/${w.doubleAttempts})` : ""}</span></div>
       <div class="kpi"><b>${w.darts ?? "–"}</b><span>Darts</span></div></div>` : "";
   const ended = state.status === "BEENDET";
-  const title = !ended ? "Spiel läuft noch" : w.draw ? "Unentschieden" : w.winner;
+  const aborted = state.status === "ABGEBROCHEN";
+  const title = aborted ? "Spiel abgebrochen" : !ended ? "Spiel läuft noch" : w.draw ? "Unentschieden" : w.winner;
   setHTML(view, `<section class="win" aria-labelledby="wn" data-match="${esc(id)}">${ended && !w.draw ? `<div class="check">${ico("check")}</div><div class="kicker">Gewinner</div>` : ""}
     <h1 class="name" id="wn" tabindex="-1">${esc(title ?? "")}</h1>
     ${x01 && w.checkout.length && w.winner ? `<p class="co">Checkout ${w.checkoutPoints ?? ""} · ${esc(w.checkout.join(" · "))}</p>` : ""}
     ${kpis}
     ${x01 ? `<p class="others">${w.others.map((o) => `${esc(o.name)}: noch ${esc(o.score)}`).join(" · ")}</p>`
       : finalTable(state, mode)}
-    <div class="acts">${!ended ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
+    <div class="acts">${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${S.rematch && ended ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
       <a class="btn big" href="#/start">Neues Spiel</a></div>
-    <p class="notice" id="win-notice" role="alert"></p></section>`);
+    <p class="notice" id="win-notice" role="alert"></p>
+    <p class="dim downloads">Herunterladen: <a href="/api/matches/${encodeURIComponent(id)}/report" download>Spielbericht (JSON)</a> · <a href="/api/matches/${encodeURIComponent(id)}/stats.csv" download>Statistik (CSV)</a></p></section>`);
   $("#wn").focus({ preventScroll: true });
 }
 
@@ -308,7 +371,7 @@ function route() {
   if (page === "spiel") return loadModes().then(() => { if (S.route.page === "spiel") game.enter(id); });
   if (page === "sieg") return done(renderWin(id));
   if (page === "profile") return done(renderProfiles(view, id, sub, { loadModes }));
-  if (page === "system") return done(system.render(id));
+  if (page === "system") return done(system.render(id, sub));
   if (page === "turnier") return done(tournaments.render(id));
 }
 

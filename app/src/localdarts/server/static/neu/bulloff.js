@@ -1,5 +1,6 @@
 /* U-Neu: Ausbullen ohne Kamera als eingeblendetes Blatt (gleiches Verfahren wie bull-off-ui.js der bisherigen
-   Oberfläche: nach Treffer oder nach Abstand, Gleichstand an der Spitze wird wiederholt). Ergebnis: Reihenfolge der IDs. */
+   Oberfläche: nach Treffer oder nach Abstand, Gleichstand an der Spitze wird wiederholt). Ergebnis: Reihenfolge der IDs,
+   "camera" für das Ausbullen mit Kamera (eigene Partie bull-off-v1, siehe main.js) oder null (abgebrochen). */
 import { bullStart, bullMethod, bullHit, bullDistance, bullRepeat, bullNextHit, bullRemaining, BULL_HITS } from "./model.js";
 import { $, esc, setHTML } from "./ui.js";
 
@@ -24,7 +25,8 @@ export function bullOffDialog(participants) {
       let buttons = "";
       if (s.phase === "choose") {
         prompt = "Wie wollt ihr ausbullen? Jeder wirft einen Dart auf das Bull.";
-        buttons = btn("method", "Nach Treffer", { id: "hit" }) + btn("method", "Nach Abstand", { id: "distance" });
+        buttons = btn("method", "Nach Treffer", { id: "hit" }) + btn("method", "Nach Abstand", { id: "distance" })
+          + btn("camera", "Mit Kamera messen", { disabled: participants.size < 2 });
       } else if (s.phase === "hit") {
         const id = bullNextHit(s);
         prompt = `Treffer für ${name(id)}`;
@@ -75,6 +77,7 @@ export function bullOffDialog(participants) {
       if (act === "tieok") { s = bullDistance(s, [...tiedSel]); tiedSel = null; }
       if (act === "repeat") s = bullRepeat(s);
       if (act === "apply") return done(s.order);
+      if (act === "camera") return done("camera");
       render();
     };
     $("#dlg-no").onclick = () => done(null);

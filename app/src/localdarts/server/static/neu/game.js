@@ -3,19 +3,20 @@
 import { boardMarkup, segmentAt, clickToBoard } from "../board.js";
 import { arcadeBoardMarkup } from "../modes/index.js";
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
-import { buildGameView, currentDarts, canEnterDarts, canCorrect, isEnded, dartPoint } from "./gameview.js";
+import { buildGameView, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
 import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fieldLabel } from "./fieldnav.js";
-import { modeSummary, modeRules, de1, markSymbol } from "./model.js";
+import { modeSummary, modeRules, de1, markSymbol, bullOffView } from "./model.js";
+import { rulesHelp } from "../modes/index.js";
 import { $, esc, setHTML, api, ico, toast, ask, uuid, rulesMarkup } from "./ui.js";
 
 const VIEWBOX = "-240 -240 480 480";
 const BOARD_EDGE_MM = 225;
 
-export function createGame({ view, onEnded, modeFor }) {
+export function createGame({ view, onEnded, modeFor, bullOff = null }) {
   const G = {
     active: false, matchId: null, state: null, primed: null, live: null, config: null, stats: null, statsKey: null,
     statsBusy: false, socket: null, timer: null, attempt: 0, sel: null, keys: keyEntryInit(), keyTimer: null,
-    inflight: new Set(), menuOpen: false, seen: new Set(), gv: null,
+    inflight: new Set(), menuOpen: false, seen: new Set(), gv: null, bullNotice: "",
   };
 
   /* Ein- und Austritt ----------------------------------------------------------------------------------------- */
@@ -24,7 +25,7 @@ export function createGame({ view, onEnded, modeFor }) {
   function enter(id) {
     leave();
     Object.assign(G, { active: true, matchId: id, state: null, live: null, config: null, stats: null, statsKey: null,
-      sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0 });
+      sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0, bullNotice: "", offline: false });
     view.className = "game";
     setHTML(view, `<div class="stage"><div class="game" id="g" data-match="${esc(id)}">
       <div class="topbar"><span class="label" id="g-label"></span><span class="throw" id="g-throw" aria-live="polite"></span>
@@ -35,6 +36,7 @@ export function createGame({ view, onEnded, modeFor }) {
         <div class="plist" id="g-players"></div>
         <div class="visit" id="g-visit"></div>
         <div id="g-co"></div>
+        <div id="g-bull"></div>
         <p class="hint" id="g-hint"></p>
       </section></div></div>`);
     $("#g-board").setAttribute("aria-label", "Dartboard. Feld antippen, um einen Dart einzutragen oder einen gewählten Dart zu korrigieren.");
@@ -86,7 +88,8 @@ export function createGame({ view, onEnded, modeFor }) {
       G.keys = keyEntryInit();
     }
     G.state = state;
-    if (state.status === "BEENDET") { onEnded(state.match_id); return; }
+    // Kamera-Ausbullen bleibt nach dem Ende in der Spielansicht: Rangliste, Korrektur, „Reihenfolge übernehmen“.
+    if (state.status === "BEENDET" && !state.presentation?.bull_off) { onEnded(state.match_id); return; }
     refreshStats();
     render();
   }
@@ -111,7 +114,7 @@ export function createGame({ view, onEnded, modeFor }) {
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(url);
     G.socket = ws;
-    ws.onopen = () => { if (G.socket === ws) G.attempt = 0; };
+    ws.onopen = () => { if (G.socket === ws) { G.attempt = 0; if (G.offline) { G.offline = false; render(); } } };
     ws.onmessage = (event) => {
       if (G.socket !== ws) return;
       let msg;
@@ -122,6 +125,7 @@ export function createGame({ view, onEnded, modeFor }) {
     ws.onclose = () => {
       if (G.socket !== ws) return;
       G.live = null;
+      G.offline = true;
       render();
       G.timer = setTimeout(async () => {
         if (G.socket !== ws) return;
@@ -165,7 +169,7 @@ export function createGame({ view, onEnded, modeFor }) {
     const pos = position ? { position } : {};
     if (G.sel) {
       const dart = currentDarts(st).find((d) => d.dart_id === G.sel.dartId);
-      if (!dart || !canCorrect(st)) { G.sel = null; render(); return; }
+      if (!dart || !canCorrectPosition(st)) { G.sel = null; render(); return; }
       G.sel = null;
       render();
       return send({ type: "correct_dart", dart_id: dart.dart_id, segment, base_revision: st.revision, ...pos }, `correct:${dart.dart_id}`);
@@ -188,6 +192,14 @@ export function createGame({ view, onEnded, modeFor }) {
     send({ type: "remove_dart", dart_id: last.dart_id, base_revision: st.revision }, `remove:${last.dart_id}`);
   }
 
+  // Entfernten Dart wiederherstellen bzw. Korrektur zurücksetzen (wie bisherige Oberfläche, gleiche Kommandos).
+  function editDart(type, dartId) {
+    const st = G.state;
+    if (!st || !dartId) return;
+    if (type === "reset_dart_correction") G.sel = null;
+    send({ type, dart_id: dartId, base_revision: st.revision }, `${type}:${dartId}`);
+  }
+
   function next() {
     const st = G.state;
     if (!st) return;
@@ -202,12 +214,44 @@ export function createGame({ view, onEnded, modeFor }) {
   }
 
   async function abort() {
+    if (G.state?.presentation?.bull_off) return cancelBullOff();
     if (!await ask("Spiel abbrechen?", "Der Spielstand wird als abgebrochen gespeichert.", "Spiel abbrechen", { danger: true })) return;
     if (await send({ type: "abort" }, "abort")) location.hash = "#/start";
   }
 
+  /* Kamera-Ausbullen: Übernehmen startet das eigentliche Spiel in der ermittelten Reihenfolge; Abbrechen beendet das
+     Ausbullen (falls noch offen) und führt zur Aufstellung zurück (wie bisherige Oberfläche). */
+  async function applyBullOff() {
+    const st = G.state;
+    if (!st?.presentation?.bull_off?.order?.length || !bullOff || G.inflight.size) return;
+    G.inflight.add("apply-bull-off");
+    G.bullNotice = "";
+    render();
+    try {
+      const message = await bullOff.apply(st);
+      if (G.matchId === st.match_id) G.bullNotice = message || "";
+    } catch { G.bullNotice = "Spielstart konnte nicht bestätigt werden. Bitte erneut versuchen."; }
+    finally {
+      G.inflight.delete("apply-bull-off");
+      render();
+    }
+  }
+
+  async function cancelBullOff() {
+    const st = G.state;
+    if (!st?.presentation?.bull_off || G.inflight.size) return;
+    if (!isEnded(st) && !await send({ type: "abort" }, "abort")) return;
+    if (G.matchId !== st.match_id) return;
+    if (bullOff) bullOff.cancelled(st.match_id); else location.hash = "#/start";
+  }
+
   async function showRules() {
     const mode = modeFor(G.state?.rules_version);
+    if (G.state?.presentation?.bull_off) {
+      const help = rulesHelp({ rules_version: "bull-off-v1" }, mode);
+      await ask(help.title, help.note, null, { body: rulesMarkup(help), cancel: "Schließen" });
+      return;
+    }
     const rules = mode ? modeRules(mode, G.config ?? {}) : { sections: [], example: [] };
     const body = rules.sections.length ? rulesMarkup(rules) : "<p>X01: Von der Startpunktzahl genau auf 0. Wer überwirft, dessen Aufnahme zählt nicht.</p>";
     await ask(mode?.name ?? "Regeln", "", null, { body, cancel: "Schließen" });
@@ -217,7 +261,7 @@ export function createGame({ view, onEnded, modeFor }) {
   function selectDart(index, stage = "field") {
     const darts = currentDarts(G.state);
     const dart = darts[index];
-    if (!dart || !canCorrect(G.state)) return;
+    if (!dart || !canCorrectPosition(G.state)) return;
     G.sel = { dartIndex: dart.slot - 1, dartId: dart.dart_id, stage, field: fieldFromSegment(dart.segment) };
     render();
   }
@@ -248,12 +292,16 @@ export function createGame({ view, onEnded, modeFor }) {
       if (G.sel?.dartIndex === index) { G.sel = null; render(); } else selectDart(currentDarts(G.state).findIndex((d) => d.slot === index + 1));
     }
     if (act === "undo") undo();
+    if (act === "restore") editDart("restore_dart", node.dataset.dart);
+    if (act === "reset") editDart("reset_dart_correction", node.dataset.dart);
     if (act === "next") next();
     if (act === "resume" || act === "pause") togglePause();
     if (act === "deselect") { G.sel = null; render(); }
     if (act === "home") location.hash = "#/start";
     if (act === "abort") abort();
     if (act === "rules") showRules();
+    if (act === "bull-apply") applyBullOff();
+    if (act === "bull-cancel") cancelBullOff();
   }
 
   function onKeyDown(event) {
@@ -274,7 +322,7 @@ export function createGame({ view, onEnded, modeFor }) {
         G.sel.field = moveField(G.sel.field, event.key);
         render();
       } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-        if (!darts.length || !canCorrect(G.state)) return;
+        if (!darts.length || !canCorrectPosition(G.state)) return;
         const current = G.sel ? darts.findIndex((d) => d.dart_id === G.sel.dartId) : -1;
         const index = current < 0 ? (event.key === "ArrowLeft" ? darts.length - 1 : 0)
           : Math.max(0, Math.min(darts.length - 1, current + (event.key === "ArrowRight" ? 1 : -1)));
@@ -331,12 +379,13 @@ export function createGame({ view, onEnded, modeFor }) {
     box.id = "g-menu-box";
     box.setAttribute("role", "menu");
     const ended = isEnded(st);
+    const bull = Boolean(st?.presentation?.bull_off);
     setHTML(box, `<button type="button" role="menuitem" data-g="undo" ${G.gv?.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
       <button type="button" role="menuitem" data-g="pause" ${!st || ended ? "disabled" : ""}>${ico(st?.mode === "PAUSE" ? "play" : "pause")} ${st?.mode === "PAUSE" ? "Fortsetzen" : "Pause"}</button>
       <button type="button" role="menuitem" data-g="rules">${ico("book")} Regeln</button>
-      <hr><a role="menuitem" href="/?match=${encodeURIComponent(G.matchId)}">${ico("gear")} Bisherige Oberfläche</a>
-      <a role="menuitem" href="#/start">${ico("home")} Startseite</a>
-      <button type="button" role="menuitem" data-g="abort" ${ended ? "disabled" : ""}>${ico("x")} Spiel abbrechen</button>`);
+      <a role="menuitem" href="#/system/service/${encodeURIComponent(G.matchId)}" data-g="service">${ico("gear")} Test &amp; Bestätigung</a>
+      <hr><a role="menuitem" href="#/start">${ico("home")} Startseite</a>
+      <button type="button" role="menuitem" data-g="abort" ${ended && !bull ? "disabled" : ""}>${ico("x")} ${bull ? "Ausbullen abbrechen" : "Spiel abbrechen"}</button>`);
     $(".topbar").append(box);
     $("#g-menu").setAttribute("aria-expanded", "true");
     box.querySelector("button:not([disabled]), a")?.focus();
@@ -368,7 +417,8 @@ export function createGame({ view, onEnded, modeFor }) {
     $("#g-throw").textContent = gv.throwLabel;
     const focusKey = document.activeElement?.dataset?.g ? `${document.activeElement.dataset.g}:${document.activeElement.dataset.i ?? ""}` : null;
 
-    const s = gv.status;
+    // Verbindung weg: Klartext statt stiller Anzeige (alter Stand bleibt sichtbar, Eingaben gehen nach Neuverbindung).
+    const s = G.offline && !G.sel ? { tone: "warn", text: "Verbindung zum Server unterbrochen.", detail: "Es wird automatisch neu verbunden.", action: null } : gv.status;
     const statusNode = $("#g-status");
     statusNode.className = `status${s?.tone === "warn" ? " warn" : ""}`;
     setHTML(statusNode, s ? `${ico(s.tone === "warn" ? "warn" : "info")}<span class="grow" id="g-status-text">${esc(s.text)}${s.detail ? `<small>${esc(s.detail)}</small>` : ""}</span>
@@ -391,20 +441,53 @@ export function createGame({ view, onEnded, modeFor }) {
       ? `<span class="dchip empty" aria-label="Dart ${slot.index + 1} offen">–</span>`
       : `<button type="button" class="dchip" data-g="chip" data-i="${slot.index}" aria-pressed="${G.sel?.dartIndex === slot.index}"
           aria-label="Dart ${slot.index + 1}: ${esc(slot.label)}. Zum Korrigieren antippen">${esc(slot.label)}</button>`).join("")
-      + `<span class="vsum" aria-label="Summe der Aufnahme">${gv.bust ? "Bust" : esc(gv.sum)}</span>
+      + `${gv.showSum ? `<span class="vsum" aria-label="Summe der Aufnahme">${gv.bust ? "Bust" : esc(gv.sum)}</span>` : ""}
       <div class="vacts"><button type="button" class="btn" data-g="undo" ${gv.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
-        <button type="button" class="btn" data-g="next" ${gv.canNext ? "" : "disabled"}>${ico("next")} Weiter</button></div>`);
+        <button type="button" class="btn" data-g="next" ${gv.canNext ? "" : "disabled"}>${ico("next")} Weiter</button></div>`
+      + extraActions(st, gv));
 
     setHTML($("#g-co"), gv.checkout ? `<div class="checkout"><small>${esc(gv.checkoutLabel)}</small><b>${esc(gv.checkout)}</b></div>` : "");
-    $("#g-hint").textContent = keyText || (currentDarts(st).length && canCorrect(st)
+    $("#g-hint").textContent = keyText || (currentDarts(st).length && canCorrectPosition(st)
       ? "Korrigieren: Dart antippen, dann richtiges Feld – oder Pfeiltasten und Enter."
       : canEnterDarts(st) ? "Eingabe: Feld im Board antippen oder Tastatur (z. B. T20, D16, B, M)." : "");
 
+    renderBull(st);
     renderBoard(st);
     if (focusKey) {
       const [g, i] = focusKey.split(":");
       $(`#g [data-g="${g}"]${i ? `[data-i="${i}"]` : ""}`)?.focus({ preventScroll: true });
     }
+  }
+
+  function extraActions(st, gv) {
+    const removed = (st.darts ?? []).filter((d) => d.visit_id === st.current_visit_id && d.removed);
+    const full = currentDarts(st).length >= gv.slots.length;
+    const selected = G.sel ? currentDarts(st).find((d) => d.dart_id === G.sel.dartId) : null;
+    const items = [];
+    if (selected?.corrected && canCorrect(st)) {
+      items.push(`<button type="button" class="btn ghost" data-g="reset" data-dart="${esc(selected.dart_id)}">${ico("undo")} Dart ${selected.slot}: Korrektur zurücksetzen</button>`);
+    }
+    if (canCorrect(st) && !full) {
+      for (const d of removed) items.push(`<button type="button" class="btn ghost" data-g="restore" data-dart="${esc(d.dart_id)}">${ico("repeat")} ${esc(fieldLabel(d.segment))} wiederherstellen</button>`);
+    }
+    return items.length ? `<div class="vextra">${items.join("")}</div>` : "";
+  }
+
+  function renderBull(st) {
+    const b = bullOffView(st);
+    $("#g").classList.toggle("bulloff", Boolean(b));
+    if (!b) { setHTML($("#g-bull"), ""); return; }
+    const busy = G.inflight.size > 0;
+    const canApply = b.done && bullOff?.canApply(st.match_id);
+    setHTML($("#g-bull"), `<section class="bullpanel" aria-labelledby="g-bull-h"><h2 id="g-bull-h">Ausbullen mit Kamera <span class="tag t-info">Vorschau</span></h2>
+      ${b.turn ? `<p class="bturn" id="g-bull-turn">${esc(b.turn)}</p>` : `<p class="bturn" id="g-bull-turn">Startreihenfolge ermittelt.</p>`}
+      ${b.distance ? `<p class="bdist" id="g-bull-dist">${esc(b.distance)}</p>` : ""}
+      ${b.ranking.length ? `<ol class="bull-order" id="g-bull-rank">${b.ranking.map((r) => `<li value="${r.rank}">${esc(r.text)}${r.tie ? " (Gleichstand)" : ""}</li>`).join("")}</ol>` : ""}
+      <p class="dim">Ein Dart je ${st.teams ? "Team" : "Spieler"}. Bull vor Outer Bull, danach zählt der Abstand. Gleichstand wirft nach. Vorschau – Messgenauigkeit noch nicht abgenommen (RULE-004).</p>
+      ${b.done && !canApply ? '<p class="notice">Die Spielaufstellung ist auf diesem Gerät nicht verfügbar. Bitte das Spiel neu einrichten.</p>' : ""}
+      <p class="notice" id="g-bull-notice" role="alert">${esc(G.bullNotice)}</p>
+      <div class="bull-acts">${canApply ? `<button type="button" class="btn primary" data-g="bull-apply" ${busy ? "disabled" : ""}>${ico("play")} Reihenfolge übernehmen und starten</button>` : ""}
+        <button type="button" class="btn" data-g="bull-cancel" ${busy ? "disabled" : ""}>${ico("x")} Ausbullen abbrechen</button></div></section>`);
   }
 
   function renderBoard(st) {

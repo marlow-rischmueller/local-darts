@@ -3,7 +3,14 @@
    #/profile/<id>     Profil mit allen Kennzahlen, Verlauf und Head-to-Head gegen einen wählbaren Gegner */
 import { PERIODS, periodParam, metricText, compareRows, durationText, routeHash } from "./model.js";
 import { lineChart, EMPTY_TEXT } from "./chart.js";
-import { $, esc, setHTML, api, head } from "./ui.js";
+import { $, esc, setHTML, api, head, ask } from "./ui.js";
+
+const PROFILE_MESSAGES = {
+  profile_name_taken: "Dieser Profilname ist bereits vergeben.",
+  profile_not_found: "Dieses Profil ist nicht mehr vorhanden.",
+};
+const profileError = (r) => (r.code === 0 ? "Keine Verbindung zum Server."
+  : PROFILE_MESSAGES[r.data?.detail] || "Profil konnte nicht gespeichert werden. Bitte die Eingaben prüfen.");
 
 // Auswahl bleibt beim Wechsel zwischen Profilseiten erhalten (Sitzung).
 const P = { period: "all", compare: new Set(), opponent: null };
@@ -80,10 +87,12 @@ function compareMarkup(c) {
 
 export async function renderProfiles(view, id, _sub, { loadModes }) {
   setHTML(view, `<div class="page">${head("Profile & Statistik")}<p class="dim">Lade …</p></div>`);
-  const [r] = await Promise.all([api("GET", "/api/profiles"), loadModes()]);
+  const [r] = await Promise.all([api("GET", "/api/profiles?include_archived=true"), loadModes()]);
   const page = $(".page", view);
   if (!page) return;
-  const profiles = r.code === 200 ? r.data.profiles : [];
+  const all = r.code === 200 ? r.data.profiles : [];
+  const archived = all.filter((p) => p.archived);
+  const profiles = all.filter((p) => !p.archived);
   const current = profiles.find((p) => p.profile_id === id) ?? null;
   const others = profiles.filter((p) => p.profile_id !== id);
   if (current && !others.some((p) => p.profile_id === P.opponent)) P.opponent = others[0]?.profile_id ?? null;
@@ -91,9 +100,18 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
 
   const list = `<nav class="card plist-nav" aria-label="Profile"><h2>Profile</h2>${profiles.length ? profiles.map((p) => `<a class="plink" href="${routeHash("profile", p.profile_id)}"
       ${p.profile_id === id ? 'aria-current="page"' : ""}><span class="avatar" aria-hidden="true">${esc(p.name.slice(0, 1).toUpperCase())}</span><b>${esc(p.name)}</b></a>`).join("")
-    : '<p class="empty">Noch keine Profile. Profile lassen sich vorerst in der bisherigen Oberfläche anlegen.</p>'}</nav>`;
+    : '<p class="empty">Noch keine Profile.</p>'}
+    <form class="pnew mt" id="profile-new"><input class="input" name="name" maxlength="64" placeholder="Name" aria-label="Name des neuen Profils" autocomplete="off" required>
+      <button type="submit" class="btn">+ Profil anlegen</button></form><p class="notice" id="profile-msg" role="alert"></p>
+    ${archived.length ? `<details class="mt" id="profile-archived"><summary>Archiviert (${archived.length})</summary><ul class="list">${archived.map((p) => `<li><span>${esc(p.name)}</span>
+      <button type="button" class="btn" data-unarchive="${esc(p.profile_id)}">Wiederherstellen</button></li>`).join("")}</ul></details>` : ""}</nav>`;
   const detail = current
-    ? `<section class="card" aria-labelledby="pn" data-profile="${esc(current.profile_id)}"><h2 id="pn">${esc(current.name)}</h2>${periodSeg("profile")}
+    ? `<section class="card" aria-labelledby="pn" data-profile="${esc(current.profile_id)}"><h2 id="pn">${esc(current.name)}</h2>
+        <details class="pedit"><summary>Profil bearbeiten</summary><form id="profile-rename" class="pnew mt">
+          <input class="input" name="name" maxlength="64" value="${esc(current.name)}" aria-label="Neuer Name" autocomplete="off" required>
+          <button type="submit" class="btn">Umbenennen</button><button type="button" class="btn danger" data-archive="${esc(current.profile_id)}">Archivieren</button></form>
+          <p class="dim">Archivierte Profile erscheinen nicht mehr in der Auswahl; Statistik und Spiele bleiben erhalten.</p></details>
+        ${periodSeg("profile")}
         <div id="profile-stats"><p class="dim mt">Lade Statistik …</p></div></section>
       <section class="card" aria-labelledby="hh"><h2 id="hh">Head-to-Head</h2>${others.length
         ? `<div class="seg" role="group" aria-label="Gegner">${others.map((p) => `<button type="button" data-opponent="${esc(p.profile_id)}" aria-pressed="${p.profile_id === P.opponent}">gegen ${esc(p.name)}</button>`).join("")}</div>
@@ -101,7 +119,9 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
     : `<section class="card" aria-labelledby="vg"><h2 id="vg">Vergleich</h2>
         <p class="dim">Spieler wählen (2 bis 8). Einzelstatistik: Profil links antippen.</p>
         <div class="chips" role="group" aria-label="Spieler für Vergleich">${profiles.map((p) => `<button type="button" class="chip" data-compare="${esc(p.profile_id)}" aria-pressed="${P.compare.has(p.profile_id)}">${esc(p.name)}</button>`).join("")}</div>
-        <div class="mt">${periodSeg("compare")}</div><div id="compare" class="mt"></div></section>`;
+        <div class="mt">${periodSeg("compare")}</div><div id="compare" class="mt"></div></section>
+      <section class="card" aria-labelledby="sv"><details id="history"><summary><h2 id="sv" class="inline">Spielverlauf</h2></summary>
+        <ul class="list mt" id="history-list"><li class="dim">Lade …</li></ul></details></section>`;
   setHTML(page, `${head(current ? current.name : "Profile & Statistik")}<div class="prof">${list}<div class="pdetail">${detail}</div></div>`);
 
   const loadProfile = async () => {
@@ -124,8 +144,53 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
     if ($("#compare") === box) setHTML(box, s.code === 200 ? compareMarkup(s.data) : '<p class="notice">Vergleich konnte nicht geladen werden.</p>');
   };
   const reload = () => (current ? Promise.all([loadProfile(), loadH2H()]) : loadCompare());
+  // Spielverlauf wie bisherige Oberfläche: abgeschlossene Spiele, neueste zuerst; Ergebnisseite je Spiel.
+  const loadHistory = async () => {
+    const box = $("#history-list");
+    if (!box || box.dataset.loaded) return;
+    box.dataset.loaded = "1";
+    const res = await api("GET", "/api/matches", undefined, 20000);
+    if ($("#history-list") !== box) return;
+    const games = res.code === 200 ? res.data.matches.filter((m) => ["BEENDET", "ABGEBROCHEN"].includes(m.status)).reverse().slice(0, 50) : null;
+    setHTML(box, games === null ? '<li class="notice">Spielverlauf konnte nicht geladen werden.</li>'
+      : games.length ? games.map((m) => `<li><a href="${routeHash("sieg", m.match_id)}">${esc(m.players.join(" · "))}</a>
+        <span class="dim">${m.status === "BEENDET" ? "Beendet" : "Abgebrochen"}</span></li>`).join("") : '<li class="dim">Noch keine abgeschlossenen Spiele.</li>');
+  };
+  $("#history")?.addEventListener("toggle", (e) => { if (e.target.open) loadHistory(); });
 
-  page.addEventListener("click", (event) => {
+  const msg = (text) => { const n = $("#profile-msg"); if (n) n.textContent = text; };
+  const save = async (path, method, body) => {
+    const res = await api(method, path, body);
+    if (res.code === 200 || res.code === 201) return res.data;
+    msg(profileError(res));
+    return null;
+  };
+  page.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const name = form.elements.namedItem("name").value.trim();
+    if (!name) return;
+    if (form.id === "profile-new") {
+      const row = await save("/api/profiles", "POST", { name });
+      if (row) location.hash = routeHash("profile", row.profile_id);
+    } else if (form.id === "profile-rename" && current) {
+      const row = await save(`/api/profiles/${q(current.profile_id)}`, "PATCH", { name });
+      if (row) renderProfiles(view, id, _sub, { loadModes });
+    }
+  });
+
+  page.addEventListener("click", async (event) => {
+    const arch = event.target.closest("[data-archive]");
+    const unarch = event.target.closest("[data-unarchive]");
+    if (arch && current) {
+      if (!await ask("Profil archivieren?", `„${current.name}“ erscheint nicht mehr in der Auswahl. Statistik und Spiele bleiben erhalten; Wiederherstellen ist jederzeit möglich.`, "Archivieren", { danger: true })) return;
+      if (await save(`/api/profiles/${q(current.profile_id)}`, "PATCH", { archived: true })) location.hash = routeHash("profile");
+      return;
+    }
+    if (unarch) {
+      if (await save(`/api/profiles/${q(unarch.dataset.unarchive)}`, "PATCH", { archived: false })) location.hash = routeHash("profile", unarch.dataset.unarchive);
+      return;
+    }
     const period = event.target.closest("[data-period]");
     const opp = event.target.closest("[data-opponent]");
     const cmp = event.target.closest("[data-compare]");

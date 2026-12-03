@@ -6,6 +6,7 @@ import {
   calibrationJobView,
 } from "../logic.js";
 import { $, esc, setHTML, api, ico, toast, ask, head } from "./ui.js";
+import { createConfirm } from "./confirm.js";
 
 const POLL_MS = { kameras: 2000, kalibrierung: 1000 };
 
@@ -17,15 +18,17 @@ export function createSystem({ view }) {
   let pending = false;      // laufende Anfrage (Sicherung, Kalibrierauftrag, Einstellung)
   let calibrationError = "";
   let token = 0;            // verwirft Antworten, die nach einem Seitenwechsel eintreffen
+  const confirm = createConfirm();
 
   function leave() {
     clearTimeout(timer);
     timer = null;
     tab = null;
     token += 1;
+    confirm.unmount();
   }
 
-  async function render(id) {
+  async function render(id, sub = null) {
     leave();
     tab = systemTab(id);
     const mine = token;
@@ -33,7 +36,7 @@ export function createSystem({ view }) {
       `<a href="${routeHash("system", k)}" ${k === tab ? 'aria-current="page"' : ""}>${esc(t)}</a>`).join("")}</nav>`;
     setHTML(view, `<div class="page sys" data-system="${tab}">${head("System")}${nav}<div id="sys-body">${skeleton(tab)}</div></div>`);
     if (tab === "sicherungen") return loadBackups(mine);
-    if (tab === "service") return loadDiagnostic(mine, "GET");
+    if (tab === "service") return Promise.all([loadDiagnostic(mine, "GET"), loadConfirm(mine, sub)]);
     if (tab === "kameras" || tab === "kalibrierung") return poll(mine);
   }
 
@@ -76,11 +79,11 @@ export function createSystem({ view }) {
           <div id="snapshots" class="snapshots" aria-label="Kamerabilder"></div></div>`;
     }
     if (t === "service") {
-      return `<div class="card"><h2>Diagnoseaufnahmen</h2>
+      return `<div id="cf-host"><div class="card"><h2>Bestätigungsmodus</h2><p class="dim">Lade …</p></div></div>
+        <div class="card"><h2>Diagnoseaufnahmen</h2>
           <label class="switch"><input type="checkbox" id="diag" disabled> Kamerabilder je Wurf für die Auswertung speichern</label>
           <p id="diag-hint" class="dim mt"></p></div>
-        <div class="card"><h2>Weitere Werkzeuge</h2><p class="dim">Bestätigungsmodus, Diagnose und Testspiele stehen in der bisherigen Oberfläche bereit.</p>
-          <p class="mt"><a class="btn" href="/">Bisherige Oberfläche öffnen</a></p></div>`;
+        <p class="dim fallback">Rückfall: <a href="/" id="old-ui">bisherige Oberfläche</a></p>`;
     }
     return `<div class="card"><h2>LocalDarts beenden</h2><p class="dim">Laufende Spiele sind gespeichert und lassen sich nach dem Neustart fortsetzen.</p>
       <p class="mt"><button type="button" class="btn danger" data-act="quit">${ico("power")} LocalDarts beenden</button></p></div>`;
@@ -216,6 +219,16 @@ export function createSystem({ view }) {
         : `<p class="dim">${esc(cam?.reason || "Kein aktuelles Bild")}</p>`}</figure>`).join(""));
   }
 
+  /* Service: Bestätigungsmodus und Testspiel für das gewählte (sonst einzige laufende) Spiel ------------------- */
+  async function loadConfirm(mine, matchId) {
+    const r = await api("GET", "/api/matches?unfinished=true");
+    if (mine !== token) return;
+    const running = r.code === 200 ? r.data.matches : [];
+    const id = matchId ?? (running.length === 1 ? running[0].match_id : null);
+    setHTML($("#cf-host"), confirm.markup(id, running));
+    confirm.mount(id);
+  }
+
   /* Service: Diagnoseaufnahmen ------------------------------------------------------------------------------------ */
   async function loadDiagnostic(mine, method, body) {
     const input = $("#diag");
@@ -239,6 +252,7 @@ export function createSystem({ view }) {
   }
 
   async function action(act, node) {
+    if (act.startsWith("cf-")) return confirm.action(act, node);
     if (act === "backup-now") return backupNow(node);
     if (act === "snapshot") return snapshot(node);
     if (act.startsWith("cal-")) return calibrate(act);
@@ -250,6 +264,7 @@ export function createSystem({ view }) {
   }
 
   function change(node) {
+    if (tab === "service" && confirm.change(node)) return;
     if (tab === "service" && node.id === "diag" && !pending) loadDiagnostic(token, "PUT", { diagnostic_captures: node.checked });
   }
 
