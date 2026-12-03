@@ -770,9 +770,10 @@ function render() {
     }
     card.append(head);
     const detail = vm.presentation.cards?.[p.name]?.detail;
+    const start = Object.hasOwn(app.state.start_scores ?? {}, p.name) ? app.state.start_scores[p.name] : undefined;
     const detailClass = vm.presentation.wrap_card_detail ? "legs wrap" : "legs";
-    if (!bull) card.append(el("div", "rest", String(p.rest)),
-      el("div", detailClass, [detail, p.average || "Ø –"].filter(Boolean).join(" · ")));
+    if (!bull) card.append(el("div", p.rest >= 10000 ? "rest wide" : "rest", String(p.rest)),
+      el("div", detailClass, [start === undefined ? "" : `Startwert ${start}`, detail, p.average || "Ø –"].filter(Boolean).join(" · ")));
     if (p.active && vm.checkout) {
       const label = vm.presentation.goal_label;
       const hint = el("div", "checkout", label ? `${label}: ${vm.checkout.text}` : vm.checkout.text);

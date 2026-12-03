@@ -1,4 +1,5 @@
 import { buildModeRules, readRules, syncModeRules } from "./profiles_ui.js";
+import { parseStartScore, START_SCORE_MIN, START_SCORE_MAX, START_SCORE_ERROR } from "./modes/x01.js";
 
 const ROOT = "/api/tournaments";
 const PANELS = ["tournament-library", "tournament-form", "tournament-bracket"];
@@ -119,9 +120,19 @@ export function createTournamentUI({ $, api, el, show, showOverview, enterMatch,
       guest.maxLength = 64;
       guest.placeholder = "Gastname";
       guest.setAttribute("aria-label", `Gastname Teilnehmer ${slot}`);
+      const startLabel = el("label", "", "Startwert");
+      const start = el("input");
+      start.type = "number";
+      start.inputMode = "numeric";
+      start.min = START_SCORE_MIN;
+      start.max = START_SCORE_MAX;
+      start.placeholder = "Gemeinsamer Startwert";
+      start.className = "tournament-start-score";
+      start.setAttribute("aria-label", `Startwert Teilnehmer ${slot}`);
+      startLabel.append(start);
       choice.addEventListener("change", syncLineup);
       label.append(choice);
-      box.append(label, guest);
+      box.append(label, guest, startLabel);
       $("tournament-lineup").append(box);
     }
     syncLineup();
@@ -136,6 +147,9 @@ export function createTournamentUI({ $, api, el, show, showOverview, enterMatch,
       guest.hidden = Boolean(choice.value);
       guest.required = !box.hidden && !guest.hidden;
       guest.disabled = box.hidden || guest.hidden;
+      const start = box.querySelector(".tournament-start-score");
+      start.parentElement.hidden = form.elements.rules_version.value !== "x01-v1";
+      start.disabled = start.parentElement.hidden || box.hidden;
     });
   }
 
@@ -188,14 +202,22 @@ export function createTournamentUI({ $, api, el, show, showOverview, enterMatch,
     const button = $("tournament-create");
     if (button.disabled) return;
     const request = navigation;
+    const rules = readRules(form);
+    const starts = [...form.querySelectorAll(".tournament-start-score:not(:disabled)")];
+    if (rules.start_score === null || starts.some((input) => input.value && parseStartScore(input.value) === null)) {
+      return message(START_SCORE_ERROR);
+    }
     const participants = [...$("tournament-lineup").querySelectorAll(".tournament-place:not([hidden])")].map((row) => {
       const profile = row.querySelector("select").value;
-      return profile ? { profile_id: profile } : { guest_name: row.querySelector("input").value.trim() };
+      const place = profile ? { profile_id: profile } : { guest_name: row.querySelector("input").value.trim() };
+      const start = row.querySelector(".tournament-start-score");
+      if (!start.disabled && start.value) place.start_score = parseStartScore(start.value);
+      return place;
     });
     button.disabled = true;
     message("");
     try {
-      const result = await api("POST", ROOT, { participants, seeding: form.elements.seeding.value, rules: readRules(form) });
+      const result = await api("POST", ROOT, { participants, seeding: form.elements.seeding.value, rules });
       if (request !== navigation) return;
       if (result.code === 201) open(result.data.tournament_id);
       else if (result.data?.detail === "duplicate_players") message("Jeder Teilnehmer braucht einen eigenen Namen.");
@@ -286,7 +308,7 @@ export function createTournamentUI({ $, api, el, show, showOverview, enterMatch,
     });
     $("tournament-new").addEventListener("click", openForm);
     form.elements.count.addEventListener("change", syncLineup);
-    form.elements.rules_version.addEventListener("change", () => syncModeRules(form));
+    form.elements.rules_version.addEventListener("change", () => { syncModeRules(form); syncLineup(); });
     form.addEventListener("submit", save);
     $("tournament-next").addEventListener("click", () => play(false));
     $("tournament-resume").addEventListener("click", () => play(true));
