@@ -3,7 +3,10 @@ import { openBullOff } from "./bull-off-ui.js";
 import { moveEntry, syncOrder } from "./start-order.js";
 import { createProfileStatsUI } from "./profile_stats_ui.js";
 import { modeLabel } from "./modes/index.js";
-import { legacySummary, readLegacyRules, writeLegacyRules } from "./modes/x01.js";
+import {
+  legacySummary, readLegacyRules, writeLegacyRules, parseStartScore, startScoreOverrides,
+  START_SCORES, START_SCORE_MIN, START_SCORE_MAX, START_SCORE_ERROR,
+} from "./modes/x01.js";
 
 // F3.11 C: Plätze 1–4 stehen fest im Formular, weitere entstehen über „Spieler hinzufügen“ bis zur Modus-Höchstzahl.
 const FIXED_SLOTS = 4;
@@ -77,7 +80,8 @@ export function readRules(form) {
   return {
     rules_version: version,
     ...Object.fromEntries(current.controls.map(({ spec, input }) => [
-      spec.name, spec.type === "integer" ? Number(input.value) : input.value,
+      spec.name, spec.name === "start_score" ? parseStartScore(input.value)
+        : spec.type === "integer" ? Number(input.value) : input.value,
     ])),
   };
 }
@@ -139,6 +143,22 @@ export function buildModeRules(form, prefix, container, modes, defaultMode, el) 
       group.append(label);
       return { spec, input };
     });
+    if (mode.form_id === "x01") {
+      const { input } = controls.find(({ spec }) => spec.name === "start_score");
+      const quick = el("div", "segments start-score-choices");
+      quick.setAttribute("role", "group");
+      quick.setAttribute("aria-label", "Startwert-Schnellwahl");
+      for (const score of START_SCORES) {
+        const button = el("button", "", String(score));
+        button.type = "button";
+        button.addEventListener("click", () => {
+          input.value = score;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        quick.append(button);
+      }
+      input.parentElement.after(quick);
+    }
     groups.set(mode.rules_version, { group, controls });
   }
   container.replaceChildren(...[...groups.values()].map(({ group }) => group));
@@ -240,6 +260,18 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     refreshChoices(values.slice(0, slotCount));
   }
 
+  const handicap = new Map();
+  const teamHandicap = new Map();
+  const handicapKeys = (places, teams) => teams ? teams.map(({ name }) => name) : places.map(({ slot }) => slot);
+
+  function restoreHandicap(places, teams, scores) {
+    handicap.clear();
+    teamHandicap.clear();
+    if (!scores) return;
+    const values = teams ? teamHandicap : handicap;
+    handicapKeys(places, teams).forEach((key, index) => values.set(key, scores[index]));
+  }
+
   // Platz entfernen: nachfolgende Plätze rücken auf, der letzte Platz entfällt.
   function removeSlot(slot) {
     const values = allSlots().map((i) => choice(i).value);
@@ -247,7 +279,9 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
       guest(i).value = guest(i + 1).value;
       teamChoice(i).value = teamChoice(i + 1).value;
       if (savedGuests.has(i + 1)) savedGuests.set(i, savedGuests.get(i + 1)); else savedGuests.delete(i);
+      if (handicap.has(i + 1)) handicap.set(i, handicap.get(i + 1)); else handicap.delete(i);
     }
+    handicap.delete(slotCount);
     values.splice(slot - 1, 1);
     values.push("");
     refreshChoices(values);
@@ -537,11 +571,35 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
       ]));
   }
 
+  function syncHandicap(lineup) {
+    const details = $("start-handicap");
+    const current = orderMode() === "x01-v1" ? orderEntries(lineup) : new Map();
+    details.hidden = !current.size;
+    const values = lineup.teams ? teamHandicap : handicap;
+    const common = current.size ? readRules(startForm).start_score : null;
+    $("start-handicap-fields").replaceChildren(...Array.from(current, ([key, name]) => {
+      const label = el("label");
+      const input = el("input");
+      input.type = "number";
+      input.inputMode = "numeric";
+      input.min = START_SCORE_MIN;
+      input.max = START_SCORE_MAX;
+      input.step = 1;
+      input.setAttribute("data-handicap-slot", key);
+      input.value = values.get(key) ?? "";
+      input.placeholder = common ?? "501";
+      input.addEventListener("input", () => values.set(key, input.validity.badInput ? "?" : input.value));
+      label.replaceChildren(el("span", "", name), input);
+      return label;
+    }));
+  }
+
   function syncOrderChoices() {
     const method = orderMethod();
     orderChoice.value = method;
     syncSegments(orderChoice);
     const lineup = selectedLineup();
+    syncHandicap(lineup);
     if (bullOff && bullOff.lineup !== JSON.stringify(lineup)) bullOff = null;
     show($("bull-off-summary"), method === "bull" && bullOff ? bullOff.summary : "");
     orderList.hidden = method !== "manual";
@@ -650,6 +708,8 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     const teams = config.teams?.map(({ name, players }) => ({
       name, players: players.map((player) => config.players.indexOf(player) + 1),
     }));
+    restoreHandicap(places, teams, config.start_scores);
+    syncHandicap({ places, teams });
     return { places, teams };
   }
 
@@ -708,8 +768,12 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     const names = new Map(config.data.players.map((name, index) => [name, slots[index]]));
     const ordered = orderBullOffLineup({ places: body.lineup, teams: body.teams },
       body.teams ? order : order.map((name) => names.get(name)));
+    const originalKeys = handicapKeys(body.lineup, body.teams);
+    const scores = body.start_scores && handicapKeys(ordered.places, ordered.teams).map((key) =>
+      body.start_scores[originalKeys.indexOf(key)]);
     const result = await createWithReplacement({
       ...body, match_id: targetId,
+      ...(scores ? { start_scores: scores } : {}),
       lineup: body.teams ? ordered.places : ordered.places.map((place, index) => ({ ...place, slot: slots[index] })),
       ...(ordered.teams ? { teams: ordered.teams } : {}),
       bull_off_result: { match_id: state.match_id, revision: state.revision },
@@ -730,6 +794,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     rememberCameraSetup(null);
     await Promise.all([loadModes(), loadCatalog()]);
     const { lineup, teams } = setup.body;
+    restoreHandicap(lineup, teams, setup.body.start_scores);
     const players = new Map(lineup.map((place) => [place.slot, place]));
     savedGuests.clear();
     teamMode.checked = Boolean(teams);
@@ -765,6 +830,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
         lineup = places;
         rules = readRules(startForm);
       }
+      if (rules.rules_version === "x01-v1" && rules.start_score === null) return startNotice(START_SCORE_ERROR);
       const method = mode === "last" ? "added" : orderMethod();
       let order;
       if (method === "manual") order = manualOrder;
@@ -812,6 +878,15 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
         ...rules, lineup, use_profile_prefs: mode === "preferred",
         ...(teams ? { teams } : {}),
       };
+      if (rules.rules_version === "x01-v1") {
+        const values = teams ? teamHandicap : handicap;
+        try {
+          const scores = startScoreOverrides(handicapKeys(places, teams).map((key) => values.get(key)), rules.start_score);
+          if (scores) body.start_scores = scores;
+        } catch {
+          return startNotice(START_SCORE_ERROR);
+        }
+      }
       const camera = order === CAMERA_BULL_OFF;
       const result = await createWithReplacement(camera ? cameraMatchBody(body) : body);
       if (!result) {
@@ -886,12 +961,16 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
       const slot = allSlots().find((i) => event.target === choice(i));
       if (slot) {
         savedGuests.delete(slot);
+        handicap.delete(slot);
         showSlotError(slot);
         startNotice("");
         syncChoices();
       }
     });
     startForm.addEventListener("input", (event) => {
+      if (event.target.name === "start_score") {
+        for (const input of $("start-handicap-fields").querySelectorAll("input")) input.placeholder = event.target.value;
+      }
       const slot = allSlots().find((i) => event.target === guest(i));
       if (slot) {
         savedGuests.delete(slot);

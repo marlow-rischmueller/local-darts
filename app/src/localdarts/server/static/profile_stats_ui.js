@@ -1,4 +1,5 @@
 import { modeLabel } from "./modes/index.js";
+import { X01_STATS_SCOPE } from "./modes/x01.js";
 
 const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 2 });
@@ -293,6 +294,7 @@ export function createProfileStatsUI({ $, api, el, show, loadModes, modes }) {
       renderHistory(data, catalog);
       return;
     }
+    if (mode.value === "all" || mode.value === "x01-v1") content.append(el("p", "dim", X01_STATS_SCOPE));
     if (!data.totals.matches) {
       status("Keine beendeten Partien für diese Auswahl.");
       return;

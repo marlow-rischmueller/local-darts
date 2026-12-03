@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as logic from "../../src/localdarts/server/static/logic.js";
+import { START_SCORE_MIN, START_SCORE_MAX } from "../../src/localdarts/server/static/modes/x01.js";
 
 const {
   rulesHelp, START_SCORES, IN_RULES, OUT_RULES, DISPLAY_DEFAULTS, parseDisplayOptions, displayPlan,
@@ -21,14 +22,16 @@ const cfg = (start_score, in_rule, out_rule, legs = 1, sets = 1) => ({
 });
 
 test("Optionslisten der Hilfe entsprechen dem Startformular", () => {
-  assert.deepEqual(START_SCORES.map(String), selectValues("start_score"));
+  const start = /<input name="start_score" type="number" min="(\d+)" max="(\d+)" step="1" value="(\d+)"/.exec(html);
+  assert.deepEqual(start.slice(1).map(Number), [START_SCORE_MIN, START_SCORE_MAX, 501]);
+  assert.deepEqual(START_SCORES, [301, 501, 701]);
   assert.deepEqual(Object.keys(IN_RULES), selectValues("in_rule"));
   assert.deepEqual(Object.keys(OUT_RULES), selectValues("out_rule"));
 });
 
 test("rulesHelp liefert für jede Kombination der Formularoptionen Text und Rechenbeispiel", () => {
   let count = 0;
-  for (const start of selectValues("start_score").map(Number)) {
+  for (const start of START_SCORES) {
     for (const inRule of selectValues("in_rule")) {
       for (const outRule of selectValues("out_rule")) {
         const help = rulesHelp(cfg(start, inRule, outRule));
@@ -78,7 +81,7 @@ test("Bust-Regel nennt Rest 1 nur bei Double/Master Out", () => {
 });
 
 test("unbekannte oder ungültige Konfiguration liefert allgemeine Hilfe mit allen Varianten", () => {
-  for (const bad of [null, undefined, {}, cfg(500, "STRAIGHT", "DOUBLE"), cfg(501, "X", "DOUBLE"), "text"]) {
+  for (const bad of [null, undefined, {}, cfg(100002, "STRAIGHT", "DOUBLE"), cfg(501, "X", "DOUBLE"), "text"]) {
     const help = rulesHelp(bad);
     assert.equal(help.known, false);
     const text = help.sections.map((s) => s.text).join("\n");
