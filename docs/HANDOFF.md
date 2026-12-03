@@ -690,3 +690,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.12c Meilensteine Codex `01a23da0-b292-7813-9d4e-20ca8ea0e1d6` (nach 5h-Limit resume 22:47; `08bd7d7`..`0cc1f5f`), Manager-Diff + Messung
   live() warm 20 ms bei 16×1000 Partien, Merge `d833a0b`. E-141: MODE-008 per Regelblatt-Entwürfen erfüllt. Nächstes: Gesamtprüfung (App, Node,
   Vision mit Echtdaten/LIVE501, seriell).
+- Gesamtprüfung `7fe15b3`: App 3486/6 Skip/0 rot, Node 621/621. Vision-Lauf 1 durch Speicherschutz abgebrochen (00:0x, Stelle unbekannt) → einmal allein mit -v neu (`.local/verify-gesamt/vision2.txt`).
