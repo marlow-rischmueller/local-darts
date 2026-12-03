@@ -30,12 +30,13 @@ from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
+from localdarts.storage import backup as storage_backup
 from localdarts.storage.ghosts import NoMatchingGhostLeg
 from localdarts.storage.profiles import DuplicatePlayers, ProfileError, ProfileSlotError
 from localdarts.storage.tournaments import TOURNAMENT_MODES, TournamentMatch, pairing_config
 
 from .hub import Hub, Subscription
-from .backups import CHECK_INTERVAL_S, Backups
+from .backups import CHECK_INTERVAL_S, BackupBusy, Backups
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
 from .data_dir_lock import lock_data_dir
 from .exports import Exports
@@ -620,6 +621,28 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.get("/api/backups")
     def backups_status() -> dict:
         return {"generations": backups.listing(), "restore_command": backups.restore_command()}
+
+    @app.post("/api/backups/now", status_code=201)
+    def backup_now() -> JSONResponse:
+        # F1: löst die bestehende Sicherungslogik aus (Backups.run_now); Antworten ohne Pfade.
+        try:
+            result = backups.run_now()
+        except BackupBusy:
+            return JSONResponse({"detail": "backup_running",
+                                 "message": "Eine Sicherung läuft bereits. Bitte kurz warten."}, 409)
+        except storage_backup.BackupCancelled:
+            return JSONResponse({"detail": "backup_cancelled", "message": "LocalDarts wird beendet."}, 503)
+        except storage_backup.BackupError as exc:
+            if str(exc).startswith("Zu wenig freier Platz"):
+                return JSONResponse({"detail": "backup_no_space",
+                                     "message": "Zu wenig freier Speicherplatz für eine Sicherung."}, 507)
+            return JSONResponse({"detail": "backup_failed",
+                                 "message": "Sicherung fehlgeschlagen. Details im Serverprotokoll."}, 503)
+        except Exception:  # noqa: BLE001 – Fehler ist protokolliert und in /api/health sichtbar
+            return JSONResponse({"detail": "backup_failed",
+                                 "message": "Sicherung fehlgeschlagen. Details im Serverprotokoll."}, 503)
+        return JSONResponse({"name": result.path.name, "reason": "manual", "status": "verified",
+                             "created_at": result.created_at.isoformat()}, 201)
 
     @app.get("/api/matches")
     def list_matches(unfinished: bool = False) -> dict:
