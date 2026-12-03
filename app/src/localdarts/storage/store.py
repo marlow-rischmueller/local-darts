@@ -308,6 +308,24 @@ class _MatchReader:
                           " AND json_extract(e.data_json, '$.rules_version') IS NOT ? ORDER BY m.rowid",
                           (profile_id, BULL_OFF))
 
+    def competitive_x01_versions(self) -> list[tuple[str, int]]:
+        """Kandidaten mit vollständiger Profilbesetzung und ohne Testmodus."""
+        return self._read("""
+            SELECT m.match_id, (SELECT MAX(seq) FROM events WHERE match_id=m.match_id)
+            FROM matches AS m
+            CROSS JOIN events AS e ON e.match_id=m.match_id AND e.seq=1
+            WHERE COALESCE(json_extract(e.data_json, '$.rules_version'), ?) = ?
+              AND json_array_length(e.data_json, '$.players') >= 2
+              AND json_type(e.data_json, '$.profiles') = 'object'
+              AND NOT EXISTS (SELECT 1 FROM json_each(e.data_json, '$.profiles') WHERE value IS NULL)
+              AND NOT EXISTS (
+                  SELECT 1 FROM annotations AS a
+                  WHERE a.match_id=m.match_id AND a.kind='session_meta'
+                    AND json_extract(a.data_json, '$.confirmation_mode') = 1
+              )
+            ORDER BY m.rowid
+            """, (DEFAULT_MODE, DEFAULT_MODE))
+
     def recent_terminal_profile_matches(self, profile_id: str, limit: int) -> list[tuple[str, str]]:
         return self._read(profiles.MATCH_LINKS + """
             AND json_extract(e.data_json, '$.rules_version') IS NOT ?
