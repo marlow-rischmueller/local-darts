@@ -598,3 +598,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   behoben `5b81fdb`), Node 595, Browser product/bull_off/neu4 29 grün, `.local/verify-r/`.
 - Laufend (05:40): **Paket C** (Opus, Worktree `f310c`, Branch `feature/f311c-spielerzahl`, merged Hauptlinie zuerst; Abgabe 07:50,
   `.local/verify-c/`); kritisch → Review vor Merge. V1 wartet auf Vision-Gesamtlauf, dann Review.
+- **Unterbrechung 05:40–12:27:** 5h-Limit (Reset 08:50) stoppte C- und V1-Agent; 9-Uhr-Bericht dadurch verspätet. V1-Vision-Gesamtlauf
+  danach vollständig: **4925 bestanden, 3 Skip, 4 xfail** (`.local/verify-v1/pytest_vision_full.txt`). C-Stand: Merge Hauptlinie `2f16689`/
+  `b736756`, Server `bfe7363`, neue UI `399d905`, alte UI uncommittet in Arbeit. 12:30: C-Agent fortgesetzt (Abschluss 13:45), V1-Review
+  (frische Opus-Session, `.local/reviews/v1-review-claude.md`) gestartet.
