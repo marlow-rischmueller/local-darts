@@ -13,6 +13,44 @@ from test_viewport_matrix_browser import CHECK, viewport
 pytestmark = pytest.mark.browser
 
 
+@pytest.mark.parametrize("restriction,limit", (("Teams", 8), ("Bot", 4), ("Ghost", 4)))
+def test_start_keeps_places_hidden_by_lineup_limit(page, server, restriction, limit):
+    profile = call(server, "POST", "/api/profiles", {"name": "Profil"})
+    open_start(page, server)
+    players = list(names(12))
+    for slot, name in enumerate(players, 1):
+        if slot > 4:
+            page.click("#add-player")
+        set_field(page, f"#new [name=p{slot}]", name)
+    set_field(page, "#new [name=profile12]", profile["profile_id"])
+
+    def toggle(enabled):
+        if restriction == "Teams":
+            page.click("#team-mode")
+        else:
+            value = "bot:60" if restriction == "Bot" else f"ghost:{profile['profile_id']}"
+            set_field(page, "#new [name=profile1]", value if enabled else "")
+
+    toggle(True)
+    assert page.js(f"document.querySelector('#new [name=p{limit + 1}]')?.value") == players[limit]
+    assert page.js(f"document.querySelector('#new [name=p{limit + 1}]').disabled")
+    assert page.js("""[...document.querySelectorAll('#new .player-choice')]
+        .filter(row => row.getClientRects().length).length""") == limit
+    message = page.js("document.querySelector('#lineup-hidden')?.textContent")
+    assert f"{12 - limit} Spieler ausgeblendet" in message and f"höchstens {limit}" in message
+
+    toggle(False)
+    assert page.js("document.querySelector('#lineup-hidden').hidden")
+    assert page.js("[...document.querySelectorAll('#new .player-choice')].every(row => row.getClientRects().length)")
+    assert page.js("[...document.querySelectorAll('#new .player-choice input')].map(input => input.value)") == players
+    assert page.js("document.querySelector('#new [name=profile12]').value") == profile["profile_id"]
+    assert not page.js("document.querySelector('#new [name=p11]').disabled")
+    if restriction == "Teams":
+        toggle(True)
+        page.click("#start-play")
+        assert started_config(page, server)["players"] == players[:limit]
+
+
 @pytest.mark.parametrize("method", ("manual", "bull"))
 def test_start_twelve_with_order_and_removable_places(page, server, method):
     viewport(page, 390, 844, 3, True)

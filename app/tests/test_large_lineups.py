@@ -17,7 +17,7 @@ from test_server_support import SAME, client, clock, get_state  # noqa: F401
 LARGE_MODES = {
     "x01-v1", "cricket-standard-v1", "cricket-cut-throat-v1", "cricket-no-score-v1",
     "cricket-tactics-v1", "cricket-random-v1", "cricket-hidden-v1",
-    "elimination-v1", "killer-v1", "gotcha-v1", "shanghai-v1", "halve-it-v1",
+    "elimination-v1", "gotcha-v1", "shanghai-v1", "halve-it-v1",
     "bermuda-v1", "count-up-v1", "highscore-v1",
 }
 
@@ -33,7 +33,7 @@ def lineup(players):
 @pytest.mark.parametrize("spec", (*all_modes(), mode_for(BULL_OFF)), ids=lambda spec: spec.rules_version)
 def test_mode_limits_are_enforced_by_core_and_api(client, spec):
     version = spec.rules_version
-    maximum = 100 if version in LARGE_MODES else 4
+    maximum = 20 if version == "killer-v1" else 100 if version in LARGE_MODES else 4
     players = names(maximum)
     if spec.selectable:
         catalog = {mode["rules_version"]: mode for mode in client.get("/api/modes").json()["modes"]}
@@ -125,16 +125,24 @@ def check_saved(session, command, outcome):
     assert session.handle(command) == outcome
 
 
-def test_killer_with_reused_doubles_keeps_every_player_targetable():
-    players = names(21)
+def test_killer_uses_twenty_distinct_doubles_and_rejects_twenty_one():
+    players = names(20)
     game = GameDriver(MatchConfig("killer-large", players, rules_version="killer-v1", lives=1))
     cards = game.view.presentation["cards"]
     targets = {name: cards[name]["detail"].split(" · ")[0] for name in players}
     assert len(set(targets.values())) == 20
-    assert targets[players[0]] == targets[players[-1]]
     game.play(targets[players[0]])
     game.play(targets[players[-1]])
     assert game.view.scores[players[0]] == 1
     assert game.view.scores[players[-1]] == 0
     game.advance()
     assert Match.replay(game.match.events).state() == game.view
+    with pytest.raises(ValueError):
+        Match.start(MatchConfig("killer-overflow", names(21), rules_version="killer-v1"), 1)
+
+
+def test_game_state_exposes_numeric_guests_in_throwing_order(client):
+    players = ["5", "4", "3", "2", "1"]
+    response = client.post("/api/matches", headers=SAME, json={"lineup": lineup(players)})
+    assert response.status_code == 201, response.text
+    assert get_state(client, response.json()["match_id"])["player_order"] == players
