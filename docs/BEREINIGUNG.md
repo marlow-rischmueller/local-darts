@@ -148,3 +148,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 03.12.2026: Worktrees/Branches `d1` (`feature/d1-turnier`, gemergt `8fa9092`) und `uneu` (`feature/x-startwert`, gemergt `a77b6a7`) entfernt.
   Bei `uneu` blieben leere Ordner zurück (venv-Junctions vorher gelöst, Haupt-venvs geprüft intakt); Ordner `.local/worktrees/uneu` bleibt bis Löschfreigabe.
 - 03.12.2026: Worktree/Branch `lim` (`feature/grenzen-16`, gemergt) entfernt.
+- 03.12.2026: Worktree/Branch `d1p` (`feature/d1plus`, gemergt `4494271`) entfernt; Restordner `.local/worktrees/d1p` (gesperrter `.pytest_cache` aus Codex-Sandbox) bleibt bis Löschfreigabe.
