@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from localdarts.game import (
     AbortMatch, CorrectDart, ManualNext, Match, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase,
 )
+from localdarts.game.config import MAX_PLAYERS, is_profile_id
 from localdarts.game.modes.bull_off import VERSION as BULL_OFF
 from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.live import LiveBridge
@@ -39,8 +40,8 @@ from .hub import Hub, Subscription
 from .backups import CHECK_INTERVAL_S, BackupBusy, Backups
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
 from .data_dir_lock import lock_data_dir
+from .elo import X01History
 from .exports import Exports
-from localdarts.game.config import is_profile_id
 from .profile_stats import profile_statistics, time_bound
 from .stats_compare import H2H_LIMIT_MAX, MAX_COMPARE, compare_statistics, head_to_head
 from .stats_extended import period_bounds
@@ -755,11 +756,23 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             raise HTTPException(422, "invalid_statistics_filter") from None
         return lower, upper
 
+    x01_history = X01History(store)
+
     @app.get("/api/profiles/{profile_id}/stats")
     def get_profile_stats(profile_id: str, mode: str = "all", from_: str = Query("", alias="from"),
                           to: str = "", period: str = "all") -> dict:
         lower, upper = statistics_filter(mode, from_, to, period)
-        return profile_statistics(store, profile_id, mode, lower, upper)
+        result = profile_statistics(store, profile_id, mode, lower, upper)
+        if mode in ("all", DEFAULT_MODE):
+            result["elo"] = x01_history.ratings([profile_id], history=True)[profile_id]
+        return result
+
+    @app.get("/api/stats/handicap-averages")
+    def get_handicap_averages(profiles: str = "") -> dict:
+        ids = profiles.split(",") if profiles else []
+        if not 2 <= len(ids) <= MAX_PLAYERS or len(set(ids)) != len(ids) or not all(map(is_profile_id, ids)):
+            raise HTTPException(422, "invalid_statistics_filter")
+        return x01_history.recent_averages(ids)
 
     @app.get("/api/stats/compare")
     def get_stats_compare(profiles: str = "", mode: str = "all", from_: str = Query("", alias="from"),
@@ -768,7 +781,12 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         if not 2 <= len(ids) <= MAX_COMPARE or len(set(ids)) != len(ids) or not all(map(is_profile_id, ids)):
             raise HTTPException(422, "invalid_statistics_filter")
         lower, upper = statistics_filter(mode, from_, to, period)
-        return compare_statistics(store, ids, mode, lower, upper)
+        result = compare_statistics(store, ids, mode, lower, upper)
+        if mode in ("all", DEFAULT_MODE):
+            ratings = x01_history.ratings(ids)
+            for profile in result["profiles"]:
+                profile["elo"] = ratings[profile["profile_id"]]
+        return result
 
     @app.get("/api/stats/h2h")
     def get_stats_h2h(a: str, b: str, mode: str = "all", from_: str = Query("", alias="from"),
@@ -776,7 +794,11 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         if a == b or not is_profile_id(a) or not is_profile_id(b):
             raise HTTPException(422, "invalid_statistics_filter")
         lower, upper = statistics_filter(mode, from_, to, period)
-        return head_to_head(store, a, b, mode, lower, upper, limit)
+        result = head_to_head(store, a, b, mode, lower, upper, limit)
+        if mode in ("all", DEFAULT_MODE):
+            ratings = x01_history.ratings([a, b])
+            result["a"]["elo"], result["b"]["elo"] = ratings[a], ratings[b]
+        return result
 
     def start_bound_match(create: Callable[[], MatchView | JSONResponse]) -> JSONResponse:
         with binding_lock:
