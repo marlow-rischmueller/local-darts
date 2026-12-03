@@ -222,6 +222,40 @@ def test_view_hint_with_double_in_waits_for_open():
     assert game.view.in_open and game.view.checkout_hint is None  # 461: kein Checkout
 
 
+@pytest.mark.parametrize("start, in_rule, out_rule, finish", [
+    (2, InRule.DOUBLE, OutRule.DOUBLE, "D1"),
+    (2, InRule.MASTER, OutRule.STRAIGHT, "D1"),
+    (3, InRule.MASTER, OutRule.STRAIGHT, "T1"),
+    (50, InRule.DOUBLE, OutRule.DOUBLE, "D25"),
+])
+def test_view_hint_for_opening_checkout(start, in_rule, out_rule, finish):
+    game = driver(start_score=start, in_rule=in_rule, out_rule=out_rule)
+    assert not game.view.in_open
+    assert state_json(game.view)["checkout_hint"] == [finish]
+    game.throws("MISS", "MISS")
+    assert game.view.checkout_hint == (finish,)
+    assert game.play(finish).checkout
+    assert game.view.checkout_hint is None
+
+
+@pytest.mark.parametrize("start, in_rule, out_rule", [
+    (3, InRule.MASTER, OutRule.DOUBLE),
+    (3, InRule.DOUBLE, OutRule.MASTER),
+    (41, InRule.DOUBLE, OutRule.DOUBLE),
+])
+def test_view_hint_requires_a_single_field_that_opens_and_finishes(start, in_rule, out_rule):
+    game = driver(start_score=start, in_rule=in_rule, out_rule=out_rule)
+    assert not game.view.in_open
+    assert game.view.checkout_hint is None
+
+
+def test_view_hint_for_opening_checkout_requires_an_available_dart():
+    game = driver(start_score=2, in_rule=InRule.DOUBLE)
+    game.throws("MISS", "MISS", "MISS")
+    assert not game.view.in_open
+    assert game.view.checkout_hint is None
+
+
 def test_view_hint_uses_out_rule_and_is_json_ready():
     game = solo_at_rest(60, out_rule=OutRule.MASTER)
     assert game.view.out_rule is OutRule.MASTER
