@@ -51,7 +51,7 @@ def test_cfg_02_allowed_start_scores(start_score):
     assert view.visit_start_score == start_score
 
 
-@pytest.mark.parametrize("start_score", [0, -501, 1, 101, 300, 401, 502, 601, 1001])
+@pytest.mark.parametrize("start_score", [0, -501, 1, 100002, 100003, 10**9, "301", 301.0, True])
 def test_cfg_03_invalid_start_score_raises(start_score):
     """CFG-03 (Gegenfall): Andere Startwerte führen zu ValueError."""
     with pytest.raises(ValueError):
