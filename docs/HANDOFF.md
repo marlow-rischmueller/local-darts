@@ -653,3 +653,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Währenddessen volle App-Suite auf `feature/d1-turnier` (`.local/verify-d1-fix/`).
 - **E-139 (Nutzer 17:40):** Grenzen 20 Spieler/Partie, 32 Turnierteilnehmer. Umsetzung per Codex nach D1-Review 2 auf `feature/d1-turnier`
   (dort auch 2 veraltete Tests anpassen: v1-DB-Test muss `tournament_phase_*` droppen; `bull-off` max).
+- D1 Review 2 (fortgesetzt nach Limit): **FREIGABE** (362 bestanden/4 Skip). App-Suite `feature/d1-turnier`: 3344/6 Skip/2 rot (veraltete Tests, s. o.),
+  Node 603. Merge erst mit Grenzen-Paket. Nutzer erwägt 16 statt 20/32 (Frage offen 17:50; Killer 16 oder 20?) → Prompt `.local/prompts/lim-impl-1.md`
+  vor Start anpassen.
