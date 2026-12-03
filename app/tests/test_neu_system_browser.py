@@ -1,0 +1,122 @@
+"""U-Neu Teil 2: Systembereich in der neuen Oberfläche (Edge, CDP): Sicherung jetzt anlegen, Kameras, Kalibrierung,
+Service. Kameradaten kommen aus einem Fetch-Stub (keine Hardware); Sicherungen laufen gegen den echten Testserver."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from test_neu_browser import no_errors, open_neu
+from test_ui_flows import call, edge, page, server  # noqa: F401
+
+pytestmark = pytest.mark.browser
+
+LIVE = {
+    "enabled": True, "running": True, "standby": True, "ready": False, "reason": "kein Spiel", "attached_match": None,
+    "cameras": {"S15": {"status": "FRISCH", "fps": 14.8}, "S16": {"status": "AUSGEFALLEN", "fps": 0}},
+    "metrics": {"cpu_percent": 21.5, "rss_mb": 310, "cameras": {"S15": {"dropouts": 0}, "S16": {"dropouts": 3}}},
+    "server_metrics": {"cpu_percent": 2, "rss_mb": 80.5},
+    "calibration": {"dir": "2026-11-06_abend", "created_at": "2026-11-06T20:00:00",
+                    "cameras": {"S15": {"fit_rms_mm": 0.6, "cv_rms_mm": 0.7, "image_rms_mm": 1.0, "rms_px": 0.4}}},
+    "calibration_job": None, "previous_calibration_dir": None,
+}
+
+STUB = """
+window.__posts = [];
+const real = window.fetch.bind(window);
+window.fetch = async (url, init = {}) => {
+  const path = String(url);
+  const reply = (code, data) => new Response(JSON.stringify(data), { status: code, headers: { "Content-Type": "application/json" } });
+  if (path === "/api/live") return reply(200, window.__live);
+  if (path === "/api/live/snapshot") return reply(200, { available: true, cameras: {
+    S15: { jpeg: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==", at: 1 },
+    S16: { reason: "Kein aktuelles Bild" } } });
+  if (path.startsWith("/api/calibration/")) {
+    window.__posts.push([path, JSON.parse(init.body)]);
+    window.__live = { ...window.__live, calibration_job: { state: "running" } };
+    return reply(202, { state: "running" });
+  }
+  return real(url, init);
+};
+"""
+
+
+def stubbed(page, server, hash_):
+    open_neu(page, server, "#/start", size=(1920, 1080))
+    page.wait("!!document.querySelector('[data-category]')", "Start")
+    page.js(f"window.__live = {json.dumps(LIVE)};" + STUB)
+    page.js(f"location.hash = {hash_!r}")
+
+
+def test_backup_now_creates_listed_generation(page, server):
+    open_neu(page, server, "#/system/sicherungen", size=(1920, 1080))
+    page.wait("document.querySelectorAll('#backups li[data-backup]').length >= 1", "Liste geladen", timeout=20)
+    assert page.js("document.querySelector('.tabs a[aria-current]').textContent") == "Sicherungen"
+    page.click("[data-act=backup-now]")
+    page.wait("document.querySelector('#backup-msg').dataset.tone === 'ok'", "Sicherung angelegt", timeout=60)
+    assert page.js("document.querySelector('#backup-msg').textContent") == "Sicherung angelegt und geprüft."
+    page.wait("document.querySelector('#backups li[data-backup]').textContent.includes('Von Hand')", "neue Zeile oben")
+    assert "Geprüft" in page.js("document.querySelector('#backups li').textContent")
+    after = call(server, "GET", "/api/backups")["generations"]
+    assert [g["reason"] for g in after].count("manual") == 1
+    # Rotation 7/4/3 behält je Tag die neueste Generation; Liste der Seite = Liste des Servers.
+    assert page.js("[...document.querySelectorAll('#backups li[data-backup]')].map((l) => l.dataset.backup)") ==         sorted((g["name"] for g in after), reverse=True)
+    assert page.js("document.querySelector('#restore-cmd').textContent").strip()
+    no_errors(page)
+
+
+def test_cameras_read_only_with_system_cpu(page, server):
+    stubbed(page, server, "#/system/kameras")
+    page.wait("document.querySelectorAll('#cam-rows tr[data-camera]').length === 2", "Kamerazeilen")
+    rows = page.js("[...document.querySelectorAll('#cam-rows tr')].map((r) => [...r.cells].map((c) => c.textContent.trim()))")
+    assert rows[0][:4] == ["S15", "OK (frisches Bild)", "14.8", "0"]
+    assert rows[1][:4] == ["S16", "Kamera ausgefallen", "0.0", "3"]
+    assert page.js("document.querySelector('#cam-rows tr[data-camera=S16] .pill').classList.contains('bad')")
+    procs = page.js("[...document.querySelectorAll('#proc-rows li')].map((l) => l.textContent)")
+    assert procs == ["Worker · CPU 21,5 % des Systems · RAM 310 MB", "Server · CPU 2 % des Systems · RAM 80,5 MB"]
+    assert page.js("document.querySelector('#cam-overall').textContent").startswith("Kameras im Standby")
+    assert not page.js("document.querySelector('.sys button[data-act]')")  # nur lesend
+    no_errors(page)
+
+
+def test_calibration_quality_snapshot_and_capture(page, server):
+    stubbed(page, server, "#/system/kalibrierung")
+    page.wait("document.querySelector('#cal-quality').dataset.tone === 'ok'", "Qualität")
+    assert "0,6 mm" in page.js("document.querySelector('#cal-quality').textContent")
+    assert "2026-11-06_abend" in page.js("document.querySelector('#cal-overall').textContent")
+    page.click("[data-act=snapshot]")
+    page.wait("document.querySelectorAll('#snapshots figure').length === 2", "Kamerabilder")
+    assert page.js("!!document.querySelector('#snapshots img[alt=\"Kamerabild S15\"]')")
+    assert "Kein aktuelles Bild" in page.js("document.querySelectorAll('#snapshots figure')[1].textContent")
+    page.wait("!document.querySelector('[data-act=cal-capture]').disabled", "Kalibrieren möglich")
+    page.click("[data-act=cal-capture]")
+    page.wait("document.querySelector('#dlg').open", "Rückfrage")
+    assert page.js("document.querySelector('#dlg-p').textContent") == "Board leer, Lichtring an?"
+    page.click("#dlg-ok")
+    page.wait("window.__posts.length === 1", "Auftrag gesendet")
+    assert page.js("window.__posts") == [["/api/calibration/capture", {"confirm_board_empty": True}]]
+    page.wait("document.querySelector('#cal-job').textContent.includes('läuft')", "Auftrag läuft")
+    assert page.js("document.querySelector('[data-act=cal-capture]').disabled")
+    no_errors(page)
+
+
+def test_calibration_blocked_without_worker(page, server):
+    open_neu(page, server, "#/system/kalibrierung", size=(800, 600))
+    page.wait("document.querySelector('#cal-blocked').textContent !== ''", "Sperrgrund")
+    assert page.js("document.querySelector('[data-act=cal-capture]').disabled")
+    assert page.js("document.querySelector('#cal-blocked').textContent") == "Keine Live-Erkennung aktiv."
+    no_errors(page)
+
+
+def test_service_diagnostic_toggle_and_quit_dialog(page, server):
+    open_neu(page, server, "#/system/service", size=(1080, 1920))
+    page.wait("document.querySelector('#diag-hint').textContent !== ''", "Einstellung geladen")
+    available = call(server, "GET", "/api/settings/diagnostic-captures")["available"]
+    assert page.js("document.querySelector('#diag').disabled") is (not available)
+    page.js("location.hash = '#/system/beenden'")
+    page.wait("!!document.querySelector('[data-act=quit]')", "Beenden")
+    page.click("[data-act=quit]")
+    page.wait("document.querySelector('#dlg').open", "Rückfrage Beenden")
+    page.click("#dlg-no")
+    page.wait("!document.querySelector('#dlg').open", "abgebrochen")
+    no_errors(page)

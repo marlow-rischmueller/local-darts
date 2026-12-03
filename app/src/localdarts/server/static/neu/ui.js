@@ -102,3 +102,20 @@ export const storage = {
   get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* ohne Speicher */ } },
 };
+
+/* Regel-Feld eines Modus (Auswahl als Segmente, Zahl als Stepper, sonst Textfeld); data-act opt/step, data-field. */
+export function fieldControl(field, value) {
+  const id = `f-${field.name}`;
+  if (field.choices) {
+    return `<div class="seg" role="group" aria-label="${esc(field.label)}">${field.choices.map((c) =>
+      `<button type="button" data-act="opt" data-name="${esc(field.name)}" data-val="${esc(JSON.stringify(c.value))}" aria-pressed="${c.value === value}">${esc(c.label)}</button>`).join("")}</div>`;
+  }
+  if (field.type === "integer") {
+    const max = field.form_maximum ?? field.maximum ?? 99;
+    return `<div class="stepper" role="group" aria-label="${esc(field.label)}">
+      <button type="button" class="btn" data-act="step" data-name="${esc(field.name)}" data-d="-1" aria-label="${esc(field.label)} verringern" ${value <= field.minimum ? "disabled" : ""}>−</button>
+      <output id="${id}" aria-live="polite">${esc(value)}</output>
+      <button type="button" class="btn" data-act="step" data-name="${esc(field.name)}" data-d="1" aria-label="${esc(field.label)} erhöhen" ${value >= max ? "disabled" : ""}>+</button></div>`;
+  }
+  return `<input class="input" id="${id}" data-field="${esc(field.name)}" value="${esc(value)}" aria-label="${esc(field.label)}">`;
+}

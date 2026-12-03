@@ -38,7 +38,7 @@ def test_camera_panel_collapsed_by_default_and_shows_simulated_live(page, server
     assert page.js("document.getElementById('diagnostics').open") is False
     live = {"enabled": True, "ready": False, "automation": "gestoppt", "reason": "Kamera cam2 liefert kein Bild",
             "calibration": "kal-1",
-            "metrics": {"cpu_percent": 125.5, "rss_mb": None,
+            "metrics": {"cpu_percent": 25.5, "rss_mb": None,
                         "cameras": {"cam1": {"dropouts": 0}, "cam2": {"dropouts": 2}}},
             "server_metrics": {"cpu_percent": 0, "rss_mb": 48.5},
             "cameras": {"cam1": {"status": "FRISCH", "fps": 29.9}, "cam2": {"status": "SCHWARZ", "fps": 0},
@@ -53,8 +53,8 @@ def test_camera_panel_collapsed_by_default_and_shows_simulated_live(page, server
     assert texts[2].startswith("cam3: Unbekannt: Wunder")
     assert [row.rsplit(" · ", 1)[1] for row in texts] == ["Aussetzer 0", "Aussetzer 2", "Aussetzer –"]
     diagnostic = page.js("document.getElementById('camera-status').innerText")
-    assert "Worker · CPU 125,5 % · RAM –" in diagnostic
-    assert "Server · CPU 0 % · RAM 48,5 MB" in diagnostic
+    assert "Worker · CPU 25,5 % des Systems · RAM –" in diagnostic
+    assert "Server · CPU 0 % des Systems · RAM 48,5 MB" in diagnostic
     overall = page.js("document.getElementById('camera-overall').textContent")
     assert overall == "Erkennung gesperrt: Kamera cam2 liefert kein Bild · Kalibrierung: kal-1"
     assert page.js("document.getElementById('camera-overall').getClientRects().length > 0")

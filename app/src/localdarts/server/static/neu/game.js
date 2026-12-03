@@ -5,7 +5,7 @@ import { arcadeBoardMarkup } from "../modes/index.js";
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
 import { buildGameView, currentDarts, canEnterDarts, canCorrect, isEnded, dartPoint } from "./gameview.js";
 import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fieldLabel } from "./fieldnav.js";
-import { modeSummary, modeRules, de1 } from "./model.js";
+import { modeSummary, modeRules, de1, markSymbol } from "./model.js";
 import { $, esc, setHTML, api, ico, toast, ask, uuid, rulesMarkup } from "./ui.js";
 
 const VIEWBOX = "-240 -240 480 480";
@@ -381,7 +381,9 @@ export function createGame({ view, onEnded, modeFor }) {
         <span class="p-name">${esc(p.name)}${p.active ? '<span class="sr"> (am Wurf)</span>' : ""}</span>
         <span class="p-score" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span>
         ${gv.best.active ? `<span class="p-legs"><span class="tag t-info" data-legs="${p.legs}">Legs ${p.legs}</span>${gv.best.showSets ? `<span class="tag t-info" data-sets="${p.sets}">Sets ${p.sets}</span>` : ""}</span>` : ""}
-        ${meta ? `<span class="p-meta">${esc(meta)}</span>` : ""}</div></div>`;
+        ${meta ? `<span class="p-meta">${esc(meta)}</span>` : ""}
+        ${p.marks ? `<span class="p-marks" role="list" aria-label="Marks">${p.marks.map((m) => { const k = markSymbol(m.marks);
+          return `<span class="mark${m.marks >= 3 ? " closed" : ""}" role="listitem" data-target="${esc(m.label)}" aria-label="${esc(m.label)}: ${esc(k.text)}"><small>${esc(m.label)}</small><b>${esc(k.sym)}</b></span>`; }).join("")}</span>` : ""}</div></div>`;
     }).join(""));
 
     const keyText = keyEntryText(G.keys);

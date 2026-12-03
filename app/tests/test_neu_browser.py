@@ -121,7 +121,8 @@ def test_start_page_categories_with_rules(page, server):
       mode: t.dataset.mode, href: t.getAttribute('href'), text: t.querySelector('.d')?.textContent.trim() ?? '' }))""")
     assert len(tiles) >= 20
     for t in tiles:
-        assert t["href"] == f"#/setup/{t['mode']}", t
+        # Turnier hat eine eigene Seite (Teil 2), alle Spielmodi führen ins Setup.
+        assert t["href"] == ("#/turnier" if t["mode"] == "turnier" else f"#/setup/{t['mode']}"), t
         assert len(t["text"]) > 15, t  # jede Kachel nennt eine Kurzregel
     # Kein großer Start-Knopf ohne eigene Funktion auf der Startseite.
     assert page.js("[...document.querySelectorAll('button')].filter((b) => /^\\s*Spiel starten\\s*$/.test(b.textContent)).length") == 0

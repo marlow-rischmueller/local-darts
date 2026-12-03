@@ -19,6 +19,10 @@ _FREE_SPACE_RESERVE = 200_000_000
 _LOG = logging.getLogger(__name__)
 
 
+class BackupBusy(Exception):
+    """Ein Sicherungslauf (Timer oder manuell) ist bereits aktiv."""
+
+
 def _backup_extras(settings: Settings, backup_dir: Path, *, require_calibration: bool = False) -> dict[str, Path]:
     calibration = plain_path(settings.active_calibration)
     config = plain_path(settings.config_file or settings.backup_root / "server.json")
@@ -65,6 +69,8 @@ class Backups:
         self._rotation_pending = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        # Höchstens ein Sicherungslauf gleichzeitig (Timer-Tick oder „Sicherung jetzt anlegen“).
+        self._run_lock = threading.Lock()
 
     def create(self, now: datetime, reason: str) -> backup.BackupResult:
         require_calibration = reason == "pre-update"
@@ -100,6 +106,35 @@ class Backups:
                               cancelled=self._stop.is_set, known_valid=valid)
 
     def tick(self, reason: str) -> None:
+        with self._run_lock:
+            self._tick(reason)
+
+    def run_now(self) -> backup.BackupResult:
+        """F1: manuelle Sicherung. Gleiche Schritte wie ein fälliger Timer-Lauf (Bestand prüfen, create mit Platz- und
+        Nebendateiprüfung und Verifikation, Rotation), nur ohne Fälligkeitsprüfung. Läuft schon ein Lauf: BackupBusy."""
+        if not self._run_lock.acquire(blocking=False):
+            raise BackupBusy
+        try:
+            now = datetime.fromtimestamp(self.clock())
+            try:
+                listing = backup.list_backups(self.directory, cancelled=self._stop.is_set)
+                self._known_defective = frozenset(entry.path for entry in listing.defective)
+                created = self.create(now, "manual")
+                self._rotation_pending = True
+                self._rotate(now, listing.valid, created)
+                self._rotation_pending = False
+            except backup.BackupCancelled:
+                raise
+            except Exception as exc:
+                self.failed = True
+                _LOG.error("Sicherung fehlgeschlagen (manual): %s", exc)
+                raise
+            self.failed = False
+            return created
+        finally:
+            self._run_lock.release()
+
+    def _tick(self, reason: str) -> None:
         try:
             now = datetime.fromtimestamp(self.clock())
         except (ValueError, OSError, OverflowError):
