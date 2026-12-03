@@ -169,6 +169,16 @@ def test_swiss_rejects_maximum_group_size_two_in_followup(client):
     assert response.status_code == 422
 
 
+def test_template_rejects_maximum_group_size_two_after_swiss(client):
+    phases = [phase("swiss"), phase("groups", group_size=2, advance=1)]
+    url = "/api/tournament-templates"
+    response = client.post(url, headers=SAME, json={"name": "Swiss", "phases": phases})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "invalid_request"
+    phases[1]["group_size"] = 3
+    assert client.post(url, headers=SAME, json={"name": "Swiss", "phases": phases}).status_code == 201
+
+
 def test_swiss_rejects_stale_round_after_result_correction(client):
     tournament = build(client, 4, phase("swiss", first_round="seeded", win_target=2, loss_limit=2))
     win_leg(client, start(client, tournament))

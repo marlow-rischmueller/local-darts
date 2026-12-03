@@ -178,6 +178,7 @@ class TournamentTemplate(TemplateName):
     @model_validator(mode="after")
     def validate_phases(self):
         counts = set(range(3, 17))
+        after_swiss = False
         for index, phase in enumerate(self.phases):
             validate_phase_rules(phase.model_dump() | {"rules": rule_data(phase.rules)})
             if isinstance(phase, TemplateGroups):
@@ -190,6 +191,8 @@ class TournamentTemplate(TemplateName):
                     raise ValueError("Gruppeneinstellung passt nicht zur Einteilung")
                 next_counts = set()
                 size = phase.group_size or 4
+                if after_swiss and size == 2:
+                    raise ValueError("Nach Swiss muss die maximale Gruppengröße mindestens drei betragen")
                 fixed_count = phase.group_count if "group_count" in phase.model_fields_set else None
                 for count in counts:
                     groups = fixed_count or (count + size - 1) // size
@@ -201,6 +204,7 @@ class TournamentTemplate(TemplateName):
                 if not counts:
                     raise ValueError("Gruppenaufteilung passt zu keiner möglichen Teilnehmerzahl")
             elif isinstance(phase, Swiss):
+                after_swiss = True
                 counts = {count for count in counts if count >= 3}
                 if not counts:
                     raise ValueError("Swiss benötigt mindestens drei Teilnehmer")
