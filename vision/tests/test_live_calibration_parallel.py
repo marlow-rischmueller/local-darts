@@ -124,3 +124,34 @@ def test_stop_before_fit_starts_no_pool(tmp_path, monkeypatch):
     monkeypatch.setattr(multiprocessing, "get_context", lambda *_: pytest.fail("Pool trotz Stopp"))
     with pytest.raises(CalibrationError, match="Worker wird beendet"):
         live_calibration.fit_cameras({"S15": (tmp_path, tmp_path, tmp_path / "S15")}, stop)
+
+
+_STDOUT_PROBE = r"""
+import multiprocessing, os, sys
+from localdarts_vision import live_calibration
+
+def probe(_):
+    print("KIND-STDOUT")
+    os.write(1, b"KIND-FD1\n")
+    return 1
+
+if __name__ == "__main__":
+    pool = multiprocessing.get_context("spawn").Pool(1, initializer=live_calibration._init_fit_process)
+    with pool:
+        assert pool.apply_async(probe, (0,)).get(60) == 1
+    print("ELTERN-OK")
+"""
+
+
+def test_fit_process_cannot_write_to_worker_stdout(tmp_path):
+    """V1-Review Auflage 1: Ausgaben eines Fit-Prozesses landen nie im JSON-Lines-Kanal (stdout) des Workers."""
+    import subprocess
+    import sys
+    script = tmp_path / "probe.py"
+    script.write_text(_STDOUT_PROBE, encoding="utf-8")
+    import os
+    env = dict(os.environ, PYTHONPATH=str(Path(live_calibration.__file__).parents[1]))
+    done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=120, env=env)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "ELTERN-OK"
+    assert "KIND-STDOUT" in done.stderr and "KIND-FD1" in done.stderr

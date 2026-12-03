@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import math
 import multiprocessing
+import os
+import sys
 import threading
 import time
 from concurrent.futures import Future
@@ -71,7 +73,19 @@ def fit_camera(camera: str, images: Path, start: Path, out: Path) -> dict:
         return _camera_result({}, str(exc))
 
 
+_BELOW_NORMAL_PRIORITY_CLASS = 0x4000
+
+
 def _init_fit_process() -> None:
+    # stdout des Workers ist der JSON-Lines-Kanal zur App: im Kind auf stderr umlenken (V1-Review Auflage 1).
+    sys.stdout.flush()
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    # Fit neben laufender Erkennung: niedrigere Priorität (V1-Review Empfehlung).
+    if sys.platform == "win32":
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), _BELOW_NORMAL_PRIORITY_CLASS)
     # Drei Fits auf vier Kernen: keine zusätzlichen OpenCV-Threads je Prozess. Numerisch gleich (V1-Nachweis).
     cv2.setNumThreads(1)
 
