@@ -4,8 +4,7 @@ Freigegeben durch den Nutzer am 02.12.2026 (E-133).
 
 ## Ablauf und Wertung
 
-- 2 bis 20 Spieler werfen einzeln reihum bis zu drei Darts. Teams und Bots sind ausgeschlossen.
-- Höchstens 20 Spieler, weil jeder ein eigenes Double braucht (Nutzer 03.12.2026).
+- 2 bis 16 Spieler werfen einzeln reihum bis zu drei Darts. Teams und Bots sind ausgeschlossen.
 - Alle starten mit **3 Leben**. Einstellbar sind **1–5 Leben**.
 - Jeder Startplatz erhält eine eigene Zahl von 1 bis 20. Dazu werden die Zahlen nach dem SHA-256-Hash der
   UTF-8-Zeichenfolge `killer-v1:<Zahl>:<Match-ID>` sortiert und in Startreihenfolge vergeben.

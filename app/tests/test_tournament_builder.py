@@ -58,22 +58,22 @@ def save_group_match(store, setup, pair_id, seeds):
 
 
 def test_large_group_overview_reuses_previous_results(client):
-    tournament = build(client, 100, phase("groups", group_count=10, advance=2, best_of=5,
+    tournament = build(client, 16, phase("groups", group_count=1, advance=2, best_of=5,
                                          rules={"start_score": 501}))
     store = client.app.state.matches.store
     setup = store.tournament_setup(tournament["tournament_id"])
-    pairs = [seeds for group in range(1, 11) for seeds in combinations(range(group, 101, 10), 2)]
-    for pair_id, seeds in enumerate(pairs[:448], 1):
+    pairs = list(combinations(range(1, 17), 2))
+    for pair_id, seeds in enumerate(pairs[:-2], 1):
         save_group_match(store, setup, pair_id, seeds)
-    assert detail(client, tournament)["next_pairing_id"] == 449
-    save_group_match(store, setup, 449, pairs[448])
+    assert detail(client, tournament)["next_pairing_id"] == 119
+    save_group_match(store, setup, 119, pairs[-2])
 
     before = perf_counter()
     overview = detail(client, tournament)
     elapsed = perf_counter() - before
-    assert overview["next_pairing_id"] == 450
-    assert sum(row["status"] == "finished" for row in overview["pairings"]) == 449
-    print(f"D1, 449 beendete Partien: {elapsed:.3f} s")
+    assert overview["next_pairing_id"] == 120
+    assert sum(row["status"] == "finished" for row in overview["pairings"]) == 119
+    print(f"D1, 119 beendete Partien: {elapsed:.3f} s")
     assert elapsed < 2, f"Turnierabruf dauerte {elapsed:.3f} s"
 
 
@@ -144,7 +144,7 @@ def test_backup_failure_keeps_schema4(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("count", "groups", "advance", "byes"), [
-    (3, 1, 3, 1), (5, 1, 3, 1), (8, 2, 2, 0), (17, 3, 1, 1),
+    (3, 1, 3, 1), (5, 1, 3, 1), (8, 2, 2, 0), (16, 3, 1, 1),
 ])
 def test_groups_advance_to_knockout(client, count, groups, advance, byes):
     tournament = build(client, count, phase("groups", group_count=groups, advance=advance), phase())
@@ -286,11 +286,11 @@ def test_backup_and_restore_reject_invalid_phase_pairing(client, tmp_path, field
 
 
 def test_seeded_setup_is_deterministic(client):
-    original = build(client, 17, phase(), seeding="random")
-    repeated = build(client, 17, phase(), seeding="random", seed=original["seed"])
+    original = build(client, 16, phase(), seeding="random")
+    repeated = build(client, 16, phase(), seeding="random", seed=original["seed"])
     assert repeated["participants"] == original["participants"]
     assert repeated["pairings"] == original["pairings"]
-    assert build(client, 17, phase())["participants"][0]["name"] == "Spieler 1"
+    assert build(client, 16, phase())["participants"][0]["name"] == "Spieler 1"
 
 
 def test_profile_average_seeds_ranked_profiles_before_unknown_players(client):
@@ -309,7 +309,7 @@ def test_profile_average_seeds_ranked_profiles_before_unknown_players(client):
 
 @pytest.mark.parametrize(("count", "phases", "status"), [
     (2, [phase()], 422), (3, [], 422), (3, [phase()], 201),
-    (100, [phase()], 201), (101, [phase()], 422), (3, [phase(best_of=2)], 422),
+    (16, [phase()], 201), (17, [phase()], 422), (3, [phase(best_of=2)], 422),
     (3, [phase("groups", group_count=2, advance=2), phase()], 422),
 ])
 def test_api_validation(client, count, phases, status):

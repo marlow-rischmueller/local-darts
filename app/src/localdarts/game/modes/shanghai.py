@@ -6,7 +6,7 @@ from copy import copy
 from dataclasses import replace
 from typing import Self, TYPE_CHECKING
 
-from .base import ConfigField, FinishExample, ModeSpec, RulesView, Visit
+from .base import ConfigField, FinishExample, MAX_PLAYERS, ModeSpec, RulesView, Visit
 from .segment_training import match_statistics, statistics_rows
 
 if TYPE_CHECKING:
@@ -99,7 +99,7 @@ class ShanghaiRules:
 SPEC = ModeSpec(
     rules_version="shanghai-v1", name="Shanghai", status="freigegeben",
     fields=(ConfigField("rounds", "Runden", 7, minimum=1, maximum=20),),
-    teams=False, bots=False, max_players=100, rules=ShanghaiRules, statistics=match_statistics, statistics_rows=statistics_rows,
+    teams=False, bots=False, max_players=MAX_PLAYERS, rules=ShanghaiRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="shanghai", summary=("rounds",),
     help_sections=(
         ("Ablauf", "In Runde 1 zählt die 1, in Runde 2 die 2 und so weiter. Es gibt {rounds} Runden "

@@ -7,7 +7,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Self, TYPE_CHECKING
 
-from .base import ConfigField, FinishExample, ModeSpec, RulesView, STATS_VERSION, Visit, counted_darts
+from .base import ConfigField, FinishExample, MAX_PLAYERS, ModeSpec, RulesView, STATS_VERSION, Visit, counted_darts
 
 if TYPE_CHECKING:
     from ..config import MatchConfig
@@ -152,10 +152,10 @@ def _spec(form_id: str, name: str, *, rollback: bool, reset_rule: str, example: 
     return _RaceSpec(
         rules_version=f"{form_id}-v1", name=name, status="freigegeben",
         fields=(ConfigField("target_score", "Zielpunktzahl", 301, minimum=101, maximum=501),),
-        teams=False, bots=False, max_players=100, rules=partial(GotchaRules, reset_to_visit_start=rollback),
+        teams=False, bots=False, max_players=MAX_PLAYERS, rules=partial(GotchaRules, reset_to_visit_start=rollback),
         statistics=match_statistics, statistics_rows=statistics_rows, form_id=form_id, summary=("target_score",),
         help_sections=(
-            ("Ablauf", "Zwei bis 100 Einzelspieler starten bei 0 und addieren ihre Treffer Dart für Dart."),
+            ("Ablauf", f"Zwei bis {MAX_PLAYERS} Einzelspieler starten bei 0 und addieren ihre Treffer Dart für Dart."),
             ("Gegner treffen", reset_rule),
             ("Bust", "Wer {target_score} Punkte überwirft, verliert alle Punkte und Wirkungen dieser Aufnahme."),
             ("Sieg", "Wer {target_score} Punkte exakt erreicht, gewinnt mit der Bestätigung der Aufnahme."),

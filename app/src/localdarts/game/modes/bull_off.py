@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from math import hypot, isfinite
 from typing import Self
 
-from .base import ModeSpec, RulesView, STATS_VERSION, counted_darts
+from .base import MAX_PLAYERS, ModeSpec, RulesView, STATS_VERSION, counted_darts
 
 VERSION = "bull-off-v1"
 _RINGS = {"D25": 0, "S25": 1, "MISS": 3}
@@ -128,5 +128,5 @@ def _statistics(state, **_options) -> dict:
 SPEC = ModeSpec(
     rules_version=VERSION, name="Ausbullen", status="vorschau", fields=(),
     teams=True, bots=False, rules=BullOffRules, statistics=_statistics,
-    form_id="bull-off", summary=(), selectable=False, slots_per_visit=1, max_players=100,
+    form_id="bull-off", summary=(), selectable=False, slots_per_visit=1, max_players=MAX_PLAYERS,
 )

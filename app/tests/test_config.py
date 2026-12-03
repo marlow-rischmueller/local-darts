@@ -67,9 +67,9 @@ def test_cfg_04_one_to_four_players(count):
     assert view.current_player == players[0]
 
 
-@pytest.mark.parametrize("count", [0, 101, 108])
+@pytest.mark.parametrize("count", [0, 17, 24])
 def test_cfg_05_invalid_player_count_raises(count):
-    """CFG-05 (Gegenfall): 0 oder mehr als 100 Spieler führen zu ValueError."""
+    """CFG-05 (Gegenfall): 0 oder mehr als 16 Spieler führen zu ValueError."""
     players = tuple(f"P{index}" for index in range(count))
     with pytest.raises(ValueError):
         Match.start(MatchConfig(match_id="m", players=players), 1.0)
