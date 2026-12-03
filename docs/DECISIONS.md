@@ -920,3 +920,5 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   (unbestätigte neue Regel, Review fand Selbstverlust-Fehler) – mehr als 20 bei Killer: vom Nutzer verworfen (20 bestätigt). Kompaktansicht ab 5 Spielern in
   Wurfreihenfolge aus dem Spielstand; Cricket ≥ 5 als scrollbare Tabelle mit fixierter Feldspalte; alte UI blendet überzählige Plätze aus (erhält Eingaben).
 - **Nutzer 03.12.:** Killer höchstens 20 Spieler bestätigt („20 Spieler reichen locker“). Offene Nutzerfrage dazu entfällt.
+- **Nutzer 03.12. (zu E-138):** Manuelle Sicherungen rotieren vorerst nicht; der Nutzer löscht bei Bedarf einzelne selbst. BK1-Verhalten ist damit
+  die gültige Festlegung (keine offene Frage mehr).

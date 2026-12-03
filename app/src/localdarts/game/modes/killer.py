@@ -152,8 +152,7 @@ SPEC = _KillerSpec(
     rules=KillerRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="killer", summary=("lives",),
     help_sections=(
-        ("Ablauf", "2 bis 20 Spieler werfen einzeln reihum. Die Anzeige zeigt für jeden sein festes Double. "
-                   "Mehr als 20 Spieler: offen, Nutzerentscheidung."),
+        ("Ablauf", "2 bis 20 Spieler werfen einzeln reihum (je Spieler ein eigenes Double). Die Anzeige zeigt für jeden sein festes Double."),
         ("Killer werden", "Alle starten mit {lives} Leben. Der erste Treffer auf das eigene Double macht zum Killer."),
         ("Leben", "Als Killer zieht jedes weitere Double auf einer vergebenen Zahl dem Besitzer ein Leben ab. "
                   "Das eigene Double kostet dann ein eigenes Leben."),
