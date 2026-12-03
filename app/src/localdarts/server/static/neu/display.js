@@ -48,16 +48,23 @@ export function applyDisplay(options, root = document.documentElement, system = 
 export function displayMarkup(options) {
   const seg = (field, steps, current) => `<div class="seg" role="group" aria-label="${field === "font" ? "Schriftgröße" : "Bewegung"}">${steps.map((s) =>
     `<button type="button" data-disp="${field}" data-val="${s.value}" aria-pressed="${String(s.value) === String(current)}">${s.label}${field === "font" ? ` · ${s.value} %` : ""}</button>`).join("")}</div>`;
-  return `<div class="card" id="display-card"><h2>Anzeige</h2>
+  return `<div class="card" id="display-card"><h2>Anzeige und Ton</h2>
     <div class="disp-row"><span class="dim">Schriftgröße</span>${seg("font", FONT_STEPS, options.fontPercent)}</div>
     <label class="switch"><input type="checkbox" id="disp-contrast" ${options.highContrast ? "checked" : ""}> Hoher Kontrast</label>
     <div class="disp-row"><span class="dim">Animationen</span>${seg("motion", MOTION_STEPS, motionKey(options))}</div>
+    <div id="caller-host"></div>
     <p class="dim">Gilt nur für dieses Gerät und ändert keinen Spielstand.</p></div>`;
 }
 
-export function mountDisplay(host) {
+export function mountDisplay(host, caller) {
   let options = loadDisplay();
-  const paint = () => { host.replaceChildren(); host.insertAdjacentHTML("beforeend", displayMarkup(options)); };
+  let unmountCaller;
+  const paint = () => {
+    unmountCaller?.();
+    host.replaceChildren();
+    host.insertAdjacentHTML("beforeend", displayMarkup(options));
+    unmountCaller = caller.mount(host.querySelector("#caller-host"));
+  };
   const set = (field, value) => {
     options = changeOption(options, field, value);
     saveDisplay(options);
@@ -71,6 +78,7 @@ export function mountDisplay(host) {
   });
   host.addEventListener("change", (e) => { if (e.target.id === "disp-contrast") set("contrast", e.target.checked); });
   paint();
+  return () => unmountCaller();
 }
 
 /* Beim Start und bei Änderung der Systemeinstellung „reduzierte Bewegung“. */

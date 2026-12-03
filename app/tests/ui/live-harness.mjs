@@ -112,6 +112,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   let source = readFileSync(new URL("../../src/localdarts/server/static/app.js", import.meta.url), "utf8");
   // Nur den ESM-Import ersetzen; der komplette Anwendungscode einschließlich
   // main(), connect(), ws.onmessage und render() läuft unverändert.
+  source = source.replace(/^import\s+\{ createCaller \}\s+from\s+["']\.\/caller\.js["'];?/m, "");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/logic\.js["'];?/m, "const $1 = logic;");
   source = source.replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/board\.js["'];?/m,
     "const { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } = board;");
@@ -123,6 +124,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   const search = `?match=m1${requestTimeoutMs === null ? "" : `&request_timeout_ms=${requestTimeoutMs}`}`;
   const context = {
     logic, board, correction, profiles, modes, tournaments, cricketMarks, document,
+    createCaller: () => ({ observe() {}, reset() {}, mount() {} }),
     location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
     window: { scrollTo() {} },
     URL, URLSearchParams, AbortController, WebSocket: Socket,

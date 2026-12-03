@@ -11,7 +11,7 @@ import { mountDisplay } from "./display.js";
 
 const POLL_MS = { kameras: 2000, kalibrierung: 1000 };
 
-export function createSystem({ view }) {
+export function createSystem({ view, caller }) {
   let tab = null;
   let timer = null;
   let seen = {};
@@ -20,6 +20,7 @@ export function createSystem({ view }) {
   let calibrationError = "";
   let token = 0;            // verwirft Antworten, die nach einem Seitenwechsel eintreffen
   const confirm = createConfirm();
+  let unmountDisplay;
 
   function leave() {
     clearTimeout(timer);
@@ -27,6 +28,8 @@ export function createSystem({ view }) {
     tab = null;
     token += 1;
     confirm.unmount();
+    unmountDisplay?.();
+    unmountDisplay = null;
   }
 
   async function render(id, sub = null) {
@@ -37,7 +40,7 @@ export function createSystem({ view }) {
       `<a href="${routeHash("system", k)}" ${k === tab ? 'aria-current="page"' : ""}>${esc(t)}</a>`).join("")}</nav>`;
     setHTML(view, `<div class="page sys" data-system="${tab}">${head("System")}${nav}<div id="sys-body">${skeleton(tab)}</div></div>`);
     if (tab === "sicherungen") return loadBackups(mine);
-    if (tab === "service") mountDisplay($("#display-host"));
+    if (tab === "service") unmountDisplay = mountDisplay($("#display-host"), caller);
     if (tab === "service") return Promise.all([loadDiagnostic(mine, "GET"), loadConfirm(mine, sub)]);
     if (tab === "kameras" || tab === "kalibrierung") return poll(mine);
   }

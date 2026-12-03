@@ -1,3 +1,4 @@
+import { createCaller } from "./caller.js";
 import { viewModel, segmentFromInput, newCommand, nextPollDelay, keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, manualAddInfo, manualAddHint, cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationQuality, calibrationJobView, rulesHelp, parseDisplayOptions, displayPlan, useCompactCards, DISPLAY_DEFAULTS } from "./logic.js";
 import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "./board.js";
 import { createProfileUI, readRules, syncSegments } from "./profiles_ui.js";
@@ -231,6 +232,8 @@ async function refreshStats() {
   if (app.state && app.statsRevision !== `${app.state.match_id}:${app.state.revision}` && app.statsRevision !== key) refreshStats();
 }
 
+const caller = createCaller();
+
 function applyState(state) {
   if (!state || state.match_id !== app.matchId) return;
   if (app.state && state.revision < app.state.revision) return;
@@ -240,7 +243,9 @@ function applyState(state) {
     app.keys = keyEntryInit();
   }
   if (app.state && state.revision > app.state.revision) app.previousState = app.state;
+  const before = app.state;
   app.state = state;
+  caller.observe(before, state);
   if (!state.presentation?.bull_off) refreshStats();
   if (state.profiles && app.avatarsMatch !== state.match_id) {
     app.avatarsMatch = state.match_id;
@@ -1682,6 +1687,7 @@ function returnToStart(finishedMatchId = null) {
   const socket = app.socket;
   app.socket = null;
   if (socket) socket.close();
+  caller.reset();
   app.state = null;
   app.manualAdd = null;
   app.previousState = null;
@@ -1925,6 +1931,7 @@ function enterMatch(id, initialState = null) {
   show($("overview-msg"), "");
   moveCalibrationPanel();
   updateGameNavigation();
+  caller.reset();
   app.state = null;
   app.previousState = null;
   app.stats = null;
@@ -2014,6 +2021,7 @@ function setupHelpAndDisplay() {
     saveDisplay();
   });
   $("display-close").addEventListener("click", () => $("display-dialog").close());
+  caller.mount($("caller-host"));
   for (const id of ["opt-font", "opt-contrast", "opt-motion"]) $(id).addEventListener("change", changeDisplay);
   if (typeof addEventListener === "function") {
     addEventListener("resize", () => { compactSticky = false; if (app.vm) applyCompact(app.vm.players.length); });
@@ -2195,6 +2203,7 @@ function setupOverview() {
       app.socket = null;
       socket?.close();
       app.matchId = null;
+      caller.reset();
       app.state = null;
       history.replaceState(null, "", location.pathname || "/");
       clearKeyTimer();
