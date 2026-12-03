@@ -73,6 +73,32 @@ Jede Seite wird paarweise mit jeder anderen Seite verglichen. Das Ergebnis A ist
 
 Bei zwei gleich starken neuen Profilen steigt die Spielstärke des Siegers auf 1020 und die des Verlierers sinkt auf 980. Die Anzeige rundet auf ganze Elo-Punkte. Unter zehn gewerteten Partien steht „vorläufig“ beim Wert. Wert, Anzahl und Verlauf gelten über alle gewerteten Partien und bleiben bei der Zeitraumwahl gleich. Eine Korrektur berechnet auch alle nachfolgenden Elo-Werte neu.
 
+## Meilensteine je Profil (F3.12c, E-140)
+
+Unter `/neu` zeigt die Profilseite den Abschnitt **Meilensteine** mit erreichten und nächsten Zielen. Die Werte gelten insgesamt über alle Zeiträume. Es gelten dieselben Auswahlregeln wie bei X01-Elo. Alle Spieler müssen Profile haben, mindestens zwei Seiten spielen gegeneinander. Gewertet werden bestätigte, beendete X01-Partien. Testpartien einschließlich später ausgeschaltetem Testmodus, Gäste, Bots, Ghosts, Einzeltraining, Abbrüche und historische Konflikte sind ausgeschlossen.
+
+| Meilenstein | Wert und Zuordnung |
+| --- | --- |
+| Erste 100+, erste 140+, erste 180 | Erste eigene abgeschlossene Aufnahme mit mindestens 100, mindestens 140 oder genau 180 gewerteten Punkten. Die Schwellen sind kumulativ. Bust zählt null Punkte. |
+| Erstes Finish 100+ | Erste eigene erfolgreiche Checkout-Aufnahme mit mindestens 100 Punkten. |
+| Höchstes Finish | Größter gewerteter Punktwert einer eigenen Checkout-Aufnahme. |
+| Bestes Leg (501) | Wenigste gewertete Darts in einem gewonnenen X01-Leg mit tatsächlichem Startwert 501. Gilt für Einzel-Seiten, auch gegenüber Teams. Die Anzeige nennt den Startwert 501. |
+| 9-Darter (501) | Eigenes gewonnenes 501-Leg mit genau neun gewerteten Darts auf einer Einzel-Seite. |
+| Bester Partie-Average | Höchster 3-Dart-Average des Profils aus einer beendeten Partie, auf zwei Nachkommastellen gerundet. Auch null Punkte mit gewerteten Darts ergeben einen gültigen Average. |
+| Erste gewonnene Partie | Erster regulärer Partiesieg. Im Team erhalten alle Mitglieder diesen Meilenstein. |
+| Erstes gewonnenes Turnier | Erstes abgeschlossenes Turnier mit ausschließlich Profilteilnehmern und gewerteten X01-Partien. Der aktuelle Turniersieger erhält den Meilenstein. Alle Phasen einschließlich Gruppen, Swiss und Double Elimination werden berücksichtigt. |
+| 10 / 50 / 100 / 500 Partien | Je Profil zählt jede gewertete, beendete Partie einmal, auch im Team. Die jeweilige Schwelle verweist auf die Partie, mit der sie erreicht wurde. |
+
+Wurf- und Finish-Meilensteine gehören dem werfenden Profil. Ein Team-Leg erzeugt persönliche Aufnahme- und Finish-Werte sowie den gemeinsamen Partiesieg. Für persönliche Einzel-Leg-Rekorde und 9-Darter muss die eigene Seite genau einen Spieler haben. Entfernte und entwertete Darts zählen nicht. Fehlwürfe und Bust-Darts zählen zur Dartzahl und zum Average-Nenner. Ausbullen kann einen Gleichstand in der Turniergruppe auflösen und gehört zur Turnierentscheidung. Es erhöht die Zahl gewerteter Partien nicht.
+
+Jeder erreichte Eintrag enthält Datum, Wert und einen Link zur Partie. Bei Wurfleistungen ist das Datum der Zeitpunkt des letzten gewerteten Darts der Aufnahme. Für Average, Partiesieg und Anzahlschwellen zählt der aktuelle bestätigte Partieabschluss. Beim Turniersieg zählt der letzte Partieabschluss des Turniers. Der Link führt zu dieser Partie. Bei gleichem Bestwert bleibt der frühere Eintrag erhalten. Bei gleichen Zeitpunkten entscheiden Match-ID und Dart-ID. Die Partiezähler werden nach Abschlusszeit und Match-ID geordnet.
+
+Die Ableitung liest den aktuellen Ereignisstand. Eine Korrektur aktualisiert Werte, erste Erfolge, Anzahlschwellen und Turniersiege. Eine wieder geöffnete Partie entfällt bis zum erneuten Abschluss aus dem gespeicherten Bestand. Die Berechnung verwendet einen Arbeitsspeicher-Cache je Ereignisversion und prüft Testmarkierungen bei jeder Abfrage. Das Datenbankschema bleibt gleich.
+
+In der laufenden Partie werden abgeschlossene Aufnahmen und vorläufige Checkouts sofort mit dem gespeicherten Bestand verglichen. Eine Aufnahme ist mit drei gewerteten Darts, einem Stopp, einem Checkout oder ihrer Bestätigung abgeschlossen. Der vorläufige Leg-Rekord zählt die gewerteten Darts bis zum Checkout. Partie-Average, Sieg und Anzahlschwellen entstehen beim bestätigten Partieabschluss. Neue Erfolge und verbesserte Bestwerte erscheinen für 2,5 Sekunden als Einblendung. Eingaben bleiben möglich. Die Punkteansage arbeitet unabhängig weiter. Bei einer Korrektur wird die Einblendung erneut geprüft und ein ungültiger Eintrag entfernt, auch kurz nach dem Wechsel zur Ergebnisseite. Nach Neuladen oder erneutem Öffnen erscheinen bereits vorhandene Leistungen der Partie nicht erneut.
+
+`GET /api/profiles/{id}/milestones` liefert `matches`, `achieved` und `next`. Erreichte Einträge enthalten `key`, `label`, `date`, `match_id`, `value` sowie bei Leg-Rekorden `start_score` und bei Turniersiegen `tournament_id`. `GET /api/matches/{id}/milestones` liefert die aktuelle `revision` und die vorläufigen neuen Erfolge unter `items`. Die laufende Partie ist beim Vergleich aus dem gespeicherten Bestand ausgenommen.
+
 ## Handicap-Vorschlag
 
 Für jedes Profil werden aus bis zu zehn jüngsten gewerteten X01-Partien mit eigenen gewerteten Darts die Punkte und Darts summiert. Der 3-Dart-Average ist 3 × Punkte ÷ Darts. Mindestens fünf solche Partien und ein positiver Average sind nötig. Im Team zählt der mittlere Average der Mitglieder. Jedes Mitglied muss ausreichend Daten haben.
