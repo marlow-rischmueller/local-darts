@@ -40,7 +40,7 @@ def validate_start_scores(version: str, values, count: int) -> tuple[int, ...]:
     return tuple(START_SCORE_FIELD.value(value) for value in values)
 
 
-def _reject_unfinishable_start(options: Mapping, starts) -> None:
+def reject_unfinishable_start(options: Mapping, starts) -> None:
     """Startwert 3 ist mit Double/Master-In und Double/Master-Out nie beendbar (Paket X): jeder Eingangswurf (D1 bzw. D1/T1)
     lässt 1 oder 0 ohne gültigen Abschluss. Einzige Ausnahme Master/Master (T1 beendet). Durchgerechnet für 2–199: nur 3."""
     in_rule, out_rule = (getattr(options[key], "value", options[key]) for key in ("in_rule", "out_rule"))
@@ -101,7 +101,7 @@ class MatchConfig:
         object.__setattr__(self, "start_scores", None if start_scores is None else
                            validate_start_scores(rules_version, start_scores, len(self.team_names)))
         if rules_version == DEFAULT_MODE:
-            _reject_unfinishable_start(self.options, self.start_scores or (self.options["start_score"],))
+            reject_unfinishable_start(self.options, self.start_scores or (self.options["start_score"],))
 
     @property
     def spec(self) -> ModeSpec:
