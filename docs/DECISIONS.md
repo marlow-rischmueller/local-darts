@@ -934,3 +934,12 @@ Ersetzt die 100er-Grenzen aus E-129/D1. Grund: Nutzer erwartet höchstens ~10 Pe
 (4 Runden), kalter Turnier-Cache unkritisch. Zwischenstand 20/32 (17:40) verworfen. Testaufwand sinkt kaum (Turnierlogik wird modular mit
 gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleiner.
 **Mehrere Boards verworfen** (Nutzer): Die Software betreut genau ein Board mit einem Kamerasatz; Idee aus F3.11 „Ideen für später“ gestrichen.
+
+### E-140 Turnier-Empfehlungen, transparente Auslosung, neue Pakete (03.12.2026, Nutzer)
+- Gruppenphase: Gruppengröße und Weiterkommende je Gruppe bekommen eine **Empfehlung aus der Teilnehmerzahl**, jederzeit überschreibbar (D1+).
+- **Transparente Regeln** für Zufallsauslosung, Swiss-Wiederholungspaarungen (wenn keine neue Paarung mehr möglich ist) und Gleichstände in Gruppen:
+  festgehalten im Regelblatt `docs/regeln/turnier.md` und bei Bedarf in der Oberfläche als Erklärung (Overlay/Info) angezeigt (D1+, D2).
+- Neue Pakete aufgenommen (Reihenfolge nach D3): **Punkteansage** offline, wahlweise Deutsch oder Englisch (erfüllt SND-001); **Spielstärke (Elo)** je
+  Profil; **Meilensteine**; **Handicap-Vorschlag** (wo sinnvoll, aus Spielstärke/Average). Übrige Vorschläge verworfen bzw. später im Bericht.
+- MODE-008 (KANN) = neue Arcade-Spiele (Schiffe versenken, Dart-Bingo, Dart-Golf, Schatzsuche, Weltraum-Abwehr); Abnahme laut Anforderung:
+  prototypische Regelblätter mit Boardzuordnung und Endbedingung.
