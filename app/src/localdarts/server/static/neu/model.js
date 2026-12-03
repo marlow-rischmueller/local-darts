@@ -534,27 +534,62 @@ export function builderProblem(entries, phases) {
   return "";
 }
 
+const tournamentMode = (modes, phase) => modes.find((mode) => mode.rules_version === phase.version) ?? modes[0];
+
+function phaseBody(modes, phase) {
+  const mode = tournamentMode(modes, phase);
+  const { rules } = tournamentBody(mode, phase.values[mode.rules_version], []);
+  delete rules.legs_to_win_set;
+  delete rules.sets_to_win_match;
+  const data = { kind: phase.kind, rules, best_of: Number(phase.best_of) };
+  if (phase.starter) data.starter = phase.starter;
+  return data;
+}
+
+function knockoutOptions(phase, rounds) {
+  const data = {};
+  if (phase.third_place) data.third_place = true;
+  data.round_best_of = Object.fromEntries(Object.entries(phase.round_best_of ?? {})
+    .filter(([round, value]) => Number(round) <= rounds && value !== "").map(([round, value]) => [round, Number(value)]));
+  return data;
+}
+
+export function templateBody(modes, name, seeding, phases) {
+  return { name, seeding, phases: phases.map((phase) => {
+    const data = phaseBody(modes, phase);
+    if (phase.kind === "knockout") return { ...data, ...knockoutOptions(phase, 4) };
+    const groupBy = phase.groupBy === "size" ? "size" : "count";
+    data.group_by = groupBy;
+    for (const key of [`group_${groupBy}`, "advance"]) {
+      if (phase[key] != null && phase[key] !== "") data[key] = Number(phase[key]);
+    }
+    return data;
+  }) };
+}
+
+export function templatePhases(template) {
+  return template.phases.map(({ rules, group_by, ...phase }) => ({
+    ...phase, version: rules.rules_version, values: { [rules.rules_version]: rules },
+    starter: phase.starter ?? "seeded",
+    ...(phase.kind === "groups" ? { groupBy: group_by ?? (phase.group_count === undefined ? "size" : "count") }
+      : { round_best_of: phase.round_best_of ?? {} }),
+  }));
+}
+
 export function builderBody(modes, entries, seeding, phases) {
-  const modeFor = (phase) => modes.find((mode) => mode.rules_version === phase.version) ?? modes[0];
+  const modeFor = (phase) => tournamentMode(modes, phase);
   const lineupMode = phases.map(modeFor).find((mode) => mode.form_id === "x01") ?? modeFor(phases[0]);
   const { participants } = tournamentBody(lineupMode, {}, entries);
   let count = entries.length;
   return { participants, seeding, phases: phases.map((phase) => {
-    const mode = modeFor(phase);
-    const { rules } = tournamentBody(mode, phase.values[mode.rules_version], []);
-    delete rules.legs_to_win_set;
-    delete rules.sets_to_win_match;
-    const data = { kind: phase.kind, rules, best_of: Number(phase.best_of) };
+    const data = phaseBody(modes, phase);
     if (phase.kind === "groups") {
       const options = groupOptions(phase, count);
       data[options.field] = options.requested;
       data.advance = options.advance;
       count = options.next;
     } else {
-      const rounds = Math.ceil(Math.log2(count));
-      if (phase.third_place) data.third_place = true;
-      data.round_best_of = Object.fromEntries(Object.entries(phase.round_best_of ?? {})
-        .filter(([round, value]) => Number(round) <= rounds && value !== "").map(([round, value]) => [round, Number(value)]));
+      Object.assign(data, knockoutOptions(phase, Math.ceil(Math.log2(count))));
     }
     return data;
   }) };

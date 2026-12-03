@@ -33,6 +33,7 @@ const S = {
   busy: false,
 };
 const tournaments = createTournaments({ view, loadProfiles: () => loadProfiles(), route: () => S.route,
+  rememberStarterBull: (matchId, tournamentId, pairId) => storage.set(CAMERA_BULL_KEY, { matchId, tournamentId, pairId }),
   enterMatch: (state, id = null) => { if (state) game.prime(state); location.hash = routeHash("spiel", state?.match_id ?? id); } });
 const system = createSystem({ view });
 const game = createGame({ view, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
@@ -250,7 +251,7 @@ async function runBullOff(mode, setup) {
    und gleiche Server-API wie die bisherige Oberfläche (profiles_ui.js: cameraMatchBody, applyCameraBullOff). */
 function cameraSetup(matchId) {
   const setup = storage.get(CAMERA_BULL_KEY);
-  return setup?.matchId === matchId && setup.formId ? setup : null;
+  return setup?.matchId === matchId && (setup.formId || setup.tournamentId) ? setup : null;
 }
 
 async function startCameraBullOff(mode, setup) {
@@ -266,6 +267,11 @@ async function applyCameraBullOff(state) {
   const setup = cameraSetup(state.match_id);
   const order = state.presentation?.bull_off?.order ?? [];
   if (!setup || !order.length) return "Die Spielaufstellung ist hier nicht verfügbar.";
+  if (setup.tournamentId) {
+    const message = await tournaments.applyStarterBull(state, setup);
+    if (!message) storage.set(CAMERA_BULL_KEY, null);
+    return message;
+  }
   const [cfg] = await Promise.all([api("GET", `/api/matches/${encodeURIComponent(state.match_id)}/config`), loadModes(), loadProfiles()]);
   if (cfg.code !== 200) return "Die Aufstellung des Ausbullens konnte nicht geladen werden.";
   const mode = modeByForm(setup.formId);
@@ -288,7 +294,8 @@ async function applyCameraBullOff(state) {
 function cameraBullOffCancelled(matchId) {
   const setup = cameraSetup(matchId);
   storage.set(CAMERA_BULL_KEY, null);
-  location.hash = setup ? routeHash("setup", setup.formId) : "#/start";
+  location.hash = setup?.tournamentId ? routeHash("turnier", setup.tournamentId)
+    : setup ? routeHash("setup", setup.formId) : "#/start";
 }
 
 function setupAction(act, node) {
