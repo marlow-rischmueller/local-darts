@@ -651,3 +651,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Review 2 `01a23c85-71cb-7861-a480-cc6842af5922` durch **Codex-5h-Limit bis 17:43** unterbrochen (Teilergebnisse: Lebenszyklus-Proben bestanden; kalter
   Cache 100 TN: UI-Abbruch 8 s, Cache nach 23 s gefüllt, Retries dann 1,2 s). Nach 17:43 dieselbe Session fortsetzen (`codex exec resume`).
   Währenddessen volle App-Suite auf `feature/d1-turnier` (`.local/verify-d1-fix/`).
+- **E-139 (Nutzer 17:40):** Grenzen 20 Spieler/Partie, 32 Turnierteilnehmer. Umsetzung per Codex nach D1-Review 2 auf `feature/d1-turnier`
+  (dort auch 2 veraltete Tests anpassen: v1-DB-Test muss `tournament_phase_*` droppen; `bull-off` max).

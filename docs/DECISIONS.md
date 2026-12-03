@@ -927,3 +927,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 Startwert 3 wird mit Double- oder Master-In und Double- oder Master-Out abgelehnt (Spiel und Turnier, HTTP 422), weil kein Leg je enden kann
 (Ausnahme Master/Master: T1). Durchrechnung 2–100001: einziger solcher Wert. Verworfen: Bot-Sonderlogik/Endlosschutz – Ablehnung ist einfacher und
 für Menschen ebenso nötig. Ghost-Gegner nur bis Startwert 3600 (60-Dart-Grenze je Quell-Leg), als Restrisiko dokumentiert.
+
+### E-139 Spieler- und Teilnehmergrenzen gesenkt (03.12.2026, Nutzer)
+Höchstens **20 Spieler je Partie** (alle Modi; Killer bleibt 20; Bot/Ghost 4, Teams 4×2 unverändert) und **32 Turnierteilnehmer** (Minimum 3).
+Ersetzt die 100er-Grenze aus E-129/D1. Grund: 100 war nur Eingabeschutz; an einer Scheibe unrealistisch (100 TN ≈ 450 Partien), verursachte Leistungs-
+und Prüfaufwand (kalter Turnier-Cache 23 s > UI-Timeout 8 s). Verworfen: 100 beibehalten. Grenzen zentral, später einfach anhebbar.
