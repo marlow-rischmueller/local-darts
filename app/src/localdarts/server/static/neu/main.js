@@ -4,7 +4,7 @@ import {
   parseRoute, routeHash, parentRoute, groupModes, modeTldr, modeTeaser, modeRules, modeSummary, fieldDefaults, bestOf,
   entryLabel, lineupProblem, matchBody, entriesFromConfig, valuesFromConfig, rematchBody, moveItem, startErrorText,
   BOT_LEVELS, MAX_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
-  GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder,
+  GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder, bullOffView,
 } from "./model.js";
 import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
@@ -315,6 +315,8 @@ async function renderWin(id) {
     return;
   }
   const state = st.data;
+  const bull = bullOffView(state);
+  if (bull) { renderBullResult(id, state, bull); return; }
   const w = winSummary(state, stats.data);
   const mode = modeByVersion(state.rules_version);
   S.rematch = cfg.code === 200 && mode && !tournamentId ? rematchBody(mode, cfg.data) : null; // Turnierpartie: keine Revanche
@@ -338,6 +340,19 @@ async function renderWin(id) {
       <a class="btn big" href="#/start">Neues Spiel</a></div>
     <p class="notice" id="win-notice" role="alert"></p>
     <p class="dim downloads">Herunterladen: <a href="/api/matches/${encodeURIComponent(id)}/report" download>Spielbericht (JSON)</a> · <a href="/api/matches/${encodeURIComponent(id)}/stats.csv" download>Statistik (CSV)</a></p></section>`);
+  $("#wn").focus({ preventScroll: true });
+}
+
+// Ausbullen (bull-off-v1) hat keinen Sieger und keine Punkte: Ergebnisseite zeigt die Rangfolge mit Abstand.
+function renderBullResult(id, state, bull) {
+  const aborted = state.status === "ABGEBROCHEN";
+  const title = aborted ? "Ausbullen abgebrochen" : "Ausbullen";
+  const items = bull.ranking.length ? `<ol class="bull-order" id="bull-result">${bull.ranking.map((r) => `<li value="${r.rank}">${esc(r.text)}${r.tie ? " (Gleichstand)" : ""}</li>`).join("")}</ol>`
+    : '<p class="dim">Kein Ergebnis erfasst.</p>';
+  setHTML(view, `<section class="win bullresult" aria-labelledby="wn" data-match="${esc(id)}">${aborted ? "" : '<div class="kicker">Rangfolge</div>'}
+    <h1 class="name small" id="wn" tabindex="-1">${esc(title)}</h1>${items}
+    <p class="dim">Das Ausbullen legt nur die Startreihenfolge fest. Es zählt nicht als Spiel.</p>
+    <div class="acts"><a class="btn primary big" href="#/start">Neues Spiel</a></div></section>`);
   $("#wn").focus({ preventScroll: true });
 }
 
