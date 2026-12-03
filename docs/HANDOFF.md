@@ -656,3 +656,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - D1 Review 2 (fortgesetzt nach Limit): **FREIGABE** (362 bestanden/4 Skip). App-Suite `feature/d1-turnier`: 3344/6 Skip/2 rot (veraltete Tests, s. o.),
   Node 603. Merge erst mit Grenzen-Paket. Nutzer erwägt 16 statt 20/32 (Frage offen 17:50; Killer 16 oder 20?) → Prompt `.local/prompts/lim-impl-1.md`
   vor Start anpassen.
+- **D1 gemergt `8fa9092`** (inkl. Testanpassung v1-DB/Ausbullen). Edge Turnierbaukasten grün. Worktree `d1` bleibt für Grenzen-Paket bis Nutzerantwort.
