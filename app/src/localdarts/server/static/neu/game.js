@@ -8,16 +8,24 @@ import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fiel
 import { modeSummary, modeRules, de1, markSymbol, bullOffView } from "./model.js";
 import { rulesHelp } from "../modes/index.js";
 import { $, esc, setHTML, api, ico, toast, ask, uuid, rulesMarkup } from "./ui.js";
+import { metaFields } from "../confirmation.js";
+import { createReference, createSnapshotPoller, snapshotTiles } from "./reference.js";
 
 const VIEWBOX = "-240 -240 480 480";
 const BOARD_EDGE_MM = 225;
+const TEST_POLL_MS = 15000;
 
 export function createGame({ view, onEnded, modeFor, bullOff = null }) {
   const G = {
     active: false, matchId: null, state: null, primed: null, live: null, config: null, stats: null, statsKey: null,
     statsBusy: false, socket: null, timer: null, attempt: 0, sel: null, keys: keyEntryInit(), keyTimer: null,
     inflight: new Set(), menuOpen: false, seen: new Set(), gv: null, bullNotice: "",
+    testMode: false, testAt: 0, testBusy: false,
   };
+
+  // Leerbild neu aufnehmen (Live-Hinweise, Request-/Kontext-IDs): Logik in reference.js, erscheint nur bei Bedarf.
+  const ref = createReference({ api, uuid, getMatchId: () => G.matchId, getLive: () => G.live, getState: () => G.state, onChange: () => render() });
+  const snapshots = createSnapshotPoller({ api, onData: (data) => paintSnapshots(data) });
 
   /* Ein- und Austritt ----------------------------------------------------------------------------------------- */
   function prime(state) { G.primed = state; }
@@ -25,14 +33,21 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
   function enter(id) {
     leave();
     Object.assign(G, { active: true, matchId: id, state: null, live: null, config: null, stats: null, statsKey: null,
-      sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0, bullNotice: "", offline: false });
+      sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0, bullNotice: "", offline: false,
+      testMode: false, testAt: 0, testBusy: false });
+    ref.reset();
+    snapshots.sync(null);
     view.className = "game";
     setHTML(view, `<div class="stage"><div class="game" id="g" data-match="${esc(id)}">
-      <div class="topbar"><span class="label" id="g-label"></span><span class="throw" id="g-throw" aria-live="polite"></span>
+      <div class="topbar"><span class="label" id="g-label"></span><span class="tag t-info testbadge" id="g-test" role="status" hidden title="Testmodus: Bestätigungen für Aufnahmen werden gesammelt.">Test</span><span class="throw" id="g-throw" aria-live="polite"></span>
         <button type="button" class="btn ghost" id="g-menu" aria-haspopup="true" aria-expanded="false" aria-label="Menü">${ico("more")}</button></div>
       <div class="boardcell" id="g-bc">${boardMarkup({ id: "g-board", viewBox: VIEWBOX, arcadeOverlay: true })}</div>
       <section class="scores" aria-label="Spielstand">
         <div class="status" id="g-status" role="status" aria-live="polite"></div>
+        <section class="refbox" id="g-ref" aria-label="Leerbild" hidden>
+          <p class="notice" id="g-ref-msg" role="status" aria-live="polite"></p>
+          <button type="button" class="btn" id="g-ref-btn" data-g="ref-open">${ico("repeat")} Leerbild neu aufnehmen</button>
+          <div class="snaps" id="g-ref-snap" aria-label="Kamerabilder zur Leerbild-Bestätigung"></div></section>
         <div class="plist" id="g-players"></div>
         <div class="visit" id="g-visit"></div>
         <div id="g-co"></div>
@@ -61,6 +76,8 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     const ws = G.socket;
     G.socket = null;
     ws?.close();
+    ref.reset();
+    snapshots.sync(null);
     clearTimeout(G.timer);
     clearTimeout(G.keyTimer);
     G.matchId = null;
@@ -91,7 +108,23 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     // Kamera-Ausbullen bleibt nach dem Ende in der Spielansicht: Rangliste, Korrektur, „Reihenfolge übernehmen“.
     if (state.status === "BEENDET" && !state.presentation?.bull_off) { onEnded(state.match_id); return; }
     refreshStats();
+    refreshTestMode();
     render();
+  }
+
+  // Testmodus (Bestätigungsmodus) kennzeichnen: gleiche Quelle wie bisherige Oberfläche (Bestätigungsdokument, meta.confirmation_mode).
+  async function refreshTestMode(force = false) {
+    const id = G.matchId;
+    if (!id || G.testBusy || (!force && Date.now() - G.testAt < TEST_POLL_MS)) return;
+    G.testBusy = true;
+    G.testAt = Date.now();
+    try {
+      const r = await api("GET", `/api/matches/${encodeURIComponent(id)}/confirmation`);
+      if (G.matchId === id && r.code === 200 && r.data?.match_id === id) {
+        const on = metaFields(r.data).mode;
+        if (on !== G.testMode) { G.testMode = on; render(); }
+      }
+    } finally { G.testBusy = false; }
   }
 
   async function refreshStats() {
@@ -114,13 +147,13 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(url);
     G.socket = ws;
-    ws.onopen = () => { if (G.socket === ws) { G.attempt = 0; if (G.offline) { G.offline = false; render(); } } };
+    ws.onopen = () => { if (G.socket === ws) { G.attempt = 0; ref.onOpen(); if (G.offline) { G.offline = false; render(); } } };
     ws.onmessage = (event) => {
       if (G.socket !== ws) return;
       let msg;
       try { msg = JSON.parse(event.data); } catch { return; }
       if (msg.type === "state") applyState(msg.state);
-      if (msg.type === "live") { G.live = msg.live; render(); }
+      if (msg.type === "live") { G.live = msg.live; ref.onLive(G.live); render(); }
     };
     ws.onclose = () => {
       if (G.socket !== ws) return;
@@ -300,6 +333,7 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     if (act === "home") location.hash = "#/start";
     if (act === "abort") abort();
     if (act === "rules") showRules();
+    if (act === "ref-open") recaptureEmpty();
     if (act === "bull-apply") applyBullOff();
     if (act === "bull-cancel") cancelBullOff();
   }
@@ -408,7 +442,8 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     const st = G.state;
     if (G.sel && !currentDarts(st).some((d) => d.dart_id === G.sel.dartId)) G.sel = null;
     const selection = G.sel ? { ...G.sel, segment: G.sel.stage === "field" ? segmentOf(G.sel.field) : null } : null;
-    const gv = buildGameView(st, { live: G.live, config: G.config, stats: G.stats, selection });
+    const refView = ref.view(G.live, st);
+    const gv = buildGameView(st, { live: G.live, config: G.config, stats: G.stats, selection, canRecaptureEmpty: refView.available });
     G.gv = gv;
     const mode = modeFor(st.rules_version);
     const summary = mode && G.config ? modeSummary(mode, G.config) : "";
@@ -451,12 +486,38 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
       ? "Korrigieren: Dart antippen, dann richtiges Feld – oder Pfeiltasten und Enter."
       : canEnterDarts(st) ? "Eingabe: Feld im Board antippen oder Tastatur (z. B. T20, D16, B, M)." : "");
 
+    $("#g-test").hidden = !G.testMode;
+    renderRef(refView);
     renderBull(st);
     renderBoard(st);
     if (focusKey) {
       const [g, i] = focusKey.split(":");
       $(`#g [data-g="${g}"]${i ? `[data-i="${i}"]` : ""}`)?.focus({ preventScroll: true });
     }
+  }
+
+  function renderRef(v) {
+    $("#g-ref").hidden = !v.show;
+    $("#g-ref-msg").textContent = v.message;
+    $("#g-ref-btn").hidden = !v.available;
+    $("#g-ref-snap").hidden = !v.showSnapshot;
+    snapshots.sync(v.showSnapshot ? v.contextId : null);
+  }
+
+  function paintSnapshots(data) {
+    const box = $("#g-ref-snap");
+    if (!box || !G.active) return;
+    const { tiles, reason } = snapshotTiles(data);
+    setHTML(box, tiles.length ? tiles.map((t) => `<figure class="snapshot-tile"><figcaption>${esc(t.name)}${t.time ? ` <time>${esc(t.time)}</time>` : ""}</figcaption>
+      ${t.jpeg ? `<img alt="Kamerabild ${esc(t.name)}" src="data:image/jpeg;base64,${esc(t.jpeg)}">` : `<p class="dim">${esc(t.reason)}</p>`}</figure>`).join("")
+      : `<p class="dim">${esc(reason)}</p>`);
+    for (const img of box.querySelectorAll("img")) img.addEventListener("error", () => img.replaceWith(Object.assign(document.createElement("p"), { className: "dim", textContent: "Kamerabild nicht lesbar." })));
+  }
+
+  async function recaptureEmpty() {
+    if (!ref.open()) return;
+    const ok = await ask("Leerbild neu aufnehmen?", "Alle Darts entfernen und Hände vom Board nehmen. Ist das Board wirklich leer? Die Aufnahme ersetzt das Referenzbild.", "Ja, Board ist leer · aufnehmen");
+    if (ok) ref.confirm(); else render();
   }
 
   function extraActions(st, gv) {

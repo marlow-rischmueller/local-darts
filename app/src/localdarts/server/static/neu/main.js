@@ -4,7 +4,7 @@ import {
   parseRoute, routeHash, parentRoute, groupModes, modeTldr, modeTeaser, modeRules, modeSummary, fieldDefaults, bestOf,
   entryLabel, lineupProblem, matchBody, entriesFromConfig, valuesFromConfig, rematchBody, moveItem, startErrorText,
   BOT_LEVELS, MAX_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
-  GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder,
+  GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder, bullOffView,
 } from "./model.js";
 import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
@@ -14,6 +14,10 @@ import { renderProfiles } from "./profiles.js";
 import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
 import { createSystem } from "./system.js";
+import { initDisplay } from "./display.js";
+import { endStatsMarkup, timingView } from "./endstats.js";
+
+initDisplay();
 
 const view = $("#view");
 const S = {
@@ -315,6 +319,8 @@ async function renderWin(id) {
     return;
   }
   const state = st.data;
+  const bull = bullOffView(state);
+  if (bull) { renderBullResult(id, state, bull); return; }
   const w = winSummary(state, stats.data);
   const mode = modeByVersion(state.rules_version);
   S.rematch = cfg.code === 200 && mode && !tournamentId ? rematchBody(mode, cfg.data) : null; // Turnierpartie: keine Revanche
@@ -329,6 +335,7 @@ async function renderWin(id) {
   setHTML(view, `<section class="win" aria-labelledby="wn" data-match="${esc(id)}">${ended && !w.draw ? `<div class="check">${ico("check")}</div><div class="kicker">Gewinner</div>` : ""}
     <h1 class="name" id="wn" tabindex="-1">${esc(title ?? "")}</h1>
     ${x01 && w.checkout.length && w.winner ? `<p class="co">Checkout ${w.checkoutPoints ?? ""} · ${esc(w.checkout.join(" · "))}</p>` : ""}
+    ${ended ? `<p class="dim duration" id="win-duration">${esc(timingView(stats.data?.timing)?.summary ?? "")}</p>` : ""}
     ${kpis}
     ${x01 ? `<p class="others">${w.others.map((o) => `${esc(o.name)}: noch ${esc(o.score)}`).join(" · ")}</p>`
       : finalTable(state, mode)}
@@ -337,7 +344,21 @@ async function renderWin(id) {
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
       <a class="btn big" href="#/start">Neues Spiel</a></div>
     <p class="notice" id="win-notice" role="alert"></p>
+    ${ended ? endStatsMarkup(stats.data) : ""}
     <p class="dim downloads">Herunterladen: <a href="/api/matches/${encodeURIComponent(id)}/report" download>Spielbericht (JSON)</a> · <a href="/api/matches/${encodeURIComponent(id)}/stats.csv" download>Statistik (CSV)</a></p></section>`);
+  $("#wn").focus({ preventScroll: true });
+}
+
+// Ausbullen (bull-off-v1) hat keinen Sieger und keine Punkte: Ergebnisseite zeigt die Rangfolge mit Abstand.
+function renderBullResult(id, state, bull) {
+  const aborted = state.status === "ABGEBROCHEN";
+  const title = aborted ? "Ausbullen abgebrochen" : "Ausbullen";
+  const items = bull.ranking.length ? `<ol class="bull-order" id="bull-result">${bull.ranking.map((r) => `<li value="${r.rank}">${esc(r.text)}${r.tie ? " (Gleichstand)" : ""}</li>`).join("")}</ol>`
+    : '<p class="dim">Kein Ergebnis erfasst.</p>';
+  setHTML(view, `<section class="win bullresult" aria-labelledby="wn" data-match="${esc(id)}">${aborted ? "" : '<div class="kicker">Rangfolge</div>'}
+    <h1 class="name small" id="wn" tabindex="-1">${esc(title)}</h1>${items}
+    <p class="dim">Das Ausbullen legt nur die Startreihenfolge fest. Es zählt nicht als Spiel.</p>
+    <div class="acts"><a class="btn primary big" href="#/start">Neues Spiel</a></div></section>`);
   $("#wn").focus({ preventScroll: true });
 }
 

@@ -7,6 +7,7 @@ import {
 } from "../logic.js";
 import { $, esc, setHTML, api, ico, toast, ask, head } from "./ui.js";
 import { createConfirm } from "./confirm.js";
+import { mountDisplay } from "./display.js";
 
 const POLL_MS = { kameras: 2000, kalibrierung: 1000 };
 
@@ -36,6 +37,7 @@ export function createSystem({ view }) {
       `<a href="${routeHash("system", k)}" ${k === tab ? 'aria-current="page"' : ""}>${esc(t)}</a>`).join("")}</nav>`;
     setHTML(view, `<div class="page sys" data-system="${tab}">${head("System")}${nav}<div id="sys-body">${skeleton(tab)}</div></div>`);
     if (tab === "sicherungen") return loadBackups(mine);
+    if (tab === "service") mountDisplay($("#display-host"));
     if (tab === "service") return Promise.all([loadDiagnostic(mine, "GET"), loadConfirm(mine, sub)]);
     if (tab === "kameras" || tab === "kalibrierung") return poll(mine);
   }
@@ -79,7 +81,7 @@ export function createSystem({ view }) {
           <div id="snapshots" class="snapshots" aria-label="Kamerabilder"></div></div>`;
     }
     if (t === "service") {
-      return `<div id="cf-host"><div class="card"><h2>Bestätigungsmodus</h2><p class="dim">Lade …</p></div></div>
+      return `<div id="display-host"></div><div id="cf-host"><div class="card"><h2>Bestätigungsmodus</h2><p class="dim">Lade …</p></div></div>
         <div class="card"><h2>Diagnoseaufnahmen</h2>
           <label class="switch"><input type="checkbox" id="diag" disabled> Kamerabilder je Wurf für die Auswertung speichern</label>
           <p id="diag-hint" class="dim mt"></p></div>
