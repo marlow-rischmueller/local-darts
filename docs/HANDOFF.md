@@ -668,3 +668,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Volle App-Suite läuft (`.local/verify-d1plus/`). Nächstes: D1+b (Anwurf je Partie, Vorlagen), dann D2.
 - Verifikation D1+: App 3371/6 Skip/1 rot (v1-DB-Simulation kannte Schema-6-Tabelle nicht → generisch `tournament%`, `0d48178`), Node 604. Lehre: bei
   Schemaänderung `tests/test_confirmation_api.py` in den Codex-Testumfang. Laufend: D1+b Codex (`feature/d1plusb`, `.local/worktrees/d1pb`).
+- D1+b impl `01a23d22-a696-7150-91be-bb164a1fc9ea`, Review `01a23d2f-6556-7441-ba3c-3c44703456e6` **FREIGABE**; Merge (Anwurf je Partie, Vorlagen in
+  `schema_meta` mit Präfix). Restrisiken (niedrig): Vorlage mit Gruppen-Empfehlung + abweichender Weiterkommenden-Zahl braucht manuelle Korrektur;
+  Kamera-Ausbullen-Zuordnung im Browserspeicher. Volle Suite nach D2 (gemeinsam). Laufend: D2 Swiss Codex (`feature/d2-swiss`, `.local/worktrees/d2`).
