@@ -552,3 +552,11 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Laufend: **U-Neu Teil 2** (Opus `af33ab96332087d76`, gleicher Worktree `uneu`, Branch `feature/uneu2-oberflaeche`, Basis `c9f155a`):
   alle Modi in neuer Spielansicht, Turnier, Systembereich inkl. „Sicherung jetzt anlegen“ (F1, Tests zuerst) und CPU-Systemanteil,
   Umlaute/Teamnamen/Ghost-Legs. Ausgaben `.local/verify-uneu2/`. Abgabe spätestens 07:45.
+- **U-Neu Teil 2 fertig** (Opus `af33ab96332087d76`, 7 Commits auf `feature/uneu2-oberflaeche` bis `9b5f457`): alle 27 Modi in neuer
+  Spielansicht, Turnier, Systembereich (Sicherungen, Kameras lesend, Kalibrierung inkl. Prüfbild, Service, Beenden), F1
+  `POST /api/backups/now` (Lock gegen Timer, Grund `manual`), CPU als Anteil am System (app+vision `process_metrics.py`).
+  Agent: Node 562/562, App ohne Browser 2905 + 4 Last-Zeitgrenzen (einzeln grün), Edge 25 Dateien (bekannte Flakes einzeln grün),
+  `.local/verify-uneu2/`. Offen: Kamera-Ausbullen in neuer UI, Bestätigungsmodus/Diagnose/Testspiele (Link alte UI), echte
+  Live-Überlagerung (gibt es auch alt nicht). Nutzerfrage für Bericht: manuelle Sicherung vor Tagesrotation schützen?
+- 5h-Limit 03:50 zurückgesetzt; K1b-Agent per Nachricht fortgesetzt. Review F1/CPU läuft (Opus `a309d5e4e4b10582e`,
+  Diff `.local/reviews/uneu2-kritisch-diff.txt`). Merge U-Neu Teil 2 erst nach Freigabe.
