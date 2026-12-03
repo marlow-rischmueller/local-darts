@@ -36,7 +36,7 @@ def test_ghost_shows_matching_leg_error_then_plays_saved_leg(page, server):
     page.click("#start-play")
     page.wait("!document.querySelector('#start-msg').hidden")
     assert "kein passendes" in page.js("document.querySelector('#start-msg').textContent")
-    page.click("#new input[type=radio][value='301']")
+    page.click_text("#new .start-score-choices button", "301")
     page.click("#start-play")
     config = started_config(page, server)
     assert config["players"] == [GHOST]

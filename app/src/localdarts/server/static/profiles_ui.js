@@ -1035,6 +1035,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     const parts = mode?.summary.map((name) => {
       const spec = mode.fields.find((field) => field.name === name);
       const value = config[name] ?? spec.default;
+      if (name === "start_score") return config.start_scores ? "Handicap" : String(value);
       return spec.choices?.find((choice) => choice.value === value)?.label ?? `${value} ${spec.label}`;
     });
     if (mode?.show_name_in_summary) parts.unshift(modeLabel(mode));
