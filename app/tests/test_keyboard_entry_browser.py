@@ -34,6 +34,9 @@ def start(page, server, darts=()):
         assert r["status"] == "ACCEPTED", r
     page.goto(f"{server}/?match={mid}")
     page.wait("document.querySelectorAll('#numbers button').length === 20", "Pad bereit")
+    # Das Zahlenfeld entsteht vor dem ersten Spielstand; Tasten vor dem ersten Rendern verwirft die UI (kein app.state).
+    # aria-busy setzt erst render() → erst dann tippen (Flake: unter Last ging die „1“ von „15“ verloren, Ergebnis S5).
+    page.wait(IDLE, "Spielstand geladen")
     return mid
 
 
