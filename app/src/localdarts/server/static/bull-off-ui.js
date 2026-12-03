@@ -93,7 +93,8 @@ export function openBullOff({ $, el, participants, onApply, onCamera }) {
     onCamera();
     dialog.close();
   });
-  camera.disabled = participants.size < 2;
+  // Kamera-Ausbullen (bull-off-v1) bleibt bei höchstens vier Teilnehmern (F3.11 C).
+  camera.disabled = participants.size < 2 || participants.size > 4;
   render("Wie wollt ihr ausbullen?",
     button("Nach Treffer", () => begin(nextHit)),
     button("Nach Abstand", () => begin(nextDistance)), camera);

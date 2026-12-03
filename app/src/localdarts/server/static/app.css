@@ -266,7 +266,7 @@ body:has(#overview:not([hidden])) #header-settings :is(#rules-open, #display-ope
 .tournament-pair button, #tournament-return { justify-self: start; }
 .start-order { max-width: 32em; margin-bottom: var(--gap); }
 .start-order .segments span, #bull-off-dialog button { min-height: max(2.4em, 44px); }
-#start-order-list { padding: 0; margin: var(--space-1) 0 0; list-style: none; }
+#start-order-list { padding: 0; margin: var(--space-1) 0 0; list-style: none; max-block-size: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
 #start-order-list li {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center;
   gap: var(--space-half); padding: var(--space-half); background: var(--panel);
