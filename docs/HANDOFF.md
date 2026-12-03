@@ -645,3 +645,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   neu2 Cricket einzeln grün (Timing, beobachten). Node 601/601. Nächstes: D1 Codex Sol medium im Worktree `.local/worktrees/d1` (`feature/d1-turnier`).
 - D1 impl Codex `01a23c64-cb8a-7bd2-9eb7-be0e0e117dfe` (`7e8e81a`, `fd12e30`, `357ba5b`; Schema 5, Phasen, Gruppen, Setzliste; 887 Py/603 Node/11 Edge).
   Review 1 läuft (`.local/reviews/d1-review-1.*`).
+- D1 Review 1 `01a23c77-c61b-76e0-8a8d-4bed00ef33a6`: KEINE FREIGABE – Übersicht spielt alle Partien neu ab (100 TN, 449 Partien: 9,77 s > UI-Timeout 8 s);
+  Restrisiko: Backup-Verifikation prüft Turnierverweise nicht. Fix Codex frisch `.local/prompts/d1-fix-1.md`, danach Review 2 (letzte).
