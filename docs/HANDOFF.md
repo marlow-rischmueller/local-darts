@@ -681,3 +681,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.12a Caller Codex `01a23d6b-1177-7ba0-8f56-69f28df7710b` (`476b9e5`, D3-Reste `24c09e4`, `a498eaa`), Manager-Diff (nur lokale Stimmen, kein Netz,
   Audio optional mit try/catch), Merge. Volle App-Suite + Node läuft (`.local/verify-caller/`). Nächstes: F3.12b Elo.
 - Verifikation `48c5369` (D3 + Caller): **App 3452 bestanden/6 Skip/0 rot, Node 611/611.** Laufend: F3.12b Elo + Handicap-Vorschlag Codex (`feature/elo`).
+- F3.12b Elo + Handicap-Vorschlag Codex `01a23d92-4c75-75a2-8187-6c8eb88e44d5` (`a46f52d`, `99fa0f5`), Manager-Fix: Stärkster behält Startwert
+  (vorher auf Zehner gerundet, 501→500), kein Vorschlag unter Startwert 10; Elo/Handicap/neu-Browser 20/20, Node 614. Merge.
+  Zwischenbericht 22 Uhr: `.local/berichte/Zwischenbericht-2026-12-03-22uhr.html`. Nächstes: F3.12c Meilensteine, dann MODE-008.
