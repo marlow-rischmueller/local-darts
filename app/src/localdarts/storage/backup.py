@@ -41,7 +41,7 @@ FAILURE_NAME = "failure.txt"
 SELF_HASH_KEY = "manifest_sha256"
 JOURNAL_NAME = ".restore-journal.json"
 _LIVE_NAMES = (DB_NAME, f"{DB_NAME}-wal", f"{DB_NAME}-shm", FILES_DIR)
-PROTECTED_REASONS = frozenset({"pre-update", "pre-migration", "pre-restore"})
+PROTECTED_REASONS = frozenset({"manual", "pre-update", "pre-migration", "pre-restore"})
 
 _GENERATION_PREFIX = "backup-"
 _TEMP_PREFIX = "tmp-"
@@ -215,6 +215,29 @@ def _read_manifest(gen: Path, problems: list[str]) -> dict | None:
         problems.append("Manifest unvollständig")
         return None
     return manifest
+
+
+def _is_manual_backup(path: Path) -> bool:
+    if not (path / MANIFEST_NAME).is_file(follow_symlinks=False):
+        return False
+    manifest = _read_manifest(path, [])
+    return manifest is not None and manifest.get("reason") == "manual"
+
+
+def _manual_backup_in_tree(path: Path) -> Path | None:
+    if not path.is_dir(follow_symlinks=False) or path.is_junction():
+        return None
+    if _is_manual_backup(path):
+        return path
+    for child in path.iterdir():
+        manual = _manual_backup_in_tree(child)
+        if manual is not None:
+            return manual
+    return None
+
+
+def _manual_backup_ancestor(path: Path) -> Path | None:
+    return next((part for part in (path, *path.parents) if _is_manual_backup(part)), None)
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -716,6 +739,8 @@ def rotate_backups(backup_dir: Path, policy: RotationPolicy, *, now: datetime,
         valid = sorted(known_valid, key=_order, reverse=True)
     if not valid:
         return RotationResult((), ())
+    if _manual_backup_ancestor(valid[0].path.parent):
+        return RotationResult(tuple(i.path for i in valid), ())
     regular = [i for i in valid if i.reason not in PROTECTED_REASONS
                and _local_time(i.created_at) <= _local_time(now)]
     keep = {i.path for i in valid} - {i.path for i in regular}
@@ -731,6 +756,9 @@ def rotate_backups(backup_dir: Path, policy: RotationPolicy, *, now: datetime,
             continue
         try:
             plain_path(info.path)
+            if _manual_backup_in_tree(info.path):
+                keep.add(info.path)
+                continue
             retired = info.path.with_name(f".retired-{info.path.name}")
             if os.path.lexists(retired):
                 raise OSError(f"Beiseitegelegte Generation existiert bereits: {retired.name}")
@@ -746,6 +774,19 @@ def rotate_backups(backup_dir: Path, policy: RotationPolicy, *, now: datetime,
 
 
 # --- Restore -----------------------------------------------------------------------------
+def _refuse_manual_restore_destination(path: Path) -> None:
+    manual = _manual_backup_ancestor(path)
+    if manual is not None:
+        raise RestoreRefused(f"Restore würde eine manuelle Sicherung verändern: {manual}")
+
+
+def _refuse_manual_restore_cleanup(paths: Iterable[Path]) -> None:
+    for path in paths:
+        manual = _manual_backup_in_tree(path)
+        if manual is not None:
+            raise RestoreRefused(f"Restore würde eine manuelle Sicherung entfernen: {manual}")
+
+
 def _live_paths(target: Path) -> list[Path]:
     return [target / name for name in _LIVE_NAMES if os.path.lexists(target / name)]
 
@@ -776,7 +817,7 @@ def _safety_backup(target: Path, safety_dir: Path, now: datetime) -> Path:
 
 def _stage(gen: Path, staging: Path, manifest: dict) -> None:
     """Nur geprüfte Manifest-Einträge kopieren und die Kopie erneut gegen das Manifest prüfen."""
-    (staging / FILES_DIR).mkdir(parents=True)
+    (staging / FILES_DIR).mkdir()
     for rel, meta in manifest["files"].items():
         if not _safe_rel(rel):  # bereits von verify abgewiesen; zweite Sperre vor dem Schreiben
             raise UnverifiedBackupError(f"Unzulässiger Pfad im Manifest: {rel!r}")
@@ -807,6 +848,7 @@ def recover_interrupted_restore(target: Path) -> RecoveryResult:
     journal = target / JOURNAL_NAME
     if not os.path.lexists(journal):
         return RecoveryResult(target, False)
+    _refuse_manual_restore_destination(target)
     try:
         data = json.loads(journal.read_text(encoding="utf-8"))
         token = data["token"]
@@ -825,6 +867,8 @@ def recover_interrupted_restore(target: Path) -> RecoveryResult:
             raise ValueError("Journalpfade sind Verknüpfungen")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise BackupError(f"Restore-Journal nicht lesbar: {exc}") from exc
+    replaceable = [target / name for name in _LIVE_NAMES if name not in originals or os.path.lexists(old / name)]
+    _refuse_manual_restore_cleanup([staging, *replaceable])
     errors: list[OSError] = []
     for name in _LIVE_NAMES:
         original, held = target / name, old / name
@@ -909,6 +953,7 @@ def restore_backup(
 ) -> RestoreResult:
     """Stellt eine geprüfte Generation nach `target` her. Der Store auf `target` muss geschlossen sein."""
     target = Path(os.path.abspath(target)).resolve(strict=False)
+    _refuse_manual_restore_destination(target)
     try:
         path = plain_path(Path(path))
         if safety_dir is not None:
@@ -933,17 +978,22 @@ def restore_backup(
     has_data = _has_data(target)
     if has_data and not overwrite:
         raise TargetExistsError(f"Ziel enthält bereits Daten: {target}")
+    _refuse_manual_restore_cleanup(_live_paths(target))
     token = uuid.uuid4().hex
     staging, old = target / f".restore-new-{token}", target / f".restore-old-{token}"
     previous = None
     try:
         if has_data:
+            _refuse_manual_restore_destination(safety)
             previous = _safety_backup(target, safety, now or datetime.now())
-        _stage(gen, staging, manifest)
-        _swap(target, staging, old, gen)
+        staging.mkdir(parents=True)
+        try:
+            _stage(gen, staging, manifest)
+            _swap(target, staging, old, gen)
+        finally:
+            if not os.path.lexists(target / JOURNAL_NAME):
+                shutil.rmtree(staging, ignore_errors=True)
     except OSError as exc:
         raise BackupError(f"Restore fehlgeschlagen: {exc}") from exc
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
     shutil.rmtree(old, ignore_errors=True)
     return RestoreResult(target / DB_NAME, target / FILES_DIR, previous)
