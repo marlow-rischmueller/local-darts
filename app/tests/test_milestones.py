@@ -243,3 +243,35 @@ def test_tournament_win_uses_current_results_and_excludes_test_games(client, pha
     store.add_annotation(mid, annotation_id='off', kind='session_meta', key='', at=501,
                          data={'confirmation_mode': False})
     assert 'first_tournament' not in achieved(history, pid)
+
+
+def test_group_tiebreak_does_not_disqualify_a_rated_tournament(client):
+    from test_server_support import dart, next_visit, ok
+    from test_tournament_builder import win_leg
+    from test_tournaments import detail, start
+
+    names = fixture_profiles(client, ('Anna', 'Ben', 'Clara'))
+    response = client.post('/api/tournaments', headers=SAME, json={
+        'participants': [{'profile_id': pid} for pid in names.values()],
+        'phases': [{'kind': 'groups', 'advance': 2, 'rules': {'start_score': 2}},
+                   {'kind': 'knockout', 'rules': {'start_score': 2}}],
+    })
+    assert response.status_code == 201, response.text
+    tournament = response.json()
+    for name in ('Anna', 'Clara', 'Ben'):
+        assert win_leg(client, start(client, tournament), name)['winner'] == name
+    tied = detail(client, tournament)
+    response = client.post(f"/api/tournaments/{tournament['tournament_id']}/bull-off", headers=SAME,
+                           json={'pair_id': tied['next_tiebreak_id']})
+    assert response.status_code == 201, response.text
+    bull = response.json()['match_id']
+    for segment, radius in (('S25', 10), ('D25', 0), ('S1', 50)):
+        ok(dart(client, bull, segment, position=[radius, 0]))
+        ok(next_visit(client, bull))
+    final = start(client, tournament)
+    win_leg(client, final)
+    completed = detail(client, tournament)
+    history = MilestoneHistory(client.app.state.matches.store)
+    pid = completed['participants'][completed['winner'] - 1]['profile_id']
+    assert achieved(history, pid)['first_tournament']['match_id'] == final
+    assert sum(row['matches'] for row in history.profiles(names.values()).values()) == 8

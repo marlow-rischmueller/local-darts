@@ -165,7 +165,8 @@ class MilestoneHistory:
                     or not all(p.get('profile_id') for p in participants)):
                 continue
             phases = tournament.get('phases', [tournament])
-            played = [row for phase in phases for row in phase['pairings'] if row.get('match_id')]
+            played = [row for phase in phases for row in phase['pairings']
+                      if row.get('match_id') and row.get('best_of', 1) != 0]
             if not played or any(row.get('result_changed') or row['match_id'] not in matches
                                  or not matches[row['match_id']].completed for row in played):
                 continue
