@@ -106,6 +106,18 @@ def test_stop_terminates_running_fit_processes_without_artifacts(tmp_path):
     assert not any((tmp_path / "out" / cid).exists() for cid in jobs)
 
 
+def test_fit_deadline_terminates_hanging_processes(tmp_path, monkeypatch):
+    # Stellvertretend für einen abgestürzten Pool-Prozess, dessen Ergebnis nie eintrifft.
+    monkeypatch.setattr(live_calibration, "FIT_TIMEOUT_S", 0.5)
+    board = _images(tmp_path / "board", [_render(), _render(textured=True)] * 4)
+    jobs = {cid: (board, write_board_json(tmp_path / "start" / f"{cid}.json", tilted_homography(), cid),
+                  tmp_path / "out" / cid) for cid in ("S15", "S16")}
+    with pytest.raises(CalibrationError, match="nicht innerhalb von 0.5 s"):
+        live_calibration.fit_cameras(jobs, threading.Event())
+    assert multiprocessing.active_children() == []
+    assert not any((tmp_path / "out" / cid).exists() for cid in jobs)
+
+
 def test_stop_before_fit_starts_no_pool(tmp_path, monkeypatch):
     stop = threading.Event()
     stop.set()
