@@ -112,5 +112,5 @@ def test_invalid_options_are_rejected(client, options):
 
 def test_api_describes_preview_defaults_and_disables_teams_and_bots(client):
     spec = next(row for row in client.get("/api/modes").json()["modes"] if row["rules_version"] == MODE)
-    assert (spec["name"], spec["status"], spec["teams"], spec["bots"]) == ("Around the Clock", "vorschau", False, False)
+    assert (spec["name"], spec["status"], spec["teams"], spec["bots"]) == ("Around the Clock", "freigegeben", False, False)
     assert {field["name"]: field["default"] for field in spec["fields"]} == {"include_bull": 1, "ring": "ANY"}

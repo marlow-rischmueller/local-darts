@@ -67,8 +67,8 @@ test("Aussetzer werden je Kamera als ganze Zahl einschließlich Null angezeigt",
 });
 
 test("Worker und Server zeigen CPU und RAM mit fehlenden Werten als Strich", () => {
-  const live = { metrics: { cpu_percent: 125.5, rss_mb: 0 }, server_metrics: { cpu_percent: null, rss_mb: 48.75 } };
-  assert.deepEqual(logic.cameraProcessRows(live), ["Worker · CPU 125,5 % · RAM 0 MB", "Server · CPU – · RAM 48,8 MB"]);
+  const live = { metrics: { cpu_percent: 25.5, rss_mb: 0 }, server_metrics: { cpu_percent: null, rss_mb: 48.75 } };
+  assert.deepEqual(logic.cameraProcessRows(live), ["Worker · CPU 25,5 % des Systems · RAM 0 MB", "Server · CPU – · RAM 48,8 MB"]);
   assert.deepEqual(logic.cameraProcessRows({ metrics: { cpu_percent: -1, rss_mb: Infinity } }),
     ["Worker · CPU – · RAM –", "Server · CPU – · RAM –"]);
 });

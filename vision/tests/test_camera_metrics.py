@@ -137,9 +137,9 @@ def test_process_metrics_handle_limits_and_missing_rss(monkeypatch):
     assert sampler.sample(0) == {"cpu_percent": None, "rss_mb": None}
     assert sampler.sample(0.99) is None
     assert sampler.sample(1)["cpu_percent"] is None
-    assert sampler.sample(2)["cpu_percent"] == 200
+    assert sampler.sample(2)["cpu_percent"] == 100  # Anteil am System, höchstens 100 %
     assert sampler.sample(3)["cpu_percent"] == 0
-    assert sampler.sample(4)["cpu_percent"] == 12.5
+    assert sampler.sample(4)["cpu_percent"] == 6.25  # 12,5 % eines Kerns bei 2 Kernen
 
 
 def test_worker_atomically_replaces_confirmed_assignment_on_reconnect(tmp_path, monkeypatch):

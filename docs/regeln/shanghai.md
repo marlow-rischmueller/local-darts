@@ -1,10 +1,10 @@
 # Shanghai (Vorschlag, F3.10e1)
 
-Regelversion `shanghai-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Shanghai (Vorschau)“.
+Regelversion `shanghai-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Shanghai“.
 
 ## Ablauf und Wertung
 
-- Die Vorschau unterstützt 1 bis 4 Einzelspieler. Die gemeinsame Aufstellung begrenzt Einzelpartien auf vier Plätze. Teams und Bots sind ausgeschlossen.
+- Der Modus unterstützt 1 bis 4 Einzelspieler. Die gemeinsame Aufstellung begrenzt Einzelpartien auf vier Plätze. Teams und Bots sind ausgeschlossen.
 - Alle starten mit 0 Punkten. Das Standardspiel dauert sieben Runden, wählbar sind 1 bis 20. Runde n zielt auf Zahl n. Jeder Spieler hat pro Runde eine Aufnahme mit bis zu drei Darts. Nach jeder Bestätigung wechselt der Spieler. Nach dem letzten Spieler beginnt die nächste Runde.
 - Auf der Zielzahl zählen Single, Double und Triple den einfachen, doppelten und dreifachen Zahlenwert. Andere Felder, MISS und leere Aufnahmen bringen 0 Punkte.
 

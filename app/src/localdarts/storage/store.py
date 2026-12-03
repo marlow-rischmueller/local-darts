@@ -177,6 +177,7 @@ class MatchSummary:
     players: tuple[str, ...]
     status: MatchStatus
     event_count: int
+    rules_version: str = ""
 
 
 def _is_git_dir(directory: Path) -> bool:
@@ -870,7 +871,7 @@ class EventStore:
         for match_id in self.match_ids():
             match = self.load_match(match_id)
             config = MatchConfig.from_data(match.events[0].data)
-            result.append(MatchSummary(match_id, config.players, match.state().status, len(match.events)))
+            result.append(MatchSummary(match_id, config.players, match.state().status, len(match.events), config.rules_version))
         return tuple(result)
 
     def unfinished_matches(self) -> tuple[str, ...]:

@@ -1,6 +1,6 @@
 # Fruit Samurai (Vorschlag, F3.10i1)
 
-Regelversion `fruit-samurai-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Fruit Samurai (Vorschau)“.
+Regelversion `fruit-samurai-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Fruit Samurai“.
 
 ## Ablauf und Schnitt
 

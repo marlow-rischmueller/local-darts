@@ -126,7 +126,7 @@ def test_invalid_round_choices(rounds):
 def test_fruit_api_choices_and_lineup_limits(client):
     spec = next((mode for mode in client.get("/api/modes").json()["modes"] if mode["rules_version"] == VERSION), None)
     assert spec is not None
-    assert (spec["name"], spec["status"], spec["teams"], spec["bots"]) == ("Fruit Samurai", "vorschau", False, False)
+    assert (spec["name"], spec["status"], spec["teams"], spec["bots"]) == ("Fruit Samurai", "freigegeben", False, False)
     assert spec["fields"] == [{
         "name": "rounds", "label": "Runden", "default": 5, "type": "integer",
         "choices": [{"value": count, "label": str(count)} for count in (5, 8, 10)],

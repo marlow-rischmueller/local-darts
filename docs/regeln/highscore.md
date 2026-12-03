@@ -1,6 +1,6 @@
 # Highscore (Vorschlag, F3.10d)
 
-Regelversion `highscore-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Highscore (Vorschau)“.
+Regelversion `highscore-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Highscore“.
 
 ## Ablauf und Wertung
 

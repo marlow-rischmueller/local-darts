@@ -114,7 +114,7 @@ def match_statistics(state, **_options) -> dict:
 
 
 SPEC = ModeSpec(
-    rules_version="count-up-v1", name="Count Up", status="vorschau",
+    rules_version="count-up-v1", name="Count Up", status="freigegeben",
     fields=(ConfigField("rounds", "Runden", 8, minimum=1, maximum=20),),
     teams=True, bots=False, rules=CountUpRules, statistics=match_statistics,
     form_id="count-up", summary=("rounds",), view_type=CountUpMatchView, accept_legacy_default_fields=True,

@@ -409,3 +409,192 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Verifikation Vision auf `02c1892` (Endstand, Echtdaten): **4901 bestanden/3 Skip/4 xfail/0 Fehler** (`.local/verify-hw2/vision2.txt`). Hauptlinie damit vollständig grün für HW2.
 - 01.12. abends: Nutzerauftrag Ausbullen automatisch, Reihenfolge-Einstellung, bis 8 Spieler, Turnier-Baukasten (3+ Teilnehmer, Phasen K.-o./Gruppen/Swiss/Double-Elim, Best-of je Phase). Erst Machbarkeit + Plan: `.local/berichte/Plan-Ausbullen-Spieler-Turnier.html` (Pakete A, B, C, D1–D3; Fragen B1, C1, D1q). **Wartet auf Nutzerfreigabe**, Umsetzung erst danach, Merge nach HW2. Bericht um „Was du prüfen musst“ ergänzt.
 - **E-129 Nutzerfreigabe** Plan A→B→C→D (`docs/pakete/F3.11-…md`). Start Paket A (Codex, Branch `feature/f311a-reihenfolge`), Merge erst nach HW2.
+- F3.11 A fertig auf Branch `feature/f311a-reihenfolge` (`fc00d79`/`741878f`, Codex `01a232a9-dd6c-7770-8190-e244c13e4755`, Manager-Diff ok: Testanpassungen an neuen Ablauf, nicht abgeschwächt; Node 514, Edge 83/83). **Nicht gemergt bis nach HW2.** B gestartet auf `feature/f311b-ausbullen-auto` (gestapelt auf A), Prompt `.local/prompts/f311b-impl-1.md`.
+- F3.11 B: Codex `01a232bc-8b80-7b33-a3a0-1191d4176e0c` Tests `4b018aa`, Umsetzung uncommittet im Worktree f310c; 5h-Limit → Fortsetzung 19:08 automatisch (`.local/reviews/f311b-impl-1b.*`).
+- E-130: A gemergt **`e268d53`**; B-Merge nur bei Review ok + grünen Suiten bis Mi 12:00. Vor HW2 App-Suite auf finalem Stand nötig.
+- F3.11 B umgesetzt `4b018aa`/`b88bde1`/`c9088b9`/`c1f6b0f` (Codex `01a232bc-…`, Tests laut Codex grün). Review 1 läuft (`.local/reviews/f311b-review-1.*`).
+- F3.11 B Review 1 `01a232d8-4692-7903-9857-5ff581cf06b6`: nein (B1 Reopen-Sperre nach Ausbullen-Abbruch, B2 Kamerabindung nach Wiederöffnen); R1 Browserentwurf, R2 Client-Vertrauen, R3 RULE-004. Nachbesserung läuft (`f311b-impl-2`).
+- E-131: B nicht vor HW2 (Review 2 nein: B3/B4). Nachbesserung `f311b-impl-3` läuft; danach Manager-Diff, Merge nach HW2. Vor HW2: App-Suite auf Hauptlinie (mit A).
+- E-132: D1+ freigegeben, neues Paket X (X01 freier Startwert/Handicap) zwischen C und D.
+- F3.11 B Fix B3/B4 `5fa9143`/`dbc58db`/`003052a` Manager-Diff ok → B fertig auf Branch, Merge nach HW2. C gestartet `feature/f311c-spielerzahl` (gestapelt auf B). App-Suite Hauptlinie (mit A) läuft parallel zu Codex (Abweichung von E-46 wegen HW2-Termin; rote Browsertests einzeln wiederholen).
+- **Codex-Wochenlimit bis 07.12.2026 12:49** (E-87). C: nur Tests `0eeb88a` (Session `01a232f1-5c57-7420-bb22-fd96f6c934eb`), Worktree sauber. Stand gesichert; Nutzer entscheidet über Claude-Subagenten (E-77) für C, X, D.
+
+### PAUSE 01.12.2026 abends (Nutzerwunsch) – Wiedereinstieg hier
+- Hauptlinie `feature/mvp-auto-x01`: Software komplett + F3.11 A (`e268d53`). Für HW2 gilt dieser Stand. App-Suite auf diesem Stand: `.local/verify-hw2/app6.txt`
+  → **3049 bestanden / 4 Skip / 2 rot, Node 514/0**. Rot nur Browser-Timing: `test_correction_browser::test_busy_notice…` einzeln 5/5 grün;
+  `test_profile_statistics_browser::test_overview_profile_statistics_filters_and_empty_state` wackelt (Wartezeit Profildialog) – **vorbestehend, nicht durch A**:
+  vor A (`f36090c`) 2/6 grün, mit A (`e268d53`) 6/6 grün. Offene Aufgabe nach der Pause: Testwartezeit stabilisieren (Klasse normal). Vision unverändert grün (`vision2.txt`).
+  Bewertung: Hauptlinie für HW2 geeignet.
+- Branches (gestapelt): `feature/f311a-reihenfolge` (gemergt, löschbar nach Prüfung) → `feature/f311b-ausbullen-auto` `003052a` (fertig, Merge nach HW2 + App-Suite)
+  → `feature/f311c-spielerzahl` `0eeb88a` (nur Tests; Worktree `.local/worktrees/f310c` steht auf diesem Branch, sauber).
+- Offen: C Umsetzung (Prompt `.local/prompts/f311c-impl-1.md`), X, D1/D1+/D2/D3 (Spezifikation `docs/pakete/F3.11-…md`, E-129–E-132).
+- Codex-Wochenlimit bis 07.12. 12:49 (Session C `01a232f1-5c57-7420-bb22-fd96f6c934eb`). **Nutzerentscheidung offen:** warten oder Claude-Subagenten (E-77).
+- Wartet auf Nutzer: Regelblatt-Freigabe (`.local/berichte/Regelblaetter-Freigabe.html`), „HW2 bereit“ (Mi 02.12. abends, Checkliste `.local/hw2/checkliste.html`).
+- Berichte: `.local/berichte/Zwischenbericht-2026-12-01-abend.html`, Plan `.local/berichte/Plan-Ausbullen-Spieler-Turnier.html` (freigegeben).
+
+### Wiedereinstieg 02.12.2026 (neue Session) – HW2 heute abends mit dem Nutzer
+1. **Regelblätter:** alle 33 freigegeben (E-133). Paket R (Status vorschau → freigegeben) erst **nach** HW2.
+2. **HW2 vorbereiten:** Hauptlinie `feature/mvp-auto-x01` (Software komplett + F3.11 A `e268d53`) ist der Prüfstand; App-Suite `app6.txt` 3049/2 Flakes
+   (vorbestehend, nicht durch A), Node 514/0; Vision `vision2.txt` 4901/0. **Keine Merges bis HW2 vorbei.**
+3. **HW2 nur nach Nutzermeldung „HW2 bereit“**: Ablauf `docs/pakete/HW2-testsitzung.md`, Checkliste `.local/hw2/checkliste.html` (Teil A Start, B Live-501 mit
+   fester Prüfmenge SHA `69a017cc…`, C1–C10 neue Funktionen; Paket A Reihenfolge ist neu – beim Spielstart mit nutzen). Start `tools\Start-Live501.ps1 -Live`.
+   Ergebnisse mit Status `AKTUELLE_HARDWARE` und Datenreferenz dokumentieren; Rohaufnahmen nie ändern.
+4. **Nach HW2:** B mergen (`feature/f311b-ausbullen-auto` `003052a`, danach App-Suite), Paket R, Flake `test_profile_statistics_browser` stabilisieren,
+   dann C (Tests `0eeb88a`), X, D. Codex-Wochenlimit bis 07.12. 12:49 – Nutzerentscheidung offen: warten oder Claude-Subagenten (E-77).
+
+### HW2-Vorbereitung 02.12.2026 (Manager, ohne Hardware) – erledigt
+- HEAD `32695d4` = `e268d53` + nur Doku → Suiten `app6.txt`/`vision2.txt` gelten weiter, kein erneuter Lauf. Arbeitsbaum sauber (nur die zwei bekannten untracked Quelldateien).
+- Prüfmenge SHA256 `69a017cc…c0e` = `.sha256`-Datei ✓. Kalibrierung `calibration\2026-11-06_abend` gegen Manifest 40/40 ✓.
+- Neue Sicherung (nur angelegt): `LocalDartsData\snapshots\live501-app-vor-hw2-2026-12-02` (App-DB, camera_assignment, gesamte `calibration`) + `….sha256` (113 Dateien).
+- Auswertung bereit: `vision/tools/hw2_auswertung.py <live501> --match letztes --pruefmenge .local\hw2\pruefmenge.json --out <Ordner>` (Test `test_hw2_auswertung.py`).
+- Keine Python-/Server-Prozesse aktiv; C: 60 GB frei, RAM ~9,8 GB frei. Desktop-Verknüpfung `LocalDarts.lnk` vorhanden. Wartet auf „HW2 bereit“.
+
+### HW2 läuft (02.12.2026 ab ~17:20, „HW2 bereit“ erteilt) – Befunde laufend
+- Start `tools\Start-Live501.ps1 -Live` (Log `.local/hw2/start-live-2026-12-02.log`), Server nur 127.0.0.1:8765.
+- **Gestrichen (Nutzer):** B6 und C7 (Handy) – derzeit unwichtig. Hinweis: Server bindet nur localhost, Handyzugriff bräuchte LAN-Bindung (später).
+- **A1/A2 AKTUELLE_HARDWARE:** Kalibrierung `calibration\2026-12-02_172728` angenommen; RMS Fit/CV S15 0,643/0,697, S16 0,552/0,696, S20 0,683/0,76 mm
+  (Grenze 1,5). Dauer laut Dateizeiten: Leerbilder 17:27:28–37,6 (~9 s, 8 Bilder je Kamera à 1 s), Fit seriell S15 ~5 s, S16 ~4 s, S20 ~4 s → gesamt ~22 s.
+- **Befunde UI (Pakete nach HW2):** (1) Checkliste nennt „Ampel“ – UI zeigt Textzeile „Kalibrierung gut …“ (Doku anpassen). (2) Checkliste: Service/Testmodus
+  nur im Menü eines laufenden Spiels. (3) X01-Einstellungsseite zeigt oben nochmals alle Spielmodi mit vertikaler Schrift – unbrauchbar, soll weg.
+  (4) **Designvorgabe Nutzer: primär vertikaler TV (Hochformat)** – bei allen UI-Paketen berücksichtigen.
+- **Wunsch Nutzer:** Kalibrierung visualisieren – Live-Bilder der 3 Kameras mit überlagertem virtuellem Board (Ringe/Sektoren) zur Sichtprüfung statt nur Zahl.
+  Statisch existiert je Kamera `overlay.png` im Kalibrierordner. Standbild reicht vorerst; Live-Überlagerung später besser.
+- **Wünsche Nutzer (02.12., Pakete nach HW2):** (5) Leerbild-Bestätigung beim Spielstart automatisch; nur bei erkanntem Dart/Fremdkörper Meldung
+  „entfernen + bestätigen“ – so viel wie möglich automatisch. (6) Kalibrier-Fit der 3 Kameras parallelisieren, falls ohne großen Aufwand.
+  (7) Manuelle Feinkorrektur der Kalibrierung **nicht nötig**, solange die Automatik gut genug ist (Nutzer, 02.12.) (Eindruck: S16 Linie bei D17 ungenau; CV-Fold Sektoren 2/17/3/19 = 0,72 mm, unauffällig).
+  (8) Design: primär Hochformat-TV, muss aber in allen Orientierungen/Fenstergrößen dynamisch funktionieren (responsiv).
+- B1 erledigt: Spiel mit 2 Spielern, Startreihenfolge (Paket A) angepasst – funktioniert. Testmodus aktiv.
+- **A4 AKTUELLE_HARDWARE (Nutzerangabe, Daten im Testmodus-Spiel der App-DB):** 6 Kontrollwürfe (2 Durchgänge), Ziele nicht getroffen, aber alle 6 Treffer
+  im richtigen Segment erkannt. Exakte Nachrechnung über Bestätigungsexport nach HW2. Teil A abgeschlossen.
+- **Teil B:** A4-Spiel abgebrochen, neues Spiel 501 DO 2 Spieler, Testmodus an. Nutzer wirft die Prüfmenge nur **grob in Zielrichtung** (Bereich/Draht/
+  außerhalb), Ground Truth = Bestätigung. Abweichung vom Prüfplan im Bericht vermerken (Verteilung angenähert, nicht exakt).
+- Durchgänge 1–10 geworfen (~Abend 02.12.), weiter mit B4 Licht.
+- **B4 AKTUELLE_HARDWARE (Nutzerbeobachtung):** Raumlicht aus/an → keine Fehlbuchung; bei Licht aus Sperre „Darts entfernen oder Leerbild neu
+  aufnehmen“, nach Licht an automatisch zurück zu „Dart 1 bitte werfen“. Bestanden. Befund (11, UI): Meldetext passt nicht zur Ursache
+  (Lichtänderung, kein Dart) – Klartext wie „Lichtverhältnisse geändert, warte…“ prüfen.
+- B1–B3: alle 20 Durchgänge geworfen (Nutzer wartete nicht nach D10/D15, da Checkliste das nicht sagte → Checkliste ergänzen). Auswertung nach HW2.
+- **B5 AKTUELLE_HARDWARE – TEILWEISE / BEFUND KRITISCH (12):** Extra-Durchgang nach Prüfmenge, Dart 1 S20 gebucht + steckend; Worker 16204 um
+  18:21:53 hart beendet, Neustart nach ~2 s (restarts=1). Dart 1 blieb genau einmal gebucht ✓. UI: „Board leer? Bitte alle Darts ziehen“, nach Ziehen
+  **keine** Aufforderung zur Leerbild-Bestätigung; Dart 2/3 still verworfen (stderr „Dart verworfen (Rebinding, Ausfall oder Leerbild unbestätigt)“),
+  `automation: aktiv`, `notice: null`. Erwartet: klarer Sperrzustand + Aufforderung (bzw. künftig automatisches Leerbild, Wunsch 5). Daten:
+  `.local/hw2/live-nach-b5.json`. Klasse kritisch (Kameraverwaltung/Spielzustand) → Tests zuerst + unabhängiges Review.
+  Erholung: Nutzer zog Darts, „Leerbild neu aufnehmen“ manuell → 3 Kontrolldarts wieder erkannt ✓.
+- **Teil C (Nutzer, AKTUELLE_HARDWARE):** C2/C3/C8 bewusst übersprungen. C1 Count Up ✓ (Summe/Sieger korrekt). C4 Werte da (3× 29,7 FPS, 0 Aussetzer).
+  C10 Monster Hunt Treffer passen. C5/C9 nicht gefunden (s. u.). Befunde/Wünsche (Pakete nach HW2):
+  (13) Siegbildschirm zu unauffällig → hervorgehoben + Spielübersicht mit mehr Statistik. (14) CPU-Anzeige „Worker 124 %“ = Anteil eines Kerns
+  (i3-10100, 8 Threads ≈ 16 % gesamt; Taskmanager 20–25 % gesamt) → als Systemanteil anzeigen. (15) F3.4: keine „Sicherung jetzt anlegen“ in der UI
+  (nur Liste + Konsolenbefehl zum Wiederherstellen; nur GET /api/backups) – Checkliste/Spezifikation vs. Stand prüfen, Knopf ergänzen.
+  (16) Profilstatistik nur über Profile verwalten → Profil wählen → „Statistik“ (versteckt bis Auswahl) – nicht auffindbar, sichtbarer machen.
+  (17) Nicht-Standardmodi brauchen Kurzregel (TL;DR) auf der Einstellungsseite vor Spielstart; Monster Hunt intuitiver. (18) Browser-Zurück
+  funktioniert in der App nicht (History/Routing).
+- C6 Beenden ✓ (Server-Prozess Ende Code 130, alle Prozesse weg, Port frei). Teil D verschoben, Autostart zurückgestellt (E-134). **HW2 beendet.**
+- Auswertung Teil B in `STATUS.md` (HW2 02.12.): 62/66 automatisch korrekt, 0 Fehlbuchungen, Latenz Median 654 ms; 73/75 `UNSICHER`.
+- **Nächste Schritte:** Bericht an Nutzer im UI-Stil; Merge B nach B3/B4-Nachbesserung (E-131); Paketliste aus Befunden (1)–(18) priorisieren,
+  kritisch zuerst: (12) stille Sperre nach Worker-Neustart + (5) automatisches Leerbild; Besprechung (9) „unsicher“. Codex bis 07.12. gesperrt.
+- Bericht `.local/berichte/HW2-Bericht-2026-12-02.html` (Ergebnis, „unsicher“-Analyse: 42/73 `textur_unbekannt`, 15 `mehrdeutig`, 6 `drahtnah`;
+  Paketvorschlag K1 → K2 → B → U-Neu-Entwurf → U-Neu+F1/V1 → R/C/X/D; Empfehlung Oberfläche neu aufbauen, Fundament behalten, Apple-HIG-Tabelle).
+  **Wartet auf Nutzer:** Freigabe Paketliste, Besprechung „unsicher“ erledigt (E-135: keine Anzeige im Spiel, K2 entfällt), U-Neu ja/nein + Entwurf zuerst, danach Subagenten vs. Codex-Warten.
+- **Beleg für (9) „unsicher“:** `last_detection` in derselben Datei: S20, 3 Kameras, Streuung 0,098 mm, Drahtabstand 12,8 mm → trotzdem `UNSICHER`.
+- **Nach HW2 mit Nutzer besprechen (9): Logik „unsicher“** – Eindruck Nutzer: fast alle Darts als unsicher angezeigt, obwohl korrekt; auch in
+  früheren Tests. Vor Besprechung aus HW2-Daten belegen (Anteil unsicher bei korrekt/falsch, Gründe), dann Schwellen/Logik überdenken (kein falsches SICHER bleibt Pflicht).
+- **UI-Wunsch (10), Spielansicht minimalistisch:** zentral nur virtuelles Dartboard + aktuelle Scores, im Checkoutbereich Checkout-Vorschläge. Alles andere
+  ausblenden/nur bei Bedarf (z. B. Zahlenfeld zur Eingabe entfällt, Korrektur per Klick aufs virtuelle Board). Je nach Fenstergröße derzeit überladen.
+  Orientierung: Gestaltungsprinzipien von Apple-Apps, Anmutung ähnlich Autodarts (nur als Stilreferenz, nichts übernehmen).
+
+### Arbeitsauftrag 02.12.2026 abends (E-136): K1 → F3.11 B → U-Neu-Prototyp, dann PAUSE mit Bericht + Prototyp im Browser
+- Subagenten erlaubt, max. 2 parallel. Laufend: **K1** (Opus, Worktree `.local/worktrees/k1`, Branch `feature/k1-leerbild-auto`, Basis `00f96cb`;
+  Auftrag inkl. Nachtrag „auch nach Neustart automatisch“) und **Prototyp** (Sonnet, `.local/prototyp-u-neu/`, nur Entwurf).
+- Danach: F3.11 B (B3/B4, Opus) → je unabhängiges Review (frische Session) für K1 und B → Merge → Bericht.
+- **Prototyp fertig** (Sonnet): `.local/prototyp-u-neu/index.html` (+ `screens/`), nur X01 mit Logik; Lücken im Agentenbericht (andere Modi nur Setup, Board nicht per Tastatur).
+- **F3.11 B gemergt** `31d0e49` (Manager-Diff `dbc58db..003052a` B3/B4 ok, nach 2 Reviews E-100). `test_bull_off.py` 21/21 (`.local/verify-31d0e49/bull_off-4.txt`).
+  Volle App-Suite folgt zusammen mit K1-Integration (allein laufen lassen).
+- Manager-Testläufe: `TEMP/TMP` = Scratchpad außerhalb des Repos (in `.local` verweigert der Store „Datenstamm in Git-Repository“). Liegengeblieben:
+  `.local/tmp-manager/` (eigener Fehlversuch, klein) – Löschen erst nach Nutzerfreigabe.
+- **K1 fertig** (Opus `a787c0cfaa4f1d204`): `e94aa21` Tests rot, `c29c5db` Testumgebung, `a054e6a` Umsetzung (Details E-136). Agent: Vision
+  4806 bestanden/106 Skip/3 xfail, UI 518/518, App 3052/6 Skip/3 rot (Edge: Training einzeln grün, Statistik-Flake bekannt, Tastatur-Test
+  zeitabhängig auch ohne K1 rot). Ausgaben `.local/verify-k1/`. `merge-tree` mit `fcc5ea3` konfliktfrei.
+  Unabhängiges Review läuft (Opus `a94ce0448da9660b2`, frische Session, Diffs `.local/reviews/k1-*-diff.txt`).
+- **Review K1: FREIGABE** (kein blockierender Befund; gezielte Tests grün, `.local/verify-k1/review-*.txt`). **Gemergt `4a49e0e`.**
+  Folgepunkte (nicht blockierend): (1) CPU bei steckendem Objekt ~30–40 % eines Kerns durch 3-s-Retry → Abstand erhöhen/Backoff;
+  (2) Knopf während laufendem Auto-Versuch → alarmierender Text „Vorherige Objektprüfung läuft noch … Live-Server beenden“;
+  (3) seltener Ablauf Auto-Erfolg während Nutzeraufnahme → Board bleibt UNBEKANNT bis erneute Aufnahme; (5) „Dart verworfen“ verschwindet
+  aus Spielanweisung; fehlende Tests: Nutzeraufnahme bricht Auto-Versuch ab, neue Marke/`reset_visit` während Auto-Versuch.
+  Vorbestehender Flake: `vision/tests/test_reference_recapture.py::test_any_capture_error_before_exchange_disables_capture_and_preserves_state[prepared_board]`
+  (auch auf `fcc5ea3` 2/6 rot).
+- Verifikation `4a49e0e` (App-Suite allein, `.local/verify-4a49e0e/`): 3054 bestanden, 26 rot → 23 durch zu langen TEMP-Pfad (Scratchpad;
+  SQLite „unable to open database file“ in backups/export/live501_tools) – mit kurzem `TEMP=C:\Users\Darts\AppData\Local\Temp\mt` 61/61 grün;
+  3 Edge-Zeitflakes (confirmation 49/49, training + keyboard einzeln wiederholt grün). Node 518/518. Lehre: TEMP immer kurz halten.
+- **PAUSE (Nutzerauftrag erfüllt):** Bericht `.local/berichte/Pause-Bericht-2026-12-02.html` + Prototyp im Browser geöffnet. Keine weiteren
+  Subagenten ohne neue Freigabe. Nächstes: Nutzerrückmeldung zum Prototyp → U-Neu (inkl. K1-Folgepunkte: Retry-Abstand/CPU, Knopftext, 2 Tests).
+
+### Nachtarbeit 02.→03.12.2026 bis 9:00 (E-137): U-Neu umsetzen, Statistik erweitern
+- Gestaltungsregeln `docs/DESIGN.md` (verbindlich, in CLAUDE.md verlinkt), E-137 `721f507`.
+- Laufend: **U-Neu** (Opus `a08daa8a6f53c8840`, Worktree `.local/worktrees/uneu`, Branch `feature/uneu-oberflaeche`, neue UI unter eigener
+  Adresse parallel zur alten; Schritte Router → Start/Kategorien → Setup → Spielansicht inkl. Pfeiltasten-Korrektur/Legs-Sets → Sieg →
+  Profile-Gerüst; Ausgaben `.local/verify-uneu/`) und **STAT2** (Sonnet `a3512aeaff12a18b7`, Worktree `.local/worktrees/stat2`, Branch
+  `feature/stat2-statistik`: mehr Kennzahlen, `period=`, `/api/stats/compare`, `/api/stats/h2h`, Achsen-Metadaten; `.local/verify-stat2/`).
+  Beide Worktrees mit venv-Junctions (vor Entfernen `rmdir`). TEMP kurz halten (`…\Temp\un`, `…\Temp\st2`).
+- Danach geplant: STAT2-UI in neuer Oberfläche (Vergleich/H2H), K1-Folgepunkte (Retry-Abstand, Knopftext, 2 Tests; kritisch → Review).
+- 9:00: laufende Arbeiten abschließen, Stand sichern, Bericht `.local/berichte/`.
+- Nachtplan vom Nutzer bestätigt (02.12. ~23:30): (1) STAT2 und U-Neu prüfen/mergen (STAT2 zuerst) → (2) U-Neu weiter: Profile/Statistik
+  inkl. Vergleich/H2H, weitere Modi in neuer Spielansicht, Systembereich inkl. „Sicherung jetzt anlegen“, CPU-Systemanteil, Checkliste →
+  (3) K1-Folgepunkte (kritisch: Tests zuerst + Review) → (4) V1 Kalibrier-Fit parallel (nur mit Gleichheitsnachweis) → (5) R, C, X, D.
+  Nicht ohne Nutzer: Umschalten auf neue UI, Hardware. 08:27 Abschluss-Erinnerung (Cron, nur Session).
+- **STAT2 gemergt `1b22825`** (Sonnet, Manager-Diff; Agent: App ohne Browser 2879/6 Skip, `.local/verify-stat2/app-suite.txt`; Manager:
+  Statistiktests 24/24). Worktree/Branch entfernt. Details E-137-Nachtrag.
+- Laufend zusätzlich: **K1b** (Opus `a39daa0711e80e34b`, Worktree `.local/worktrees/k1b`, Branch `feature/k1b-folgepunkte`, Basis `1b22825`;
+  Backoff/CPU, Knopftext, Auto-Erfolg während Nutzeraufnahme, 2 fehlende Tests; kritisch → danach unabhängiges Review). U-Neu-Agent über
+  STAT2-API informiert.
+- **U-Neu Teil 1 gemergt `c9f155a`** (Opus `a08daa8a6f53c8840`; Manager-Diff: rein additiv, nur Route `GET /neu` + `static/neu/`; Screenshots
+  gesichtet). Agent: Node 544/544, Edge 23 Dateien 263 bestanden + 1 bekannter Flake (einzeln grün), `test_neu_browser.py` 7/7,
+  `.local/verify-uneu/` (+ `screens/`). Festlegungen Teil 1: Statuszeile nur bei Handlungsbedarf, `turnDetail` nie angezeigt (E-135),
+  Checkout mit „Weiter“ bestätigen, Spiel→Sieg ersetzt Verlaufseintrag, Tastaturkorrektur ohne Position (Feldmitte).
+- Laufend: **U-Neu Teil 2** (Opus `af33ab96332087d76`, gleicher Worktree `uneu`, Branch `feature/uneu2-oberflaeche`, Basis `c9f155a`):
+  alle Modi in neuer Spielansicht, Turnier, Systembereich inkl. „Sicherung jetzt anlegen“ (F1, Tests zuerst) und CPU-Systemanteil,
+  Umlaute/Teamnamen/Ghost-Legs. Ausgaben `.local/verify-uneu2/`. Abgabe spätestens 07:45.
+- **U-Neu Teil 2 fertig** (Opus `af33ab96332087d76`, 7 Commits auf `feature/uneu2-oberflaeche` bis `9b5f457`): alle 27 Modi in neuer
+  Spielansicht, Turnier, Systembereich (Sicherungen, Kameras lesend, Kalibrierung inkl. Prüfbild, Service, Beenden), F1
+  `POST /api/backups/now` (Lock gegen Timer, Grund `manual`), CPU als Anteil am System (app+vision `process_metrics.py`).
+  Agent: Node 562/562, App ohne Browser 2905 + 4 Last-Zeitgrenzen (einzeln grün), Edge 25 Dateien (bekannte Flakes einzeln grün),
+  `.local/verify-uneu2/`. Offen: Kamera-Ausbullen in neuer UI, Bestätigungsmodus/Diagnose/Testspiele (Link alte UI), echte
+  Live-Überlagerung (gibt es auch alt nicht). Nutzerfrage für Bericht: manuelle Sicherung vor Tagesrotation schützen?
+- 5h-Limit 03:50 zurückgesetzt; K1b-Agent per Nachricht fortgesetzt. Review F1/CPU läuft (Opus `a309d5e4e4b10582e`,
+  Diff `.local/reviews/uneu2-kritisch-diff.txt`). Merge U-Neu Teil 2 erst nach Freigabe.
+- **Review F1/CPU: FREIGABE MIT AUFLAGEN** (Opus `a309d5e4e4b10582e`; 25+6 Tests grün, `.local/verify-uneu2/review-*.txt`). Auflage
+  erfüllt: Restrisiken in PK-09 (`0c2c8b3`). **U-Neu Teil 2 gemergt `0f0b297`.** Optional später: `after_exit` auf `_run_lock` warten,
+  eigene Ausnahmeklasse für Platzmangel, 503 bei reinem Rotationsfehler präzisieren.
+- Laufend: **U-Neu Teil 3** (Opus `af56a57a9915c8fca`, Worktree `uneu`, Branch `feature/uneu3-oberflaeche`, Basis `0f0b297`): Kamera-
+  Ausbullen, Bestätigungsmodus/Diagnose/Testspiele, Funktionsabgleich `docs/ui-funktionsabgleich.md`; Abgabe 07:40. K1b läuft weiter.
+- Volle App-/Browser-Verifikation der Hauptlinie erst nach K1b-Merge (Ressourcen, E-46).
+- **K1b fertig** (Opus `a39daa0711e80e34b`, `ece49c6` Tests rot, `1d61a70` live.py, `0a49f17` PK-08): Backoff 3/6/10 s mit Rücksetzen
+  durch Bildänderung/Marke/Licht, Nutzeraufnahme wartet statt abzulehnen (Neustarthinweis erst ab 8 s), `_leer_binding=None` je
+  Nutzerauftrag. Agent: Vision gesamt 4816/106 Skip/3 xfail, App ohne Browser 2880, Node 518; CPU-Abschätzung SIMULIERT ~15–20 %
+  eines Kerns (Deckel 20 s → ~10 %). `.local/verify-k1b/`. Unabhängiges Review läuft (Opus `a92f5e427803bc69d`).
+- **Review K1b: FREIGABE MIT AUFLAGEN** (Opus `a92f5e427803bc69d`, `.local/verify-k1b/review-*.txt`); Auflage (a) in DECISIONS (E-136-Nachtrag
+  K1b) festgehalten, (b) bekannter Flake: `vision/tests/test_live_object_veto.py::test_v1_confirmed_request_with_steckenden_darts_blocks_weiter`
+  (lastabhängig, `real_sleep`, schon vor K1b in `.local/l1/manager/vision-suite-2/3.log`). **K1b gemergt `5a5059a`**, Worktree/Branch entfernt.
+- Laufend (04:20): **V1** Kalibrier-Fit parallel (Opus `a79ec8cd3f5c1606c`, Worktree `.local/worktrees/v1`, Branch `feature/v1-kalibrierung-parallel`,
+  Basis `6ffbb98`; Pflicht Gleichheitsnachweis parallel==seriell; `.local/verify-v1/`; Abgabe 08:00) und U-Neu Teil 3.
+- **U-Neu Teil 3 gemergt `cbd4001`** (Opus `af56a57a9915c8fca`; Manager-Diff: nur static/neu + Tests + `docs/ui-funktionsabgleich.md`).
+  Agent: Node 567/567, neu-Browserdateien 7/9/12/5 + bull_off 4 + confirmation 49 grün, `.local/verify-uneu3/`.
+- Laufend: **U-Neu Teil 4** (Sonnet `aa589b2b43659fa97`, Worktree `uneu`, Branch `feature/uneu4-oberflaeche`, Basis `cbd4001`: Lücken aus
+  Funktionsabgleich – Ausbullen im Verlauf, 800x600, Leerbild-Vorschau im Spiel, Test-Abzeichen, Anzeigeoptionen, Avatar/Ziele,
+  Heatmap/Zeiten am Spielende; Abgabe 07:45) und V1. Volle App-Suite auf `cbd4001` läuft allein (`.local/verify-cbd4001/`).
+- Verifikation `cbd4001` volle App-Suite allein (TEMP kurz): **3160 bestanden, 6 Skip, 2 rot = bekannte Edge-Zeitflakes**
+  (`test_keyboard_entry_browser::test_one_five_sends_s15_and_b_and_m`, `test_profile_statistics_browser::test_overview_…`),
+  `.local/verify-cbd4001/full-app.txt`. Status SIMULIERT.
+- **U-Neu Teil 4 gemergt `24489bf`** (Sonnet `aa589b2b43659fa97`; Manager-Diff: UI + additiv `MatchSummary.rules_version`). Agent: Node 595/595,
+  neu-Browser 7/9/7/5 + neu3 11/12 (Startflake, einzeln grün), `.local/verify-uneu4/`. App ohne Browser auf `24489bf` läuft (Manager).
+- Laufend (05:10): **Paket R** Regelblätter-Status (Sonnet `a51c4d73c2685bbcc`, Worktree `uneu`, Branch `feature/r-regelblaetter`; Kamera-
+  Ausbullen bleibt Vorschau; `.local/verify-r/`) und V1.
+- 05:34 Manager-Fix `5b81fdb`: `endstats.js` Inline-`style` → `<progress>` (App ohne Browser auf `24489bf`: 2919/1 rot genau dieser
+  statische Sicherheitstest; danach static 35, Node endstats 6, neu4-Browser 7 grün). Volle Suite auf neuem Stand folgt nach R.
+- **V1 fertig auf Branch** `feature/v1-kalibrierung-parallel` (`28fd707`, `ad2da11`; Opus `a79ec8cd3f5c1606c`): Fit je Kamera in
+  spawn-Prozessen, Frist 120 s, `cv2.setNumThreads(1)`. Gleichheitsnachweis REPLAY (`.local/verify-v1/compare_*.txt`): HW2-Satz 4 Läufe
+  seriell/parallel 40/40 Dateien gleich, Fit 14–19 s → 8–11 s; 1106-Satz gleich (Quelle ≠ wegen Metadaten). Kalibriertests 592,
+  App-Kalibrierung 30, Node 6 grün. Erkennungsnah → unabhängiges Review (frische Opus-Session) vor Merge.
+- **Paket R gemergt `1293670`** (Sonnet `a51c4d73c2685bbcc`, `c50e120`; Manager-Diff: nur `status` vorschau→freigegeben in 21 ModeSpecs,
+  32 Regelblätter, Count-Up-Titel; Kamera-Ausbullen `bull-off-v1` bleibt Vorschau). Agent: App ohne Browser 2919/1 rot (endstats, bereits
+  behoben `5b81fdb`), Node 595, Browser product/bull_off/neu4 29 grün, `.local/verify-r/`.
+- Laufend (05:40): **Paket C** (Opus, Worktree `f310c`, Branch `feature/f311c-spielerzahl`, merged Hauptlinie zuerst; Abgabe 07:50,
+  `.local/verify-c/`); kritisch → Review vor Merge. V1 wartet auf Vision-Gesamtlauf, dann Review.

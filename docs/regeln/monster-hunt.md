@@ -1,6 +1,6 @@
 # Monster Hunt (Vorschlag, F3.10i1)
 
-Regelversion `monster-hunt-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Monster Hunt (Vorschau)“.
+Regelversion `monster-hunt-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Monster Hunt“.
 
 ## Ablauf
 

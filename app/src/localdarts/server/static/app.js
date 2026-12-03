@@ -597,6 +597,7 @@ function renderLive() {
   const active = live.ready && live.automation === "aktiv";
   const parts = [active ? "Live-Erkennung bereit" : "Live-Erkennung ausgefallen oder nicht bereit. Manuell weiterspielen."];
   if (live.reason) parts.push(live.reason);
+  if (typeof live.reference_hint === "string" && live.reference_hint) parts.push(live.reference_hint);
   const notices = {
     dart_verworfen: "Dart verworfen. Bitte manuell nachtragen.",
     automatik_gestoppt: "Automatik gestoppt: Aktion nicht gespeichert.",

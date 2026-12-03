@@ -3,11 +3,12 @@
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, time
 
-from localdarts.game import MatchStatus
 from localdarts.game.modes.base import counted_darts
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
-from localdarts.game.stats import match_statistics, replay_with_timing
+from localdarts.game.stats import match_statistics
 from localdarts.training_goals import TRAINING_METRICS
+
+from .stats_extended import aggregate, scan, x01_record
 
 
 def time_bound(value: str, *, end: bool = False) -> float:
@@ -199,17 +200,10 @@ def profile_statistics(store, profile_id: str, mode: str, lower: float, upper: f
     points = defaultdict(list)
     training_matches = defaultdict(list)
     x01 = _X01Metrics()
+    records = []
     with store.read_snapshot() as reader:
         goals = reader.profile_prefs(profile_id).get("training_goals", {})
-        for match_id, player in reader.profile_matches(profile_id):
-            events = reader.load_events(match_id)
-            version = events[0].data.get("rules_version", DEFAULT_MODE)
-            if mode != "all" and version != mode:
-                continue
-            game, timing = replay_with_timing(events)
-            if (game.status() is not MatchStatus.BEENDET or player in (game.config.bots or {})
-                    or not lower <= timing["ended_at"] < upper):
-                continue
+        for match_id, player, version, game, timing in scan(reader, profile_id, mode, lower, upper):
             visits = [(visit, counted_darts(visit)) for visit in game.visits if visit.player == player]
             darts = sum(len(darts) for _, darts in visits)
             won = game.scoreboard.winner == game.config.team_for(player)
@@ -218,6 +212,7 @@ def profile_statistics(store, profile_id: str, mode: str, lower: float, upper: f
             if version == DEFAULT_MODE:
                 match = match_statistics(game, include_first9_totals=True)
                 row = {"average": x01.add(visits, match, player)}
+                records.append(x01_record(match_id, player, game, timing, match, visits))
             else:
                 match_row = match_statistics(game)["match"][player]
                 row = dict(_numeric_metrics(match_row))
@@ -244,4 +239,5 @@ def profile_statistics(store, profile_id: str, mode: str, lower: float, upper: f
         for version, metrics in TRAINING_METRICS.items() if mode in ("all", version)
     }
     # Die bisherigen Felder bleiben als X01-Kurzstatistik verfügbar.
-    return {"profile_id": profile_id, **base, "totals": total.result(), "modes": modes, "training": training}
+    return {"profile_id": profile_id, **base, "totals": total.result(), "modes": modes, "training": training,
+            "extended": aggregate(records)}  # `extended`: STAT2, additiv

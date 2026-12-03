@@ -1,6 +1,6 @@
 # Catch 40 (Vorschlag, F3.10d)
 
-Regelversion `catch-40-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Catch 40 (Vorschau)“.
+Regelversion `catch-40-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Catch 40“.
 
 ## Ablauf und Wertung
 

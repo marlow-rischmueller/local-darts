@@ -94,7 +94,7 @@ def statistics_rows(stats: dict):
 
 
 SPEC = ModeSpec(
-    rules_version="round-the-world-v1", name="Round the World", status="vorschau",
+    rules_version="round-the-world-v1", name="Round the World", status="freigegeben",
     fields=(ConfigField("include_bull", "Bull am Ende", 1, ((0, "Ohne Bull"), (1, "Mit Bull"))),),
     teams=False, bots=False, rules=RoundTheWorldRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="round-the-world", summary=("include_bull",),

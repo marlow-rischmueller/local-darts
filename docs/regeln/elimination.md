@@ -1,4 +1,6 @@
-# Elimination (Vorschau, `elimination-v1`)
+# Elimination (`elimination-v1`)
+
+Freigegeben durch den Nutzer am 02.12.2026 (E-133).
 
 Für zwei bis vier Einzelspieler. Start bei 0, bis zu drei Darts pro Aufnahme, Ziel **301 Punkte** (einstellbar
 **101–501**). Feldwerte, Bust, gesperrte Aufnahme bei exaktem Ziel, Bestätigung und Korrekturen laufen wie

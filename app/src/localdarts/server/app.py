@@ -30,16 +30,20 @@ from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
+from localdarts.storage import backup as storage_backup
 from localdarts.storage.ghosts import NoMatchingGhostLeg
 from localdarts.storage.profiles import DuplicatePlayers, ProfileError, ProfileSlotError
 from localdarts.storage.tournaments import TOURNAMENT_MODES, TournamentMatch, pairing_config
 
 from .hub import Hub, Subscription
-from .backups import CHECK_INTERVAL_S, Backups
+from .backups import CHECK_INTERVAL_S, BackupBusy, Backups
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
 from .data_dir_lock import lock_data_dir
 from .exports import Exports
+from localdarts.game.config import is_profile_id
 from .profile_stats import profile_statistics, time_bound
+from .stats_compare import H2H_LIMIT_MAX, MAX_COMPARE, compare_statistics, head_to_head
+from .stats_extended import period_bounds
 from .report import camera_assignment_path, report_filename, statistics_csv, statistics_from_events
 from .schemas import (
     ANNOTATION, COMMAND, CalibrationActivateRequest, CalibrationCaptureRequest, CorrectDartBody, DeleteProfile,
@@ -618,6 +622,28 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def backups_status() -> dict:
         return {"generations": backups.listing(), "restore_command": backups.restore_command()}
 
+    @app.post("/api/backups/now", status_code=201)
+    def backup_now() -> JSONResponse:
+        # F1: löst die bestehende Sicherungslogik aus (Backups.run_now); Antworten ohne Pfade.
+        try:
+            result = backups.run_now()
+        except BackupBusy:
+            return JSONResponse({"detail": "backup_running",
+                                 "message": "Eine Sicherung läuft bereits. Bitte kurz warten."}, 409)
+        except storage_backup.BackupCancelled:
+            return JSONResponse({"detail": "backup_cancelled", "message": "LocalDarts wird beendet."}, 503)
+        except storage_backup.BackupError as exc:
+            if str(exc).startswith("Zu wenig freier Platz"):
+                return JSONResponse({"detail": "backup_no_space",
+                                     "message": "Zu wenig freier Speicherplatz für eine Sicherung."}, 507)
+            return JSONResponse({"detail": "backup_failed",
+                                 "message": "Sicherung fehlgeschlagen. Details im Serverprotokoll."}, 503)
+        except Exception:  # noqa: BLE001 – Fehler ist protokolliert und in /api/health sichtbar
+            return JSONResponse({"detail": "backup_failed",
+                                 "message": "Sicherung fehlgeschlagen. Details im Serverprotokoll."}, 503)
+        return JSONResponse({"name": result.path.name, "reason": "manual", "status": "verified",
+                             "created_at": result.created_at.isoformat()}, 201)
+
     @app.get("/api/matches")
     def list_matches(unfinished: bool = False) -> dict:
         if unfinished:
@@ -666,18 +692,43 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         store.delete_profile(profile_id, clock())
         return Response(status_code=204)
 
-    @app.get("/api/profiles/{profile_id}/stats")
-    def get_profile_stats(profile_id: str, mode: str = "all", from_: str = Query("", alias="from"),
-                          to: str = "") -> dict:
+    def statistics_filter(mode: str, from_: str, to: str, period: str) -> tuple[float, float]:
         try:
             if mode != "all":
                 mode_for(mode)
+            if period != "all":
+                if from_ or to:
+                    raise ValueError("period und from/to schliessen sich aus")
+                return period_bounds(period, clock())
             lower, upper = time_bound(from_), time_bound(to, end=True)
             if lower >= upper:
                 raise ValueError("Leerer Zeitraum")
         except ValueError:
             raise HTTPException(422, "invalid_statistics_filter") from None
+        return lower, upper
+
+    @app.get("/api/profiles/{profile_id}/stats")
+    def get_profile_stats(profile_id: str, mode: str = "all", from_: str = Query("", alias="from"),
+                          to: str = "", period: str = "all") -> dict:
+        lower, upper = statistics_filter(mode, from_, to, period)
         return profile_statistics(store, profile_id, mode, lower, upper)
+
+    @app.get("/api/stats/compare")
+    def get_stats_compare(profiles: str = "", mode: str = "all", from_: str = Query("", alias="from"),
+                          to: str = "", period: str = "all") -> dict:
+        ids = profiles.split(",") if profiles else []
+        if not 2 <= len(ids) <= MAX_COMPARE or len(set(ids)) != len(ids) or not all(map(is_profile_id, ids)):
+            raise HTTPException(422, "invalid_statistics_filter")
+        lower, upper = statistics_filter(mode, from_, to, period)
+        return compare_statistics(store, ids, mode, lower, upper)
+
+    @app.get("/api/stats/h2h")
+    def get_stats_h2h(a: str, b: str, mode: str = "all", from_: str = Query("", alias="from"),
+                      to: str = "", period: str = "all", limit: int = Query(10, ge=1, le=H2H_LIMIT_MAX)) -> dict:
+        if a == b or not is_profile_id(a) or not is_profile_id(b):
+            raise HTTPException(422, "invalid_statistics_filter")
+        lower, upper = statistics_filter(mode, from_, to, period)
+        return head_to_head(store, a, b, mode, lower, upper, limit)
 
     def start_bound_match(create: Callable[[], MatchView | JSONResponse]) -> JSONResponse:
         with binding_lock:
@@ -943,6 +994,11 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.get("/")
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/neu")
+    def index_new() -> FileResponse:
+        # U-Neu (E-137): neue Oberfläche parallel zur alten; Navigation nur über den Hash (#/start …).
+        return FileResponse(STATIC_DIR / "neu" / "index.html")
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
