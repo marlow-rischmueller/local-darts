@@ -47,6 +47,17 @@ def _position(value) -> tuple[float, ...] | None:
     return None if value is None else tuple(value)
 
 
+def _js_reordered(players: tuple[str, ...]) -> tuple[str, ...] | None:
+    """Wurfreihenfolge nur ausgeben, wenn JS-Objektschlüssel sie verfälschen würden (F3.11 C).
+
+    JavaScript ordnet ganzzahlige Schlüssel („5“, „4“ …) numerisch vor allen anderen; sonst gilt die Einfügereihenfolge von
+    `scores`. Nur dann wird `player_order` gebraucht – so bleiben Zustandsausgabe und Exporte aller übrigen Partien byte-gleich.
+    """
+    if any(name == str(int(name)) and int(name) < 2**32 - 1 for name in players if name.isdigit()):
+        return players
+    return None
+
+
 class GameState:
     """Reine Faltung: `apply` kennt nur Events, nie Kommandos, Uhr oder Zufall."""
 
@@ -304,7 +315,7 @@ class GameState:
             visit_start_score=visit.start_score,
             darts=tuple(dart for each in self.visits for dart in each.darts),
             scores=rules.scores,
-            player_order=self.config.players,
+            player_order=_js_reordered(self.config.players),
             winner=None if self.conflicts else scoreboard.winner,
             warnings=self._warnings(),
             conflict_visit_ids=tuple(self.conflicts),
