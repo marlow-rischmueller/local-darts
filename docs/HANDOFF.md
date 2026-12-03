@@ -687,3 +687,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Laufend: F3.12c Meilensteine Codex (`feature/milestones`, `.local/worktrees/ms`).
 - 21:38 Codex-5h-Limit (Meilensteine-Session `01a23da0-b292-7813-9d4e-20ca8ea0e1d6`, noch nichts geändert) bis 22:46 → dann `resume`. Inzwischen volle App-Suite mit Elo (`.local/verify-elo/`).
 - Verifikation `95339b9`+ (Elo): **App 3465 bestanden/6 Skip/0 rot, Node 614/614.**
+- F3.12c Meilensteine Codex `01a23da0-b292-7813-9d4e-20ca8ea0e1d6` (nach 5h-Limit resume 22:47; `08bd7d7`..`0cc1f5f`), Manager-Diff + Messung
+  live() warm 20 ms bei 16×1000 Partien, Merge `d833a0b`. E-141: MODE-008 per Regelblatt-Entwürfen erfüllt. Nächstes: Gesamtprüfung (App, Node,
+  Vision mit Echtdaten/LIVE501, seriell).
