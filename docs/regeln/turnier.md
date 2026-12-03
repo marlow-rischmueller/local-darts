@@ -51,8 +51,9 @@ mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Pr
 ## Aufgabe und Nichtantritt
 
 - Im Baukasten-Turnier ist **Aufgabe oder Nichtantritt eintragen** vor der ersten oder zwischen zwei Partien verfügbar.
-  Der Eintrag gilt für das restliche Turnier und wird dauerhaft ans Journal angehängt. Gespielte Ergebnisse
-  und bereits kampflos entschiedene Paarungen bleiben gewertet.
+  Der Eintrag gilt für das restliche Turnier und wird dauerhaft ans Journal angehängt. Abgeschlossene Paarungen
+  und bereits kampflos entschiedene Paarungen bleiben gewertet. Ist eine Partienserie (Best of mehrerer Partien) schon begonnen, aber noch
+  nicht entschieden, ersetzt die kampflose Wertung den bisherigen Serienstand.
 - Eine offene Paarung mit einem verbleibenden Gegner zählt kampflos als Sieg mit der nötigen Anzahl Legs
   oder Partien zu null. Sind beide Spieler bereits ausgeschieden, ergibt die Paarung 0:0 ohne Sieger.
   Kampflos gewonnene Paarungen zählen zu den Siegen, die Wertung erzeugt keine Legs oder Darts für die Statistik.
