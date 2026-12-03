@@ -377,7 +377,7 @@ def _check_db(path: Path, problems: list[str], cancelled: Cancellation) -> int |
             if version >= 3:
                 problems.extend(check_profile_log(conn))
             if version >= 4:
-                problems.extend(check_tournaments(conn))
+                problems.extend(check_tournaments(conn, version))
             return version
     except (sqlite3.Error, StorageError, ValueError) as exc:
         _check_cancelled(cancelled)

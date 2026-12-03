@@ -12,9 +12,10 @@ from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.game.modes.x01 import START_SCORE_FIELD
 from localdarts.profile_fields import validate_profile_id
 from localdarts.storage import CorruptDatabaseError, EventStore
-from localdarts.storage.tournaments import SEED_LIMIT, TOURNAMENT_MODES, normalize_guest_name
+from localdarts.storage.tournaments import SEED_LIMIT, normalize_guest_name, rule_data, validate_phases
 
 from .schemas import _Body, _guest_name
+from .tournament_phases import overview as phase_overview
 
 # Setzplatzreihenfolge in den Blättern, von oben nach unten.
 _BRACKETS = {4: (1, 4, 2, 3), 8: (1, 8, 4, 5, 2, 7, 3, 6)}
@@ -32,34 +33,64 @@ class Profile(Participant):
     profile_id: Annotated[str, AfterValidator(validate_profile_id)]
 
 
-class NewTournament(_Body):
-    participants: Annotated[list[Guest | Profile], Field(min_length=4, max_length=8)]
+class PhaseOptions(_Body):
     rules: dict = Field(default_factory=dict)
-    seeding: Literal["input", "random"] = "input"
+    best_of: int = 1
+
+
+class Knockout(PhaseOptions):
+    kind: Literal["knockout"]
+    round_best_of: dict[str, int] = Field(default_factory=dict)
+
+
+class Groups(PhaseOptions):
+    kind: Literal["groups"]
+    group_count: int = 1
+    advance: int = 1
+
+
+class NewTournament(_Body):
+    participants: Annotated[list[Guest | Profile], Field(min_length=3, max_length=100)]
+    rules: dict | None = None
+    phases: list[Annotated[Knockout | Groups, Field(discriminator="kind")]] | None = None
+    seeding: Literal["input", "random", "profile_average"] = "input"
     seed: Annotated[int, Field(ge=0, lt=SEED_LIMIT)] | None = None
 
     @model_validator(mode="after")
     def validate_setup(self):
-        if self.seeding == "input" and self.seed is not None:
+        if self.seeding != "random" and self.seed is not None:
             raise ValueError("Ein Zufallsseed erfordert zufällige Setzung")
-        rules = self.rule_data()
+        phases = self.phase_data()
+        if phases is None:
+            if ("phases" in self.model_fields_set or not 4 <= len(self.participants) <= 8
+                    or self.seeding == "profile_average"):
+                raise ValueError("Der Baukasten benötigt eine Phasenliste")
+            if "rules" in self.model_fields_set and self.rules is None:
+                raise ValueError("Ungültige Spielregeln")
+            rules = self.rule_data()
+            x01 = rules["rules_version"] == DEFAULT_MODE
+        else:
+            if "rules" in self.model_fields_set:
+                raise ValueError("Spielregeln werden je Phase angegeben")
+            validate_phases(phases, len(self.participants), self.start_scores_by_slot().values())
+            x01 = any(item["rules"]["rules_version"] == DEFAULT_MODE for item in phases)
         for place in self.participants:
             if "start_score" in place.model_fields_set:
-                if rules["rules_version"] != DEFAULT_MODE:
+                if not x01:
                     raise ValueError("Handicap ist nur in X01 verfügbar")
                 START_SCORE_FIELD.value(place.start_score)
-        if rules["rules_version"] == DEFAULT_MODE:
+        if phases is None and x01:
             starts = {rules["start_score"], *self.start_scores_by_slot().values()}
             reject_unfinishable_start(rules, starts)
         return self
 
     def rule_data(self) -> dict:
-        version = self.rules.get("rules_version", DEFAULT_MODE)
-        if version not in TOURNAMENT_MODES:
-            raise ValueError("Spielmodus ohne Siegerpflicht im Turnier")
-        spec = mode_for(version)
-        options = {name: value for name, value in self.rules.items() if name != "rules_version"}
-        return {"rules_version": version, **spec.encode(spec.validate(options))}
+        return rule_data(self.rules or {})
+
+    def phase_data(self) -> list[dict] | None:
+        if self.phases is None:
+            return None
+        return [phase.model_dump() | {"rules": rule_data(phase.rules)} for phase in self.phases]
 
     def slots(self) -> list:
         return [
@@ -79,7 +110,7 @@ class NewTournament(_Body):
 
 
 class StartPairing(_Body):
-    pair_id: Annotated[int, Field(ge=1, le=7)]
+    pair_id: Annotated[int, Field(ge=1)]
 
 
 class AbortTournament(_Body):
@@ -90,6 +121,8 @@ def overview(store: EventStore, tournament_id: str) -> dict:
     setup = store.tournament_setup(tournament_id)
     if setup is None:
         raise HTTPException(404, "tournament_not_found")
+    if "phases" in setup:
+        return phase_overview(store, setup)
     participants = setup["participants"]
     leaves = _BRACKETS[4 if len(participants) == 4 else 8]
     journal = store.tournament_journal(tournament_id)
@@ -169,6 +202,16 @@ def can_reopen_pairing(store: EventStore, match_id: str) -> bool:
     if tournament_id is None:
         return False
     bracket = overview(store, tournament_id)
+    if "phases" in bracket:
+        return not phase_match_locked(store, match_id, tournament_id)
     return bracket["status"] != "aborted" and any(
         pair["match_id"] == match_id and not pair["locked"] for pair in bracket["pairings"]
     )
+
+
+def phase_match_locked(store: EventStore, match_id: str, tournament_id: str | None = None) -> bool:
+    tournament_id = tournament_id or store.tournament_for_match(match_id)
+    if tournament_id is None:
+        return False
+    journal = store.tournament_phase_journal(tournament_id)
+    return bool(journal and journal[-1][2] != match_id)

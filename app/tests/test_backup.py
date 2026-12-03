@@ -1254,6 +1254,7 @@ def forge_event_fk(gen, *, orphan, missing_fk):
             "profile_log_no_update", "profile_log_no_delete", "profile_log_no_replace",  # F3.2a
             "tournaments_no_update", "tournaments_no_delete", "tournaments_no_replace",  # F3.10g
             "tournament_log_no_update", "tournament_log_no_delete", "tournament_log_no_replace",
+            "tournament_phase_log_no_update", "tournament_phase_log_no_delete", "tournament_phase_log_no_replace",
         }
         if missing_fk:
             assert conn.execute("PRAGMA foreign_key_list(events)").fetchall() == []
