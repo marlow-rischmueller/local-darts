@@ -6,13 +6,14 @@ from contextlib import closing
 
 import pytest
 
+from localdarts.game import Match, MatchConfig
 from localdarts.game.modes.registry import mode_for
-from localdarts.storage import EventStore, verify_backup
-from localdarts.storage import store as storage
+from localdarts.storage import EventStore, StorageError, create_backup, verify_backup
+from localdarts.storage import backup, store as storage, tournaments
 from test_profiles import finish, profile
 from test_tournaments import FINISH_VISITS, ROOT, detail, lineup, start, start_request
 from test_server_support import (  # noqa: F401
-    SAME, client, clock, command, dart, get_state, make_app, make_client, new_match, next_visit, ok,
+    SAME, client, clock, command, dart, get_state, make_app, make_client, next_visit, ok,
 )
 
 
@@ -35,30 +36,53 @@ def win_leg(client, match_id, player=None):
     return ok(next_visit(client, match_id))
 
 
-def test_schema4_backup_before_migration_preserves_existing_tournament(tmp_path, clock):
-    db = tmp_path / "localdarts.db"
+def legacy_database(db):
     with closing(sqlite3.connect(db)) as conn, conn:
         for statements in (storage._SCHEMA_V1, storage._SCHEMA_V2, storage._SCHEMA_V3, storage._SCHEMA_V4):
             for statement in statements:
                 conn.execute(statement)
         conn.execute("INSERT INTO schema_meta VALUES ('schema_version', '4')")
-        conn.execute("INSERT INTO tournaments VALUES ('alt', 123, ?)", (
-            '{"participants":[{"name":"A","profile_id":null},{"name":"B","profile_id":null},'
-            '{"name":"C","profile_id":null},{"name":"D","profile_id":null}],'
-            '"rules":{"rules_version":"x01-v1","start_score":2,"in_rule":"STRAIGHT",'
-            '"out_rule":"DOUBLE","legs_to_win_set":1,"sets_to_win_match":1},"seed":null}',
-        ))
+        rules = tournaments.rule_data({"start_score": 2})
+        tid = tournaments.create(conn, [(i, name, None) for i, name in enumerate("ABCD", 1)], rules, None, 123)
+        config = MatchConfig("alt", ("A", "D"), profiles={"A": None, "D": None}, **rules)
+        match = Match.start(config, 124)
+        EventStore._insert_match(conn, "alt", json.dumps(config.to_data()), EventStore._rows("alt", match.events))
+        tournaments.link_match(conn, tournaments.TournamentMatch(tid, 2, (1, 4)), "alt")
+    return tid
+
+
+def test_schema4_backup_before_migration_preserves_existing_tournament(tmp_path, clock):
+    db = tmp_path / "localdarts.db"
+    tid = legacy_database(db)
     with closing(EventStore(db)) as store:
         assert store.schema_version() == 5
     manifests = list((tmp_path / "backups").glob("*/manifest.json"))
     assert len(manifests) == 1
-    backup = verify_backup(manifests[0].parent)
-    assert backup.ok and backup.schema_version == 4
+    verified = verify_backup(manifests[0].parent)
+    assert verified.ok and verified.schema_version == 4
     assert json.loads(manifests[0].read_text(encoding="utf-8"))["reason"] == "pre-migration"
     with make_client(make_app(tmp_path, clock)) as client:
-        old = client.get(f"{ROOT}/alt").json()
-        assert old["status"] == "active" and win_leg(client, start(client, old))["winner"] == "A"
+        old = client.get(f"{ROOT}/{tid}").json()
+        assert old["status"] == "active" and old["active_match_id"] == "alt"
+        assert client.post("/api/matches/alt/resume", headers=SAME, json={}).status_code == 200
+        assert win_leg(client, "alt")["winner"] == "A"
+        assert win_leg(client, start(client, old))["winner"] == "B"
     assert list((tmp_path / "backups").glob("*/manifest.json")) == manifests
+
+
+def test_backup_failure_keeps_schema4(tmp_path, monkeypatch):
+    db = tmp_path / "localdarts.db"
+    legacy_database(db)
+
+    def fail(*args, **kwargs):
+        raise backup.BackupError("Test: Sicherungsordner ist nicht verfügbar")
+
+    monkeypatch.setattr(backup, "create_backup", fail)
+    with pytest.raises(StorageError, match="Sicherung vor Umstellung"):
+        EventStore(db)
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone() == ("4",)
+        assert conn.execute("SELECT 1 FROM sqlite_master WHERE name='tournament_phase_log'").fetchone() is None
 
 
 @pytest.mark.parametrize(("count", "groups", "advance", "byes"), [
@@ -143,7 +167,7 @@ def test_round_best_of_applies_to_legs_and_other_modes_use_match_series(client):
 
 def test_restart_abort_and_retry_mid_phase(tmp_path, clock):
     with make_client(make_app(tmp_path, clock)) as client:
-        tournament = build(client, 3, phase("groups"), phase())
+        tournament = build(client, 3, phase("groups", advance=2), phase())
         mid = start(client, tournament)
         ok(dart(client, mid, "MISS"))
         saved = detail(client, tournament)
@@ -162,6 +186,26 @@ def test_restart_abort_and_retry_mid_phase(tmp_path, clock):
         assert detail(client, tournament) == aborted
 
 
+def test_phase_log_is_append_only_and_backup_keeps_parties(client, tmp_path):
+    from datetime import datetime, timezone
+
+    tournament = build(client, 3, phase())
+    mid = start(client, tournament)
+    win_leg(client, mid)
+    db = tmp_path / "localdarts.db"
+    with closing(sqlite3.connect(db)) as conn:
+        for statement in (
+            "UPDATE tournament_phase_log SET pair_id=1",
+            "DELETE FROM tournament_phase_log",
+            "INSERT OR REPLACE INTO tournament_phase_log SELECT * FROM tournament_phase_log",
+        ):
+            with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+                conn.execute(statement)
+    saved = create_backup(db, tmp_path / "backups", now=datetime(2026, 12, 3, tzinfo=timezone.utc))
+    verified = verify_backup(saved.path)
+    assert verified.ok and verified.schema_version == 5
+
+
 def test_seeded_setup_is_deterministic(client):
     original = build(client, 17, phase(), seeding="random")
     repeated = build(client, 17, phase(), seeding="random", seed=original["seed"])
@@ -172,8 +216,11 @@ def test_seeded_setup_is_deterministic(client):
 
 def test_profile_average_seeds_ranked_profiles_before_unknown_players(client):
     anna, ben = (profile(client, name)["profile_id"] for name in ("Anna", "Ben"))
-    new_match(client, match_id="stats", lineup=[{"slot": 1, "profile_id": anna},
-              {"slot": 2, "profile_id": ben}], start_score=301)
+    response = client.post("/api/matches", headers=SAME, json={
+        "match_id": "stats", "lineup": [{"slot": 1, "profile_id": anna}, {"slot": 2, "profile_id": ben}],
+        "start_score": 301,
+    })
+    assert response.status_code == 201, response.text
     finish(client, "stats", (FINISH_VISITS[0], ("S1",), FINISH_VISITS[2]))
     tournament = build(client, 3, phase(), seeding="profile_average", participants=[
         {"guest_name": "Cem"}, {"profile_id": ben}, {"profile_id": anna},

@@ -36,6 +36,7 @@ def add(store, annotation_id, at):
 def downgrade(db: Path) -> None:
     conn = sqlite3.connect(db, isolation_level=None)
     conn.execute("PRAGMA journal_mode=DELETE")
+    conn.execute("DROP TABLE IF EXISTS tournament_phase_log")
     conn.execute("DROP TABLE IF EXISTS tournament_log")
     conn.execute("DROP TABLE IF EXISTS tournaments")
     conn.execute("DROP TABLE IF EXISTS profile_log")
