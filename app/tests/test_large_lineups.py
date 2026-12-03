@@ -18,7 +18,7 @@ LARGE_MODES = {
     "x01-v1", "cricket-standard-v1", "cricket-cut-throat-v1", "cricket-no-score-v1",
     "cricket-tactics-v1", "cricket-random-v1", "cricket-hidden-v1",
     "elimination-v1", "gotcha-v1", "shanghai-v1", "halve-it-v1",
-    "bermuda-v1", "count-up-v1", "highscore-v1",
+    "bermuda-v1", "count-up-v1", "highscore-v1", "bull-off-v1",  # Ausbullen: Gruppen-Gleichstand im Turnier (D1)
 }
 
 

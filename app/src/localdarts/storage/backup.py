@@ -28,7 +28,7 @@ from localdarts.game import Event, Match
 
 from .store import SCHEMA_VERSION, SUPPORTED_VERSIONS, EventStore, RestoreInterruptedError, StorageError, check_version, parse_version
 from .profiles import check_profile_log
-from .tournaments import check_tournaments
+from .tournaments import TournamentResult, check_tournaments
 from .backup_paths import is_link, plain_path, tree_files
 
 FORMAT_VERSION = 1
@@ -298,8 +298,8 @@ def _check_files(gen: Path, manifest: dict, problems: list[str], *,
         problems.append(f"Nicht deklarierte Datei: {rel}")
 
 
-def _check_events(conn: sqlite3.Connection, problems: list[str], *, check_profiles: bool = False,
-                  cancelled: Cancellation = None) -> None:
+def _check_events(conn: sqlite3.Connection, problems: list[str], *, version: int = 1,
+                  cancelled: Cancellation = None) -> dict[str, TournamentResult]:
     """Dieselbe Sicht wie `EventStore.load_match`: lückenlose seq, lesbare Daten, Replay gelingt."""
     if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
         problems.append("Events ohne zugehöriges Match")
@@ -308,7 +308,13 @@ def _check_events(conn: sqlite3.Connection, problems: list[str], *, check_profil
         "(SELECT 1 FROM matches m WHERE m.match_id=e.match_id) LIMIT 1"
     ).fetchone() is not None:
         problems.append("Verwaiste Events ohne zugehöriges Match")
-    profile_ids = {row[0] for row in conn.execute("SELECT profile_id FROM profiles")} if check_profiles else set()
+    profile_ids = {row[0] for row in conn.execute("SELECT profile_id FROM profiles")} if version >= 3 else set()
+    linked = set()
+    if version >= 5:
+        linked = {match_id for (match_id,) in conn.execute(
+            "SELECT match_id FROM tournament_phase_log WHERE match_id IS NOT NULL"
+        )}
+    results = {}
     for (match_id,) in conn.execute("SELECT match_id FROM matches ORDER BY rowid").fetchall():
         _check_cancelled(cancelled)
         rows = conn.execute(
@@ -323,12 +329,15 @@ def _check_events(conn: sqlite3.Connection, problems: list[str], *, check_profil
             continue
         try:
             events = tuple(Event(seq=s, type=t, at=a, command_id=c, data=json.loads(d)) for s, t, a, c, d in rows)
-            Match.replay(events)
+            match = Match.replay(events)
+            if match_id in linked:
+                results[match_id] = TournamentResult.from_view(match.state())
             assignments = events[0].data.get("profiles")
             if assignments and any(pid is not None and pid not in profile_ids for pid in assignments.values()):
                 problems.append(f"Match {match_id} verweist auf ein fehlendes Profil")
         except Exception as exc:  # noqa: BLE001 - jeder Replay-Fehler macht die Generation ungültig
             problems.append(f"Replay von {match_id} scheitert: {exc}")
+    return results
 
 
 def _check_annotations(conn: sqlite3.Connection, problems: list[str]) -> None:
@@ -370,14 +379,14 @@ def _check_db(path: Path, problems: list[str], cancelled: Cancellation) -> int |
             expected_fk = [(0, 0, "matches", "match_id", "match_id", "NO ACTION", "NO ACTION", "NONE")]
             if conn.execute("PRAGMA foreign_key_list(events)").fetchall() != expected_fk:
                 problems.append("Fremdschlüsseldefinition von events weicht vom Schema ab")
-            _check_events(conn, problems, check_profiles=version >= 3, cancelled=cancelled)
+            results = _check_events(conn, problems, version=version, cancelled=cancelled)
             _check_cancelled(cancelled)
             if version >= 2:
                 _check_annotations(conn, problems)
             if version >= 3:
                 problems.extend(check_profile_log(conn))
             if version >= 4:
-                problems.extend(check_tournaments(conn))
+                problems.extend(check_tournaments(conn, version, results))
             return version
     except (sqlite3.Error, StorageError, ValueError) as exc:
         _check_cancelled(cancelled)
