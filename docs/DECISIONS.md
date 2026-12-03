@@ -915,3 +915,7 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Manager als Restrisiko akzeptiert (E-96: alter Code nicht änderbar; Update/Rollback-Ablauf zurückgestellt; tritt höchstens beim ersten Rollback
   über BK1 hinweg auf). Weiteres Restrisiko: Restore-Quelle mit eingebetteter manueller Generation kann nach Abbruch den Rückbau sperren (selten).
   Manuelle Sicherungen wachsen unbegrenzt; Platzmangel wird beim Sicherungslauf gemeldet. Verworfen: Schutz im Update-Skript (unnötige Komplexität).
+- **Nachtrag E-129 Umsetzung C (Manager, 03.12.):** `ModeSpec.max_players` je Modus (Standard 4), Obergrenze 100, gemeinsame `lineup_limit` für
+  Spielkern und API; Bot/Ghost 4, Teams 4×2, Kamera-Ausbullen 4; **Killer höchstens 20** (nur 20 Doubles). Verworfen: geteilte Doubles ab 21
+  (unbestätigte neue Regel, Review fand Selbstverlust-Fehler) – mehr als 20 bei Killer ist **offene Nutzerfrage**. Kompaktansicht ab 5 Spielern in
+  Wurfreihenfolge aus dem Spielstand; Cricket ≥ 5 als scrollbare Tabelle mit fixierter Feldspalte; alte UI blendet überzählige Plätze aus (erhält Eingaben).
