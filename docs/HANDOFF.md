@@ -647,3 +647,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Review 1 läuft (`.local/reviews/d1-review-1.*`).
 - D1 Review 1 `01a23c77-c61b-76e0-8a8d-4bed00ef33a6`: KEINE FREIGABE – Übersicht spielt alle Partien neu ab (100 TN, 449 Partien: 9,77 s > UI-Timeout 8 s);
   Restrisiko: Backup-Verifikation prüft Turnierverweise nicht. Fix Codex frisch `.local/prompts/d1-fix-1.md`, danach Review 2 (letzte).
+- D1 Fix Codex `01a23c7e-7d1c-7c22-acfb-15831f39d06e` (`e911a7e`..`5d1e57a`; Übersicht 9,6 s → 0,04 s warm; Backup prüft Verweise).
+  Review 2 `01a23c85-71cb-7861-a480-cc6842af5922` durch **Codex-5h-Limit bis 17:43** unterbrochen (Teilergebnisse: Lebenszyklus-Proben bestanden; kalter
+  Cache 100 TN: UI-Abbruch 8 s, Cache nach 23 s gefüllt, Retries dann 1,2 s). Nach 17:43 dieselbe Session fortsetzen (`codex exec resume`).
+  Währenddessen volle App-Suite auf `feature/d1-turnier` (`.local/verify-d1-fix/`).
