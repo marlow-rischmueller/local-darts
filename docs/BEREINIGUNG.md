@@ -145,3 +145,5 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 03.12.2026: Worktree `.local/worktrees/bk1` und Branch `feature/backup-manual-protect` nach Merge `290fed6` entfernt (venv-Junction vorher gelöst).
 - 03.12.2026: Worktrees `v1` (Merge `c3b8247`) und `f310c` (Merge `cb8b8f5`) samt Branches `feature/v1-kalibrierung-parallel`, `feature/f311c-spielerzahl`
   entfernt (Junctions vorher gelöst). Restordner `.local/worktrees/f310c` (nicht löschbarer `app/.local/pytest_cache` aus Codex-Sandbox) bleibt bis Löschfreigabe.
+- 03.12.2026: Worktrees/Branches `d1` (`feature/d1-turnier`, gemergt `8fa9092`) und `uneu` (`feature/x-startwert`, gemergt `a77b6a7`) entfernt.
+  Bei `uneu` blieben leere Ordner zurück (venv-Junctions vorher gelöst, Haupt-venvs geprüft intakt); Ordner `.local/worktrees/uneu` bleibt bis Löschfreigabe.
