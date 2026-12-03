@@ -94,6 +94,7 @@ h2 { font-size: 1.15rem; letter-spacing: -.01em; margin-bottom: var(--space-1); 
 .row .n { width: 24px; color: var(--dim); }
 .row .nm { flex: 1; font-weight: 600; font-size: 1.05rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .input { flex: 1; }
+.row .btn.ghost { padding: 0; }
 .row select.input.team { flex: 0 0 auto; width: auto; min-height: 44px; }
 .mb { margin-bottom: var(--space-1); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--space-1); align-items: center; }
