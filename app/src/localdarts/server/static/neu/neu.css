@@ -299,6 +299,16 @@ table.cams .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Kamera-Ausbullen (F3.11 B): Rangliste statt Punktestand */
 .bulloff .p-score { display: none; }
+/* Ausbullen: Spielerkarten wiederholen nur, was die Rangliste schon zeigt; so bleiben Hinweis und Knöpfe ohne Scrollen sichtbar. */
+.bulloff #g-players { display: none; }
+.bulloff .scores { gap: 8px; }
+.bullpanel .bull-order { margin: 0; font-size: clamp(1rem, 3.2cqw, 1.3rem); }
+.bullpanel .bull-acts { margin-top: 4px; }
+@container stage (max-height: 700px) {
+  .bullpanel .dim { font-size: .85rem; line-height: 1.3; }
+  .bullpanel h2 .tag { display: none; }
+  .bulloff .vacts .btn, .bull-acts .btn { min-height: 40px; padding-block: 6px; }
+}
 .bullpanel { display: grid; gap: var(--space-1); }
 .bullpanel h2 { font-size: clamp(1.1rem, 3.6cqw, 1.5rem); margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .bullpanel .bturn { font-size: clamp(1.2rem, 4.5cqw, 2rem); font-weight: 700; margin: 0; }
@@ -334,3 +344,5 @@ table.cams .num { text-align: right; font-variant-numeric: tabular-nums; }
 .vextra { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
 .vextra .btn { font-size: .9rem; }
 #history-list a { color: inherit; font-weight: 600; }
+.win .name.small { font-size: clamp(2rem, 8vmin, 4.5rem); }
+.win.bullresult .bull-order { text-align: left; font-size: clamp(1.1rem, 3vmin, 1.8rem); }

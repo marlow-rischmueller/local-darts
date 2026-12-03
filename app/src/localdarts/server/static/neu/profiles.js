@@ -154,7 +154,7 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
     const games = res.code === 200 ? res.data.matches.filter((m) => ["BEENDET", "ABGEBROCHEN"].includes(m.status)).reverse().slice(0, 50) : null;
     setHTML(box, games === null ? '<li class="notice">Spielverlauf konnte nicht geladen werden.</li>'
       : games.length ? games.map((m) => `<li><a href="${routeHash("sieg", m.match_id)}">${esc(m.players.join(" · "))}</a>
-        <span class="dim">${m.status === "BEENDET" ? "Beendet" : "Abgebrochen"}</span></li>`).join("") : '<li class="dim">Noch keine abgeschlossenen Spiele.</li>');
+        <span class="dim">${m.rules_version === "bull-off-v1" ? "Ausbullen · " : ""}${m.status === "BEENDET" ? "Beendet" : "Abgebrochen"}</span></li>`).join("") : '<li class="dim">Noch keine abgeschlossenen Spiele.</li>');
   };
   $("#history")?.addEventListener("toggle", (e) => { if (e.target.open) loadHistory(); });
 
