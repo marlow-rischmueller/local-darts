@@ -113,7 +113,7 @@ def test_party_contract_api_preview_and_supported_lineups(client, mode, form_id,
     assert (spec["status"], spec["form_id"], spec["teams"], spec["bots"], spec["fields"]) == (
         "freigegeben", form_id, False, False, fields,
     )
-    for count in (0, 5, 8, 9):
+    for count in (0, 101, 108):  # F3.11 C (E-129): Höchstzahl 100
         players = tuple(f"P{number}" for number in range(1, count + 1))
         with pytest.raises(ValueError):
             MatchConfig("party", players, rules_version=mode)
