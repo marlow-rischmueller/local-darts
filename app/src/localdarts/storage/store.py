@@ -22,9 +22,9 @@ from localdarts.profile_fields import profile_rule_data
 
 from . import ghosts, profiles, tournaments
 
-SCHEMA_VERSION = 4  # v4 (F3.10g): Turniere und Partieverknüpfungen
+SCHEMA_VERSION = 5  # D1: Turnierphasen und Partieverknüpfungen
 # Invariante I-S: Nur diese Versionen werden geöffnet, gesichert und geprüft, und zwar vor jeder Änderung.
-SUPPORTED_VERSIONS = (1, 2, 3, 4)
+SUPPORTED_VERSIONS = (1, 2, 3, 4, 5)
 
 _SCHEMA_V1 = (
     "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
@@ -72,6 +72,11 @@ _SCHEMA_V2 = (
 )
 _SCHEMA_V3 = profiles.SCHEMA
 _SCHEMA_V4 = tournaments.SCHEMA
+_SCHEMA_V5 = tournaments.SCHEMA_V5
+
+
+def _schemas():
+    return (_SCHEMA_V1, _SCHEMA_V2, _SCHEMA_V3, _SCHEMA_V4, _SCHEMA_V5)
 
 
 def _catalog(conn: sqlite3.Connection) -> dict:
@@ -94,10 +99,8 @@ def _reference_catalog(statements: Sequence[str]) -> dict:
 
 
 _CATALOGS = {
-    1: _reference_catalog(_SCHEMA_V1),
-    2: _reference_catalog((*_SCHEMA_V1, *_SCHEMA_V2)),
-    3: _reference_catalog((*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3)),
-    4: _reference_catalog((*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3, *_SCHEMA_V4)),
+    version: _reference_catalog([statement for schema in _schemas()[:version] for statement in schema])
+    for version in SUPPORTED_VERSIONS
 }
 
 _COLUMNS_V2 = {
@@ -331,6 +334,7 @@ class EventStore:
         self._conn: sqlite3.Connection | None = None
         self._poisoned: StorageError | None = None
         self._stale: sqlite3.Connection | None = None
+        self._tournament_results: dict[str, tuple[int, tournaments.TournamentResult]] = {}
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         EventStore._precheck(path)  # nur lesend: abgelehnte Dateien bleiben byte-identisch (auch -wal)
@@ -339,7 +343,7 @@ class EventStore:
         except sqlite3.Error as exc:
             raise StorageError(f"Datenbank nicht zu öffnen: {exc}") from exc
         try:
-            self._initialize(conn)
+            self._initialize(conn, path)
         except StorageError:
             conn.close()
             raise
@@ -400,7 +404,7 @@ class EventStore:
                     pass
 
     @staticmethod
-    def _initialize(conn: sqlite3.Connection) -> None:
+    def _initialize(conn: sqlite3.Connection, path: Path) -> None:
         conn.execute("BEGIN")
         try:
             result = [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()]
@@ -420,15 +424,16 @@ class EventStore:
         if version is None:
             EventStore._create_schema(conn)
         elif version < SCHEMA_VERSION:
-            EventStore._migrate(conn)
+            EventStore._migrate(conn, path)
         EventStore._verify_schema(conn)
 
     @staticmethod
     def _create_schema(conn: sqlite3.Connection) -> None:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            for statement in (*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3, *_SCHEMA_V4):
-                conn.execute(statement)
+            for schema in _schemas():
+                for statement in schema:
+                    conn.execute(statement)
             conn.execute(
                 "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('schema_version', ?)",
                 (str(SCHEMA_VERSION),),
@@ -440,15 +445,26 @@ class EventStore:
         conn.execute("COMMIT")
 
     @staticmethod
-    def _migrate(conn: sqlite3.Connection) -> None:
+    def _migrate(conn: sqlite3.Connection, path: Path) -> None:
         """Nur exakt bestätigte Altformate, additiv, in genau einer Transaktion.
 
         Das Ergebnis wird vor dem COMMIT gegen die Sollstruktur geprüft; weicht es ab, wird zurückgerollt."""
         conn.execute("BEGIN IMMEDIATE")
         try:
             version = EventStore._verify_schema(conn)
+            if version == 4:
+                # Der Schreiblock hält den Altstand bis zur Sicherung und Migration stabil.
+                from datetime import datetime, timezone
+
+                from .backup import BACKUP_DIR, BackupError, create_backup
+
+                try:
+                    create_backup(path, path.parent / BACKUP_DIR, now=datetime.now(timezone.utc),
+                                  reason="pre-migration")
+                except BackupError as exc:
+                    raise StorageError(f"Sicherung vor Umstellung auf Schema 5 fehlgeschlagen: {exc}") from exc
             if version < SCHEMA_VERSION:
-                for statements in (_SCHEMA_V1, _SCHEMA_V2, _SCHEMA_V3, _SCHEMA_V4)[version:]:
+                for statements in _schemas()[version:]:
                     for statement in statements:
                         conn.execute(statement)
                 conn.execute("UPDATE schema_meta SET value=? WHERE key='schema_version'", (str(SCHEMA_VERSION),))
@@ -727,8 +743,8 @@ class EventStore:
     def delete_profile(self, profile_id: str, at: float) -> None:
         self._transaction(lambda conn: profiles.delete_profile(conn, profile_id, at))
 
-    def create_tournament(self, slots, rules: dict, seed: int | None, at: float, *, start_scores=None) -> str:
-        return self._transaction(lambda conn: tournaments.create(conn, slots, rules, seed, at, start_scores))
+    def create_tournament(self, slots, rules: dict, seed: int | None, at: float, **options) -> str:
+        return self._transaction(lambda conn: tournaments.create(conn, slots, rules, seed, at, **options))
 
     def tournament_ids(self) -> tuple[str, ...]:
         return tuple(row[0] for row in self._read("SELECT tournament_id FROM tournaments ORDER BY rowid DESC"))
@@ -739,8 +755,27 @@ class EventStore:
     def tournament_journal(self, tournament_id: str) -> list:
         return tournaments.journal(self._read, tournament_id)
 
+    def tournament_phase_journal(self, tournament_id: str) -> list:
+        return tournaments.phase_journal(self._read, tournament_id)
+
+    def tournament_match_result(self, match_id: str) -> tournaments.TournamentResult:
+        with self._lock:
+            seq, = self._read("SELECT MAX(seq) FROM events WHERE match_id=?", (match_id,))[0]
+            cached = self._tournament_results.get(match_id)
+            if cached is not None and cached[0] == seq:
+                return cached[1]
+            result = tournaments.TournamentResult.from_view(self.load_match(match_id).state())
+            if result.status in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN):
+                self._tournament_results[match_id] = (seq, result)
+            else:
+                self._tournament_results.pop(match_id, None)
+            return result
+
     def tournament_for_match(self, match_id: str) -> str | None:
-        rows = self._read("SELECT tournament_id FROM tournament_log WHERE match_id=?", (match_id,))
+        rows = self._read(
+            "SELECT tournament_id FROM tournament_log WHERE match_id=? UNION ALL "
+            "SELECT tournament_id FROM tournament_phase_log WHERE match_id=?", (match_id, match_id),
+        )
         return rows[0][0] if rows else None
 
     def abort_tournament(self, tournament_id: str) -> None:

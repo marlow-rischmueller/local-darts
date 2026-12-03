@@ -5,7 +5,7 @@ import { arcadeBoardMarkup } from "../modes/index.js";
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
 import { buildGameView, compactPlayers, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
 import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fieldLabel } from "./fieldnav.js";
-import { modeSummary, modeRules, de1, markSymbol, bullOffView } from "./model.js";
+import { modeSummary, modeRules, de1, markSymbol, bullOffView, routeHash } from "./model.js";
 import { rulesHelp } from "../modes/index.js";
 import { $, esc, setHTML, api, ico, toast, ask, uuid, rulesMarkup } from "./ui.js";
 import { metaFields } from "../confirmation.js";
@@ -51,7 +51,7 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     leave();
     Object.assign(G, { active: true, matchId: id, state: null, live: null, config: null, stats: null, statsKey: null,
       sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0, bullNotice: "", offline: false,
-      testMode: false, testAt: 0, testBusy: false });
+      testMode: false, testAt: 0, testBusy: false, tournamentId: null, bullLookup: false });
     ref.reset();
     snapshots.sync(null);
     view.className = "game";
@@ -122,8 +122,16 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
       G.keys = keyEntryInit();
     }
     G.state = state;
-    // Kamera-Ausbullen bleibt nach dem Ende in der Spielansicht: Rangliste, Korrektur, „Reihenfolge übernehmen“.
-    if (state.status === "BEENDET" && !state.presentation?.bull_off) { onEnded(state.match_id); return; }
+    if (state.presentation?.bull_off && !G.bullLookup) {
+      G.bullLookup = true;
+      const id = state.match_id;
+      api("GET", `/api/tournaments/by-match/${encodeURIComponent(id)}`).then((r) => {
+        if (G.matchId !== id || r.code !== 200 || !r.data.tournament_id) return;
+        G.tournamentId = r.data.tournament_id;
+        applyState(G.state);
+      });
+    }
+    if (state.status === "BEENDET" && (!state.presentation?.bull_off || G.tournamentId)) { onEnded(state.match_id); return; }
     refreshStats();
     refreshTestMode();
     render();
@@ -292,7 +300,9 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     if (!st?.presentation?.bull_off || G.inflight.size) return;
     if (!isEnded(st) && !await send({ type: "abort" }, "abort")) return;
     if (G.matchId !== st.match_id) return;
-    if (bullOff) bullOff.cancelled(st.match_id); else location.hash = "#/start";
+    if (G.tournamentId) location.hash = routeHash("turnier", G.tournamentId);
+    else if (bullOff) bullOff.cancelled(st.match_id);
+    else location.hash = "#/start";
   }
 
   async function showRules() {
@@ -577,7 +587,7 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     if (!b) { setHTML($("#g-bull"), ""); return; }
     const busy = G.inflight.size > 0;
     const canApply = b.done && bullOff?.canApply(st.match_id);
-    setHTML($("#g-bull"), `<section class="bullpanel" aria-labelledby="g-bull-h"><h2 id="g-bull-h">Ausbullen mit Kamera <span class="tag t-info">Vorschau</span></h2>
+    setHTML($("#g-bull"), `<section class="bullpanel" aria-labelledby="g-bull-h"><h2 id="g-bull-h">${G.tournamentId ? "Ausbullen um den Gruppenplatz" : "Ausbullen mit Kamera"} <span class="tag t-info">Vorschau</span></h2>
       ${b.turn ? `<p class="bturn" id="g-bull-turn">${esc(b.turn)}</p>` : `<p class="bturn" id="g-bull-turn">Startreihenfolge ermittelt.</p>`}
       ${b.distance ? `<p class="bdist" id="g-bull-dist">${esc(b.distance)}</p>` : ""}
       ${b.ranking.length ? `<ol class="bull-order" id="g-bull-rank">${b.ranking.map((r) => `<li value="${r.rank}">${esc(r.text)}${r.tie ? " (Gleichstand)" : ""}</li>`).join("")}</ol>` : ""}

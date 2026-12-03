@@ -150,7 +150,7 @@ def test_goals_survive_migration_restart_and_backup_restore(tmp_path, clock):
         snapshot = setup_info(client)["profiles"]
 
     with closing(EventStore(db)) as store:
-        assert store.schema_version() == 4
+        assert store.schema_version() == 5
     with closing(sqlite3.connect(db)) as conn:
         assert check_profile_log(conn) == []
         assert read_history(conn) == before_matches

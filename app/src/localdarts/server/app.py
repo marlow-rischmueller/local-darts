@@ -54,7 +54,9 @@ from .security import SecurityMiddleware
 from .serialize import state_json, to_json
 from .settings import Settings
 from .shutdown import Shutdown
-from .tournaments import AbortTournament, NewTournament, StartPairing, can_reopen_pairing, overview as tournament_overview
+from .tournaments import (
+    AbortTournament, NewTournament, StartPairing, can_reopen_pairing, overview as tournament_overview, phase_match_locked,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 _DB_FILE = "localdarts.db"
@@ -252,16 +254,20 @@ class Matches:
             self.exports.request(match_id)
             return session.state()
 
-    def start_tournament(self, tournament_id: str, pair_id: int) -> MatchView | JSONResponse:
+    def start_tournament(self, tournament_id: str, pair_id: int, *, bull_off: bool = False) -> MatchView | JSONResponse:
         # Derselbe Lock wie für Korrektur, Wiederaufnahme und normalen Spielstart.
         with self._lock, self.store.lock:
             bracket = tournament_overview(self.store, tournament_id)
-            if bracket["next_pairing_id"] != pair_id:
+            if "phases" not in bracket and pair_id > 7:
+                raise _invalid()
+            key = "next_tiebreak_id" if bull_off else "next_pairing_id"
+            if bracket.get(key) != pair_id:
                 raise HTTPException(409, "tournament_pairing_unavailable")
             pair = next(row for row in bracket["pairings"] if row["pair_id"] == pair_id)
             seeds = pair["seeds"]
-            body = NewMatch(**pairing_config(bracket, seeds))
-            return self.create(body, tournament_match=TournamentMatch(tournament_id, pair_id, seeds))
+            phase_index, best_of = pair.get("phase_index"), pair.get("best_of", 1)
+            body = NewMatch(**pairing_config(bracket, seeds, phase_index=phase_index, best_of=best_of))
+            return self.create(body, tournament_match=TournamentMatch(tournament_id, pair_id, seeds, phase_index, best_of))
 
     def command(self, match_id: str, body, *, binding_conflict: JSONResponse | None = None) -> JSONResponse:
         with self._lock, self.store.lock:
@@ -270,6 +276,9 @@ class Matches:
             if session is None or finished_correction:
                 before = session.state() if session is not None else self.view(match_id)
                 finished_correction = finished_correction and before.status is MatchStatus.BEENDET
+            if finished_correction and phase_match_locked(self.store, match_id):
+                return _envelope(409, "REJECTED", "match_reopen_blocked", before,
+                                 message="Das Turnierergebnis ist für den weiteren Spielplan festgeschrieben.")
             tournament_reopen = finished_correction and can_reopen_pairing(self.store, match_id)
             if session is None:
                 if not tournament_reopen and not (finished_correction and before.rules_version == BULL_OFF):
@@ -755,10 +764,20 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def create_tournament(body: Body) -> dict:
         parsed = _parse_body(NewTournament, body)
         with store.lock:
+            phases = parsed.phase_data()
+            rules = parsed.rule_data() if phases is None else phases[0]["rules"]
+            slots = parsed.slots()
+            averages = {}
+            if parsed.seeding == "profile_average":
+                active_profiles = {profile["profile_id"] for profile in store.list_profiles()}
+                for _, _, profile_id in slots:
+                    if profile_id in active_profiles and profile_id not in averages:
+                        stats = profile_statistics(store, profile_id, DEFAULT_MODE, float("-inf"), float("inf"))
+                        averages[profile_id] = stats["average"]
             try:
                 tournament_id = store.create_tournament(
-                    parsed.slots(), parsed.rule_data(), parsed.random_seed(), clock(),
-                    start_scores=parsed.start_scores_by_slot(),
+                    slots, rules, parsed.random_seed(), clock(), start_scores=parsed.start_scores_by_slot(),
+                    phases=phases, seeding=parsed.seeding, averages=averages,
                 )
             except DuplicatePlayers:
                 raise HTTPException(422, "duplicate_players") from None
@@ -777,6 +796,11 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def start_tournament_match(tournament_id: str, body: Body) -> JSONResponse:
         parsed = _parse_body(StartPairing, body)
         return start_bound_match(lambda: matches.start_tournament(tournament_id, parsed.pair_id))
+
+    @app.post("/api/tournaments/{tournament_id}/bull-off")
+    def start_tournament_bull_off(tournament_id: str, body: Body) -> JSONResponse:
+        parsed = _parse_body(StartPairing, body)
+        return start_bound_match(lambda: matches.start_tournament(tournament_id, parsed.pair_id, bull_off=True))
 
     @app.post("/api/tournaments/{tournament_id}/abort")
     def abort_tournament(tournament_id: str, body: Body) -> dict:
