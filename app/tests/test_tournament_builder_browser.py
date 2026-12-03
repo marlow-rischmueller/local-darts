@@ -17,6 +17,9 @@ def test_double_setup_and_brackets_at_1080x1920(page, server):
         }})()""")
     page.click("[data-act=t-rm-phase]")
     page.click("[data-act=t-add-double]")
+    page.click_text("[data-phase='0'] summary", "Double-Elimination-Regeln")
+    assert page.js("document.querySelector('[data-phase=\"0\"]').innerText.includes("
+                   "'Der Verlierer belegt Platz 2, auch wenn es seine erste Niederlage ist.')")
     page.click("[data-phase-rounds] > summary")
     page.js("""(() => {
         const input = document.querySelector('[data-phase-field=final_best_of]');
