@@ -8,6 +8,7 @@ from pydantic import AfterValidator, Field, model_validator
 
 from localdarts.game import MatchStatus
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
+from localdarts.game.modes.x01 import START_SCORE_FIELD
 from localdarts.profile_fields import validate_profile_id
 from localdarts.storage import CorruptDatabaseError, EventStore
 from localdarts.storage.tournaments import SEED_LIMIT, TOURNAMENT_MODES, normalize_guest_name
@@ -18,11 +19,15 @@ from .schemas import _Body, _guest_name
 _BRACKETS = {4: (1, 4, 2, 3), 8: (1, 8, 4, 5, 2, 7, 3, 6)}
 
 
-class Guest(_Body):
+class Participant(_Body):
+    start_score: int | None = None
+
+
+class Guest(Participant):
     guest_name: str
 
 
-class Profile(_Body):
+class Profile(Participant):
     profile_id: Annotated[str, AfterValidator(validate_profile_id)]
 
 
@@ -36,7 +41,12 @@ class NewTournament(_Body):
     def validate_setup(self):
         if self.seeding == "input" and self.seed is not None:
             raise ValueError("Ein Zufallsseed erfordert zufällige Setzung")
-        self.rule_data()
+        rules = self.rule_data()
+        for place in self.participants:
+            if "start_score" in place.model_fields_set:
+                if rules["rules_version"] != DEFAULT_MODE:
+                    raise ValueError("Handicap ist nur in X01 verfügbar")
+                START_SCORE_FIELD.value(place.start_score)
         return self
 
     def rule_data(self) -> dict:
@@ -58,6 +68,10 @@ class NewTournament(_Body):
         if self.seeding == "random":
             return self.seed if self.seed is not None else secrets.randbelow(SEED_LIMIT)
         return None
+
+    def start_scores_by_slot(self) -> dict[int, int]:
+        return {slot: place.start_score for slot, place in enumerate(self.participants, 1)
+                if place.start_score is not None}
 
 
 class StartPairing(_Body):

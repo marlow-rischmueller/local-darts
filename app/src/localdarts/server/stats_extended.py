@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from localdarts.game import MatchStatus
 from localdarts.game.modes.base import counted_darts
 from localdarts.game.modes.registry import DEFAULT_MODE
+from localdarts.game.modes.x01 import START_SCORES
 from localdarts.game.stats import replay_with_timing
 
 PERIODS = {"all": None, "365d": 365, "90d": 90, "30d": 30, "7d": 7}
@@ -45,6 +46,10 @@ def scan(reader, profile_id: str, mode: str, lower: float, upper: float):
         if (game.status() is not MatchStatus.BEENDET or player in (game.config.bots or {})
                 or not lower <= timing["ended_at"] < upper):
             continue
+        if version == DEFAULT_MODE:
+            starts = set(game.config.x01_start_by_team.values())
+            if len(starts) != 1 or not starts <= set(START_SCORES):
+                continue
         yield match_id, player, version, game, timing
 
 
