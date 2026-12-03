@@ -643,3 +643,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Verifikation `a77b6a7`: App 3314 bestanden/6 Skip/6 rot → 3 Profiltests nutzten 201/777 als ungültige Startwerte (seit X gültig; jetzt 1/100002),
   Ghost-Browsertest klickte entfallenes Radio 301 (jetzt Schnellwahl), Zusammenfassung „501 Startwert“ (jetzt „501“ bzw. „Handicap“) → `45fe0c7`, `83a0a02`;
   neu2 Cricket einzeln grün (Timing, beobachten). Node 601/601. Nächstes: D1 Codex Sol medium im Worktree `.local/worktrees/d1` (`feature/d1-turnier`).
+- D1 impl Codex `01a23c64-cb8a-7bd2-9eb7-be0e0e117dfe` (`7e8e81a`, `fd12e30`, `357ba5b`; Schema 5, Phasen, Gruppen, Setzliste; 887 Py/603 Node/11 Edge).
+  Review 1 läuft (`.local/reviews/d1-review-1.*`).
