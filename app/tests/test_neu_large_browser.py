@@ -54,7 +54,7 @@ def shot(page, name):
 def test_setup_twelve_guests_up_to_mode_limit_and_start(page, server):
     open_neu(page, server, "#/setup/x01", size=(390, 844))
     page.wait("!!document.querySelector('[data-act=add-guest]')", "Startdialog")
-    assert "1 bis 100" in page.js("document.querySelector('#sp').textContent")
+    assert "1 bis 16" in page.js("document.querySelector('#sp').textContent")
     for i, name in enumerate(NAMES):
         page.wait(f"document.querySelectorAll('[data-guest]').length === {i}", f"{i} Plätze")
         page.click("[data-act=add-guest]")
