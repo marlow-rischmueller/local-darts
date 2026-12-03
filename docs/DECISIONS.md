@@ -897,3 +897,16 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   (Beweislage `leerbild_bestaetigen`/`referenz_veraltet`, Live-Hinweis, Board unbekannt, laufende/fehlgeschlagene Aufnahme);
   Heatmap am Spielende nur X01 (andere Modi liefern keine Positionen in `/stats`); Balken ohne Inline-Style (`<progress>`, CSP-Test).
   Verworfen: Ausbullen-Partien ausfiltern (Nutzer fände sie nicht wieder); neuer System-Tab „Anzeige“ (Tab-Liste per Test fixiert).
+
+## E-138 (03.12.2026, Nutzer): Codex wieder verfügbar; Claude-Subagenten beendet; Ziel vollständige Fertigstellung
+- Laufender Claude-Subagent beendet Paket C und übergibt; danach **keine neuen Claude-Subagenten**. Implementierung und unabhängige
+  Reviews über Codex: Standard **Sol, Effort medium**; high nur begründet (schwierige Zustandslogik, Erkennung, sicherheitskritische
+  Ursachenanalyse) und kurz dokumentieren. Max. eine Codex-Session gleichzeitig; Implementierung und Review nacheinander in getrennten
+  frischen Sessions; max. zwei Reviewrunden je Ansatz, danach Manager-Ursachenanalyse/Neuansatz statt dritter Patchrunde (E-45/E-100).
+  Ressourcenintensive Tests und Codex seriell. Bei erneuter Codex-Sperre keine Ersatzimplementierung durch Claude-Subagenten.
+- Reihenfolge: C (Codex-Review, Tests, Integration) → volle ressourcenschonende Regression → X → D → übrige Pflichtfunktionen.
+  Zwei bekannte instabile App-Tests untersuchen (nicht als bestanden werten). `/neu` weiter prüfen; `/` nicht ohne Nutzerentscheidung
+  ersetzen. HW3 vorbereiten, Durchführung erst nach Bereitschaftsmeldung.
+- **Manuelle Sicherungen:** Entscheidung über Ausnahme von der Rotation bleibt beim Nutzer; **bis dahin dürfen manuell angelegte
+  Sicherungen nicht automatisch gelöscht oder überschrieben werden** (Umsetzung als Datenintegritäts-Paket, kritisch).
+- Frühere Entscheidungen (z. B. Autostart) nicht ohne neue sachliche Grundlage wieder aufrollen. `/handoff` löst nur der Nutzer aus.
