@@ -61,6 +61,7 @@ class MatchView:
     bot_levels: dict[str, int] | None = field(default=None, metadata={"omit_none": True})
     teams: list[dict] | None = field(default=None, metadata={"omit_none": True})
     presentation: dict | None = field(default=None, metadata={"omit_none": True})
+    player_order: tuple[str, ...] | None = field(default=None, metadata={"omit_none": True})
 
     wire_fields: ClassVar[tuple[str, ...] | None] = None
 

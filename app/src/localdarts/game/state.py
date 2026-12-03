@@ -304,6 +304,7 @@ class GameState:
             visit_start_score=visit.start_score,
             darts=tuple(dart for each in self.visits for dart in each.darts),
             scores=rules.scores,
+            player_order=self.config.players,
             winner=None if self.conflicts else scoreboard.winner,
             warnings=self._warnings(),
             conflict_visit_ids=tuple(self.conflicts),
