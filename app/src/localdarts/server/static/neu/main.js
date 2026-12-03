@@ -14,6 +14,9 @@ import { renderProfiles } from "./profiles.js";
 import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
 import { createSystem } from "./system.js";
+import { initDisplay } from "./display.js";
+
+initDisplay();
 
 const view = $("#view");
 const S = {
