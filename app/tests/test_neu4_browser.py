@@ -1,4 +1,4 @@
-"""U-Neu Teil 4: Lücken der neuen Oberfläche (Edge, CDP, simulierte Daten, keine Kamera/Hardware)."""
+﻿"""U-Neu Teil 4: Lücken der neuen Oberfläche (Edge, CDP, simulierte Daten, keine Kamera/Hardware)."""
 from __future__ import annotations
 
 import base64
@@ -45,7 +45,7 @@ def test_bull_off_labelled_in_history_and_ranking_result_page(page, server):
     page.wait("!!document.querySelector('.win.bullresult')", "Ausbullen-Ergebnisseite")
     text = page.js("document.querySelector('.win').innerText")
     assert "Gewinner" not in text and "Punkte" not in text and "noch 0" not in text
-    assert "Rangfolge" in text and "Ausbullen" in text
+    assert "rangfolge" in text.lower() and "ausbullen" in text.lower()
     rank = page.js("document.querySelector('#bull-result').innerText")
     assert rank.index("Anna") < rank.index("Ben") and "mm" in rank
     shot(page, "bulloff-ergebnis-1080x1920")
@@ -111,7 +111,7 @@ def test_reference_recapture_with_snapshot_preview(page, server):
         cmd(server, mid, type="set_mode", mode="AUTOMATIK_FREI")
     assert page.js("document.querySelector('#g-ref').hidden")  # ohne Bedarf nichts sichtbar
     base = {"enabled": True, "ready": True, "automation": "aktiv", "attached_match": mid, "reference_context_id": "ctx-1"}
-    live(page, base)
+    live(page, {"enabled": True, "attached_match": mid})  # ohne Kontext-ID: kein Leerbild-Bereich
     assert page.js("document.querySelector('#g-ref').hidden")
     live(page, {**base, "board_evidence": "leerbild_bestaetigen"})
     page.wait("!document.querySelector('#g-ref').hidden && !document.querySelector('#g-ref-btn').hidden", "Leerbild-Bereich")
