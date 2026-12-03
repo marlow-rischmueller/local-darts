@@ -113,3 +113,34 @@ def test_four_players_keep_card_view(page, server):
     page.wait("document.querySelectorAll('#g-players .player').length === 4", "vier Karten")
     assert page.js("!document.querySelector('#g-players.compact, .pnext, .prest')")
     no_errors(page)
+
+
+@pytest.mark.parametrize("width,height", ((390, 844), (1080, 1920), (1920, 1080)))
+def test_cut_throat_shows_opponent_marks_in_scrollable_table(page, server, width, height):
+    mid = create(server, "cricket-cut-throat-v1", players=NAMES)
+    path = f"/api/matches/{mid}"
+    visit_id = state(server, mid)["current_visit_id"]
+    call(server, "POST", f"{path}/commands", {
+        "type": "record_dart", "command_id": "close-20", "visit_id": visit_id,
+        "segment": "T20", "source": "MANUELL",
+    })
+    call(server, "POST", f"{path}/commands", {
+        "type": "manual_next", "command_id": "next-player", "visit_id": visit_id,
+    })
+    open_neu(page, server, f"#/spiel/{mid}", size=(width, height))
+    page.wait("document.querySelector('.player[aria-current] .p-name')?.textContent.startsWith('Spieler 2')")
+    assert page.js("[...document.querySelectorAll('#g-cricket table thead th[scope=col]')].slice(1).map(th => th.textContent)") == NAMES
+    assert page.js("document.querySelector('#g-cricket thead [aria-current=true]').textContent") == NAMES[1]
+    mark = "[...document.querySelectorAll('#g-cricket tbody tr')].find(row => row.cells[0].textContent === '20').cells[1]"
+    assert page.js(f"{mark}.getAttribute('aria-label')") == "geschlossen"
+    assert page.js(f"{mark}.textContent") == "⊗"
+    assert page.js("""(() => {
+      const scroller = document.querySelector('#g-cricket');
+      const field = scroller.querySelector('tbody th');
+      const left = field.getBoundingClientRect().left;
+      scroller.scrollLeft = 120;
+      return scroller.scrollLeft > 0 && Math.abs(field.getBoundingClientRect().left - left) < 1;
+    })()""")
+    assert page.js("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+    assert page.js("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
+    no_errors(page)
