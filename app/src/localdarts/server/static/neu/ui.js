@@ -105,11 +105,11 @@ export const storage = {
 };
 
 /* Regel-Feld eines Modus (Auswahl als Segmente, Zahl als Stepper, sonst Textfeld); data-act opt/step, data-field. */
-export function fieldControl(field, value) {
-  const id = `f-${field.name}`;
+export function fieldControl(field, value, prefix = "") {
+  const id = `${prefix}f-${field.name}`;
   if (field.name === "start_score") {
     return `<input class="input" type="number" inputmode="numeric" name="start_score" data-field="start_score"
-      data-focus="start_score" aria-label="Startwert" min="${START_SCORE_MIN}" max="${START_SCORE_MAX}" step="1" value="${esc(value)}" required>
+      data-focus="${prefix}start_score" aria-label="Startwert" min="${START_SCORE_MIN}" max="${START_SCORE_MAX}" step="1" value="${esc(value)}" required>
       <div class="seg" role="group" aria-label="Startwert-Schnellwahl">${START_SCORES.map((score) =>
         `<button type="button" data-act="opt" data-name="start_score" data-val="${score}" aria-pressed="${Number(value) === score}">${score}</button>`).join("")}</div>`;
   }

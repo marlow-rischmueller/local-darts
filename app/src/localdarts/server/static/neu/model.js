@@ -474,13 +474,64 @@ export const TOURNAMENT_STATUS = Object.freeze({
   bye: "Freilos", ready: "Spielbereit", running: "Läuft gerade", waiting: "Offen",
 });
 
-export function tournamentProblem(entries) {
-  if (entries.length < TOURNAMENT_MIN) return `Bitte mindestens ${TOURNAMENT_MIN} Teilnehmer wählen.`;
-  if (entries.length > TOURNAMENT_MAX) return `Höchstens ${TOURNAMENT_MAX} Teilnehmer.`;
+export function tournamentProblem(entries, min = TOURNAMENT_MIN, max = TOURNAMENT_MAX) {
+  if (entries.length < min) return `Bitte mindestens ${min} Teilnehmer wählen.`;
+  if (entries.length > max) return `Höchstens ${max} Teilnehmer.`;
   if (entries.some((e) => e.kind === "guest" && !e.name?.trim())) return "Gastname fehlt – bitte eingeben.";
   const names = entries.filter((e) => e.kind === "guest").map((e) => e.name.trim().toLowerCase());
   if (new Set(names).size !== names.length) return "Gastnamen müssen verschieden sein.";
   return "";
+}
+
+export const BUILDER_MIN = 3;
+export const BUILDER_MAX = 100;
+const validTournamentBestOf = (value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 39 && Number(value) % 2 === 1;
+
+export function builderProblem(entries, phases) {
+  const problem = tournamentProblem(entries, BUILDER_MIN, BUILDER_MAX);
+  if (problem) return problem;
+  if (!phases.length) return "Bitte mindestens eine Phase hinzufügen.";
+  let count = entries.length;
+  for (const phase of phases) {
+    if (count < 2) return "Mindestens zwei Spieler müssen in die nächste Phase weiterkommen.";
+    const rounds = Math.ceil(Math.log2(count));
+    const invalidRound = Object.entries(phase.round_best_of ?? {}).some(([round, value]) =>
+      Number(round) <= rounds && value !== "" && !validTournamentBestOf(value));
+    if (!validTournamentBestOf(phase.best_of) || invalidRound) {
+      return "Best of muss eine ungerade Zahl von 1 bis 39 sein.";
+    }
+    if (phase.kind === "groups") {
+      const groups = Number(phase.group_count), advance = Number(phase.advance);
+      if (!Number.isInteger(groups) || !Number.isInteger(advance) || groups < 1 || groups > Math.floor(count / 2)
+        || advance < 1 || advance > Math.floor(count / groups)) return "Bitte Gruppenzahl und Weiterkommende je Gruppe prüfen.";
+      count = groups * advance;
+    }
+  }
+  return "";
+}
+
+export function builderBody(modes, entries, seeding, phases) {
+  const modeFor = (phase) => modes.find((mode) => mode.rules_version === phase.version) ?? modes[0];
+  const lineupMode = phases.map(modeFor).find((mode) => mode.form_id === "x01") ?? modeFor(phases[0]);
+  const { participants } = tournamentBody(lineupMode, {}, entries);
+  let count = entries.length;
+  return { participants, seeding, phases: phases.map((phase) => {
+    const mode = modeFor(phase);
+    const { rules } = tournamentBody(mode, phase.values[mode.rules_version], []);
+    delete rules.legs_to_win_set;
+    delete rules.sets_to_win_match;
+    const data = { kind: phase.kind, rules, best_of: Number(phase.best_of) };
+    if (phase.kind === "groups") {
+      data.group_count = Number(phase.group_count);
+      data.advance = Number(phase.advance);
+      count = data.group_count * data.advance;
+    } else {
+      const rounds = Math.ceil(Math.log2(count));
+      data.round_best_of = Object.fromEntries(Object.entries(phase.round_best_of ?? {})
+        .filter(([round, value]) => Number(round) <= rounds && value !== "").map(([round, value]) => [round, Number(value)]));
+    }
+    return data;
+  }) };
 }
 
 export function tournamentBody(mode, values, entries, seeding = "input") {
@@ -534,7 +585,8 @@ export function bracketRounds(data) {
       })),
       status: p.status,
       statusText: TOURNAMENT_STATUS[p.status] ?? p.status,
-      note: p.locked && p.match_id ? (p.result_changed
+      note: p.phase_index !== undefined ? (p.status === "bye" ? "" : `Best of ${p.best_of}${p.match_id ? ` · ${p.score.join(":")}` : ""}`) :
+        p.locked && p.match_id ? (p.result_changed
         ? "Partieergebnis geändert. Der Platz in der Folgerunde bleibt festgeschrieben."
         : "Sieger beim Start der Folgerunde festgeschrieben.") : "",
       matchId: p.match_id && p.status !== "running" ? p.match_id : null,

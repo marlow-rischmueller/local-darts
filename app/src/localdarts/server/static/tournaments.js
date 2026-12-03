@@ -154,6 +154,16 @@ export function createTournamentUI({ $, api, el, show, showOverview, enterMatch,
   }
 
   function renderBracket(data) {
+    if (data.phases) {
+      const link = el("a", "", "Dieses Turnier in der neuen Oberfläche öffnen");
+      link.href = `/neu#/turnier/${encodeURIComponent(data.tournament_id)}`;
+      $("tournament-rounds").replaceChildren(link);
+      $("tournament-winner").hidden = true;
+      $("tournament-mode").textContent = "";
+      for (const id of ["tournament-next", "tournament-resume", "tournament-abort"]) $(id).hidden = true;
+      $("tournament-bracket").hidden = false;
+      return;
+    }
     bracket = data;
     const player = (seed) => data.participants[seed - 1].name;
     const maximumRound = data.pairings.at(-1).round;

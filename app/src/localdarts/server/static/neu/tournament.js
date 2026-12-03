@@ -1,8 +1,7 @@
-/* U-Neu: Turnier (K.-o.) – Liste, neues Turnier, Turnierbaum. Funktionsumfang wie tournaments.js der bisherigen
-   Oberfläche; Turnierlogik und Partien bleiben auf dem Server (/api/tournaments). */
+/* Turnier-Baukasten, Gruppenwertung und K.-o.-Baum. */
 import {
-  routeHash, entryLabel, moveItem, tournamentProblem, tournamentBody, tournamentErrorText, bracketRounds, tournamentHeadline,
-  tournamentListLabel, fieldDefaults, modeTldr, TOURNAMENT_MAX, TOURNAMENT_MIN,
+  routeHash, entryLabel, moveItem, builderProblem, builderBody, tournamentErrorText, bracketRounds, tournamentHeadline,
+  tournamentListLabel, fieldDefaults, modeTldr, BUILDER_MAX, BUILDER_MIN, TOURNAMENT_STATUS,
 } from "./model.js";
 import { $, esc, setHTML, api, ico, ask, head, storage, fieldControl, handicapInput, updateHandicapLabel } from "./ui.js";
 import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
@@ -30,7 +29,6 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     if (r.code === 200) T.modes = r.data.modes;
     const items = r.code === 200 ? [...r.data.tournaments].reverse() : [];
     setHTML(view, `<div class="page" data-turnier="liste">${head("Turnier")}
-      <p class="dim">K.-o.-Turnier mit 4 bis 8 Teilnehmern. Freilose werden automatisch vergeben; jede Partie läuft in der normalen Spielansicht.</p>
       <p class="mt"><a class="btn primary big" href="${routeHash("turnier", "neu")}" data-t="new">${ico("plus")} Neues Turnier</a></p>
       <p class="notice" id="t-notice" role="alert">${r.code === 200 ? "" : "Turniere konnten nicht geladen werden."}</p>
       ${items.length ? `<h2 class="mt">Bisherige Turniere</h2><ul class="list tlist">${items.map((item) => {
@@ -53,54 +51,91 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       const saved = storage.get(KEY);
       const version = T.modes.some((m) => m.rules_version === saved?.version) ? saved.version : T.modes[0].rules_version;
       T.form = { entries: (saved?.entries ?? []).filter((e) => e.kind === "guest" || T.profiles.has(e.id)), seeding: saved?.seeding ?? "input",
-        version, values: saved?.values ?? {} };
+        phases: saved?.phases ?? [{ ...newPhase("knockout"), version, values: saved?.values ?? {} }] };
     }
     drawForm();
   }
 
-  const formMode = () => T.modes.find((m) => m.rules_version === T.form.version) ?? T.modes[0];
+  const formMode = (phase) => T.modes.find((m) => m.rules_version === phase.version) ?? T.modes[0];
+  const phaseValues = (phase, mode) => ({ ...fieldDefaults(mode), ...phase.values[mode.rules_version] });
+  const newPhase = (kind) => ({ kind, version: T.modes[0].rules_version, values: {}, best_of: "1",
+    ...(kind === "groups" ? { group_count: "1", advance: "2" } : { round_best_of: {} }) });
   const save = () => storage.set(KEY, T.form);
+  const groupedCount = (phase) => Math.min(BUILDER_MAX, Number(phase.group_count) * Number(phase.advance)) || 2;
+  const number = (label, key, value, max, step = 1) => `<label class="opt"><span>${esc(label)}</span>
+    <input class="input" type="number" min="1" max="${max}" step="${step}" data-phase-field="${key}" value="${esc(value)}"></label>`;
 
-  function formProblem(mode, values) {
-    const problem = tournamentProblem(T.form.entries);
-    if (problem || mode.form_id !== "x01") return problem;
-    return parseStartScore(values.start_score) === null || T.form.entries.some(({ startScore }) =>
+  function roundFields(phase, count) {
+    const rounds = Math.ceil(Math.log2(Math.max(2, count)));
+    return Array.from({ length: rounds }, (_, index) => {
+      const round = index + 1;
+      return number(["Finale", "Halbfinale", "Viertelfinale"][rounds - round] ?? `Runde ${round}`,
+        `round-${round}`, phase.round_best_of[round] ?? "", 39, 2);
+    }).join("");
+  }
+
+  function formProblem() {
+    const problem = builderProblem(T.form.entries, T.form.phases);
+    if (problem) return problem;
+    const x01 = T.form.phases.filter((phase) => formMode(phase).form_id === "x01");
+    if (!x01.length) return "";
+    return x01.some((phase) => parseStartScore(phaseValues(phase, formMode(phase)).start_score) === null)
+      || T.form.entries.some(({ startScore }) =>
       startScore !== undefined && startScore !== "" && parseStartScore(startScore) === null) ? START_SCORE_ERROR : "";
+  }
+
+  function drawPhase(phase, i, count) {
+    const mode = formMode(phase);
+    const values = phaseValues(phase, mode);
+    const fields = mode.fields.filter(({ name }) => name !== "legs_to_win_set" && name !== "sets_to_win_match");
+    const optRow = (fd) => `<div class="opt"><span>${esc(fd.label)}</span>${fieldControl(fd, values[fd.name], `p${i}-`)}</div>`;
+    return `<section class="card tphase" data-phase="${i}" aria-labelledby="phase-${i}">
+      <div class="opt"><h2 id="phase-${i}">${phase.kind === "groups" ? "Gruppenphase" : "K.-o.-Phase"}</h2>
+        <button type="button" class="btn ghost" data-act="t-rm-phase" aria-label="Phase ${i + 1} entfernen">${ico("x")}</button></div>
+      <div class="seg mb" role="group" aria-label="Spielmodus">${T.modes.map((m) =>
+        `<button type="button" data-act="t-mode" data-val="${esc(m.rules_version)}" aria-pressed="${m.rules_version === mode.rules_version}">${esc(m.name)}</button>`).join("")}</div>
+      <p class="dim">${esc(modeTldr(mode, values))}</p>
+      ${fields.slice(0, 1).map(optRow).join("")}
+      ${number(mode.form_id === "x01" ? "Best of Legs" : "Best of Partien", "best_of", phase.best_of, 39, 2)}
+      ${phase.kind === "groups" ? number("Gruppen", "group_count", phase.group_count, 50)
+        + number("Weiterkommende je Gruppe", "advance", phase.advance, BUILDER_MAX)
+        : `<details data-phase-rounds ${phase.roundsOpen ? "open" : ""}><summary>Best of je Runde</summary><div data-round-fields>
+          ${roundFields(phase, count)}</div></details>`}
+      ${fields.length > 1 ? `<details data-phase-more ${phase.more ? "open" : ""}><summary>Weitere Optionen</summary>${fields.slice(1).map(optRow).join("")}</details>` : ""}</section>`;
   }
 
   function drawForm() {
     const f = T.form;
-    const mode = formMode();
-    const values = { ...fieldDefaults(mode), ...(f.values[mode.rules_version] ?? {}) };
-    const problem = formProblem(mode, values);
+    const problem = formProblem();
     const used = new Set(f.entries.filter((e) => e.kind === "profile").map((e) => e.id));
     const free = [...T.profiles.values()].filter((p) => !used.has(p.profile_id));
-    const optRow = (fd) => `<div class="opt"><span>${esc(fd.label)}</span>${fieldControl(fd, values[fd.name])}</div>`;
-    f.more = Boolean($("#t-more")?.open ?? f.more);
-    f.handicapOpen = Boolean($("#t-handicap")?.open ?? f.handicapOpen);
     const keep = view.scrollTop;
     const focusKey = document.activeElement?.dataset?.focus;
+    let count = f.entries.length;
+    const phaseMarkup = f.phases.map((phase, i) => {
+      const markup = drawPhase(phase, i, count);
+      if (phase.kind === "groups") count = groupedCount(phase);
+      return markup;
+    }).join("");
     setHTML(view, `<div class="page" data-turnier="neu">${head("Neues Turnier")}
-      <section class="card" aria-labelledby="tp"><h2 id="tp">Teilnehmer <span class="dim">(${TOURNAMENT_MIN} bis ${TOURNAMENT_MAX})</span></h2>
+      <section class="card" aria-labelledby="tp"><h2 id="tp">Teilnehmer <span class="dim">(${BUILDER_MIN} bis ${BUILDER_MAX})</span></h2>
         <ol class="rows">${f.entries.map((e, i) => `<li class="row" data-i="${i}"><span class="n">${i + 1}</span>
           ${e.kind === "guest" ? `<input class="input" data-tguest="${i}" data-focus="tg${i}" value="${esc(e.name ?? "")}" placeholder="Name des Gasts" aria-label="Name von Gast ${i + 1}" maxlength="64">`
             : `<span class="nm">${esc(entryLabel(e, T.profiles))}</span>`}
           <button type="button" class="btn ghost" data-act="t-mv" data-i="${i}" data-d="-1" aria-label="${esc(entryLabel(e, T.profiles))} nach oben" ${i === 0 ? "disabled" : ""}>${ico("up")}</button>
           <button type="button" class="btn ghost" data-act="t-mv" data-i="${i}" data-d="1" aria-label="${esc(entryLabel(e, T.profiles))} nach unten" ${i === f.entries.length - 1 ? "disabled" : ""}>${ico("down")}</button>
           <button type="button" class="btn ghost" data-act="t-rm" data-i="${i}" aria-label="${esc(entryLabel(e, T.profiles))} entfernen">${ico("x")}</button></li>`).join("")}</ol>
-        ${f.entries.length < TOURNAMENT_MAX ? `<div class="chips">${free.map((p) => `<button type="button" class="chip" data-act="t-add-profile" data-id="${esc(p.profile_id)}" data-focus="tp${esc(p.profile_id)}">+ ${esc(p.name)}</button>`).join("")}
+        ${f.entries.length < BUILDER_MAX ? `<div class="chips">${free.map((p) => `<button type="button" class="chip" data-act="t-add-profile" data-id="${esc(p.profile_id)}" data-focus="tp${esc(p.profile_id)}">+ ${esc(p.name)}</button>`).join("")}
           <button type="button" class="chip" data-act="t-add-guest" data-focus="tguest">+ Gast</button></div>` : ""}
-        ${mode.form_id === "x01" && f.entries.length ? `<details id="t-handicap" ${f.handicapOpen ? "open" : ""}><summary>Handicap</summary>
-          ${f.entries.map((e, i) => handicapInput(i + 1, entryLabel(e, T.profiles), e.startScore, values.start_score)).join("")}</details>` : ""}
+        ${f.phases.some((phase) => formMode(phase).form_id === "x01") && f.entries.length ? `<details id="t-handicap" ${f.handicapOpen ? "open" : ""}><summary>X01-Handicap für alle Phasen</summary>
+          ${f.entries.map((e, i) => handicapInput(i + 1, entryLabel(e, T.profiles), e.startScore, "Startwert der Phase")).join("")}</details>` : ""}
         <div class="opt mt"><span>Setzliste</span><div class="seg" role="group" aria-label="Setzliste">
-          <button type="button" data-act="t-seed" data-val="input" aria-pressed="${f.seeding !== "random"}">Wie eingegeben</button>
-          <button type="button" data-act="t-seed" data-val="random" aria-pressed="${f.seeding === "random"}">Zufällig</button></div></div>
-        <p class="dim">Bei „Wie eingegeben“ ist Platz 1 Setzplatz 1. Freilose gehen an die vorderen Setzplätze.</p></section>
-      <section class="card" aria-labelledby="tm"><h2 id="tm">Spielmodus</h2>
-        <div class="seg mb" role="group" aria-label="Spielmodus">${T.modes.map((m) => `<button type="button" data-act="t-mode" data-val="${esc(m.rules_version)}" aria-pressed="${m.rules_version === mode.rules_version}">${esc(m.name)}</button>`).join("")}</div>
-        <p class="dim" id="t-tldr">${esc(modeTldr(mode, values))}</p>
-        ${mode.fields.slice(0, 1).map(optRow).join("")}
-        ${mode.fields.length > 1 ? `<details id="t-more" ${f.more ? "open" : ""}><summary>Weitere Optionen</summary>${mode.fields.slice(1).map(optRow).join("")}</details>` : ""}</section>
+          <button type="button" data-act="t-seed" data-val="input" aria-pressed="${f.seeding === "input"}">Wie eingegeben</button>
+          <button type="button" data-act="t-seed" data-val="random" aria-pressed="${f.seeding === "random"}">Zufällig</button>
+          <button type="button" data-act="t-seed" data-val="profile_average" aria-pressed="${f.seeding === "profile_average"}">Profil-Average</button></div></div></section>
+      <h2 class="mt">Spielphasen</h2>${phaseMarkup}
+      <div class="acts tacts"><button type="button" class="btn" data-act="t-add-group">${ico("plus")} Gruppenphase</button>
+        ${f.phases.some((phase) => phase.kind === "knockout") ? "" : `<button type="button" class="btn" data-act="t-add-knockout">${ico("plus")} K.-o.-Phase</button>`}</div>
       <div class="startbar"><p class="notice" id="t-notice" role="alert"></p>
         <button type="button" class="btn primary big" data-act="t-create" ${problem ? "disabled" : ""}>${ico("play")} Turnier anlegen</button>
         <p class="dim center" id="t-problem">${esc(problem)}</p></div></div>`);
@@ -110,13 +145,11 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
 
   async function create() {
     if (T.busy) return;
-    const mode = formMode();
-    const values = { ...fieldDefaults(mode), ...(T.form.values[mode.rules_version] ?? {}) };
-    if (formProblem(mode, values)) return;
+    if (formProblem()) return;
     T.busy = true;
     notice("");
     try {
-      const r = await api("POST", ROOT, tournamentBody(mode, values, T.form.entries, T.form.seeding));
+      const r = await api("POST", ROOT, builderBody(T.modes, T.form.entries, T.form.seeding, T.form.phases));
       if (r.code === 201) location.hash = routeHash("turnier", r.data.tournament_id);
       else notice(tournamentErrorText(r.code, r.data));
     } finally {
@@ -138,26 +171,57 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
   function drawBracket(data, message = "") {
     T.bracket = data;
     const top = tournamentHeadline(data);
-    const rounds = bracketRounds(data);
+    const phases = data.phases ?? [{ kind: "knockout", pairings: data.pairings }];
     const next = data.pairings.find((p) => p.pair_id === data.next_pairing_id);
     const nextNames = next ? next.seeds.map((s) => data.participants[s - 1]?.name).join(" gegen ") : "";
-    setHTML(view, `<div class="page" data-turnier="baum" data-tid="${esc(data.tournament_id)}">${head("Turnierbaum")}
-      <p class="dim">${esc(data.mode_name)} · ${data.participants.length} Teilnehmer · ${esc(data.participants.map((p) => p.name).join(", "))}</p>
+    const decision = data.pairings.find((p) => p.pair_id === data.next_tiebreak_id);
+    setHTML(view, `<div class="page" data-turnier="baum" data-tid="${esc(data.tournament_id)}">${head(data.phases ? "Turnier" : "Turnierbaum")}
+      <p class="dim">${esc(data.mode_name)} · ${data.participants.length} Teilnehmer</p>
       ${top.text ? `<p class="tbanner ${top.tone}" role="status">${top.tone === "ok" ? ico("check") : ico("warn")} ${esc(top.text)}</p>` : ""}
+      ${data.status === "finished" && !data.winner ? '<p class="tbanner" role="status">Turnier beendet</p>' : ""}
       <div class="acts tacts">
         ${data.active_match_id ? `<button type="button" class="btn primary big" data-act="t-resume">${ico("play")} Partie fortsetzen</button>` : ""}
         ${!data.active_match_id && next ? `<button type="button" class="btn primary big" data-act="t-next">${ico("play")} Nächstes Spiel: ${esc(nextNames)}</button>` : ""}
+        ${decision ? `<button type="button" class="btn primary big" data-act="t-bull">${ico("play")} Ausbullen starten · Gruppe ${decision.group}</button>` : ""}
         ${data.status === "active" ? `<button type="button" class="btn danger" data-act="t-abort">${ico("x")} Turnier abbrechen</button>` : ""}</div>
       <p class="notice" id="t-notice" role="alert">${esc(message)}</p>
-      <div class="bracket" aria-label="Turnierbaum">${rounds.map((round) => `<section class="bround" aria-labelledby="r${round.round}"><h2 id="r${round.round}">${esc(round.label)}</h2>
+      ${phases.map((phase, index) => {
+        const title = phase.kind === "groups" ? "Gruppenphase" : "K.-o.-Phase";
+        const heading = data.phases ? `<h2 class="mt">${title}${phases.length > 1 ? ` · Phase ${index + 1}` : ""}</h2>` : "";
+        if (phase.status === "waiting") return `${heading}<p class="dim">Teilnehmer stehen nach der vorigen Phase fest.</p>`;
+        return heading + (phase.kind === "groups" ? drawGroups(phase, data.participants, index < phases.length - 1)
+          : drawRounds(bracketRounds({ ...data, pairings: phase.pairings })));
+      }).join("")}</div>`);
+  }
+
+  function drawGroups(phase, participants, hasNext) {
+    const name = (seed) => esc(participants[seed - 1].name);
+    const difference = phase.rules.rules_version === "x01-v1" ? "Legdifferenz" : "Partiedifferenz";
+    return phase.groups.map((group) => `<section class="tgroup">
+      <table class="final"><caption>Gruppe ${group.number}</caption><thead><tr><th scope="col">Spieler</th>
+        <th scope="col" class="num">Spiele</th><th scope="col" class="num">Siege</th><th scope="col" class="num">${difference}</th></tr></thead>
+      <tbody>${group.standings.map((row, i) => `<tr><th scope="row">${name(row.seed)}
+        ${row.tied ? '<small class="dim"> · Gleichstand</small>' : ""}
+        ${group.complete && (hasNext ? i < phase.advance : i === 0)
+          ? `<small class="dim"> · ${hasNext ? "Weiter" : "Gruppensieg"}</small>` : ""}</th>
+        <td class="num">${row.played}</td><td class="num">${row.wins}</td><td class="num">${row.leg_difference}</td></tr>`).join("")}</tbody></table>
+      <details><summary>Partien</summary><ul class="list">${phase.pairings.filter((pair) => pair.group === group.number).map((pair) => `<li>
+        <span>${pair.best_of ? pair.seeds.map(name).join(" gegen ") : `Ausbullen · ${pair.seeds.map(name).join(", ")}`}</span>
+        <span class="dim">${pair.match_id && pair.best_of ? `${pair.score.join(":")} · ` : ""}${esc(TOURNAMENT_STATUS[pair.status] ?? "Abgebrochen")}</span>
+        ${pair.match_id && pair.status !== "running" ? `<a class="btn ghost" href="${routeHash("sieg", pair.match_id)}">Partie ansehen</a>` : ""}</li>`).join("")}</ul></details>
+      </section>`).join("");
+  }
+
+  function drawRounds(rounds) {
+    return `<div class="bracket" aria-label="Turnierbaum">${rounds.map((round) => `<section class="bround" aria-labelledby="r${round.round}"><h2 id="r${round.round}">${esc(round.label)}</h2>
         <ul>${round.pairs.map((p) => `<li class="card pair${p.next ? " next" : ""}" data-pair="${p.id}" data-status="${esc(p.status)}">
           ${p.sides.map((s) => `<div class="side${s.winner ? " won" : ""}${s.open ? " open" : ""}">${s.winner ? ico("check") : ""}<span>${esc(s.name)}</span>${s.winner ? '<span class="sr"> (weiter)</span>' : ""}</div>`).join("")}
           ${p.status !== "bye" ? `<span class="tag ${p.status === "running" ? "t-info" : p.status === "finished" ? "t-ok" : ""}">${esc(p.next ? "Als Nächstes" : p.statusText)}</span>` : ""}
           ${p.note ? `<p class="dim">${esc(p.note)}</p>` : ""}
-          ${p.matchId ? `<a class="btn ghost" href="${routeHash("sieg", p.matchId)}">Partie ansehen</a>` : ""}</li>`).join("")}</ul></section>`).join("")}</div></div>`);
+          ${p.matchId ? `<a class="btn ghost" href="${routeHash("sieg", p.matchId)}">Partie ansehen</a>` : ""}</li>`).join("")}</ul></section>`).join("")}</div>`;
   }
 
-  async function play(resume) {
+  async function play(resume, bull = false) {
     const data = T.bracket;
     if (!data || T.busy) return;
     T.busy = true;
@@ -165,7 +229,8 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
     try {
       const r = resume
         ? await api("POST", `/api/matches/${encodeURIComponent(data.active_match_id)}/resume`, {})
-        : await api("POST", `${ROOT}/${encodeURIComponent(data.tournament_id)}/start`, { pair_id: data.next_pairing_id });
+        : await api("POST", `${ROOT}/${encodeURIComponent(data.tournament_id)}/${bull ? "bull-off" : "start"}`,
+          { pair_id: bull ? data.next_tiebreak_id : data.next_pairing_id });
       if (r.code === 201) return enterMatch(r.data);
       if (resume && r.code === 200) return enterMatch(r.data.state ?? null, data.active_match_id);
       if (r.data?.detail === "match_in_progress") {
@@ -194,28 +259,38 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
   /* Ereignisse (von main.js weitergereicht) ------------------------------------------------------------------- */
   function action(act, node) {
     if (act === "t-next") return play(false);
+    if (act === "t-bull") return play(false, true);
     if (act === "t-resume") return play(true);
     if (act === "t-abort") return abort();
     if (!T.form || current().id !== "neu") return;
     const f = T.form;
-    const mode = formMode();
+    const position = Number(node.closest("[data-phase]")?.dataset.phase);
+    const phase = f.phases[position];
     const i = Number(node.dataset.i);
     if (act === "t-create") { save(); return create(); }
+    rememberDetails();
     if (act === "t-mv") f.entries = moveItem(f.entries, i, Number(node.dataset.d));
     if (act === "t-rm") f.entries.splice(i, 1);
     if (act === "t-add-profile") f.entries.push({ kind: "profile", id: node.dataset.id });
     if (act === "t-add-guest") f.entries.push({ kind: "guest", name: "" });
     if (act === "t-seed") f.seeding = node.dataset.val;
-    if (act === "t-mode") f.version = node.dataset.val;
+    if (act === "t-add-knockout") f.phases.push(newPhase("knockout"));
+    if (act === "t-add-group") {
+      const last = f.phases.findIndex(({ kind }) => kind === "knockout");
+      f.phases.splice(last === -1 ? f.phases.length : last, 0, newPhase("groups"));
+    }
+    if (act === "t-rm-phase") f.phases.splice(position, 1);
+    if (act === "t-mode") phase.version = node.dataset.val;
     if (act === "opt" || act === "step") {
-      const values = { ...fieldDefaults(mode), ...(f.values[mode.rules_version] ?? {}) };
+      const mode = formMode(phase);
+      const values = phaseValues(phase, mode);
       if (act === "opt") values[node.dataset.name] = JSON.parse(node.dataset.val);
       else {
         const field = mode.fields.find((x) => x.name === node.dataset.name);
         const max = field.form_maximum ?? field.maximum ?? 99;
         values[field.name] = Math.min(max, Math.max(field.minimum ?? 1, Number(values[field.name]) + Number(node.dataset.d)));
       }
-      f.values = { ...f.values, [mode.rules_version]: values };
+      phase.values[mode.rules_version] = values;
     }
     save();
     drawForm();
@@ -225,7 +300,8 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
   function input(node) {
     if (!T.form || current().id !== "neu") return;
     const f = T.form;
-    const mode = formMode();
+    const section = node.closest("[data-phase]");
+    const phase = f.phases[Number(section?.dataset.phase)];
     if (node.dataset.tguest !== undefined) {
       const index = Number(node.dataset.tguest);
       const entry = f.entries[index];
@@ -233,19 +309,37 @@ export function createTournaments({ view, loadProfiles, route, enterMatch }) {
       updateHandicapLabel(index + 1, entryLabel(entry, T.profiles));
     } else if (node.dataset.handicapSlot !== undefined) {
       f.entries[Number(node.dataset.handicapSlot) - 1].startScore = node.validity.badInput ? "?" : node.value;
-    } else if (node.dataset.field) {
-      f.values = { ...f.values, [mode.rules_version]: { ...fieldDefaults(mode), ...(f.values[mode.rules_version] ?? {}), [node.dataset.field]: node.value } };
+    } else if (node.dataset.phaseField) {
+      const key = node.dataset.phaseField;
+      const value = node.validity.badInput ? "?" : node.value;
+      if (key.startsWith("round-")) phase.round_best_of[key.slice(6)] = value;
+      else phase[key] = value;
+      if (key === "group_count" || key === "advance") {
+        const knockout = f.phases.at(-1), target = $("[data-round-fields]");
+        if (target) setHTML(target, roundFields(knockout, groupedCount(f.phases.at(-2))));
+      }
+    } else if (phase && node.dataset.field) {
+      const mode = formMode(phase);
+      phase.values[mode.rules_version] = { ...phaseValues(phase, mode), [node.dataset.field]: node.value };
       if (node.dataset.field === "start_score") {
-        document.querySelectorAll('[data-act=opt][data-name=start_score]').forEach((button) => {
+        section.querySelectorAll('[data-act=opt][data-name=start_score]').forEach((button) => {
           button.setAttribute("aria-pressed", String(parseStartScore(node.value) === Number(button.dataset.val)));
         });
-        document.querySelectorAll("#t-handicap input").forEach((input) => { input.placeholder = node.value; });
       }
     } else return;
     save();
-    const problem = formProblem(mode, { ...fieldDefaults(mode), ...f.values[mode.rules_version] });
+    const problem = formProblem();
     $("[data-act=t-create]").disabled = Boolean(problem);
     $("#t-problem").textContent = problem;
+  }
+
+  function rememberDetails() {
+    T.form.handicapOpen = Boolean($("#t-handicap")?.open);
+    for (const section of view.querySelectorAll("[data-phase]")) {
+      const phase = T.form.phases[Number(section.dataset.phase)];
+      phase.more = Boolean(section.querySelector("[data-phase-more]")?.open);
+      phase.roundsOpen = Boolean(section.querySelector("[data-phase-rounds]")?.open);
+    }
   }
 
   return { render, action, input };

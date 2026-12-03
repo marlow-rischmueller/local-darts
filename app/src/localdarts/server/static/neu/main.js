@@ -337,7 +337,7 @@ async function renderWin(id) {
   }
   const state = st.data;
   const bull = bullOffView(state);
-  if (bull) { renderBullResult(id, state, bull); return; }
+  if (bull) { renderBullResult(id, state, bull, tournamentId); return; }
   const w = winSummary(state, stats.data);
   const mode = modeByVersion(state.rules_version);
   S.rematch = cfg.code === 200 && mode && !tournamentId ? rematchBody(mode, cfg.data) : null; // Turnierpartie: keine Revanche
@@ -367,15 +367,17 @@ async function renderWin(id) {
 }
 
 // Ausbullen (bull-off-v1) hat keinen Sieger und keine Punkte: Ergebnisseite zeigt die Rangfolge mit Abstand.
-function renderBullResult(id, state, bull) {
+function renderBullResult(id, state, bull, tournamentId) {
   const aborted = state.status === "ABGEBROCHEN";
   const title = aborted ? "Ausbullen abgebrochen" : "Ausbullen";
   const items = bull.ranking.length ? `<ol class="bull-order" id="bull-result">${bull.ranking.map((r) => `<li value="${r.rank}">${esc(r.text)}${r.tie ? " (Gleichstand)" : ""}</li>`).join("")}</ol>`
     : '<p class="dim">Kein Ergebnis erfasst.</p>';
   setHTML(view, `<section class="win bullresult" aria-labelledby="wn" data-match="${esc(id)}">${aborted ? "" : '<div class="kicker">Rangfolge</div>'}
     <h1 class="name small" id="wn" tabindex="-1">${esc(title)}</h1>${items}
-    <p class="dim">Das Ausbullen legt nur die Startreihenfolge fest. Es zählt nicht als Spiel.</p>
-    <div class="acts"><a class="btn primary big" href="#/start">Neues Spiel</a></div></section>`);
+    <p class="dim">${tournamentId ? "Die Reihenfolge entscheidet den Gleichstand in der Gruppe."
+      : "Das Ausbullen legt nur die Startreihenfolge fest. Es zählt nicht als Spiel."}</p>
+    <div class="acts">${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnier</a>`
+      : '<a class="btn primary big" href="#/start">Neues Spiel</a>'}</div></section>`);
   $("#wn").focus({ preventScroll: true });
 }
 
