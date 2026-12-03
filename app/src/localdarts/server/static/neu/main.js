@@ -14,6 +14,7 @@ import {
 import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
 import { createGame } from "./game.js";
 import { renderProfiles } from "./profiles.js";
+import { showHandicapSuggestion } from "./handicap.js";
 import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
 import { createSystem } from "./system.js";
@@ -181,6 +182,12 @@ function renderSetup(form) {
   const botsOk = entries.length < MAX_BOT_PLAYERS || teams;
   const problem = setupProblem(mode, setup);
   const usedTeams = teams ? [...new Set(entries.map((e) => e.team ?? 0))].sort() : [];
+  const handicapGroups = teams ? usedTeams.map((t) => ({
+    slot: t + 1,
+    profiles: entries.filter((entry) => (entry.team ?? 0) === t).map((entry) => entry.kind === "profile" ? entry.id : null),
+  })) : entries.map((entry, i) => ({
+    slot: i + 1, profiles: [entry.kind === "profile" ? entry.id : null],
+  }));
   const used = new Set(entries.filter((e) => e.kind === "profile").map((e) => e.id));
   const free = [...S.profiles.values()].filter((p) => !used.has(p.profile_id));
   const ghostOk = mode.bots && mode.form_id === "x01";
@@ -215,6 +222,7 @@ function renderSetup(form) {
       <summary>Handicap</summary>
       ${(teams ? usedTeams.map((t) => handicapInput(t + 1, teamName(setup.teamNames, t), values.teamStartScores?.[t], values.start_score))
         : entries.map((e, i) => handicapInput(i + 1, entryLabel(e, S.profiles), e.startScore, values.start_score))).join("")}
+      <div data-handicap-suggestion></div>
     </details>` : ""}
     ${more.length ? `<details class="card" id="more" ${setup.more ? "open" : ""}><summary>Weitere Optionen${best.active ? ` · ${esc(best.text)}` : ""}</summary>
       ${more.map(optRow).join("")}${mode.form_id === "x01" ? `<p class="dim">${best.active ? esc(best.text) : "Ein Leg entscheidet das Spiel."} „Legs je Set“ und „Sets“ geben an, wie viele zum Sieg nötig sind.</p>` : ""}</details>` : ""}
@@ -223,6 +231,16 @@ function renderSetup(form) {
       <p class="dim center" id="setup-problem">${esc(problem)}</p></div></div>`);
   view.scrollTop = keep;
   if (focusKey) $(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  showHandicapSuggestion($("#setup-handicap"), view.querySelector("input[name=start_score]"), handicapGroups, (scores) => {
+    for (const { slot, score } of scores) {
+      if (teams) (values.teamStartScores ??= {})[slot - 1] = score;
+      else entries[slot - 1].startScore = score;
+    }
+    setup.handicapOpen = true;
+    saveSetup(mode, setup);
+    renderSetup(form);
+    $(`#setup-handicap [data-handicap-slot="${scores[0].slot}"]`)?.focus();
+  });
 }
 
 function setupProblem(mode, setup) {

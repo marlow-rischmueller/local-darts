@@ -1,6 +1,6 @@
 import pytest
 
-from test_neu_browser import open_neu
+from test_neu_browser import open_neu, play_x01, profiles
 from test_profiles_browser import set_field, started_config
 from test_start_order_browser import open_lineup, pick_order
 from test_ui_flows import call, edge, page, server  # noqa: F401
@@ -51,3 +51,32 @@ def test_neu_setup_quick_pick_override_and_handicap(page, server):
     assert config["start_score"] == 100001
     assert config["start_scores"] == [100001, 2]
     page.wait("document.querySelector('#g').innerText.includes('Startwert 2')")
+
+
+def test_neu_handicap_suggestion_is_opt_in_for_match_and_tournament(page, server):
+    ids = profiles(server, "Anna", "Ben", "Clara")
+    for _ in range(5):
+        play_x01(server, ids, ["Anna", "Ben"], {"Anna": [["T20"] * 3, ["T20", "T7", "D20"]], "Ben": [["S20"]]})
+
+    open_neu(page, server, "#/setup/x01")
+    page.wait("document.querySelectorAll('#lineup li').length === 2")
+    page.click("#setup-handicap summary")
+    page.wait("!!document.querySelector('#setup-handicap [data-handicap-apply]')", "Vorschlag vorhanden")
+    assert page.js("[...document.querySelectorAll('#setup-handicap input')].map(e => e.value)") == ["", ""]
+    set_field(page, "input[name=start_score]", "701")
+    page.click("#setup-handicap [data-handicap-apply]")
+    assert page.js("[...document.querySelectorAll('#setup-handicap input')].map(e => e.value)") == ["700", "280"]
+    page.click("[data-act=start]")
+    page.wait("location.hash.startsWith('#/spiel/')")
+    mid = page.js("location.hash.split('/')[2]")
+    assert call(server, "GET", f"/api/matches/{mid}/config")["start_scores"] == [700, 280]
+
+    page.js("location.hash = '#/turnier/neu'")
+    for name in ids:
+        page.click(f"[data-act=t-add-profile][data-id='{ids[name]}']")
+    page.click("#t-handicap summary")
+    page.wait("!!document.querySelector('#t-handicap [data-handicap-apply]')", "Turniervorschlag vorhanden")
+    set_field(page, "#t-handicap [data-handicap-slot='3']", "301")
+    assert page.js("[...document.querySelectorAll('#t-handicap input')].map(e => e.value)") == ["", "", "301"]
+    page.click("#t-handicap [data-handicap-apply]")
+    assert page.js("[...document.querySelectorAll('#t-handicap input')].map(e => e.value)") == ["500", "200", "301"]
