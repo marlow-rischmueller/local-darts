@@ -879,3 +879,9 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Profilen in verschiedenen Teams; Bots/Ghosts ausgeschlossen, Bot-Spiele in Profilstatistik gezählt und mit `matches_vs_bots`
   gekennzeichnet. Quoten ohne Nenner `null` statt 0 %. Erweiterte Kennzahlen vorerst nur X01. Verworfen: persistierte Statistiktabellen
   (Integrität/Neuberechenbarkeit); Cache erst bei gemessenem Bedarf.
+- K1b (Nachtrag 03.12., Manager nach unabhängigem Review „Freigabe mit Auflagen“): Backoff 3/6/10 s bei Ablehnungen in Folge,
+  Rücksetzen auf 3 s durch Bildänderung (Stichprobe), neue Marke, Licht-/Bewegungsablehnung; Nutzeraufnahme wartet auf laufende
+  Vorprüfung statt abzulehnen, Neustarthinweis erst ab 8 s Thread-Alter. Jeder Nutzerauftrag (auch sofort abgelehnte) setzt
+  `_leer_binding` zurück – **bewusst**: Folge ist höchstens ein zusätzliches, wahres `LEER referenz_bestaetigt` unter derselben Marke.
+  Deckel 10 s beibehalten (Review: 20 s halbiert Last nur noch, verdoppelt Wartezeit bei versagender Änderungserkennung); Nachmessung
+  CPU bei steckendem Dart im nächsten HW-Test. Verworfen: fester längerer Abstand; freundliche Ablehnung statt Warten; zwei Vetos parallel.
