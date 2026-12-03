@@ -15,6 +15,7 @@ import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
 import { createSystem } from "./system.js";
 import { initDisplay } from "./display.js";
+import { endStatsMarkup, timingView } from "./endstats.js";
 
 initDisplay();
 
@@ -334,6 +335,7 @@ async function renderWin(id) {
   setHTML(view, `<section class="win" aria-labelledby="wn" data-match="${esc(id)}">${ended && !w.draw ? `<div class="check">${ico("check")}</div><div class="kicker">Gewinner</div>` : ""}
     <h1 class="name" id="wn" tabindex="-1">${esc(title ?? "")}</h1>
     ${x01 && w.checkout.length && w.winner ? `<p class="co">Checkout ${w.checkoutPoints ?? ""} · ${esc(w.checkout.join(" · "))}</p>` : ""}
+    ${ended ? `<p class="dim duration" id="win-duration">${esc(timingView(stats.data?.timing)?.summary ?? "")}</p>` : ""}
     ${kpis}
     ${x01 ? `<p class="others">${w.others.map((o) => `${esc(o.name)}: noch ${esc(o.score)}`).join(" · ")}</p>`
       : finalTable(state, mode)}
@@ -342,6 +344,7 @@ async function renderWin(id) {
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
       <a class="btn big" href="#/start">Neues Spiel</a></div>
     <p class="notice" id="win-notice" role="alert"></p>
+    ${ended ? endStatsMarkup(stats.data) : ""}
     <p class="dim downloads">Herunterladen: <a href="/api/matches/${encodeURIComponent(id)}/report" download>Spielbericht (JSON)</a> · <a href="/api/matches/${encodeURIComponent(id)}/stats.csv" download>Statistik (CSV)</a></p></section>`);
   $("#wn").focus({ preventScroll: true });
 }
