@@ -8,6 +8,7 @@ Wähle im Spielstart unter „Bot hinzufügen“ den Eintrag „Ghost von …“
 
 - Die Suche prüft höchstens die 200 zuletzt angelegten Partien des Profils, die beendet oder abgebrochen wurden. Partien mit Teams sind auch bei Ein-Spieler-Teams ausgeschlossen. Das Profil muss das Quell-Leg mit demselben Startwert und denselben Ein- und Ausgangsregeln vollständig und widerspruchsfrei gewonnen haben.
 - Je Quell-Leg sind höchstens 60 Darts und 60 Aufnahmen zulässig. Es gilt der korrigierte Stand. Fehlwürfe und Bust-Darts zählen mit. Entfernte und entwertete Darts entfallen.
+- Ghost ist nur bis Startwert 3600 verfügbar.
 - Das Spiel wählt bis zu fünf Legs. Es sortiert nach steigender Dartzahl und bei Gleichstand nach jüngstem Leg-Abschluss. Bei identischem Zeitpunkt entscheidet die Match-ID aufsteigend, danach die Leg-Nummer absteigend. Über die API kann `ghost_legs` auf 1 bis 5 gesetzt werden. Gibt es kein passendes Leg, wird der Spielstart abgelehnt.
 
 ## Ablauf
