@@ -3,10 +3,12 @@
 import json
 import sqlite3
 from contextlib import closing
+from itertools import combinations
+from time import perf_counter
 
 import pytest
 
-from localdarts.game import Match, MatchConfig
+from localdarts.game import ManualNext, Match, MatchConfig, MatchStatus, RecordDart, Source, parse_segment
 from localdarts.game.modes.registry import mode_for
 from localdarts.storage import EventStore, StorageError, create_backup, verify_backup
 from localdarts.storage import backup, store as storage, tournaments
@@ -34,6 +36,60 @@ def win_leg(client, match_id, player=None):
         ok(next_visit(client, match_id))
     ok(dart(client, match_id, "D1"))
     return ok(next_visit(client, match_id))
+
+
+def save_group_match(store, setup, pair_id, seeds):
+    mid = f"group-{pair_id}"
+    config = MatchConfig(mid, **tournaments.pairing_config(setup, seeds, phase_index=0, best_of=5))
+    match = Match.start(config, 1)
+    segments = tuple(map(parse_segment, ("S20", "S20", "S20")))
+    checkout = tuple(map(parse_segment, ("S1", "D10")))
+    for visit in range(5 * 17):
+        visit_id = match.state().current_visit_id
+        darts = checkout if visit % 17 == 16 else segments
+        for index, segment in enumerate(darts):
+            assert match.handle(RecordDart(f"{visit}-{index}", visit, visit_id, segment, Source.MANUELL)).events
+        assert match.handle(ManualNext(f"{visit}-next", visit, visit_id)).events
+    assert match.status() is MatchStatus.BEENDET
+    link = tournaments.TournamentMatch(setup["tournament_id"], pair_id, seeds, 0, 5)
+    store.create_match(config, match.events, tournament_match=link)
+
+
+def test_large_group_overview_reuses_previous_results(client):
+    tournament = build(client, 100, phase("groups", group_count=10, advance=2, best_of=5,
+                                         rules={"start_score": 501}))
+    store = client.app.state.matches.store
+    setup = store.tournament_setup(tournament["tournament_id"])
+    pairs = [seeds for group in range(1, 11) for seeds in combinations(range(group, 101, 10), 2)]
+    for pair_id, seeds in enumerate(pairs[:448], 1):
+        save_group_match(store, setup, pair_id, seeds)
+    assert detail(client, tournament)["next_pairing_id"] == 449
+    save_group_match(store, setup, 449, pairs[448])
+
+    before = perf_counter()
+    overview = detail(client, tournament)
+    elapsed = perf_counter() - before
+    assert overview["next_pairing_id"] == 450
+    assert sum(row["status"] == "finished" for row in overview["pairings"]) == 449
+    print(f"D1, 449 beendete Partien: {elapsed:.3f} s")
+    assert elapsed < 2, f"Turnierabruf dauerte {elapsed:.3f} s"
+
+
+def test_group_overview_updates_after_finished_match_is_reopened(client):
+    tournament = build(client, 3, phase("groups"))
+    mid = start(client, tournament)
+    ended = win_leg(client, mid)
+    assert detail(client, tournament)["pairings"][0]["status"] == "finished"
+
+    ok(command(client, mid, "correct_dart", dart_id=ended["darts"][-1]["dart_id"], segment="MISS",
+               base_revision=ended["revision"]))
+    changed = detail(client, tournament)
+    assert changed["active_match_id"] == mid
+    assert changed["pairings"][0]["winner"] is None
+
+    ok(next_visit(client, mid))
+    assert win_leg(client, mid)["winner"] == "Spieler 2"
+    assert detail(client, tournament)["pairings"][0]["winner"] == 2
 
 
 def legacy_database(db):
