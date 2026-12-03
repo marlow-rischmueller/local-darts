@@ -41,6 +41,7 @@ class PhaseOptions(_Body):
 class Knockout(PhaseOptions):
     kind: Literal["knockout"]
     round_best_of: dict[str, int] = Field(default_factory=dict)
+    third_place: bool = False
 
 
 class Groups(PhaseOptions):

@@ -98,13 +98,18 @@ class TournamentResult:
     winner: str | None
     legs: tuple[int, ...] | None = None
     order: tuple[str, ...] = ()
+    points: tuple[int, ...] = ()
+    darts: tuple[int, ...] = ()
 
     @classmethod
-    def from_view(cls, view: MatchView):
+    def from_view(cls, view: MatchView, statistics=None):
         players = tuple(view.scores)
         if view.status is MatchStatus.BEENDET:
             if view.rules_version == DEFAULT_MODE:
-                return cls(players, view.status, view.winner, legs=tuple(view.legs[name] for name in players))
+                totals = statistics()["match"] if statistics is not None else {}
+                return cls(players, view.status, view.winner, legs=tuple(view.legs[name] for name in players),
+                           points=tuple(totals[name]["points"] for name in players) if totals else (),
+                           darts=tuple(totals[name]["darts"] for name in players) if totals else ())
             if view.rules_version == BULL_OFF:
                 return cls(players, view.status, view.winner, order=tuple(view.presentation["bull_off"]["order"]))
         return cls(players, view.status, view.winner)
@@ -197,6 +202,8 @@ def validate_phases(phases, count, starts) -> None:
             rounds = (count - 1).bit_length()
             if index != len(phases) - 1 or count < 2:
                 raise ValueError("K.-o. benötigt mindestens zwei Teilnehmer und schließt das Turnier ab")
+            if type(phase.get("third_place", False)) is not bool:
+                raise ValueError("Ungültige Vorgabe für das Spiel um Platz 3")
             for key, value in phase["round_best_of"].items():
                 if key not in {str(n) for n in range(1, rounds + 1)} or not valid_best_of(value):
                     raise ValueError("Ungültiges Best of für diese K.-o.-Runde")

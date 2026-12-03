@@ -551,6 +551,7 @@ export function builderBody(modes, entries, seeding, phases) {
       count = options.next;
     } else {
       const rounds = Math.ceil(Math.log2(count));
+      if (phase.third_place) data.third_place = true;
       data.round_best_of = Object.fromEntries(Object.entries(phase.round_best_of ?? {})
         .filter(([round, value]) => Number(round) <= rounds && value !== "").map(([round, value]) => [round, Number(value)]));
     }
@@ -595,9 +596,10 @@ export function bracketRounds(data) {
   const last = Math.max(...pairings.map((p) => p.round));
   const rounds = [];
   for (const p of pairings) {
-    let round = rounds.find((r) => r.round === p.round);
+    const roundNumber = p.third_place ? last + 1 : p.round;
+    let round = rounds.find((r) => r.round === roundNumber);
     if (!round) {
-      round = { round: p.round, label: ROUND_NAMES[last - p.round] ?? `Runde ${p.round}`, pairs: [] };
+      round = { round: roundNumber, label: p.third_place ? "Spiel um Platz 3" : ROUND_NAMES[last - p.round] ?? `Runde ${p.round}`, pairs: [] };
       rounds.push(round);
     }
     round.pairs.push({
