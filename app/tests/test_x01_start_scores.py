@@ -2,6 +2,7 @@ import pytest
 
 from helpers import GameDriver, driver
 from localdarts.game import Match, MatchConfig
+from localdarts.game.config import InRule, OutRule
 from localdarts.storage.ghosts import select_legs
 from test_ghost_bots import FAST, booked_visit, client, clock, config_for, pid, post_ghost, source  # noqa: F401
 from test_server_support import SAME
@@ -98,8 +99,9 @@ def test_ghost_matches_effective_source_and_target_start(client, pid):
     source(store, "same-default", pid, [FAST])
     source(store, "same-effective", pid, [FAST], start_scores=[301])
     source(store, "different-effective", pid, [[("D1",)]], start_scores=[2])
+    store.load_unfinished_matches()
     with store.read_snapshot() as reader:
-        legs = select_legs(reader, pid, {"start_score": 301, "in_rule": "STRAIGHT", "out_rule": "DOUBLE"}, 5)
+        legs = select_legs(reader, pid, {"start_score": 301, "in_rule": InRule.STRAIGHT, "out_rule": OutRule.DOUBLE}, 5)
         assert {leg["match_id"] for leg in legs} == {"same-default", "same-effective"}
     assert post_ghost(client, pid, start_score=501, start_scores=[2]).status_code == 201
     ghost = next(iter(config_for(client)["bots"].values()))

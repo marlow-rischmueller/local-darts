@@ -17,6 +17,7 @@ from .base import (
 from .base import counted_darts as _counted
 
 START_SCORES = (301, 501, 701)
+START_SCORE_FIELD = ConfigField("start_score", "Startwert", 501, minimum=2, maximum=100001)
 
 
 class _FieldRule(Enum):
@@ -118,6 +119,7 @@ class X01MatchView(MatchView):
     out_rule: OutRule = OutRule.DOUBLE
     checkout_hint: tuple[str, ...] | None = None
     ghost_sources: dict[str, dict] | None = field(default=None, metadata={"omit_none": True})
+    start_scores: dict[str, int] | None = field(default=None, metadata={"omit_none": True})
     _ghost_leg: int = 0
     _ghost_visit: int = 0
 
@@ -126,7 +128,7 @@ class X01MatchView(MatchView):
         "current_player", "current_visit_id", "phase", "visit_start_score", "in_open", "darts",
         "scores", "legs", "sets", "leg_number", "set_number", "winner", "provisional_checkout",
         "provisional_bust", "warnings", "conflict_visit_ids", "visit_phases", "out_rule", "checkout_hint",
-        "profiles", "bot_levels", "teams", "ghost_sources", "player_order",
+        "profiles", "bot_levels", "teams", "ghost_sources", "player_order", "start_scores",
     )
 
 
@@ -168,7 +170,7 @@ class X01Rules:
 
     def __init__(self, config: MatchConfig) -> None:
         self.config = config
-        self.scores = dict.fromkeys(config.team_names, config.start_score)
+        self.scores = config.x01_start_by_team
         self.in_open = dict.fromkeys(config.team_names, False)
         self.legs = dict.fromkeys(config.team_names, 0)
         self.sets = dict.fromkeys(config.team_names, 0)
@@ -252,7 +254,7 @@ class X01Rules:
             self.legs = dict.fromkeys(self.config.team_names, 0)
             self.leg_number = 1
             self.set_number += 1
-        self.scores = dict.fromkeys(self.config.team_names, self.config.start_score)
+        self.scores = self.config.x01_start_by_team
         self.in_open = dict.fromkeys(self.config.team_names, False)
         self.turn = self.legs_played  # feste Startfolge, unabhängig vom Sieger
 
@@ -260,7 +262,8 @@ class X01Rules:
         team = self.config.team_for(visit.player)
         opened = self.in_open[team]
         hint = None
-        if show_hint and opened and not (visit.closed or visit.stopped or visit.goal_reached):
+        if (show_hint and (opened or self.config.in_rule is InRule.STRAIGHT)
+                and not (visit.closed or visit.stopped or visit.goal_reached)):
             left = SLOTS_PER_VISIT - sum(not dart.removed for dart in visit.darts)
             hint = checkout_hint(self.scores[team], left, self.config.out_rule)
         return RulesView(
@@ -268,7 +271,9 @@ class X01Rules:
             fields=dict(in_open=opened, legs=dict(self.legs), sets=dict(self.sets),
                         leg_number=self.leg_number, set_number=self.set_number, out_rule=self.config.out_rule,
                         checkout_hint=hint, provisional_checkout=visit.goal_reached and not visit.closed,
-                        provisional_bust=visit.stopped and not visit.closed, **self._ghost_playback(team)),
+                        provisional_bust=visit.stopped and not visit.closed,
+                        start_scores=self.config.x01_start_by_team if self.config.start_scores is not None else None,
+                        **self._ghost_playback(team)),
             presentation={
                 "cards": {name: {"value": score, "detail": f"Legs {self.legs[name]} · Sets {self.sets[name]}"}
                           for name, score in self.scores.items()},
@@ -565,7 +570,7 @@ def statistics_rows(stats: dict):
 
 
 _FIELDS = (
-    ConfigField("start_score", "Startwert", 501, tuple((score, str(score)) for score in START_SCORES)),
+    START_SCORE_FIELD,
     ConfigField("in_rule", "Eingang", InRule.STRAIGHT,
                 ((InRule.STRAIGHT, "Straight In"), (InRule.DOUBLE, "Double In"), (InRule.MASTER, "Master In"))),
     ConfigField("out_rule", "Ausgang", OutRule.DOUBLE,
