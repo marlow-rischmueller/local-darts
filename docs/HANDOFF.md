@@ -570,3 +570,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   durch Bildänderung/Marke/Licht, Nutzeraufnahme wartet statt abzulehnen (Neustarthinweis erst ab 8 s), `_leer_binding=None` je
   Nutzerauftrag. Agent: Vision gesamt 4816/106 Skip/3 xfail, App ohne Browser 2880, Node 518; CPU-Abschätzung SIMULIERT ~15–20 %
   eines Kerns (Deckel 20 s → ~10 %). `.local/verify-k1b/`. Unabhängiges Review läuft (Opus `a92f5e427803bc69d`).
+- **Review K1b: FREIGABE MIT AUFLAGEN** (Opus `a92f5e427803bc69d`, `.local/verify-k1b/review-*.txt`); Auflage (a) in DECISIONS (E-136-Nachtrag
+  K1b) festgehalten, (b) bekannter Flake: `vision/tests/test_live_object_veto.py::test_v1_confirmed_request_with_steckenden_darts_blocks_weiter`
+  (lastabhängig, `real_sleep`, schon vor K1b in `.local/l1/manager/vision-suite-2/3.log`). **K1b gemergt `5a5059a`**, Worktree/Branch entfernt.
