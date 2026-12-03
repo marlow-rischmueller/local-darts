@@ -120,6 +120,16 @@ export function buildGameView(state, { live = null, config = null, stats = null,
   };
 }
 
+/* F3.11 C: ab 5 Spielern kompakt – aktiver Spieler groß, die nächsten zwei sichtbar, übrige als scrollbare Liste
+   in Wurfreihenfolge. Bis 4 Spieler null (bisherige Kartenansicht unverändert). */
+export const COMPACT_FROM = 5;
+export function compactPlayers(players, next = 2) {
+  if (!Array.isArray(players) || players.length < COMPACT_FROM) return null;
+  const at = Math.max(0, players.findIndex((p) => p.active));
+  const order = players.map((_, k) => players[(at + k) % players.length]);
+  return { active: order[0], next: order.slice(1, 1 + next), rest: order.slice(1 + next) };
+}
+
 /* Siegbildschirm: Kennzahlen des Siegers und Checkout aus der Schlussaufnahme. */
 export function winSummary(state, stats) {
   const winner = state?.winner ?? null;
