@@ -58,7 +58,7 @@ def test_v2_copy_migrates_without_rewriting_history_and_all_players_are_guests(t
         before = read_history(original)
 
     with closing(EventStore(path)) as store:
-        assert store.schema_version() == 5
+        assert store.schema_version() == 6
         assert store.match_ids() == tuple(match.state().match_id for match in fixtures)
         for match in fixtures:
             mid = match.state().match_id
@@ -96,7 +96,7 @@ def test_failed_v3_schema_check_rolls_back_then_can_retry(tmp_path, monkeypatch)
         assert conn.execute("SELECT value FROM schema_meta").fetchone() == ("2",)
         assert conn.execute("SELECT name FROM sqlite_master WHERE name IN ('profiles','profile_log','unexpected')").fetchall() == []
     with closing(EventStore(path)) as store:
-        assert store.schema_version() == 5
+        assert store.schema_version() == 6
 
 
 def test_profile_and_audit_roll_back_together(tmp_path, clock):
@@ -338,7 +338,7 @@ def test_real_old_database_copy_keeps_every_match_and_row(tmp_path):
         events_by_match[mid].append(Event(seq, kind, at, command, json.loads(data_json)))
     assert events_by_match
     with closing(EventStore(copy, allow_in_repo=True)) as store:
-        assert store.schema_version() == 5
+        assert store.schema_version() == 6
         assert store.match_ids() == tuple(events_by_match)
         for mid, events in events_by_match.items():
             assert store.load_events(mid) == tuple(events)

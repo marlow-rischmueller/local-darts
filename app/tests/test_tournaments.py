@@ -421,7 +421,7 @@ def test_v3_migrates_additively_and_old_backup_remains_valid(tmp_path, clock):
     saved = create_backup(db, tmp_path / "backups", now=datetime(2026, 12, 1, tzinfo=timezone.utc))
     assert verify_backup(saved.path).schema_version == 3
     with closing(EventStore(db)) as store:
-        assert store.schema_version() == 5 and store.diagnostic_captures()
+        assert store.schema_version() == 6 and store.diagnostic_captures()
     with make_client(make_app(source, clock)) as client:
         assert client.get(ROOT).json()["tournaments"] == []
         create(client)

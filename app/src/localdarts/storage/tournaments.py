@@ -81,6 +81,24 @@ SCHEMA_V5 = (
         BEGIN SELECT RAISE(ABORT, 'tournament_phase_log ist append-only'); END""",
 )
 
+SCHEMA_V6 = (
+    """CREATE TABLE IF NOT EXISTS tournament_withdrawals (
+        withdrawal_id INTEGER PRIMARY KEY,
+        tournament_id TEXT NOT NULL REFERENCES tournaments(tournament_id),
+        seed INTEGER NOT NULL CHECK(seed BETWEEN 1 AND 16),
+        after_entries INTEGER NOT NULL CHECK(after_entries >= 0),
+        UNIQUE(tournament_id, seed))""",
+    *(
+        f"""CREATE TRIGGER IF NOT EXISTS tournament_withdrawals_no_{action.lower()} BEFORE {action}
+            ON tournament_withdrawals BEGIN SELECT RAISE(ABORT, 'tournament_withdrawals ist append-only'); END"""
+        for action in ("UPDATE", "DELETE")
+    ),
+    """CREATE TRIGGER IF NOT EXISTS tournament_withdrawals_no_replace BEFORE INSERT ON tournament_withdrawals
+        WHEN EXISTS (SELECT 1 FROM tournament_withdrawals WHERE withdrawal_id=NEW.withdrawal_id
+                     OR (tournament_id=NEW.tournament_id AND seed=NEW.seed))
+        BEGIN SELECT RAISE(ABORT, 'tournament_withdrawals ist append-only'); END""",
+)
+
 
 @dataclass(frozen=True)
 class TournamentMatch:
@@ -245,6 +263,18 @@ def phase_journal(read, tournament_id: str) -> list:
     )
 
 
+def withdrawals(read, tournament_id: str) -> list:
+    return read("SELECT seed, after_entries FROM tournament_withdrawals WHERE tournament_id=? ORDER BY withdrawal_id",
+                (tournament_id,))
+
+
+def withdraw(conn, tournament_id: str, seed: int) -> None:
+    conn.execute(
+        "INSERT INTO tournament_withdrawals (tournament_id, seed, after_entries) "
+        "SELECT ?, ?, COUNT(*) FROM tournament_phase_log WHERE tournament_id=?", (tournament_id, seed, tournament_id),
+    )
+
+
 def abort(conn, tournament_id: str) -> None:
     setup = get(lambda sql, params: conn.execute(sql, params).fetchall(), tournament_id)
     table = "tournament_phase_log" if "phases" in setup else "tournament_log"
@@ -263,6 +293,10 @@ def check_tournaments(conn, version, results: dict[str, TournamentResult]) -> li
             setup = json.loads(raw)
             participants, rules, seed = setup["participants"], setup["rules"], setup["seed"]
             phases = setup.get("phases") if version >= 5 else None
+            read = lambda sql, args: conn.execute(sql, args).fetchall()
+            exits = withdrawals(read, tournament_id) if version >= 6 else []
+            if exits and phases is None:
+                raise ValueError("Aufgabe ohne Turnierphasen")
             if version >= 5:
                 table = "tournament_log" if "phases" in setup else "tournament_phase_log"
                 if conn.execute(f"SELECT 1 FROM {table} WHERE tournament_id=? LIMIT 1", (tournament_id,)).fetchone():
@@ -312,8 +346,8 @@ def check_tournaments(conn, version, results: dict[str, TournamentResult]) -> li
                     expected = MatchConfig(match_id, **config).to_data()
                     if json.loads(started) != expected:
                         raise ValueError("Aufstellung oder Regeln von Partie " + match_id + " weichen ab")
-                entries = phase_journal(lambda sql, args: conn.execute(sql, args).fetchall(), tournament_id)
-                overview({**setup, "tournament_id": tournament_id}, entries, results.__getitem__)
+                entries = phase_journal(read, tournament_id)
+                overview({**setup, "tournament_id": tournament_id}, entries, results.__getitem__, exits)
                 continue
             sample = pairing_config(setup, (1, 2))
             if MatchConfig(tournament_id, **sample).to_data() != {"match_id": tournament_id, **sample}:

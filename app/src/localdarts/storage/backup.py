@@ -700,6 +700,10 @@ def _db_revision(path: Path, *, immutable: bool = False) -> tuple:
         logs = ("events", "annotations", "profile_log")[:schema]
         if schema >= 4:
             logs += ("tournaments", "tournament_log")
+        if schema >= 5:
+            logs += ("tournament_phase_log",)
+        if schema >= 6:
+            logs += ("tournament_withdrawals",)
         tails = tuple(conn.execute(f"SELECT rowid, * FROM {log} ORDER BY rowid DESC LIMIT 1").fetchone()
                       for log in logs)
     return (schema, *tails)
