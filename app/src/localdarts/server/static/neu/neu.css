@@ -333,3 +333,4 @@ table.cams .num { text-align: right; font-variant-numeric: tabular-nums; }
 #history summary { cursor: pointer; }
 .vextra { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
 .vextra .btn { font-size: .9rem; }
+#history-list a { color: inherit; font-weight: 600; }
