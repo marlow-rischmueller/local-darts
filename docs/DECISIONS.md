@@ -922,3 +922,8 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
 - **Nutzer 03.12.:** Killer höchstens 20 Spieler bestätigt („20 Spieler reichen locker“). Offene Nutzerfrage dazu entfällt.
 - **Nutzer 03.12. (zu E-138):** Manuelle Sicherungen rotieren vorerst nicht; der Nutzer löscht bei Bedarf einzelne selbst. BK1-Verhalten ist damit
   die gültige Festlegung (keine offene Frage mehr).
+
+### Nachtrag E-132 Umsetzung X (03.12.2026)
+Startwert 3 wird mit Double- oder Master-In und Double- oder Master-Out abgelehnt (Spiel und Turnier, HTTP 422), weil kein Leg je enden kann
+(Ausnahme Master/Master: T1). Durchrechnung 2–100001: einziger solcher Wert. Verworfen: Bot-Sonderlogik/Endlosschutz – Ablehnung ist einfacher und
+für Menschen ebenso nötig. Ghost-Gegner nur bis Startwert 3600 (60-Dart-Grenze je Quell-Leg), als Restrisiko dokumentiert.
