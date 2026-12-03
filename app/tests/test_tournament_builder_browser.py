@@ -120,3 +120,66 @@ def test_camera_bull_off_returns_to_tournament_match_in_neu(page, server):
     started = page.js("location.hash.split('/')[2]")
     assert call(server, "GET", f"/api/matches/{started}")["current_player"] == "Cem"
     no_errors(page)
+
+
+def test_swiss_setup_and_rematch_notice_in_neu(page, server):
+    open_neu(page, server, "#/turnier/neu")
+    page.wait("!!document.querySelector('[data-turnier=neu]')", "Turnieraufbau")
+    for name in ("Anna", "Ben", "Cem"):
+        page.click("[data-act=t-add-guest]")
+        page.js(f"(() => {{ const i = [...document.querySelectorAll('[data-tguest]')].pop(); i.value = {name!r}; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+    page.click("[data-act=t-add-swiss]")
+    page.click("[data-phase='1'] [data-act=t-rm-phase]")
+    page.click("[data-phase='0'] [data-act=opt][data-name=start_score][data-val='301']")
+    for key, value in (("first_round", "seeded"), ("win_target", "3"), ("loss_limit", "3")):
+        page.js(f"""(() => {{
+            const field = document.querySelector('[data-phase-field={key}]');
+            field.value = {value!r};
+            field.dispatchEvent(new Event('input', {{ bubbles: true }}));
+        }})()""")
+    page.click("[data-phase-rounds] summary")
+    page.js("""(() => {
+        const field = document.querySelector('[data-phase-field=editRecord]');
+        field.value = '2-0';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        const bestOf = document.querySelector('[data-phase-field=record-2-0]');
+        bestOf.value = '3';
+        bestOf.dispatchEvent(new Event('input', { bubbles: true }));
+    })()""")
+    page.click("[data-act=t-create]")
+    page.wait("document.body.innerText.includes('Swiss-Tabelle')", "Swiss-Tabelle")
+    tid = page.js("document.querySelector('[data-turnier=baum]').dataset.tid")
+    tournament = call(server, "GET", f"/api/tournaments/{tid}")
+    assert tournament["phases"][0]["record_best_of"] == {"2-0": 3}
+    assert tournament["pairings"][0]["seeds"] == [1, 2]
+    page.click("[data-act=t-next]")
+    page.wait("location.hash.startsWith('#/spiel/') && !!document.querySelector('#g .player')", "Swiss-Partie offen")
+    match_id = page.js("location.hash.split('/')[2]")
+    assert finish_x01_301(server, match_id, "swiss-neu")["winner"] == "Anna"
+    rematch = call(server, "POST", "/api/tournaments", {
+        "participants": [{"guest_name": name} for name in ("Alice", "Bob", "Charlie", "Dora")],
+        "phases": [{"kind": "swiss", "first_round": "seeded", "win_target": 4,
+                    "loss_limit": 4, "rules": {"start_score": 2}}],
+    })
+    url = f"/api/tournaments/{rematch['tournament_id']}"
+    for index in range(7):
+        if any(p["rematch_round"] for p in rematch["pairings"]):
+            break
+        mid = call(server, "POST", f"{url}/start", {"pair_id": rematch["next_pairing_id"]})["match_id"]
+        match = call(server, "GET", f"/api/matches/{mid}")
+        if index == 3:
+            match = call(server, "POST", f"/api/matches/{mid}/commands", {
+                "type": "manual_next", "command_id": "swiss-pass", "visit_id": match["current_visit_id"],
+            })["state"]
+        visit = match["current_visit_id"]
+        call(server, "POST", f"/api/matches/{mid}/commands", {
+            "type": "record_dart", "command_id": f"swiss-dart-{index}", "visit_id": visit, "segment": "D1",
+        })
+        call(server, "POST", f"/api/matches/{mid}/commands", {
+            "type": "manual_next", "command_id": f"swiss-next-{index}", "visit_id": visit,
+        })
+        rematch = call(server, "GET", url)
+    open_neu(page, server, f"#/turnier/{rematch['tournament_id']}")
+    page.wait("!!document.querySelector('[data-swiss-pairing-notice]')", "Hinweis auf Wiederholung")
+    assert "Wiederholung" in page.js("document.querySelector('[data-swiss-pairing-notice]').textContent")
+    no_errors(page)

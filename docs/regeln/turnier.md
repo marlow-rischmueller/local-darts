@@ -1,6 +1,6 @@
 # Lokales Turnier
 
-Regelblatt vom 02.12.2026 (E-133), fortgeschrieben für den Turnier-Baukasten D1+b (E-129, E-132, E-139 und E-140).
+Regelblatt vom 02.12.2026 (E-133), fortgeschrieben für den Turnier-Baukasten mit Swiss (E-129, E-132, E-139 und E-140).
 
 Öffne **Turnier → Neues Turnier** in der neuen Oberfläche unter `/neu`. Wähle 3 bis 16 Profile oder Gäste
 mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Profile beim Anlegen.
@@ -12,7 +12,7 @@ mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Pr
   Regeln zur Setzliste des angelegten Turniers.
 - **Profil-Average** sortiert absteigend nach dem 3-Dart-Average aus abgeschlossenen X01-Partien des Profils.
   Gäste und Profile ohne Average folgen danach. Bei gleichem oder fehlendem Average gilt die Eingabereihenfolge.
-- Du kannst eine oder mehrere Gruppenphasen einrichten. Eine K.-o.-Phase kann das Turnier abschließen.
+- Du kannst Gruppen- und Swiss-Phasen einrichten. Eine K.-o.-Phase kann das Turnier abschließen.
   Je Phase wählst du X01, Gotcha oder Elimination, die Modusoptionen und ein ungerades **Best of**. Bei X01
   zählen die Legs innerhalb einer Partie. Bei Gotcha und Elimination zählen die Siege in einzelnen Partien.
 - In X01 kannst du den Startwert je Phase und optional einen abweichenden Startwert je Teilnehmer festlegen.
@@ -33,8 +33,8 @@ mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Pr
 ## Eigene Vorlagen
 
 Unter **Neues Turnier → Eigene Vorlagen** kannst du den Aufbau unter einem Namen speichern, laden,
-umbenennen und löschen. Eine Vorlage enthält die Phasen mit Modus, Optionen, Best of, Gruppenaufteilung,
-Weiterkommenden und Anwurf sowie die Setzlistenart. Die Empfehlungen werden aus der aktuellen Teilnehmerzahl
+umbenennen und löschen. Eine Vorlage enthält die Phasen mit Spielregeln, Gruppen- und Swiss-Einstellungen,
+Anwurf und Setzlistenart. Die Empfehlungen werden aus der aktuellen Teilnehmerzahl
 berechnet. Die aktuelle Teilnehmerliste mit ihren Handicaps bleibt beim Laden erhalten. Vorlagen sind
 Teil der Datenbanksicherung.
 
@@ -68,6 +68,32 @@ Teil der Datenbanksicherung.
   aus beendeten Partien. Der X01-3-Dart-Average ist dreimal die Summe der Punkte geteilt durch die Summe der
   gewerteten Darts aus diesen Partien. Ohne solche Darts bleibt der Average leer.
 
+## Swiss
+
+- Die Bilanz zählt Siege und Niederlagen einer Phase. Mit der eingestellten Zahl Siege kommst du weiter.
+  Mit der eingestellten Zahl Niederlagen scheidest du aus. Beide Schwellen erlauben 1 bis 16.
+  Standard ist jeweils ⌈log₂ der Teilnehmerzahl⌉ − 1, mindestens 1. Bei 16 Teilnehmern sind es 3.
+- Runde 1 paart benachbarte Plätze der Setzliste oder lost die Reihenfolge mit einem gespeicherten
+  Swiss-Seed aus. Der Seed steht unter **Swiss-Regeln**. Die Zufallsreihenfolge sortiert die Plätze nach
+  dem SHA-256-Wert von `Seed:Setzplatz`. Danach werden die Bilanzen jeweils nach Ende einer ganzen Runde
+  neu gruppiert. Best of ist standardmäßig 1 und lässt sich je Bilanz ändern. Treffen unterschiedliche
+  Bilanzen aufeinander, gilt das höhere Best of.
+- In jeder ungeraden Bilanzgruppe bekommt der niedrigste Setzplatz (die größte Platznummer) ohne
+  bisheriges Freilos einen Sieg. Hatten alle bereits eines, erhält der niedrigste Setzplatz das Freilos.
+- Für die verbleibenden Spieler wählt die Auslosung über alle Gruppen die Runde mit den wenigsten
+  Wiederholungen, dann den wenigsten Paarungen mit ungleicher Bilanz. Danach zählt der kleinste
+  Gesamtunterschied in Siegen und Niederlagen. Bei unvermeidbaren Wiederholungen bevorzugt sie in
+  Summe ältere Begegnungen. Bleibt die Wahl gleichwertig, entscheidet die Reihenfolge nach Siegen,
+  Niederlagen und Setzplatz. Die Spielübersicht nennt Ausweich- und Wiederholungspaarungen.
+- Weiterkommende werden nach mehr Siegen, weniger Niederlagen, höherer Buchholz-Zahl und besserem
+  Setzplatz gereiht. Buchholz addiert die Swiss-Siege der Gegner aus gewerteten Paarungen, wobei
+  mehrfache Begegnungen mehrfach zählen. Ein Freilos hat keinen Gegner. Endet das Turnier mit Swiss,
+  gewinnt der erste Weiterkommende. Die Abschlusstabelle zählt auch Swiss-Freilose als Siege.
+- Die Anzahl der Weiterkommenden steht erst nach der Phase fest. Nachfolgende Gruppen reduzieren
+  bei Bedarf die Gruppenanzahl und die Zahl der Weiterkommenden pro Gruppe. Bei null oder einem
+  Weiterkommenden endet eine folgende Gruppen- oder K.-o.-Phase ohne Partie. Die automatischen
+  Swiss-Schwellen einer Folgephase richten sich nach ihrer tatsächlichen Teilnehmerzahl.
+
 ## Aufgabe und Nichtantritt
 
 - Im Baukasten-Turnier ist **Aufgabe oder Nichtantritt eintragen** vor der ersten oder zwischen zwei Partien verfügbar.
@@ -81,6 +107,8 @@ Teil der Datenbanksicherung.
   Phase vorgesehen als Spieler verbleiben, bleiben die entsprechenden Startplätze mit Aufgabe im Plan.
   Im K.-o. kann sich ein Spieler auch durch einen leeren Platz aus einer Paarung ohne Sieger qualifizieren.
   In der Abschlusstabelle stehen Teilnehmer mit Aufgabe gemeinsam am Ende.
+- In Swiss bleibt die ausgeloste Runde bestehen. Eine offene Paarung wird kampflos gewertet. Teilnehmer
+  mit Aufgabe werden in späteren Runden ausgelassen und verlieren einen etwaigen Platz in der Folgephase.
 
 ## Fortsetzen, korrigieren und abbrechen
 

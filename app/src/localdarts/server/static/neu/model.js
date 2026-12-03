@@ -513,6 +513,19 @@ export function groupOptions(phase, count) {
     next: valid && Number.isInteger(advance) && advance >= 1 && advance <= smallest ? groups * advance : 0 };
 }
 
+export function swissTargets(phase, count) {
+  const suggested = Math.max(1, Math.ceil(Math.log2(Math.max(2, count))) - 1);
+  return ["win_target", "loss_limit"].map((key) => Number(phase[key] || suggested));
+}
+
+function swissOverrides(phase, count) {
+  const [wins, losses] = swissTargets(phase, count);
+  return Object.entries(phase.record_best_of ?? {}).filter(([key, value]) => {
+    const [w, l] = key.split("-").map(Number);
+    return w < wins && l < losses && value !== "";
+  });
+}
+
 export function builderProblem(entries, phases) {
   const problem = tournamentProblem(entries, BUILDER_MIN, BUILDER_MAX);
   if (problem) return problem;
@@ -529,6 +542,15 @@ export function builderProblem(entries, phases) {
     if (phase.kind === "groups") {
       count = groupOptions(phase, count).next;
       if (!count) return "Bitte Gruppenaufteilung und Weiterkommende je Gruppe prüfen.";
+    }
+    if (phase.kind === "swiss") {
+      if (count < 3) return "Swiss benötigt mindestens drei Teilnehmer.";
+      if (swissTargets(phase, count).some((n) => !Number.isInteger(n) || n < 1 || n > BUILDER_MAX)) {
+        return "Swiss-Schwellen müssen ganze Zahlen von 1 bis 16 sein.";
+      }
+      if (swissOverrides(phase, count).some(([, value]) => !validTournamentBestOf(value))) {
+        return "Best of je Swiss-Bilanz muss eine ungerade Zahl von 1 bis 39 sein.";
+      }
     }
   }
   return "";
@@ -554,10 +576,20 @@ function knockoutOptions(phase, rounds) {
   return data;
 }
 
+function swissOptions(phase, count) {
+  const data = { first_round: phase.first_round ?? "random",
+    record_best_of: Object.fromEntries(swissOverrides(phase, count).map(([key, value]) => [key, Number(value)])) };
+  for (const key of ["win_target", "loss_limit", "draw_seed"]) {
+    if (phase[key] != null && phase[key] !== "") data[key] = Number(phase[key]);
+  }
+  return data;
+}
+
 export function templateBody(modes, name, seeding, phases) {
   return { name, seeding, phases: phases.map((phase) => {
     const data = phaseBody(modes, phase);
     if (phase.kind === "knockout") return { ...data, ...knockoutOptions(phase, 4) };
+    if (phase.kind === "swiss") return { ...data, ...swissOptions(phase, BUILDER_MAX) };
     const groupBy = phase.groupBy === "size" ? "size" : "count";
     data.group_by = groupBy;
     for (const key of [`group_${groupBy}`, "advance"]) {
@@ -572,7 +604,7 @@ export function templatePhases(template) {
     ...phase, version: rules.rules_version, values: { [rules.rules_version]: rules },
     starter: phase.starter ?? "seeded",
     ...(phase.kind === "groups" ? { groupBy: group_by ?? (phase.group_count === undefined ? "size" : "count") }
-      : { round_best_of: phase.round_best_of ?? {} }),
+      : phase.kind === "knockout" ? { round_best_of: phase.round_best_of ?? {} } : {}),
   }));
 }
 
@@ -588,6 +620,8 @@ export function builderBody(modes, entries, seeding, phases) {
       data[options.field] = options.requested;
       data.advance = options.advance;
       count = options.next;
+    } else if (phase.kind === "swiss") {
+      Object.assign(data, swissOptions(phase, count));
     } else {
       Object.assign(data, knockoutOptions(phase, Math.ceil(Math.log2(count))));
     }
@@ -625,7 +659,7 @@ export function tournamentErrorText(code, data) {
 const ROUND_NAMES = ["Finale", "Halbfinale", "Viertelfinale"];
 
 // Turnierbaum: Runden in Spielreihenfolge, je Paarung Namen, Sieger, Zustand und Hinweise.
-export function bracketRounds(data) {
+export function bracketRounds(data, swiss = false) {
   const pairings = data?.pairings ?? [];
   if (!pairings.length) return [];
   const name = (seed) => data.participants?.[seed - 1]?.name ?? "?";
@@ -635,7 +669,8 @@ export function bracketRounds(data) {
     const roundNumber = p.third_place ? last + 1 : p.round;
     let round = rounds.find((r) => r.round === roundNumber);
     if (!round) {
-      round = { round: roundNumber, label: p.third_place ? "Spiel um Platz 3" : ROUND_NAMES[last - p.round] ?? `Runde ${p.round}`, pairs: [] };
+      const label = swiss ? `Runde ${p.round}` : ROUND_NAMES[last - p.round] ?? `Runde ${p.round}`;
+      round = { round: roundNumber, label: p.third_place ? "Spiel um Platz 3" : label, pairs: [] };
       rounds.push(round);
     }
     round.pairs.push({
@@ -653,6 +688,13 @@ export function bracketRounds(data) {
         : "Sieger beim Start der Folgerunde festgeschrieben.") : "",
       matchId: p.match_id && p.status !== "running" ? p.match_id : null,
       next: p.pair_id === data.next_pairing_id,
+      ...(swiss ? {
+        records: p.records.filter(Boolean).map((record) => record.join("–")).join(" / "),
+        pairingNotice: [
+          p.cross_record ? "Ausweichpaarung mit unterschiedlicher Bilanz." : "",
+          p.rematch_round ? `Wiederholung der Paarung aus Runde ${p.rematch_round}.` : "",
+        ].filter(Boolean).join(" "),
+      } : {}),
     });
   }
   return rounds.sort((a, b) => a.round - b.round);
