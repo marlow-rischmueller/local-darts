@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   parseRoute, routeHash, parentRoute, groupModes, categoryOf, modeTldr, modeTeaser, bestOf, lineupProblem, matchBody,
-  entriesFromConfig, rematchBody, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor,
+  entriesFromConfig, rematchBody, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor, maxPlayers,
 } from "../../src/localdarts/server/static/neu/model.js";
 
 const X01 = {
@@ -155,4 +155,16 @@ test("Teams: bis 4 Teams zu je 2, Startanfrage mit Plätzen, Konfiguration rundl
   assert.equal(matchBody(X01, {}, [e(0, "a")]).teams, undefined);
   const config = { players: ["Anna", "Ben"], profiles: { Anna: "pa", Ben: "pb" }, teams: [{ name: "Rot", players: ["Anna"] }, { name: "Blau", players: ["Ben"] }] };
   assert.deepEqual(entriesFromConfig(config), [{ kind: "profile", id: "pa", team: 0 }, { kind: "profile", id: "pb", team: 1 }]);
+});
+
+test("F3.11 C: Höchstzahl je Modus wie der Server, mit Bot/Ghost 4, Teams 8", () => {
+  const big = { ...X01, max_players: 100 };
+  const guests = (n) => Array.from({ length: n }, (_, i) => ({ kind: "guest", name: `G${i}` }));
+  assert.equal(maxPlayers(false, big), 100);
+  assert.equal(maxPlayers(true, big), 8);
+  assert.equal(maxPlayers(false, X01), 4);
+  assert.equal(lineupProblem(guests(100), big), "");
+  assert.match(lineupProblem(guests(101), big), /Höchstens 100 Spieler\./);
+  assert.match(lineupProblem([...guests(4), { kind: "bot", level: 50 }], big), /Höchstens 4 Spieler mit Bot oder Ghost/);
+  assert.equal(lineupProblem([...guests(3), { kind: "bot", level: 50 }], big), "");
 });

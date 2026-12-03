@@ -10,7 +10,9 @@ from .modes.base import ModeSpec, SLOTS_PER_VISIT
 from .modes.registry import DEFAULT_MODE, mode_for
 from .modes.x01 import START_SCORES, InRule, OutRule  # bisherige öffentliche Importe
 
-MAX_PLAYERS = 4
+# F3.11 C (E-129): technische Obergrenze als Eingabeschutz; die Höchstzahl je Modus steht in ModeSpec.max_players.
+MAX_PLAYERS = 100
+MAX_BOT_PLAYERS = 4  # Partien mit Bot oder Ghost behalten ihre bisherige Grenze.
 MAX_TEAMS = 4
 MAX_TEAM_SIZE = 2
 MAX_TEAM_PLAYERS = MAX_TEAMS * MAX_TEAM_SIZE
@@ -20,6 +22,12 @@ MAX_GHOST_DARTS_PER_LEG = 60
 MAX_GHOST_VISITS_PER_LEG = 60
 PROFILE_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _PROFILE_UUID = re.compile(PROFILE_ID_PATTERN)
+
+
+def lineup_limit(spec: ModeSpec, bots: bool = False) -> int:
+    """Höchstzahl Spieler ohne Teams; Server und Spielkern prüfen identisch."""
+    limit = min(spec.max_players, MAX_PLAYERS)
+    return min(limit, MAX_BOT_PLAYERS) if bots else limit
 
 
 def is_profile_id(value: object) -> bool:
@@ -88,7 +96,7 @@ class MatchConfig:
             raise AttributeError(name) from None
 
     def _validate_lineup(self) -> None:
-        limit = MAX_PLAYERS if self.teams is None else MAX_TEAM_PLAYERS
+        limit = MAX_TEAM_PLAYERS if self.teams is not None else lineup_limit(self.spec, bool(self.bots))
         if not 1 <= len(self.players) <= limit:
             raise ValueError(f"1 bis {limit} Spieler erforderlich")
         if len(set(self.players)) != len(self.players):

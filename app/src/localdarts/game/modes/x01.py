@@ -126,7 +126,7 @@ class X01MatchView(MatchView):
         "current_player", "current_visit_id", "phase", "visit_start_score", "in_open", "darts",
         "scores", "legs", "sets", "leg_number", "set_number", "winner", "provisional_checkout",
         "provisional_bust", "warnings", "conflict_visit_ids", "visit_phases", "out_rule", "checkout_hint",
-        "profiles", "bot_levels", "teams", "ghost_sources",
+        "profiles", "bot_levels", "teams", "ghost_sources", "player_order",
     )
 
 
@@ -576,7 +576,7 @@ _FIELDS = (
 
 SPEC = ModeSpec(
     rules_version="x01-v1", name="X01", status="freigegeben", fields=_FIELDS,
-    teams=True, bots=True, rules=X01Rules, statistics=match_statistics, form_id="x01",
+    teams=True, bots=True, max_players=100, rules=X01Rules, statistics=match_statistics, form_id="x01",
     summary=("start_score", "out_rule"), show_name_in_summary=False, view_type=X01MatchView, dart_view_type=X01DartView,
     required_event_fields=("in_rule", "out_rule"),
     bot_throw=bot_throw, statistics_rows=statistics_rows, profile_statistics=aggregate_profile_statistics,

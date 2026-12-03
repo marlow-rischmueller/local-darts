@@ -61,6 +61,7 @@ class MatchView:
     bot_levels: dict[str, int] | None = field(default=None, metadata={"omit_none": True})
     teams: list[dict] | None = field(default=None, metadata={"omit_none": True})
     presentation: dict | None = field(default=None, metadata={"omit_none": True})
+    player_order: tuple[str, ...] | None = field(default=None, metadata={"omit_none": True})
 
     wire_fields: ClassVar[tuple[str, ...] | None] = None
 
@@ -185,6 +186,8 @@ class ModeSpec:
     finish_example: FinishExample | None = None
     selectable: bool = True
     slots_per_visit: int = SLOTS_PER_VISIT
+    # F3.11 C: Höchstzahl Spieler ohne Teams; Teams, Bots und Ghosts haben eigene Grenzen (MatchConfig).
+    max_players: int = 4
 
     def defaults(self) -> dict:
         return {field.name: _wire(field.default) for field in self.fields}
@@ -201,7 +204,7 @@ class ModeSpec:
     def describe(self) -> dict:
         return {
             "rules_version": self.rules_version, "name": self.name, "status": self.status,
-            "teams": self.teams, "bots": self.bots, "fields": [field.describe() for field in self.fields],
+            "teams": self.teams, "bots": self.bots, "max_players": self.max_players, "fields": [field.describe() for field in self.fields],
             "form_id": self.form_id, "summary": self.summary, "show_name_in_summary": self.show_name_in_summary,
             "help_sections": [{"heading": heading, "text": text} for heading, text in self.help_sections],
             "help_example": self.help_example,

@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as logic from "../../src/localdarts/server/static/logic.js";
 import { liveHarness } from "./live-harness.mjs";
+import { buildGameView, compactPlayers } from "../../src/localdarts/server/static/neu/gameview.js";
 
 const { viewModel, segmentFromInput, newCommand, nextPollDelay } = logic;
 
@@ -38,6 +39,13 @@ test("aktiver Spieler und Spielerwerte", () => {
   assert.equal(vm.players[2].rest, 320);
   assert.equal(vm.players[2].legs, 2);
   assert.equal(vm.players[0].sets, 0);
+});
+
+test("Numerische Gastnamen folgen in beiden Kompaktansichten der Wurfreihenfolge", () => {
+  const player_order = ["5", "4", "3", "2", "1"];
+  const game = state({ current_player: "5", player_order, scores: Object.fromEntries(player_order.map((name) => [name, 501])) });
+  assert.deepEqual(viewModel(game).players.map((p) => p.name), player_order);
+  assert.deepEqual(compactPlayers(buildGameView(game).players).next.map((p) => p.name), ["4", "3"]);
 });
 
 test("drei Plätze, auch ohne Darts", () => {

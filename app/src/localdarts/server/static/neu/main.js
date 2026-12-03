@@ -3,7 +3,7 @@
 import {
   parseRoute, routeHash, parentRoute, groupModes, modeTldr, modeTeaser, modeRules, modeSummary, fieldDefaults, bestOf,
   entryLabel, lineupProblem, matchBody, entriesFromConfig, valuesFromConfig, rematchBody, moveItem, startErrorText,
-  BOT_LEVELS, MAX_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
+  BOT_LEVELS, MAX_BOT_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
   GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder, bullOffView,
 } from "./model.js";
 import { viewModel } from "../logic.js";
@@ -147,7 +147,7 @@ function setupFor(mode) {
       || S.profiles.has(e.id)).filter((e) => mode.bots || (e.kind !== "bot" && e.kind !== "ghost"));
     const teams = mode.teams !== false && Boolean(saved ? saved.teams : S.lastConfig?.rules_version === mode.rules_version && S.lastConfig?.teams);
     const lastNames = S.lastConfig?.rules_version === mode.rules_version ? teamNamesFromConfig(S.lastConfig) : [];
-    setup = { entries: entries.slice(0, maxPlayers(teams)), teams, values: { ...fieldDefaults(mode), ...(saved?.values ?? {}) }, more: false,
+    setup = { entries: entries.slice(0, maxPlayers(teams, mode, entries)), teams, values: { ...fieldDefaults(mode), ...(saved?.values ?? {}) }, more: false,
       teamNames: Array.isArray(saved?.teamNames) ? saved.teamNames : lastNames.map((n, i) => (n === TEAM_NAMES[i] ? "" : n)) };
     S.setups.set(mode.form_id, setup);
   }
@@ -169,7 +169,9 @@ function renderSetup(form) {
   const focusKey = document.activeElement?.dataset?.focus;
   const { entries, values } = setup;
   const teams = setup.teams;
-  const limit = maxPlayers(teams);
+  const limit = maxPlayers(teams, mode, entries);
+  const modeLimit = maxPlayers(teams, mode);
+  const botsOk = entries.length < MAX_BOT_PLAYERS || teams;
   const problem = setupProblem(mode, setup);
   const usedTeams = teams ? [...new Set(entries.map((e) => e.team ?? 0))].sort() : [];
   const used = new Set(entries.filter((e) => e.kind === "profile").map((e) => e.id));
@@ -182,7 +184,7 @@ function renderSetup(form) {
   setHTML(view, `<div class="page" data-setup="${esc(mode.form_id)}">${head(mode.name)}
     <section class="card tldr" aria-label="Kurzregel">${ico("info")}<div><b>Kurzregel</b><p id="tldr">${esc(modeTldr(mode, values))}</p>
       ${mode.help_sections?.length ? `<details><summary>Ganze Regel</summary>${rulesMarkup(modeRules(mode, values))}</details>` : ""}</div></section>
-    <section class="card" aria-labelledby="sp"><h2 id="sp">Spieler <span class="dim">(${min === limit ? min : `${min} bis ${limit}`})</span></h2>
+    <section class="card" aria-labelledby="sp"><h2 id="sp">Spieler <span class="dim">(${min === modeLimit ? min : `${min} bis ${modeLimit}`})</span></h2>
       ${mode.teams !== false ? `<div class="seg mb" role="group" aria-label="Spielform"><button type="button" data-act="teams" data-val="0" aria-pressed="${!teams}">Einzeln</button><button type="button" data-act="teams" data-val="1" aria-pressed="${teams}">Teams</button></div>` : ""}
       <ol class="rows" id="lineup">${entries.map((e, i) => `<li class="row" data-i="${i}"><span class="n">${i + 1}</span>
         ${e.kind === "guest" ? `<input class="input" data-guest="${i}" data-focus="g${i}" value="${esc(e.name ?? "")}" placeholder="Name des Gasts" aria-label="Name von Gast ${i + 1}" maxlength="64">`
@@ -194,8 +196,8 @@ function renderSetup(form) {
         <button type="button" class="btn ghost" data-act="rm" data-i="${i}" aria-label="${esc(entryLabel(e, S.profiles))} entfernen">${ico("x")}</button></li>`).join("")}</ol>
       ${entries.length < limit ? `<div class="chips" id="add">${free.map((p) => `<button type="button" class="chip" data-act="add-profile" data-id="${esc(p.profile_id)}" data-focus="p${esc(p.profile_id)}">+ ${esc(p.name)}</button>`).join("")}
         <button type="button" class="chip" data-act="add-guest" data-focus="guest">+ Gast</button>
-        ${mode.bots ? `<select class="input" data-add="bot" aria-label="Bot hinzufügen"><option value="">+ Bot …</option>${BOT_LEVELS.map((l) => `<option value="${l}">Bot ${l}</option>`).join("")}</select>` : ""}
-        ${ghostOk && S.profiles.size ? `<select class="input" data-add="ghost" aria-label="Ghost hinzufügen"><option value="">+ Ghost …</option>${[...S.profiles.values()].map((p) => `<option value="${esc(p.profile_id)}">Ghost von ${esc(p.name)}</option>`).join("")}</select>` : ""}</div>` : ""}
+        ${mode.bots && botsOk ? `<select class="input" data-add="bot" aria-label="Bot hinzufügen"><option value="">+ Bot …</option>${BOT_LEVELS.map((l) => `<option value="${l}">Bot ${l}</option>`).join("")}</select>` : ""}
+        ${ghostOk && botsOk && S.profiles.size ? `<select class="input" data-add="ghost" aria-label="Ghost hinzufügen"><option value="">+ Ghost …</option>${[...S.profiles.values()].map((p) => `<option value="${esc(p.profile_id)}">Ghost von ${esc(p.name)}</option>`).join("")}</select>` : ""}</div>` : ""}
       ${teams ? `<div class="teamnames" aria-label="Teamnamen">${usedTeams.map((k) => `<label class="opt"><span>Name ${esc(TEAM_NAMES[k])}</span>
         <input class="input" data-teamname="${k}" data-focus="n${k}" value="${esc(setup.teamNames?.[k] ?? "")}" placeholder="${esc(TEAM_NAMES[k])}" maxlength="64"></label>`).join("")}</div>` : ""}
       <p class="dim mt">${teams ? "Teams werfen abwechselnd, im Team wechseln sich die Spieler ab. Bis 4 Teams zu je 2 Spielern."
@@ -294,7 +296,7 @@ function setupAction(act, node) {
   if (act === "teams") {
     setup.teams = node.dataset.val === "1";
     if (setup.teams) setup.entries.forEach((e, k) => { e.team ??= k % 2; });
-    else setup.entries = setup.entries.slice(0, MAX_PLAYERS);
+    else setup.entries = setup.entries.slice(0, maxPlayers(false, mode, setup.entries));
   }
   if (act === "start") {
     saveSetup(mode, setup);

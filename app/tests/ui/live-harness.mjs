@@ -8,6 +8,7 @@ import * as correction from "../../src/localdarts/server/static/correction.js";
 import * as profiles from "../../src/localdarts/server/static/profiles_ui.js";
 import * as modes from "../../src/localdarts/server/static/modes/index.js";
 import * as tournaments from "../../src/localdarts/server/static/tournaments.js";
+import { cricketMarks } from "../../src/localdarts/server/static/neu/model.js";
 
 class Element {
   constructor(tag = "div") {
@@ -118,9 +119,10 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/profiles_ui\.js["'];?/m, "const $1 = profiles;");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/modes\/index\.js["'];?/m, "const $1 = modes;");
   source = source.replace(/^import\s+(\{[^}]+\})\s+from\s+["']\.\/tournaments\.js["'];?/m, "const $1 = tournaments;");
+  source = source.replace(/^import\s+\{ cricketMarks \}\s+from\s+["']\.\/neu\/model\.js["'];?/m, "");
   const search = `?match=m1${requestTimeoutMs === null ? "" : `&request_timeout_ms=${requestTimeoutMs}`}`;
   const context = {
-    logic, board, correction, profiles, modes, tournaments, document,
+    logic, board, correction, profiles, modes, tournaments, cricketMarks, document,
     location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
     window: { scrollTo() {} },
     URL, URLSearchParams, AbortController, WebSocket: Socket,

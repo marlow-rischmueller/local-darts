@@ -4,7 +4,7 @@ Regelversion `cricket-random-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-
 
 ## Ablauf und Optionen
 
-- Zwei bis vier Einzelspieler werfen reihum. Eine Aufnahme umfasst bis zu drei Darts. Sie endet beim bestätigten Ziehen oder mit „Nächster Spieler“. Auch eine leere Aufnahme zählt zur Runde. Teams und Bots sind ausgeschlossen.
+- Zwei bis 100 Einzelspieler werfen reihum. Eine Aufnahme umfasst bis zu drei Darts. Sie endet beim bestätigten Ziehen oder mit „Nächster Spieler“. Auch eine leere Aufnahme zählt zur Runde. Teams und Bots sind ausgeschlossen.
 - Standardmäßig gehören sechs verschiedene Zahlen von 1 bis 20 und Bull zum Zielset. Die Anzahl ist von 3 bis 10 einstellbar. Die Option „Bull als Ziel“ bietet „Ohne Bull“ (`include_bull=0`) und „Mit Bull“ (`include_bull=1`). Bull wird zusätzlich zu den Zahlen aufgenommen.
 - Die gespeicherte Match-ID bestimmt die Auswahl. Bei gleichem Match und gleichen Optionen ergibt sich beim Wiederherstellen und bei der Wiedergabe dasselbe Zielset. Alle Spieler haben dieselben Ziele, die ab Spielbeginn auf ihren Karten mit Marks und Punktzahl angezeigt werden.
 

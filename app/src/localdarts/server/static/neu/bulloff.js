@@ -26,7 +26,7 @@ export function bullOffDialog(participants) {
       if (s.phase === "choose") {
         prompt = "Wie wollt ihr ausbullen? Jeder wirft einen Dart auf das Bull.";
         buttons = btn("method", "Nach Treffer", { id: "hit" }) + btn("method", "Nach Abstand", { id: "distance" })
-          + btn("camera", "Mit Kamera messen", { disabled: participants.size < 2 });
+          + btn("camera", "Mit Kamera messen", { disabled: participants.size < 2 || participants.size > 4 });
       } else if (s.phase === "hit") {
         const id = bullNextHit(s);
         prompt = `Treffer für ${name(id)}`;

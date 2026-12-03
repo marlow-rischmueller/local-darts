@@ -5,7 +5,10 @@ import { createProfileStatsUI } from "./profile_stats_ui.js";
 import { modeLabel } from "./modes/index.js";
 import { legacySummary, readLegacyRules, writeLegacyRules } from "./modes/x01.js";
 
-const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
+// F3.11 C: Plätze 1–4 stehen fest im Formular, weitere entstehen über „Spieler hinzufügen“ bis zur Modus-Höchstzahl.
+const FIXED_SLOTS = 4;
+const TEAM_SLOTS = 8;
+const BOT_SLOTS = 4;
 const TEAM_KEYS = ["A", "B", "C", "D"];
 const DEFAULT_TEAMS = ["A", "B", "A", "B", "C", "D", "C", "D"];
 const forms = new WeakMap();
@@ -173,7 +176,83 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   const choice = (i) => field(startForm, `profile${i}`);
   const guest = (i) => field(startForm, `p${i}`);
   const teamChoice = (i) => field(startForm, `team${i}`);
-  const availableSlots = () => teamMode.checked ? SLOTS : SLOTS.slice(0, 4);
+  let slotCount = FIXED_SLOTS;
+  const allSlots = () => Array.from({ length: slotCount }, (_, i) => i + 1);
+  const availableSlots = () => allSlots().slice(0, slotLimit());
+  // Gleiche Grenze wie der Server (game/config.py lineup_limit): Teams 8, mit Bot/Ghost 4, sonst max_players.
+  function slotLimit() {
+    if (teamMode.checked) return TEAM_SLOTS;
+    const limit = Number.isInteger(selectedMode()?.max_players) ? selectedMode().max_players : FIXED_SLOTS;
+    const bots = allSlots().some((i) => /^(bot|ghost):/.test(choice(i).value));
+    return bots ? Math.min(limit, BOT_SLOTS) : limit;
+  }
+
+  function slotNode(i) {
+    const box = el("div", "player-choice");
+    box.id = `player-choice-${i}`;
+    const label = el("label", "", `Spieler ${i} `);
+    const select = el("select");
+    select.name = `profile${i}`;
+    select.setAttribute("aria-describedby", `profile-error-${i}`);
+    select.append(option(el, "", "Gast"));
+    label.append(select);
+    const error = el("p", "profile-error");
+    error.id = `profile-error-${i}`;
+    error.setAttribute("role", "status");
+    error.hidden = true;
+    const input = el("input");
+    Object.assign(input, { name: `p${i}`, type: "text", maxLength: 64, placeholder: "Gastname" });
+    input.setAttribute("aria-label", `Gastname für Spieler ${i}`);
+    input.setAttribute("aria-describedby", `profile-error-${i}`);
+    const team = el("label", "", "Team ");
+    team.id = `team-choice-${i}`;
+    team.hidden = !teamMode.checked;
+    const teamSelect = el("select");
+    teamSelect.name = `team${i}`;
+    teamSelect.setAttribute("aria-label", `Team für Spieler ${i}`);
+    team.append(teamSelect);
+    const remove = el("button", "", "Entfernen");
+    remove.type = "button";
+    remove.id = `remove-player-${i}`;
+    remove.dataset.removePlayer = String(i);
+    remove.setAttribute("aria-label", `Spieler ${i} entfernen`);
+    box.append(label, error, input, team, remove);
+    return box;
+  }
+
+  // Formularplätze auf n bringen (mindestens 4); neue Plätze erhalten Profil-, Bot- und Teamauswahl.
+  function setSlotCount(n) {
+    const target = Math.max(FIXED_SLOTS, n);
+    if (target === slotCount) return;
+    const values = allSlots().map((i) => choice(i).value);
+    while (slotCount > target) {
+      $(`player-choice-${slotCount}`).remove();
+      savedGuests.delete(slotCount);
+      slotCount -= 1;
+    }
+    const anchor = $("lineup-add");
+    while (slotCount < target) {
+      slotCount += 1;
+      anchor.before(slotNode(slotCount));
+      values.push("");
+    }
+    showTeamSelects();
+    refreshChoices(values.slice(0, slotCount));
+  }
+
+  // Platz entfernen: nachfolgende Plätze rücken auf, der letzte Platz entfällt.
+  function removeSlot(slot) {
+    const values = allSlots().map((i) => choice(i).value);
+    for (let i = slot; i < slotCount; i++) {
+      guest(i).value = guest(i + 1).value;
+      teamChoice(i).value = teamChoice(i + 1).value;
+      if (savedGuests.has(i + 1)) savedGuests.set(i, savedGuests.get(i + 1)); else savedGuests.delete(i);
+    }
+    values.splice(slot - 1, 1);
+    values.push("");
+    refreshChoices(values);
+    setSlotCount(slotCount - 1);
+  }
   const editNotice = (message) => show($("profiles-msg"), message);
   const startNotice = (message) => {
     show($("start-msg"), message);
@@ -249,13 +328,32 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
 
   function syncChoices() {
     if (teamMode.checked && !teamChoice(1).value) showTeamChoices();
-    for (const i of SLOTS) {
+    if (teamMode.checked && slotCount < TEAM_SLOTS) return setSlotCount(TEAM_SLOTS);
+    const limit = slotLimit();
+    let hiddenPlayers = 0;
+    for (const i of allSlots()) {
+      const hidden = i > limit;
       guest(i).hidden = Boolean(choice(i).value);
       $(`team-choice-${i}`).hidden = !teamMode.checked;
-      if (i > 4) $(`player-choice-${i}`).hidden = !teamMode.checked;
+      if (i > FIXED_SLOTS) {
+        const row = $(`player-choice-${i}`);
+        row.hidden = hidden;
+        guest(i).disabled = choice(i).disabled = teamChoice(i).disabled = hidden;
+        const remove = $(`remove-player-${i}`);
+        remove.hidden = teamMode.checked;
+        remove.disabled = hidden;
+        if (hidden && selectedPlace(i)) hiddenPlayers += 1;
+      }
     }
     const minimum = selectedMode()?.minimum_players ?? 1;
-    $("lineup-legend").textContent = teamMode.checked ? "2–4 Teams mit je 1–2 Spielern" : `Spieler (${minimum} bis 4)`;
+    const maximum = Number.isInteger(selectedMode()?.max_players) ? selectedMode().max_players : FIXED_SLOTS;
+    $("lineup-legend").textContent = teamMode.checked ? "2–4 Teams mit je 1–2 Spielern"
+      : `Spieler (${minimum === maximum ? minimum : `${minimum} bis ${maximum}`})`;
+    const reason = teamMode.checked ? "Teams erlauben" : limit < maximum
+      ? "Partien mit Bot oder Ghost erlauben" : "Dieser Modus erlaubt";
+    show($("lineup-hidden"), hiddenPlayers ? `${hiddenPlayers} Spieler ausgeblendet – ${reason} höchstens ${limit} Spieler.` : "");
+    $("lineup-add").hidden = teamMode.checked;
+    $("add-player").disabled = startBusy || slotCount >= limit;
     const preferred = availableSlots().some((i) => profiles.get(choice(i).value)?.archived === false);
     $("start-play").disabled = startBusy;
     $("start-last").disabled = startBusy;
@@ -273,11 +371,22 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
       usedNames.add(name);
       return name;
     });
-    for (const [index, slot] of SLOTS.entries()) {
+    for (const [index, slot] of allSlots().entries()) {
       const select = teamChoice(slot);
       const membership = teams.findIndex((team) => team.players.includes(players[index]));
       select.replaceChildren(...TEAM_KEYS.map((key, i) => option(el, key, teamNames[i])));
-      select.value = TEAM_KEYS[membership] ?? DEFAULT_TEAMS[index];
+      select.value = TEAM_KEYS[membership] ?? DEFAULT_TEAMS[index % DEFAULT_TEAMS.length];
+      syncSegments(select, true);
+    }
+  }
+
+  // Teamauswahl für neu angelegte Plätze nachtragen, ohne bestehende Zuordnungen zu ändern.
+  function showTeamSelects() {
+    for (const [index, slot] of allSlots().entries()) {
+      const select = teamChoice(slot);
+      if (select.options.length) continue;
+      select.replaceChildren(...TEAM_KEYS.map((key, i) => option(el, key, teamNames[i])));
+      select.value = DEFAULT_TEAMS[index % DEFAULT_TEAMS.length];
       syncSegments(select, true);
     }
   }
@@ -295,13 +404,13 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     show($(`profile-error-${slot}`), message);
   }
 
-  function refreshChoices(values = SLOTS.map((i) => choice(i).value)) {
+  function refreshChoices(values = allSlots().map((i) => choice(i).value)) {
     const botsAllowed = selectedMode()?.bots !== false;
     const ghostsAllowed = field(startForm, "rules_version").value === "x01-v1";
     const active = [...profiles.values()].filter((row) => !row.archived)
       .sort((a, b) => a.name.localeCompare(b.name, "de"));
     const activeIds = new Set(active.map((row) => row.profile_id));
-    for (const [index, i] of SLOTS.entries()) {
+    for (const [index, i] of allSlots().entries()) {
       const select = choice(i);
       const value = values[index];
       const options = [option(el, "", "Gast"), ...active.map((row) => option(el, row.profile_id, row.name))];
@@ -311,7 +420,8 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
       }
       if (botsAllowed) {
         const bots = el("optgroup");
-        bots.label = "Bot hinzufügen";
+        bots.disabled = i > BOT_SLOTS;
+        bots.label = bots.disabled ? "Bot und Ghost auf Platz 1 bis 4 verfügbar" : "Bot hinzufügen";
         const botOptions = BOT_LEVELS.map((level) => option(el, `bot:${level}`, `Bot ${level}`));
         if (ghostsAllowed) {
           botOptions.push(...active.map((row) => option(el, `ghost:${row.profile_id}`, `Ghost von ${row.name}`)));
@@ -522,16 +632,17 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
       return id ? { slot, profile_id: id } : { slot, guest_name: name };
     });
     teamMode.checked = Boolean(config.teams);
+    setSlotCount(config.teams ? TEAM_SLOTS : places.length);
     showTeamChoices(config.teams, config.players);
     savedGuests.clear();
-    for (const [index, slot] of SLOTS.entries()) {
+    for (const [index, slot] of allSlots().entries()) {
       const name = places[index]?.guest_name;
       guest(slot).value = name ?? "";
       if (name !== undefined) savedGuests.set(slot, name);
     }
     writeRules(startForm, config);
     syncRuleOptions(startForm);
-    refreshChoices(SLOTS.map((_, index) => {
+    refreshChoices(allSlots().map((_, index) => {
       const place = places[index];
       if (place?.ghost_profile_id) return `ghost:${place.ghost_profile_id}`;
       return place?.bot_level ? `bot:${place.bot_level}` : place?.profile_id ?? "";
@@ -621,12 +732,13 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     const { lineup, teams } = setup.body;
     const players = new Map(lineup.map((place) => [place.slot, place]));
     savedGuests.clear();
-    for (const slot of SLOTS) guest(slot).value = players.get(slot)?.guest_name ?? "";
     teamMode.checked = Boolean(teams);
-    showTeamChoices(teams, SLOTS);
+    setSlotCount(teams ? TEAM_SLOTS : Math.max(...players.keys()));
+    for (const slot of allSlots()) guest(slot).value = players.get(slot)?.guest_name ?? "";
+    showTeamChoices(teams, allSlots());
     writeRules(startForm, setup.formRules);
     orderMethods.set(orderMode(), "bull");
-    refreshChoices(SLOTS.map((slot) => {
+    refreshChoices(allSlots().map((slot) => {
       const place = players.get(slot);
       if (place?.ghost_profile_id) return `ghost:${place.ghost_profile_id}`;
       return place?.bot_level ? `bot:${place.bot_level}` : place?.profile_id ?? "";
@@ -639,7 +751,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     $("overview-last").disabled = true;
     syncChoices();
     startNotice("");
-    for (const slot of SLOTS) showSlotError(slot);
+    for (const slot of allSlots()) showSlotError(slot);
     let cancelled = false;
     try {
       let rules = mode === "preferred" ? {} : readRules(startForm);
@@ -767,11 +879,11 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
         refreshChoices();
         startNotice("");
       }
-      if (event.target === teamMode || SLOTS.some((i) => event.target === teamChoice(i))) {
+      if (event.target === teamMode || allSlots().some((i) => event.target === teamChoice(i))) {
         startNotice("");
         syncChoices();
       }
-      const slot = SLOTS.find((i) => event.target === choice(i));
+      const slot = allSlots().find((i) => event.target === choice(i));
       if (slot) {
         savedGuests.delete(slot);
         showSlotError(slot);
@@ -780,17 +892,30 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
       }
     });
     startForm.addEventListener("input", (event) => {
-      const slot = SLOTS.find((i) => event.target === guest(i));
+      const slot = allSlots().find((i) => event.target === guest(i));
       if (slot) {
         savedGuests.delete(slot);
         showSlotError(slot);
         syncOrderChoices();
       }
     });
+    $("add-player").addEventListener("click", () => {
+      if (slotCount >= slotLimit()) return;
+      setSlotCount(slotCount + 1);
+      guest(slotCount).hidden = false;
+      guest(slotCount).focus();
+    });
+    startForm.addEventListener("click", (event) => {
+      const slot = Number(event.target.closest?.("[data-remove-player]")?.dataset.removePlayer);
+      if (slot > FIXED_SLOTS && availableSlots().includes(slot)) {
+        removeSlot(slot);
+        startNotice("");
+      }
+    });
     $("start-last").addEventListener("click", () => start("last"));
     $("overview-last").addEventListener("click", async () => {
       await start("last");
-      if (!$("overview").hidden && SLOTS.some((slot) => !$("profile-error-" + slot).hidden)) {
+      if (!$("overview").hidden && allSlots().some((slot) => !$("profile-error-" + slot).hidden)) {
         $("new-game").click();
       }
     });

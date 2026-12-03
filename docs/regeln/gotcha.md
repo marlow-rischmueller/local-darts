@@ -4,7 +4,7 @@ Freigegeben durch den Nutzer am 02.12.2026 (E-133).
 
 ## Ablauf und Wertung
 
-- Zwei bis vier Einzelspieler werfen reihum bis zu drei Darts. Teams und Bots sind ausgeschlossen.
+- Zwei bis 100 Einzelspieler werfen reihum bis zu drei Darts. Teams und Bots sind ausgeschlossen.
 - Alle beginnen mit 0 Punkten. Das genaue Ziel sind **301 Punkte**. Einstellbar sind **101–501 Punkte**.
 - Die Feldwerte werden Dart für Dart addiert. Single Bull zählt 25, Bull zählt 50, MISS zählt 0.
 - Erreicht der Werfer mit einem Treffer genau den aktuellen Punktestand eines oder mehrerer Gegner,
