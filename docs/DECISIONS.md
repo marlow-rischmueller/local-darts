@@ -928,7 +928,9 @@ Startwert 3 wird mit Double- oder Master-In und Double- oder Master-Out abgelehn
 (Ausnahme Master/Master: T1). Durchrechnung 2–100001: einziger solcher Wert. Verworfen: Bot-Sonderlogik/Endlosschutz – Ablehnung ist einfacher und
 für Menschen ebenso nötig. Ghost-Gegner nur bis Startwert 3600 (60-Dart-Grenze je Quell-Leg), als Restrisiko dokumentiert.
 
-### E-139 Spieler- und Teilnehmergrenzen gesenkt (03.12.2026, Nutzer)
-Höchstens **20 Spieler je Partie** (alle Modi; Killer bleibt 20; Bot/Ghost 4, Teams 4×2 unverändert) und **32 Turnierteilnehmer** (Minimum 3).
-Ersetzt die 100er-Grenze aus E-129/D1. Grund: 100 war nur Eingabeschutz; an einer Scheibe unrealistisch (100 TN ≈ 450 Partien), verursachte Leistungs-
-und Prüfaufwand (kalter Turnier-Cache 23 s > UI-Timeout 8 s). Verworfen: 100 beibehalten. Grenzen zentral, später einfach anhebbar.
+### E-139 Teilnehmergrenze 16 überall, nur ein Board (03.12.2026, Nutzer)
+Höchstens **16 Spieler je Partie in allen Modi (auch Killer, ersetzt 20)** und **16 Turnierteilnehmer** (Minimum 3); Bot/Ghost 4 und Teams 4×2 bleiben.
+Ersetzt die 100er-Grenzen aus E-129/D1. Grund: Nutzer erwartet höchstens ~10 Personen; Turnierbaum passt ohne Scrollen auf den Hochkant-TV
+(4 Runden), kalter Turnier-Cache unkritisch. Zwischenstand 20/32 (17:40) verworfen. Testaufwand sinkt kaum (Turnierlogik wird modular mit
+gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleiner.
+**Mehrere Boards verworfen** (Nutzer): Die Software betreut genau ein Board mit einem Kamerasatz; Idee aus F3.11 „Ideen für später“ gestrichen.

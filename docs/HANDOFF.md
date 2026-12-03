@@ -657,3 +657,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Node 603. Merge erst mit Grenzen-Paket. Nutzer erwägt 16 statt 20/32 (Frage offen 17:50; Killer 16 oder 20?) → Prompt `.local/prompts/lim-impl-1.md`
   vor Start anpassen.
 - **D1 gemergt `8fa9092`** (inkl. Testanpassung v1-DB/Ausbullen). Edge Turnierbaukasten grün. Worktree `d1` bleibt für Grenzen-Paket bis Nutzerantwort.
+- **E-139 final (Nutzer 17:55): 16 überall** (Partie inkl. Killer, Turnier), mehrere Boards verworfen. Codex Grenzen-Paket in Worktree `lim`
+  (`feature/grenzen-16`), Prompt `.local/prompts/lim-impl-1.md`. Danach D1+ → D2 Swiss → D3 Double Elimination.
