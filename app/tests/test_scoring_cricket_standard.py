@@ -114,7 +114,7 @@ def test_cricket_preview_description(client, mode):
     assert response.status_code == 200
     modes = {row["rules_version"]: row for row in response.json()["modes"]}
     spec = modes[mode]
-    assert spec["status"] == "vorschau" and spec["teams"] is False and spec["bots"] is False
+    assert spec["status"] == "freigegeben" and spec["teams"] is False and spec["bots"] is False
     assert spec["minimum_players"] == 2
     assert len({modes[version]["form_id"] for version in CRICKET_MODES}) == len(CRICKET_MODES)
     assert spec["fields"] == ([{

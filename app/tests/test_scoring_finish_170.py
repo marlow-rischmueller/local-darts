@@ -57,7 +57,7 @@ def test_one_visit_always_ends_attempt(segments, kind, rest):
 @pytest.mark.parametrize("mode", CHECKOUT_MODES)
 def test_api_describes_preview_and_attempts(client, mode):
     spec = next(row for row in client.get("/api/modes").json()["modes"] if row["rules_version"] == mode)
-    assert (spec["status"], spec["teams"], spec["bots"]) == ("vorschau", False, False)
+    assert (spec["status"], spec["teams"], spec["bots"]) == ("freigegeben", False, False)
     assert len(spec["fields"]) == 1
     field = spec["fields"][0]
     assert (field["name"], field["default"], field["minimum"], field["maximum"]) == ("attempts", 10, 1, 50)

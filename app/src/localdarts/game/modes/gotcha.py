@@ -150,7 +150,7 @@ class _RaceSpec(ModeSpec):
 
 def _spec(form_id: str, name: str, *, rollback: bool, reset_rule: str, example: str) -> ModeSpec:
     return _RaceSpec(
-        rules_version=f"{form_id}-v1", name=name, status="vorschau",
+        rules_version=f"{form_id}-v1", name=name, status="freigegeben",
         fields=(ConfigField("target_score", "Zielpunktzahl", 301, minimum=101, maximum=501),),
         teams=False, bots=False, rules=partial(GotchaRules, reset_to_visit_start=rollback),
         statistics=match_statistics, statistics_rows=statistics_rows, form_id=form_id, summary=("target_score",),

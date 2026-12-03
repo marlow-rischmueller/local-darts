@@ -1,6 +1,6 @@
 # Segmenttraining (Vorschlag, F3.10b1)
 
-Regelversion `segment-training-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Segmenttraining (Vorschau)“.
+Regelversion `segment-training-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Segmenttraining“.
 Für diesen Modus gilt dieses Blatt anstelle des Abschnitts im [Trainingsblatt](training.md).
 
 ## Ablauf und Wertung
