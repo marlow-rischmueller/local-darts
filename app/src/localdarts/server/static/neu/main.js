@@ -367,7 +367,7 @@ function route() {
   if (page === "spiel") return loadModes().then(() => { if (S.route.page === "spiel") game.enter(id); });
   if (page === "sieg") return done(renderWin(id));
   if (page === "profile") return done(renderProfiles(view, id, sub, { loadModes }));
-  if (page === "system") return done(system.render(id));
+  if (page === "system") return done(system.render(id, sub));
   if (page === "turnier") return done(tournaments.render(id));
 }
 
