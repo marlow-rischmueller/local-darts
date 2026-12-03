@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from contextlib import closing
+from datetime import datetime, timezone
 from itertools import combinations
 from time import perf_counter
 
@@ -10,8 +11,9 @@ import pytest
 
 from localdarts.game import ManualNext, Match, MatchConfig, MatchStatus, RecordDart, Source, parse_segment
 from localdarts.game.modes.registry import mode_for
-from localdarts.storage import EventStore, StorageError, create_backup, verify_backup
+from localdarts.storage import BackupError, EventStore, StorageError, create_backup, restore_backup, verify_backup
 from localdarts.storage import backup, store as storage, tournaments
+from test_backup import refresh_checksum
 from test_profiles import finish, profile
 from test_tournaments import FINISH_VISITS, ROOT, detail, lineup, start, start_request
 from test_server_support import (  # noqa: F401
@@ -243,8 +245,6 @@ def test_restart_abort_and_retry_mid_phase(tmp_path, clock):
 
 
 def test_phase_log_is_append_only_and_backup_keeps_parties(client, tmp_path):
-    from datetime import datetime, timezone
-
     tournament = build(client, 3, phase())
     mid = start(client, tournament)
     win_leg(client, mid)
@@ -260,6 +260,29 @@ def test_phase_log_is_append_only_and_backup_keeps_parties(client, tmp_path):
     saved = create_backup(db, tmp_path / "backups", now=datetime(2026, 12, 3, tzinfo=timezone.utc))
     verified = verify_backup(saved.path)
     assert verified.ok and verified.schema_version == 5
+
+
+@pytest.mark.parametrize(("field", "value"), [("pair_id", 9999), ("pair_id", 2), ("match_id", "fehlt")])
+def test_backup_and_restore_reject_invalid_phase_pairing(client, tmp_path, field, value):
+    tournament = build(client, 3, phase())
+    mid = start(client, tournament)
+    win_leg(client, mid)
+    saved = create_backup(tmp_path / "localdarts.db", tmp_path / "backups",
+                          now=datetime(2026, 12, 3, tzinfo=timezone.utc))
+    with closing(sqlite3.connect(saved.path / "localdarts.db")) as conn, conn:
+        trigger, = conn.execute("SELECT sql FROM sqlite_master WHERE name='tournament_phase_log_no_update'").fetchone()
+        conn.execute("DROP TRIGGER tournament_phase_log_no_update")
+        conn.execute(f"UPDATE tournament_phase_log SET {field}=? WHERE match_id=?", (value, mid))
+        conn.execute(trigger)
+    refresh_checksum(saved.path, "localdarts.db")
+
+    verdict = verify_backup(saved.path)
+    assert not verdict.ok
+    assert any(tournament["tournament_id"] in problem for problem in verdict.problems)
+    target = tmp_path / "restored"
+    with pytest.raises(BackupError, match=tournament["tournament_id"]):
+        restore_backup(saved.path, target)
+    assert not target.exists()
 
 
 def test_seeded_setup_is_deterministic(client):
