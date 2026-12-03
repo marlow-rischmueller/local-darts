@@ -16,7 +16,7 @@ from localdarts.profile_fields import validate_profile_id
 from localdarts.storage import CorruptDatabaseError, EventStore
 from localdarts.storage.tournament_phases import overview as phase_overview
 from localdarts.storage.tournaments import (
-    SEED_LIMIT, normalize_guest_name, rule_data, valid_best_of, validate_phase_rules, validate_phases,
+    SEED_LIMIT, normalize_guest_name, rule_data, valid_best_of, validate_phase_rules, validate_phases, validate_swiss,
 )
 
 from .schemas import BullOffResult, _Body, _guest_name
@@ -56,7 +56,22 @@ class Groups(PhaseOptions):
     advance: Annotated[int, Field(ge=1, le=16)] = 1
 
 
-Phase = Annotated[Knockout | Groups, Field(discriminator="kind")]
+class Swiss(PhaseOptions):
+    kind: Literal["swiss"]
+    first_round: Literal["random", "seeded"] = "random"
+    draw_seed: Annotated[int, Field(ge=0, lt=SEED_LIMIT)] | None = None
+    win_target: Annotated[int, Field(ge=1, le=16)] | None = None
+    loss_limit: Annotated[int, Field(ge=1, le=16)] | None = None
+    record_best_of: dict[str, int] = Field(default_factory=dict)
+
+    def options(self, *, draw_seed=0):
+        data = self.model_dump(exclude_none=True)
+        if self.first_round == "random" and self.draw_seed is None:
+            data["draw_seed"] = draw_seed
+        return data
+
+
+Phase = Annotated[Knockout | Groups | Swiss, Field(discriminator="kind")]
 Seeding = Literal["input", "random", "profile_average"]
 
 
@@ -98,13 +113,19 @@ class NewTournament(_Body):
     def rule_data(self) -> dict:
         return rule_data(self.rules or {})
 
-    def phase_data(self) -> list[dict] | None:
+    def phase_data(self, *, create=False) -> list[dict] | None:
         if self.phases is None:
             return None
         count = len(self.participants)
         phases = []
         for phase in self.phases:
-            data = phase.model_dump(exclude_none=True) | {"rules": rule_data(phase.rules)}
+            if isinstance(phase, Swiss):
+                seed = (secrets.randbelow(SEED_LIMIT)
+                        if create and phase.first_round == "random" and phase.draw_seed is None else 0)
+                data = phase.options(draw_seed=seed)
+            else:
+                data = phase.model_dump(exclude_none=True)
+            data["rules"] = rule_data(phase.rules)
             if "starter" not in phase.model_fields_set:
                 del data["starter"]
             if isinstance(phase, Groups):
@@ -143,7 +164,7 @@ class TemplateGroups(Groups):
 
 class TournamentTemplate(TemplateName):
     seeding: Seeding = "input"
-    phases: Annotated[list[Annotated[Knockout | TemplateGroups, Field(discriminator="kind")]], Field(min_length=1)]
+    phases: Annotated[list[Annotated[Knockout | TemplateGroups | Swiss, Field(discriminator="kind")]], Field(min_length=1)]
 
     @model_validator(mode="after")
     def validate_phases(self):
@@ -170,6 +191,11 @@ class TournamentTemplate(TemplateName):
                 counts = next_counts if index == len(self.phases) - 1 else next_counts - {1}
                 if not counts:
                     raise ValueError("Gruppenaufteilung passt zu keiner möglichen Teilnehmerzahl")
+            elif isinstance(phase, Swiss):
+                counts = {count for count in counts if count >= 3}
+                if not counts:
+                    raise ValueError("Swiss benötigt mindestens drei Teilnehmer")
+                validate_swiss(phase.options(), max(counts))
             elif index != len(self.phases) - 1 or any(
                 key not in ("1", "2", "3", "4") or not valid_best_of(value)
                 for key, value in phase.round_best_of.items()

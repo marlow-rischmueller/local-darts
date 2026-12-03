@@ -227,6 +227,23 @@ def validate_phase_rules(phase, starts=()) -> None:
             raise ValueError("In Turnierphasen bestimmt Best of die Anzahl der Legs")
 
 
+def validate_swiss(phase, count):
+    from .swiss import default_target
+
+    wins = phase.get("win_target", default_target(count))
+    losses = phase.get("loss_limit", default_target(count))
+    if any(type(n) is not int or not 1 <= n <= 16 for n in (wins, losses)):
+        raise ValueError("Swiss benötigt 1 bis 16 Siege und Niederlagen als Grenzen")
+    draw = phase["first_round"]
+    seed = phase.get("draw_seed")
+    if not ((draw == "random" and type(seed) is int and 0 <= seed < SEED_LIMIT)
+            or (draw == "seeded" and "draw_seed" not in phase)):
+        raise ValueError("Ungültige Auslosung für die erste Swiss-Runde")
+    allowed = {f"{w}-{l}" for w in range(wins) for l in range(losses)}
+    if any(key not in allowed or not valid_best_of(value) for key, value in phase["record_best_of"].items()):
+        raise ValueError("Ungültiges Best of für diese Swiss-Bilanz")
+
+
 def validate_phases(phases, count, starts) -> None:
     if not phases:
         raise ValueError("Mindestens eine Phase ist erforderlich")
@@ -254,6 +271,11 @@ def validate_phases(phases, count, starts) -> None:
             count = groups * advance
             if count < 2 and index < len(phases) - 1:
                 raise ValueError("Mindestens zwei Spieler müssen in die nächste Phase weiterkommen")
+        elif phase["kind"] == "swiss":
+            if count < 3:
+                raise ValueError("Swiss benötigt mindestens drei Teilnehmer")
+            validate_swiss(phase, count)
+            # Die genaue Anzahl der Weiterkommenden steht erst später fest.
         else:
             raise ValueError("Unbekannte Turnierphase")
 
