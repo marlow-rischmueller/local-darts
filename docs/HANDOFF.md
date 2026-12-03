@@ -664,3 +664,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Bericht `.local/berichte/Zwischenbericht-2026-12-03-abend.html`. Nächstes: D1+ (inkl. Gruppengröße, Nutzer).
 - D1+ impl Codex `01a23cf2-663a-7d02-951b-fa6eeff333cb` (Punkte 1–4: Empfehlungen, Snake, Erklärungen, Platz 3, Abschlusstabelle, Aufgabe/Nichtantritt;
   Schema 6). Offen: Anwurf je Partie, Vorlagen → D1+b. Review 1 läuft.
+- D1+ Review 1 `01a23d03-9a64-7a82-a0b5-d6f9ddda8721`: **FREIGABE** (gering: Regeltext Aufgabe bei Serie → Manager korrigiert). Merge **`4494271`**.
+  Volle App-Suite läuft (`.local/verify-d1plus/`). Nächstes: D1+b (Anwurf je Partie, Vorlagen), dann D2.
