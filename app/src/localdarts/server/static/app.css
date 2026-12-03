@@ -724,3 +724,9 @@ details[open] > summary { padding-inline: 0; }
 .players.compact .rest { grid-row: auto; grid-column: auto; font-size: 1.6em; line-height: 1.2; }
 .players.compact .legs { grid-row: auto; text-align: right; }
 .players.compact .checkout { font-size: 1em; }
+/* F3.11 C: ab 5 Spielern – aktiver Spieler groß, die nächsten zwei sichtbar, übrige scrollbar (Wurfreihenfolge). */
+.players.many { grid-template-columns: minmax(0, 1fr) !important; }
+.players.many > .card.active .rest { font-size: 2.6em; }
+.players.many .next-players, .players.many .remaining-players { display: grid; gap: var(--space-half); min-width: 0; }
+.players.many .remaining-players { max-block-size: min(30vh, 320px); overflow-y: auto; overscroll-behavior: contain; }
+.players.many :is(.next-players, .remaining-players) .rest { font-size: 1.3em; }

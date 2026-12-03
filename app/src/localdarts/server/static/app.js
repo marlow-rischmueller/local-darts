@@ -718,6 +718,9 @@ function render() {
   const box = $("players");
   box.replaceChildren();
   box.dataset.count = String(vm.players.length);
+  const cards = [];
+  // Große Aufstellung: „am Wurf“ folgt aus der Position (aria-current), nicht aus Zusatztext im Namen.
+  const many = vm.players.length >= 5 && !bull;
   for (const p of vm.players) {
     const card = el("article", p.active ? "card active" : "card");
     if (p.active) card.setAttribute("aria-current", "true");
@@ -730,7 +733,7 @@ function render() {
         head.append(member);
       }
     } else {
-      appendPlayerName(head, p.name, p.active);
+      appendPlayerName(head, p.name, p.active && !many);
     }
     card.append(head);
     const detail = vm.presentation.cards?.[p.name]?.detail;
@@ -743,8 +746,24 @@ function render() {
       if (vm.checkout.segments.length) hint.dataset.checkout = vm.checkout.segments.join(" ");
       card.append(hint);
     }
-    box.append(card);
+    cards.push(card);
   }
+  // F3.11 C: ab 5 Spielern aktiver Spieler groß, die nächsten zwei sichtbar, übrige als scrollbare Liste.
+  const at = vm.players.findIndex((p) => p.active);
+  if (many && at >= 0) {
+    const order = cards.map((_, k) => cards[(at + k) % cards.length]);
+    const queue = el("div", "next-players");
+    queue.setAttribute("aria-label", "Als Nächstes");
+    queue.append(...order.slice(1, 3));
+    const rest = el("div", "remaining-players");
+    rest.setAttribute("aria-label", "Weitere Spieler");
+    rest.tabIndex = 0;
+    rest.append(...order.slice(3));
+    box.append(order[0], queue, rest);
+  } else {
+    box.append(...cards);
+  }
+  box.classList.toggle("many", many);
   applyCompact(vm.players.length);
 
   const slots = $("slots");
