@@ -7,7 +7,7 @@ import sys
 
 from localdarts.server.data_dir_lock import lock_data_dir
 
-from .backup import BACKUP_DIR, recover_interrupted_restore, restore_backup
+from .backup import BACKUP_DIR, _refuse_manual_restore_destination, recover_interrupted_restore, restore_backup
 from .store import StorageError
 
 
@@ -24,9 +24,10 @@ def main() -> int:
 
     root = (args.data_root or args.data_dir
             or Path(os.environ.get("LOCALDARTS_DATA_DIR") or Path.home() / "LocalDartsData"))
-    target = args.data_dir or root / "live501" / "app"
-    backup_dir = target.resolve(strict=False) / BACKUP_DIR
+    target = (args.data_dir or root / "live501" / "app").resolve(strict=False)
+    backup_dir = target / BACKUP_DIR
     try:
+        _refuse_manual_restore_destination(target)
         with lock_data_dir(target):
             if args.recover:
                 recovery = recover_interrupted_restore(target)
