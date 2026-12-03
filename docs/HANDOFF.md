@@ -625,3 +625,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Codex-Review C 1 (`01a23bc5-e242-7182-95b1-2a6e3127f1fc`): KEINE FREIGABE – alte UI kappt Plätze beim Team-/Bot-Wechsel; Killer-21+-Regel
   Selbstverlust; neue UI Cricket ≥ 5 ohne Gegner-Marks; Kompakt-Reihenfolge aus Objektschlüsseln. Manager: Killer auf 20 begrenzen (keine unbestätigte
   Regel; > 20 als Nutzerfrage). Nachbesserung Codex (frisch, Sol medium) `.local/prompts/c-fix-1.md`, Log `.local/reviews/c-fix-1.*`. Danach Review 2 (letzte Runde).
+- **C gemergt `cb8b8f5`** nach Codex-Fix (`01a23bca-29c9-73a1-a747-85ff59c06df9`, 506 Py/598 Node/38 Edge) und Review 2 FREIGABE
+  (`01a23bd6-e830-7581-8d1e-8c0e76583025`). Worktrees v1/f310c entfernt. Nächster Schritt: volle Regression `cb8b8f5` allein (`.local/verify-cb8b8f5/`).
