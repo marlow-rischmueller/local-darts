@@ -659,3 +659,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **D1 gemergt `8fa9092`** (inkl. Testanpassung v1-DB/Ausbullen). Edge Turnierbaukasten grün. Worktree `d1` bleibt für Grenzen-Paket bis Nutzerantwort.
 - **E-139 final (Nutzer 17:55): 16 überall** (Partie inkl. Killer, Turnier), mehrere Boards verworfen. Codex Grenzen-Paket in Worktree `lim`
   (`feature/grenzen-16`), Prompt `.local/prompts/lim-impl-1.md`. Danach D1+ → D2 Swiss → D3 Double Elimination.
+- Grenzen 16 Codex `01a23cd0-0d90-7900-bba4-99340ac35a30` (`e5c2644`, Manager-Diff: nur Grenzwerte/Texte, Phasen-ID-Schritt unverändert) gemergt.
+  Messung 16 TN/120 Gruppenspiele: kalt 4,5 s, warm 21 ms (SIMULIERT). 1067 Py/603 Node/11 Edge. Volle App-Suite läuft (`.local/verify-lim/`).
+  Bericht `.local/berichte/Zwischenbericht-2026-12-03-abend.html`. Nächstes: D1+ (inkl. Gruppengröße, Nutzer).
