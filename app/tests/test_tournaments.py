@@ -314,7 +314,7 @@ def test_unrelated_open_match_remains_untouched(client):
     {"participants": [{"guest_name": "A", "profile_id": None}, *lineup()[1:]]},
     {"participants": [{"profile_id": "ungueltig"}, *lineup()[1:]]},
     {"rules": {"rules_version": "count-up-v1"}}, {"rules": {"rules_version": "unbekannt"}},
-    {"rules": {"start_score": 999}}, {"rules": {"start_score": "301"}},
+    {"rules": {"start_score": 100002}}, {"rules": {"start_score": "301"}},
     {"rules": {"teams": []}}, {"rules": {"replace_match_ids": ["m"]}},
     {"seed": 1}, {"seeding": "random", "seed": True}, {"seeding": "random", "seed": -1},
     {"teams": []}, {"seeding": "other"},
