@@ -6,6 +6,7 @@ import {
 } from "./model.js";
 import { $, esc, setHTML, api, ico, ask, head, storage, fieldControl, handicapInput, updateHandicapLabel } from "./ui.js";
 import { bullOffDialog } from "./bulloff.js";
+import { showHandicapSuggestion } from "./handicap.js";
 import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
 
 const ROOT = "/api/tournaments";
@@ -198,6 +199,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
     const focusKey = document.activeElement?.dataset?.focus;
     const templatesOpen = $("#t-templates")?.open;
     const templateName = $("#t-template-name")?.value;
+    const x01Phase = f.phases.findIndex((phase) => formMode(phase).form_id === "x01");
     let count = f.entries.length;
     let variable = false;
     const phaseMarkup = f.phases.map((phase, i) => {
@@ -227,8 +229,9 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
           <button type="button" class="btn ghost" data-act="t-rm" data-i="${i}" aria-label="${esc(entryLabel(e, T.profiles))} entfernen">${ico("x")}</button></li>`).join("")}</ol>
         ${f.entries.length < BUILDER_MAX ? `<div class="chips">${free.map((p) => `<button type="button" class="chip" data-act="t-add-profile" data-id="${esc(p.profile_id)}" data-focus="tp${esc(p.profile_id)}">+ ${esc(p.name)}</button>`).join("")}
           <button type="button" class="chip" data-act="t-add-guest" data-focus="tguest">+ Gast</button></div>` : ""}
-        ${f.phases.some((phase) => formMode(phase).form_id === "x01") && f.entries.length ? `<details id="t-handicap" ${f.handicapOpen ? "open" : ""}><summary>X01-Handicap für alle Phasen</summary>
-          ${f.entries.map((e, i) => handicapInput(i + 1, entryLabel(e, T.profiles), e.startScore, "Startwert der Phase")).join("")}</details>` : ""}
+        ${x01Phase >= 0 && f.entries.length ? `<details id="t-handicap" ${f.handicapOpen ? "open" : ""}><summary>X01-Handicap für alle Phasen</summary>
+          ${f.entries.map((e, i) => handicapInput(i + 1, entryLabel(e, T.profiles), e.startScore, "Startwert der Phase")).join("")}
+          <div data-handicap-suggestion></div></details>` : ""}
         <div class="opt mt"><span>Setzliste</span><div class="seg" role="group" aria-label="Setzliste">
           <button type="button" data-act="t-seed" data-val="input" aria-pressed="${f.seeding === "input"}">Wie eingegeben</button>
           <button type="button" data-act="t-seed" data-val="random" aria-pressed="${f.seeding === "random"}">Zufällig</button>
@@ -242,6 +245,16 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       <div class="startbar"><p class="notice" id="t-notice" role="alert"></p>
         <button type="button" class="btn primary big" data-act="t-create" ${problem ? "disabled" : ""}>${ico("play")} Turnier anlegen</button>
         <p class="dim center" id="t-problem">${esc(problem)}</p></div></div>`);
+    const groups = f.entries.map((entry, i) => ({
+      slot: i + 1, profiles: [entry.kind === "profile" ? entry.id : null],
+    }));
+    showHandicapSuggestion($("#t-handicap"), view.querySelector(`[data-phase="${x01Phase}"] input[name=start_score]`), groups, (scores) => {
+      for (const { slot, score } of scores) f.entries[slot - 1].startScore = score;
+      rememberDetails();
+      save();
+      drawForm();
+      $(`#t-handicap [data-handicap-slot="${scores[0].slot}"]`)?.focus();
+    });
     view.scrollTop = keep;
     if (focusKey) $(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   }
