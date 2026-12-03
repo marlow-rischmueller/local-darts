@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from itertools import combinations
 
 from localdarts.game import MatchStatus
-from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
+from localdarts.game.modes.registry import mode_for
 from localdarts.storage import CorruptDatabaseError
 
 
@@ -68,8 +68,8 @@ class Phase:
         for match_id, started_with, started_best_of in matches:
             if tuple(started_with) != tuple(seeds) or started_best_of != best_of:
                 raise CorruptDatabaseError(f"Turnierpartie {match_id}: Aufstellung oder Best of weicht ab")
-            state = self.store.load_match(match_id).state()
-            if list(state.scores) != list(names):
+            state = self.store.tournament_match_result(match_id)
+            if state.players != tuple(names):
                 raise CorruptDatabaseError(f"Turnierpartie {match_id}: Spieler weichen ab")
             row["match_id"] = match_id
             if state.status is MatchStatus.ABGEBROCHEN:
@@ -82,10 +82,11 @@ class Phase:
                 raise CorruptDatabaseError(f"Turnierpartie {match_id}: beendet ohne Sieger")
             winner = names[state.winner]
             if best_of == 0:
-                order = state.presentation["bull_off"]["order"]
-                row.update(status="finished", winner=winner, order=[names[name] for name in order])
-            elif state.rules_version == DEFAULT_MODE:
-                row.update(status="finished", winner=winner, score=tuple(state.legs[name] for name in names))
+                if not state.order:
+                    raise CorruptDatabaseError(f"Turnierpartie {match_id}: Ausbullen ohne Reihenfolge")
+                row.update(status="finished", winner=winner, order=[names[name] for name in state.order])
+            elif state.legs is not None:
+                row.update(status="finished", winner=winner, score=state.legs)
             else:
                 wins[winner] += 1
                 row["score"] = tuple(wins[seed] for seed in seeds)

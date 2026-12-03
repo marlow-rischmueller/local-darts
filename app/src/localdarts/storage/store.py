@@ -334,6 +334,7 @@ class EventStore:
         self._conn: sqlite3.Connection | None = None
         self._poisoned: StorageError | None = None
         self._stale: sqlite3.Connection | None = None
+        self._tournament_results: dict[str, tuple[int, tournaments.TournamentResult]] = {}
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         EventStore._precheck(path)  # nur lesend: abgelehnte Dateien bleiben byte-identisch (auch -wal)
@@ -756,6 +757,19 @@ class EventStore:
 
     def tournament_phase_journal(self, tournament_id: str) -> list:
         return tournaments.phase_journal(self._read, tournament_id)
+
+    def tournament_match_result(self, match_id: str) -> tournaments.TournamentResult:
+        with self._lock:
+            seq, = self._read("SELECT MAX(seq) FROM events WHERE match_id=?", (match_id,))[0]
+            cached = self._tournament_results.get(match_id)
+            if cached is not None and cached[0] == seq:
+                return cached[1]
+            result = tournaments.TournamentResult.from_view(self.load_match(match_id).state())
+            if result.status in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN):
+                self._tournament_results[match_id] = (seq, result)
+            else:
+                self._tournament_results.pop(match_id, None)
+            return result
 
     def tournament_for_match(self, match_id: str) -> str | None:
         rows = self._read(

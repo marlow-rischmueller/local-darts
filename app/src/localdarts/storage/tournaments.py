@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from random import Random
 from uuid import uuid4
 
-from localdarts.game import MatchConfig
+from localdarts.game import MatchConfig, MatchStatus, MatchView
 from localdarts.game.config import reject_unfinishable_start
 from localdarts.game.modes.bull_off import VERSION as BULL_OFF
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
@@ -89,6 +89,25 @@ class TournamentMatch:
     seeds: tuple[int, ...]
     phase_index: int | None = None
     best_of: int = 1  # 0 kennzeichnet eine Ausbullen-Entscheidung.
+
+
+@dataclass(frozen=True)
+class TournamentResult:
+    players: tuple[str, ...]
+    status: MatchStatus
+    winner: str | None
+    legs: tuple[int, ...] | None = None
+    order: tuple[str, ...] = ()
+
+    @classmethod
+    def from_view(cls, view: MatchView):
+        players = tuple(view.scores)
+        if view.status is MatchStatus.BEENDET:
+            if view.rules_version == DEFAULT_MODE:
+                return cls(players, view.status, view.winner, legs=tuple(view.legs[name] for name in players))
+            if view.rules_version == BULL_OFF:
+                return cls(players, view.status, view.winner, order=tuple(view.presentation["bull_off"]["order"]))
+        return cls(players, view.status, view.winner)
 
 
 def normalize_guest_name(name: str) -> str:
