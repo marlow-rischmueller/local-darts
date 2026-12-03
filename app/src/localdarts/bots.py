@@ -6,6 +6,7 @@ import random
 from .game.checkout_hint import checkout_hint
 from .game.config import InRule, OutRule
 from .game.dart import Segment, parse_segment
+from .game.modes.x01 import opening_checkout
 from .game.scoring import SLOTS_PER_VISIT
 
 # Millimeter und Sektorfolge wie in vision/.../calibration/board.py.
@@ -54,6 +55,24 @@ def segment_at(x: float, y: float) -> Segment:
     return _SINGLES[sector]
 
 
+def _opening_target(rest: int, in_rule: InRule, out_rule: OutRule, fallback: str) -> str:
+    finish = opening_checkout(rest, in_rule, out_rule)
+    if finish is not None:
+        return finish.code
+
+    max_points = rest - (1 if out_rule is OutRule.STRAIGHT else 2)
+    usual = parse_segment(fallback)
+    if usual.points <= max_points and in_rule.accepts(usual):
+        return fallback
+
+    return max(
+        (segment for segment in _TRIPLES + _DOUBLES + (_D25,)
+         if segment.points <= max_points and in_rule.accepts(segment)),
+        key=lambda segment: segment.points,
+        default=usual,
+    ).code
+
+
 def throw(seed: int, level: int, visit: int, slot: int, rest: int, in_rule: InRule,
           in_open: bool, out_rule: OutRule, *, draw_slot: int | None = None) -> tuple[Segment, tuple[float, float]]:
     if in_rule is InRule.DOUBLE and not in_open:
@@ -61,6 +80,8 @@ def throw(seed: int, level: int, visit: int, slot: int, rest: int, in_rule: InRu
     else:
         hint = checkout_hint(rest, SLOTS_PER_VISIT + 1 - slot, out_rule) if rest <= 170 else None
         target = hint[0] if hint else "T20"
+    if not in_open and in_rule is not InRule.STRAIGHT:
+        target = _opening_target(rest, in_rule, out_rule, target)
     x, y = _TARGETS[target]
     draw_slot = slot if draw_slot is None else draw_slot
     # Die ersten drei Zufallsslots behalten ihre Seed-Kodierung. Ab dem

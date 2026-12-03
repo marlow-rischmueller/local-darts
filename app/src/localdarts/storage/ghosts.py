@@ -21,7 +21,8 @@ def select_legs(reader, profile_id: str, rules: dict, limit: int) -> list[dict]:
         if started.get("rules_version", DEFAULT_MODE) != DEFAULT_MODE or "teams" in started:
             continue
         config = MatchConfig.from_data(started)
-        if any(config.options[key] != rules[key] for key in ("start_score", "in_rule", "out_rule")):
+        if (config.x01_start_by_team[player] != rules["start_score"]
+                or any(config.options[key] != rules[key] for key in ("in_rule", "out_rule"))):
             continue
         state = GameState(config)
         finalized = {}

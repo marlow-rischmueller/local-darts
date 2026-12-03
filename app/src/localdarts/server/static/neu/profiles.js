@@ -5,6 +5,7 @@ import { PERIODS, periodParam, metricText, compareRows, durationText, routeHash 
 import { lineChart, EMPTY_TEXT } from "./chart.js";
 import { $, esc, setHTML, api, head, ask } from "./ui.js";
 import { trainingRows, trainingMarkup, prefsMarkup, prefFieldsMarkup, prefModes, prefsBody, goalBody, goalValue, avatarIcon, avatarOptions } from "./profileprefs.js";
+import { X01_STATS_SCOPE } from "../modes/x01.js";
 
 const DEFAULT_MODE = "x01-v1";
 
@@ -131,7 +132,8 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
         <div class="mt">${periodSeg("compare")}</div><div id="compare" class="mt"></div></section>
       <section class="card" aria-labelledby="sv"><details id="history"><summary><h2 id="sv" class="inline">Spielverlauf</h2></summary>
         <ul class="list mt" id="history-list"><li class="dim">Lade …</li></ul></details></section>`;
-  setHTML(page, `${head(current ? current.name : "Profile & Statistik")}<div class="prof">${list}<div class="pdetail">${detail}</div></div>`);
+  setHTML(page, `${head(current ? current.name : "Profile & Statistik")}<p class="dim">${esc(X01_STATS_SCOPE)}</p>
+    <div class="prof">${list}<div class="pdetail">${detail}</div></div>`);
 
   const opened = new Set();
   let trainingData = null;

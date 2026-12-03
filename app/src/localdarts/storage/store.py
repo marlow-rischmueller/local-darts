@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
+from localdarts.game.config import validate_start_scores
 from localdarts.game.modes.bull_off import VERSION as BULL_OFF
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.profile_fields import profile_rule_data
@@ -655,17 +656,30 @@ class EventStore:
             )
             if use_profile_prefs and preferred is None:
                 raise ValueError("Für Profilregeln ist ein Profil erforderlich")
+            start_scores = rules.get("start_scores")
             rules = profile_rule_data(preferred) if use_profile_prefs else rules
+            version = rules.get("rules_version", DEFAULT_MODE)
+            if start_scores is not None:
+                start_scores = validate_start_scores(version, start_scores, len(slots if teams is None else teams))
             bot_places = {slot: (f"Bot {bot['level']}", bot) for slot, bot in bots_by_slot.items()}
             if ghost_slots:
-                version = rules.get("rules_version", DEFAULT_MODE)
                 if version != DEFAULT_MODE:
                     raise ValueError("Ghosts werden nur in X01 unterstützt")
-                options = mode_for(version).validate({key: value for key, value in rules.items() if key != "rules_version"})
+                options = mode_for(version).validate({
+                    key: value for key, value in rules.items() if key not in {"rules_version", "start_scores"}
+                })
+                by_slot = {}
+                if start_scores is not None:
+                    if teams is None:
+                        by_slot = {slot: score for (slot, _, _), score in zip(sorted(slots), start_scores, strict=True)}
+                    else:
+                        by_slot = {slot: score for team, score in zip(teams, start_scores, strict=True)
+                                   for slot in team["players"]}
                 reader = _MatchReader(self._read, self._lock)
                 for slot, (profile_id, limit) in sorted(ghost_slots.items()):
                     name, _ = profiles.active_profile(self._db(), profile_id, slot)
-                    legs = ghosts.select_legs(reader, profile_id, options, limit)
+                    ghost_rules = {**options, "start_score": by_slot.get(slot, options["start_score"])}
+                    legs = ghosts.select_legs(reader, profile_id, ghost_rules, limit)
                     if not legs:
                         raise ghosts.NoMatchingGhostLeg(
                             f"Für Ghost von {name} gibt es kein passendes gewonnenes Leg mit diesem Startwert und diesen Ein-/Ausgangsregeln."
@@ -694,6 +708,7 @@ class EventStore:
                 **rules,
                 "match_id": match_id, "players": tuple(assignments), "profiles": assignments,
                 "bots": bots or None,
+                "start_scores": start_scores,
             }
             if teams is not None:
                 names = dict(zip((slot for slot, _, _ in sorted(slots)), assignments, strict=True))
@@ -712,8 +727,8 @@ class EventStore:
     def delete_profile(self, profile_id: str, at: float) -> None:
         self._transaction(lambda conn: profiles.delete_profile(conn, profile_id, at))
 
-    def create_tournament(self, slots, rules: dict, seed: int | None, at: float) -> str:
-        return self._transaction(lambda conn: tournaments.create(conn, slots, rules, seed, at))
+    def create_tournament(self, slots, rules: dict, seed: int | None, at: float, *, start_scores=None) -> str:
+        return self._transaction(lambda conn: tournaments.create(conn, slots, rules, seed, at, start_scores))
 
     def tournament_ids(self) -> tuple[str, ...]:
         return tuple(row[0] for row in self._read("SELECT tournament_id FROM tournaments ORDER BY rowid DESC"))

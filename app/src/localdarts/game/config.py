@@ -8,7 +8,7 @@ from .dart import parse_segment
 from .events import FrozenMapping, freeze, thaw
 from .modes.base import ModeSpec, SLOTS_PER_VISIT
 from .modes.registry import DEFAULT_MODE, mode_for
-from .modes.x01 import START_SCORES, InRule, OutRule  # bisherige öffentliche Importe
+from .modes.x01 import START_SCORE_FIELD, START_SCORES, InRule, OutRule  # bisherige öffentliche Importe
 
 # F3.11 C (E-129): technische Obergrenze als Eingabeschutz; die Höchstzahl je Modus steht in ModeSpec.max_players.
 MAX_PLAYERS = 100
@@ -32,6 +32,21 @@ def lineup_limit(spec: ModeSpec, bots: bool = False) -> int:
 
 def is_profile_id(value: object) -> bool:
     return isinstance(value, str) and _PROFILE_UUID.fullmatch(value) is not None
+
+
+def validate_start_scores(version: str, values, count: int) -> tuple[int, ...]:
+    if version != DEFAULT_MODE or not isinstance(values, (list, tuple)) or len(values) != count:
+        raise ValueError("Handicap benötigt in X01 einen Startwert je Spieler oder Team")
+    return tuple(START_SCORE_FIELD.value(value) for value in values)
+
+
+def reject_unfinishable_start(options: Mapping, starts) -> None:
+    """Startwert 3 ist mit Double/Master-In und Double/Master-Out nie beendbar (Paket X): jeder Eingangswurf (D1 bzw. D1/T1)
+    lässt 1 oder 0 ohne gültigen Abschluss. Einzige Ausnahme Master/Master (T1 beendet). Durchgerechnet für 2–199: nur 3."""
+    in_rule, out_rule = (getattr(options[key], "value", options[key]) for key in ("in_rule", "out_rule"))
+    closed = {"DOUBLE", "MASTER"}
+    if 3 in starts and in_rule in closed and out_rule in closed and not in_rule == out_rule == "MASTER":
+        raise ValueError("Startwert 3 ist mit diesem Ein- und Ausgang nicht beendbar")
 
 
 def _validate_ghost(bot: Mapping) -> None:
@@ -66,9 +81,10 @@ class MatchConfig:
     bots: Mapping[str, Mapping] | None
     teams: Sequence[Mapping] | None
     options: Mapping
+    start_scores: tuple[int, ...] | None
 
     def __init__(self, match_id, players, *, rules_version=DEFAULT_MODE,
-                 profiles=None, bots=None, teams=None, options=None, **fields):
+                 profiles=None, bots=None, teams=None, options=None, start_scores=None, **fields):
         spec = mode_for(rules_version)
         if bots and not spec.bots:
             raise ValueError(f"{spec.name} unterstützt keine Bots")
@@ -82,6 +98,10 @@ class MatchConfig:
         object.__setattr__(self, "bots", bots)
         object.__setattr__(self, "teams", teams)
         self._validate_lineup()
+        object.__setattr__(self, "start_scores", None if start_scores is None else
+                           validate_start_scores(rules_version, start_scores, len(self.team_names)))
+        if rules_version == DEFAULT_MODE:
+            reject_unfinishable_start(self.options, self.start_scores or (self.options["start_score"],))
 
     @property
     def spec(self) -> ModeSpec:
@@ -161,6 +181,12 @@ class MatchConfig:
             return player
         return next(team["name"] for team in self.teams if player in team["players"])
 
+    @property
+    def x01_start_by_team(self) -> dict[str, int]:
+        if self.start_scores is None:
+            return dict.fromkeys(self.team_names, self.start_score)
+        return dict(zip(self.team_names, self.start_scores, strict=True))
+
     def player_at(self, turn: int, order_start: int = 0) -> str:
         if self.teams is None:
             return self.players[turn % len(self.players)]
@@ -181,6 +207,8 @@ class MatchConfig:
             data["bots"] = thaw(self.bots)
         if self.teams is not None:
             data["teams"] = thaw(self.teams)
+        if self.start_scores is not None:
+            data["start_scores"] = list(self.start_scores)
         return data
 
     @classmethod
@@ -200,8 +228,10 @@ class MatchConfig:
             raise ValueError("Bot-Zuordnung muss ein Objekt sein")
         if "teams" in values and values["teams"] is None:
             raise ValueError("Teams müssen eine Liste sein")
+        if "start_scores" in values and values["start_scores"] is None:
+            raise ValueError("Handicap muss eine Liste sein")
         # Neue Startereignisse brauchen eine Spielerliste. Altdaten behalten ihre bisherige Dekodierung.
-        if (validate_players or values.keys() & {"profiles", "bots", "teams"}) and (
+        if (validate_players or values.keys() & {"profiles", "bots", "teams", "start_scores"}) and (
             not isinstance(players, (tuple, list)) or any(not isinstance(name, str) for name in players)
         ):
             raise ValueError("Spielerliste muss Spielernamen enthalten")

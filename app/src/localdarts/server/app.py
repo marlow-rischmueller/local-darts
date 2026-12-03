@@ -756,7 +756,10 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         parsed = _parse_body(NewTournament, body)
         with store.lock:
             try:
-                tournament_id = store.create_tournament(parsed.slots(), parsed.rule_data(), parsed.random_seed(), clock())
+                tournament_id = store.create_tournament(
+                    parsed.slots(), parsed.rule_data(), parsed.random_seed(), clock(),
+                    start_scores=parsed.start_scores_by_slot(),
+                )
             except DuplicatePlayers:
                 raise HTTPException(422, "duplicate_players") from None
             return tournament_overview(store, tournament_id)

@@ -2,13 +2,16 @@
    Die Spielansicht steckt in game.js. Buchung nur über die bestehenden Server-Schnittstellen. */
 import {
   parseRoute, routeHash, parentRoute, groupModes, modeTldr, modeTeaser, modeRules, modeSummary, fieldDefaults, bestOf,
-  entryLabel, lineupProblem, matchBody, entriesFromConfig, valuesFromConfig, rematchBody, moveItem, startErrorText,
+  entryLabel, lineupProblem, matchBody, entriesFromConfig, repeatBody, rematchBody, moveItem, startErrorText,
   BOT_LEVELS, MAX_BOT_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
   GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder, bullOffView,
 } from "./model.js";
 import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
-import { $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage, fieldControl, uuid } from "./ui.js";
+import {
+  $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage, fieldControl, handicapInput, updateHandicapLabel, uuid,
+} from "./ui.js";
+import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
 import { createGame } from "./game.js";
 import { renderProfiles } from "./profiles.js";
 import { bullOffDialog } from "./bulloff.js";
@@ -126,9 +129,7 @@ async function repeatLast() {
   const config = S.lastConfig;
   const mode = config && modeByVersion(config.rules_version);
   if (!mode) return;
-  const body = matchBody(mode, valuesFromConfig(mode, config), entriesFromConfig(config));
-  if (config.teams?.length) body.teams = config.teams.map((t) => ({ name: t.name, players: t.players.map((p) => config.players.indexOf(p) + 1) }));
-  await createMatch(body, (t) => { const n = $("#start-notice"); if (n) n.textContent = t; });
+  await createMatch(repeatBody(mode, config), (t) => { const n = $("#start-notice"); if (n) n.textContent = t; });
 }
 
 async function resumeMatch(id) {
@@ -147,7 +148,10 @@ function setupFor(mode) {
       || S.profiles.has(e.id)).filter((e) => mode.bots || (e.kind !== "bot" && e.kind !== "ghost"));
     const teams = mode.teams !== false && Boolean(saved ? saved.teams : S.lastConfig?.rules_version === mode.rules_version && S.lastConfig?.teams);
     const lastNames = S.lastConfig?.rules_version === mode.rules_version ? teamNamesFromConfig(S.lastConfig) : [];
-    setup = { entries: entries.slice(0, maxPlayers(teams, mode, entries)), teams, values: { ...fieldDefaults(mode), ...(saved?.values ?? {}) }, more: false,
+    const config = S.lastConfig?.rules_version === mode.rules_version ? S.lastConfig : null;
+    const values = saved?.values ?? (config?.start_scores ? { start_score: config.start_score } : {});
+    if (!saved && teams && config?.start_scores) values.teamStartScores = config.start_scores;
+    setup = { entries: entries.slice(0, maxPlayers(teams, mode, entries)), teams, values: { ...fieldDefaults(mode), ...values }, more: false,
       teamNames: Array.isArray(saved?.teamNames) ? saved.teamNames : lastNames.map((n, i) => (n === TEAM_NAMES[i] ? "" : n)) };
     S.setups.set(mode.form_id, setup);
   }
@@ -204,6 +208,11 @@ function renderSetup(form) {
         : "Die Reihenfolge ist die Wurfreihenfolge; mit den Pfeilen ändern."}
         ${(teams ? usedTeams.length : entries.length) > 1 ? ` Oder per <button type="button" class="btn" data-act="bull" data-focus="bull" ${problem ? "disabled" : ""}>Ausbullen</button> festlegen.` : ""}</p></section>
     ${main ? `<section class="card" aria-labelledby="mo"><h2 id="mo">${esc(main.label)}</h2>${fieldControl(main, values[main.name])}</section>` : ""}
+    ${mode.form_id === "x01" && entries.length ? `<details class="card" id="setup-handicap" ${setup.handicapOpen ? "open" : ""}>
+      <summary>Handicap</summary>
+      ${(teams ? usedTeams.map((t) => handicapInput(t + 1, teamName(setup.teamNames, t), values.teamStartScores?.[t], values.start_score))
+        : entries.map((e, i) => handicapInput(i + 1, entryLabel(e, S.profiles), e.startScore, values.start_score))).join("")}
+    </details>` : ""}
     ${more.length ? `<details class="card" id="more" ${setup.more ? "open" : ""}><summary>Weitere Optionen${best.active ? ` · ${esc(best.text)}` : ""}</summary>
       ${more.map(optRow).join("")}${mode.form_id === "x01" ? `<p class="dim">${best.active ? esc(best.text) : "Ein Leg entscheidet das Spiel."} „Legs je Set“ und „Sets“ geben an, wie viele zum Sieg nötig sind.</p>` : ""}</details>` : ""}
     <div class="startbar"><p class="notice" id="setup-notice" role="alert"></p>
@@ -214,7 +223,12 @@ function renderSetup(form) {
 }
 
 function setupProblem(mode, setup) {
-  return lineupProblem(setup.entries, mode, setup.teams) || (setup.teams ? teamNameProblem(setup.entries, setup.teamNames) : "");
+  const problem = lineupProblem(setup.entries, mode, setup.teams) || (setup.teams ? teamNameProblem(setup.entries, setup.teamNames) : "");
+  if (problem || mode.form_id !== "x01") return problem;
+  const scores = setup.teams ? setup.entries.map((e) => setup.values.teamStartScores?.[e.team ?? 0])
+    : setup.entries.map((e) => e.startScore);
+  return parseStartScore(setup.values.start_score) === null
+    || scores.some((score) => score !== "" && score !== undefined && parseStartScore(score) === null) ? START_SCORE_ERROR : "";
 }
 
 // Ausbullen ohne Kamera: Ergebnis ordnet die Aufstellung (bei Teams die Teams) neu; danach wie gewohnt starten.
@@ -299,6 +313,7 @@ function setupAction(act, node) {
     else setup.entries = setup.entries.slice(0, maxPlayers(false, mode, setup.entries));
   }
   if (act === "start") {
+    if (setupProblem(mode, setup)) return;
     saveSetup(mode, setup);
     return createMatch(matchBody(mode, setup.values, setup.entries, setup.teams, setup.teamNames), (t) => { $("#setup-notice").textContent = t; });
   }
@@ -463,13 +478,31 @@ document.addEventListener("input", (event) => {
   const mode = modeByForm(S.route.id);
   const setup = mode && setupFor(mode);
   if (!setup) return;
-  if (node.dataset.guest !== undefined) setup.entries[Number(node.dataset.guest)].name = node.value;
-  else if (node.dataset.field) setup.values[node.dataset.field] = node.value;
-  else if (node.dataset.teamname !== undefined) {
+  if (node.dataset.guest !== undefined) {
+    const index = Number(node.dataset.guest);
+    const entry = setup.entries[index];
+    entry.name = node.value;
+    if (!setup.teams) updateHandicapLabel(index + 1, entryLabel(entry, S.profiles));
+  } else if (node.dataset.handicapSlot !== undefined) {
+    const index = Number(node.dataset.handicapSlot) - 1;
+    const value = node.validity.badInput ? "?" : node.value;
+    if (setup.teams) (setup.values.teamStartScores ??= {})[index] = value;
+    else setup.entries[index].startScore = value;
+  } else if (node.dataset.field) {
+    setup.values[node.dataset.field] = node.value;
+    if (node.dataset.field === "start_score") {
+      document.querySelectorAll('[data-act=opt][data-name=start_score]').forEach((button) => {
+        button.setAttribute("aria-pressed", String(parseStartScore(node.value) === Number(button.dataset.val)));
+      });
+      document.querySelectorAll("#setup-handicap input").forEach((input) => { input.placeholder = node.value; });
+    }
+  } else if (node.dataset.teamname !== undefined) {
     setup.teamNames = [...(setup.teamNames ?? [])];
-    setup.teamNames[Number(node.dataset.teamname)] = node.value;
-    document.querySelectorAll(`select[data-team] option[value="${Number(node.dataset.teamname)}"]`)
-      .forEach((o) => { o.textContent = teamName(setup.teamNames, Number(node.dataset.teamname)); });
+    const index = Number(node.dataset.teamname);
+    setup.teamNames[index] = node.value;
+    const name = teamName(setup.teamNames, index);
+    document.querySelectorAll(`select[data-team] option[value="${index}"]`).forEach((o) => { o.textContent = name; });
+    updateHandicapLabel(index + 1, name);
   } else return;
   saveSetup(mode, setup);
   const problem = setupProblem(mode, setup);
@@ -481,9 +514,9 @@ document.addEventListener("input", (event) => {
 });
 
 document.addEventListener("toggle", (event) => {
-  if (event.target.id === "more" && S.route?.page === "setup") {
+  if (["more", "setup-handicap"].includes(event.target.id) && S.route?.page === "setup") {
     const mode = modeByForm(S.route.id);
-    if (mode) setupFor(mode).more = event.target.open;
+    if (mode) setupFor(mode)[event.target.id === "more" ? "more" : "handicapOpen"] = event.target.open;
   }
 }, true);
 

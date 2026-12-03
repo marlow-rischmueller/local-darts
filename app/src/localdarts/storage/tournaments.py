@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from localdarts.game import MatchConfig
 from localdarts.game.modes.registry import DEFAULT_MODE
+from localdarts.game.modes.x01 import START_SCORE_FIELD
 
 from .profiles import resolve_lineup
 
@@ -61,9 +62,12 @@ def normalize_guest_name(name: str) -> str:
     return _GUEST_NAME_EDGES.sub("", name)
 
 
-def create(conn, slots, rules: dict, seed: int | None, at: float) -> str:
+def create(conn, slots, rules: dict, seed: int | None, at: float, start_scores=None) -> str:
     assignments, _ = resolve_lineup(conn, slots)
     participants = [{"name": name, "profile_id": pid} for name, pid in assignments.items()]
+    for (slot, _, _), participant in zip(sorted(slots), participants, strict=True):
+        if start_scores and slot in start_scores:
+            participant["start_score"] = start_scores[slot]
     if seed is not None:
         Random(seed).shuffle(participants)
     setup = {"participants": participants, "rules": rules, "seed": seed}
@@ -90,11 +94,14 @@ def journal(read, tournament_id: str) -> list:
 
 def pairing_config(setup: dict, seeds: tuple[int, int]) -> dict:
     participants = [setup["participants"][seed - 1] for seed in seeds]
-    return {
+    data = {
         **setup["rules"],
         "players": [place["name"] for place in participants],
         "profiles": {place["name"]: place["profile_id"] for place in participants},
     }
+    if any("start_score" in place for place in participants):
+        data["start_scores"] = [place.get("start_score", data["start_score"]) for place in participants]
+    return data
 
 
 def link_match(conn, link: TournamentMatch, match_id: str) -> None:
@@ -131,6 +138,11 @@ def check_tournaments(conn) -> list[str]:
                 raise ValueError("ungültiger Seed")
             if rules["rules_version"] not in TOURNAMENT_MODES:
                 raise ValueError("Spielmodus ohne Siegerpflicht")
+            for place in participants:
+                if "start_score" in place:
+                    if rules["rules_version"] != DEFAULT_MODE:
+                        raise ValueError("Handicap ist nur in X01 verfügbar")
+                    START_SCORE_FIELD.value(place["start_score"])
             sample = pairing_config(setup, (1, 2))
             if MatchConfig(tournament_id, **sample).to_data() != {"match_id": tournament_id, **sample}:
                 raise ValueError("ungültige Turnierregeln")

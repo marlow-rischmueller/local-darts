@@ -19,7 +19,7 @@ from localdarts.game import (
     parse_segment,
 )
 from localdarts.game.config import (
-    BOT_LEVELS, MAX_GHOST_LEGS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_SIZE, lineup_limit,
+    BOT_LEVELS, MAX_GHOST_LEGS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_SIZE, lineup_limit, validate_start_scores,
 )
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.profile_fields import DEFAULT_AVATAR, validate_profile_id
@@ -172,6 +172,7 @@ class NewMatch(_Body):
     profiles: Annotated[dict[str, str | None], Field(max_length=MAX_PLAYERS)] | None = None
     lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
     teams: Annotated[list[NewTeam], Field(min_length=2, max_length=MAX_TEAMS)] | None = None
+    start_scores: Annotated[list[int], Field(max_length=MAX_PLAYERS)] | None = None
     use_profile_prefs: bool = False
     replace_match_ids: list[Id] = Field(default_factory=list)
     bull_off_result: BullOffResult | None = None
@@ -198,6 +199,9 @@ class NewMatch(_Body):
                 raise ValueError(f"Höchstens {limit} Spieler in diesem Modus")
         elif any(ref not in refs for team in self.teams for ref in team.players):
             raise ValueError("Team enthält unbekannte Spieler oder Plätze")
+        if "start_scores" in self.model_fields_set:
+            validate_start_scores(self.rules_version, self.start_scores,
+                                  len(refs) if self.teams is None else len(self.teams))
         return self
 
     @field_validator("profiles")
@@ -229,7 +233,10 @@ class NewMatch(_Body):
         )
 
     def rule_data(self) -> dict:
-        return {"rules_version": self.rules_version, **(self.model_extra or {})}
+        data = {"rules_version": self.rules_version, **(self.model_extra or {})}
+        if self.start_scores is not None:
+            data["start_scores"] = self.start_scores
+        return data
 
 
 class RecordDartBody(_Body):

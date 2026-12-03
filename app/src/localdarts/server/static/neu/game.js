@@ -478,12 +478,13 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
       ${s.action ? `<button type="button" class="btn" data-g="${s.action.kind}">${esc(s.action.label)}</button>` : ""}` : "");
 
     const compact = compactPlayers(gv.players);
+    const startLabel = (name) => Object.hasOwn(st.start_scores ?? {}, name) ? `Startwert ${st.start_scores[name]}` : "";
     const card = (p) => {
       const meta = [p.members ? p.members.join(" · ") : "", p.average !== null ? `Ø ${de1(p.average)}` : "",
-        p.darts !== null && gv.vm.presentation.legacy_stats ? `${p.darts} Darts` : "", p.detail].filter(Boolean).join(" · ");
+        p.darts !== null && gv.vm.presentation.legacy_stats ? `${p.darts} Darts` : "", p.detail, startLabel(p.name)].filter(Boolean).join(" · ");
       return `<div class="player" data-player="${esc(p.name)}" ${p.active ? 'aria-current="true"' : ""}><div class="pi">
         <span class="p-name">${esc(p.name)}${p.active ? '<span class="sr"> (am Wurf)</span>' : ""}</span>
-        <span class="p-score" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span>
+        <span class="p-score${p.rest >= 10000 ? " wide" : ""}" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span>
         ${gv.best.active ? `<span class="p-legs"><span class="tag t-info" data-legs="${p.legs}">Legs ${p.legs}</span>${gv.best.showSets ? `<span class="tag t-info" data-sets="${p.sets}">Sets ${p.sets}</span>` : ""}</span>` : ""}
         ${meta ? `<span class="p-meta">${esc(meta)}</span>` : ""}
         ${!compact && p.marks ? `<span class="p-marks" role="list" aria-label="Marks">${p.marks.map((m) => { const k = markSymbol(m.marks);
@@ -491,7 +492,7 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     };
     const row = (p) => `<li class="prow" data-player="${esc(p.name)}"><span class="p-name">${esc(p.name)}</span>
       <span class="p-avg">${esc([gv.best.active ? `Legs ${p.legs}${gv.best.showSets ? ` · Sets ${p.sets}` : ""}` : "",
-        p.average !== null ? `Ø ${de1(p.average)}` : ""].filter(Boolean).join(" · "))}</span>
+        p.average !== null ? `Ø ${de1(p.average)}` : "", startLabel(p.name)].filter(Boolean).join(" · "))}</span>
       <span class="p-score" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span></li>`;
     const cricketScroll = $("#g-cricket");
     const cricketOffset = cricketScroll && [cricketScroll.scrollLeft, cricketScroll.scrollTop];

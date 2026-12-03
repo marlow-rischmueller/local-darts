@@ -314,7 +314,7 @@ def test_unrelated_open_match_remains_untouched(client):
     {"participants": [{"guest_name": "A", "profile_id": None}, *lineup()[1:]]},
     {"participants": [{"profile_id": "ungueltig"}, *lineup()[1:]]},
     {"rules": {"rules_version": "count-up-v1"}}, {"rules": {"rules_version": "unbekannt"}},
-    {"rules": {"start_score": 999}}, {"rules": {"start_score": "301"}},
+    {"rules": {"start_score": 100002}}, {"rules": {"start_score": "301"}},
     {"rules": {"teams": []}}, {"rules": {"replace_match_ids": ["m"]}},
     {"seed": 1}, {"seeding": "random", "seed": True}, {"seeding": "random", "seed": -1},
     {"teams": []}, {"seeding": "other"},
@@ -425,3 +425,14 @@ def test_v3_migrates_additively_and_old_backup_remains_valid(tmp_path, clock):
     with make_client(make_app(source, clock)) as client:
         assert client.get(ROOT).json()["tournaments"] == []
         create(client)
+
+
+@pytest.mark.parametrize("handicap", [False, True])
+def test_tournament_rejects_unfinishable_start_three(client, handicap):
+    """Review X-2: Startwert 3 mit Double-In/Double-Out darf nicht erst beim Paarungsstart scheitern."""
+    rules = {"in_rule": "DOUBLE", "out_rule": "DOUBLE"} | ({} if handicap else {"start_score": 3})
+    participants = [{"guest_name": name} for name in "ABCD"]
+    if handicap:
+        participants[0]["start_score"] = 3
+    response = client.post("/api/tournaments", headers=SAME, json={"participants": participants, "rules": rules})
+    assert response.status_code == 422, response.text
