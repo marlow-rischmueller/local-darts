@@ -664,6 +664,7 @@ details[open] > summary { padding-inline: 0; }
 #display-dialog .segment-field legend { margin-bottom: 0; }
 #display-dialog .hint { margin-top: var(--space-1); }
 .opt-row input[type="checkbox"] { inline-size: 1.4em; block-size: 1.4em; }
+#caller-host select { min-width: 0; }
 @media (max-width: 600px) {
   :is(.sheet, .confirm) { width: 100%; margin: auto auto 0; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; }
   .confirm button { width: 100%; margin-inline: 0; }

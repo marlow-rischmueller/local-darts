@@ -18,6 +18,7 @@ import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
 import { createSystem } from "./system.js";
 import { initDisplay } from "./display.js";
+import { createCaller } from "../caller.js";
 import { endStatsMarkup, timingView } from "./endstats.js";
 
 initDisplay();
@@ -35,8 +36,9 @@ const S = {
 const tournaments = createTournaments({ view, loadProfiles: () => loadProfiles(), route: () => S.route,
   rememberStarterBull: (matchId, tournamentId, pairId) => storage.set(CAMERA_BULL_KEY, { matchId, tournamentId, pairId }),
   enterMatch: (state, id = null) => { if (state) game.prime(state); location.hash = routeHash("spiel", state?.match_id ?? id); } });
-const system = createSystem({ view });
-const game = createGame({ view, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
+const caller = createCaller();
+const system = createSystem({ view, caller });
+const game = createGame({ view, caller, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
   bullOff: { canApply: (id) => cameraSetup(id) !== null, apply: (st) => applyCameraBullOff(st), cancelled: (id) => cameraBullOffCancelled(id) } });
 
 /* Daten ------------------------------------------------------------------------------------------------------- */
@@ -403,6 +405,7 @@ function route() {
   game.leave();
   system.leave();
   S.route = parseRoute(location.hash);
+  if (S.route.page !== "sieg") caller.reset();
   if (!location.hash || !S.route.known) { replaceHash(routeHash("start")); return; }
   view.className = "";
   view.scrollTop = 0;
