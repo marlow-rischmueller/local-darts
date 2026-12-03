@@ -239,8 +239,8 @@ def test_view_hint_for_opening_checkout(start, in_rule, out_rule, finish):
 
 
 @pytest.mark.parametrize("start, in_rule, out_rule", [
-    (3, InRule.MASTER, OutRule.DOUBLE),
-    (3, InRule.DOUBLE, OutRule.MASTER),
+    (5, InRule.MASTER, OutRule.DOUBLE),
+    (5, InRule.DOUBLE, OutRule.MASTER),
     (41, InRule.DOUBLE, OutRule.DOUBLE),
 ])
 def test_view_hint_requires_a_single_field_that_opens_and_finishes(start, in_rule, out_rule):

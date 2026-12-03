@@ -86,6 +86,10 @@ SMALL_START_RULES = (
 def test_level_100_bot_plays_small_start_within_300_darts(start, in_rule, out_rule):
     from localdarts.bots import throw
 
+    if start == 3 and in_rule is not InRule.STRAIGHT and out_rule is OutRule.DOUBLE:
+        with pytest.raises(ValueError):  # nie beendbar, wird beim Anlegen abgelehnt
+            driver(start_score=start, in_rule=in_rule, out_rule=out_rule)
+        return
     game = driver(start_score=start, in_rule=in_rule, out_rule=out_rule)
     darts = 0
     for visit in range(1, 301):
