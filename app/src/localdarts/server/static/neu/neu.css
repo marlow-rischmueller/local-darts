@@ -385,7 +385,10 @@ details.goal > summary { display: flex; justify-content: space-between; gap: 12p
 .times dt { color: var(--dim); font-size: .85rem; } .times dd { margin: 0; font-weight: 700; font-size: 1.2rem; }
 .legtimes { width: 100%; border-collapse: collapse; } .legtimes th, .legtimes td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--separator); }
 .legtimes td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.legtimes .bar { display: block; height: 10px; width: var(--w); min-width: 4px; background: var(--accent); border-radius: 5px; }
+.legtimes .bar { display: block; width: 100%; height: 10px; appearance: none; border: 0; border-radius: 5px; background: var(--control); overflow: hidden; }
+.legtimes .bar::-webkit-progress-bar { background: var(--control); border-radius: 5px; }
+.legtimes .bar::-webkit-progress-value { background: var(--accent); border-radius: 5px; }
+.legtimes .bar::-moz-progress-bar { background: var(--accent); border-radius: 5px; }
 .heatmaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-2); }
 .heatmap { margin: 0; text-align: center; } .heatmap figcaption { font-weight: 700; margin-bottom: 4px; }
 .heatmap svg { width: 100%; max-width: 360px; height: auto; }

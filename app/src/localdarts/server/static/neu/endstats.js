@@ -59,7 +59,7 @@ export function endStatsMarkup(stats) {
   return `<details class="endstats" id="endstats"><summary>Statistik: Zeiten und Treffer-Heatmap</summary>
     ${timing ? `<section aria-labelledby="es-t"><h2 id="es-t">Zeiten</h2><dl class="times">${timing.rows.map((r) => `<div><dt>${esc(r.label)}</dt><dd>${esc(r.text)}</dd></div>`).join("")}</dl>
       ${timing.legs.length ? `<table class="legtimes" aria-label="Aktive Zeit je Leg"><thead><tr><th scope="col">Leg</th><th scope="col">Aktive Zeit</th><th scope="col"><span class="sr">Anteil</span></th></tr></thead><tbody>${timing.legs.map((l) =>
-        `<tr><th scope="row">${esc(l.label)}</th><td class="num">${esc(l.text)}</td><td><span class="bar" style="--w:${(l.share * 100).toFixed(0)}%"></span></td></tr>`).join("")}</tbody></table>` : ""}</section>` : ""}
+        `<tr><th scope="row">${esc(l.label)}</th><td class="num">${esc(l.text)}</td><td><progress class="bar" max="100" value="${(l.share * 100).toFixed(0)}" aria-label="${esc(l.label)}">${(l.share * 100).toFixed(0)} %</progress></td></tr>`).join("")}</tbody></table>` : ""}</section>` : ""}
     ${heat.length ? `<section aria-labelledby="es-h"><h2 id="es-h">Treffer-Heatmap</h2>
       <p class="dim">Jeder Punkt ist ein Dart mit gemessener Lage; dunklere Stellen bedeuten mehr Treffer. Achsen: Abstand vom Bull in mm (Doppelring außen bei 170 mm), 20 oben.</p>
       <div class="heatmaps">${heat.map((h, i) => `<figure class="heatmap" data-heat="${esc(h.name)}"><figcaption>${esc(h.name)}</figcaption>${heatmapSvg(i, h)}<p class="dim">${esc(note(h))}</p></figure>`).join("")}</div></section>` : ""}</details>`;
