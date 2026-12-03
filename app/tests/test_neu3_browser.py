@@ -265,3 +265,82 @@ def test_diagnostic_captures_switch(page, server):
     page.click("#diag")
     page.wait("window.__diag.enabled === false && !document.querySelector('#diag').checked", "ausgeschaltet")
     no_errors(page)
+
+# --- Lückenschluss (Funktionsabgleich alt/neu) --------------------------------------------------------------------
+
+def test_profile_create_rename_archive_restore(page, server):
+    open_neu(page, server, "#/profile")
+    page.wait("!!document.querySelector('#profile-new')", "Profilseite")
+    page.js("document.querySelector('#profile-new input').value = 'Anna'")
+    page.click("#profile-new button[type=submit]")
+    page.wait("location.hash.startsWith('#/profile/') && !!document.querySelector('[data-profile]')", "Profil angelegt")
+    pid = page.js("location.hash.split('/')[2]")
+    page.js("document.querySelector('.pedit').open = true; document.querySelector('#profile-rename input').value = 'Anna B.'")
+    page.click("#profile-rename button[type=submit]")
+    page.wait("document.querySelector('#pn')?.textContent === 'Anna B.'", "umbenannt")
+    # gleicher Name wie ein anderes Profil: Klartext
+    call(server, "POST", "/api/profiles", {"name": "Ben"})
+    page.js("document.querySelector('.pedit').open = true; document.querySelector('#profile-rename input').value = 'Ben'")
+    page.click("#profile-rename button[type=submit]")
+    page.wait("document.querySelector('#profile-msg').textContent.includes('bereits vergeben')", "Name vergeben")
+    page.click(f"[data-archive='{pid}']")
+    page.wait("document.querySelector('#dlg').open", "Rückfrage")
+    page.click("#dlg-ok")
+    page.wait("location.hash === '#/profile' && !!document.querySelector('#profile-archived')", "archiviert")
+    assert next(p for p in call(server, "GET", "/api/profiles?include_archived=true")["profiles"] if p["profile_id"] == pid)["archived"] is True
+    page.js("document.querySelector('#profile-archived').open = true")
+    page.click(f"[data-unarchive='{pid}']")
+    page.wait(f"location.hash === '#/profile/{pid}'", "wiederhergestellt")
+    assert not next(p for p in call(server, "GET", "/api/profiles")["profiles"] if p["profile_id"] == pid).get("archived")
+    no_errors(page)
+
+
+def test_start_lists_every_running_match_and_history(page, server):
+    a = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})["match_id"]
+    call(server, "POST", f"/api/matches/{a}/commands", {"type": "abort", "command_id": uuid4().hex})
+    b = call(server, "POST", "/api/matches", {"players": ["Cem", "Dana"]})["match_id"]
+    open_neu(page, server, "#/start")
+    page.wait("document.querySelectorAll('[data-act=resume]').length >= 1", "Fortsetzen")
+    ids = page.js("[...document.querySelectorAll('[data-act=resume]')].map((b) => b.dataset.id)")
+    assert b in ids and a not in ids
+    page.js("location.hash = '#/profile'")
+    page.wait("!!document.querySelector('#history')", "Verlauf")
+    page.click("#history > summary")
+    page.wait(f"!!document.querySelector('#history-list a[href=\"#/sieg/{a}\"]')", "abgebrochenes Spiel im Verlauf")
+    page.click(f"#history-list a[href='#/sieg/{a}']")
+    page.wait("document.querySelector('.win h1')?.textContent === 'Spiel abgebrochen'", "Ergebnisseite")
+    assert page.js(f"!!document.querySelector('.downloads a[href=\"/api/matches/{a}/report\"]')")
+    no_errors(page)
+
+
+def test_restore_removed_dart_and_reset_correction(page, server):
+    st = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})
+    mid = st["match_id"]
+    for seg in ("T20", "S5"):
+        st = call(server, "POST", f"/api/matches/{mid}/commands", {"type": "record_dart", "command_id": uuid4().hex,
+                  "visit_id": st["current_visit_id"], "segment": seg, "source": "MANUELL"})["state"]
+    open_neu(page, server, f"#/spiel/{mid}")
+    page.wait("document.querySelectorAll('#g-visit .dchip:not(.empty)').length === 2", "zwei Darts")
+    page.click("#g-visit [data-g=undo]")
+    page.wait("!!document.querySelector('#g-visit [data-g=restore]')", "Wiederherstellen angeboten")
+    page.click("#g-visit [data-g=restore]")
+    page.wait("document.querySelectorAll('#g-visit .dchip:not(.empty)').length === 2 && !document.querySelector('[data-g=restore]')", "wiederhergestellt")
+    # Dart 1 korrigieren, dann Korrektur zurücksetzen
+    page.click("#g-visit [data-g=chip][data-i='0']")
+    board_click(page, 0, 166)  # Double 20
+    page.wait("document.querySelector('#g-visit [data-g=chip][data-i=\"0\"]').textContent.trim() === 'D20'", "korrigiert")
+    page.click("#g-visit [data-g=chip][data-i='0']")
+    page.wait("!!document.querySelector('#g-visit [data-g=reset]')", "Zurücksetzen angeboten")
+    page.click("#g-visit [data-g=reset]")
+    page.wait("document.querySelector('#g-visit [data-g=chip][data-i=\"0\"]').textContent.trim() === 'T20'", "zurückgesetzt")
+    no_errors(page)
+
+
+def test_connection_loss_is_shown_in_plain_text(page, server):
+    mid = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})["match_id"]
+    open_neu(page, server, f"#/spiel/{mid}")
+    page.wait("window.__sockets.some((s) => s.readyState === 1)", "WebSocket offen")
+    page.js("window.__sockets.forEach((s) => s.close())")
+    page.wait("document.querySelector('#g-status').textContent.includes('Verbindung zum Server unterbrochen')", "Hinweis")
+    page.wait("!document.querySelector('#g-status').textContent.includes('Verbindung zum Server unterbrochen')", "neu verbunden", timeout=15)
+    no_errors(page)

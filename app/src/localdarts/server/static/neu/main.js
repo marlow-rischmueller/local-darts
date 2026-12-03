@@ -85,16 +85,17 @@ async function createMatch(body, notice, { created = null } = {}) {
 /* Start ------------------------------------------------------------------------------------------------------- */
 async function renderStart() {
   setHTML(view, `<div class="page">${head("LocalDarts", { back: false })}<p class="dim">Lade …</p></div>`);
-  const [modes, , last, open] = await Promise.all([loadModes(), loadProfiles(),
-    api("GET", "/api/match-setup/last"), api("GET", "/api/matches?unfinished=true")]);
+  const [modes, , last, open, health] = await Promise.all([loadModes(), loadProfiles(),
+    api("GET", "/api/match-setup/last"), api("GET", "/api/matches?unfinished=true"), api("GET", "/api/health")]);
   if (S.route.page !== "start") return;
   const running = open.code === 200 ? open.data.matches : [];
   const config = last.code === 200 && last.data?.players?.length ? last.data : null;
   const lastMode = config && modeByVersion(config.rules_version);
   let hero = "";
   if (running.length) {
-    hero = `<button type="button" class="hero" data-act="resume" data-id="${esc(running[0].match_id)}"><b>${ico("play")} Spiel fortsetzen</b>
-      <span>${esc(running[0].players.join(", "))}</span></button>`;
+    // Mehrere offene Spiele (z. B. nach Absturz): jedes einzeln fortsetzbar, wie bisherige Oberfläche.
+    hero = running.map((m) => `<button type="button" class="hero" data-act="resume" data-id="${esc(m.match_id)}"><b>${ico("play")} Spiel fortsetzen</b>
+      <span>${esc(m.players.join(", "))}</span></button>`).join("");
   } else if (config && lastMode) {
     hero = `<button type="button" class="hero" data-act="repeat"><b>${ico("repeat")} Letztes Spiel wiederholen</b>
       <span>${esc(modeSummary(lastMode, config) || lastMode.name)} · ${esc(config.players.join(", "))}</span></button>`;
@@ -105,6 +106,7 @@ async function renderStart() {
     <div class="top-grid">${hero}
       <a class="card entry" href="#/profile"><b>${ico("chart")} Profile &amp; Statistik</b>
         <span class="dim">${esc(names || "Noch keine Profile angelegt")}</span><span class="more">Alle ansehen ›</span></a></div>
+    ${health.data?.backup_failed ? `<p class="notice" id="backup-warning">Die letzte Sicherung ist fehlgeschlagen. <a href="${routeHash("system", "sicherungen")}">Sicherungen prüfen</a></p>` : ""}
     <p class="notice" id="start-notice" role="alert"></p>
     ${groups.map((g) => `<section class="cat" aria-labelledby="cat-${g.key}" data-category="${g.key}"><header><h2 id="cat-${g.key}">${esc(g.title)}</h2>
       <span class="dim">${esc(g.text)}</span></header><div class="tiles">${g.modes.map((m) => `<a class="card tile" href="${routeHash("setup", m.form_id)}" data-mode="${esc(m.form_id)}">
@@ -322,18 +324,20 @@ async function renderWin(id) {
       <div class="kpi"><b>${percent(w.doubleRate)}</b><span>Checkout-Quote${w.doubleAttempts ? ` (${w.doubleHits}/${w.doubleAttempts})` : ""}</span></div>
       <div class="kpi"><b>${w.darts ?? "–"}</b><span>Darts</span></div></div>` : "";
   const ended = state.status === "BEENDET";
-  const title = !ended ? "Spiel läuft noch" : w.draw ? "Unentschieden" : w.winner;
+  const aborted = state.status === "ABGEBROCHEN";
+  const title = aborted ? "Spiel abgebrochen" : !ended ? "Spiel läuft noch" : w.draw ? "Unentschieden" : w.winner;
   setHTML(view, `<section class="win" aria-labelledby="wn" data-match="${esc(id)}">${ended && !w.draw ? `<div class="check">${ico("check")}</div><div class="kicker">Gewinner</div>` : ""}
     <h1 class="name" id="wn" tabindex="-1">${esc(title ?? "")}</h1>
     ${x01 && w.checkout.length && w.winner ? `<p class="co">Checkout ${w.checkoutPoints ?? ""} · ${esc(w.checkout.join(" · "))}</p>` : ""}
     ${kpis}
     ${x01 ? `<p class="others">${w.others.map((o) => `${esc(o.name)}: noch ${esc(o.score)}`).join(" · ")}</p>`
       : finalTable(state, mode)}
-    <div class="acts">${!ended ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
+    <div class="acts">${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${S.rematch && ended ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
       <a class="btn big" href="#/start">Neues Spiel</a></div>
-    <p class="notice" id="win-notice" role="alert"></p></section>`);
+    <p class="notice" id="win-notice" role="alert"></p>
+    <p class="dim downloads">Herunterladen: <a href="/api/matches/${encodeURIComponent(id)}/report" download>Spielbericht (JSON)</a> · <a href="/api/matches/${encodeURIComponent(id)}/stats.csv" download>Statistik (CSV)</a></p></section>`);
   $("#wn").focus({ preventScroll: true });
 }
 

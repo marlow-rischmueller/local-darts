@@ -324,3 +324,12 @@ table.cams .num { text-align: right; font-variant-numeric: tabular-nums; }
 #cf-json { max-height: 420px; overflow: auto; font-size: .8rem; }
 .fallback { text-align: center; font-size: .9rem; }
 .fallback a { color: var(--dim); }
+/* Profile verwalten, Downloads */
+.pnew { display: flex; gap: 8px; flex-wrap: wrap; }
+.pnew .input { flex: 1; min-width: 160px; }
+.pedit summary { color: var(--dim); cursor: pointer; }
+.win .downloads { margin-top: var(--space-2); font-size: .9rem; }
+.win .downloads a { color: inherit; }h2.inline { display: inline; }
+#history summary { cursor: pointer; }
+.vextra { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.vextra .btn { font-size: .9rem; }
