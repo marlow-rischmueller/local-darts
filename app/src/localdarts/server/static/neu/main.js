@@ -20,6 +20,7 @@ import { createTournaments } from "./tournament.js";
 import { createSystem } from "./system.js";
 import { initDisplay } from "./display.js";
 import { createCaller } from "../caller.js";
+import { createMilestoneNotices } from "./milestones.js";
 import { endStatsMarkup, timingView } from "./endstats.js";
 
 initDisplay();
@@ -38,8 +39,9 @@ const tournaments = createTournaments({ view, loadProfiles: () => loadProfiles()
   rememberStarterBull: (matchId, tournamentId, pairId) => storage.set(CAMERA_BULL_KEY, { matchId, tournamentId, pairId }),
   enterMatch: (state, id = null) => { if (state) game.prime(state); location.hash = routeHash("spiel", state?.match_id ?? id); } });
 const caller = createCaller();
+const milestones = createMilestoneNotices({ api, paint: (text) => { $("#milestone-notice").textContent = text; } });
 const system = createSystem({ view, caller });
-const game = createGame({ view, caller, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
+const game = createGame({ view, caller, milestones, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
   bullOff: { canApply: (id) => cameraSetup(id) !== null, apply: (st) => applyCameraBullOff(st), cancelled: (id) => cameraBullOffCancelled(id) } });
 
 /* Daten ------------------------------------------------------------------------------------------------------- */
@@ -363,6 +365,7 @@ async function renderWin(id) {
     return;
   }
   const state = st.data;
+  milestones.observe(state);
   const bull = bullOffView(state);
   if (bull) { renderBullResult(id, state, bull, tournamentId); return; }
   const w = winSummary(state, stats.data);
@@ -423,6 +426,7 @@ function route() {
   game.leave();
   system.leave();
   S.route = parseRoute(location.hash);
+  if (!["spiel", "sieg"].includes(S.route.page)) milestones.reset();
   if (S.route.page !== "sieg") caller.reset();
   if (!location.hash || !S.route.known) { replaceHash(routeHash("start")); return; }
   view.className = "";

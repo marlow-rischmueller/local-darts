@@ -81,17 +81,17 @@ def match_milestones(events) -> MatchMilestones:
             if settled:
                 for threshold in (100, 140, 180):
                     if scored >= threshold:
-                        add(pid, f'first_{threshold}', scored, at, visit.visit_id)
+                        add(pid, f'first_{threshold}', scored, at, counted[-1].dart_id)
             if visit.goal_reached:
-                add(pid, 'highest_finish', scored, at, visit.visit_id)
+                add(pid, 'highest_finish', scored, at, counted[-1].dart_id)
                 if scored >= 100:
-                    add(pid, 'first_finish_100', scored, at, visit.visit_id)
+                    add(pid, 'first_finish_100', scored, at, counted[-1].dart_id)
                 # Teamdarts ergeben keinen persönlichen Einzel-Leg-Rekord.
                 members = [p for p in config.players if config.team_for(p) == team]
                 if config.x01_start_by_team[team] == 501 and len(members) == 1:
-                    add(pid, 'best_leg', leg_darts[team], at, visit.visit_id, start_score=501)
+                    add(pid, 'best_leg', leg_darts[team], at, counted[-1].dart_id, start_score=501)
                     if leg_darts[team] == 9:
-                        add(pid, 'nine_darter', 9, at, visit.visit_id, start_score=501)
+                        add(pid, 'nine_darter', 9, at, counted[-1].dart_id, start_score=501)
         if visit.closed and visit.won:
             leg_darts.clear()
     if completed:
@@ -172,7 +172,7 @@ class MilestoneHistory:
             last = max((matches[row['match_id']] for row in played), key=lambda r: (r.ended_at, r.match_id))
             pid = participants[tournament['winner'] - 1]['profile_id']
             items.append({'profile_id': pid, 'key': 'first_tournament', 'value': 1,
-                          'at': last.ended_at, 'match_id': last.match_id, 'source': tid, 'tournament_id': tid})
+                          'at': last.ended_at, 'match_id': last.match_id, 'source': 'match', 'tournament_id': tid})
         return items
 
     def _items(self, *, exclude=None):

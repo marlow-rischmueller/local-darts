@@ -6,6 +6,7 @@ import { lineChart, EMPTY_TEXT } from "./chart.js";
 import { $, esc, setHTML, api, head, ask } from "./ui.js";
 import { trainingRows, trainingMarkup, prefsMarkup, prefFieldsMarkup, prefModes, prefsBody, goalBody, goalValue, avatarIcon, avatarOptions } from "./profileprefs.js";
 import { X01_STATS_SCOPE } from "../modes/x01.js";
+import { milestoneMarkup } from "./milestones.js";
 
 const DEFAULT_MODE = "x01-v1";
 
@@ -165,11 +166,19 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
 
   const opened = new Set();
   let trainingData = null;
+  let profileRequest = 0;
   const loadProfile = async () => {
-    const s = await api("GET", `/api/profiles/${q(current.profile_id)}/stats?${periodParam(P.period)}`);
+    const request = ++profileRequest;
     const box = $("#profile-stats");
+    const [s, milestones] = await Promise.all([
+      api("GET", `/api/profiles/${q(current.profile_id)}/stats?${periodParam(P.period)}`),
+      api("GET", `/api/profiles/${q(current.profile_id)}/milestones`),
+    ]);
+    if (request !== profileRequest || $("#profile-stats") !== box) return;
     trainingData = s.code === 200 ? s.data.training : null;
-    if (box) setHTML(box, s.code === 200 ? profileMarkup(s.data) + eloMarkup(s.data.elo) + trainingMarkup(trainingRows(s.data.training, modes))
+    if (box) setHTML(box, s.code === 200 ? profileMarkup(s.data) + eloMarkup(s.data.elo)
+      + (milestones.code === 200 ? milestoneMarkup(milestones.data) : '<p class="notice">Meilensteine konnten nicht geladen werden.</p>')
+      + trainingMarkup(trainingRows(s.data.training, modes))
       : '<p class="notice mt">Statistik konnte nicht geladen werden.</p>');
     if (s.code === 200 && opened) { for (const v of opened) box?.querySelector(`[data-goal-mode="${v}"]`)?.setAttribute("open", ""); if (opened.size) $("#training-goals")?.setAttribute("open", ""); }
   };
