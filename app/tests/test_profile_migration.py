@@ -224,8 +224,8 @@ def test_backup_rejects_duplicate_derived_keys_even_for_archived_profiles(tmp_pa
 
 
 @pytest.mark.parametrize(("change", "reason", "repair_in_log"), [
-    ({"prefs": {"start_score": 777}}, "prefs", False),
-    ({"prefs": {"start_score": 777}}, "prefs", True),
+    ({"prefs": {"start_score": 100002}}, "prefs", False),
+    ({"prefs": {"start_score": 100002}}, "prefs", True),
     ({"prefs": {"out_rule": "UNGÜLTIG"}}, "prefs", False),
     ({"prefs": {"legs_to_win_set": 21}}, "prefs", False),
     ({"name": "   "}, "Name", False),

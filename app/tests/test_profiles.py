@@ -96,7 +96,7 @@ def test_profile_defaults_unicode_uniqueness_and_append_only_audit(client, tmp_p
 @pytest.mark.parametrize("fields", [
     {"name": ""}, {"name": " "}, {"name": "x" * 25}, {"name": 42}, {"name": "\ud800"},
     {"avatar": "fremd"}, {"avatar": None}, {"prefs": None}, {"prefs": []},
-    {"prefs": {"start_score": 201}}, {"prefs": {"start_score": "301"}},
+    {"prefs": {"start_score": 1}}, {"prefs": {"start_score": "301"}},
     {"prefs": {"in_rule": "double"}}, {"prefs": {"out_rule": "fremd"}},
     {"prefs": {"legs_to_win_set": 0}}, {"prefs": {"legs_to_win_set": True}},
     {"prefs": {"sets_to_win_match": 21}}, {"prefs": {"sets_to_win_match": 2.5}},
