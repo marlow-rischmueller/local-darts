@@ -25,6 +25,9 @@ INTERVAL_S = 1.0
 # False: Threads im selben Prozess, nur für Tests mit ersetztem fit_cli.calibrate_fit.
 FIT_IN_PROCESSES = True
 FIT_POLL_S = 0.1
+# Ein abgestürzter Pool-Prozess liefert nie ein Ergebnis (multiprocessing.Pool): Frist statt Hängen.
+# Normal ~5 s je Satz (HW2), unter Last seriell bis ~20 s gemessen.
+FIT_TIMEOUT_S = 120.0
 
 
 def _rms(value):
@@ -87,9 +90,12 @@ def fit_cameras(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event)
         pool = ThreadPool(len(jobs))
     with pool:  # __exit__ beendet die Prozesse (terminate), auch bei Abbruch
         pending = {cid: pool.apply_async(fit_camera, (cid, *job)) for cid, job in jobs.items()}
+        deadline = time.monotonic() + FIT_TIMEOUT_S
         while not all(result.ready() for result in pending.values()):
             if stop.wait(FIT_POLL_S):
                 raise CalibrationError("Worker wird beendet.")
+            if time.monotonic() >= deadline:
+                raise CalibrationError(f"Kalibrier-Fit nicht innerhalb von {FIT_TIMEOUT_S:g} s beendet.")
         return {cid: result.get() for cid, result in pending.items()}
 
 
