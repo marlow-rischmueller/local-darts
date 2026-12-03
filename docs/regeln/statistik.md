@@ -63,8 +63,26 @@ Beispiel für Bob’s 27. Bei einem Ziel von ≥ 500 und Ergebnissen von 447 und
 
 Anna spielt ein 301-Leg in 35 Sekunden, davon 4 Sekunden Pause. Sie wirft `T20 T20 T20` (180 Punkte, Rest 121), dann `T20 T20` (Bust bei Rest 1, zurück auf 121) und schließlich `T20 T11 D14` (Checkout 121). Das ergibt 31 Sekunden aktive Spiel- und Leg-Zeit, 8 Darts und **112,88** 3-Dart-Average beziehungsweise First 9 (3 × 301 ÷ 8). Der Average bis Rest 170 beträgt **180** (3 × 180 ÷ 3). Die Checkout-Quote beträgt **50 %** (1 ÷ 2) und die Bust-Quote **33,33 %** (1 ÷ 3). Die Aufnahme mit 180 Punkten zählt in allen drei Schwellen. D14 ist das Checkout-Doppel und ergibt in diesem Leg einen geschätzten Doppelversuch mit einem Treffer.
 
+## Spielstärke (X01-Elo)
+
+Jedes Profil startet mit 1000 Elo-Punkten. Gewertet werden bestätigte, beendete X01-Partien mit mindestens zwei Seiten, deren Spieler alle feste Profile haben. Partien mit Gästen, Bots oder Ghosts sowie Einzeltraining, Abbrüche und Partien mit historischem Konflikt bleiben außen vor. War der Testmodus irgendwann eingeschaltet, bleibt die ganze Partie ausgeschlossen. X01-Partien mit Handicap zählen nach ihrem tatsächlichen Ergebnis.
+
+Die Partien werden nach dem korrigierten Abschlusszeitpunkt aufsteigend verarbeitet. Bei Zeitgleichheit entscheidet die Match-ID. Der Sieger liegt auf Platz 1. Für die übrigen Seiten entscheiden in dieser Reihenfolge mehr gewonnene Sets, mehr gewonnene Legs über die gesamte Partie und ein kleinerer Anteil Restpunkte am jeweiligen Startwert. Bei gleichen Kriterien teilen sich die Seiten den Platz.
+
+Jede Seite wird paarweise mit jeder anderen Seite verglichen. Das Ergebnis A ist 1 bei besserer Platzierung, ½ bei Gleichstand und 0 bei schlechterer Platzierung. Der erwartete Wert E beträgt `1 / (1 + 10^((Elo_Gegner − Elo_eigen) / 400))`. Die Änderung ist K × Durchschnitt aller paarweisen Differenzen (A − E). Alle Paarungen benutzen die Elo-Werte vor der Partie. K beträgt 40 für die ersten zehn gewerteten Partien eines Profils und danach 32. Im Team ist die Spielstärke das arithmetische Mittel seiner Mitglieder. Die mittlere Differenz wird durch die Teamgröße geteilt und mit dem jeweiligen K der Mitglieder multipliziert.
+
+Bei zwei gleich starken neuen Profilen steigt die Spielstärke des Siegers auf 1020 und die des Verlierers sinkt auf 980. Die Anzeige rundet auf ganze Elo-Punkte. Unter zehn gewerteten Partien steht „vorläufig“ beim Wert. Wert, Anzahl und Verlauf gelten über alle gewerteten Partien und bleiben bei der Zeitraumwahl gleich. Eine Korrektur berechnet auch alle nachfolgenden Elo-Werte neu.
+
+## Handicap-Vorschlag
+
+Für jedes Profil werden aus bis zu zehn jüngsten gewerteten X01-Partien mit eigenen gewerteten Darts die Punkte und Darts summiert. Der 3-Dart-Average ist 3 × Punkte ÷ Darts. Mindestens fünf solche Partien und ein positiver Average sind nötig. Im Team zählt der mittlere Average der Mitglieder. Jedes Mitglied muss ausreichend Daten haben.
+
+Sobald mindestens zwei Spieler oder Teams ausreichend Daten haben, behält die Seite mit dem höchsten Average den gemeinsamen Startwert unverändert. Für alle anderen ist der Vorschlag `gemeinsamer Startwert × eigener Average / höchster Average der Auswahl`, auf den nächsten Zehner gerundet (genau mittig aufgerundet), mindestens 10 und nie über dem gemeinsamen Startwert. Unter einem gemeinsamen Startwert von 10 gibt es keinen Vorschlag. Diese Startwerte sind mit allen X01-Ein- und Ausgangsregeln beendbar. Beispiel bei 501 und Averages 45 und 60: Die Vorschläge lauten 380 und 501. Im Turnier dient der Startwert der ersten X01-Phase als Basis. Übernommene Teilnehmerwerte gelten für alle X01-Phasen. Die Felder ändern sich erst mit „Vorschlag übernehmen“ und bleiben danach bearbeitbar. Spieler oder Teams mit zu wenigen Daten behalten ihren bisherigen Startwert.
+
 ## API
 
 `GET /api/profiles/{id}/stats?mode=all&from=&to=` liefert `totals` für die Auswahl und `modes` mit Summen, Kennzahlen und Trend je Spielmodus. `mode` akzeptiert auch eine Regelversion wie `x01-v1`. Datumswerte `YYYY-MM-DD` umfassen den jeweiligen UTC-Tag. ISO-Zeitpunkte brauchen eine Zeitzone, `from` ist einschließlich und `to` ausschließlich. Leere Grenzen sind offen. Die bisherigen Felder auf oberster Ebene liefern weiterhin die X01-Kurzstatistik.
 
 `training` enthält je ausgewähltem Trainingsmodus `history`, zulässige `goal_metrics`, das optionale `goal` und `progress`. `PATCH /api/profiles/{id}` nimmt unter `prefs.training_goals` Änderungen je Regelversion entgegen, etwa `{"bobs-27-v1":{"metric":"points","target":500,"direction":"gte"}}`. Ein Eintrag mit dem Wert `null` löscht das jeweilige Ziel. Profilpräferenzen und `profile_log` werden zusammen aktualisiert und von Backup und Restore gemeinsam geprüft.
+
+`elo` enthält für X01 den gerundeten Wert, die Anzahl gewerteter Partien und den Status „vorläufig“. Im Profil kommen die Verlaufspunkte dazu. Vergleich und Head-to-Head liefern `elo` je Profil. `GET /api/stats/handicap-averages?profiles=id1,id2` liefert die 3-Dart-Averages der Profile mit ausreichend Daten für den Handicap-Vorschlag.

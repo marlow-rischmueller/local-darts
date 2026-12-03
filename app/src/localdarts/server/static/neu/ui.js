@@ -139,4 +139,6 @@ export function updateHandicapLabel(slot, label) {
   if (!input) return;
   input.previousElementSibling.textContent = label;
   input.setAttribute("aria-label", `Startwert für ${label}`);
+  const suggestion = $(`[data-handicap-label="${slot}"]`);
+  if (suggestion) suggestion.textContent = label;
 }
