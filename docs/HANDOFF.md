@@ -675,3 +675,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - D2 Review `01a23d3f-a758-76e1-8e19-96f15dd4b3c2` **FREIGABE** (2 niedrig → in D3-Auftrag). Merge. Laufend: D3 Codex (`feature/d3-double`, `.local/worktrees/d3`).
 - Verifikation D1+b+D2: App 3421/6 Skip/1 rot (neu2 Cricket, erster Seitenaufruf der Datei >10 s unter Volllast; 2. Auftreten → Wartezeit 30 s), Node 606.
   Laufend: D3 Codex.
+- D3 impl `01a23d5d-9388-7dc0-bf0f-82467ecde302` (`f8ff364`..`f70d845`; Double Elimination + D2-Reste). Review 1 läuft.
