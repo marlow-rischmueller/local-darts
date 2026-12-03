@@ -917,5 +917,6 @@ Codex-Wochenlimits die Regel „kritische Arbeit wartet auf Codex“ (Memory `co
   Manuelle Sicherungen wachsen unbegrenzt; Platzmangel wird beim Sicherungslauf gemeldet. Verworfen: Schutz im Update-Skript (unnötige Komplexität).
 - **Nachtrag E-129 Umsetzung C (Manager, 03.12.):** `ModeSpec.max_players` je Modus (Standard 4), Obergrenze 100, gemeinsame `lineup_limit` für
   Spielkern und API; Bot/Ghost 4, Teams 4×2, Kamera-Ausbullen 4; **Killer höchstens 20** (nur 20 Doubles). Verworfen: geteilte Doubles ab 21
-  (unbestätigte neue Regel, Review fand Selbstverlust-Fehler) – mehr als 20 bei Killer ist **offene Nutzerfrage**. Kompaktansicht ab 5 Spielern in
+  (unbestätigte neue Regel, Review fand Selbstverlust-Fehler) – mehr als 20 bei Killer: vom Nutzer verworfen (20 bestätigt). Kompaktansicht ab 5 Spielern in
   Wurfreihenfolge aus dem Spielstand; Cricket ≥ 5 als scrollbare Tabelle mit fixierter Feldspalte; alte UI blendet überzählige Plätze aus (erhält Eingaben).
+- **Nutzer 03.12.:** Killer höchstens 20 Spieler bestätigt („20 Spieler reichen locker“). Offene Nutzerfrage dazu entfällt.
