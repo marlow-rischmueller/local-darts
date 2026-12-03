@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from pydantic import AfterValidator, Field, model_validator
 
 from localdarts.game import MatchStatus
+from localdarts.game.config import reject_unfinishable_start
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.game.modes.x01 import START_SCORE_FIELD
 from localdarts.profile_fields import validate_profile_id
@@ -47,6 +48,9 @@ class NewTournament(_Body):
                 if rules["rules_version"] != DEFAULT_MODE:
                     raise ValueError("Handicap ist nur in X01 verfügbar")
                 START_SCORE_FIELD.value(place.start_score)
+        if rules["rules_version"] == DEFAULT_MODE:
+            starts = {rules["start_score"], *self.start_scores_by_slot().values()}
+            reject_unfinishable_start(rules, starts)
         return self
 
     def rule_data(self) -> dict:
