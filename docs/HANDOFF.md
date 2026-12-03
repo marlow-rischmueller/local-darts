@@ -637,3 +637,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - X impl Codex `01a23c28-f63f-7852-a24c-764ef2fe1bbd` (832 Py/601 Node/16 Edge). Review 1 `01a23c3b-dea7-74a0-8e4d-ccbde9706069`: KEINE FREIGABE –
   Bot-Zielwahl vor Eingang bei kleinen Startwerten (D20 statt D1 bei 2 DI/DO; S2 bei MI); gering: Hinweis D1 vor Eingang; Restrisiko Ghost > 3600 akzeptiert.
   Nachbesserung Codex frisch `.local/prompts/x-fix-1.md`, danach Review 2 (letzte Runde).
+- X Fix Codex `x-fix-1` (Bot-Zielwahl, Hinweis vor Eingang, Ghost-Grenze dokumentiert) + Manager: Startwert 3 bei Double/Master-In+Out abgelehnt
+  (einziger unbeendbarer Wert, Durchrechnung 2–100001). Review 2 `01a23c45-b5e5-7b01-9cf9-ce09c455b78c`: KEINE FREIGABE nur wegen Turnier-Anlage mit
+  Startwert 3 → Manager-Fix mit Test zuerst (E-100, Reviewlimit erreicht). Merge **`a77b6a7`**. Volle App-Suite + Node laufen (`.local/verify-a77b6a7/`).
