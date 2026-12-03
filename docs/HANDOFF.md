@@ -673,3 +673,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Kamera-Ausbullen-Zuordnung im Browserspeicher. Volle Suite nach D2 (gemeinsam). Laufend: D2 Swiss Codex (`feature/d2-swiss`, `.local/worktrees/d2`).
 - D2 impl `01a23d32-9c0d-7d60-9285-95fe9c5dff0e` (`40092e3`..`3238060`; Swiss, Schema 6 bleibt; 571 Py/606 Node/6 Edge). Review 1 läuft.
 - D2 Review `01a23d3f-a758-76e1-8e19-96f15dd4b3c2` **FREIGABE** (2 niedrig → in D3-Auftrag). Merge. Laufend: D3 Codex (`feature/d3-double`, `.local/worktrees/d3`).
+- Verifikation D1+b+D2: App 3421/6 Skip/1 rot (neu2 Cricket, erster Seitenaufruf der Datei >10 s unter Volllast; 2. Auftreten → Wartezeit 30 s), Node 606.
+  Laufend: D3 Codex.
