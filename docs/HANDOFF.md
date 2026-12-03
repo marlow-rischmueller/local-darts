@@ -566,3 +566,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Laufend: **U-Neu Teil 3** (Opus `af56a57a9915c8fca`, Worktree `uneu`, Branch `feature/uneu3-oberflaeche`, Basis `0f0b297`): Kamera-
   Ausbullen, Bestätigungsmodus/Diagnose/Testspiele, Funktionsabgleich `docs/ui-funktionsabgleich.md`; Abgabe 07:40. K1b läuft weiter.
 - Volle App-/Browser-Verifikation der Hauptlinie erst nach K1b-Merge (Ressourcen, E-46).
+- **K1b fertig** (Opus `a39daa0711e80e34b`, `ece49c6` Tests rot, `1d61a70` live.py, `0a49f17` PK-08): Backoff 3/6/10 s mit Rücksetzen
+  durch Bildänderung/Marke/Licht, Nutzeraufnahme wartet statt abzulehnen (Neustarthinweis erst ab 8 s), `_leer_binding=None` je
+  Nutzerauftrag. Agent: Vision gesamt 4816/106 Skip/3 xfail, App ohne Browser 2880, Node 518; CPU-Abschätzung SIMULIERT ~15–20 %
+  eines Kerns (Deckel 20 s → ~10 %). `.local/verify-k1b/`. Unabhängiges Review läuft (Opus `a92f5e427803bc69d`).
