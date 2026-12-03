@@ -583,3 +583,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Verifikation `cbd4001` volle App-Suite allein (TEMP kurz): **3160 bestanden, 6 Skip, 2 rot = bekannte Edge-Zeitflakes**
   (`test_keyboard_entry_browser::test_one_five_sends_s15_and_b_and_m`, `test_profile_statistics_browser::test_overview_…`),
   `.local/verify-cbd4001/full-app.txt`. Status SIMULIERT.
+- **U-Neu Teil 4 gemergt `24489bf`** (Sonnet `aa589b2b43659fa97`; Manager-Diff: UI + additiv `MatchSummary.rules_version`). Agent: Node 595/595,
+  neu-Browser 7/9/7/5 + neu3 11/12 (Startflake, einzeln grün), `.local/verify-uneu4/`. App ohne Browser auf `24489bf` läuft (Manager).
+- Laufend (05:10): **Paket R** Regelblätter-Status (Sonnet `a51c4d73c2685bbcc`, Worktree `uneu`, Branch `feature/r-regelblaetter`; Kamera-
+  Ausbullen bleibt Vorschau; `.local/verify-r/`) und V1.
