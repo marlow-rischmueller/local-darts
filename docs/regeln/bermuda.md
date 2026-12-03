@@ -1,10 +1,10 @@
 # Bermuda-Dreieck (Vorschlag, F3.10e1)
 
-Regelversion `bermuda-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Bermuda-Dreieck (Vorschau)“.
+Regelversion `bermuda-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Bermuda-Dreieck“.
 
 ## Ablauf und Wertung
 
-- Die Vorschau unterstützt 1 bis 4 Einzelspieler. Die gemeinsame Aufstellung begrenzt Einzelpartien auf vier Plätze. Teams und Bots sind ausgeschlossen.
+- Der Modus unterstützt 1 bis 4 Einzelspieler. Die gemeinsame Aufstellung begrenzt Einzelpartien auf vier Plätze. Teams und Bots sind ausgeschlossen.
 - Alle starten mit 40 Punkten. Die feste Zielfolge lautet **12, 13, 14, Double, 15, 16, 17, Triple, 18, 19, 20, 25, 50**. Jeder Spieler hat je Ziel eine Aufnahme mit bis zu drei Darts. Nach Bestätigung wechselt der Spieler. Nach dem letzten Spieler beginnt das nächste Ziel.
 - Auf ein Zahlenziel von 12 bis 20 zählen alle Ringe der Zahl. Double umfasst alle Doppel einschließlich D25, Triple alle Dreifachen. Ziel 25 ist das äußere Bull (S25), Ziel 50 das innere Bull (D25). Treffer addieren den Feldwert.
 - Wie bei [Halve-It](halve-it.md) halbiert sich der Stand bei Bestätigung einer Aufnahme ohne Zieltreffer einmal, abgerundet. Das gilt auch für eine leere Aufnahme und für Würfe auf das jeweils andere Bull-Feld. Ein Stand von 0 kann mit dem nächsten Treffer wieder steigen.

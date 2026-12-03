@@ -114,7 +114,7 @@ class HalveItRules:
 
 
 HALVE_IT = ModeSpec(
-    rules_version="halve-it-v1", name="Halve-It", status="vorschau", fields=(),
+    rules_version="halve-it-v1", name="Halve-It", status="freigegeben", fields=(),
     teams=False, bots=False, rules=partial(HalveItRules, targets=HALVE_IT_TARGETS),
     statistics=match_statistics, statistics_rows=statistics_rows, form_id="halve-it", summary=(),
     help_sections=(

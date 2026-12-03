@@ -23,7 +23,7 @@ export function help(config) {
   const format = config.rounds === 1 ? "Das Spiel läuft über eine Runde." : `Das Spiel läuft über ${config.rounds} Runden.`;
   return {
     known: true,
-    title: "Count Up (Vorschau)",
+    title: "Count Up",
     sections: [
       section("Ziel", "Die höchste Summe gewinnt. Bei gleicher Höchstsumme endet das Spiel unentschieden."),
       section("Ablauf", `${format} Pro Runde hat jeder Spieler eine Aufnahme mit bis zu drei Darts. Die Punkte eines Teams werden addiert.`),

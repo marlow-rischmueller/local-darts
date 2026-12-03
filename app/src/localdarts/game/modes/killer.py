@@ -147,7 +147,7 @@ class _KillerSpec(ModeSpec):
 
 
 SPEC = _KillerSpec(
-    rules_version="killer-v1", name="Killer", status="vorschau",
+    rules_version="killer-v1", name="Killer", status="freigegeben",
     fields=(ConfigField("lives", "Leben", 3, minimum=1, maximum=5),), teams=False, bots=False,
     rules=KillerRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="killer", summary=("lives",),

@@ -1,4 +1,6 @@
-# Gotcha (Vorschau, `gotcha-v1`)
+# Gotcha (`gotcha-v1`)
+
+Freigegeben durch den Nutzer am 02.12.2026 (E-133).
 
 ## Ablauf und Wertung
 

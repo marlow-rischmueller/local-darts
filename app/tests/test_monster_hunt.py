@@ -175,7 +175,7 @@ def test_monster_api_options_and_player_limits(client):
     response = client.get("/api/modes")
     spec = next((mode for mode in response.json()["modes"] if mode["rules_version"] == VERSION), None)
     assert spec is not None
-    assert (spec["name"], spec["status"], spec["teams"], spec["bots"]) == ("Monster Hunt", "vorschau", False, False)
+    assert (spec["name"], spec["status"], spec["teams"], spec["bots"]) == ("Monster Hunt", "freigegeben", False, False)
     options = {field["name"]: field for field in spec["fields"]}
     assert options["rounds"]["default"] == 8
     assert [choice["value"] for choice in options["rounds"]["choices"]] == [5, 8, 10]

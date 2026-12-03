@@ -1,6 +1,6 @@
 # Cricket Cut-Throat (Vorschlag, F3.10c1)
 
-Regelversion `cricket-cut-throat-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Cricket Cut-Throat (Vorschau)“.
+Regelversion `cricket-cut-throat-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Cricket Cut-Throat“.
 
 ## Ablauf und Wertung
 

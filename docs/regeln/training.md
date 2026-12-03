@@ -1,7 +1,6 @@
-# Regelblatt Training (Vorschlag, F3.10b)
+# Regelblatt Training (F3.10b)
 
-Stand 23.11.2026, **Vorschlag des Managers** (F3.10b, MODE-003, MODE-009, MODE-010) – noch nicht umgesetzt;
-Nutzerfreigabe vor Produktivfreigabe (bis dahin im UI „Vorschau“). Aufbau wie `docs/regeln/x01.md`.
+Stand 23.11.2026, Vorschlag des Managers (F3.10b, MODE-003, MODE-009, MODE-010), vom Nutzer am 02.12.2026 freigegeben (E-133). Aufbau wie `docs/regeln/x01.md`.
 Quellen: Anforderungskatalog v0.2 (MODE-003/009/010), Funktionsinventur MODE-03…09 (`.local/quellen_2026-11-03/`).
 
 ## Gemeinsam für alle Trainingsmodi
@@ -86,7 +85,7 @@ Quellen: Anforderungskatalog v0.2 (MODE-003/009/010), Funktionsinventur MODE-03�
   Matchverlust, keine X01-Wertung (T-MODE-009-N). Nächster Versuch startet wieder bei 170.
 - Ergebnis: Erfolgsquote, bester Rest, Darts je Checkout.
 
-## Offene Punkte für die Nutzerfreigabe
+## Entscheidungspunkte (mit der Freigabe vom 02.12.2026 bestätigt)
 1. Count Up: 8 Runden als Standard?
 2. Bob's 27: Ende bei ≤ 0 (verbreitet) oder erst < 0?
 3. 121 Checkout: Fehlversuch „Ziel bleibt“ oder „−1“ als Standard? 9 Darts je Versuch?

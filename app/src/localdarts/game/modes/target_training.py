@@ -128,7 +128,7 @@ def statistics_rows(stats: dict):
 
 
 SPEC = ModeSpec(
-    rules_version="target-training-v1", name="Target Training", status="vorschau",
+    rules_version="target-training-v1", name="Target Training", status="freigegeben",
     fields=(
         TargetListField("targets", "Ziele (1–20 oder Bull, mit Kommas getrennt)", "20, 19, 18, Bull"),
         ConfigField("rounds_per_target", "Aufnahmen je Ziel", 3, minimum=1, maximum=33),

@@ -97,7 +97,7 @@ def statistics_rows(stats: dict):
 
 
 SPEC = ModeSpec(
-    rules_version="segment-training-v1", name="Segmenttraining", status="vorschau",
+    rules_version="segment-training-v1", name="Segmenttraining", status="freigegeben",
     fields=(
         ConfigField("target", "Zielsegment", 20, tuple(_TARGETS.items())),
         ConfigField("rounds", "Runden", 10, minimum=1, maximum=33),

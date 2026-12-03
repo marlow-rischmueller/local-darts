@@ -1,6 +1,6 @@
 # Target Training (Vorschlag, F3.10d)
 
-Regelversion `target-training-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Target Training (Vorschau)“.
+Regelversion `target-training-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Target Training“.
 
 ## Ablauf und Wertung
 
