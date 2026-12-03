@@ -472,6 +472,7 @@ export const TOURNAMENT_MAX = 8;
 export const TOURNAMENT_STATUS = Object.freeze({
   active: "Läuft", aborted: "Abgebrochen", finished: "Beendet",
   bye: "Freilos", ready: "Spielbereit", running: "Läuft gerade", waiting: "Offen",
+  forfeit: "Kampflos gewertet", cancelled: "Entfällt",
 });
 
 export function tournamentProblem(entries, min = TOURNAMENT_MIN, max = TOURNAMENT_MAX) {
@@ -487,6 +488,31 @@ export const BUILDER_MIN = 3;
 export const BUILDER_MAX = 16;
 const validTournamentBestOf = (value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 39 && Number(value) % 2 === 1;
 
+export function groupOptions(phase, count) {
+  const bySize = phase.groupBy === "size";
+  const field = bySize ? "group_size" : "group_count";
+  const requested = Number(phase[field] ?? (bySize ? 4 : Math.ceil(count / 4)));
+  const groups = bySize ? Math.ceil(count / requested) : requested;
+  const valid = Number.isInteger(requested) && requested >= (bySize ? 2 : 1)
+    && requested <= BUILDER_MAX && groups >= 1 && groups <= Math.floor(count / 2);
+  const smallest = valid ? Math.floor(count / groups) : 0;
+  let recommended = 1;
+  let best = Infinity;
+  for (let advance = 1; advance <= smallest; advance++) {
+    const total = groups * advance;
+    if (total < 2) continue;
+    const byes = 2 ** Math.ceil(Math.log2(total)) - total;
+    const cost = byes * BUILDER_MAX + Math.abs(advance - 2);
+    if (cost < best) {
+      recommended = advance;
+      best = cost;
+    }
+  }
+  const advance = Number(phase.advance ?? recommended);
+  return { field, requested, groups, smallest, largest: valid ? Math.ceil(count / groups) : 0, advance,
+    next: valid && Number.isInteger(advance) && advance >= 1 && advance <= smallest ? groups * advance : 0 };
+}
+
 export function builderProblem(entries, phases) {
   const problem = tournamentProblem(entries, BUILDER_MIN, BUILDER_MAX);
   if (problem) return problem;
@@ -501,10 +527,8 @@ export function builderProblem(entries, phases) {
       return "Best of muss eine ungerade Zahl von 1 bis 39 sein.";
     }
     if (phase.kind === "groups") {
-      const groups = Number(phase.group_count), advance = Number(phase.advance);
-      if (!Number.isInteger(groups) || !Number.isInteger(advance) || groups < 1 || groups > Math.floor(count / 2)
-        || advance < 1 || advance > Math.floor(count / groups)) return "Bitte Gruppenzahl und Weiterkommende je Gruppe prüfen.";
-      count = groups * advance;
+      count = groupOptions(phase, count).next;
+      if (!count) return "Bitte Gruppenaufteilung und Weiterkommende je Gruppe prüfen.";
     }
   }
   return "";
@@ -522,11 +546,13 @@ export function builderBody(modes, entries, seeding, phases) {
     delete rules.sets_to_win_match;
     const data = { kind: phase.kind, rules, best_of: Number(phase.best_of) };
     if (phase.kind === "groups") {
-      data.group_count = Number(phase.group_count);
-      data.advance = Number(phase.advance);
-      count = data.group_count * data.advance;
+      const options = groupOptions(phase, count);
+      data[options.field] = options.requested;
+      data.advance = options.advance;
+      count = options.next;
     } else {
       const rounds = Math.ceil(Math.log2(count));
+      if (phase.third_place) data.third_place = true;
       data.round_best_of = Object.fromEntries(Object.entries(phase.round_best_of ?? {})
         .filter(([round, value]) => Number(round) <= rounds && value !== "").map(([round, value]) => [round, Number(value)]));
     }
@@ -571,21 +597,22 @@ export function bracketRounds(data) {
   const last = Math.max(...pairings.map((p) => p.round));
   const rounds = [];
   for (const p of pairings) {
-    let round = rounds.find((r) => r.round === p.round);
+    const roundNumber = p.third_place ? last + 1 : p.round;
+    let round = rounds.find((r) => r.round === roundNumber);
     if (!round) {
-      round = { round: p.round, label: ROUND_NAMES[last - p.round] ?? `Runde ${p.round}`, pairs: [] };
+      round = { round: roundNumber, label: p.third_place ? "Spiel um Platz 3" : ROUND_NAMES[last - p.round] ?? `Runde ${p.round}`, pairs: [] };
       rounds.push(round);
     }
     round.pairs.push({
       id: p.pair_id,
       sides: p.seeds.map((seed) => ({
-        name: seed ? name(seed) : p.status === "bye" ? "Freilos" : "Noch offen",
+        name: seed ? name(seed) : p.status === "bye" ? "Freilos" : p.status === "forfeit" ? "Kein Gegner" : "Noch offen",
         open: !seed,
         winner: Boolean(seed) && seed === p.winner,
       })),
       status: p.status,
       statusText: TOURNAMENT_STATUS[p.status] ?? p.status,
-      note: p.phase_index !== undefined ? (p.status === "bye" ? "" : `Best of ${p.best_of}${p.match_id ? ` · ${p.score.join(":")}` : ""}`) :
+      note: p.phase_index !== undefined ? (p.status === "bye" ? "" : `Best of ${p.best_of}${p.match_id || p.status === "forfeit" ? ` · ${p.score.join(":")}` : ""}`) :
         p.locked && p.match_id ? (p.result_changed
         ? "Partieergebnis geändert. Der Platz in der Folgerunde bleibt festgeschrieben."
         : "Sieger beim Start der Folgerunde festgeschrieben.") : "",

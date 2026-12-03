@@ -113,7 +113,7 @@ def test_schema4_backup_before_migration_preserves_existing_tournament(tmp_path,
     db = tmp_path / "localdarts.db"
     tid = legacy_database(db)
     with closing(EventStore(db)) as store:
-        assert store.schema_version() == 5
+        assert store.schema_version() == 6
     manifests = list((tmp_path / "backups").glob("*/manifest.json"))
     assert len(manifests) == 1
     verified = verify_backup(manifests[0].parent)
@@ -259,7 +259,7 @@ def test_phase_log_is_append_only_and_backup_keeps_parties(client, tmp_path):
                 conn.execute(statement)
     saved = create_backup(db, tmp_path / "backups", now=datetime(2026, 12, 3, tzinfo=timezone.utc))
     verified = verify_backup(saved.path)
-    assert verified.ok and verified.schema_version == 5
+    assert verified.ok and verified.schema_version == 6
 
 
 @pytest.mark.parametrize(("field", "value"), [("pair_id", 9999), ("pair_id", 2), ("match_id", "fehlt")])

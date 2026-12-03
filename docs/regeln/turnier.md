@@ -1,6 +1,6 @@
 # Lokales Turnier
 
-Regelblatt vom 02.12.2026 (E-133), fortgeschrieben für den Turnier-Baukasten D1 (E-129 und E-132).
+Regelblatt vom 02.12.2026 (E-133), fortgeschrieben für den Turnier-Baukasten D1+ (E-129, E-132, E-139 und E-140).
 
 Öffne **Turnier → Neues Turnier** in der neuen Oberfläche unter `/neu`. Wähle 3 bis 16 Profile oder Gäste
 mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Profile beim Anlegen.
@@ -8,7 +8,8 @@ mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Pr
 ## Setzliste und Phasen
 
 - **Wie eingegeben** übernimmt die Teilnehmerreihenfolge. **Zufällig** mischt sie anhand eines gespeicherten
-  Seeds. Dieselbe Eingabereihenfolge und derselbe Seed ergeben dieselbe Setzliste.
+  Seeds. Dieselbe Eingabereihenfolge und derselbe Seed ergeben dieselbe Setzliste. Der Seed steht in den
+  Regeln zur Setzliste des angelegten Turniers.
 - **Profil-Average** sortiert absteigend nach dem 3-Dart-Average aus abgeschlossenen X01-Partien des Profils.
   Gäste und Profile ohne Average folgen danach. Bei gleichem oder fehlendem Average gilt die Eingabereihenfolge.
 - Du kannst eine oder mehrere Gruppenphasen einrichten. Eine K.-o.-Phase kann das Turnier abschließen.
@@ -19,22 +20,55 @@ mit eindeutigen Anzeigenamen. Die Turnieraufstellung übernimmt die Namen und Pr
 
 ## Gruppen und K.-o.
 
-- Die Teilnehmer werden in Setzlistenreihenfolge reihum auf die Gruppen verteilt. In jeder Gruppe spielt
-  jeder einmal gegen jeden. Die Tabelle wertet zuerst Siege, dann Legdifferenz (bei einer Partienserie die
-  Partiedifferenz) und danach die Siege in den Begegnungen unter den noch Gleichplatzierten.
+- Gib die Gruppenanzahl oder die maximale Gruppengröße vor. Bei einer Größenvorgabe wird die Teilnehmerzahl
+  durch die Größe geteilt und aufgerundet. Jede Gruppe hat mindestens zwei Spieler. Die Gruppen unterscheiden
+  sich um höchstens einen Spieler.
+- Empfohlen sind höchstens vier Spieler je Gruppe. Die Empfehlung für Weiterkommende je Gruppe minimiert
+  die Zahl der K.-o.-Freilose, bei gleicher Zahl wird der Wert näher an zwei bevorzugt. Mindestens zwei Spieler
+  sollen insgesamt weiterkommen. Beide Empfehlungen werden aus der Teilnehmerzahl der Phase berechnet und
+  können überschrieben werden.
+- Neue Turniere verteilen die Setzliste in einer Schlange. Bei drei Gruppen gehen die ersten sechs Plätze
+  an die Gruppen 1, 2, 3, 3, 2, 1. Ältere Turniere behalten ihre reihum erzeugten Paarungen.
+- In jeder Gruppe spielt jeder einmal gegen jeden. Die Tabelle wertet zuerst Siege, dann Legdifferenz
+  (bei einer Partienserie die Partiedifferenz) und danach die Siege in den Begegnungen unter den noch
+  Gleichplatzierten. Die Tabelle zeigt das entscheidende Kriterium bei gleicher Siegzahl.
 - Bleibt ein Gleichstand, öffne **Ausbullen starten**. Die Rangfolge aus dem Ausbullen bestimmt die Plätze
   der Gleichplatzierten. Die Gruppenpartien bleiben unverändert in der Wertung.
 - Du legst fest, wie viele Teilnehmer pro Gruppe weiterkommen. Die nächste Phase erhält erst alle
-  Gruppenersten, dann alle Gruppenzweiten und so weiter. Ein K.-o.-Baum füllt bei Bedarf freie Plätze
-  mit Freilosen gemäß der Setzliste. Der Sieger des Finales ist Turniersieger. Endet das Turnier mit
+  Gruppenersten, dann alle Gruppenzweiten und so weiter, jeweils in Gruppenreihenfolge. Die ersten
+  zwei Setzplätze können erst im Finale aufeinander treffen, die ersten vier frühestens im Halbfinale.
+  Der Baum wird auf die nächste Zweierpotenz aufgefüllt. Die besten Setzplätze erhalten zuerst ein
+  Freilos. Der Sieger des Finales ist Turniersieger. Endet das Turnier mit
   mehreren Gruppen, zeigen die Tabellen die jeweiligen Gruppensieger.
+- Das optionale Spiel um Platz 3 findet nach dem Finale zwischen den beiden Halbfinalverlierern statt.
+  Es gilt das Best of der Phase. Gibt es nur einen Halbfinalverlierer, erhält er Platz 3 direkt.
+- Die Abschlusstabelle reiht nach erreichter Phase und in K.-o.-Phasen nach erreichter Runde.
+  Wer in derselben Runde ausscheidet, teilt sich den Platz, sofern das Spiel um Platz 3 ihn nicht entscheidet.
+  In Gruppen zählen die Gruppenränge. Die Tabelle zählt gewonnene Paarungen und tatsächlich gewonnene X01-Legs
+  aus beendeten Partien. Der X01-3-Dart-Average ist dreimal die Summe der Punkte geteilt durch die Summe der
+  gewerteten Darts aus diesen Partien. Ohne solche Darts bleibt der Average leer.
+
+## Aufgabe und Nichtantritt
+
+- Im Baukasten-Turnier ist **Aufgabe oder Nichtantritt eintragen** vor der ersten oder zwischen zwei Partien verfügbar.
+  Der Eintrag gilt für das restliche Turnier und wird dauerhaft ans Journal angehängt. Abgeschlossene Paarungen
+  und bereits kampflos entschiedene Paarungen bleiben gewertet. Ist eine Partienserie (Best of mehrerer Partien) schon begonnen, aber noch
+  nicht entschieden, ersetzt die kampflose Wertung den bisherigen Serienstand.
+- Eine offene Paarung mit einem verbleibenden Gegner zählt kampflos als Sieg mit der nötigen Anzahl Legs
+  oder Partien zu null. Sind beide Spieler bereits ausgeschieden, ergibt die Paarung 0:0 ohne Sieger.
+  Kampflos gewonnene Paarungen zählen zu den Siegen, die Wertung erzeugt keine Legs oder Darts für die Statistik.
+- In Gruppen stehen Teilnehmer mit Aufgabe hinter den verbliebenen Spielern. Sind mehr Plätze für die nächste
+  Phase vorgesehen als Spieler verbleiben, bleiben die entsprechenden Startplätze mit Aufgabe im Plan.
+  Im K.-o. kann sich ein Spieler auch durch einen leeren Platz aus einer Paarung ohne Sieger qualifizieren.
+  In der Abschlusstabelle stehen Teilnehmer mit Aufgabe gemeinsam am Ende.
 
 ## Fortsetzen, korrigieren und abbrechen
 
 - **Nächstes Spiel** startet die erste spielbereite Paarung. **Partie fortsetzen** führt nach einer Unterbrechung
   zur gespeicherten Partie. Über den Link auf der Ergebnisseite gelangst du zur Turnierübersicht.
 - Bei einem Baukasten-Turnier steht ein Ergebnis für die Wertung fest, sobald die nächste Turnierpartie
-  startet. Bis dahin kann die zulässige Korrektur das Ergebnis oder die nächste Paarung ändern.
+  startet oder eine Aufgabe eingetragen wird. Bis dahin kann die zulässige Korrektur das Ergebnis oder
+  die nächste Paarung ändern.
 - Eine abgebrochene Partie hat keinen Sieger. Starte die Paarung erneut. Frühere Versuche bleiben im
   Spielverlauf erhalten. **Turnier abbrechen** beendet die Turnierwertung und behält den Spielplan und
   alle Partien. Eine laufende Partie kann separat fortgesetzt werden.
