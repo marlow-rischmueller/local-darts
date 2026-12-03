@@ -609,3 +609,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **E-138 (Nutzer, nachmittags 03.12.):** Codex wieder frei (Sol medium), keine neuen Claude-Subagenten nach C. Nächste Schritte: C abschließen
   (Agent `a8e7c8a1800a9851e`) → Codex-Review C → Tests/Merge → volle Regression → Paket „manuelle Sicherung nie automatisch löschen“ →
   Flakes untersuchen → X → D → HW3-Vorbereitung.
+- Laufend: **BK1** manuelle Sicherungen schützen (Codex Sol medium, Worktree `bk1`, Branch `feature/backup-manual-protect`, Prompt
+  `.local/prompts/bk1-impl-1.md`, Log `.local/reviews/bk1-impl-1.log`). Befund Manager: `manual` fehlte in `PROTECTED_REASONS` → wurde rotiert.
+  Danach Codex-Review (frisch) für BK1 und C nacheinander.
