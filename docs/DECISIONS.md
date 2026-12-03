@@ -943,3 +943,10 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   Profil; **Meilensteine**; **Handicap-Vorschlag** (wo sinnvoll, aus Spielstärke/Average). Übrige Vorschläge verworfen bzw. später im Bericht.
 - MODE-008 (KANN) = neue Arcade-Spiele (Schiffe versenken, Dart-Bingo, Dart-Golf, Schatzsuche, Weltraum-Abwehr); Abnahme laut Anforderung:
   prototypische Regelblätter mit Boardzuordnung und Endbedingung.
+
+## E-141 MODE-008 als prototypische Regelblätter (03.12.2026)
+- MODE-008 (KANN) wird laut Abnahmekriterium der Anforderung durch prototypische Regelblätter mit Boardzuordnung und Endbedingung erfüllt:
+  `docs/regeln/arcade-entwuerfe.md` (Schiffe versenken, Dart-Bingo, Dart-Golf, Schatzsuche, Weltraum-Abwehr), vom Manager verfasst (Doku).
+- Grund: Abnahme verlangt keine spielbaren Modi; Umsetzung wäre eine neue Produktentscheidung (Umfang, Reihenfolge) → Nutzer.
+  Verworfen: alle fünf direkt als Modi bauen (großer kritischer Umfang ohne Auftrag).
+- Korrektur: Im 22-Uhr-Bericht stand zunächst fälschlich, diese Spiele liefen bereits; berichtigt.

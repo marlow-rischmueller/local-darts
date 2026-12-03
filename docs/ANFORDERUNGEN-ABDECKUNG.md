@@ -128,7 +128,7 @@ OPS-ENV-001; sie werden durch Arbeitsweise erfüllt, nicht durch Code). Stand Si
 | MODE-005 | SOLL | P5 | Partyspiele inkl. Elimination | FEHLT | Nur X01 vorhanden |
 | MODE-006 | SOLL | P5 | Lokales Turnier | FEHLT | Nur X01 vorhanden |
 | MODE-007 | SOLL | P5 | Arcade-Spiele erhalten | FEHLT | Nur X01 vorhanden |
-| MODE-008 | KANN | P6 | Neue Arcade-Spiele | FEHLT | Nur X01 vorhanden |
+| MODE-008 | KANN | P6 | Neue Arcade-Spiele | ERFÜLLT (Abnahme: prototypische Regelblätter) | `docs/regeln/arcade-entwuerfe.md` (Schiffe versenken, Bingo, Golf, Schatzsuche, Weltraum-Abwehr; nicht spielbar, Umsetzung = Nutzerentscheidung) |
 | BOT-001 | MUSS | M | Lokale Bots mit Spielstärke | FEHLT | Nur Enum Source.BOT in commands.py |
 | BOT-002 | KANN | P6 | Personalisierter Bot/Ghost | FEHLT | Nicht vorhanden |
 | UI-001 | MUSS | P4 | Alle Funktionen am TV per Maus/Tastatur | TEILWEISE | Spiel-UI vorhanden; Kalibrierung, Kamera, Statistik, Profile fehlen |
