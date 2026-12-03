@@ -612,3 +612,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Laufend: **BK1** manuelle Sicherungen schützen (Codex Sol medium, Worktree `bk1`, Branch `feature/backup-manual-protect`, Prompt
   `.local/prompts/bk1-impl-1.md`, Log `.local/reviews/bk1-impl-1.log`). Befund Manager: `manual` fehlte in `PROTECTED_REASONS` → wurde rotiert.
   Danach Codex-Review (frisch) für BK1 und C nacheinander.
+- **Flake-Ursachen (Manager, `46e539e`):** (1) `test_keyboard_entry_browser::test_one_five…`: Zahlenfeld existiert vor dem ersten
+  Spielstand, Tasten ohne `app.state` werden verworfen → unter Last „1“ verloren, Ergebnis S5. Testfix: auf `aria-busy=false` (erstes render) warten.
+  (2) `test_profile_statistics_browser`: `#overview-profiles` klickt den bis zum Profil-Laden gesperrten `#profiles-open` → früher Klick ging still
+  verloren (**kleiner Produktfehler**). Fix: `#overview-profiles` ebenfalls gesperrt bis geladen; Tests (auch profile_training, viewport_matrix) warten.
+  Static 63, Node 595 grün; Edge-Läufe der 4 Dateien ausstehend (nach C, seriell).
