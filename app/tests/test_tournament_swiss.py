@@ -161,6 +161,14 @@ def test_group_phase_after_swiss_uses_actual_qualifiers(client):
     assert state["status"] == "finished" and state["winner"] == 1
 
 
+def test_swiss_rejects_maximum_group_size_two_in_followup(client):
+    # Bei Bo1 mit einer Siegschwelle von 1 qualifizieren sich hier drei Spieler.
+    phases = [phase("swiss", first_round="seeded", win_target=1, loss_limit=1),
+              phase("groups", group_size=2, advance=1)]
+    response = client.post(ROOT, headers=SAME, json={"participants": lineup(6), "phases": phases})
+    assert response.status_code == 422
+
+
 def test_swiss_rejects_stale_round_after_result_correction(client):
     tournament = build(client, 4, phase("swiss", first_round="seeded", win_target=2, loss_limit=2))
     win_leg(client, start(client, tournament))

@@ -13,6 +13,8 @@ from .tournaments import initial_starter
 
 _PHASE_STRIDE = 10_000  # höchstens 120 Gruppenspiele; Ausbullen beginnt bei 5.001
 _THIRD_PLACE = 16  # Der K.-o.-Baum benutzt höchstens die Nummern 1 bis 15.
+_LOSER_START = 17
+_GRAND_FINAL = 31  # Das Loser Bracket umfasst maximal 14 Paarungen.
 _SETTLED = ("finished", "bye", "forfeit")
 
 
@@ -150,10 +152,7 @@ class Phase:
         self.pairings.append(row)
         return row
 
-    def knockout(self):
-        if len(self.entrants) < 2:
-            self.winner = next((seed for seed in self.entrants if seed not in self.withdrawn), None)
-            return True
+    def winner_bracket(self, **details):
         leaves = [1, 2]
         while len(leaves) < len(self.entrants):
             leaves = [slot for seed in leaves for slot in (seed, len(leaves) * 2 + 1 - seed)]
@@ -173,13 +172,20 @@ class Phase:
                                                  for child in (number * 2, number * 2 + 1))
                 if None in seeds and round_number == 1:
                     # Ursprüngliche Freilose bleiben Teil des Baums. Eine Aufgabe wirkt in der Folgepartie.
-                    row = self.result(number, seeds, best_of, slots_ready=False, round=round_number)
+                    row = self.result(number, seeds, best_of, slots_ready=False, round=round_number, **details)
                     row.update(status="bye", winner=next(seed for seed in seeds if seed is not None))
                 else:
-                    row = self.result(number, seeds, best_of, slots_ready=ready, round=round_number)
+                    row = self.result(number, seeds, best_of, slots_ready=ready, round=round_number, **details)
                 rows[number] = row
             width //= 2
             round_number += 1
+        return rows
+
+    def knockout(self):
+        if len(self.entrants) < 2:
+            self.winner = next((seed for seed in self.entrants if seed not in self.withdrawn), None)
+            return True
+        rows = self.winner_bracket()
         self.winner = rows[1]["winner"]
         if self.spec.get("third_place") and 3 in rows:
             semifinals = (rows[2], rows[3])
@@ -187,9 +193,59 @@ class Phase:
                 losers = [loser(row) for row in semifinals]
                 if None not in losers:
                     bronze = self.result(_THIRD_PLACE, tuple(losers), self.spec["best_of"],
-                                         round=round_number - 1, third_place=True)
+                                         round=rows[1]["round"], third_place=True)
                     return rows[1]["status"] in _SETTLED and bronze["status"] in _SETTLED
         return rows[1]["status"] in _SETTLED
+
+    def double_elimination(self):
+        if len(self.entrants) < 2:
+            self.winner = next((seed for seed in self.entrants if seed not in self.withdrawn), None)
+            return True
+        winners = self.winner_bracket(bracket="winner")
+        upper_final = winners[1]
+        lower = []
+        number = _LOSER_START
+        best_of = self.spec["best_of"]
+
+        def drop(row):
+            # Freilose und Aufgaben senden keinen Spieler ins Loser Bracket.
+            return loser(row) if row["status"] == "finished" else None
+
+        def lower_match(round_number, sources, seeds):
+            nonlocal number
+            ready = all(row["status"] in _SETTLED for row in sources)
+            series = self.spec["loser_round_best_of"].get(str(round_number), best_of)
+            row = self.result(number, seeds, series, slots_ready=ready, round=round_number, bracket="loser")
+            if ready and seeds == (None, None):
+                row["status"] = "bye"
+            number += 1
+            return row
+
+        width = (len(winners) + 1) // 2
+        round_number = 1
+        while width > 1:
+            # Zuerst zwei Pfade des Loser Brackets zusammenführen, dann Absteiger aufnehmen.
+            sources = [winners[i] for i in range(width, width * 2)] if round_number == 1 else lower
+            get_seed = drop if round_number == 1 else lambda row: row["winner"]
+            pairs = zip(sources[::2], sources[1::2], strict=True)
+            lower = [lower_match(round_number, (a, b), (get_seed(a), get_seed(b))) for a, b in pairs]
+            width //= 2
+            round_number += 1
+            next_upper = [winners[i] for i in range(width, width * 2)]
+            if width > 1:
+                # Benachbarte Absteiger tauschen die Pfade, damit sie ihre bisherigen Gegner meiden.
+                next_upper = [next_upper[i ^ 1] for i in range(width)]
+            lower = [lower_match(round_number, (a, b), (a["winner"], drop(b)))
+                     for a, b in zip(lower, next_upper, strict=True)]
+            round_number += 1
+
+        lower_final = lower[0] if lower else upper_final
+        challenger = lower_final["winner"] if lower else drop(upper_final)
+        final = self.result(_GRAND_FINAL, (upper_final["winner"], challenger),
+                            self.spec.get("final_best_of", best_of), round=1, bracket="final",
+                            slots_ready=all(row["status"] in _SETTLED for row in (upper_final, lower_final)))
+        self.winner = final["winner"]
+        return final["status"] in _SETTLED
 
     def round_robin(self):
         if len(self.entrants) < 2:
@@ -325,7 +381,8 @@ class Phase:
 
     def project(self):
         kind = self.spec["kind"]
-        complete = {"knockout": self.knockout, "groups": self.round_robin, "swiss": self.swiss}[kind]()
+        complete = {"knockout": self.knockout, "groups": self.round_robin, "swiss": self.swiss,
+                    "double_elimination": self.double_elimination}[kind]()
         if self.attempts:
             raise CorruptDatabaseError(f"Turnier {self.setup['tournament_id']}: unbekannte Paarungen")
         return {
@@ -374,6 +431,18 @@ def placements(phases, statistics, withdrawn):
         if phase["kind"] == "groups":
             for rank in zip_longest(*(group["standings"] for group in phase["groups"])):
                 add(row["seed"] for row in rank if row is not None)
+            continue
+        if phase["kind"] == "double_elimination":
+            final = next((row for row in phase["pairings"] if row["bracket"] == "final"), None)
+            if final:
+                add((final["winner"],))
+                add((loser(final),))
+                by_round = defaultdict(list)
+                for row in phase["pairings"]:
+                    if row["bracket"] == "loser":
+                        by_round[row["round"]].append(loser(row))
+                for round_number in sorted(by_round, reverse=True):
+                    add(by_round[round_number])
             continue
         by_round = defaultdict(list)
         for pair in phase["pairings"]:
