@@ -29,3 +29,33 @@ def test_builder_creates_and_plays_group_at_1080x1920(page, server):
     page.wait("!!document.querySelector('.bracket .pair')", "K.-o.-Baum")
     assert page.js("innerWidth === 1080 && innerHeight === 1920 && document.documentElement.scrollWidth <= innerWidth")
     no_errors(page)
+
+
+def test_group_recommendations_and_withdrawal_in_neu(page, server):
+    open_neu(page, server, "#/turnier/neu")
+    page.wait("!!document.querySelector('[data-turnier=neu]')", "Turnieraufbau")
+    for name in ("Anna", "Ben", "Cem", "Dana"):
+        page.click("[data-act=t-add-guest]")
+        page.js(f"(() => {{ const i = [...document.querySelectorAll('[data-tguest]')].pop(); i.value = {name!r}; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+    page.click("[data-act=t-add-group]")
+    assert page.js("document.querySelector('[data-phase-field=group_size]').value") == "4"
+    assert page.js("!document.querySelector('[data-group-recommended]').hidden")
+    assert "Es kommen 2 Spieler" in page.js("document.querySelector('[data-group-summary]').textContent")
+    page.js("""(() => {
+        const field = document.querySelector('[data-phase-field=group_size]');
+        field.value = '2';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+    })()""")
+    assert page.js("document.querySelector('[data-group-recommended]').hidden")
+    assert "2 Gruppen mit je 2 Spielern" in page.js("document.querySelector('[data-group-summary]').textContent")
+    page.click("[data-act=t-create]")
+    page.wait("!!document.querySelector('[data-turnier=baum] table')", "Gruppentabelle")
+    page.click("details:has([data-act=t-withdraw]) > summary")
+    page.click("[data-act=t-withdraw][data-seed='1']")
+    page.click("#dlg-ok")
+    page.wait("document.body.innerText.includes('Aufgegeben oder nicht angetreten: Anna')", "Aufgabe gewertet")
+    tid = page.js("document.querySelector('[data-turnier=baum]').dataset.tid")
+    tournament = call(server, "GET", f"/api/tournaments/{tid}")
+    assert tournament["withdrawn"] == [1]
+    assert tournament["pairings"][0]["status"] == "forfeit"
+    no_errors(page)

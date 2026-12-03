@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { builderBody, builderProblem } from "../../src/localdarts/server/static/neu/model.js";
+import { builderBody, builderProblem, groupOptions } from "../../src/localdarts/server/static/neu/model.js";
 
 const modes = [{ rules_version: "x01-v1", fields: [{ name: "start_score", type: "integer", default: 501 }] }];
 const entries = ["Anna", "Ben", "Cem"].map((name) => ({ kind: "guest", name }));
@@ -26,4 +26,20 @@ test("Baukasten prüft Teilnehmergrenzen, Phasen und Best of", () => {
   assert.match(builderProblem([...full, { kind: "guest", name: "17" }], phases), /Höchstens 16/);
   assert.match(builderProblem(entries, []), /Phase/);
   assert.match(builderProblem(entries, [{ ...phases[1], best_of: "2" }]), /ungerade/);
+});
+
+test("Gruppenempfehlung berücksichtigt Teilnehmerzahl und lässt sich überschreiben", () => {
+  for (let count = 3; count <= 16; count++) {
+    const options = groupOptions({ groupBy: "size" }, count);
+    assert.equal(options.groups, Math.ceil(count / 4));
+    assert.ok(options.advance <= Math.floor(count / options.groups));
+    assert.ok(2 ** Math.ceil(Math.log2(options.next)) - options.next <= 2);
+  }
+  const grouped = { ...phases[0], groupBy: "size", group_size: "3", advance: "1" };
+  const ten = Array.from({ length: 10 }, (_, i) => ({ kind: "guest", name: String(i) }));
+  const body = builderBody(modes, ten, "input", [grouped, phases[1]]);
+  assert.equal(body.phases[0].group_size, 3);
+  assert.equal(body.phases[0].group_count, undefined);
+  assert.equal(body.phases[0].advance, 1);
+  assert.equal(groupOptions(grouped, 10).next, 4);
 });

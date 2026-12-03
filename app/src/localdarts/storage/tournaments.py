@@ -81,6 +81,24 @@ SCHEMA_V5 = (
         BEGIN SELECT RAISE(ABORT, 'tournament_phase_log ist append-only'); END""",
 )
 
+SCHEMA_V6 = (
+    """CREATE TABLE IF NOT EXISTS tournament_withdrawals (
+        withdrawal_id INTEGER PRIMARY KEY,
+        tournament_id TEXT NOT NULL REFERENCES tournaments(tournament_id),
+        seed INTEGER NOT NULL CHECK(seed BETWEEN 1 AND 16),
+        after_entries INTEGER NOT NULL CHECK(after_entries >= 0),
+        UNIQUE(tournament_id, seed))""",
+    *(
+        f"""CREATE TRIGGER IF NOT EXISTS tournament_withdrawals_no_{action.lower()} BEFORE {action}
+            ON tournament_withdrawals BEGIN SELECT RAISE(ABORT, 'tournament_withdrawals ist append-only'); END"""
+        for action in ("UPDATE", "DELETE")
+    ),
+    """CREATE TRIGGER IF NOT EXISTS tournament_withdrawals_no_replace BEFORE INSERT ON tournament_withdrawals
+        WHEN EXISTS (SELECT 1 FROM tournament_withdrawals WHERE withdrawal_id=NEW.withdrawal_id
+                     OR (tournament_id=NEW.tournament_id AND seed=NEW.seed))
+        BEGIN SELECT RAISE(ABORT, 'tournament_withdrawals ist append-only'); END""",
+)
+
 
 @dataclass(frozen=True)
 class TournamentMatch:
@@ -98,13 +116,18 @@ class TournamentResult:
     winner: str | None
     legs: tuple[int, ...] | None = None
     order: tuple[str, ...] = ()
+    points: tuple[int, ...] = ()
+    darts: tuple[int, ...] = ()
 
     @classmethod
-    def from_view(cls, view: MatchView):
+    def from_view(cls, view: MatchView, statistics=None):
         players = tuple(view.scores)
         if view.status is MatchStatus.BEENDET:
             if view.rules_version == DEFAULT_MODE:
-                return cls(players, view.status, view.winner, legs=tuple(view.legs[name] for name in players))
+                totals = statistics()["match"] if statistics is not None else {}
+                return cls(players, view.status, view.winner, legs=tuple(view.legs[name] for name in players),
+                           points=tuple(totals[name]["points"] for name in players) if totals else (),
+                           darts=tuple(totals[name]["darts"] for name in players) if totals else ())
             if view.rules_version == BULL_OFF:
                 return cls(players, view.status, view.winner, order=tuple(view.presentation["bull_off"]["order"]))
         return cls(players, view.status, view.winner)
@@ -130,7 +153,7 @@ def create(conn, slots, rules: dict, seed: int | None, at: float, start_scores=N
         participants.sort(key=lambda place: (place["average"] is None, -(place["average"] or 0)))
     setup = {"participants": participants, "rules": rules, "seed": seed}
     if phases is not None:
-        setup.update(phases=phases, seeding=seeding)
+        setup.update(phases=phases, seeding=seeding, snake=True)
     tournament_id = uuid4().hex
     conn.execute("INSERT INTO tournaments VALUES (?, ?, ?)",
                  (tournament_id, at, json.dumps(setup, ensure_ascii=False, allow_nan=False)))
@@ -197,6 +220,8 @@ def validate_phases(phases, count, starts) -> None:
             rounds = (count - 1).bit_length()
             if index != len(phases) - 1 or count < 2:
                 raise ValueError("K.-o. benötigt mindestens zwei Teilnehmer und schließt das Turnier ab")
+            if type(phase.get("third_place", False)) is not bool:
+                raise ValueError("Ungültige Vorgabe für das Spiel um Platz 3")
             for key, value in phase["round_best_of"].items():
                 if key not in {str(n) for n in range(1, rounds + 1)} or not valid_best_of(value):
                     raise ValueError("Ungültiges Best of für diese K.-o.-Runde")
@@ -206,6 +231,10 @@ def validate_phases(phases, count, starts) -> None:
                 1 <= groups <= count // 2 and 1 <= advance <= count // groups
             ):
                 raise ValueError("Gruppenzahl oder Anzahl Weiterkommender ist ungültig")
+            if "group_size" in phase:
+                size = phase["group_size"]
+                if type(size) is not int or not 2 <= size <= 16 or groups != (count + size - 1) // size:
+                    raise ValueError("Ungültige Gruppengröße")
             count = groups * advance
             if count < 2 and index < len(phases) - 1:
                 raise ValueError("Mindestens zwei Spieler müssen in die nächste Phase weiterkommen")
@@ -234,6 +263,18 @@ def phase_journal(read, tournament_id: str) -> list:
     )
 
 
+def withdrawals(read, tournament_id: str) -> list:
+    return read("SELECT seed, after_entries FROM tournament_withdrawals WHERE tournament_id=? ORDER BY withdrawal_id",
+                (tournament_id,))
+
+
+def withdraw(conn, tournament_id: str, seed: int) -> None:
+    conn.execute(
+        "INSERT INTO tournament_withdrawals (tournament_id, seed, after_entries) "
+        "SELECT ?, ?, COUNT(*) FROM tournament_phase_log WHERE tournament_id=?", (tournament_id, seed, tournament_id),
+    )
+
+
 def abort(conn, tournament_id: str) -> None:
     setup = get(lambda sql, params: conn.execute(sql, params).fetchall(), tournament_id)
     table = "tournament_phase_log" if "phases" in setup else "tournament_log"
@@ -252,6 +293,10 @@ def check_tournaments(conn, version, results: dict[str, TournamentResult]) -> li
             setup = json.loads(raw)
             participants, rules, seed = setup["participants"], setup["rules"], setup["seed"]
             phases = setup.get("phases") if version >= 5 else None
+            read = lambda sql, args: conn.execute(sql, args).fetchall()
+            exits = withdrawals(read, tournament_id) if version >= 6 else []
+            if exits and phases is None:
+                raise ValueError("Aufgabe ohne Turnierphasen")
             if version >= 5:
                 table = "tournament_log" if "phases" in setup else "tournament_phase_log"
                 if conn.execute(f"SELECT 1 FROM {table} WHERE tournament_id=? LIMIT 1", (tournament_id,)).fetchone():
@@ -280,6 +325,8 @@ def check_tournaments(conn, version, results: dict[str, TournamentResult]) -> li
                         raise ValueError("Handicap ist nur in X01 verfügbar")
                     START_SCORE_FIELD.value(place["start_score"])
             if phases is not None:
+                if "snake" in setup and setup["snake"] is not True:
+                    raise ValueError("Ungültige Gruppenverteilung")
                 seeding = setup["seeding"]
                 if seeding not in ("input", "random", "profile_average") or (seeding == "random") != (seed is not None):
                     raise ValueError("Ungültige Setzliste")
@@ -299,8 +346,8 @@ def check_tournaments(conn, version, results: dict[str, TournamentResult]) -> li
                     expected = MatchConfig(match_id, **config).to_data()
                     if json.loads(started) != expected:
                         raise ValueError("Aufstellung oder Regeln von Partie " + match_id + " weichen ab")
-                entries = phase_journal(lambda sql, args: conn.execute(sql, args).fetchall(), tournament_id)
-                overview({**setup, "tournament_id": tournament_id}, entries, results.__getitem__)
+                entries = phase_journal(read, tournament_id)
+                overview({**setup, "tournament_id": tournament_id}, entries, results.__getitem__, exits)
                 continue
             sample = pairing_config(setup, (1, 2))
             if MatchConfig(tournament_id, **sample).to_data() != {"match_id": tournament_id, **sample}:

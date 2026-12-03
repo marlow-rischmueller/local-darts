@@ -32,6 +32,7 @@ from .state import (
     OperatingMode,
     VisitPhase,
 )
+from .stats import match_statistics
 
 ACCEPTED = "ACCEPTED"
 DUPLICATE = "DUPLICATE"
@@ -81,6 +82,9 @@ class Match:
 
     def status(self) -> MatchStatus:
         return self._game.status()
+
+    def statistics(self) -> dict:
+        return match_statistics(self._game)
 
     def handle(self, command: Command) -> Outcome:
         if command.command_id in self._game.seen:

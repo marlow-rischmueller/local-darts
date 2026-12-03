@@ -41,11 +41,13 @@ class PhaseOptions(_Body):
 class Knockout(PhaseOptions):
     kind: Literal["knockout"]
     round_best_of: dict[str, int] = Field(default_factory=dict)
+    third_place: bool = False
 
 
 class Groups(PhaseOptions):
     kind: Literal["groups"]
     group_count: int = 1
+    group_size: Annotated[int, Field(ge=2, le=16)] | None = None
     advance: int = 1
 
 
@@ -90,7 +92,18 @@ class NewTournament(_Body):
     def phase_data(self) -> list[dict] | None:
         if self.phases is None:
             return None
-        return [phase.model_dump() | {"rules": rule_data(phase.rules)} for phase in self.phases]
+        count = len(self.participants)
+        phases = []
+        for phase in self.phases:
+            data = phase.model_dump(exclude_none=True) | {"rules": rule_data(phase.rules)}
+            if isinstance(phase, Groups):
+                if "group_size" in phase.model_fields_set:
+                    if phase.group_size is None or "group_count" in phase.model_fields_set:
+                        raise ValueError("Gruppengröße oder Gruppenanzahl angeben")
+                    data["group_count"] = (count + phase.group_size - 1) // phase.group_size
+                count = data["group_count"] * phase.advance
+            phases.append(data)
+        return phases
 
     def slots(self) -> list:
         return [
@@ -117,12 +130,17 @@ class AbortTournament(_Body):
     pass
 
 
+class WithdrawParticipant(_Body):
+    seed: Annotated[int, Field(ge=1, le=16)]
+
+
 def overview(store: EventStore, tournament_id: str) -> dict:
     setup = store.tournament_setup(tournament_id)
     if setup is None:
         raise HTTPException(404, "tournament_not_found")
     if "phases" in setup:
-        return phase_overview(setup, store.tournament_phase_journal(tournament_id), store.tournament_match_result)
+        return phase_overview(setup, store.tournament_phase_journal(tournament_id), store.tournament_match_result,
+                              store.tournament_withdrawals(tournament_id))
     participants = setup["participants"]
     leaves = _BRACKETS[4 if len(participants) == 4 else 8]
     journal = store.tournament_journal(tournament_id)
@@ -214,4 +232,5 @@ def phase_match_locked(store: EventStore, match_id: str, tournament_id: str | No
     if tournament_id is None:
         return False
     journal = store.tournament_phase_journal(tournament_id)
-    return bool(journal and journal[-1][2] != match_id)
+    exits = store.tournament_withdrawals(tournament_id)
+    return bool(journal and (journal[-1][2] != match_id or (exits and exits[-1][1] == len(journal))))
