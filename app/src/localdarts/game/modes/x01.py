@@ -272,10 +272,14 @@ class X01Rules:
         team = self.config.team_for(visit.player)
         opened = self.in_open[team]
         hint = None
-        if (show_hint and (opened or self.config.in_rule is InRule.STRAIGHT)
-                and not (visit.closed or visit.stopped or visit.goal_reached)):
+        if show_hint and not (visit.closed or visit.stopped or visit.goal_reached):
             left = SLOTS_PER_VISIT - sum(not dart.removed for dart in visit.darts)
-            hint = checkout_hint(self.scores[team], left, self.config.out_rule)
+            if opened or self.config.in_rule is InRule.STRAIGHT:
+                hint = checkout_hint(self.scores[team], left, self.config.out_rule)
+            elif left > 0:
+                finish = opening_checkout(self.scores[team], self.config.in_rule, self.config.out_rule)
+                if finish is not None:
+                    hint = (finish.code,)
         return RulesView(
             scores=dict(self.scores),
             fields=dict(in_open=opened, legs=dict(self.legs), sets=dict(self.sets),
