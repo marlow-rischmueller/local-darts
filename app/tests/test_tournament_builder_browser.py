@@ -1,0 +1,31 @@
+"""D1 in Edge auf dem Hochkant-TV, ohne Hardwarezugriff."""
+
+from test_neu2_browser import call, finish_x01_301, no_errors, open_neu
+from test_ui_flows import edge, page, pytestmark, server  # noqa: F401
+
+
+def test_builder_creates_and_plays_group_at_1080x1920(page, server):
+    page.cdp("Emulation.setDeviceMetricsOverride", width=1080, height=1920, deviceScaleFactor=1, mobile=False)
+    open_neu(page, server, "#/turnier/neu")
+    page.wait("!!document.querySelector('[data-turnier=neu]')", "Turnieraufbau")
+    for name in ("Anna", "Ben", "Cem"):
+        page.click("[data-act=t-add-guest]")
+        page.js(f"(() => {{ const i = [...document.querySelectorAll('[data-tguest]')].pop(); i.value = {name!r}; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+    page.click("[data-act=t-add-group]")
+    page.click("[data-phase='0'] [data-act=opt][data-name=start_score][data-val='301']")
+    page.click("[data-act=t-create]")
+    page.wait("!!document.querySelector('[data-turnier=baum] table')", "Gruppentabelle")
+    tid = page.js("document.querySelector('[data-turnier=baum]').dataset.tid")
+    tournament = call(server, "GET", f"/api/tournaments/{tid}")
+    assert [phase["kind"] for phase in tournament["phases"]] == ["groups", "knockout"]
+    for index in range(3):
+        page.click("[data-act=t-next]")
+        page.wait("location.hash.startsWith('#/spiel/') && !!document.querySelector('#g .player')", "Gruppenpartie offen")
+        mid = page.js("location.hash.split('/')[2]")
+        assert finish_x01_301(server, mid, f"d1-{index}")["status"] == "BEENDET"
+        page.wait(f"location.hash === '#/sieg/{mid}' && !!document.querySelector('[data-act-link=turnier]')", "Turnierlink")
+        page.click("[data-act-link=turnier]")
+        page.wait("!!document.querySelector('[data-turnier=baum] table')", "Zurück zur Tabelle")
+    page.wait("!!document.querySelector('.bracket .pair')", "K.-o.-Baum")
+    assert page.js("innerWidth === 1080 && innerHeight === 1920 && document.documentElement.scrollWidth <= innerWidth")
+    no_errors(page)

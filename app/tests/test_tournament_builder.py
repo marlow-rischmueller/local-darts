@@ -1,0 +1,191 @@
+"""D1 über die Turnier-API und eine echte Schema-4-Datenbank."""
+
+import json
+import sqlite3
+from contextlib import closing
+
+import pytest
+
+from localdarts.game.modes.registry import mode_for
+from localdarts.storage import EventStore, verify_backup
+from localdarts.storage import store as storage
+from test_profiles import finish, profile
+from test_tournaments import FINISH_VISITS, ROOT, detail, lineup, start, start_request
+from test_server_support import (  # noqa: F401
+    SAME, client, clock, command, dart, get_state, make_app, make_client, new_match, next_visit, ok,
+)
+
+
+def phase(kind="knockout", **options):
+    return {"kind": kind, "rules": {"start_score": 2}, **options}
+
+
+def build(client, count, *phases, **options):
+    response = client.post(ROOT, headers=SAME, json={
+        "participants": lineup(count), "phases": list(phases), **options,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def win_leg(client, match_id, player=None):
+    if player is not None and get_state(client, match_id)["current_player"] != player:
+        ok(next_visit(client, match_id))
+    ok(dart(client, match_id, "D1"))
+    return ok(next_visit(client, match_id))
+
+
+def test_schema4_backup_before_migration_preserves_existing_tournament(tmp_path, clock):
+    db = tmp_path / "localdarts.db"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        for statements in (storage._SCHEMA_V1, storage._SCHEMA_V2, storage._SCHEMA_V3, storage._SCHEMA_V4):
+            for statement in statements:
+                conn.execute(statement)
+        conn.execute("INSERT INTO schema_meta VALUES ('schema_version', '4')")
+        conn.execute("INSERT INTO tournaments VALUES ('alt', 123, ?)", (
+            '{"participants":[{"name":"A","profile_id":null},{"name":"B","profile_id":null},'
+            '{"name":"C","profile_id":null},{"name":"D","profile_id":null}],'
+            '"rules":{"rules_version":"x01-v1","start_score":2,"in_rule":"STRAIGHT",'
+            '"out_rule":"DOUBLE","legs_to_win_set":1,"sets_to_win_match":1},"seed":null}',
+        ))
+    with closing(EventStore(db)) as store:
+        assert store.schema_version() == 5
+    manifests = list((tmp_path / "backups").glob("*/manifest.json"))
+    assert len(manifests) == 1
+    backup = verify_backup(manifests[0].parent)
+    assert backup.ok and backup.schema_version == 4
+    assert json.loads(manifests[0].read_text(encoding="utf-8"))["reason"] == "pre-migration"
+    with make_client(make_app(tmp_path, clock)) as client:
+        old = client.get(f"{ROOT}/alt").json()
+        assert old["status"] == "active" and win_leg(client, start(client, old))["winner"] == "A"
+    assert list((tmp_path / "backups").glob("*/manifest.json")) == manifests
+
+
+@pytest.mark.parametrize(("count", "groups", "advance", "byes"), [
+    (3, 1, 3, 1), (5, 1, 3, 1), (8, 2, 2, 0), (17, 3, 1, 1),
+])
+def test_groups_advance_to_knockout(client, count, groups, advance, byes):
+    tournament = build(client, count, phase("groups", group_count=groups, advance=advance), phase())
+    snapshot = tournament
+    assert snapshot["current_phase"] == 0
+    games = 0
+    while snapshot["current_phase"] == 0:
+        win_leg(client, start(client, tournament))
+        games += 1
+        snapshot = detail(client, tournament)
+    sizes = [len(group["standings"]) for group in snapshot["phases"][0]["groups"]]
+    assert sum(sizes) == count and max(sizes) - min(sizes) <= 1
+    assert games == sum(size * (size - 1) // 2 for size in sizes)
+    assert sum(pair["status"] == "bye" for pair in snapshot["pairings"]) == byes
+    while snapshot["status"] == "active":
+        win_leg(client, start(client, tournament))
+        snapshot = detail(client, tournament)
+    assert snapshot["winner"] in snapshot["phases"][1]["entrants"]
+
+
+def test_group_standings_and_manual_bull_off(client):
+    tournament = build(client, 3, phase("groups", advance=2), phase())
+    for seed in (1, 3, 2):
+        state = win_leg(client, start(client, tournament), f"Spieler {seed}")
+        assert state["winner"] == f"Spieler {seed}"
+    tied = detail(client, tournament)
+    rows = tied["phases"][0]["groups"][0]["standings"]
+    assert [(row["wins"], row["leg_difference"]) for row in rows] == [(1, 0)] * 3
+    assert tied["next_pairing_id"] is None
+    decision = tied["next_tiebreak_id"]
+    assert start_request(client, tournament, decision).status_code == 409
+    response = client.post(f"{ROOT}/{tournament['tournament_id']}/bull-off", headers=SAME, json={"pair_id": decision})
+    assert response.status_code == 201, response.text
+    mid = response.json()["match_id"]
+    assert client.get(f"/api/matches/{mid}/config").json()["rules_version"] == "bull-off-v1"
+    for segment, radius in (("S25", 10), ("D25", 0), ("S1", 50)):
+        ok(dart(client, mid, segment, position=[radius, 0]))
+        ok(next_visit(client, mid))
+    resolved = detail(client, tournament)
+    assert resolved["phases"][1]["entrants"] == [2, 1]
+
+
+def test_group_ranking_prioritizes_wins_then_legs_then_direct_comparison():
+    from localdarts.server.tournament_phases import group_standings
+
+    def result(a, b, x, y):
+        return {"seeds": (a, b), "score": (x, y), "winner": a if x > y else b}
+
+    # 1 beats 2 directly, but 2 has a higher leg difference. 3 beats 4 with
+    # the same leg difference, while 5 has more victories than either.
+    games = [
+        result(1, 2, 3, 2), result(1, 3, 3, 2), result(1, 4, 2, 3), result(1, 5, 0, 3),
+        result(2, 3, 3, 0), result(2, 4, 3, 0), result(2, 5, 0, 3),
+        result(3, 4, 3, 2), result(3, 5, 2, 3), result(4, 5, 2, 3),
+    ]
+    rows, ties = group_standings([1, 2, 3, 4, 5], games)
+    assert [row["seed"] for row in rows] == [5, 2, 1, 3, 4]
+    assert ties == []
+
+
+def test_round_best_of_applies_to_legs_and_other_modes_use_match_series(client):
+    ko = build(client, 3, phase(best_of=1, round_best_of={"2": 3}))
+    win_leg(client, start(client, ko))
+    final = start(client, ko)
+    config = client.get(f"/api/matches/{final}/config").json()
+    assert config["legs_to_win_set"] == 2 and config["sets_to_win_match"] == 1
+    assert win_leg(client, final)["status"] != "BEENDET"
+    assert win_leg(client, final, config["players"][0])["status"] == "BEENDET"
+
+    series = build(client, 3, phase(best_of=3, rules={"rules_version": "gotcha-v1", "target_score": 301}))
+    data = detail(client, series)
+    visits = mode_for("gotcha-v1").finish_example.visits
+    for index in range(2):
+        finish(client, start(client, series), visits)
+        new = detail(client, series)
+        assert (new["next_pairing_id"] == data["next_pairing_id"]) is (index == 0)
+
+
+def test_restart_abort_and_retry_mid_phase(tmp_path, clock):
+    with make_client(make_app(tmp_path, clock)) as client:
+        tournament = build(client, 3, phase("groups"), phase())
+        mid = start(client, tournament)
+        ok(dart(client, mid, "MISS"))
+        saved = detail(client, tournament)
+    with make_client(make_app(tmp_path, clock)) as client:
+        assert detail(client, tournament) == saved
+        response = client.post(f"/api/matches/{mid}/resume", headers=SAME, json={})
+        assert response.status_code == 200 and len(get_state(client, mid)["darts"]) == 1
+        ok(command(client, mid, "abort"))
+        other = start(client, tournament)
+        assert mid != other
+        route = f"{ROOT}/{tournament['tournament_id']}/abort"
+        aborted = client.post(route, headers=SAME, json={}).json()
+        assert aborted["status"] == "aborted" and aborted["next_pairing_id"] is None
+        assert client.post(route, headers=SAME, json={}).json() == aborted
+    with make_client(make_app(tmp_path, clock)) as client:
+        assert detail(client, tournament) == aborted
+
+
+def test_seeded_setup_is_deterministic(client):
+    original = build(client, 17, phase(), seeding="random")
+    repeated = build(client, 17, phase(), seeding="random", seed=original["seed"])
+    assert repeated["participants"] == original["participants"]
+    assert repeated["pairings"] == original["pairings"]
+    assert build(client, 17, phase())["participants"][0]["name"] == "Spieler 1"
+
+
+def test_profile_average_seeds_ranked_profiles_before_unknown_players(client):
+    anna, ben = (profile(client, name)["profile_id"] for name in ("Anna", "Ben"))
+    new_match(client, match_id="stats", lineup=[{"slot": 1, "profile_id": anna},
+              {"slot": 2, "profile_id": ben}], start_score=301)
+    finish(client, "stats", (FINISH_VISITS[0], ("S1",), FINISH_VISITS[2]))
+    tournament = build(client, 3, phase(), seeding="profile_average", participants=[
+        {"guest_name": "Cem"}, {"profile_id": ben}, {"profile_id": anna},
+    ])
+    assert [row["name"] for row in tournament["participants"]] == ["Anna", "Ben", "Cem"]
+
+
+@pytest.mark.parametrize(("count", "phases", "status"), [
+    (2, [phase()], 422), (3, [], 422), (3, [phase()], 201),
+    (100, [phase()], 201), (101, [phase()], 422), (3, [phase(best_of=2)], 422),
+    (3, [phase("groups", group_count=2, advance=2), phase()], 422),
+])
+def test_api_validation(client, count, phases, status):
+    response = client.post(ROOT, headers=SAME, json={"participants": lineup(count), "phases": phases})
+    assert response.status_code == status, response.text
