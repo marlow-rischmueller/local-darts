@@ -6,7 +6,7 @@ import {
   fieldFromSegment, segmentOf, moveField, fieldCenter, fieldLabel, fieldOutline,
 } from "../../src/localdarts/server/static/neu/fieldnav.js";
 import {
-  buildGameView, gameStatus, canEnterDarts, canCorrect, currentDarts, isBotTurn, winSummary,
+  buildGameView, gameStatus, canEnterDarts, canCorrect, currentDarts, isBotTurn, winSummary, compactPlayers,
 } from "../../src/localdarts/server/static/neu/gameview.js";
 
 test("Jedes Feld: Mittelpunkt liegt im Feld selbst (Board-Geometrie von board.js)", () => {
@@ -110,4 +110,14 @@ test("Siegbildschirm: Sieger, Checkout aus der Schlussaufnahme, Kennzahlen", () 
   assert.equal(w.checkoutPoints, 121);
   assert.equal(w.doubleRate, 0.5);
   assert.deepEqual(w.others, [{ name: "Ben", score: 120 }]);
+});
+
+test("F3.11 C: ab 5 Spielern kompakt – aktiver Spieler, nächste zwei, Rest in Wurfreihenfolge", () => {
+  const players = (n, at) => Array.from({ length: n }, (_, i) => ({ name: `P${i + 1}`, active: i === at }));
+  assert.equal(compactPlayers(players(4, 0)), null);
+  const view = compactPlayers(players(12, 10));
+  assert.equal(view.active.name, "P11");
+  assert.deepEqual(view.next.map((p) => p.name), ["P12", "P1"]);
+  assert.deepEqual(view.rest.map((p) => p.name), ["P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10"]);
+  assert.deepEqual(compactPlayers(players(5, 0)).rest.map((p) => p.name), ["P4", "P5"]);
 });

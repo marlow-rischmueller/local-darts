@@ -119,10 +119,17 @@ export function bestOf(config) {
 }
 
 /* Aufstellung ------------------------------------------------------------------------------------------------- */
-export const MAX_PLAYERS = 4;
+export const MAX_PLAYERS = 4; // Vorgabe für Modi ohne max_players (Altstand); Server liefert die Höchstzahl je Modus.
+export const MAX_BOT_PLAYERS = 4; // Partien mit Bot oder Ghost behalten 4 Plätze (F3.11 C).
 export const MAX_TEAM_PLAYERS = 8; // Teams: bis 4 Teams zu je 2 Spielern
 export const TEAM_NAMES = Object.freeze(["Team A", "Team B", "Team C", "Team D"]);
-export const maxPlayers = (teams) => (teams ? MAX_TEAM_PLAYERS : MAX_PLAYERS);
+export const hasBots = (entries = []) => entries.some((e) => e.kind === "bot" || e.kind === "ghost");
+// Gleiche Grenze wie der Server (game/config.py lineup_limit): Modus-Höchstzahl, mit Bot/Ghost höchstens 4, Teams 8.
+export function maxPlayers(teams, mode = null, entries = []) {
+  if (teams) return MAX_TEAM_PLAYERS;
+  const limit = Number.isInteger(mode?.max_players) ? mode.max_players : MAX_PLAYERS;
+  return hasBots(entries) ? Math.min(limit, MAX_BOT_PLAYERS) : limit;
+}
 export const BOT_LEVELS = Object.freeze([20, 30, 40, 50, 60, 70, 80, 90, 100]);
 
 // Eintrag: {kind: "profile"|"guest"|"bot"|"ghost", id?, name?, level?}
@@ -144,7 +151,8 @@ export function placeFor(entry, slot) {
 export function lineupProblem(entries, mode, teams = false) {
   const min = mode?.minimum_players ?? 1;
   if (entries.length < min) return min > 1 ? `Bitte mindestens ${min} Spieler wählen.` : "Bitte Spieler hinzufügen.";
-  if (entries.length > maxPlayers(teams)) return `Höchstens ${maxPlayers(teams)} Spieler.`;
+  const limit = maxPlayers(teams, mode, entries);
+  if (entries.length > limit) return `Höchstens ${limit} Spieler${hasBots(entries) && !teams && limit < maxPlayers(teams, mode) ? " mit Bot oder Ghost" : ""}.`;
   if (teams) {
     const sizes = TEAM_NAMES.map((_, t) => entries.filter((e) => (e.team ?? 0) === t).length);
     if (sizes.filter(Boolean).length < 2) return "Für Teams mindestens zwei Teams bilden.";
