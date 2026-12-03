@@ -3,6 +3,7 @@ import { boardMarkup, segmentAt, clickToBoard, labelOffsets, escapeHTML } from "
 import { createProfileUI, readRules, syncSegments } from "./profiles_ui.js";
 import { arcadeBoardMarkup, modeLabel } from "./modes/index.js";
 import { createTournamentUI } from "./tournaments.js";
+import { cricketMarks } from "./neu/model.js";
 import {
   createCorrection, step, grabTarget, loupeViewBox, pickLoupeCorner, moveOffset, describeSegment,
   sequenceRunning, startSequence, claimClick, OWNER_GESTURE, OWNER_CLICK,
@@ -661,6 +662,38 @@ function appendPlayerName(node, name, active) {
   if (ghost) node.append(el("small", "ghost-source", `Quelle · Leg ${ghost.leg} · ${ghost.match_id}`));
 }
 
+/* F3.11 C: Cricket mit vielen Spielern – Marks als Tabelle, waagerecht scrollbar, Feldspalte fixiert. */
+const MARK_SYMBOLS = ["–", "/", "X", "Ⓧ"];
+function cricketTable(vm) {
+  if (!String(app.state.rules_version ?? "").startsWith("cricket")) return null;
+  const rows = vm.players.map((p) => [p.name, cricketMarks(vm.presentation.cards?.[p.name]?.detail)]);
+  const fields = rows[0]?.[1];
+  if (!fields || rows.some(([, marks]) => !marks || marks.length !== fields.length)) return null;
+  const wrap = el("div", "cricket-scroll");
+  wrap.id = "cricket-scroll";
+  wrap.tabIndex = 0;
+  wrap.setAttribute("aria-label", "Marks aller Spieler");
+  const table = el("table", "cricket-table");
+  const head = el("tr");
+  head.append(el("th", "", "Feld"), ...rows.map(([name]) => el("th", "", name)));
+  const thead = el("thead");
+  thead.append(head);
+  const tbody = el("tbody");
+  fields.forEach((field, index) => {
+    const row = el("tr");
+    const label = el("th", "", field.label);
+    label.scope = "row";
+    row.append(label, ...rows.map(([, marks]) => {
+      const value = marks[index].marks;
+      return el("td", value >= 3 ? "closed" : "", value === null ? "?" : MARK_SYMBOLS[Math.min(3, value)]);
+    }));
+    tbody.append(row);
+  });
+  table.append(thead, tbody);
+  wrap.append(table);
+  return wrap;
+}
+
 const bullDistance = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const describeBullDistance = (distance) => `${bullDistance.format(distance)} mm`;
 
@@ -718,6 +751,9 @@ function render() {
   const box = $("players");
   box.replaceChildren();
   box.dataset.count = String(vm.players.length);
+  const cards = [];
+  // Große Aufstellung: „am Wurf“ folgt aus der Position (aria-current), nicht aus Zusatztext im Namen.
+  const many = vm.players.length >= 5 && !bull;
   for (const p of vm.players) {
     const card = el("article", p.active ? "card active" : "card");
     if (p.active) card.setAttribute("aria-current", "true");
@@ -730,7 +766,7 @@ function render() {
         head.append(member);
       }
     } else {
-      appendPlayerName(head, p.name, p.active);
+      appendPlayerName(head, p.name, p.active && !many);
     }
     card.append(head);
     const detail = vm.presentation.cards?.[p.name]?.detail;
@@ -743,8 +779,26 @@ function render() {
       if (vm.checkout.segments.length) hint.dataset.checkout = vm.checkout.segments.join(" ");
       card.append(hint);
     }
-    box.append(card);
+    cards.push(card);
   }
+  // F3.11 C: ab 5 Spielern aktiver Spieler groß, die nächsten zwei sichtbar, übrige als scrollbare Liste.
+  const at = vm.players.findIndex((p) => p.active);
+  if (many && at >= 0) {
+    const order = cards.map((_, k) => cards[(at + k) % cards.length]);
+    const queue = el("div", "next-players");
+    queue.setAttribute("aria-label", "Als Nächstes");
+    queue.append(...order.slice(1, 3));
+    const rest = el("div", "remaining-players");
+    rest.setAttribute("aria-label", "Weitere Spieler");
+    rest.tabIndex = 0;
+    rest.append(...order.slice(3));
+    box.append(order[0], queue, rest);
+    const table = cricketTable(vm);
+    if (table) box.append(table);
+  } else {
+    box.append(...cards);
+  }
+  box.classList.toggle("many", many);
   applyCompact(vm.players.length);
 
   const slots = $("slots");

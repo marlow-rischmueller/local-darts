@@ -148,11 +148,12 @@ class _KillerSpec(ModeSpec):
 
 SPEC = _KillerSpec(
     rules_version="killer-v1", name="Killer", status="freigegeben",
-    fields=(ConfigField("lives", "Leben", 3, minimum=1, maximum=5),), teams=False, bots=False,
+    fields=(ConfigField("lives", "Leben", 3, minimum=1, maximum=5),), teams=False, bots=False, max_players=20,
     rules=KillerRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="killer", summary=("lives",),
     help_sections=(
-        ("Ablauf", "Zwei bis vier Einzelspieler werfen reihum. Die Anzeige zeigt für jeden sein festes Double."),
+        ("Ablauf", "2 bis 20 Spieler werfen einzeln reihum. Die Anzeige zeigt für jeden sein festes Double. "
+                   "Mehr als 20 Spieler: offen, Nutzerentscheidung."),
         ("Killer werden", "Alle starten mit {lives} Leben. Der erste Treffer auf das eigene Double macht zum Killer."),
         ("Leben", "Als Killer zieht jedes weitere Double auf einer vergebenen Zahl dem Besitzer ein Leben ab. "
                   "Das eigene Double kostet dann ein eigenes Leben."),

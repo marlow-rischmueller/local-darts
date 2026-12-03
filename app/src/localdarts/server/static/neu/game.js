@@ -3,7 +3,7 @@
 import { boardMarkup, segmentAt, clickToBoard } from "../board.js";
 import { arcadeBoardMarkup } from "../modes/index.js";
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
-import { buildGameView, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
+import { buildGameView, compactPlayers, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
 import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fieldLabel } from "./fieldnav.js";
 import { modeSummary, modeRules, de1, markSymbol, bullOffView } from "./model.js";
 import { rulesHelp } from "../modes/index.js";
@@ -14,6 +14,23 @@ import { createReference, createSnapshotPoller, snapshotTiles } from "./referenc
 const VIEWBOX = "-240 -240 480 480";
 const BOARD_EDGE_MM = 225;
 const TEST_POLL_MS = 15000;
+
+function cricketTable(players) {
+  const fields = players[0].marks;
+  if (!fields || players.some((player) => player.marks?.length !== fields.length)) return "";
+  const headers = players.map((player) => `<th scope="col"${player.active ? ' aria-current="true"' : ""}>${esc(player.name)}</th>`);
+  const rows = fields.map(({ label }, index) => {
+    const cells = players.map((player) => {
+      const { marks } = player.marks[index];
+      const { sym, text } = markSymbol(marks);
+      return `<td class="${player.active ? "active " : ""}${marks >= 3 ? "closed" : ""}" aria-label="${esc(text)}">${esc(sym)}</td>`;
+    });
+    return `<tr><th scope="row">${esc(label)}</th>${cells.join("")}</tr>`;
+  });
+  return `<div id="g-cricket" class="cricket-scroll" role="region" aria-label="Marks aller Spieler" tabindex="0">
+    <table><thead><tr><th scope="col">Feld</th>${headers.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>
+  </div>`;
+}
 
 export function createGame({ view, onEnded, modeFor, bullOff = null }) {
   const G = {
@@ -352,6 +369,7 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     if (G.menuOpen) return;
     const darts = currentDarts(G.state);
     if (event.key.startsWith("Arrow")) {
+      if (target?.id === "g-cricket") return;
       if (G.sel?.stage === "field") {
         G.sel.field = moveField(G.sel.field, event.key);
         render();
@@ -459,7 +477,8 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     setHTML(statusNode, s ? `${ico(s.tone === "warn" ? "warn" : "info")}<span class="grow" id="g-status-text">${esc(s.text)}${s.detail ? `<small>${esc(s.detail)}</small>` : ""}</span>
       ${s.action ? `<button type="button" class="btn" data-g="${s.action.kind}">${esc(s.action.label)}</button>` : ""}` : "");
 
-    setHTML($("#g-players"), gv.players.map((p) => {
+    const compact = compactPlayers(gv.players);
+    const card = (p) => {
       const meta = [p.members ? p.members.join(" · ") : "", p.average !== null ? `Ø ${de1(p.average)}` : "",
         p.darts !== null && gv.vm.presentation.legacy_stats ? `${p.darts} Darts` : "", p.detail].filter(Boolean).join(" · ");
       return `<div class="player" data-player="${esc(p.name)}" ${p.active ? 'aria-current="true"' : ""}><div class="pi">
@@ -467,9 +486,26 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
         <span class="p-score" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span>
         ${gv.best.active ? `<span class="p-legs"><span class="tag t-info" data-legs="${p.legs}">Legs ${p.legs}</span>${gv.best.showSets ? `<span class="tag t-info" data-sets="${p.sets}">Sets ${p.sets}</span>` : ""}</span>` : ""}
         ${meta ? `<span class="p-meta">${esc(meta)}</span>` : ""}
-        ${p.marks ? `<span class="p-marks" role="list" aria-label="Marks">${p.marks.map((m) => { const k = markSymbol(m.marks);
+        ${!compact && p.marks ? `<span class="p-marks" role="list" aria-label="Marks">${p.marks.map((m) => { const k = markSymbol(m.marks);
           return `<span class="mark${m.marks >= 3 ? " closed" : ""}" role="listitem" data-target="${esc(m.label)}" aria-label="${esc(m.label)}: ${esc(k.text)}"><small>${esc(m.label)}</small><b>${esc(k.sym)}</b></span>`; }).join("")}</span>` : ""}</div></div>`;
-    }).join(""));
+    };
+    const row = (p) => `<li class="prow" data-player="${esc(p.name)}"><span class="p-name">${esc(p.name)}</span>
+      <span class="p-avg">${esc([gv.best.active ? `Legs ${p.legs}${gv.best.showSets ? ` · Sets ${p.sets}` : ""}` : "",
+        p.average !== null ? `Ø ${de1(p.average)}` : ""].filter(Boolean).join(" · "))}</span>
+      <span class="p-score" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span></li>`;
+    const cricketScroll = $("#g-cricket");
+    const cricketOffset = cricketScroll && [cricketScroll.scrollLeft, cricketScroll.scrollTop];
+    const restoreCricketFocus = cricketScroll && document.activeElement === cricketScroll;
+    $("#g-players").classList.toggle("compact", Boolean(compact));
+    setHTML($("#g-players"), compact
+      ? `${card(compact.active)}${cricketTable(gv.players)}<h3 class="psub">Als Nächstes</h3><ol class="pnext" aria-label="Als Nächstes">${compact.next.map(row).join("")}</ol>
+        ${compact.rest.length ? `<ol class="prest" aria-label="Weitere Spieler" tabindex="0">${compact.rest.map(row).join("")}</ol>` : ""}`
+      : gv.players.map(card).join(""));
+    const cricket = $("#g-cricket");
+    if (cricket && cricketOffset) {
+      cricket.scrollTo(...cricketOffset);
+      if (restoreCricketFocus) cricket.focus({ preventScroll: true });
+    }
 
     const keyText = keyEntryText(G.keys);
     setHTML($("#g-visit"), gv.slots.map((slot) => slot.empty

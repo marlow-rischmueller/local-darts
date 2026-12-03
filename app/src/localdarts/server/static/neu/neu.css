@@ -57,7 +57,7 @@ button { cursor: pointer; }
 /* Seiten mit Kopf (Start, Setup, Profile, System) */
 #view { height: 100dvh; overflow: auto; outline: none; }
 #view.game { overflow: hidden; }
-.page { max-width: 65rem; margin: 0 auto; padding: var(--space-2) var(--space-3) 96px; display: grid; gap: var(--space-3); }
+.page { max-width: 65rem; margin: 0 auto; padding: var(--space-2) var(--space-3) 96px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .head { display: flex; align-items: center; gap: var(--space-1); min-height: 56px; position: sticky; top: 0; z-index: 5;
   background: var(--bg); padding: 4px 0; }
 .head h1 { font-size: clamp(1.5rem, 4vw, 2.1rem); letter-spacing: -.02em; flex: 1; outline: none; }
@@ -94,6 +94,7 @@ h2 { font-size: 1.15rem; letter-spacing: -.01em; margin-bottom: var(--space-1); 
 .row .n { width: 24px; color: var(--dim); }
 .row .nm { flex: 1; font-weight: 600; font-size: 1.05rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .input { flex: 1; }
+.row .btn.ghost { padding: 0; }
 .row select.input.team { flex: 0 0 auto; width: auto; min-height: 44px; }
 .mb { margin-bottom: var(--space-1); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--space-1); align-items: center; }
@@ -183,6 +184,30 @@ td.best { font-weight: 700; color: var(--ok); }
 .p-legs .tag { font-size: clamp(.8rem, 4cqw, 1rem); }
 .player[aria-current="true"] { background: var(--accent-tint); border-color: var(--accent); }
 .player[aria-current="true"] .p-score { font-size: clamp(2.8rem, 24cqw, 7rem); }
+/* F3.11 C: ab 5 Spielern kompakt – aktiver Spieler groß, nächste zwei als Zeilen, Rest scrollbar. */
+.plist.compact { display: flex; flex-direction: column; gap: 6px; }
+.cricket-scroll { max-width: 100%; max-height: clamp(112px, calc(50dvh - 300px), 320px); overflow: auto; background: var(--panel); border-radius: var(--radius-card); }
+.cricket-scroll table { border-spacing: 0; min-width: 100%; font-size: .85rem; text-align: center; }
+.cricket-scroll :is(th, td) { min-width: 3em; padding: 2px var(--space-1); border-bottom: 1px solid var(--separator); white-space: nowrap; }
+.cricket-scroll thead th { position: sticky; top: 0; z-index: 2; background: var(--panel); }
+.cricket-scroll th:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); border-right: 1px solid var(--separator); }
+.cricket-scroll thead th:first-child { z-index: 3; }
+.cricket-scroll :is(th[aria-current="true"], td.active) { background: var(--accent-tint); }
+.cricket-scroll td.closed { color: var(--accent); font-weight: 700; }
+#view.game:has(.cricket-scroll) { overflow-y: auto; }
+@container stage (max-width: 640px) and (max-aspect-ratio: 23/20) {
+  .game:has(.cricket-scroll) .boardcell { min-height: 23cqh; }
+  .compact:has(.cricket-scroll) .prest { max-height: 88px; }
+}
+.psub { margin: 4px 0 0; font-size: .85rem; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
+.pnext, .prest { list-style: none; margin: 0; padding: 0; background: var(--panel); border-radius: 14px; }
+.prest { max-height: clamp(96px, 18dvh, 320px); overflow-y: auto; overscroll-behavior: contain; }
+.prow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(3.5em, auto); align-items: center; gap: 12px; min-height: 44px; padding: 4px 16px; border-bottom: 1px solid var(--separator); }
+.prow:last-child { border-bottom: 0; }
+.prow .p-name { font-size: 1.05rem; }
+.prow .p-avg { color: var(--dim); font-variant-numeric: tabular-nums; }
+.prow .p-score { font-size: 1.4rem; grid-row: auto; font-variant-numeric: tabular-nums; }
+.pnext .prow .p-score { font-size: 1.8rem; }
 .visit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dchip { box-sizing: border-box; display: inline-grid; place-items: center; padding: 0 12px; min-width: clamp(64px, 12cqw, 120px); min-height: clamp(48px, 9cqw, 76px); border-radius: 12px; border: 2px solid transparent; background: var(--control); font-weight: 700; font-size: clamp(1.2rem, 5cqw, 2rem); }
 .dchip[aria-pressed="true"] { border-color: var(--warn); background: var(--warn-tint); color: var(--warn); }

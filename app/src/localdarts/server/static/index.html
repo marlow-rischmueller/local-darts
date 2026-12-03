@@ -125,6 +125,7 @@
       <p class="team-toggle"><label><input id="team-mode" type="checkbox"> In Teams spielen</label></p>
       <fieldset class="names">
         <legend id="lineup-legend">Spieler (1 bis 4)</legend>
+        <p id="lineup-hidden" class="profile-error" role="status" hidden></p>
         <div class="player-choice">
           <label>Spieler 1 <select name="profile1" aria-describedby="profile-error-1"><option value="">Gast</option></select></label>
           <p id="profile-error-1" class="profile-error" role="status" hidden></p>
@@ -149,30 +150,7 @@
           <input name="p4" type="text" maxlength="64" aria-label="Gastname für Spieler 4" aria-describedby="profile-error-4" placeholder="Gastname">
           <label id="team-choice-4" hidden>Team <select name="team4" aria-label="Team für Spieler 4"></select></label>
         </div>
-        <div id="player-choice-5" class="player-choice" hidden>
-          <label>Spieler 5 <select name="profile5" aria-describedby="profile-error-5"><option value="">Gast</option></select></label>
-          <p id="profile-error-5" class="profile-error" role="status" hidden></p>
-          <input name="p5" type="text" maxlength="64" aria-label="Gastname für Spieler 5" aria-describedby="profile-error-5" placeholder="Gastname">
-          <label id="team-choice-5" hidden>Team <select name="team5" aria-label="Team für Spieler 5"></select></label>
-        </div>
-        <div id="player-choice-6" class="player-choice" hidden>
-          <label>Spieler 6 <select name="profile6" aria-describedby="profile-error-6"><option value="">Gast</option></select></label>
-          <p id="profile-error-6" class="profile-error" role="status" hidden></p>
-          <input name="p6" type="text" maxlength="64" aria-label="Gastname für Spieler 6" aria-describedby="profile-error-6" placeholder="Gastname">
-          <label id="team-choice-6" hidden>Team <select name="team6" aria-label="Team für Spieler 6"></select></label>
-        </div>
-        <div id="player-choice-7" class="player-choice" hidden>
-          <label>Spieler 7 <select name="profile7" aria-describedby="profile-error-7"><option value="">Gast</option></select></label>
-          <p id="profile-error-7" class="profile-error" role="status" hidden></p>
-          <input name="p7" type="text" maxlength="64" aria-label="Gastname für Spieler 7" aria-describedby="profile-error-7" placeholder="Gastname">
-          <label id="team-choice-7" hidden>Team <select name="team7" aria-label="Team für Spieler 7"></select></label>
-        </div>
-        <div id="player-choice-8" class="player-choice" hidden>
-          <label>Spieler 8 <select name="profile8" aria-describedby="profile-error-8"><option value="">Gast</option></select></label>
-          <p id="profile-error-8" class="profile-error" role="status" hidden></p>
-          <input name="p8" type="text" maxlength="64" aria-label="Gastname für Spieler 8" aria-describedby="profile-error-8" placeholder="Gastname">
-          <label id="team-choice-8" hidden>Team <select name="team8" aria-label="Team für Spieler 8"></select></label>
-        </div>
+        <p id="lineup-add" class="lineup-add"><button type="button" id="add-player">Spieler hinzufügen</button></p>
       </fieldset>
       <div class="start-order">
         <label>Reihenfolge
