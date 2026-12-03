@@ -96,7 +96,7 @@ class FruitSamuraiRules(ArcadeRules[Fruit]):
 
 
 SPEC = ModeSpec(
-    rules_version="fruit-samurai-v1", name="Fruit Samurai", status="vorschau",
+    rules_version="fruit-samurai-v1", name="Fruit Samurai", status="freigegeben",
     fields=(rounds_field(5),), teams=False, bots=False,
     rules=FruitSamuraiRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="fruit-samurai", summary=("rounds",), report_fields=lambda config: {"rounds": config.rounds},

@@ -111,7 +111,7 @@ def test_invalid_round_options_are_rejected(client, rounds):
 def test_party_contract_api_preview_and_supported_lineups(client, mode, form_id, fields):
     spec = next(row for row in client.get("/api/modes").json()["modes"] if row["rules_version"] == mode)
     assert (spec["status"], spec["form_id"], spec["teams"], spec["bots"], spec["fields"]) == (
-        "vorschau", form_id, False, False, fields,
+        "freigegeben", form_id, False, False, fields,
     )
     for count in (0, 5, 8, 9):
         players = tuple(f"P{number}" for number in range(1, count + 1))

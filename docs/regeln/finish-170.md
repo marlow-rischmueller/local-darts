@@ -1,6 +1,6 @@
 # 170er-Finish (Vorschlag, F3.10b2)
 
-Regelversion `finish-170-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „170er-Finish (Vorschau)“.
+Regelversion `finish-170-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „170er-Finish“.
 Für diesen Modus gilt dieses Blatt anstelle des Abschnitts im [Trainingsblatt](training.md).
 
 ## Ablauf und Wertung

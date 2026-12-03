@@ -218,7 +218,7 @@ def _spec(scoring: _Scoring, form_id: str, name: str, help_sections: tuple[tuple
           help_example: str) -> ModeSpec:
     scored = scoring is not _Scoring.NO_SCORE
     return _CricketSpec(
-        rules_version=f"{form_id}-v1", name=name, status="vorschau",
+        rules_version=f"{form_id}-v1", name=name, status="freigegeben",
         fields=(_ROUND_LIMIT,) if scored else (), teams=False, bots=False,
         rules=partial(CricketRules, scoring=scoring), statistics=match_statistics, statistics_rows=statistics_rows,
         form_id=form_id, summary=("rounds",) if scored else (),

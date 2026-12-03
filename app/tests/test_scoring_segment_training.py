@@ -84,7 +84,7 @@ def test_invalid_target_or_rounds_rejected(client, options):
 
 def test_api_describes_preview_and_serves_hit_rate_as_json_and_csv(client):
     spec = next(row for row in client.get("/api/modes").json()["modes"] if row["rules_version"] == MODE)
-    assert (spec["status"], spec["teams"], spec["bots"]) == ("vorschau", False, False)
+    assert (spec["status"], spec["teams"], spec["bots"]) == ("freigegeben", False, False)
     fields = {field["name"]: field for field in spec["fields"]}
     assert [item["value"] for item in fields["target"]["choices"]] == [*range(1, 21), 25]
     assert (fields["target"]["default"], fields["rounds"]["default"]) == (20, 10)

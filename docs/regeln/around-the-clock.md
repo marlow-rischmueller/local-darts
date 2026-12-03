@@ -1,6 +1,6 @@
 # Around the Clock (Vorschlag, F3.10b1)
 
-Regelversion `around-the-clock-v1`. Bis zur Nutzerfreigabe erscheint der Modus als „Around the Clock (Vorschau)“.
+Regelversion `around-the-clock-v1`. Freigegeben durch den Nutzer am 02.12.2026 (E-133); der Modus erscheint als „Around the Clock“.
 Für diesen Modus gilt dieses Blatt anstelle des Abschnitts im [Trainingsblatt](training.md).
 
 ## Ablauf und Wertung

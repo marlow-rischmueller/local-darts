@@ -111,7 +111,7 @@ def statistics_rows(stats: dict):
 
 
 SPEC = ModeSpec(
-    rules_version="bobs-27-v1", name="Bob’s 27", status="vorschau",
+    rules_version="bobs-27-v1", name="Bob’s 27", status="freigegeben",
     fields=(ConfigField("include_bull", "Bull am Ende", 1, ((0, "Ohne Bull"), (1, "Mit Bull"))),),
     teams=False, bots=False, rules=Bobs27Rules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="bobs-27", summary=("include_bull",),

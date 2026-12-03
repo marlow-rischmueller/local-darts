@@ -89,7 +89,7 @@ def match_statistics(state, **options) -> dict:
 
 
 SPEC = ModeSpec(
-    rules_version="catch-40-v1", name="Catch 40", status="vorschau",
+    rules_version="catch-40-v1", name="Catch 40", status="freigegeben",
     fields=(), teams=False, bots=False, rules=Catch40Rules, statistics=match_statistics,
     statistics_rows=FINISH_170.statistics_rows, form_id="catch-40", summary=(),
     help_sections=(

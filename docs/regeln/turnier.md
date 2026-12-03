@@ -1,4 +1,6 @@
-# Lokales K.-o.-Turnier (Vorschau)
+# Lokales K.-o.-Turnier
+
+Freigegeben durch den Nutzer am 02.12.2026 (E-133).
 
 Öffne **Übersicht → Turnier → Neues Turnier**. Wähle vier bis acht Profile oder Gäste mit eindeutigen
 Anzeigenamen. Der Turnierbaum verwendet die Namen und Profilzuordnungen vom Zeitpunkt der Anmeldung.

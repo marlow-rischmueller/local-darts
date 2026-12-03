@@ -90,7 +90,7 @@ def test_correction_rescores_later_visits_without_moving_them():
 
 def test_api_describes_preview_with_fixed_rules(client):
     spec = next(row for row in client.get("/api/modes").json()["modes"] if row["rules_version"] == MODE)
-    assert (spec["status"], spec["teams"], spec["bots"], spec["fields"]) == ("vorschau", False, False, [])
+    assert (spec["status"], spec["teams"], spec["bots"], spec["fields"]) == ("freigegeben", False, False, [])
     for option in ("attempts", "rounds", "start_score"):
         assert client.post("/api/matches", headers=SAME, json={
             "players": ["A"], "rules_version": MODE, option: 1,
