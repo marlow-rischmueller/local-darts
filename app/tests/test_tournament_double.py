@@ -57,6 +57,7 @@ def test_double_projection(count):
         losing_round = {loser(p): p["round"] for p in state["pairings"] if p["bracket"] == "loser" and loser(p)}
         rounds = [losing_round[row["seed"]] for row in rows[2:]]
         assert rounds == sorted(rounds, reverse=True)
+        assert [row["place"] for row in rows[2:]] == [3 + rounds.index(number) for number in rounds]
 
 
 def test_double_crosses_second_round_drops(client):
@@ -91,6 +92,35 @@ def test_double_rejects_stale_displayed_seeds(client):
     assert client.post(url, headers=SAME, json={
         "pair_id": pair_id, "expected_seeds": seeds,
     }).status_code == 201
+
+
+def test_two_swiss_qualifiers_play_one_grand_final_without_reset(client):
+    tournament = build(client, 4, phase("swiss", first_round="seeded", win_target=1, loss_limit=1),
+                       phase("double_elimination"))
+    for _ in range(2):
+        win_leg(client, start(client, tournament))
+    state = detail(client, tournament)
+    assert state["current_phase"] == 1
+    assert state["phases"][1]["entrants"] == [1, 3]
+    win_leg(client, start(client, state))
+    state = detail(client, tournament)
+    final = next(row for row in state["pairings"] if row["pair_id"] == state["next_pairing_id"])
+    assert (final["phase_index"], final["bracket"], final["seeds"]) == (1, "final", [1, 3])
+    win_leg(client, start(client, state), player="Spieler 3")
+    state = detail(client, tournament)
+    assert (state["status"], state["winner"], state["next_pairing_id"]) == ("finished", 3, None)
+    assert [(row["seed"], row["place"]) for row in state["standings"][:2]] == [(3, 1), (1, 2)]
+
+
+def test_double_template_keeps_round_settings(client):
+    options = dict(starter="random", round_best_of={"4": 3}, loser_round_best_of={"6": 5}, final_best_of=7)
+    url = "/api/tournament-templates"
+    response = client.post(url, headers=SAME, json={"name": "Freitag", "phases": [phase("double_elimination", **options)]})
+    assert response.status_code == 201, response.text
+    saved = client.get(f"{url}/{response.json()['id']}").json()["phases"][0]
+    assert saved == phase("double_elimination", rules=rule_data({"start_score": 2}), **options)
+    tournament = build(client, 16, saved)
+    assert next(row for row in tournament["pairings"] if row["bracket"] == "final")["best_of"] == 7
 
 
 @pytest.mark.parametrize("phases", [

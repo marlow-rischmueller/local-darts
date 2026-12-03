@@ -282,6 +282,7 @@ def validate_phases(phases, count, starts, *, new=False) -> None:
                 size = phase["group_size"]
                 if type(size) is not int or not 2 <= size <= 16 or groups != (count + size - 1) // size:
                     raise ValueError("Ungültige Gruppengröße")
+                # Bestehende Journale mit dieser Einstellung behalten ihre damalige Einteilung.
                 if new and after_swiss and size == 2:
                     raise ValueError("Nach Swiss muss die maximale Gruppengröße mindestens drei betragen")
             count = groups * advance
