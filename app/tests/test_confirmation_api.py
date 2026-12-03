@@ -286,7 +286,7 @@ def test_existing_v1_database_opens_with_app_and_game_continues(tmp_path):
         ok(dart(c, mid, "T20"))
     conn = sqlite3.connect(tmp_path / "localdarts.db", isolation_level=None)
     conn.execute("PRAGMA journal_mode=DELETE")
-    for name, kind in conn.execute("SELECT name, type FROM sqlite_master WHERE name LIKE 'tournament_phase%' "
+    for name, kind in conn.execute("SELECT name, type FROM sqlite_master WHERE name LIKE 'tournament%' "
                                    "AND type IN ('trigger', 'view', 'table') ORDER BY type = 'table'").fetchall():
         conn.execute(f"DROP {kind.upper()} IF EXISTS {name}")
     conn.execute("DROP TABLE IF EXISTS tournament_log")
