@@ -684,3 +684,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - F3.12b Elo + Handicap-Vorschlag Codex `01a23d92-4c75-75a2-8187-6c8eb88e44d5` (`a46f52d`, `99fa0f5`), Manager-Fix: Stärkster behält Startwert
   (vorher auf Zehner gerundet, 501→500), kein Vorschlag unter Startwert 10; Elo/Handicap/neu-Browser 20/20, Node 614. Merge.
   Zwischenbericht 22 Uhr: `.local/berichte/Zwischenbericht-2026-12-03-22uhr.html`. Nächstes: F3.12c Meilensteine, dann MODE-008.
+  Laufend: F3.12c Meilensteine Codex (`feature/milestones`, `.local/worktrees/ms`).
