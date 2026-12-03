@@ -374,3 +374,23 @@ details.goal > summary { display: flex; justify-content: space-between; gap: 12p
 .goalform { display: grid; gap: var(--space-1); margin-top: 8px; }
 .goalform .notice:empty { display: none; }
 .goal progress { width: 100%; }
+/* Statistikblock Ergebnisseite */
+.win .duration:empty { display: none; }
+.endstats { width: min(92vw, 880px); text-align: left; background: var(--panel); border-radius: var(--radius-card); padding: 8px var(--space-2); }
+.endstats > summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.endstats section { margin-top: var(--space-2); display: grid; gap: var(--space-1); }
+.endstats h2 { font-size: 1.1rem; }
+.times { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-1); margin: 0; }
+.times div { background: var(--control); border-radius: var(--radius-control); padding: 8px 12px; }
+.times dt { color: var(--dim); font-size: .85rem; } .times dd { margin: 0; font-weight: 700; font-size: 1.2rem; }
+.legtimes { width: 100%; border-collapse: collapse; } .legtimes th, .legtimes td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--separator); }
+.legtimes td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legtimes .bar { display: block; height: 10px; width: var(--w); min-width: 4px; background: var(--accent); border-radius: 5px; }
+.heatmaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-2); }
+.heatmap { margin: 0; text-align: center; } .heatmap figcaption { font-weight: 700; margin-bottom: 4px; }
+.heatmap svg { width: 100%; max-width: 360px; height: auto; }
+.heatmap .board-number { font-size: 14px; }
+.heat-dot { fill: #ffd400; fill-opacity: .45; stroke: #000; stroke-opacity: .35; stroke-width: 1; }
+.heat-axes line { stroke: #fff; stroke-opacity: .55; stroke-width: .8; stroke-dasharray: 4 3; }
+.heat-ring { fill: none; stroke: #fff; stroke-opacity: .4; stroke-width: .8; stroke-dasharray: 2 3; }
+.heat-tick, .heat-unit { fill: #fff; font-size: 11px; paint-order: stroke; stroke: #000; stroke-width: 2.5px; }
