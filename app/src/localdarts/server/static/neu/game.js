@@ -25,7 +25,7 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
   function enter(id) {
     leave();
     Object.assign(G, { active: true, matchId: id, state: null, live: null, config: null, stats: null, statsKey: null,
-      sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0, bullNotice: "" });
+      sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0, bullNotice: "", offline: false });
     view.className = "game";
     setHTML(view, `<div class="stage"><div class="game" id="g" data-match="${esc(id)}">
       <div class="topbar"><span class="label" id="g-label"></span><span class="throw" id="g-throw" aria-live="polite"></span>
@@ -114,7 +114,7 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(url);
     G.socket = ws;
-    ws.onopen = () => { if (G.socket === ws) G.attempt = 0; };
+    ws.onopen = () => { if (G.socket === ws) { G.attempt = 0; if (G.offline) { G.offline = false; render(); } } };
     ws.onmessage = (event) => {
       if (G.socket !== ws) return;
       let msg;
@@ -125,6 +125,7 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     ws.onclose = () => {
       if (G.socket !== ws) return;
       G.live = null;
+      G.offline = true;
       render();
       G.timer = setTimeout(async () => {
         if (G.socket !== ws) return;
@@ -189,6 +190,14 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     G.sel = null;
     const last = darts[darts.length - 1];
     send({ type: "remove_dart", dart_id: last.dart_id, base_revision: st.revision }, `remove:${last.dart_id}`);
+  }
+
+  // Entfernten Dart wiederherstellen bzw. Korrektur zurücksetzen (wie bisherige Oberfläche, gleiche Kommandos).
+  function editDart(type, dartId) {
+    const st = G.state;
+    if (!st || !dartId) return;
+    if (type === "reset_dart_correction") G.sel = null;
+    send({ type, dart_id: dartId, base_revision: st.revision }, `${type}:${dartId}`);
   }
 
   function next() {
@@ -283,6 +292,8 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
       if (G.sel?.dartIndex === index) { G.sel = null; render(); } else selectDart(currentDarts(G.state).findIndex((d) => d.slot === index + 1));
     }
     if (act === "undo") undo();
+    if (act === "restore") editDart("restore_dart", node.dataset.dart);
+    if (act === "reset") editDart("reset_dart_correction", node.dataset.dart);
     if (act === "next") next();
     if (act === "resume" || act === "pause") togglePause();
     if (act === "deselect") { G.sel = null; render(); }
@@ -406,7 +417,8 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
     $("#g-throw").textContent = gv.throwLabel;
     const focusKey = document.activeElement?.dataset?.g ? `${document.activeElement.dataset.g}:${document.activeElement.dataset.i ?? ""}` : null;
 
-    const s = gv.status;
+    // Verbindung weg: Klartext statt stiller Anzeige (alter Stand bleibt sichtbar, Eingaben gehen nach Neuverbindung).
+    const s = G.offline && !G.sel ? { tone: "warn", text: "Verbindung zum Server unterbrochen.", detail: "Es wird automatisch neu verbunden.", action: null } : gv.status;
     const statusNode = $("#g-status");
     statusNode.className = `status${s?.tone === "warn" ? " warn" : ""}`;
     setHTML(statusNode, s ? `${ico(s.tone === "warn" ? "warn" : "info")}<span class="grow" id="g-status-text">${esc(s.text)}${s.detail ? `<small>${esc(s.detail)}</small>` : ""}</span>
@@ -431,7 +443,8 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
           aria-label="Dart ${slot.index + 1}: ${esc(slot.label)}. Zum Korrigieren antippen">${esc(slot.label)}</button>`).join("")
       + `${gv.showSum ? `<span class="vsum" aria-label="Summe der Aufnahme">${gv.bust ? "Bust" : esc(gv.sum)}</span>` : ""}
       <div class="vacts"><button type="button" class="btn" data-g="undo" ${gv.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
-        <button type="button" class="btn" data-g="next" ${gv.canNext ? "" : "disabled"}>${ico("next")} Weiter</button></div>`);
+        <button type="button" class="btn" data-g="next" ${gv.canNext ? "" : "disabled"}>${ico("next")} Weiter</button></div>`
+      + extraActions(st, gv));
 
     setHTML($("#g-co"), gv.checkout ? `<div class="checkout"><small>${esc(gv.checkoutLabel)}</small><b>${esc(gv.checkout)}</b></div>` : "");
     $("#g-hint").textContent = keyText || (currentDarts(st).length && canCorrectPosition(st)
@@ -444,6 +457,20 @@ export function createGame({ view, onEnded, modeFor, bullOff = null }) {
       const [g, i] = focusKey.split(":");
       $(`#g [data-g="${g}"]${i ? `[data-i="${i}"]` : ""}`)?.focus({ preventScroll: true });
     }
+  }
+
+  function extraActions(st, gv) {
+    const removed = (st.darts ?? []).filter((d) => d.visit_id === st.current_visit_id && d.removed);
+    const full = currentDarts(st).length >= gv.slots.length;
+    const selected = G.sel ? currentDarts(st).find((d) => d.dart_id === G.sel.dartId) : null;
+    const items = [];
+    if (selected?.corrected && canCorrect(st)) {
+      items.push(`<button type="button" class="btn ghost" data-g="reset" data-dart="${esc(selected.dart_id)}">${ico("undo")} Dart ${selected.slot}: Korrektur zurücksetzen</button>`);
+    }
+    if (canCorrect(st) && !full) {
+      for (const d of removed) items.push(`<button type="button" class="btn ghost" data-g="restore" data-dart="${esc(d.dart_id)}">${ico("repeat")} ${esc(fieldLabel(d.segment))} wiederherstellen</button>`);
+    }
+    return items.length ? `<div class="vextra">${items.join("")}</div>` : "";
   }
 
   function renderBull(st) {
