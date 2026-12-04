@@ -72,6 +72,7 @@ def test_neu_handicap_suggestion_is_opt_in_for_match_and_tournament(page, server
     assert call(server, "GET", f"/api/matches/{mid}/config")["start_scores"] == [701, 280]
 
     page.js("location.hash = '#/turnier/neu'")
+    page.wait("!!document.querySelector('[data-act=t-add-profile]')", "Turnierseite geladen")
     for name in ids:
         page.click(f"[data-act=t-add-profile][data-id='{ids[name]}']")
     page.click("#t-handicap summary")
