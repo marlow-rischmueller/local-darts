@@ -150,6 +150,9 @@ body:has(#overview:not([hidden])) #header-settings :is(#rules-open, #display-ope
   width: 100%; text-align: start;
 }
 .overview-system button + button { margin-top: var(--space-half); }
+.overview-system > a {
+  display: flex; align-items: center; width: fit-content; min-height: 44px; margin-top: var(--space-half);
+}
 .system-state { display: inline-flex; align-items: center; gap: var(--space-half); font-size: .875em; color: var(--dim); }
 .system-state::before { content: ""; inline-size: .55em; block-size: .55em; border-radius: 50%; background: currentColor; flex: none; }
 .system-state[data-tone="ok"] { color: var(--ok); }
