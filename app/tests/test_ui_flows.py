@@ -31,6 +31,10 @@ def free_port() -> int:
 
 @pytest.fixture(scope="module")
 def edge() -> str:
+    # Sicherheitsstopp (04.12.2026): Edge mit frischem Profil ruft unter Windows LogonUser mit leerem Kennwort auf
+    # (Ereignis 4625) und sperrte das Nutzerkonto. Nur nach ausdrücklicher Freigabe starten; Ersatz durch Firefox geplant.
+    if os.environ.get("LOCALDARTS_ALLOW_CHROMIUM") != "1":
+        pytest.skip("Edge-Start gesperrt (Windows-Kontosperre, siehe docs/DECISIONS.md E-144)")
     path = shutil.which("msedge") or next((p for p in EDGE_CANDIDATES if Path(p).is_file()), None)
     if path is None:
         pytest.skip("Edge nicht gefunden")

@@ -737,3 +737,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Flake-Ursache (Codex `01a2420f-9fec-71a2-96df-645635539f59`): echter UI-Fehler – zweiter Tastendruck während ausstehender POST-Antwort verworfen; Fix `9f8af0c` puffert Tastatureingaben (Edge 5×9/9, Node 633). Review 1 läuft.
 - Flake-Fix Review 1 `01a24217-0c3c-78c3-97e3-d6ddbd996e28`: KEINE FREIGABE (Puffer sendet nach Undo/Korrektur, WS-Reconnect, 503 bei Weiter). Fixrunde: eine Regel – gepufferter Dart nur, wenn seit eigener Antwort keine fremde Änderung (Revision) und kein anderer Befehl; Branch nicht gemergt, Hauptlinie für HW3 unverändert.
 - Flake-Fix Runde 1 `b43c0f0` (Node 641, Edge 3×9/9). Review 2 läuft (letzte Runde).
+- **E-144 Kontosperre:** Edge-Browsertests gesperrt (`LOCALDARTS_ALLOW_CHROMIUM`), globale Regeln + Hook angelegt. Laufend: BT1 Firefox-Harness
+  (Codex). Branch `fix/neu2-flake` verworfen (Nutzer: Doppeleingabe unrealistisch), bleibt ungemergt.
