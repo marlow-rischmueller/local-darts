@@ -12,7 +12,7 @@ Regelversion `bingo-v1`. Umsetzung nach E-142. Zur Auswahl stehen **Reihe** (Sta
 
 - In der Variante Reihe gewinnt die erste vollständige waagrechte, senkrechte oder diagonale Dreierreihe. In der Variante Volle Karte müssen alle neun Felder markiert sein. Der entscheidende Treffer sperrt die Aufnahme, die Bestätigung macht den Sieg gültig.
 - Nach 15 Runden gewinnt bei unvollständigem Spielziel die höchste Anzahl markierter Felder. Bei Gleichstand zählt, wer diese Anzahl zuerst erreicht hat. Haben alle Beteiligten von Beginn an denselben Wert (null Felder), entscheidet die Wurfreihenfolge.
-- Eine Korrektur berechnet alle Markierungen einschließlich der Jokerwahl neu. Liegt der entscheidende Dart dadurch früher in einer Aufnahme, sind die restlichen Darts dieser Aufnahme entwertet. Historische Aufnahmen bleiben ihren Spielern zugeordnet, auch wenn eine Korrektur einen früheren Sieg ergibt. Eine Feldänderung nach Spielende öffnet die Schlussaufnahme zur erneuten Bestätigung.
+- Eine Korrektur berechnet alle Markierungen einschließlich der Jokerwahl neu. Liegt der entscheidende Dart dadurch früher in einer Aufnahme, sind die restlichen Darts dieser Aufnahme und sämtliche Darts späterer Aufnahmen entwertet. Diese Treffer zählen weder für Karten noch für Statistik. Historische Aufnahmen bleiben ihren Spielern zugeordnet, auch wenn eine Korrektur einen früheren Sieg ergibt. Entfällt der frühere Sieg durch eine weitere Korrektur, werden die späteren Treffer wieder gewertet. Eine Feldänderung nach Spielende öffnet die Schlussaufnahme zur erneuten Bestätigung.
 
 ## Beispiel
 
@@ -25,6 +25,8 @@ A und B spielen mit Match-ID `bingo-beispiel`.
 | T5 | D8 | Bull |
 
 In der Variante Reihe gewinnt A nach T17, D9 und S1 mit der ersten bestätigten Aufnahme. Eine Korrektur von S1 zu MISS öffnet diese Aufnahme wieder. Nach der Bestätigung ist B an der Reihe.
+
+A wirft T17, D9 und MISS, danach gewinnt B mit T6, D1 und S4. Wird As MISS zu S1 korrigiert, öffnet sich Bs Schlussaufnahme. Bs drei Darts sind entwertet, Karte und Statistik zeigen A mit drei und B mit null markierten Feldern. Nach Bestätigung gewinnt A. Eine erneute Korrektur von As S1 zu MISS wertet Bs Treffer wieder. Nach Bestätigung gewinnt B mit drei markierten Feldern gegen zwei.
 
 In der Variante Volle Karte wirft A zunächst T17, D9 und S1, in der zweiten Runde T6, D1 und S4 und in der dritten Runde zweimal Doppelbull. Der erste Doppelbull markiert Bull und T5, der zweite D8. B bestätigt alle Aufnahmen leer. A gewinnt nach Bestätigung mit neun markierten Feldern.
 

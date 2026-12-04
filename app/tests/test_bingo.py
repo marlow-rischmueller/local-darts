@@ -91,9 +91,20 @@ def test_historical_correction_reopens_the_final_visit_even_with_an_earlier_winn
     assert game.view.winner == "B"
     assert game.correct(early.dart_id, "S1").status == "ACCEPTED"
     assert game.view.status is MatchStatus.LAEUFT and game.view.current_visit_id == last_visit
+    assert game.view.scores == {"A": 3, "B": 0}
+    assert game.view.presentation["cards"]["B"]["marked"] == []
+    assert all(dart.voided and dart.effect is None for dart in game.view.darts[3:])
+    assert game.match.statistics()["match"] == {"A": {"points": 3}, "B": {"points": 0}}
     game.advance()
     assert game.view.winner == "A"
     assert [dart.player for dart in game.view.darts] == ["A"] * 3 + ["B"] * 3
+    assert Match.replay(game.match.events).state() == game.view
+    assert game.correct(early.dart_id, "MISS").status == "ACCEPTED"
+    assert game.view.scores == {"A": 2, "B": 3}
+    assert not any(dart.voided for dart in game.view.darts)
+    assert game.match.statistics()["match"] == {"A": {"points": 2}, "B": {"points": 3}}
+    game.advance()
+    assert game.view.winner == "B"
     assert Match.replay(game.match.events).state() == game.view
 
 
