@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +19,21 @@ from test_server_support import FakeClock
 from test_ui_flows import free_port
 
 pytestmark = pytest.mark.browser
+
+
+@pytest.fixture
+def clock(page):
+    source = Path(__file__).with_name("browser_clock.js").read_text(encoding="utf-8")
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source=source)
+    return page
+
+
+def advance(page, ms, until=None):
+    predicate = f", () => ({until})" if until else ""
+    reached = page.js(f"window.testClock.advance({ms}{predicate})")
+    if until:
+        assert reached, f"Nach {ms} ms simulierter Zeit nicht erreicht: {until}"
+
 
 RECORD_COMMANDS = """
   window.__commands = [];
@@ -446,8 +462,9 @@ def test_mode_switched_on_elsewhere_appears_with_the_next_game_change(page, serv
     page.wait("document.querySelectorAll('.confirm-dart').length === 2", "beide Darts gelistet")
 
 
-def test_held_write_of_the_previous_match_never_replaces_the_new_match(page, server):
+def test_held_write_of_the_previous_match_never_replaces_the_new_match(clock, server):
     """Spielwechsel in derselben Seite (history.replaceState wie app.js) während eine Angabe läuft."""
+    page = clock
     mid = prepared_r3(page, server)
     # U1/E-89: ein zweites Spiel ersetzt das laufende nur mit ausdrücklicher Bestätigung.
     other = call(server, "POST", "/api/matches", {"players": ["Cora", "Dirk"], "replace_match_ids": [mid]})
@@ -460,9 +477,9 @@ def test_held_write_of_the_previous_match_never_replaces_the_new_match(page, ser
     page.js(HOLD_POST)
     page.click(".confirm-dart [data-action=richtig]")
     page.wait("window.postReady", "POST für das erste Spiel zurückgehalten")
-    page.js(f"history.replaceState(null, '', '?match={oid}')")
-    time.sleep(1.5)  # Sekundentakt erkennt den Wechsel
-    page.js("window.releasePost()")
+    page.js(f"window.testClock.pause(); history.replaceState(null, '', '?match={oid}')")
+    advance(page, 1500)  # Sekundentakt erkennt den Wechsel
+    page.js("window.testClock.resume(); window.releasePost()")
     page.wait("document.querySelector('.confirm-dart') !== null"
               " && document.querySelector('.confirm-dart').textContent.includes('S5')", "zweites Spiel angezeigt")
     time.sleep(0.8)
@@ -702,7 +719,10 @@ SPY = """
     if (init && init.signal) init.signal.addEventListener('abort', done);
     let result;
     if (kind !== 'post' && window.__mode === '500') {
-      result = Promise.resolve(new Response('{}', {status: 500, headers: {'Content-Type': 'application/json'}}));
+      const response = new Response(null, {status: 500, headers: {'Content-Type': 'application/json'}});
+      // Der simulierte HTTP-Fehler ist vollständig da, bevor die Uhr weiterläuft.
+      response.json = async () => ({});
+      result = Promise.resolve(response);
     } else if (kind !== 'post' && window.__mode === 'hang') {
       result = new Promise((res, rej) => { const s = init && init.signal;
         if (s) s.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError'))); });
@@ -729,15 +749,18 @@ def record(server, mid, n, segment="S20"):
 
 
 # --- NIEDRIG 1 ----------------------------------------------------------------------------------------------------
-def test_idle_is_quiet_and_each_game_change_causes_one_full_read_at_most_while_mode_off_and_closed(page, server):
+def test_idle_is_quiet_and_each_game_change_causes_one_full_read_at_most_while_mode_off_and_closed(clock, server):
     """Dokumentiertes Verhalten (§7): Der Sekundentakt fragt ohne Testmodus und zugeklappt nichts ab; eine Spieländerung
     löst höchstens einen vollen GET aus (nötig, damit ein anderes Gerät den Modus einschalten kann, Review 3 Befund 3)."""
+    page = clock
     mid = start(page, server)
     time.sleep(1.5)  # erstes Laden abwarten
     page.js(SPY)
     assert page.js("document.getElementById('confirm-panel').open") is False
-    time.sleep(4)
+    page.js("window.testClock.pause()")
+    advance(page, 4000)
     assert page.js("window.__reqs.length") == 0, page.js("JSON.stringify(window.__reqs)")
+    page.js("window.testClock.resume()")
     for n in (1, 2):
         record(server, mid, n)
         time.sleep(1.2)
@@ -758,21 +781,24 @@ def test_opening_the_panel_after_game_changes_shows_the_current_state(page, serv
 
 # --- NIEDRIG 2 ----------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("mode", ["500", "hang"])
-def test_read_failures_back_off_and_never_run_concurrently(page, server, mode):
+def test_read_failures_back_off_and_never_run_concurrently(clock, server, mode):
+    page = clock
     mid = prepared(page, server)
     time.sleep(1.5)
     page.js(SPY)
     call(server, "POST", f"/api/matches/{mid}/confirmation", {"annotation_id": "ext5", "type": "ambiguity_report"})
+    page.js("window.testClock.pause()")
     page.js(f"window.__mode = '{mode}'; window.__reqs.length = 0")
-    for n in (11, 12):  # Spieländerungen während des Fehlers lösen keine parallelen Abfragen aus
+    for visible, n in enumerate((11, 12), start=2):  # Änderungen lösen keine parallelen Abfragen aus
         record(server, mid, n)
-        time.sleep(0.4)
-    time.sleep(10.5)
+        page.wait(f"document.querySelectorAll('.game-marker[data-dart-id]').length === {visible}")
+        advance(page, 400)
+    advance(page, 11200)  # zusammen mit den zwei 400-ms-Schritten: volle 12 s
     gets, versions = count(page, "get"), count(page, "version")
     assert page.js("window.__max.get || 0") <= 1 and page.js("window.__max.version || 0") <= 1
     assert gets + versions <= 8, (mode, gets, versions)  # vorher 12 + 12 in 12 s
     # Nach Erfolg: zurück auf den Takt von 1 s, die Anzeige holt den Stand nach.
-    page.js("window.__mode = null")
+    page.js("window.__mode = null; window.testClock.resume()")
     page.wait("document.querySelector('#confirm-ambiguities li') !== null", "Stand nach Erholung sichtbar", 25)
     page.js("window.__reqs.length = 0")
     time.sleep(5)
@@ -818,19 +844,23 @@ def test_focus_moves_to_the_neighbour_when_the_focused_dart_itself_is_removed(pa
 
 
 # --- NIEDRIG 5 ----------------------------------------------------------------------------------------------------
-def test_checkbox_does_not_flip_back_while_the_switch_off_is_being_written(page, server):
+def test_checkbox_does_not_flip_back_while_the_switch_off_is_being_written(clock, server):
+    page = clock
     mid = prepared(page, server)
     time.sleep(1.0)
     page.js(SPY)
     page.js("window.__delay = 1200")
     page.js("document.getElementById('confirm-mode').scrollIntoView({block: 'center'})")
     time.sleep(0.2)
+    page.js("window.testClock.pause()")
     real_click(page, center(page, "#confirm-mode"))
     samples = []
     for _ in range(6):
-        time.sleep(0.15)
+        advance(page, 150)
         samples.append(page.js("document.getElementById('confirm-mode').checked"))
     assert samples == [False] * 6, samples
+    advance(page, 300)
+    page.js("window.testClock.resume()")
     page.wait("document.getElementById('confirm-body').hidden", "Testmodus aus")
     time.sleep(0.5)
     assert page.js("document.getElementById('confirm-mode').checked") is False
@@ -900,12 +930,12 @@ BOUND_S = 3.5
 def backoff_then_hang(page):
     time.sleep(1.5)
     page.js(SPY)
-    page.js("window.__mode = '500'")
-    page.wait("window.__reqs.filter(x => x[0] === 'version').length >= 3", "3 HTTP-500-Fehler", 20)
+    page.js("window.testClock.pause(); window.__mode = '500'")
+    advance(page, 20000, "window.__reqs.filter(x => x[0] === 'version').length >= 3")
     assert page.js("window.__reqs.filter(x => x[0] === 'version').length") == 3
     page.js("window.__mode = 'hang'")
-    page.wait("(window.__live.version || 0) + (window.__live.get || 0) === 1", "Leseanfrage nach Backoff hängt", 15)
-    page.js("window.__mode = null")
+    advance(page, 15000, "(window.__live.version || 0) + (window.__live.get || 0) === 1")
+    page.js("window.__mode = null; window.testClock.resume()")
 
 
 def within_bound(page, started, expression, label):
@@ -916,8 +946,9 @@ def within_bound(page, started, expression, label):
     assert page.js("(window.__max.version || 0) <= 1 && (window.__max.get || 0) <= 1")
 
 
-def test_game_change_same_revision_hang_after_backoff(page, inproc):
+def test_game_change_same_revision_hang_after_backoff(clock, inproc):
     """Unabhängige Reviewer-Probe aus Nachprüfung 5b, gleiche Schranke."""
+    page = clock
     base, app = inproc
     mid = prepared(page, base)
     matches = app.state.matches
@@ -941,7 +972,8 @@ def test_game_change_same_revision_hang_after_backoff(page, inproc):
                  "Spieländerung ohne Revisionssprung")
 
 
-def test_game_change_new_revision_hang_after_backoff(page, server):
+def test_game_change_new_revision_hang_after_backoff(clock, server):
+    page = clock
     mid = prepared(page, server)
     backoff_then_hang(page)
     started = time.monotonic()
@@ -950,7 +982,8 @@ def test_game_change_new_revision_hang_after_backoff(page, server):
                  "Spieländerung mit Revisionssprung")
 
 
-def test_stale_rejection_hang_after_backoff(page, server):
+def test_stale_rejection_hang_after_backoff(clock, server):
+    page = clock
     mid = prepared(page, server)
     backoff_then_hang(page)
     out = call(server, "POST", f"/api/matches/{mid}/commands", {
@@ -967,7 +1000,8 @@ def test_stale_rejection_hang_after_backoff(page, server):
 
 
 @pytest.mark.parametrize("event", ["write", "open", "mode_on"])
-def test_user_event_hang_after_backoff(page, server, event):
+def test_user_event_hang_after_backoff(clock, server, event):
+    page = clock
     mid = prepared(page, server)
     if event == "mode_on":
         page.click("#confirm-mode")
@@ -1005,12 +1039,13 @@ def test_user_event_hang_after_backoff(page, server, event):
         assert confirmation(server, mid)["darts"][0]["verdict"] == "richtig"
 
 
-def test_periodic_500_keeps_backoff_in_twelve_seconds(page, server):
+def test_periodic_500_keeps_backoff_in_twelve_seconds(clock, server):
+    page = clock
     prepared(page, server)
     time.sleep(1.5)
     page.js(SPY)
-    page.js("window.__mode = '500'")
-    time.sleep(12)
+    page.js("window.testClock.pause(); window.__mode = '500'")
+    advance(page, 12000)
     reads = page.js("window.__reqs.filter(x => x[0] === 'version' || x[0] === 'get')")
     print(f"Periodischer Takt, 12 s HTTP 500: {len(reads)} Anfragen", flush=True)
     assert 3 <= len(reads) <= 6, reads
@@ -1081,7 +1116,8 @@ def test_hanging_version_cannot_starve_game_commands(page, inproc, monkeypatch):
 
 
 @pytest.mark.parametrize("read_path", ["version", "document"])
-def test_busy_then_success_is_quiet_and_recovers(page, server, read_path):
+def test_busy_then_success_is_quiet_and_recovers(clock, server, read_path):
+    page = clock
     prepared(page, server)
     time.sleep(1.5)
     page.js("""window.r7busy = 0; window.r7success = 0; window.r7badMessage = false;
@@ -1091,8 +1127,12 @@ def test_busy_then_success_is_quiet_and_recovers(page, server, read_path):
       const busyFetch = window.fetch.bind(window);
       window.fetch = (url, init) => {
         if (String(url).includes('/confirmation') && init?.method !== 'POST') {
-          if (++window.r7busy <= 3) return Promise.resolve(new Response('{"status":"busy"}',
-            {status: 503, headers: {'Retry-After': '1', 'Cache-Control': 'no-store'}}));
+          if (++window.r7busy <= 3) {
+            const response = new Response(null,
+              {status: 503, headers: {'Retry-After': '1', 'Cache-Control': 'no-store'}});
+            response.json = async () => ({status: 'busy'});
+            return Promise.resolve(response);
+          }
           window.r7success++;
         }
         return busyFetch(url, init);
@@ -1101,5 +1141,7 @@ def test_busy_then_success_is_quiet_and_recovers(page, server, read_path):
         page.js("document.getElementById('confirm-panel').open = false")
         time.sleep(0.1)
         page.js("document.getElementById('confirm-panel').open = true")
-    page.wait("window.r7success > 0", "Erholung nach drei busy-Antworten", 15)
+    page.js("window.testClock.pause()")
+    advance(page, 15000, "window.r7success > 0")
+    page.js("window.testClock.resume()")
     assert page.js("window.r7badMessage") is False

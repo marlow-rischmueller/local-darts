@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
@@ -23,39 +24,100 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def start_server(data: Path) -> tuple[subprocess.Popen, str]:
+def _launch_server(data: Path, *, creationflags=0) -> tuple[subprocess.Popen, str, Path]:
     port = free_port()
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "localdarts.server", "--data-dir", str(data), "--port", str(port)],
-        env={**os.environ, "PYTHONPATH": str(SRC)},
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    base = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            urllib.request.urlopen(base + "/api/health", timeout=0.5).read()
-            return proc, base
-        except Exception:
-            if proc.poll() is not None:
-                pytest.fail("Server beendet")
-            time.sleep(0.1)
-    proc.kill()
-    pytest.fail("Server startet nicht")
+    log = data.with_suffix(".server.log")
+    with log.open("wb") as output:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "localdarts.server", "--data-dir", str(data), "--port", str(port)],
+            env={**os.environ, "PYTHONPATH": str(SRC)},
+            stdout=output, stderr=subprocess.STDOUT, creationflags=creationflags,
+        )
+    return proc, f"http://127.0.0.1:{port}", log
+
+
+def _wait_for_server(proc: subprocess.Popen, base: str, log: Path) -> None:
+    deadline = time.monotonic() + 15
+    while True:
+        diagnostics = log.read_text(encoding="utf-8", errors="replace")
+        # Erst nach dem eigenen Bind prüfen, damit ein fremder Server nicht als bereit gilt.
+        if proc.poll() is not None or time.monotonic() >= deadline:
+            pytest.fail(f"Server nicht bereit (Exitcode {proc.poll()}).\n{diagnostics}")
+        if f"Uvicorn running on {base} " in diagnostics:
+            try:
+                with urllib.request.urlopen(base + "/api/health", timeout=0.5) as response:
+                    response.read()
+                return
+            except OSError:
+                pass
+        time.sleep(0.05)
+
+
+def start_server(data: Path) -> tuple[subprocess.Popen, str]:
+    proc, base, log = _launch_server(data)
+    try:
+        _wait_for_server(proc, base, log)
+    except BaseException:
+        stop(proc)
+        raise
+    return proc, base
 
 
 def stop(proc: subprocess.Popen) -> None:
-    proc.terminate()
+    if proc.poll() is None:
+        proc.terminate()
     try:
         proc.wait(5)
     except subprocess.TimeoutExpired:
         proc.kill()
+        proc.wait()
+
+
+@pytest.fixture(scope="session")
+def _server_reserve(tmp_path_factory):
+    def launch(cleanup):
+        data = tmp_path_factory.mktemp("browser-server") / "data"
+        if sys.platform == "win32":
+            from localdarts.live.windows_job import CREATE_SUSPENDED, WindowsWorkerJob
+
+            job = WindowsWorkerJob()
+            try:
+                proc, base, log = _launch_server(data, creationflags=CREATE_SUSPENDED)
+            except BaseException:
+                job.close()
+                raise
+            # Das Jobobjekt erfasst auch den Kindprozess des venv-Launchers.
+            cleanup.callback(stop, proc)
+            cleanup.callback(job.close)
+            job.attach_and_resume(proc)
+        else:
+            proc, base, log = _launch_server(data)
+            cleanup.callback(stop, proc)
+        return proc, base, log, data
+
+    with ExitStack() as reserve:
+        pending = launch(reserve)
+
+        def take(current):
+            nonlocal pending
+            current.enter_context(reserve.pop_all())
+            proc, base, log, data = pending
+            _wait_for_server(proc, base, log)
+            pending = launch(reserve)
+            return base, data
+
+        yield take
 
 
 @pytest.fixture
-def server(tmp_path):
-    proc, base = start_server(tmp_path / "data")
-    yield base
-    stop(proc)
+def server_instance(_server_reserve):
+    with ExitStack() as current:
+        yield _server_reserve(current)
+
+
+@pytest.fixture
+def server(server_instance):
+    return server_instance[0]
 
 
 def call(base: str, method: str, path: str, body: dict | None = None):
