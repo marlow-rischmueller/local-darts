@@ -1,8 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { arcadeBoardMarkup } from "../../src/localdarts/server/static/modes/index.js";
-import { dartFeedback } from "../../src/localdarts/server/static/neu/arcade.js";
+import { dartFeedback, resultCorrection } from "../../src/localdarts/server/static/neu/arcade.js";
 import { fieldCenter, fieldFromSegment, moveField, segmentOf } from "../../src/localdarts/server/static/neu/fieldnav.js";
+
+test("Ergebniskorrektur setzt eine aktive Serversitzung voraus", () => {
+  const state = {
+    status: "BEENDET", match_id: "schatz",
+    presentation: { can_correct_finished: true, split_single_rings: true },
+    darts: [{ visit_id: "v0001", player: "Anna" }],
+  };
+  assert.equal(resultCorrection({ ...state, session_active: false }), "");
+  assert.match(resultCorrection({ ...state, session_active: true }), /Darts korrigieren/);
+});
 
 test("Schatzhinweise bleiben ihrem Dart zugeordnet und erscheinen als Klartext", () => {
   const slots = [
