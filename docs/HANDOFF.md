@@ -751,3 +751,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 20:50 T1 impl `01a2427a` fertig (`160279b..55f75a3`; Browser 937→455 s, Bestätigung 288→132 s, Zählung 3693/329 gleich). Review 1 gestartet.
 - 20:55 Codex 5h-Limit bis 22:17 (Review-Session `01a24298` nach Sammlung abgebrochen, ohne Urteil). Wartezeit: voller Lauf auf T1-Branch → `.local/verify-tl1/`; danach Review per resume.
 - 21:05 T1 voller Lauf (Branch, allein): 3685 bestanden/8 Skip/0 rot in 17:09 (vorher 24:53), `.local/verify-tl1/`. Review-Fortsetzung nach 22:17.
+- 22:20 T1 Review `01a24298` (Fortsetzung) FREIGABE; Restrisiko MITTEL/selten: scheitert ein Vorrat-Server beim Start, scheitern
+  auch folgende Server-Fixtures (laut, kein falsches Grün) → nicht behoben (E-96). **T1 gemergt `df41468`**, Worktree/Branch
+  entfernt. Kernlauf nach Merge → `.local/verify-df41468/`. Nächstes: HW3 (05./06.12., nach „HW3 bereit“, vorher volle Suite allein).

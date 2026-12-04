@@ -158,3 +158,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 04.12.2026 (Freigabe E-143): `.local/tmp-manager/`, `.local/worktrees/uneu`, `.local/worktrees/ms` gelöscht. Nicht löschbar (gesperrter
   `.pytest_cache` aus Codex-Sandbox, Zugriff verweigert auch für icacls): `.local/worktrees/{f310c,d1p,d1pb,d2,d3,snd,elo}` – nur mit Adminrechten.
 - 04.12.2026: Branch `feature/grenzen-16` (`e5c2644`, vollständig in `feature/mvp-auto-x01`) mit `branch -d` entfernt.
+- 04.12.2026: Worktree/Branch `tl1` (`feature/t1-testlaufzeit`, gemergt `df41468`) entfernt; Ordner leer gelöscht.
