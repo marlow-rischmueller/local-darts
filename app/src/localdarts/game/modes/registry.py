@@ -2,7 +2,7 @@
 
 from .base import ModeSpec, Rules
 from . import (
-    around_the_clock, bingo, bobs_27, bull_off, catch_40, checkout_training, count_up, cricket, fixed_checkout,
+    around_the_clock, battleship, bingo, bobs_27, bull_off, catch_40, checkout_training, count_up, cricket, fixed_checkout,
     fruit_samurai, golf, gotcha, halve_it, highscore, killer, monster_hunt, round_the_world, segment_training, shanghai,
     space_defense, target_training, treasure_hunt, x01,
 )
@@ -42,6 +42,7 @@ _MODES = {
         golf.SPEC,
         treasure_hunt.SPEC,
         space_defense.SPEC,
+        battleship.SPEC,
         bull_off.SPEC,
     )
 }
