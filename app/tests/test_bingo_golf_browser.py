@@ -87,7 +87,7 @@ def test_golf_scorecard_is_available_on_the_result_page(page, server):
 
 @pytest.mark.parametrize("mode,field,value", [("bingo", "variant", "VOLLE_KARTE"), ("golf", "holes", "18")])
 def test_old_ui_uses_the_shared_player_card(page, server, mode, field, value):
-    page.goto(server + "/")
+    page.goto(server + "/alt")  # alte Oberfläche seit E-143 unter /alt
     button = f"#overview-modes button[data-mode='{mode}-v1']"
     page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')", "Vorschau im Startmenü")
     page.click(button)
