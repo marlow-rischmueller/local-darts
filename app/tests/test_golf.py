@@ -125,6 +125,37 @@ def test_playoff_keeps_only_the_lowest_eligible_players():
     assert game.view.winner == "B"
 
 
+def test_fifty_playoff_misses_end_after_three_rounds_with_correction_and_replay():
+    game = golf(tuple("ABCD"))
+    for _ in range(9 * 4):
+        game.advance()
+    accepted = 0
+    last = None
+    for _ in range(50):
+        outcome = game.record("MISS")
+        if outcome.status == "ACCEPTED":
+            accepted += 1
+            last = game.view.darts[-1]
+            if accepted % 3 == 0:
+                game.advance()
+        else:
+            assert outcome.reason == "match_finished"
+    assert accepted == 36
+    assert game.view.status is MatchStatus.BEENDET and game.view.winner == "A"
+    assert game.view.presentation["progress"] == "Stechen 3"
+    assert Match.replay(game.match.events).state() == game.view
+    final_visit = game.view.current_visit_id
+    assert game.correct(last.dart_id, "D25").status == "ACCEPTED"
+    assert game.view.status is MatchStatus.LAEUFT and game.view.current_visit_id == final_visit
+    game.advance()
+    assert game.view.winner == "D"
+    assert Match.replay(game.match.events).state() == game.view
+    assert game.correct(last.dart_id, "MISS").status == "ACCEPTED"
+    game.advance()
+    assert game.view.winner == "A"
+    assert Match.replay(game.match.events).state() == game.view
+
+
 @pytest.mark.parametrize("options", [{"holes": 10}, {"holes": "9"}, {"holes": True}])
 def test_invalid_hole_count(options):
     with pytest.raises(ValueError):
