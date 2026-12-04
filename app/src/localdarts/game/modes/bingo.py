@@ -82,7 +82,8 @@ class BingoRules:
         marked = set(self.marked[visit.player])
         visit.start_score = len(marked)
         slot = 0
-        completed = False
+        # Wie bei Gotcha bleiben spätere Aufnahmen erhalten, ihre Darts sind entwertet.
+        completed = self.completed_by is not None
         for index, dart in enumerate(visit.darts):
             slot += int(not dart.removed)
             voided = completed and not dart.removed
