@@ -74,7 +74,36 @@ $env:PYTHONPATH = (Join-Path (Get-Location) 'app\src')
 
 Die CLI verlangt die exklusive Serversperre. Der Dialog gibt einen Restore-Befehl mit dem konkreten Daten- und Serverordner aus. Ohne diese Optionen verwendet Restore `%LOCALDARTS_DATA_DIR%` bzw. `%USERPROFILE%\LocalDartsData` mit `live501/app/`. Ein Generationsname und die Vorsicherung verwenden `backups/` im gewählten Serverordner. Ältere Generationen im gemeinsamen Datenstamm können gezielt über ihren vollständigen Pfad angegeben werden. Die CLI meldet den Pfad der wiederhergestellten Nebendateien zur manuellen Übernahme.
 
-### Manueller externer Transfer
+### Netzsicherung per Klick (N1)
+
+In der neuen Oberfläche unter System › Sicherungen startet „Auf Netzlaufwerk sichern“ genau einen Hintergrundlauf.
+Das Ziel wird durch `Settings.network_backup_dir` beziehungsweise `LOCALDARTS_NETWORK_BACKUP_DIR` festgelegt,
+mit Standard `Z:\LocalDartsSicherung`. Die Erreichbarkeitsprobe hat drei Sekunden Zeit. Ein fehlender Zielordner
+wird exklusiv angelegt, wenn sein unmittelbarer Elternordner erreichbar ist. Bestehende Ziele werden geprüft.
+Auf dem Ziel werden ausschließlich neue Dateien und Ordner angelegt. Fehlversuche bleiben dort erhalten.
+
+`POST /api/backups/network` verlangt die üblichen Same-Origin-Prüfungen und antwortet sofort mit
+`202 {"status":"running"}`. Ein paralleler Klick erhält `409 backup_running`.
+`GET /api/backups/network` liefert `status` (`idle/running/ok/failed`), `created_at`, `size_bytes`, `message`,
+bei Fehlern zusätzlich `detail`, sowie `last_network_backup` mit Zeit und Größe des letzten Erfolgs dieser Serversitzung.
+Alle Angaben sind pfadfrei. Die UI fragt den Status während eines laufenden Auftrags erneut ab.
+Ein hängender Kopierzugriff hält den Auftrag auf `running`. Der Kopierthread ist ein Daemon und wird beim Serverstopp
+nicht abgewartet. Sobald ein blockierter Zugriff zurückkehrt, wirkt das Abbruchsignal.
+
+Die neueste voll verifizierte lokale Generation wird unter `network-<Zeitstempel>/backup-<Generation>/` kopiert.
+Währenddessen wird die lokale Rotation zurückgestellt und beim nächsten Tick erneut versucht, ohne den lokalen
+Sicherungsstatus auf fehlerhaft zu setzen. Dadurch bleibt die Quellgeneration bei geöffneten Lesehandles erhalten.
+Lokale Sicherungen können weiter erstellt werden.
+
+Nach Rücklesen und Vergleich aller Zielhashes wird `FERTIG.sha256` exklusiv angelegt und ihr gesamter Inhalt
+mit einem Schreibaufruf geschrieben. Die letzte, mit Zeilenumbruch abgeschlossene Zeile muss
+`# VOLLSTÄNDIG <Anzahl Dateien>` lauten und die Anzahl muss exakt zu den vorangehenden SHA-256-Zeilen passen.
+`localdarts.storage.network_backup.is_complete(folder)` prüft dieses Markerformat samt Abschluss und Anzahl.
+Abgeschnittene Marker gelten als unvollständig. Zur späteren Inhaltsprüfung sind die Dateihashes erneut
+gegen die Hashliste zu vergleichen. Ein externer Junctiontausch zwischen Pfadprüfung und Zugriff bleibt
+ein dokumentiertes TOCTOU-Restrisiko.
+
+### Manueller externer Transfer mit PowerShell
 
 `Backup-Live501.ps1 -Transfer -Destination <Ziel> -Generation <Name>` verwendet das Transferverfahren der Hauptlinie. Der Standard-Datenstamm ist wie beim Launcher `LOCALDARTS_DATA_DIR` oder andernfalls `%USERPROFILE%\LocalDartsData`. Der Transfer verlangt `live501/app/localdarts.db` im gewählten Stamm. Bei einem abweichenden Datenstamm lässt sich die Quelle mit `-DataRoot` angeben. Das Skript kopiert den frischen SQLite-Snapshot sowie Kalibrierung, Berichte, Captures und Datensätze gemäß Quellenbestand. Der Snapshot im Transferskript verwendet die tatsächlichen Schreibgrenzen des Dateisystems. Nach dem Kopieren vergleicht das Werkzeug die SHA-256-Werte und veröffentlicht das Manifest der einzelnen Generation. Ein fehlender oder nicht startbarer App-Interpreter führt zu einem Fehlerexit. Netzwerktransfers sind vorher anzukündigen. Die inkrementelle Kette nach E-62 ist einem späteren Paket zugeordnet.
 
