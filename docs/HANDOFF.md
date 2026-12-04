@@ -713,3 +713,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - A2 Review `01a24117-b40f-7e11-8c5f-21b28736fd51` **FREIGABE** (Rest: Ergebnisseite nach Neustart „Darts korrigieren“ → in A3-Auftrag). Merge.
   Laufend: A3 Schiffe versenken Codex (`feature/a3-schiffe`). Volle App-Suite vor HW3 nach A3 bzw. spätestens 17:30.
 - A3 impl `01a2411b-172f-77f1-850c-d37769ed8777` (`d21f483`..`3c50db4`; 540 Py/627 Node/5 Edge). Review 1 läuft.
+- A3 Review `01a24127-f9e1-7743-9c1a-0461814f5908` **FREIGABE** (Rest gering: „Darts korrigieren“ bei älteren Partien derselben Sitzung sichtbar, Server lehnt begründet ab). Merge. MODE-008 als spielbare Vorschau erfüllt. Volle App-Suite läuft (`.local/verify-arcade/`); danach S1.
