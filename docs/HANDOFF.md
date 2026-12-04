@@ -691,3 +691,10 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   live() warm 20 ms bei 16×1000 Partien, Merge `d833a0b`. E-141: MODE-008 per Regelblatt-Entwürfen erfüllt. Nächstes: Gesamtprüfung (App, Node,
   Vision mit Echtdaten/LIVE501, seriell).
 - Gesamtprüfung `7fe15b3`: App 3486/6 Skip/0 rot, Node 621/621. Vision-Lauf 1 durch Speicherschutz abgebrochen (00:0x, Stelle unbekannt) → einmal allein mit -v neu (`.local/verify-gesamt/vision2.txt`).
+- **Gesamtprüfung `7fe15b3` abgeschlossen (SIMULIERT/REPLAY, keine Hardware):** App 3486 bestanden/6 Skip/0 rot, Node 621/621, Vision mit Echtdaten
+  (LOCALDARTS_TEST_DATA, LIVE501) 4926 bestanden/3 Skip/4 xfail/0 rot (2. Lauf allein; 1. Lauf Speicherschutz-Abbruch). Belege `.local/verify-gesamt/`.
+- Restrisiken (dokumentiert, nicht blockierend): Ghost nur bis Startwert 3600; Turnier-Übersicht kalt bei 16 Teilnehmern ~4,5 s (warm 21 ms);
+  Vorlagen mit Gruppen-Empfehlung ggf. manuell korrigieren; Kamera-Ausbullen-Zuordnung im Browserspeicher; BK1-Schutz fehlt bei Rücksprung auf
+  Version vor BK1; Punkteansage EN braucht englische Windows-Stimme am Dell; Meilenstein-Live-Abfrage ~20 ms/Dart bei 1000 Partien.
+- **Autonom offen: nichts.** Wartet auf Nutzer: HW3-Termin („HW3 bereit“), danach Umschalten `/`→`/neu`, Autostart/Update am Dell; Auswahl
+  Vorschläge und MODE-008-Umsetzung (E-141); Löschfreigabe Restordner `.local/tmp-manager/`, `.local/worktrees/{uneu,f310c,d1p,d1pb,d2,d3,snd,elo,ms}`.
