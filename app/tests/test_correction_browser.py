@@ -109,6 +109,8 @@ def test_drag_sends_exactly_one_correction_with_position_and_segment(page, serve
     a, b = drag(page, TIP, [0.0, -166.0], release=False)
     # Während des Ziehens: Lupe sichtbar, nicht unter dem Zeiger, nennt das Zielfeld; nichts gesendet.
     page.wait("!document.getElementById('loupe').hidden", "Lupe sichtbar")
+    # Die Lupe erscheint beim ersten Zug; die Beschriftung folgt dem letzten Zug erst im nächsten Frame.
+    page.wait("document.querySelector('#loupe .loupe-label').textContent.includes('D3')", "Lupe nennt das Zielfeld")
     loupe = page.js("""(() => { const r = document.getElementById('loupe').getBoundingClientRect();
       return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
               label: document.querySelector('#loupe .loupe-label').textContent}; })()""")
