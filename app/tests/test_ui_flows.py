@@ -93,7 +93,7 @@ def _server_reserve(tmp_path_factory):
         else:
             proc, base, log = _launch_server(data)
             cleanup.callback(stop, proc)
-        return proc, base, log
+        return proc, base, log, data
 
     with ExitStack() as reserve:
         pending = launch(reserve)
@@ -101,18 +101,23 @@ def _server_reserve(tmp_path_factory):
         def take(current):
             nonlocal pending
             current.enter_context(reserve.pop_all())
-            _wait_for_server(*pending)
-            base = pending[1]
+            proc, base, log, data = pending
+            _wait_for_server(proc, base, log)
             pending = launch(reserve)
-            return base
+            return base, data
 
         yield take
 
 
 @pytest.fixture
-def server(_server_reserve):
+def server_instance(_server_reserve):
     with ExitStack() as current:
         yield _server_reserve(current)
+
+
+@pytest.fixture
+def server(server_instance):
+    return server_instance[0]
 
 
 def call(base: str, method: str, path: str, body: dict | None = None):
