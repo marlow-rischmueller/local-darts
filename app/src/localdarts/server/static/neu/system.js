@@ -38,7 +38,10 @@ export function createSystem({ view, caller }) {
     const mine = token;
     const nav = `<nav class="tabs" aria-label="Systembereiche">${Object.entries(SYSTEM_TABS).map(([k, t]) =>
       `<a href="${routeHash("system", k)}" ${k === tab ? 'aria-current="page"' : ""}>${esc(t)}</a>`).join("")}</nav>`;
-    setHTML(view, `<div class="page sys" data-system="${tab}">${head("System")}${nav}<div id="sys-body">${skeleton(tab)}</div></div>`);
+    setHTML(view, `<div class="page sys" data-system="${tab}">
+      ${head("System")}${nav}<div id="sys-body">${skeleton(tab)}</div>
+      <div><a class="btn ghost" href="/alt">Alte Oberfläche (Fallback)</a></div>
+    </div>`);
     if (tab === "sicherungen") return loadBackups(mine);
     if (tab === "service") unmountDisplay = mountDisplay($("#display-host"), caller);
     if (tab === "service") return Promise.all([loadDiagnostic(mine, "GET"), loadConfirm(mine, sub)]);

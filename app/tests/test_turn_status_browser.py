@@ -17,7 +17,7 @@ def test_manual_next_sits_under_visit_and_advances_the_turn(page, server):
             "type": "record_dart", "command_id": f"manual-next-dart-{number}",
             "visit_id": initial["current_visit_id"], "segment": "S20",
         })
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.getElementById('turn-status').textContent.includes('Bitte Darts entfernen')")
     assert page.js("""(() => {
         const next = document.getElementById('next');
@@ -35,7 +35,7 @@ def test_manual_next_sits_under_visit_and_advances_the_turn(page, server):
 
 def test_replaced_match_announces_abortion_on_its_open_screen(page, server):
     old = call(server, "POST", "/api/matches", {"players": ["Anna"]})
-    page.goto(f"{server}/?match={old['match_id']}")
+    page.goto(f"{server}/alt?match={old['match_id']}")
     page.wait("document.getElementById('conn').textContent === 'Verbunden'")
     call(server, "POST", "/api/matches", {"players": ["Ben"], "replace_match_ids": [old["match_id"]]})
     status = "document.getElementById('turn-status').textContent"
@@ -49,7 +49,7 @@ def test_visible_turn_instruction_tracks_engine_without_claiming_manual_takeout(
              deviceScaleFactor=1, mobile=False)
     initial = call(server, "POST", "/api/matches", {"players": ["A"]})
     mid = initial["match_id"]
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.getElementById('turn-status').textContent.includes('Aufnahme 1')")
     page.wait("document.getElementById('turn-status').textContent.includes('Manueller Betrieb')")
     assert not page.js("document.getElementById('turn-status').textContent.includes('Automatik wartet')")
@@ -96,7 +96,7 @@ def test_correction_and_undo_recompute_instruction_from_real_engine(page, server
     assert st["scores"]["A"] == 40
     command("record_dart", visit_id=st["current_visit_id"], segment=last_segment)
     dart_id = st["darts"][-1]["dart_id"]
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     status = "document.getElementById('turn-status').textContent"
     page.wait(f"{status}.includes('{result}') && {status}.includes('Bitte Darts entfernen')")
     command("correct_dart", dart_id=dart_id, segment="S20", base_revision=st["revision"])
@@ -121,7 +121,7 @@ def test_four_players_long_live_messages_and_rotation_fit_without_scrolling(page
     st = call(server, "POST", "/api/matches", {"players": [
         f"Spieler {i} mit einem sehr langen Namen für den Layouttest" for i in range(1, 5)
     ]})
-    page.goto(f"{server}/?match={st['match_id']}")
+    page.goto(f"{server}/alt?match={st['match_id']}")
     page.wait("window.testSocket?.readyState === 1 && document.querySelectorAll('.card').length === 4")
     live = {"enabled": True, "ready": False, "automation": "gestoppt",
             "notice": "dart_verworfen", "reason": "Kamera liefert keine aktuellen Bilder. " * 4}

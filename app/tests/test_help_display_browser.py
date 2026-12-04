@@ -36,7 +36,7 @@ def game(server, players=("Anna", "Ben"), **cfg):
 
 
 def test_rules_dialog_on_start_screen_follows_form(page, server):
-    page.goto(f"{server}/")
+    page.goto(f"{server}/alt")
     page.click("#new-game")
     page.wait("!document.getElementById('profiles-open').disabled")
     page.js("""(() => { const f = document.getElementById('new'); f.start_score.value = '301'; f.in_rule.value = 'DOUBLE';
@@ -51,7 +51,7 @@ def test_rules_dialog_on_start_screen_follows_form(page, server):
 
 def test_rules_dialog_in_game_has_no_layout_shift(page, server):
     mid = game(server, start_score=301, in_rule="DOUBLE", out_rule="DOUBLE")
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     before = stable_layout(page)
     page.open_game_menu("#rules-open")
@@ -65,7 +65,7 @@ def test_rules_dialog_in_game_has_no_layout_shift(page, server):
 
 
 def test_rules_in_game_use_config_from_start_form(page, server):
-    page.goto(f"{server}/")
+    page.goto(f"{server}/alt")
     page.click("#new-game")
     page.wait("!document.getElementById('profiles-open').disabled")
     page.js("""(() => { const f = document.getElementById('new'); f.p1.value = 'Anna'; f.p2.value = 'Ben';
@@ -80,7 +80,7 @@ def test_rules_in_game_use_config_from_start_form(page, server):
 
 def test_rules_in_game_come_from_server_in_fresh_profile(page, server):
     mid = game(server, start_score=301, in_rule="DOUBLE", out_rule="MASTER")
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     assert page.js("localStorage.getItem('localdarts.matchconfigs.v1')") is None
     page.open_game_menu("#rules-open")
@@ -92,7 +92,7 @@ def test_rules_in_game_come_from_server_in_fresh_profile(page, server):
 
 def test_display_options_apply_and_survive_reload(page, server):
     mid = game(server)
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     base = page.js("parseFloat(getComputedStyle(document.querySelector('.name')).fontSize)")
     before_state = call(server, "GET", f"/api/matches/{mid}")
@@ -105,7 +105,7 @@ def test_display_options_apply_and_survive_reload(page, server):
     page.wait(f"{classes} === 'fs-150 hc rm'")
     assert page.js("parseFloat(getComputedStyle(document.querySelector('.name')).fontSize)") > base * 1.4
     page.click("#display-close")
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     assert page.js(classes) == "fs-150 hc rm"
     page.open_game_menu("#display-open")
@@ -116,7 +116,7 @@ def test_display_options_apply_and_survive_reload(page, server):
 
 
 def test_header_contrast_toggle_shares_the_saved_display_setting(page, server):
-    page.goto(f"{server}/")
+    page.goto(f"{server}/alt")
     page.wait("!document.getElementById('profiles-open').disabled")
     toggle = "document.getElementById('contrast-toggle')"
     pressed = f"{toggle}.getAttribute('aria-pressed')"
@@ -128,41 +128,41 @@ def test_header_contrast_toggle_shares_the_saved_display_setting(page, server):
 
     page.click("#contrast-toggle")
     assert page.js(f"{contrast} && !{dialog_open} && {pressed} === 'true'")
-    page.goto(f"{server}/?reload=contrast")
+    page.goto(f"{server}/alt?reload=contrast")
     page.wait(f"location.search === '?reload=contrast' && {contrast} && {pressed} === 'true'")
     page.click("#overview-display")
     assert page.js(f"{dialog_open} && {checked}")
     page.click("#opt-contrast")
     assert page.js(f"!{contrast} && {pressed} === 'false'")
     page.click("#display-close")
-    page.goto(f"{server}/?reload=contrast-off")
+    page.goto(f"{server}/alt?reload=contrast-off")
     page.wait("location.search === '?reload=contrast-off' && !document.getElementById('profiles-open').disabled")
     assert page.js(f"!{contrast} && {pressed} === 'false'")
 
 
 def test_default_options_without_storage(page, server):
     mid = game(server)
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     assert page.js("document.documentElement.className") in ("", "rm")  # rm nur bei Systemvorgabe
     assert page.js("localStorage.clear(), 1") == 1
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     assert not page.js("document.documentElement.classList.contains('hc')")
 
 
 def test_corrupt_storage_falls_back_to_defaults(page, server):
     mid = game(server)
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.js("localStorage.setItem('localdarts.display.v1', '{kaputt')")
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     assert not page.js("document.documentElement.classList.contains('hc') || document.documentElement.classList.contains('fs-150')")
 
 
 def test_compact_cards_are_one_row_and_keep_active_highlight(page, server):
     mid = game(server, players=("Anna", "Ben", "Cleo", "Dirk"))
-    page.goto(f"{server}/?match={mid}&cards=compact")
+    page.goto(f"{server}/alt?match={mid}&cards=compact")
     page.wait("document.querySelectorAll('.card').length === 4")
     assert page.js("document.getElementById('players').classList.contains('compact')")
     assert page.js("document.querySelector('.card.active .name').textContent.includes('Anna')")
@@ -173,6 +173,6 @@ def test_compact_cards_are_one_row_and_keep_active_highlight(page, server):
         c.getBoundingClientRect().right <= innerWidth];
     }))"""))
     assert all(all(row) for row in rows)
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 4")
     assert not page.js("document.getElementById('players').classList.contains('compact')")

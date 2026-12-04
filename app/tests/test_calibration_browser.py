@@ -43,7 +43,7 @@ def test_calibration_from_standby_with_confirmation_failure_activation_and_rollb
         return Response.json(fakeLive.calibration_job, { status: 202 });
       };
     """)
-    page.goto(server)
+    page.goto(server + "/alt")
     page.click("#overview-calibration")
     page.wait("document.querySelector('#calibration-status').getClientRects().length > 0")
     page.wait("!document.querySelector('#calibration-capture').disabled")
