@@ -20,10 +20,10 @@ HOOKS = """
 """
 
 
-def open_neu(page, server, hash_="#/start", size=(1080, 1920)):
+def open_neu(page, server, hash_="#/start", size=(1080, 1920), *, path="/neu"):
     page.cdp("Page.addScriptToEvaluateOnNewDocument", source=HOOKS)
     page.cdp("Emulation.setDeviceMetricsOverride", width=size[0], height=size[1], deviceScaleFactor=1, mobile=False)
-    page.goto(f"{server}/neu{hash_}")
+    page.goto(f"{server}{path}{hash_}")
 
 
 def no_errors(page):
@@ -67,9 +67,9 @@ def current_darts(server, mid):
     return [d for d in st["darts"] if d["visit_id"] == st["current_visit_id"] and not d["removed"]]
 
 
-def start_x01(page, server, legs=1):
+def start_x01(page, server, legs=1, *, path="/neu"):
     ids = profiles(server, "Anna", "Ben")
-    open_neu(page, server, "#/setup/x01")
+    open_neu(page, server, "#/setup/x01", path=path)
     page.wait("!!document.querySelector('[data-act=add-profile]')", "Setup bereit")
     page.click(f"[data-act=add-profile][data-id='{ids['Anna']}']")
     page.wait(f"!!document.querySelector(\"[data-act=add-profile][data-id='{ids['Ben']}']\")", "Ben wählbar")
@@ -177,7 +177,7 @@ def test_start_page_categories_with_rules(page, server):
 
 
 def test_x01_book_correct_by_click_and_keys_then_win(page, server):
-    mid = start_x01(page, server)
+    mid = start_x01(page, server, path="/")
     assert page.js("document.querySelector('#g-throw').textContent") == "Dart 1 von 3"
     board_click(page, 0, 103)  # T20
     wait_visit(page, ["T20", "–", "–"], "T20 gebucht")

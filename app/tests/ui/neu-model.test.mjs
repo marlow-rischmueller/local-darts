@@ -1,9 +1,9 @@
-// U-Neu: reine Logik der neuen Oberfläche (Adressen, Katalog, Aufstellung, Best of, Revanche, Zeiträume).
+// U-Neu: reine Logik der neuen Oberfläche (Adressen, Katalog, Aufstellung, Best of, Zeiträume).
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   parseRoute, routeHash, parentRoute, groupModes, categoryOf, modeTldr, modeTeaser, bestOf, lineupProblem, matchBody,
-  entriesFromConfig, rematchBody, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor, maxPlayers,
+  entriesFromConfig, repeatBody, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor, maxPlayers,
 } from "../../src/localdarts/server/static/neu/model.js";
 
 const X01 = {
@@ -81,14 +81,14 @@ test("Startanfrage über die bestehende API-Form", () => {
     { slot: 4, ghost_profile_id: "p1", ghost_legs: 5 }]);
 });
 
-test("Revanche: gleiche Regeln, Startreihenfolge rotiert; Teams behalten Reihenfolge", () => {
+test("Letztes Spiel wiederholen: Regeln und Reihenfolge aus der Konfiguration", () => {
   const config = { start_score: 301, out_rule: "DOUBLE", legs_to_win_set: 2, sets_to_win_match: 1, players: ["Anna", "Tom", "Bot 60"],
     profiles: { Anna: "pa" }, bots: { "Bot 60": { level: 60 } } };
   assert.deepEqual(entriesFromConfig(config), [{ kind: "profile", id: "pa" }, { kind: "guest", name: "Tom" }, { kind: "bot", level: 60 }]);
-  const body = rematchBody(X01, config);
-  assert.deepEqual(body.lineup.map((p) => Object.keys(p)[1]), ["guest_name", "bot_level", "profile_id"]);
+  const body = repeatBody(X01, config);
+  assert.deepEqual(body.lineup.map((p) => Object.keys(p)[1]), ["profile_id", "guest_name", "bot_level"]);
   assert.equal(body.legs_to_win_set, 2);
-  const teams = rematchBody(X01, { ...config, players: ["Anna", "Tom"], bots: {}, teams: [{ name: "A", players: ["Anna"] }, { name: "B", players: ["Tom"] }] });
+  const teams = repeatBody(X01, { ...config, players: ["Anna", "Tom"], bots: {}, teams: [{ name: "A", players: ["Anna"] }, { name: "B", players: ["Tom"] }] });
   assert.deepEqual(teams.teams, [{ name: "A", players: [1] }, { name: "B", players: [2] }]);
   assert.equal(teams.lineup[0].profile_id, "pa");
 });
