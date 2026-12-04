@@ -1,6 +1,7 @@
 """Lokale Sicherungen neben dem Spielbetrieb."""
 
 from collections.abc import Callable
+from concurrent.futures import Future
 from datetime import datetime
 import logging
 from pathlib import Path
@@ -8,7 +9,7 @@ import shutil
 import threading
 import time
 
-from localdarts.storage import backup
+from localdarts.storage import backup, network_backup
 from localdarts.storage.backup_paths import plain_path, tree_files
 
 from .data_dir_lock import lock_data_dir
@@ -16,11 +17,16 @@ from .settings import Settings
 
 CHECK_INTERVAL_S = 3600
 _FREE_SPACE_RESERVE = 200_000_000
+_NETWORK_PROBE_TIMEOUT_S = 3
 _LOG = logging.getLogger(__name__)
 
 
 class BackupBusy(Exception):
     """Ein Sicherungslauf (Timer oder manuell) ist bereits aktiv."""
+
+
+class NetworkUnavailable(Exception):
+    """Das konfigurierte Verzeichnis ist nicht rechtzeitig erreichbar."""
 
 
 def _backup_extras(settings: Settings, backup_dir: Path, *, require_calibration: bool = False) -> dict[str, Path]:
@@ -72,6 +78,9 @@ class Backups:
         self._thread: threading.Thread | None = None
         # Höchstens ein Sicherungslauf gleichzeitig (Timer-Tick oder „Sicherung jetzt anlegen“).
         self._run_lock = threading.Lock()
+        self._network_lock = threading.Lock()
+        self._network_probe: Future[Path] | None = None
+        self.last_network_backup: dict[str, str | int] | None = None
 
     def create(self, now: datetime, reason: str) -> backup.BackupResult:
         require_calibration = reason == "pre-update"
@@ -139,6 +148,45 @@ class Backups:
             return created
         finally:
             self._run_lock.release()
+
+    def _network_target(self) -> Path:
+        # Ein hängender Dateisystemaufruf lässt sich nicht abbrechen. Höchstens eine Leseprobe pro Server.
+        if self._network_probe is not None and not self._network_probe.done():
+            raise NetworkUnavailable
+        probe: Future[Path] = Future()
+        self._network_probe = probe
+
+        def check() -> None:
+            try:
+                target = plain_path(self.settings.network_backup_dir)
+                if not target.is_dir():
+                    raise NetworkUnavailable
+            except Exception as exc:
+                probe.set_exception(exc)
+            else:
+                probe.set_result(target)
+
+        threading.Thread(target=check, name="localdarts-network-probe", daemon=True).start()
+        try:
+            return probe.result(_NETWORK_PROBE_TIMEOUT_S)
+        except (OSError, ValueError) as exc:  # einschließlich TimeoutError
+            raise NetworkUnavailable from exc
+
+    def run_network(self) -> dict[str, str | int]:
+        if not self._network_lock.acquire(blocking=False):
+            raise BackupBusy
+        try:
+            target = self._network_target()
+            now = datetime.fromtimestamp(self.clock())
+            size = network_backup.copy_latest(self.directory, target, now, self._stop.is_set)
+            result = {"created_at": now.isoformat(), "size_bytes": size}
+            self.last_network_backup = result
+            return result
+        except (OSError, ValueError, backup.BackupError) as exc:
+            _LOG.warning("Netzsicherung fehlgeschlagen: %s", exc)
+            raise
+        finally:
+            self._network_lock.release()
 
     def _tick(self, reason: str) -> None:
         try:

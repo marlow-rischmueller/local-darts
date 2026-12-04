@@ -1,6 +1,6 @@
 """Servereinstellungen. Der Server bindet ausschließlich an Loopback."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 
@@ -18,6 +18,8 @@ class Settings:
     calibration_dir: Path | None = None
     config_file: Path | None = None
     bot_interval: float = 0.8
+    network_backup_dir: Path = field(default_factory=lambda: Path(
+        os.environ.get("LOCALDARTS_NETWORK_BACKUP_DIR") or r"Z:\LocalDartsSicherung"))
 
     @property
     def backup_root(self) -> Path:
