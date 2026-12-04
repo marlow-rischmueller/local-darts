@@ -46,6 +46,22 @@ def test_last_dart_replaces_score_and_empty_visit_costs_five():
     assert game.view.presentation["goal"] == "2"
 
 
+def test_correction_uses_the_last_darts_corrected_position_for_the_previous_hole():
+    game = golf()
+    earlier = game.play("D1")
+    last = game.play("S1", position=(6, 50))
+    game.advance()
+    game.advance()
+    assert game.correct(earlier.dart_id, "MISS").status == "ACCEPTED"
+    assert scorecard(game)[0] == 3
+    assert game.correct(last.dart_id, "S1", position=(14, 130)).status == "ACCEPTED"
+    assert scorecard(game)[0] == 4
+    assert game.correct(last.dart_id, "S1").status == "ACCEPTED"
+    assert scorecard(game)[0] == 4
+    assert game.view.presentation["goal"] == "2"
+    assert Match.replay(game.match.events).state() == game.view
+
+
 @pytest.mark.parametrize("holes", [9, 18])
 def test_solo_finishes_on_last_hole(holes):
     game = golf(("A",), holes=holes)
@@ -95,10 +111,9 @@ def test_documented_example_finish_correction_and_repeated_playoff():
 
 def test_playoff_keeps_only_the_lowest_eligible_players():
     game = golf(tuple("ABCD"))
-    for _ in range(9):
-        for segment in ("D1", "D1", "D1", "MISS"):
-            hole = game.view.presentation["goal"]
-            game.play(f"D{hole}" if segment == "D1" else segment)
+    for hole in range(1, 10):
+        for segment in (f"D{hole}", f"D{hole}", f"D{hole}", "MISS"):
+            game.play(segment)
             game.advance()
     for segment in ("S25", "S25", "MISS", "D25"):
         game.play(segment)

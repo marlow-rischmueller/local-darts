@@ -62,6 +62,7 @@ class GolfRules:
 
     @property
     def current_player(self) -> str:
+        # Feste Wurfreihenfolge auch im Stechen, damit Korrekturen die gespeicherten Aufnahmen nicht verschieben.
         return self.config.player_at(self.turn - int(self.finished))
 
     def play(self, visit: Visit) -> None:
@@ -109,7 +110,7 @@ class GolfRules:
         cards = {}
         for name, card in self.scorecards.items():
             standing = None
-            if playoff:
+            if playoff and not self.finished:
                 standing = "Im Stechen" if name in self.contenders else "Ausgeschieden"
             strokes = self.playoff.get(name)
             if standing and strokes is not None and name in self.contenders:

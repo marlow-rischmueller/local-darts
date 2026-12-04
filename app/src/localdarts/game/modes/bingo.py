@@ -62,6 +62,7 @@ class BingoRules:
 
     @property
     def finished(self) -> bool:
+        # Auch ein nachträglich früherer Sieg braucht die Bestätigung der wieder geöffneten Schlussaufnahme.
         return self.confirmed and (self.completed_by is not None or self.turn == _ROUNDS * len(self.config.players))
 
     @property
