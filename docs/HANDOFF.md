@@ -705,3 +705,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - A1 impl `01a240c4-7611-7820-ac19-af16b74f1b30` (`a2433c0`..`65c3454`, 382 Py/621 Node/5 Edge). Review nach SW. Laufend: SW Codex.
 - SW Codex `01a240ce-e30a-78e2-a309-a1412c794f6c` (`29786ea`, `6803ccb`; 245 Edge seriell, 621 Node), Manager-Diff, Merge. Volle App-Suite läuft (`.local/verify-sw/`), danach A1-Review.
 - Verifikation `d612aab` (SW): **App 3494/6 Skip/0 rot, Node 621/621.** HW3-bereit. Laufend: A1-Review.
+- A1 Review 1 `01a24102-5e25-7e63-99b4-f525dcea1408`: NICHT FREIGEGEBEN (Golf-Stechen ohne Limit). Fix per resume A1-Session; Regel: max. 3 Stechrunden, danach Erster der Gleichplatzierten in Wurfreihenfolge (gemeinsame Gleichstandsregel).
