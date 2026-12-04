@@ -29,8 +29,16 @@ def visit(page, darts, who=None):
         page.wait(f"document.querySelector('.player[aria-current] .p-name')?.textContent.startsWith({who!r})", f"{who} am Wurf")
     rev = state(page.server, page.mid)["revision"]
     for n, dart in enumerate(darts, start=1):
-        for ch in dart:
-            key(page, ch)
+        for _attempt in range(3):
+            page.js("document.querySelector('#toast').textContent = ''")
+            for ch in dart:
+                key(page, ch)
+            # Schnelle Eingabe während der Speicherung des vorigen Darts wird bewusst verworfen (Toast, kein POST) → erneut tippen.
+            page.wait(f"[...document.querySelectorAll('#g-visit .dchip')].filter((c) => !c.classList.contains('empty')).length >= {n}"
+                      " || location.hash.startsWith('#/sieg/')"
+                      " || document.querySelector('#toast').textContent.includes('noch gespeichert')", f"Dart {n} ({dart}) oder Hinweis", timeout=10)
+            if not page.js("document.querySelector('#toast').textContent.includes('noch gespeichert')"):
+                break
         page.wait(f"[...document.querySelectorAll('#g-visit .dchip')].filter((c) => !c.classList.contains('empty')).length >= {n}"
                   f" || location.hash.startsWith('#/sieg/')", f"Dart {n} ({dart})", timeout=10)
         if page.js("location.hash.startsWith('#/sieg/')"):
