@@ -749,3 +749,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 20:25 E-146 (Testumfang); T1 Codex gestartet (`feature/t1-testlaufzeit`, Worktree tl1, Prompt `.local/prompts/tl1-impl-1.md`). HW3-Checkliste um Teil F ergänzt (`.local/hw3/checkliste.html`, alte Fassung daneben).
 - 20:30 Nutzer: HW3 verschoben auf 05.12. oder 06.12. (Sonntag); weiterhin erst nach „HW3 bereit“.
 - 20:50 T1 impl `01a2427a` fertig (`160279b..55f75a3`; Browser 937→455 s, Bestätigung 288→132 s, Zählung 3693/329 gleich). Review 1 gestartet.
+- 20:55 Codex 5h-Limit bis 22:17 (Review-Session `01a24298` nach Sammlung abgebrochen, ohne Urteil). Wartezeit: voller Lauf auf T1-Branch → `.local/verify-tl1/`; danach Review per resume.
