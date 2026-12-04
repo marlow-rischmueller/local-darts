@@ -34,13 +34,12 @@ from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
 from localdarts.storage import backup as storage_backup
-from localdarts.storage import network_backup
 from localdarts.storage.ghosts import NoMatchingGhostLeg
 from localdarts.storage.profiles import DuplicatePlayers, ProfileError, ProfileSlotError
 from localdarts.storage.tournaments import TOURNAMENT_MODES, TournamentMatch, pairing_config
 
 from .hub import Hub, Subscription
-from .backups import CHECK_INTERVAL_S, BackupBusy, Backups, NetworkUnavailable
+from .backups import CHECK_INTERVAL_S, BackupBusy, Backups
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError, current_meta
 from .data_dir_lock import lock_data_dir
 from .elo import X01History
@@ -738,34 +737,19 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.get("/api/backups/network")
     def network_backup_status() -> dict:
-        return {"last_network_backup": backups.last_network_backup}
+        return backups.network_status()
 
-    @app.post("/api/backups/network", status_code=201)
+    @app.post("/api/backups/network", status_code=202)
     def backup_to_network() -> JSONResponse:
         try:
-            return JSONResponse(backups.run_network(), 201)
+            backups.start_network()
         except BackupBusy:
             return JSONResponse({"detail": "backup_running",
                                  "message": "Eine Netzsicherung läuft bereits. Bitte kurz warten."}, 409)
-        except NetworkUnavailable:
-            return JSONResponse({"detail": "network_unavailable", "message": "Netzlaufwerk nicht erreichbar"}, 503)
-        except network_backup.DestinationExists:
-            return JSONResponse({"detail": "network_backup_exists",
-                                 "message": "Der Zielordner für diese Netzsicherung ist bereits vorhanden."}, 409)
-        except network_backup.NoVerifiedGeneration:
-            return JSONResponse({"detail": "no_verified_backup",
-                                 "message": "Es ist keine geprüfte lokale Sicherung vorhanden."}, 503)
-        except network_backup.CopyMismatch:
-            return JSONResponse({"detail": "network_backup_hash_failed",
-                                 "message": "Die Prüfsummen der Netzsicherung stimmen nicht überein."}, 503)
-        except storage_backup.BackupCancelled:
-            return JSONResponse({"detail": "backup_cancelled", "message": "LocalDarts wird beendet."}, 503)
-        except PermissionError:
+        except Exception:
             return JSONResponse({"detail": "network_backup_failed",
-                                 "message": "Auf das Netzlaufwerk konnte nicht geschrieben werden."}, 503)
-        except (OSError, ValueError, storage_backup.BackupError):
-            return JSONResponse({"detail": "network_backup_failed",
-                                 "message": "Netzsicherung fehlgeschlagen. Details im Serverprotokoll."}, 503)
+                                 "message": "Netzsicherung konnte nicht gestartet werden."}, 503)
+        return JSONResponse({"status": "running"}, 202)
 
     @app.get("/api/matches")
     def list_matches(unfinished: bool = False) -> dict:
