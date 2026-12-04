@@ -992,3 +992,14 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - Danach folgt ein Bericht mit gemessenem Einsparpotenzial je Maßnahme; Umsetzung als eigenes Paket T1.
 - Grenzen: Keine Prüfung entfällt, Zählung vorher = nachher (B2.4-Regel), Browser nur Firefox.
 - Verworfen: Dateien nur zusammenlegen, weil das kaum Laufzeit spart.
+
+## E-146 Testumfang je Anlass, Paket T1 (04.12.2026, Nutzer)
+- Nutzer: „Regulär reicht der Kernlauf, nur bei UI Änderungen oder Ähnlichem brauchen wir die browser tests. Vor einem merge sollte alles durchlaufen. T1 Kann trotzdem umgesetzt werden.“
+- Regel:
+  - Regulär läuft der Kernlauf `-m "not browser"`.
+  - Bei UI-Änderungen kommen zusätzlich die betroffenen Browserdateien bzw. alle Browsertests dazu.
+  - Vor jedem Merge auf die Integration läuft die volle Suite (App inkl. Browser, Node; Vision bei Erkennungsänderungen).
+- T1 (normal, Testinfrastruktur):
+  - Startzeit der Testserver aus der Laufzeit nehmen, mit voller Isolation je Test.
+  - Bestätigungstests mit gesteuerter Uhr statt echter Wartezeiten.
+  - Keine Prüfung entfällt; die Zählung muss vorher und nachher gleich sein.

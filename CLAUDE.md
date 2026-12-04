@@ -71,4 +71,5 @@ geometrisch; kompaktes ML zulässig nach ADR-0001), X01 mit Korrektur, Persisten
   `LOCALDARTS_LIVE501_DATA=%USERPROFILE%\LocalDartsData\live501`).
 - `cd app; .venv\Scripts\python.exe -m pytest`; UI: `cd app; node --test tests/ui/*.test.mjs`.
 - Browsertests: kein Edge/Chrome (E-144, Windows-Kontosperre); Firefox, eine Instanz je Testlauf (BT1).
+- Umfang (E-146): regulär Kernlauf `-m "not browser"`; bei UI-Änderungen zusätzlich Browsertests; vor jedem Merge die volle Suite.
 - Live-Start: `tools\Start-Live501.ps1 -Live` (nur nach Bereitschaftsmeldung).
