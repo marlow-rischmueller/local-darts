@@ -706,3 +706,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - SW Codex `01a240ce-e30a-78e2-a309-a1412c794f6c` (`29786ea`, `6803ccb`; 245 Edge seriell, 621 Node), Manager-Diff, Merge. Volle App-Suite läuft (`.local/verify-sw/`), danach A1-Review.
 - Verifikation `d612aab` (SW): **App 3494/6 Skip/0 rot, Node 621/621.** HW3-bereit. Laufend: A1-Review.
 - A1 Review 1 `01a24102-5e25-7e63-99b4-f525dcea1408`: NICHT FREIGEGEBEN (Golf-Stechen ohne Limit). Fix per resume A1-Session; Regel: max. 3 Stechrunden, danach Erster der Gleichplatzierten in Wurfreihenfolge (gemeinsame Gleichstandsregel).
+- A1 Fix (resume, `e6ec6ba`, `57c1468`), Review 2 `01a24107-5132-7692-bcfa-6e010b7d0912`: Fixes bestätigt; Befund „Golf-Positionskorrektur
+  nach Spielende wechselt Sieger ohne Neubestätigung“ → Manager-Entscheidung (E-100, Reviewlimit): gleiches Verhalten wie freigegebenes
+  Monster Hunt, in `golf.md` dokumentiert (kein Eingriff in gemeinsames `state.py`). Merge `178dbaf`. Laufend: A2 Schatzsuche+Weltraum Codex.
