@@ -740,3 +740,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - **E-144 Kontosperre:** Edge-Browsertests gesperrt (`LOCALDARTS_ALLOW_CHROMIUM`), globale Regeln + Hook angelegt. Laufend: BT1 Firefox-Harness
   (Codex). Branch `fix/neu2-flake` verworfen (Nutzer: Doppeleingabe unrealistisch), bleibt ungemergt.
 - BT1 Firefox-Harness Codex gestartet 18:45 (`feature/bt1-firefox`, Prompt `.local/prompts/bt1-impl-1.md`).
+- 04.12. 19:00 Zwischenbericht mit Git-Übersicht `.local/berichte/Zwischenbericht-2026-12-04-abend.html`; Workflow-Doku projektunabhängig unter `C:\Users\Darts\Projects\DevWorkflow\` (nicht im Repo). `grenzen-16` entfernt.
