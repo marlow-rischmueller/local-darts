@@ -969,3 +969,19 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   Ansage angeboten); N1 **Sicherung auf das Netzlaufwerk nur per Klick** in der Oberfläche (Laufwerk nicht immer verfügbar: vorher prüfen,
   klare Meldung; auf Z: nur neue Dateien/Ordner anlegen, nie ändern, überschreiben, verschieben oder löschen).
 - Nicht übernommen (vorerst): Turnier-Autopilot, Kalibrier-Drift-Warnung, Ruhemodus, Wochenrückblick, automatische Netzlaufwerk-Sicherung.
+
+## E-144 Windows-Kontosperre durch Edge-Browsertests (04.12.2026, Nutzer)
+- Befund des Nutzers: 197× Ereignis 4625 aus Edge (LogonType 2, 0xC000006A), 17× 4740 Sperre des Kontos `Darts`.
+- Ursache sehr wahrscheinlich die eigene Browser-Testsuite: `app/tests/test_ui_flows.py` (`page`) und `test_ui_browser.py` (`run_edge`)
+  starten je Test headless Edge 158.0.4370.45 mit frischem Profilordner (Chromium `CheckBlankPasswordWithPrefs` → LogonUser mit leerem
+  Kennwort). Quellen: WebView2Feedback #5722/#5794, Playwright #43036 (Standalone-Edge 154–157 betroffen, kein bestätigter Fix;
+  persistentes Profil reduziert laut einem Bot-Test nur). Chromium-Issues ohne Anmeldung nicht lesbar. Security-Log ohne Rechte nicht lesbar.
+- Maßnahmen: Edge-Fixtures überspringen ohne `LOCALDARTS_ALLOW_CHROMIUM=1` (technische Sperre, Ersatz folgt); globale Regeln
+  `~/.claude/CLAUDE.md` und `~/.codex/AGENTS.md` (neu angelegt); Claude-Code-PreToolUse-Hook `~/.claude/hooks/block-chromium.ps1`
+  (Selbsttest ohne Browserstart: `block-chromium-selftest.py`).
+- Nutzer: Firefox (161.0.1) für Tests, Browserinstanz wiederverwenden → Paket BT1: Harness auf Firefox/WebDriver BiDi, eine Instanz je
+  Testsitzung, Isolation über Benutzerkontexte.
+- Verworfen: persistentes Edge-Profil (nur Reduktion, unbestätigt); `AutofillAiWalletPrivatePasses` abschalten (laut Bericht nur WebView2
+  wirksam); jede Änderung an Windows-Sicherheitsrichtlinien.
+- Nebenbei: Nutzer hält schnelle Doppeleingabe für unrealistisch → Tastaturpuffer (`fix/neu2-flake`) verworfen, Test tippt bei Hinweis
+  erneut (`73668dc`).
