@@ -710,3 +710,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   nach Spielende wechselt Sieger ohne Neubestätigung“ → Manager-Entscheidung (E-100, Reviewlimit): gleiches Verhalten wie freigegebenes
   Monster Hunt, in `golf.md` dokumentiert (kein Eingriff in gemeinsames `state.py`). Merge `178dbaf`. Laufend: A2 Schatzsuche+Weltraum Codex.
 - A2 impl `01a2410a-1fe7-7e13-a83c-e8d2f8bfc83f` (`00035cd`..`244b0d0`; 347+107 Py/624 Node/2 Edge; Bestenliste entfällt). Review 1 läuft.
+- A2 Review `01a24117-b40f-7e11-8c5f-21b28736fd51` **FREIGABE** (Rest: Ergebnisseite nach Neustart „Darts korrigieren“ → in A3-Auftrag). Merge.
+  Laufend: A3 Schiffe versenken Codex (`feature/a3-schiffe`). Volle App-Suite vor HW3 nach A3 bzw. spätestens 17:30.
