@@ -8,7 +8,7 @@ import {
 } from "./model.js";
 import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
-import { golfScorecard } from "./arcade.js";
+import { golfScorecard, resultCorrection } from "./arcade.js";
 import {
   $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage, fieldControl, handicapInput, updateHandicapLabel, uuid,
 } from "./ui.js";
@@ -379,15 +379,18 @@ async function renderWin(id) {
       <div class="kpi"><b>${w.darts ?? "–"}</b><span>Darts</span></div></div>` : "";
   const ended = state.status === "BEENDET";
   const aborted = state.status === "ABGEBROCHEN";
-  const title = aborted ? "Spiel abgebrochen" : !ended ? "Spiel läuft noch" : w.draw ? "Unentschieden" : w.winner;
+  const cooperative = state.presentation?.cooperative;
+  const title = aborted ? "Spiel abgebrochen" : !ended ? "Spiel läuft noch" : cooperative?.outcome ?? (w.draw ? "Unentschieden" : w.winner);
   setHTML(view, `<section class="win" aria-labelledby="wn" data-match="${esc(id)}">${ended && !w.draw ? `<div class="check">${ico("check")}</div><div class="kicker">Gewinner</div>` : ""}
     <h1 class="name" id="wn" tabindex="-1">${esc(title ?? "")}</h1>
     ${x01 && w.checkout.length && w.winner ? `<p class="co">Checkout ${w.checkoutPoints ?? ""} · ${esc(w.checkout.join(" · "))}</p>` : ""}
     ${ended ? `<p class="dim duration" id="win-duration">${esc(timingView(stats.data?.timing)?.summary ?? "")}</p>` : ""}
     ${kpis}
     ${x01 ? `<p class="others">${w.others.map((o) => `${esc(o.name)}: noch ${esc(o.score)}`).join(" · ")}</p>`
+      : cooperative ? `<p class="cooperative-result co">${esc(cooperative.points)} Punkte · Runde ${esc(cooperative.round)} · ${esc(cooperative.lives)} Leben</p>`
       : finalTable(state, mode)}
     ${golfScorecard(state.presentation, state.player_order ?? Object.keys(state.scores))}
+    ${resultCorrection(state)}
     <div class="acts">${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${S.rematch && ended ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
@@ -442,7 +445,7 @@ function route() {
   if (page === "start") return done(renderStart());
   if (page === "setup") return done(Promise.all([loadModes(), loadProfiles(), S.lastConfig === undefined ? api("GET", "/api/match-setup/last").then((r) => { S.lastConfig = r.code === 200 ? r.data : null; }) : null])
     .then(() => { if (S.route.page === "setup") renderSetup(id); }));
-  if (page === "spiel") return loadModes().then(() => { if (S.route.page === "spiel") game.enter(id); });
+  if (page === "spiel") return loadModes().then(() => { if (S.route.page === "spiel") game.enter(id, sub); });
   if (page === "sieg") return done(renderWin(id));
   if (page === "profile") return done(renderProfiles(view, id, sub, { loadModes }));
   if (page === "system") return done(system.render(id, sub));

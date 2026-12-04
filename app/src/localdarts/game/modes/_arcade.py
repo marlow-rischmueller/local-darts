@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from copy import copy
 from dataclasses import dataclass, replace
-from math import cos, isfinite, radians, sin
+from hashlib import sha256
+from math import cos, hypot, isfinite, radians, sin
 from typing import Self, TYPE_CHECKING
 
 from .base import ConfigField, DartView, RulesView, STATS_VERSION, Visit
@@ -17,8 +18,15 @@ type Point = tuple[float, float]
 BOARD_RADIUS = 170.0
 BULL_RADIUS = 6.35
 # Millimeter und Sektorfolge wie im UI-Board und in der Vision-Kalibrierung.
-_SECTORS = (20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5)
+BOARD_SECTORS = (20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5)
+_TRIPLE_INNER_MM = 99.4
 _FIELD_RADII = {1: (107.4 + 162) / 2, 2: (162 + BOARD_RADIUS) / 2, 3: (99.4 + 107.4) / 2}
+_RING_RADII = (_FIELD_RADII[2], _FIELD_RADII[1], _FIELD_RADII[3], (15.9 + _TRIPLE_INNER_MM) / 2)
+
+
+def _sector_point(segment: int, radius: float) -> Point:
+    angle = radians(18 * BOARD_SECTORS.index(segment))
+    return radius * sin(angle), radius * cos(angle)
 
 
 def dart_point(dart: DartView) -> Point | None:
@@ -30,9 +38,29 @@ def dart_point(dart: DartView) -> Point | None:
         return None
     if segment.base == 25:
         return (0.0, 0.0 if segment.multiplier == 2 else (BULL_RADIUS + 15.9) / 2)
-    angle = radians(18 * _SECTORS.index(segment.base))
-    radius = _FIELD_RADII[segment.multiplier]
-    return radius * sin(angle), radius * cos(angle)
+    return _sector_point(segment.base, _FIELD_RADII[segment.multiplier])
+
+
+def ring_stage(dart: DartView) -> int:
+    """Die vier Ringe von außen nach innen. Bull und MISS haben keine Stufe."""
+    segment = dart.segment
+    if not 1 <= segment.base <= 20:
+        return 0
+    if segment.multiplier == 1:
+        return 4 if hypot(*dart_point(dart)) < _TRIPLE_INNER_MM else 2
+    return 1 if segment.multiplier == 2 else 3
+
+
+def ring_point(segment: int, stage: int) -> Point:
+    return _sector_point(segment, _RING_RADII[stage - 1])
+
+
+def round_seed(config: MatchConfig, number: int) -> bytes:
+    return f"{config.rules_version}:{config.match_id}:{number}:".encode("utf-8")
+
+
+def seeded_order[T](seed: bytes, fields: list[T]) -> tuple[T, ...]:
+    return tuple(sorted(fields, key=lambda field: sha256(seed + str(field).encode("ascii")).digest()))
 
 
 def rounds_field(default: int) -> ConfigField:

@@ -4,14 +4,18 @@
 import { SEGMENT_ORDER } from "../board.js";
 
 export const RINGS = Object.freeze(["DB", "SB", "S", "T", "D", "M"]);
+const SPLIT_RINGS = ["DB", "SB", "SI", "T", "SO", "D", "M"];
 
-export function fieldFromSegment(segment, fallbackNumber = 20) {
+export function fieldFromSegment(segment, fallbackNumber = 20, { splitSingles = false, position = null } = {}) {
   const s = String(segment ?? "");
   if (s === "D25") return { ring: "DB", number: fallbackNumber };
   if (s === "S25") return { ring: "SB", number: fallbackNumber };
   if (s === "MISS") return { ring: "M", number: fallbackNumber };
   const m = /^([SDT])(\d{1,2})$/.exec(s);
-  if (m && SEGMENT_ORDER.includes(Number(m[2]))) return { ring: m[1], number: Number(m[2]) };
+  if (m && SEGMENT_ORDER.includes(Number(m[2]))) {
+    const ring = m[1] === "S" && splitSingles ? (position && Math.hypot(...position.slice(0, 2)) < 99.4 ? "SI" : "SO") : m[1];
+    return { ring, number: Number(m[2]) };
+  }
   return { ring: "S", number: fallbackNumber };
 }
 
@@ -19,6 +23,7 @@ export function segmentOf(field) {
   if (field.ring === "DB") return "D25";
   if (field.ring === "SB") return "S25";
   if (field.ring === "M") return "MISS";
+  if (field.ring === "SI" || field.ring === "SO") return `S${field.number}`;
   return `${field.ring}${field.number}`;
 }
 
@@ -29,22 +34,23 @@ export function fieldLabel(segment) {
   return String(segment ?? "").replace(/^S/, "");
 }
 
-export function moveField(field, key) {
-  const ring = RINGS.indexOf(field.ring);
-  if (key === "ArrowUp") return { ...field, ring: RINGS[Math.min(RINGS.length - 1, ring + 1)] };
-  if (key === "ArrowDown") return { ...field, ring: RINGS[Math.max(0, ring - 1)] };
+export function moveField(field, key, splitSingles = false) {
+  const rings = splitSingles ? SPLIT_RINGS : RINGS;
+  const ring = rings.indexOf(field.ring);
+  if (key === "ArrowUp") return { ...field, ring: rings[Math.min(rings.length - 1, ring + 1)] };
+  if (key === "ArrowDown") return { ...field, ring: rings[Math.max(0, ring - 1)] };
   if (key === "ArrowLeft" || key === "ArrowRight") {
     const index = SEGMENT_ORDER.indexOf(field.number);
     const step = key === "ArrowRight" ? 1 : -1;
     const number = SEGMENT_ORDER[(index + step + SEGMENT_ORDER.length) % SEGMENT_ORDER.length];
     // Auf Bull, 25 oder Miss wechselt eine Seitwärtstaste zurück auf die Zahl (Single), damit sie sichtbar wirkt.
-    return { ring: ["DB", "SB", "M"].includes(field.ring) ? "S" : field.ring, number };
+    return { ring: ["DB", "SB", "M"].includes(field.ring) ? (splitSingles ? "SO" : "S") : field.ring, number };
   }
   return field;
 }
 
 /* Mittelpunkt eines Feldes in Board-Millimetern (x rechts, y oben); Single = äußerer Single-Bereich. */
-const RADIUS = { DB: 0, SB: 11, S: 134, T: 103.4, D: 166, M: 195 };
+const RADIUS = { DB: 0, SB: 11, S: 134, SI: 57.65, SO: 134, T: 103.4, D: 166, M: 195 };
 export function fieldCenter(field) {
   const r = RADIUS[field.ring];
   if (!r) return [0, 0];
@@ -55,7 +61,7 @@ export function fieldCenter(field) {
 }
 
 /* Umriss eines Feldes als SVG-Pfad (SVG-Koordinaten: y nach unten), für die Hervorhebung der Auswahl. */
-const BANDS = { S: [107.4, 162], T: [99.4, 107.4], D: [162, 170], M: [170, 205] };
+const BANDS = { S: [107.4, 162], SI: [15.9, 99.4], SO: [107.4, 162], T: [99.4, 107.4], D: [162, 170], M: [170, 205] };
 export function fieldOutline(field) {
   if (field.ring === "DB") return circle(6.35);
   if (field.ring === "SB") return `${circle(15.9)} ${circle(6.35)}`;

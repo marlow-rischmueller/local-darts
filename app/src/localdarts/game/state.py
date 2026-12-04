@@ -177,16 +177,18 @@ class GameState:
                 if dart.dart_id == data["dart_id"]:
                     position = _position(data["position"])
                     segment = parse_segment(data["segment"])
-                    if (self.finished and not self.aborted and self.scoreboard.reopen_on_correction
-                            and not dart.removed and segment != dart.segment):
-                        # Die letzte Aufnahme erneut bestätigen; die Wurfhistorie bleibt erhalten.
-                        self.current.closed = False
-                    visit.darts[index] = replace(
+                    edited = replace(
                         dart,
                         segment=segment,
                         corrected=True,
                         corrected_position=position,
                     )
+                    if self.finished and not self.aborted and self.scoreboard.reopen_on_correction and not dart.removed:
+                        ring = self.config.spec.correction_ring
+                        if segment != dart.segment or (ring is not None and ring(edited) != ring(dart)):
+                            # Die letzte Aufnahme erneut bestätigen; die Wurfhistorie bleibt erhalten.
+                            self.current.closed = False
+                    visit.darts[index] = edited
         self._rescore(reconcile=True)
 
     def _on_edit(self, event_type: str, data: dict) -> None:

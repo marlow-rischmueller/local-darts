@@ -39,10 +39,19 @@ function fruitMarkup({ fruit, rest, pieces }) {
     fill="${flesh}" fill-opacity=".30" stroke="${edge}" stroke-width="1.8" stroke-linejoin="round"/>` : "");
 }
 
+function attackerMarkup({ segment, stage, ring, x, y }) {
+  return `<g data-arcade-object="attacker" role="img" transform="translate(${x} ${-y})">
+    <title>Segment ${segment} · ${ring} · Stufe ${stage}</title>
+    <circle r="8" fill="#152635" stroke="#fff" stroke-width="1.5"/>
+    <text fill="#fff" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="700">${stage}</text>
+  </g>`;
+}
+
 export function arcadeBoardMarkup(arcade) {
   switch (arcade?.type) {
     case "monster-hunt": return monsterMarkup(arcade.monster);
     case "fruit-samurai": return fruitMarkup(arcade);
+    case "space-defense": return arcade.attackers.map(attackerMarkup).join("");
     default: return "";
   }
 }

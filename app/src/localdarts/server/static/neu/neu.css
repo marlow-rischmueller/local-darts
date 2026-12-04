@@ -184,13 +184,17 @@ td.best { font-weight: 700; color: var(--ok); }
 .bingo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; grid-column: 1 / -1; margin-top: 8px; }
 .bingo-grid > span { text-align: center; padding: 4px 0; background: var(--control); border-radius: 10px; white-space: nowrap; }
 .bingo-grid .marked { color: var(--accent); font-weight: 700; }
+#g-dart-feedback:empty { display: none; }
+.dart-feedback { list-style: none; margin: 0; padding: 0; font-size: clamp(1rem, 3cqw, 1.75rem); font-weight: 600; }
+.dart-feedback li + li { margin-top: 4px; }
+.dart-feedback li span { color: var(--dim); margin-right: 8px; }
 .p-playoff { grid-column: 1; color: var(--dim); }
 .golf-scorecard { min-width: 0; width: 100%; font-variant-numeric: tabular-nums; }
 .golf-scorecard table { width: 100%; table-layout: fixed; text-align: center; }
 .golf-scorecard :is(th, td) { padding: 4px 1px; }
 .golf-scorecard th:first-child { width: 26%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .golf-scorecard table + table { margin-top: 8px; }
-#view.game:has(.bingo-grid, .golf-scorecard) { overflow-y: auto; }
+#view.game:has(.bingo-grid, .golf-scorecard, .dart-feedback) { overflow-y: auto; }
 .p-legs .tag { font-size: clamp(.8rem, 4cqw, 1rem); }
 .player[aria-current="true"] { background: var(--accent-tint); border-color: var(--accent); }
 .player[aria-current="true"] .p-score { font-size: clamp(2.8rem, 24cqw, 7rem); }
@@ -238,6 +242,7 @@ td.best { font-weight: 700; color: var(--ok); }
 .status .btn { background: var(--panel); color: var(--fg); }
 .hint { color: var(--dim); font-size: clamp(.85rem, 2.6cqw, 1.1rem); }
 @container stage (max-width: 640px) { .hint, .status small, .p-meta { display: none; } .topbar { padding-left: 12px; } .scores { padding-left: 12px; padding-right: 12px; } }
+.cooperative .p-meta { display: block; }
 
 /* Board-Marker und Auswahl */
 .dartboard .board-number { fill: #f4f1e9; font-weight: 700; }
@@ -280,6 +285,7 @@ dialog .rules { max-height: 60vh; overflow: auto; }
 .win .kpi { background: var(--panel); box-shadow: var(--shadow-card); } .win .kpi b { font-size: clamp(1.6rem, 5vmin, 3rem); white-space: nowrap; }
 .win .acts { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 .win .acts .btn { min-width: 200px; }
+#result-correction ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; max-height: 40dvh; overflow-y: auto; }
 .win .others { color: var(--dim); }
 .win table.final { min-width: min(100%, 420px); font-size: clamp(1rem, 2.6vmin, 1.6rem); }
 .win table.final td.num, .win table.final th.num { text-align: right; font-variant-numeric: tabular-nums; }
