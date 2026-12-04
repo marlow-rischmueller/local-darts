@@ -17,16 +17,17 @@ def test_hidden_shared_treasure_and_temperature_on_board_order():
     assert game.play("D4").effect == "Heiß · falscher Ring"
     assert game.play("T3").effect == "Kalt · richtiger Ring"
     game.advance()
-    assert game.play("T13").effect == "Schatz gehoben · 30 Punkte"
-    assert game.play("D3").effect == "Schatz gehoben · 20 Punkte"
-    assert game.play("T6").effect == "Schatz gehoben · 10 Punkte"
+    assert game.play("T13").effect == "Heiß · richtiger Ring · Schatz gehoben · 30 Punkte"
+    assert game.play("D3").effect == "Heiß · richtiger Ring · Schatz gehoben · 20 Punkte"
+    assert game.play("T6").effect == "Heiß · richtiger Ring · Schatz gehoben · 10 Punkte"
     assert game.view.scores == {"A": 0, "B": 60}
+    assert game.view.presentation["cards"]["B"]["detail"] == "3 Schätze gehoben"
     game.advance()
     assert game.play("MISS").effect == "Kalt · falscher Ring"
     assert game.play("S25").effect == "Kalt · falscher Ring"
-    assert game.play("T13").effect == "Schatz gehoben · 10 Punkte"
+    assert game.play("T13").effect == "Heiß · richtiger Ring · Schatz gehoben · 10 Punkte"
     assert Match.replay(game.match.events).state() == game.view
-    assert treasure(match_id="mode-contract").play("T13").effect != "Schatz gehoben · 30 Punkte"
+    assert "Schatz gehoben" not in treasure(match_id="mode-contract").play("T13").effect
 
 
 def test_temperature_wraps_between_5_and_20():
@@ -35,7 +36,7 @@ def test_temperature_wraps_between_5_and_20():
         game.advance()
     assert game.play("D5").effect == "Heiß · richtiger Ring"
     assert game.play("D12").effect == "Warm · richtiger Ring"
-    assert game.play("D20").effect == "Schatz gehoben · 10 Punkte"
+    assert game.play("D20").effect == "Heiß · richtiger Ring · Schatz gehoben · 10 Punkte"
     game.advance()
     assert game.view.winner == "A"
 

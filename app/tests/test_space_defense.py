@@ -82,6 +82,7 @@ def test_historical_correction_moves_end_and_voids_later_darts_until_restored():
     assert game.view.darts[-1].voided and game.view.darts[-1].score_after == 20
     assert game.record("T20").status == "REJECTED"
     assert result(game) == {"points": 20, "lives": 0, "round": 6, "outcome": None}
+    assert game.match.statistics()["cooperative"] == result(game)
     game.advance()
     assert game.view.status is MatchStatus.BEENDET and result(game)["round"] == 6
     assert game.correct(early.dart_id, "D14").status == "ACCEPTED"
