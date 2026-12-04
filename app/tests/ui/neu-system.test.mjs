@@ -1,7 +1,7 @@
 // U-Neu Teil 2: Systembereich (reine Logik: Reiter, Sicherungsliste, Rückmeldung „Sicherung jetzt anlegen“).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SYSTEM_TABS, systemTab, backupRows, backupNowText, parentRoute, parseRoute } from "../../src/localdarts/server/static/neu/model.js";
+import { SYSTEM_TABS, systemTab, backupRows, backupNowText, networkBackupSummary, parentRoute, parseRoute } from "../../src/localdarts/server/static/neu/model.js";
 
 test("Systemreiter: unbekannt oder leer → Sicherungen, Elternseite System", () => {
   assert.deepEqual(Object.keys(SYSTEM_TABS), ["sicherungen", "kameras", "kalibrierung", "service", "beenden"]);
@@ -32,4 +32,12 @@ test("Rückmeldung je Antwort des Sicherungsendpunkts", () => {
   assert.match(backupNowText(0, null).text, /Keine Antwort/);
   assert.equal(backupNowText(503, { message: "Sicherung fehlgeschlagen. Details im Serverprotokoll." }).ok, false);
   assert.equal(backupNowText(503, {}).text, "Sicherung fehlgeschlagen.");
+});
+
+test("Netzsicherung: Zeit und Größe im Status, Zielkollision mit eigener Meldung", () => {
+  assert.equal(networkBackupSummary(null), "Noch keine Netzsicherung in dieser Sitzung.");
+  assert.match(networkBackupSummary({ created_at: "2026-12-01T08:00:00", size_bytes: 12345 }),
+    /01\.12\.2026.*08:00.*12\.345 Byte/);
+  assert.deepEqual(backupNowText(409, { detail: "network_backup_exists", message: "Zielordner besteht bereits." }),
+    { ok: false, text: "Zielordner besteht bereits." });
 });

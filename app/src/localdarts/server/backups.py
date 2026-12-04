@@ -1,6 +1,7 @@
 """Lokale Sicherungen neben dem Spielbetrieb."""
 
 from collections.abc import Callable
+from concurrent.futures import Future
 from datetime import datetime
 import logging
 from pathlib import Path
@@ -8,19 +9,25 @@ import shutil
 import threading
 import time
 
-from localdarts.storage import backup
+from localdarts.storage import backup, network_backup
 from localdarts.storage.backup_paths import plain_path, tree_files
 
 from .data_dir_lock import lock_data_dir
 from .settings import Settings
 
 CHECK_INTERVAL_S = 3600
+NETWORK_STALL_S = 600
 _FREE_SPACE_RESERVE = 200_000_000
+_NETWORK_PROBE_TIMEOUT_S = 3
 _LOG = logging.getLogger(__name__)
 
 
 class BackupBusy(Exception):
     """Ein Sicherungslauf (Timer oder manuell) ist bereits aktiv."""
+
+
+class NetworkUnavailable(Exception):
+    """Das konfigurierte Verzeichnis ist nicht rechtzeitig erreichbar."""
 
 
 def _backup_extras(settings: Settings, backup_dir: Path, *, require_calibration: bool = False) -> dict[str, Path]:
@@ -72,6 +79,16 @@ class Backups:
         self._thread: threading.Thread | None = None
         # Höchstens ein Sicherungslauf gleichzeitig (Timer-Tick oder „Sicherung jetzt anlegen“).
         self._run_lock = threading.Lock()
+        self._network_lock = threading.Lock()
+        self._network_probe: Future[Path] | None = None
+        self.last_network_backup: dict[str, str | int] | None = None
+        self._network_thread: threading.Thread | None = None
+        self._network_state: dict = {"status": "idle", "created_at": None, "size_bytes": None, "message": ""}
+        self._network_id = 0
+        self._network_progress_at = 0.0
+        # Nur Auswahl/Registrierung der Quelle und Rotation schließen sich kurzzeitig aus.
+        self._rotation_lock = threading.Lock()
+        self._network_sources: dict[int, Path] = {}
 
     def create(self, now: datetime, reason: str) -> backup.BackupResult:
         require_calibration = reason == "pre-update"
@@ -100,11 +117,15 @@ class Backups:
         _LOG.info("Sicherung geprüft: %s (%s)", result.path.name, reason)
         return result
 
-    def _rotate(self, now: datetime, valid: tuple[backup.BackupInfo, ...], created: backup.BackupResult | None) -> None:
-        if created is not None:
-            valid = (*valid, backup.BackupInfo(created.path, created.created_at, created.manifest["reason"], ()))
-        backup.rotate_backups(self.directory, backup.RotationPolicy(), now=now,
-                              cancelled=self._stop.is_set, known_valid=valid)
+    def _rotate(self, now: datetime, valid: tuple[backup.BackupInfo, ...], created: backup.BackupResult | None) -> bool:
+        with self._rotation_lock:
+            if created is not None:
+                valid = (*valid, backup.BackupInfo(created.path, created.created_at, created.manifest["reason"], ()))
+            sources = set(self._network_sources.values())
+            rotatable = tuple(entry for entry in valid if entry.path not in sources)
+            backup.rotate_backups(self.directory, backup.RotationPolicy(), now=now,
+                                  cancelled=self._stop.is_set, known_valid=rotatable)
+            return len(rotatable) == len(valid)  # Nach Schließen der Quellhandles auch diese erneut prüfen.
 
     def tick(self, reason: str) -> None:
         with self._run_lock:
@@ -127,8 +148,7 @@ class Backups:
                 created = self.create(now, "manual")
                 self.last_verified_at = created.created_at
                 self._rotation_pending = True
-                self._rotate(now, listing.valid, created)
-                self._rotation_pending = False
+                self._rotation_pending = not self._rotate(now, listing.valid, created)
             except backup.BackupCancelled:
                 raise
             except Exception as exc:
@@ -139,6 +159,135 @@ class Backups:
             return created
         finally:
             self._run_lock.release()
+
+    def _network_target(self) -> Path:
+        network_backup.check_target(self.directory, self.settings.network_backup_dir)
+        # Ein hängender Dateisystemaufruf lässt sich nicht abbrechen. Höchstens eine Leseprobe pro Server.
+        if self._network_probe is not None and not self._network_probe.done():
+            raise NetworkUnavailable
+        probe: Future[Path] = Future()
+        self._network_probe = probe
+
+        def check() -> None:
+            try:
+                target = plain_path(self.settings.network_backup_dir)
+                if not target.is_dir():
+                    if not target.parent.is_dir():
+                        raise NetworkUnavailable
+                    backup._check_cancelled(self._stop.is_set)
+                    try:
+                        # Restrisiko: Die Ordneranlage kann nach Ablauf des Probe-Zeitlimits zurückkehren.
+                        target.mkdir()
+                    except FileExistsError:
+                        # Ein anderer Ersteller war schneller. Erneut auf normalen Ordner prüfen.
+                        if not plain_path(target).is_dir():
+                            raise NetworkUnavailable
+            except Exception as exc:
+                probe.set_exception(exc)
+            else:
+                probe.set_result(target)
+
+        threading.Thread(target=check, name="localdarts-network-probe", daemon=True).start()
+        try:
+            return probe.result(_NETWORK_PROBE_TIMEOUT_S)
+        except (OSError, ValueError) as exc:  # einschließlich TimeoutError
+            raise NetworkUnavailable from exc
+
+    def network_status(self) -> dict:
+        with self._network_lock:
+            return {**self._network_state, "last_network_backup": self.last_network_backup}
+
+    def start_network(self) -> None:
+        with self._network_lock:
+            if self._network_state["status"] == "running":
+                raise BackupBusy
+            self._network_id += 1
+            run_id = self._network_id
+            self._network_progress_at = time.monotonic()
+            self._network_state = {"status": "running", "created_at": None, "size_bytes": None,
+                                   "message": "Netzsicherung läuft …"}
+            finished = threading.Event()
+            self._network_thread = threading.Thread(target=self._run_network, args=(run_id, finished),
+                                                    name="localdarts-network-backup", daemon=True)
+            watcher = threading.Thread(target=self._watch_network, args=(run_id, finished),
+                                       name="localdarts-network-watch", daemon=True)
+            try:
+                watcher.start()
+                self._network_thread.start()
+            except Exception:
+                finished.set()
+                self._network_state = {"status": "failed", "created_at": None, "size_bytes": None,
+                                       "message": "Netzsicherung konnte nicht gestartet werden."}
+                raise
+
+    def _network_active(self, run_id: int) -> bool:
+        """Aufrufer hält _network_lock. Ein abgelaufener Auftrag bleibt endgültig ungültig."""
+        if run_id != self._network_id or self._network_state["status"] != "running":
+            return False
+        if time.monotonic() - self._network_progress_at > NETWORK_STALL_S:
+            self._network_state = {**self._network_state, "status": "failed", "detail": "network_stalled",
+                                   "message": "Netzlaufwerk antwortet nicht"}
+            return False
+        return True
+
+    def _network_checkpoint(self, run_id: int) -> bool:
+        # Die Kopie ruft diesen Abbruchcheck zwischen ihren Lese-/Schreibschritten auf.
+        with self._network_lock:
+            if not self._network_active(run_id) or self._stop.is_set():
+                return True
+            self._network_progress_at = time.monotonic()
+            return False
+
+    def _watch_network(self, run_id: int, finished: threading.Event) -> None:
+        while not finished.wait(min(1.0, NETWORK_STALL_S)):
+            with self._network_lock:
+                if not self._network_active(run_id):
+                    return
+
+    def _run_network(self, run_id: int, finished: threading.Event) -> None:
+        def cancelled() -> bool:
+            return self._network_checkpoint(run_id)
+
+        try:
+            backup._check_cancelled(cancelled)
+            now = datetime.fromtimestamp(self.clock())
+            with self._network_lock:
+                if not self._network_active(run_id):
+                    return
+                self._network_state = {**self._network_state, "created_at": now.isoformat()}
+            target = self._network_target()
+            with self._rotation_lock:
+                backup._check_cancelled(cancelled)
+                verified = network_backup.latest_verified(self.directory, cancelled)
+                self._network_sources[run_id] = verified[0]
+            size = network_backup.copy_latest(self.directory, target, now, cancelled, verified=verified, run_id=run_id)
+            result = {"created_at": now.isoformat(), "size_bytes": size}
+            with self._network_lock:
+                if self._network_active(run_id):
+                    self.last_network_backup = result
+                    self._network_state = {"status": "ok", **result, "message": "Netzsicherung angelegt und geprüft."}
+        except Exception as exc:
+            _LOG.warning("Netzsicherung fehlgeschlagen: %s", exc)
+            errors = (
+                (NetworkUnavailable, "network_unavailable", "Netzlaufwerk nicht erreichbar"),
+                (network_backup.DestinationExists, "network_backup_exists",
+                 "Der Zielordner für diese Netzsicherung ist bereits vorhanden."),
+                (network_backup.NoVerifiedGeneration, "no_verified_backup",
+                 "Es ist keine geprüfte lokale Sicherung vorhanden."),
+                (network_backup.CopyMismatch, "network_backup_hash_failed",
+                 "Die Prüfsummen der Netzsicherung stimmen nicht überein."),
+                (backup.BackupCancelled, "backup_cancelled", "LocalDarts wird beendet."),
+                (PermissionError, "network_backup_failed", "Auf das Netzlaufwerk konnte nicht geschrieben werden."),
+            )
+            detail, message = next(((detail, message) for kind, detail, message in errors if isinstance(exc, kind)),
+                                   ("network_backup_failed", "Netzsicherung fehlgeschlagen. Details im Serverprotokoll."))
+            with self._network_lock:
+                if self._network_active(run_id):
+                    self._network_state = {**self._network_state, "status": "failed", "detail": detail, "message": message}
+        finally:
+            with self._rotation_lock:
+                self._network_sources.pop(run_id, None)
+            finished.set()
 
     def _tick(self, reason: str) -> None:
         try:
@@ -164,8 +313,7 @@ class Backups:
                 self.last_verified_at = created.created_at
                 self._rotation_pending = True
             if self._rotation_pending:
-                self._rotate(now, valid, created)
-                self._rotation_pending = False
+                self._rotation_pending = not self._rotate(now, valid, created)
             self.failed = False
         except backup.BackupCancelled:
             return

@@ -735,6 +735,22 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         return JSONResponse({"name": result.path.name, "reason": "manual", "status": "verified",
                              "created_at": result.created_at.isoformat()}, 201)
 
+    @app.get("/api/backups/network")
+    def network_backup_status() -> dict:
+        return backups.network_status()
+
+    @app.post("/api/backups/network", status_code=202)
+    def backup_to_network() -> JSONResponse:
+        try:
+            backups.start_network()
+        except BackupBusy:
+            return JSONResponse({"detail": "backup_running",
+                                 "message": "Eine Netzsicherung läuft bereits. Bitte kurz warten."}, 409)
+        except Exception:
+            return JSONResponse({"detail": "network_backup_failed",
+                                 "message": "Netzsicherung konnte nicht gestartet werden."}, 503)
+        return JSONResponse({"status": "running"}, 202)
+
     @app.get("/api/matches")
     def list_matches(unfinished: bool = False) -> dict:
         if unfinished:

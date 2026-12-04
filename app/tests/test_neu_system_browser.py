@@ -7,7 +7,7 @@ import json
 import pytest
 
 from test_neu_browser import no_errors, open_neu
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, edge, page, server, start_server, stop  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
@@ -62,6 +62,58 @@ def test_backup_now_creates_listed_generation(page, server):
     # Rotation 7/4/3 behält je Tag die neueste Generation; Liste der Seite = Liste des Servers.
     assert page.js("[...document.querySelectorAll('#backups li[data-backup]')].map((l) => l.dataset.backup)") ==         sorted((g["name"] for g in after), reverse=True)
     assert page.js("document.querySelector('#restore-cmd').textContent").strip()
+    no_errors(page)
+
+
+def test_network_backup_on_click_and_status_after_reload(page, tmp_path, monkeypatch):
+    target = tmp_path / "fehlendes-laufwerk" / "netz-ziel"
+    monkeypatch.setenv("LOCALDARTS_NETWORK_BACKUP_DIR", str(target))
+    proc, base = start_server(tmp_path / "data")
+    try:
+        open_neu(page, base, "#/system/sicherungen", size=(390, 844), path="/")
+        page.wait("document.querySelectorAll('#backups li[data-backup]').length >= 1", "Liste geladen", timeout=20)
+        button = "[data-act=backup-network]"
+        assert page.js(f"document.querySelector('{button}')?.textContent.trim()") == "Auf Netzlaufwerk sichern"
+        assert not target.exists()
+        page.click(button)
+        page.wait("document.querySelector('#network-backup-msg').dataset.tone === 'bad'", "Fehlendes Ziel")
+        assert page.js("document.querySelector('#network-backup-msg').textContent") == "Netzlaufwerk nicht erreichbar"
+        assert page.js("document.querySelector('#backup-msg').textContent") == ""
+        target.parent.mkdir()
+        page.click(button)
+        page.wait("document.querySelector('#network-backup-msg').dataset.tone === 'ok'", "Netzsicherung geprüft")
+        assert len(list(target.glob("*/FERTIG.sha256"))) == 1
+        page.cdp("Page.reload")
+        page.wait("document.querySelector('#network-backup-status')?.textContent.includes('Byte')", "Letzte Netzsicherung")
+        assert "Letzte Netzsicherung" in page.js("document.querySelector('#network-backup-status').textContent")
+        no_errors(page)
+    finally:
+        stop(proc)
+
+
+def test_network_backup_polls_running_status_after_navigation(page, server):
+    open_neu(page, server, "#/start", path="/")
+    page.js("""
+      window.__networkPolls = 0;
+      const realFetch = window.fetch.bind(window);
+      window.fetch = async (url, init = {}) => {
+        if (String(url) !== "/api/backups/network") return realFetch(url, init);
+        window.__networkPolls += 1;
+        const running = window.__networkPolls < 3;
+        return new Response(JSON.stringify({
+          status: running ? "running" : "ok",
+          message: running ? "Netzsicherung läuft …" : "Netzsicherung angelegt und geprüft.",
+          last_network_backup: running ? null : { created_at: "2026-12-04T12:00:00", size_bytes: 12345 }
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      };
+      location.hash = "#/system/sicherungen";
+    """)
+    page.wait("document.querySelector('[data-act=backup-network]')?.disabled", "Laufende Kopie")
+    page.wait("document.querySelector('#network-backup-msg')?.dataset.tone === 'ok'", "Status abgefragt")
+    assert page.js("window.__networkPolls") == 3
+    assert not page.js("document.querySelector('[data-act=backup-network]').disabled")
+    assert "12.345 Byte" in page.js("document.querySelector('#network-backup-status').textContent")
+    assert "VOLLSTÄNDIG" in page.js("document.querySelector('#network-backup-help').textContent")
     no_errors(page)
 
 
