@@ -1,6 +1,6 @@
 # Neue Arcade-Spiele – prototypische Regelblätter (MODE-008, KANN)
 
-Stand 03.12.2026. **Entwurf, nicht spielbar.** Abnahme laut Anforderung MODE-008: prototypische Regelblätter mit Boardzuordnung und
+Stand 03.12.2026. **Entwurf; alle fünf am 04.12. zur Umsetzung freigegeben (E-142).** Abnahme laut Anforderung MODE-008: prototypische Regelblätter mit Boardzuordnung und
 Endbedingung (E-140). Ob und welche Spiele als Modus umgesetzt werden, entscheidet der Nutzer. Alle Entwürfe sind eigenständig formuliert
 (keine Fremdregeln übernommen) und kommen ohne Zufall im Spielverlauf aus, oder der Zufall ist aus Match-ID und Regelversion reproduzierbar
 (Replay, Korrektur).
@@ -22,6 +22,13 @@ Gemeinsam für alle Entwürfe:
   Single trifft ein Segment, Double trifft das Segment und deckt die beiden Nachbarn auf, Triple versenkt sofort das ganze Schiff dieses
   Segments. Bull deckt ein zufälliges, noch verdecktes Schiffssegment auf (reproduzierbar). Bereits getroffene Segmente zählen nicht erneut.
 - **Anzeige:** Board mit aufgedeckten Treffern (rot) und Wasser (blau) je Zielflotte.
+- **Schwierigkeit (Nutzer 04.12., E-142):** Das oben Beschriebene ist **Einfach**.
+  - **Schwer:** Jedes Schiff liegt in **einem** Segment; seine Teile liegen auf den Ringen dieses Segments (inneres Single, Triple, äußeres
+    Single, Double). Schlachtschiff 4 Teile (alle vier Ringe), Kreuzer 3, Zerstörer 2; Flotte: 1 Schlachtschiff, 2 Kreuzer, 2 Zerstörer auf
+    5 verschiedenen Segmenten. Welche Ringe belegt sind, wird reproduzierbar festgelegt. Jedes Teil muss einzeln getroffen werden; Triple
+    versenkt nicht sofort. Treffer auf ein Schiffssegment in einem freien Ring meldet „Schiff gesichtet“ (Segment wird markiert). Bull deckt
+    ein verdecktes Teil auf.
+  - **Experte:** Wie Schwer, aber ohne „Schiff gesichtet“ und ohne Bull-Hilfe (nur Treffer oder Wasser je Feld).
 - **Ende:** Sobald eine Flotte komplett versenkt ist, gewinnt der Spieler, der sie versenkt hat. Solo: Anzahl Darts bis alles versenkt.
   Höchstens 20 Runden; danach gewinnt, wer die meisten Schiffssegmente getroffen hat.
 
@@ -40,6 +47,7 @@ Gemeinsam für alle Entwürfe:
 - **Ablauf:** Je Bahn wirft jeder Spieler bis zu drei Darts auf das Ziel und kann nach jedem Dart „einlochen“ (Aufnahme bestätigen).
   Gewertet wird der **letzte** geworfene Dart: Double = 1 Schlag (Eagle), Triple = 2, inneres Single = 3, äußeres Single = 4, daneben = 5.
   Wer weniger Darts nutzt, riskiert weniger, kann aber nicht mehr verbessern.
+- **Hinweis Nutzer (04.12.):** Erst so umsetzen und testen; wirkt noch wenig nach Golf → nach dem Test ggf. golfnähere Variante.
 - **Ende:** Nach der letzten Bahn gewinnt die **niedrigste** Summe. Gleichstand: Stechen auf Bull (Outer Bull 2, Double-Bull 1, sonst 3),
   bis ein Sieger feststeht.
 
