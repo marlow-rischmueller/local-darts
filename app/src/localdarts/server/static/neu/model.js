@@ -762,8 +762,16 @@ export function backupRows(data) {
 // Antwort von POST /api/backups/now als kurze Rückmeldung.
 export function backupNowText(code, data) {
   if (code === 201) return { ok: true, text: "Sicherung angelegt und geprüft." };
-  if (code === 409) return { ok: false, text: "Eine Sicherung läuft bereits. Bitte kurz warten." };
+  if (code === 409 && data?.detail !== "network_backup_exists") {
+    return { ok: false, text: "Eine Sicherung läuft bereits. Bitte kurz warten." };
+  }
   if (code === 507) return { ok: false, text: "Zu wenig freier Speicherplatz für eine Sicherung." };
   if (code === 0) return { ok: false, text: "Keine Antwort vom Server. Bitte erneut versuchen." };
   return { ok: false, text: typeof data?.message === "string" && data.message ? data.message : "Sicherung fehlgeschlagen." };
+}
+
+export function networkBackupSummary(result) {
+  if (!result) return "Noch keine Netzsicherung in dieser Sitzung.";
+  const size = result.size_bytes.toLocaleString("de-DE");
+  return `Letzte Netzsicherung · ${backupDate(result.created_at)} · ${size} Byte`;
 }
