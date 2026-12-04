@@ -136,7 +136,7 @@ def _statistics_rows(stats: dict):
 
 SPEC = ModeSpec(
     rules_version="space-defense-v1", name="Weltraum-Abwehr", status="vorschau",
-    fields=(), teams=False, bots=False, rules=SpaceDefenseRules, correction_ring=ring_stage,
+    fields=(), teams=False, bots=False, rules=SpaceDefenseRules, correction_ring=lambda _config, dart: ring_stage(dart),
     statistics=_statistics, statistics_rows=_statistics_rows, form_id="space-defense", summary=(),
     help_sections=(
         ("Verteidigung", "Alle teilen sich Punkte und drei Leben. Pro Person und Runde gibt es bis zu drei Darts. "
