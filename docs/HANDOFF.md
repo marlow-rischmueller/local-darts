@@ -729,3 +729,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   nur mit lokalem Angreifer zur Laufzeit → Restrisiko; Probe legt Ordner nach Timeout noch an → harmlos (Neuanlage erlaubt); fsync-Fehler nach
   vollständigem Marker → Daten vollständig, Restrisiko. Zu beheben (Codex, reduziert, danach Manager-Diff): hängende Kopie blockiert Rotation/
   Klicks unbegrenzt; Überschneidungsprüfung vor Zielanlage.
+- N1 Fix 2 (`be9dccf`..`3dddfb5`: 600-s-Stillstandswächter, Rotation schont nur Quellgeneration, Überschneidungsprüfung vorher) per Manager-Diff
+  angenommen, Merge `bcc28b2`. Gezielt nach Merge: 186 bestanden/4 Skip (Backup, Netz, System-Browser, Selftest), Node 631/631. Restrisiken
+  (Junction-TOCTOU, Ordneranlage nach Probe-Timeout, fsync nach Marker) im Code kommentiert. Echtlauf auf Z: nur durch Nutzerklick.
+  **F3.13 vollständig.** Nächstes: HW3 (nach „HW3 bereit“), danach Golf-Feedback, ggf. volle Suite nach N1 außerhalb HW3.
