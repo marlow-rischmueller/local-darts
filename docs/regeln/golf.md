@@ -15,7 +15,7 @@ Regelversion `golf-v1`. Umsetzung nach E-142. Zur Auswahl stehen **9 Bahnen** (S
 | Äußeres Single | 4 |
 | Jedes andere Feld oder MISS | 5 |
 
-Das gebuchte Feld bestimmt Segment und Ring. Bei einem Single unterscheidet der Abstand zum Bull zwischen innen (unter 99,4 mm) und außen. Ohne gültige Position zählt der Dart als äußeres Single. Bei einem korrigierten Treffer zählt dessen korrigierte Position.
+Das gebuchte Feld bestimmt Segment und Ring. Bei einem Single unterscheidet der Abstand zum Bull zwischen innen (unter 99,4 mm) und außen. Ohne gültige Position zählt der Dart als äußeres Single. Bei einem korrigierten Treffer zählt dessen korrigierte Position. Wie bei Monster Hunt öffnet eine **reine Positionskorrektur** (gleiches Feld, z. B. Single innen statt außen) nach Spielende die Schlussaufnahme nicht; die Bestätigung bleibt gültig, auch wenn sich dadurch Schlagzahl oder Sieger ändern. Eine Feldänderung öffnet die Schlussaufnahme wie gewohnt.
 
 ## Spielende und Korrektur
 
