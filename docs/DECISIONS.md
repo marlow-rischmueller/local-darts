@@ -950,3 +950,10 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - Grund: Abnahme verlangt keine spielbaren Modi; Umsetzung wäre eine neue Produktentscheidung (Umfang, Reihenfolge) → Nutzer.
   Verworfen: alle fünf direkt als Modi bauen (großer kritischer Umfang ohne Auftrag).
 - Korrektur: Im 22-Uhr-Bericht stand zunächst fälschlich, diese Spiele liefen bereits; berichtigt.
+
+## E-142 Arcade-Spiele aus MODE-008 umsetzen (04.12.2026, Nutzer)
+- Alle fünf Entwürfe (`docs/regeln/arcade-entwuerfe.md`) freigegeben: Schiffe versenken, Dart-Bingo, Dart-Golf, Schatzsuche, Weltraum-Abwehr.
+- Schiffe versenken mit Schwierigkeitsstufen: Einfach (Entwurf: Schiffe über Nachbarsegmente, Triple versenkt), Schwer (Schiff in einem
+  Segment, Teile auf den Ringen), Experte (wie Schwer ohne Hilfen). Golf zunächst wie Entwurf; Nutzer testet, ggf. golfnähere Variante später.
+- Umsetzung als neue Modi (Klasse kritisch: Spielzustand) über Codex, Pakete A1 Bingo+Golf, A2 Schatzsuche+Weltraum, A3 Schiffe; je Paket
+  Tests zuerst, unabhängiges Review, max. zwei Runden. Status „Vorschau“ bis zum Nutzertest; Regelblätter je Modus nach Muster `monster-hunt.md`.
