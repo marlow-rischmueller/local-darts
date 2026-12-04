@@ -704,3 +704,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - E-143: `/`→neue UI vor HW3 (Paket SW, Prompt `.local/prompts/sw-impl-1.md`, startet direkt nach A1-Implementierung, vor A1-Review); danach volle App-Suite. Später S1/R1/N1.
 - A1 impl `01a240c4-7611-7820-ac19-af16b74f1b30` (`a2433c0`..`65c3454`, 382 Py/621 Node/5 Edge). Review nach SW. Laufend: SW Codex.
 - SW Codex `01a240ce-e30a-78e2-a309-a1412c794f6c` (`29786ea`, `6803ccb`; 245 Edge seriell, 621 Node), Manager-Diff, Merge. Volle App-Suite läuft (`.local/verify-sw/`), danach A1-Review.
+- Verifikation `d612aab` (SW): **App 3494/6 Skip/0 rot, Node 621/621.** HW3-bereit. Laufend: A1-Review.
