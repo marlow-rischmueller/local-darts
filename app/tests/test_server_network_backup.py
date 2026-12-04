@@ -95,7 +95,7 @@ def test_latest_verified_generation_and_existing_target_untouched(configured):
         assert_pathless(status, configured)
         assert status.json() == body
         copied, = set(target.iterdir()) - {existing}
-        assert copied.name == f"network-{clock.now:%Y%m%d-%H%M%S-%f}"
+        assert copied.name == f"network-{clock.now:%Y%m%d-%H%M%S-%f}-1"
         assert backup.verify_backup(copied / source.name).ok
         hashes = {f"{source.name}/{rel}": digest for rel, digest in snapshot(source).items() if digest}
         marker = copied / MARKER
@@ -107,6 +107,10 @@ def test_latest_verified_generation_and_existing_target_untouched(configured):
         assert body["size_bytes"] == sum(p.stat().st_size for p in source.rglob("*") if p.is_file())
         assert generations(configured)[1] == source
         assert {"vorhanden": None, f"vorhanden/{MARKER}": snapshot(target)[f"vorhanden/{MARKER}"]} == before
+        # Auch jeder neue Auftrag mit eigener Kennung muss eine vorhandene Kollision unangetastet lassen.
+        reserved = target / f"network-{clock.now:%Y%m%d-%H%M%S-%f}-2"
+        reserved.mkdir()
+        (reserved / "vorhanden").write_bytes(b"bleibt")
         before_collision = snapshot(target)
         collision = run_network(client, configured)
         assert collision.json()["status"] == "failed"
@@ -315,7 +319,7 @@ def test_missing_target_is_created_when_parent_is_reachable(configured):
         assert len(list(configured.network_backup_dir.glob("*/FERTIG.sha256"))) == 1
 
 
-def test_rotation_is_deferred_while_source_handle_is_open(configured, monkeypatch):
+def test_rotation_only_spares_the_generation_with_an_open_source_handle(configured, monkeypatch):
     from localdarts.server.backups import Backups
     from localdarts.storage import EventStore, network_backup
 
@@ -336,7 +340,8 @@ def test_rotation_is_deferred_while_source_handle_is_open(configured, monkeypatc
             return copy_file(source, destination, cancelled)
 
     def checked_rotation(*args, **kwargs):
-        assert release.is_set(), "Rotation bei offenem Quellhandle"
+        if not release.is_set():
+            assert source not in {entry.path for entry in kwargs["known_valid"]}
         rotations.append(True)
         return rotate(*args, **kwargs)
 
@@ -345,18 +350,19 @@ def test_rotation_is_deferred_while_source_handle_is_open(configured, monkeypatc
     runner.start_network()
     try:
         assert entered.wait(5)
+        source = generation(configured)
         clock.now += timedelta(minutes=1)
         runner.run_now()
         assert not runner.failed
         assert runner._rotation_pending
-        assert rotations == []
+        assert rotations == [True]
     finally:
         release.set()
     wait_for(lambda: runner.network_status()["status"] == "ok")
     runner.tick("scheduled")
     assert not runner.failed
     assert not runner._rotation_pending
-    assert rotations == [True]
+    assert rotations == [True, True]
 
 
 def test_shutdown_does_not_wait_for_hung_network_io(configured, monkeypatch):
