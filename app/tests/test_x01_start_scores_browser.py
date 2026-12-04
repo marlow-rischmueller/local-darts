@@ -3,7 +3,7 @@ import pytest
 from test_neu_browser import open_neu, play_x01, profiles
 from test_profiles_browser import set_field, started_config
 from test_start_order_browser import open_lineup, pick_order
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

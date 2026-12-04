@@ -1,4 +1,4 @@
-"""F3.8b: Regelhilfe, Anzeigeoptionen und Kompaktansicht im echten Browser (Edge headless)."""
+"""F3.8b: Regelhilfe, Anzeigeoptionen und Kompaktansicht im echten Browser (Firefox headless)."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

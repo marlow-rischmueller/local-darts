@@ -1,9 +1,8 @@
-"""PK-07: Klickabläufe im Browser (Edge headless, Steuerung per CDP). Ohne Edge: skip."""
+"""PK-07: Klickabläufe in Firefox headless."""
 from __future__ import annotations
 
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -12,33 +11,16 @@ import urllib.request
 from pathlib import Path
 
 import pytest
-from websockets.sync.client import connect
 
 pytestmark = pytest.mark.browser
 
 SRC = Path(__file__).resolve().parents[1] / "src"
-EDGE_CANDIDATES = [
-    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-]
 
 
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
-
-
-@pytest.fixture(scope="module")
-def edge() -> str:
-    # Sicherheitsstopp (04.12.2026): Edge mit frischem Profil ruft unter Windows LogonUser mit leerem Kennwort auf
-    # (Ereignis 4625) und sperrte das Nutzerkonto. Nur nach ausdrücklicher Freigabe starten; Ersatz durch Firefox geplant.
-    if os.environ.get("LOCALDARTS_ALLOW_CHROMIUM") != "1":
-        pytest.skip("Edge-Start gesperrt (Windows-Kontosperre, siehe docs/DECISIONS.md E-144)")
-    path = shutil.which("msedge") or next((p for p in EDGE_CANDIDATES if Path(p).is_file()), None)
-    if path is None:
-        pytest.skip("Edge nicht gefunden")
-    return path
 
 
 def start_server(data: Path) -> tuple[subprocess.Popen, str]:
@@ -83,82 +65,6 @@ def call(base: str, method: str, path: str, body: dict | None = None):
     )
     with urllib.request.urlopen(req, timeout=5) as r:
         return json.loads(r.read())
-
-
-class Page:
-    def __init__(self, ws) -> None:
-        self.ws, self.n = ws, 0
-
-    def cdp(self, method: str, **params):
-        self.n += 1
-        self.ws.send(json.dumps({"id": self.n, "method": method, "params": params}))
-        while True:
-            msg = json.loads(self.ws.recv(timeout=20))
-            if msg.get("id") == self.n:
-                assert "error" not in msg, msg
-                return msg["result"]
-
-    def js(self, expr: str):
-        res = self.cdp("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
-        assert "exceptionDetails" not in res, res
-        return res["result"].get("value")
-
-    def wait(self, expr: str, what: str = "", timeout: float = 10.0):
-        end = time.time() + timeout
-        while time.time() < end:
-            if self.js(expr):
-                return
-            time.sleep(0.05)
-        pytest.fail(f"Zeitüberschreitung: {what or expr}")
-
-    def goto(self, url: str) -> None:
-        self.cdp("Page.navigate", url=url)
-        self.wait("document.readyState === 'complete'", "Seite geladen")
-
-    def click(self, selector: str) -> None:
-        assert self.js(
-            f"(() => {{ const e = document.querySelector({json.dumps(selector)}); "
-            "if (!e || e.disabled) return false; e.click(); return true; })()"
-        ), selector
-
-    def click_text(self, selector: str, text: str) -> None:
-        assert self.js(
-            f"(() => {{ const e = [...document.querySelectorAll({json.dumps(selector)})]"
-            f".find((x) => x.textContent.trim() === {json.dumps(text)}); "
-            "if (!e || e.disabled) return false; e.click(); return true; })()"
-        ), (selector, text)
-
-    def open_game_menu(self, selector: str) -> None:
-        self.click("#header-menu")
-        self.wait("document.querySelector('#menu-dialog').open")
-        self.click(selector)
-
-
-@pytest.fixture
-def page(edge, tmp_path):
-    port = free_port()
-    proc = subprocess.Popen(
-        [edge, "--headless", "--disable-gpu", "--no-first-run", "--disable-extensions",
-         f"--user-data-dir={tmp_path / 'profile'}", f"--remote-debugging-port={port}",
-         "--window-size=1280,720", "about:blank"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    try:
-        target = None
-        for _ in range(100):
-            try:
-                req = urllib.request.Request(f"http://127.0.0.1:{port}/json/new?about:blank", method="PUT")
-                target = json.loads(urllib.request.urlopen(req, timeout=1).read())
-                break
-            except Exception:
-                time.sleep(0.2)
-        assert target, "Edge-Debugport nicht erreichbar"
-        with connect(target["webSocketDebuggerUrl"], max_size=None) as ws:
-            p = Page(ws)
-            p.cdp("Page.enable")
-            yield p
-    finally:
-        proc.kill()
 
 
 def new_match(base: str, players=("Anna", "Ben")) -> dict:

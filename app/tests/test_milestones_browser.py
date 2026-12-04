@@ -1,9 +1,9 @@
-"""Profil und nicht blockierende Meilensteine in /neu, Edge ohne Hardware."""
+"""Profil und nicht blockierende Meilensteine in /neu, Firefox ohne Hardware."""
 
 from uuid import uuid4
 
 from test_neu_browser import no_errors, open_neu, profiles
-from test_ui_flows import call, edge, page, pytestmark, server, state  # noqa: F401
+from test_ui_flows import call, pytestmark, server, state  # noqa: F401
 
 
 def throw(server, mid, segment):

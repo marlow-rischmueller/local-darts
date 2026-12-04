@@ -1,11 +1,11 @@
-"""F3.8a: Tastatureingabe für Würfe in echtem Edge (CDP, ohne Kamera)."""
+"""F3.8a: Tastatureingabe für Würfe in echtem Firefox (BiDi, ohne Kamera)."""
 from __future__ import annotations
 
 import time
 
 import pytest
 
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

@@ -1,4 +1,4 @@
-"""PK-19a: Testmodus/Bestätigung in echtem Edge (CDP, ohne Kamera)."""
+"""PK-19a: Testmodus/Bestätigung in echtem Firefox (BiDi, ohne Kamera)."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ import time
 import pytest
 
 from test_correction_browser import IDLE, TIP, client_of, mouse, settle_layout  # noqa: F401
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 from test_correction_browser import drag
 from uuid import uuid4
 import threading
@@ -181,7 +181,7 @@ def test_mobile_width_has_no_horizontal_overflow(page, server):
 
 
 # ==== aus test_confirmation_browser_review2.py ====================
-# PK-19a Runde 2 (Review 1, Befunde 4, 9, 10) in echtem Edge: veraltete Anzeige, Lese-Schreib-Rennen, Spitzenmodus.
+# PK-19a Runde 2 (Review 1, Befunde 4, 9, 10) in echtem Firefox: veraltete Anzeige, Lese-Schreib-Rennen, Spitzenmodus.
 # Die Reproduktionen folgen browser_probe.py des Reviewers.
 
 HOLD_GET = """
@@ -302,7 +302,7 @@ def test_tip_mode_ends_when_its_dart_disappears(page, server):
 
 
 # ==== aus test_confirmation_browser_review3.py ====================
-# PK-19a Runde 3 (Review 2, Befund 3; Invariante I-A) in echtem Edge.
+# PK-19a Runde 3 (Review 2, Befund 3; Invariante I-A) in echtem Firefox.
 #
 # I-A: Nach jeder Ruhephase zeigt der Bestätigungsbereich einen Serverstand, der jünger ist als jede beobachtete
 # Spieländerung und jeder eigene Schreibvorgang; der Spitzenmodus fängt Boardklicks nur ab, solange er sichtbar ist.
@@ -474,7 +474,7 @@ def test_held_write_of_the_previous_match_never_replaces_the_new_match(page, ser
 
 
 # ==== aus test_confirmation_browser_review4.py ====================
-# PK-19a Runde 4 (Review 3, Befunde 1 und 3, NIEDRIG 3; Invariante I-A) in echtem Edge.
+# PK-19a Runde 4 (Review 3, Befunde 1 und 3, NIEDRIG 3; Invariante I-A) in echtem Firefox.
 #
 # I-A, erweitert: (a) Neu zeichnen ersetzt nie Knoten, auf denen gerade gezeigt, getippt oder fokussiert wird; eine
 # begonnene Eingabe geht nie verloren. (b) Jede Änderung des Bestätigungsdokuments erreicht die Anzeige, auch ohne
@@ -678,7 +678,7 @@ def test_answer_from_another_device_appears_without_any_game_change(page, server
 
 
 # ==== aus test_confirmation_browser_review5.py ====================
-# PK-19a Runde 5 (Review 4, NIEDRIG 1, 2, 4, 5) in echtem Edge.
+# PK-19a Runde 5 (Review 4, NIEDRIG 1, 2, 4, 5) in echtem Firefox.
 #
 # NIEDRIG 1: Ohne Testmodus und zugeklappt fragt der Takt nichts ab; jede Spieländerung löst höchstens einen vollen GET aus.
 # NIEDRIG 2: Je Tab höchstens eine Leseanfrage gleichzeitig; Backoff bei Fehlern und Hängern.
@@ -838,7 +838,7 @@ def test_checkbox_does_not_flip_back_while_the_switch_off_is_being_written(page,
 
 
 # ==== aus test_confirmation_browser_review5b.py ====================
-# PK-19a Runde 5b (Nachprüfung Runde 5, MITTEL; Invariante I-A) in echtem Edge.
+# PK-19a Runde 5b (Nachprüfung Runde 5, MITTEL; Invariante I-A) in echtem Firefox.
 #
 # Eine hängende Leseanfrage darf die Anzeige nicht bis zum Timeout veraltet lassen:
 #  - Nutzergetriebenes Nachladen (eigener Schreibvorgang, Ablehnung, `anzeige_veraltet`) bricht die laufende Leseanfrage

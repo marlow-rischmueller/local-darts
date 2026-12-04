@@ -2,7 +2,7 @@
 
 import pytest
 
-from test_ui_flows import call, edge, new_match, page, pytestmark, server  # noqa: F401
+from test_ui_flows import call, new_match, pytestmark, server  # noqa: F401
 
 
 @pytest.mark.parametrize("neu", [True, False], ids=["neu", "bisherig"])
