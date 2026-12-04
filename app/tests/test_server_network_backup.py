@@ -183,3 +183,65 @@ def test_parallel_click_and_probe_timeout(configured, monkeypatch):
             assert list(configured.network_backup_dir.iterdir()) == []
         finally:
             release.set()
+
+
+def test_no_verified_source_creates_nothing(configured):
+    configured.network_backup_dir.mkdir()
+    with start(configured, Clock()) as client:
+        (generation(configured) / backup.DB_NAME).write_bytes(b"defekt")
+        response = client.post(NETWORK, headers=SAME, json={})
+        assert response.status_code == 503
+        assert response.json()["detail"] == "no_verified_backup"
+        assert_pathless(response, configured)
+        assert list(configured.network_backup_dir.iterdir()) == []
+
+
+def test_parallel_click_during_copy_and_local_backup_remains_available(configured, monkeypatch):
+    from localdarts.storage import network_backup
+
+    configured.network_backup_dir.mkdir()
+    entered, release = Event(), Event()
+    copy_file = network_backup._copy_file
+
+    def slow_copy(source, destination, cancelled):
+        entered.set()
+        assert release.wait(10)
+        return copy_file(source, destination, cancelled)
+
+    with start(configured, Clock()) as client, ThreadPoolExecutor(max_workers=1) as executor:
+        generation(configured)
+        monkeypatch.setattr(network_backup, "_copy_file", slow_copy)
+        request = executor.submit(client.post, NETWORK, headers=SAME, json={})
+        try:
+            assert entered.wait(5)
+            response = client.post(NETWORK, headers=SAME, json={})
+            assert response.status_code == 409
+            assert response.json()["detail"] == "backup_running"
+            assert client.post("/api/backups/now", headers=SAME, json={}).status_code == 201
+        finally:
+            release.set()
+        assert request.result(timeout=10).status_code == 201
+        assert len(list(configured.network_backup_dir.glob("*/FERTIG.sha256"))) == 1
+
+
+def test_shutdown_during_copy_leaves_no_completion_marker(configured, monkeypatch):
+    from localdarts.storage import network_backup
+
+    configured.network_backup_dir.mkdir()
+    copy_file = network_backup._copy_file
+
+    def interrupted(source, destination, cancelled):
+        copy_file(source, destination, cancelled)
+        raise backup.BackupCancelled
+
+    with start(configured, Clock()) as client:
+        generation(configured)
+        monkeypatch.setattr(network_backup, "_copy_file", interrupted)
+        response = client.post(NETWORK, headers=SAME, json={})
+        assert response.status_code == 503
+        assert response.json()["detail"] == "backup_cancelled"
+        assert_pathless(response, configured)
+        partial, = configured.network_backup_dir.iterdir()
+        assert list(partial.rglob("*"))
+        assert not (partial / MARKER).exists()
+        assert client.get(NETWORK).json() == {"last_network_backup": None}
