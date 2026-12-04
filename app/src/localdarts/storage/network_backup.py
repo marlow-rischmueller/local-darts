@@ -48,6 +48,12 @@ class CopyMismatch(backup.BackupError):
     """Die vom Ziel zurückgelesenen Daten stimmen nicht mit der Vorlage überein."""
 
 
+def check_target(directory: Path, target: Path) -> None:
+    """Rein lexikalische Prüfung vor jedem möglichen Schreibzugriff auf das Ziel."""
+    if Path(os.path.abspath(target)).is_relative_to(Path(os.path.abspath(directory))):
+        raise backup.BackupError("Netzziel liegt im lokalen Sicherungsbestand.")
+
+
 def _copy_file(source: Path, destination: Path, cancelled: backup.Cancellation) -> None:
     with plain_path(source).open("rb") as reader, destination.open("xb") as writer:
         while chunk := reader.read(1024 * 1024):
@@ -58,8 +64,7 @@ def _copy_file(source: Path, destination: Path, cancelled: backup.Cancellation) 
 
 
 def copy_latest(directory: Path, target: Path, now: datetime, cancelled: backup.Cancellation) -> int:
-    if target.is_relative_to(directory):
-        raise backup.BackupError("Netzziel liegt im lokalen Sicherungsbestand.")
+    check_target(directory, target)
     candidates = backup.list_backups(directory, full_check=False, cancelled=cancelled).valid
     for candidate in candidates:
         source = candidate.path
