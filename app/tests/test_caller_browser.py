@@ -20,7 +20,7 @@ def test_local_caller_announces_once_and_cancels_on_correction(page, server, neu
         } });
         window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
     """)
-    settings_url = "/neu#/system/service" if neu else "/"
+    settings_url = "/neu#/system/service" if neu else "/alt"
     page.goto(f"{server}{settings_url}")
     if not neu:
         page.click("#display-open")
@@ -45,7 +45,7 @@ def test_local_caller_announces_once_and_cancels_on_correction(page, server, neu
     mid = match["match_id"]
     url = f"/api/matches/{mid}/commands"
     visit = match["current_visit_id"]
-    page.goto(f"{server}/neu#/spiel/{mid}" if neu else f"{server}/?match={mid}")
+    page.goto(f"{server}/neu#/spiel/{mid}" if neu else f"{server}/alt?match={mid}")
     page.wait("!!document.querySelector('#g .player')" if neu else
               "document.querySelector('#conn').textContent === 'Verbunden'", "Spielstand empfangen")
     for i in range(3):

@@ -1,4 +1,4 @@
-"""U-Neu: Auslieferung der neuen Oberfläche unter /neu und statische Sicherheitsregeln für static/neu/."""
+"""U-Neu: Auslieferung unter / und /neu und statische Sicherheitsregeln für static/neu/."""
 from __future__ import annotations
 
 import re
@@ -13,14 +13,21 @@ NEU = STATIC / "neu"
 NEU_JS = sorted(NEU.glob("*.js"))
 
 
-def test_neu_route_serves_new_index(client):
-    resp = client.get("/neu")
+@pytest.mark.parametrize("path", ["/", "/neu"])
+def test_neu_route_serves_new_index(client, path):
+    resp = client.get(path)
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
     assert resp.headers["content-security-policy"] == CSP
     assert resp.content == (NEU / "index.html").read_bytes()
-    # Bisherige Oberfläche bleibt unter / unverändert erreichbar.
-    assert client.get("/").content == (STATIC / "index.html").read_bytes()
+
+
+def test_alt_route_serves_old_index(client):
+    resp = client.get("/alt")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+    assert resp.headers["content-security-policy"] == CSP
+    assert resp.content == (STATIC / "index.html").read_bytes()
 
 
 def test_neu_html_has_no_inline_code():

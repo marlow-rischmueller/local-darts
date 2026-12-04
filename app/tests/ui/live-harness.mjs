@@ -125,7 +125,7 @@ export async function liveHarness(matchState, live, { initialLive = false, postR
   const context = {
     logic, board, correction, profiles, modes, tournaments, cricketMarks, document,
     createCaller: () => ({ observe() {}, reset() {}, mount() {} }),
-    location: { search, href: `http://127.0.0.1:8765/${search}`, protocol: "http:" },
+    location: { search, href: `http://127.0.0.1:8765/alt${search}`, pathname: "/alt", protocol: "http:" },
     window: { scrollTo() {} },
     URL, URLSearchParams, AbortController, WebSocket: Socket,
     history: { replaceState() {} },

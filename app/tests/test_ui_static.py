@@ -98,7 +98,7 @@ def test_only_plain_asset_types():
 
 
 def test_referenced_resources_exist_and_are_served_with_security_headers(client):
-    r = client.get("/")
+    r = client.get("/alt")
     assert r.status_code == 200
     assert "text/html" in r.headers["content-type"]
     assert r.headers["x-content-type-options"] == "nosniff"

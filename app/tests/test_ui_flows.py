@@ -175,7 +175,7 @@ def test_return_home_cancel_replacement_and_resume_on_mobile(page, server):
     before = call(server, "POST", f"/api/matches/{mid}/commands", {
         "type": "record_dart", "command_id": "u1-throw", "visit_id": start["current_visit_id"], "segment": "T20",
     })["state"]
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("!document.getElementById('game').hidden")
     assert page.js("document.getElementById('go-home').textContent") == "Zur Startseite"
     page.click("#go-home")
@@ -208,7 +208,7 @@ def test_stale_resume_button_refreshes_the_list(page, server):
         return originalFetch(url, init);
       };
     """)
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     page.wait("document.querySelector('.resume-btn')?.textContent.includes('Anna')")
     fresh = call(server, "POST", "/api/matches", {"players": ["Ben"], "replace_match_ids": [old["match_id"]]})
     page.click(".resume-btn")
@@ -220,7 +220,7 @@ def test_stale_resume_button_refreshes_the_list(page, server):
 
 
 def test_start_game_and_enter_dart(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     page.click("#new-game")
     page.js("(() => { const f = document.getElementById('new'); f.p1.value = 'Anna'; f.p2.value = 'Ben'; })()")
     page.click("#new button[type=submit]")
@@ -237,7 +237,7 @@ def test_start_game_and_enter_dart(page, server):
 
 def test_correction_replaces_dart(page, server):
     st = new_match(server)
-    page.goto(f"{server}/?match={st['match_id']}")
+    page.goto(f"{server}/alt?match={st['match_id']}")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.click_text("#numbers button", "10")
     page.wait(f"{SLOT0} === 'S10'")
@@ -256,7 +256,7 @@ def test_stats_block_shows_timing_and_heatmap_only_at_end(page, server):
     call(server, "POST", f"/api/matches/{mid}/commands", {
         "type": "record_dart", "command_id": "hm-1", "visit_id": st["current_visit_id"],
         "segment": "T20", "source": "MANUELL", "position": [3.0, 50.0]})
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     assert page.js("document.getElementById('stats-block').hidden") is True
     call(server, "POST", f"/api/matches/{mid}/commands", {"type": "abort", "command_id": "hm-2"})
@@ -273,7 +273,7 @@ IDLE = "document.getElementById('game').getAttribute('aria-busy') === 'false'"
 def test_double_click_next_player_moves_only_once(page, server):
     st = new_match(server, ("Anna", "Ben", "Cleo"))
     mid = st["match_id"]
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 3")
     page.js("(() => { const b = document.getElementById('next'); b.click(); b.click(); })()")
     page.wait("document.querySelector('.card.active .name').textContent.startsWith('Ben')", "Ben am Wurf")
@@ -287,7 +287,7 @@ def test_double_click_next_player_moves_only_once(page, server):
 
 def test_three_quick_identical_darts_all_count(page, server):
     st = new_match(server)
-    page.goto(f"{server}/?match={st['match_id']}")
+    page.goto(f"{server}/alt?match={st['match_id']}")
     page.wait("document.querySelectorAll('.card').length === 2")
     for n in range(1, 4):
         page.click_text("#numbers button", "20")
@@ -298,7 +298,7 @@ def test_three_quick_identical_darts_all_count(page, server):
 
 def test_double_click_same_dart_in_one_tick_counts_once(page, server):
     st = new_match(server)
-    page.goto(f"{server}/?match={st['match_id']}")
+    page.goto(f"{server}/alt?match={st['match_id']}")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.js("""(() => { const b = [...document.querySelectorAll('#numbers button')]
       .find((x) => x.textContent === '20'); b.click(); b.click(); })()""")
@@ -311,12 +311,12 @@ def test_rejected_dart_then_reload_and_continue(page, server):
     st = new_match(server)
     mid = st["match_id"]
     call(server, "POST", f"/api/matches/{mid}/commands", {"type": "set_mode", "command_id": "p1", "mode": "PAUSE"})
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.click_text("#numbers button", "20")
     page.wait(f"document.getElementById('notice').textContent.startsWith('Abgelehnt') && {IDLE}", "Ablehnung")
     assert state(server, mid)["darts"] == []
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.click("#pause")  # Beschriftung "Fortsetzen"
     page.wait("document.getElementById('banner').hidden", "Pause beendet")
@@ -334,7 +334,7 @@ def test_resume_after_restart(page, tmp_path):
         stop(proc)
     proc, base = start_server(data)
     try:
-        page.goto(base + "/")
+        page.goto(base + "/alt")
         page.wait("!document.getElementById('resume').hidden", "Fortsetzen-Liste")
         page.click(".resume-btn")
         page.wait("!document.getElementById('game').hidden", "Spielbildschirm nach Fortsetzen")
@@ -348,7 +348,7 @@ def test_resume_after_restart(page, tmp_path):
 def test_visit_change_during_correction_discards_input(page, server):
     st = new_match(server)
     mid = st["match_id"]
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.click_text("#numbers button", "5")
     page.wait(f"{SLOT0} === 'S5'")
@@ -368,7 +368,7 @@ def test_visit_change_during_correction_discards_input(page, server):
 
 def test_orientation_change_keeps_input(page, server):
     st = new_match(server)
-    page.goto(f"{server}/?match={st['match_id']}")
+    page.goto(f"{server}/alt?match={st['match_id']}")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.click_text("#numbers button", "7")
     page.wait(f"{SLOT0} === 'S7'")
@@ -388,7 +388,7 @@ def test_orientation_change_keeps_input(page, server):
 
 def test_abort_dialog_is_modal_and_restores_focus(page, server):
     st = new_match(server)
-    page.goto(f"{server}/?match={st['match_id']}")
+    page.goto(f"{server}/alt?match={st['match_id']}")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.open_game_menu("#abort")
     assert page.js("document.getElementById('confirm').open")
@@ -418,7 +418,7 @@ def release(page) -> None:
 
 def test_no_second_dart_while_first_response_pending_after_push(page, server):
     st = new_match(server)
-    page.goto(f"{server}/?match={st['match_id']}")
+    page.goto(f"{server}/alt?match={st['match_id']}")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.js(HOLD)
     page.click_text("#numbers button", "20")
@@ -438,7 +438,7 @@ def test_no_second_dart_while_first_response_pending_after_push(page, server):
 def test_selection_made_before_pending_response_survives_it(page, server):
     st = new_match(server)
     mid = st["match_id"]
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.js(HOLD)
     page.click_text("#numbers button", "10")
@@ -479,7 +479,7 @@ HANG = """(() => {
 def test_hanging_request_times_out_retries_and_releases_lock(page, server, mode):
     st = new_match(server)
     mid = st["match_id"]
-    page.goto(f"{server}/?match={mid}&request_timeout_ms=300")
+    page.goto(f"{server}/alt?match={mid}&request_timeout_ms=300")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.js(HANG % json.dumps(mode))
     page.click_text("#numbers button", "20")
@@ -498,7 +498,7 @@ def test_hanging_request_times_out_retries_and_releases_lock(page, server, mode)
 def test_timeout_then_network_errors_stop_after_three_attempts(page, server):
     st = new_match(server)
     mid = st["match_id"]
-    page.goto(f"{server}/?match={mid}&request_timeout_ms=300")
+    page.goto(f"{server}/alt?match={mid}&request_timeout_ms=300")
     page.wait("document.querySelectorAll('.card').length === 2")
     page.js("""(() => {
       const orig = window.fetch.bind(window);

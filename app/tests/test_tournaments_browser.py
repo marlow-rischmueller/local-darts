@@ -9,7 +9,7 @@ from test_ui_flows import edge, page, pytestmark, server  # noqa: F401
 
 def test_four_participants_play_through_to_tournament_winner(page, server):
     page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     page.click("#overview-tournaments")
     page.wait("!document.querySelector('#tournament-new').disabled")
     page.click("#tournament-new")
@@ -33,7 +33,7 @@ def test_four_participants_play_through_to_tournament_winner(page, server):
             page.wait("!document.querySelector('#tournament-bracket').hidden")
     page.wait("document.querySelector('#tournament-winner').textContent.includes('Anna')")
     assert page.js("document.querySelector('#tournament-next').hidden")
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     page.click("#overview-tournaments")
     page.wait("document.querySelector('#tournament-list button') !== null")
     page.click("#tournament-list button")

@@ -22,7 +22,7 @@ def test_overview_profile_statistics_filters_and_empty_state(page, server):
     assert state["status"] == "BEENDET"
 
     page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     page.wait("!document.getElementById('overview').hidden")
     # Der Knopf ist bis zum Laden der Profile gesperrt (vorher ging ein früher Klick still verloren – Flake unter Last).
     page.wait("!document.getElementById('overview-profiles').disabled", "Profile geladen")

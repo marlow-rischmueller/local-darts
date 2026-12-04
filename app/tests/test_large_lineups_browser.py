@@ -94,7 +94,7 @@ def test_large_game_view_keeps_turn_cards_visible_and_scrolls(page, server, widt
     players = names(16)
     state = call(server, "POST", "/api/matches", {"players": players, "rules_version": mode})
     viewport(page, width, height, factor, mobile)
-    page.goto(f"{server}/?match={state['match_id']}")
+    page.goto(f"{server}/alt?match={state['match_id']}")
     page.wait("document.querySelectorAll('#players .card').length === 16")
     assert json.loads(page.js(CHECK)) == []
     assert page.js("""(() => {

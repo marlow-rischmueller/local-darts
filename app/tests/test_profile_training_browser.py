@@ -21,7 +21,7 @@ def test_training_goal_shows_target_last_best_and_progress(page, server):
     assert result["state"]["status"] == "BEENDET"
 
     page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     page.wait("!document.getElementById('overview').hidden")
     page.wait("!document.getElementById('overview-profiles').disabled", "Profile geladen")
     page.click("#overview-profiles")
