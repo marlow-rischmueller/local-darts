@@ -701,3 +701,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 04.12. Nutzer: **HW3 heute ca. 19:00** (Checkliste `.local/hw3/checkliste.html`). Arcade-Regelvorschläge zur Entscheidung:
   `.local/berichte/Arcade-Regelvorschlaege.html` (aus `docs/regeln/arcade-entwuerfe.md`); Nutzer entscheidet danach über Umsetzung.
 - 04.12. E-142: Arcade-Modi freigegeben. Laufend A1 Bingo+Golf Codex (`feature/a1-bingo-golf`, `.local/worktrees/a1`); danach A2 Schatzsuche+Weltraum, A3 Schiffe. HW3 19:00.
+- E-143: `/`→neue UI vor HW3 (Paket SW, Prompt `.local/prompts/sw-impl-1.md`, startet direkt nach A1-Implementierung, vor A1-Review); danach volle App-Suite. Später S1/R1/N1.
