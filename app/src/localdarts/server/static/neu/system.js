@@ -19,6 +19,7 @@ export function createSystem({ view, caller }) {
   let pending = false;      // laufende Anfrage (Sicherung, Kalibrierauftrag, Einstellung)
   let calibrationError = "";
   let token = 0;            // verwirft Antworten, die nach einem Seitenwechsel eintreffen
+  let networkRequest = 0;
   const confirm = createConfirm();
   let unmountDisplay;
 
@@ -61,7 +62,9 @@ export function createSystem({ view, caller }) {
         <div class="card"><div class="row-head"><h2>Netzlaufwerk</h2>
           <button type="button" class="btn" data-act="backup-network">Auf Netzlaufwerk sichern</button></div>
           <p id="network-backup-msg" role="status" class="sys-msg"></p>
-          <p id="network-backup-status" class="dim"></p></div>`;
+          <p id="network-backup-status" class="dim"></p>
+          <p id="network-backup-help" class="dim">Eine Kopie ist vollständig, wenn FERTIG.sha256 mit
+            „# VOLLSTÄNDIG &lt;Anzahl Dateien&gt;“ endet und die Anzahl der Hashzeilen stimmt.</p></div>`;
     }
     if (t === "kameras") {
       return `<div class="card"><h2>Kameras</h2><p id="cam-overall" class="dim">Lade …</p>
@@ -138,27 +141,38 @@ export function createSystem({ view, caller }) {
   }
 
   async function loadNetworkBackup(mine) {
+    const request = ++networkRequest;
     const r = await api("GET", "/api/backups/network");
-    if (mine !== token) return;
-    const status = $("#network-backup-status");
-    if (!status.textContent) {
-      status.textContent = r.code === 200 ? networkBackupSummary(r.data.last_network_backup)
-        : "Status der Netzsicherung konnte nicht geladen werden.";
+    if (mine !== token || request !== networkRequest) return;
+    clearTimeout(timer);
+    const msg = $("#network-backup-msg");
+    if (r.code !== 200) {
+      msg.textContent = "Status der Netzsicherung konnte nicht geladen werden. Erneute Abfrage läuft …";
+      msg.dataset.tone = "warn";
+      timer = setTimeout(() => loadNetworkBackup(mine), 1000);
+      return;
     }
+    const running = r.data.status === "running";
+    $("[data-act=backup-network]").disabled = running;
+    $("#network-backup-status").textContent = networkBackupSummary(r.data.last_network_backup);
+    msg.textContent = r.data.message;
+    msg.dataset.tone = r.data.status === "ok" ? "ok" : r.data.status === "failed" ? "bad" : "";
+    if (running) timer = setTimeout(() => loadNetworkBackup(mine), 1000);
   }
 
   async function backupNetwork(button) {
     const mine = token;
+    ++networkRequest;
+    clearTimeout(timer);
     button.disabled = true;
     const msg = $("#network-backup-msg");
     msg.textContent = "Netzsicherung läuft …";
     msg.dataset.tone = "";
-    const r = await api("POST", "/api/backups/network", {}, 120000);
+    const r = await api("POST", "/api/backups/network", {});
     if (mine !== token) return;
-    const { ok, text } = backupNowText(r.code, r.data);
-    if (ok) $("#network-backup-status").textContent = networkBackupSummary(r.data);
-    msg.textContent = ok ? "Netzsicherung angelegt und geprüft." : text;
-    msg.dataset.tone = ok ? "ok" : "bad";
+    if (r.code === 202 || r.code === 409 || r.code === 0) return loadNetworkBackup(mine);
+    msg.textContent = backupNowText(r.code, r.data).text;
+    msg.dataset.tone = "bad";
     button.disabled = false;
   }
 
