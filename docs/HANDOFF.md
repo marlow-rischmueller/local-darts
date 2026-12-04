@@ -715,3 +715,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - A3 impl `01a2411b-172f-77f1-850c-d37769ed8777` (`d21f483`..`3c50db4`; 540 Py/627 Node/5 Edge). Review 1 läuft.
 - A3 Review `01a24127-f9e1-7743-9c1a-0461814f5908` **FREIGABE** (Rest gering: „Darts korrigieren“ bei älteren Partien derselben Sitzung sichtbar, Server lehnt begründet ab). Merge. MODE-008 als spielbare Vorschau erfüllt. Volle App-Suite läuft (`.local/verify-arcade/`); danach S1.
 - Verifikation `d087949`+: App 3618/6 Skip/2 rot (A1-Browsertest öffnete `/` statt `/alt`, vor SW geschrieben) → korrigiert, Datei 5/5; Node 627/627. Laufend: S1 Selbsttest Codex.
+- S1 Codex `01a2414a-3402-7f23-b237-f19205392a82` (`af1701e`; /api/selftest lesend, 8 ms; 82 Py/630 Node/11 Edge), Manager-Diff, Merge. Restrisiko: kurz nach Start gelb „noch keine Sicherung gemeldet“ bis Start-Tick. Laufend: R1 Revanche Codex.
