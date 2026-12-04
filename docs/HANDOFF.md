@@ -734,3 +734,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   (Junction-TOCTOU, Ordneranlage nach Probe-Timeout, fsync nach Marker) im Code kommentiert. Echtlauf auf Z: nur durch Nutzerklick.
   **F3.13 vollständig.** Nächstes: HW3 (nach „HW3 bereit“), danach Golf-Feedback, ggf. volle Suite nach N1 außerhalb HW3.
 - Verifikation `bcc28b2`: App 3686/6 Skip/1 rot (`test_neu2_browser.py::test_cricket_setup_marks_and_win` Zeitüberschreitung Dart 2, bekannter Volllast-Flake, Datei allein 9/9) (`.local/verify-n1/`). Offen: Flake-Ursache nach HW3 an Codex. Warten auf „HW3 bereit“.
+- Flake-Ursache (Codex `01a2420f-9fec-71a2-96df-645635539f59`): echter UI-Fehler – zweiter Tastendruck während ausstehender POST-Antwort verworfen; Fix `9f8af0c` puffert Tastatureingaben (Edge 5×9/9, Node 633). Review 1 läuft.
