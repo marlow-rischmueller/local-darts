@@ -720,3 +720,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - R1 Review `01a2415b-4f89-79d0-a762-f89cf9d9b54d` **FREIGABE** (Rest mittel: nach Serverneustart öffnet erneuter Revanche-Tipp die gespeicherte
   Partie ohne Sitzung → 409 `resume_required`, Wiederaufnahme über „Spiel fortsetzen“ funktioniert). Merge `11bb37f`. Laufend: N1 Netzsicherung Codex;
   danach volle App-Suite vor HW3.
+- N1 Codex `01a2415e-bf24-7653-99f8-e34b4de7a480`: 5h-Limit 15:11 bis 17:15 (1 Commit `bb4f7e0` Tests, Rest uncommittet im Worktree n1x) → danach resume. Zwischenzeit: volle App-Suite auf `11bb37f`+ (`.local/verify-r1/`).
