@@ -709,3 +709,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - A1 Fix (resume, `e6ec6ba`, `57c1468`), Review 2 `01a24107-5132-7692-bcfa-6e010b7d0912`: Fixes bestätigt; Befund „Golf-Positionskorrektur
   nach Spielende wechselt Sieger ohne Neubestätigung“ → Manager-Entscheidung (E-100, Reviewlimit): gleiches Verhalten wie freigegebenes
   Monster Hunt, in `golf.md` dokumentiert (kein Eingriff in gemeinsames `state.py`). Merge `178dbaf`. Laufend: A2 Schatzsuche+Weltraum Codex.
+- A2 impl `01a2410a-1fe7-7e13-a83c-e8d2f8bfc83f` (`00035cd`..`244b0d0`; 347+107 Py/624 Node/2 Edge; Bestenliste entfällt). Review 1 läuft.
