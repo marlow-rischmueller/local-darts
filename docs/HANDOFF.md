@@ -744,3 +744,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Nächster Schritt nach BT1 (E-145): voller App-Lauf allein mit `--durations=0` → Laufzeitanalyse + Bericht, danach ggf. Paket T1.
 - 19:30 BT1 impl fertig `0176736` (Firefox 327 bestanden/2 Skip Touch-pointer:coarse, kein msedge); Review 1 gestartet.
 - 19:30 BT1 Review 1 `01a2424e` FREIGABE. Zwei Test-Restpunkte in `test_correction_browser.py` (Abdeckung „gesendet, Antwort offen“; feste 450 ms) per resume `01a24227` nachgebessert → danach Manager-Diff, Merge, voller Lauf mit `--durations=0` (E-145). Restrisiko: Firefox bleibt bei hartem pytest-Abbruch evtl. offen.
+- 2806bcd BT1 gemergt (Worktree-Restordner bt1 bleibt, nicht leer). Voller App-Lauf mit --durations=0 gestartet → .local/verify-bt1/.
