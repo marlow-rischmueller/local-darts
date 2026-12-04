@@ -49,7 +49,7 @@ Gemeinsam für alle Entwürfe:
   Wer weniger Darts nutzt, riskiert weniger, kann aber nicht mehr verbessern.
 - **Hinweis Nutzer (04.12.):** Erst so umsetzen und testen; wirkt noch wenig nach Golf → nach dem Test ggf. golfnähere Variante.
 - **Ende:** Nach der letzten Bahn gewinnt die **niedrigste** Summe. Gleichstand: Stechen auf Bull (Outer Bull 2, Double-Bull 1, sonst 3),
-  bis ein Sieger feststeht.
+  höchstens drei Stechrunden; danach gewinnt der Erste der Gleichplatzierten in Wurfreihenfolge (umgesetzt in `golf.md`).
 
 ## 4. Schatzsuche
 
