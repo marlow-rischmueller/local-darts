@@ -2,6 +2,7 @@
    Zustand kommt vom Server (GET + WebSocket); jede Eingabe ist ein Kommando an /api/matches/{id}/commands. */
 import { boardMarkup, segmentAt, clickToBoard } from "../board.js";
 import { arcadeBoardMarkup } from "../modes/index.js";
+import { bingoGrid, golfScorecard } from "./arcade.js";
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
 import { buildGameView, compactPlayers, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
 import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fieldLabel } from "./fieldnav.js";
@@ -68,6 +69,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
         <div class="plist" id="g-players"></div>
         <div class="visit" id="g-visit"></div>
         <div id="g-co"></div>
+        <div id="g-scorecard" hidden></div>
         <div id="g-bull"></div>
         <p class="hint" id="g-hint"></p>
       </section></div></div>`);
@@ -500,6 +502,8 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
         <span class="p-score${p.rest >= 10000 ? " wide" : ""}" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span>
         ${gv.best.active ? `<span class="p-legs"><span class="tag t-info" data-legs="${p.legs}">Legs ${p.legs}</span>${gv.best.showSets ? `<span class="tag t-info" data-sets="${p.sets}">Sets ${p.sets}</span>` : ""}</span>` : ""}
         ${meta ? `<span class="p-meta">${esc(meta)}</span>` : ""}
+        ${p.playoff ? `<span class="p-playoff">${esc(p.playoff)}</span>` : ""}
+        ${bingoGrid(gv.vm.presentation.bingo_card, p.bingo)}
         ${!compact && p.marks ? `<span class="p-marks" role="list" aria-label="Marks">${p.marks.map((m) => { const k = markSymbol(m.marks);
           return `<span class="mark${m.marks >= 3 ? " closed" : ""}" role="listitem" data-target="${esc(m.label)}" aria-label="${esc(m.label)}: ${esc(k.text)}"><small>${esc(m.label)}</small><b>${esc(k.sym)}</b></span>`; }).join("")}</span>` : ""}</div></div>`;
     };
@@ -528,10 +532,13 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
           aria-label="Dart ${slot.index + 1}: ${esc(slot.label)}. Zum Korrigieren antippen">${esc(slot.label)}</button>`).join("")
       + `${gv.showSum ? `<span class="vsum" aria-label="Summe der Aufnahme">${gv.bust ? "Bust" : esc(gv.sum)}</span>` : ""}
       <div class="vacts"><button type="button" class="btn" data-g="undo" ${gv.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
-        <button type="button" class="btn" data-g="next" ${gv.canNext ? "" : "disabled"}>${ico("next")} Weiter</button></div>`
+        <button type="button" class="btn" data-g="next" ${gv.canNext ? "" : "disabled"}>${ico("next")} ${esc(gv.vm.presentation.next_label ?? "Weiter")}</button></div>`
       + extraActions(st, gv));
 
     setHTML($("#g-co"), gv.checkout ? `<div class="checkout"><small>${esc(gv.checkoutLabel)}</small><b>${esc(gv.checkout)}</b></div>` : "");
+    const scorecard = golfScorecard(gv.vm.presentation, gv.players.map((player) => player.name));
+    $("#g-scorecard").hidden = !scorecard;
+    setHTML($("#g-scorecard"), scorecard);
     $("#g-hint").textContent = keyText || (currentDarts(st).length && canCorrectPosition(st)
       ? "Korrigieren: Dart antippen, dann richtiges Feld – oder Pfeiltasten und Enter."
       : canEnterDarts(st) ? "Eingabe: Feld im Board antippen oder Tastatur (z. B. T20, D16, B, M)." : "");
