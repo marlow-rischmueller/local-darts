@@ -739,3 +739,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Flake-Fix Runde 1 `b43c0f0` (Node 641, Edge 3×9/9). Review 2 läuft (letzte Runde).
 - **E-144 Kontosperre:** Edge-Browsertests gesperrt (`LOCALDARTS_ALLOW_CHROMIUM`), globale Regeln + Hook angelegt. Laufend: BT1 Firefox-Harness
   (Codex). Branch `fix/neu2-flake` verworfen (Nutzer: Doppeleingabe unrealistisch), bleibt ungemergt.
+- BT1 Firefox-Harness Codex gestartet 18:45 (`feature/bt1-firefox`, Prompt `.local/prompts/bt1-impl-1.md`).
