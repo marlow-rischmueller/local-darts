@@ -4,7 +4,7 @@ from .base import ModeSpec, Rules
 from . import (
     around_the_clock, bingo, bobs_27, bull_off, catch_40, checkout_training, count_up, cricket, fixed_checkout,
     fruit_samurai, golf, gotcha, halve_it, highscore, killer, monster_hunt, round_the_world, segment_training, shanghai,
-    target_training, x01,
+    space_defense, target_training, treasure_hunt, x01,
 )
 
 DEFAULT_MODE = x01.SPEC.rules_version
@@ -40,6 +40,8 @@ _MODES = {
         fruit_samurai.SPEC,
         bingo.SPEC,
         golf.SPEC,
+        treasure_hunt.SPEC,
+        space_defense.SPEC,
         bull_off.SPEC,
     )
 }
