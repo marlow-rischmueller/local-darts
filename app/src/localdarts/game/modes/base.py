@@ -189,7 +189,7 @@ class ModeSpec:
     slots_per_visit: int = SLOTS_PER_VISIT
     # F3.11 C: Höchstzahl Spieler ohne Teams; Teams, Bots und Ghosts haben eigene Grenzen (MatchConfig).
     max_players: int = 4
-    correction_ring: Callable[[DartView], int] | None = None
+    correction_ring: Callable[[MatchConfig, DartView], int] | None = None
 
     def defaults(self) -> dict:
         return {field.name: _wire(field.default) for field in self.fields}

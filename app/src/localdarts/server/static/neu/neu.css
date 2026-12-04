@@ -194,7 +194,27 @@ td.best { font-weight: 700; color: var(--ok); }
 .golf-scorecard :is(th, td) { padding: 4px 1px; }
 .golf-scorecard th:first-child { width: 26%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .golf-scorecard table + table { margin-top: 8px; }
-#view.game:has(.bingo-grid, .golf-scorecard, .dart-feedback) { overflow-y: auto; }
+.fleet-boards { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.fleet-board[data-fleet] { flex: 1 1 96px; min-width: 0; max-width: clamp(120px, 20vw, 224px); margin: 0; text-align: center; overflow-wrap: anywhere; }
+.fleet-board[data-fleet] svg { width: 100%; display: block; }
+.fleet-board figcaption small { display: block; color: var(--dim); }
+.fleet-sunk { margin: 0; text-align: center; }
+.fleet-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; padding: 0; margin: 0; list-style: none; }
+.fleet-legend li { display: flex; align-items: center; gap: 6px; }
+.fleet-legend li::before { content: ""; width: .75em; height: .75em; border: 2px solid transparent; border-radius: 2px; }
+.fleet-legend [data-fleet-key="water"]::before { background: #2171cc; }
+.fleet-legend :is([data-fleet-key="hit"], [data-fleet-key="sunk"])::before { background: #c8383d; }
+.fleet-legend [data-fleet-key="sunk"]::before { border-color: #f9dedc; }
+.fleet-legend [data-fleet-key="revealed"]::before { border: 2px dashed #ff7779; }
+.fleet-legend [data-fleet-key="sighted"]::before { border-color: #f1c768; }
+.fleet-board [data-field] { fill: #343a40; }
+.fleet-board [data-field^="T"], .fleet-board [data-field^="D"] { fill: #24292e; }
+.fleet-board [data-fleet-status="water"] { fill: #2171cc; }
+.fleet-board :is([data-fleet-status="hit"], [data-fleet-status="sunk"]) { fill: #c8383d; }
+.fleet-board [data-fleet-status="sunk"] { stroke: #f9dedc; stroke-width: 2; }
+.fleet-board [data-fleet-status="revealed"] { fill: none; stroke: #ff7779; stroke-width: 3; stroke-dasharray: 4 3; }
+.fleet-board [data-fleet-status="sighted"] { fill: none; stroke: #f1c768; stroke-width: 3; }
+#view.game:has(.bingo-grid, .golf-scorecard, .dart-feedback, .fleet-board) { overflow-y: auto; }
 .p-legs .tag { font-size: clamp(.8rem, 4cqw, 1rem); }
 .player[aria-current="true"] { background: var(--accent-tint); border-color: var(--accent); }
 .player[aria-current="true"] .p-score { font-size: clamp(2.8rem, 24cqw, 7rem); }

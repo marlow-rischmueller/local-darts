@@ -185,7 +185,8 @@ class GameState:
                     )
                     if self.finished and not self.aborted and self.scoreboard.reopen_on_correction and not dart.removed:
                         ring = self.config.spec.correction_ring
-                        if segment != dart.segment or (ring is not None and ring(edited) != ring(dart)):
+                        if (segment != dart.segment
+                                or ring is not None and ring(self.config, edited) != ring(self.config, dart)):
                             # Die letzte Aufnahme erneut bestätigen; die Wurfhistorie bleibt erhalten.
                             self.current.closed = False
                     visit.darts[index] = edited

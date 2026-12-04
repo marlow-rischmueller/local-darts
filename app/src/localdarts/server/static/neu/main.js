@@ -8,7 +8,7 @@ import {
 } from "./model.js";
 import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
-import { golfScorecard, resultCorrection } from "./arcade.js";
+import { battleshipBoards, battleshipLegend, golfScorecard, resultCorrection } from "./arcade.js";
 import {
   $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage, fieldControl, handicapInput, updateHandicapLabel, uuid,
 } from "./ui.js";
@@ -356,7 +356,7 @@ function setupAction(act, node) {
 /* Sieg -------------------------------------------------------------------------------------------------------- */
 async function renderWin(id) {
   setHTML(view, `<section class="win"><p class="dim">Lade Ergebnis …</p></section>`);
-  const [st, stats, cfg, , tour] = await Promise.all([api("GET", `/api/matches/${encodeURIComponent(id)}`),
+  const [st, stats, cfg, , tour] = await Promise.all([api("GET", `/api/matches/${encodeURIComponent(id)}?include_session=true`),
     api("GET", `/api/matches/${encodeURIComponent(id)}/stats`), api("GET", `/api/matches/${encodeURIComponent(id)}/config`), loadModes(),
     api("GET", `/api/tournaments/by-match/${encodeURIComponent(id)}`)]);
   const tournamentId = tour.code === 200 ? tour.data?.tournament_id ?? null : null;
@@ -380,6 +380,7 @@ async function renderWin(id) {
   const ended = state.status === "BEENDET";
   const aborted = state.status === "ABGEBROCHEN";
   const cooperative = state.presentation?.cooperative;
+  const battleship = state.presentation?.battleship;
   const title = aborted ? "Spiel abgebrochen" : !ended ? "Spiel läuft noch" : cooperative?.outcome ?? (w.draw ? "Unentschieden" : w.winner);
   setHTML(view, `<section class="win" aria-labelledby="wn" data-match="${esc(id)}">${ended && !w.draw ? `<div class="check">${ico("check")}</div><div class="kicker">Gewinner</div>` : ""}
     <h1 class="name" id="wn" tabindex="-1">${esc(title ?? "")}</h1>
@@ -390,6 +391,8 @@ async function renderWin(id) {
       : cooperative ? `<p class="cooperative-result co">${esc(cooperative.points)} Punkte · Runde ${esc(cooperative.round)} · ${esc(cooperative.lives)} Leben</p>`
       : finalTable(state, mode)}
     ${golfScorecard(state.presentation, state.player_order ?? Object.keys(state.scores))}
+    ${battleship?.darts_to_sink ? `<p class="co">Flotte in ${esc(battleship.darts_to_sink)} Darts versenkt</p>` : ""}
+    ${battleship ? battleshipLegend(battleship.fleets) + battleshipBoards(battleship.fleets) : ""}
     ${resultCorrection(state)}
     <div class="acts">${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${S.rematch && ended ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
