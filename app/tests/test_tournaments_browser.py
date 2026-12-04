@@ -1,10 +1,10 @@
-"""Ein K.-o. mit vier Teilnehmern über die Produktnavigation in Edge."""
+"""Ein K.-o. mit vier Teilnehmern über die Produktnavigation in Firefox."""
 
 import httpx
 
 from test_profiles import finish
 from test_tournaments import FINISH_VISITS
-from test_ui_flows import edge, page, pytestmark, server  # noqa: F401
+from test_ui_flows import pytestmark, server  # noqa: F401
 
 
 def test_four_participants_play_through_to_tournament_winner(page, server):

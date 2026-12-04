@@ -1,4 +1,4 @@
-"""U-Neu Teil 3: Kamera-Ausbullen, Bestätigungsmodus und Service in der neuen Oberfläche (Edge, CDP, simulierte Würfe)."""
+"""U-Neu Teil 3: Kamera-Ausbullen, Bestätigungsmodus und Service in der neuen Oberfläche (Firefox, BiDi, simulierte Würfe)."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 from test_neu_browser import board_click, no_errors, open_neu
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

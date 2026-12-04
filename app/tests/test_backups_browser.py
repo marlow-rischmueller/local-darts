@@ -1,7 +1,7 @@
-"""Backup-Anzeige in Edge mit temporärem Server und simulierter Fehlermeldung."""
+"""Backup-Anzeige in Firefox mit temporärem Server und simulierter Fehlermeldung."""
 import pytest
 
-from test_ui_flows import edge, page, server  # noqa: F401
+from test_ui_flows import server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

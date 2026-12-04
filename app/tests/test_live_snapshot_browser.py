@@ -1,10 +1,10 @@
-"""P1.2c: JPEG-Kacheln und Viewport-Matrix in Edge, mit flüchtigen Testbildern."""
+"""P1.2c: JPEG-Kacheln und Viewport-Matrix in Firefox, mit flüchtigen Testbildern."""
 import json
 
 import pytest
 
 from test_camera_status_browser import _deliver, _open
-from test_ui_flows import edge, page, server  # noqa: F401 - fixtures
+from test_ui_flows import server  # noqa: F401 - fixtures
 from test_viewport_matrix_browser import VIEWPORTS, viewport
 
 pytestmark = pytest.mark.browser

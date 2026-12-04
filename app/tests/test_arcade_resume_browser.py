@@ -5,7 +5,7 @@ import pytest
 from test_a2_arcade_browser import advance, create, portrait
 from test_bingo_golf_browser import record
 from test_neu_browser import no_errors
-from test_ui_flows import edge, page, start_server, stop  # noqa: F401
+from test_ui_flows import start_server, stop  # noqa: F401
 
 
 @pytest.mark.browser

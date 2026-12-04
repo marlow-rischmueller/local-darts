@@ -1,4 +1,4 @@
-﻿"""U-Neu Teil 4: Lücken der neuen Oberfläche (Edge, CDP, simulierte Daten, keine Kamera/Hardware)."""
+﻿"""U-Neu Teil 4: Lücken der neuen Oberfläche (Firefox, BiDi, simulierte Daten, keine Kamera/Hardware)."""
 from __future__ import annotations
 
 import base64
@@ -11,7 +11,7 @@ import pytest
 
 from test_neu3_browser import add_guests, live, start_camera_bull_off, throw  # noqa: F401
 from test_neu_browser import no_errors, open_neu, profiles, start_x01
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
