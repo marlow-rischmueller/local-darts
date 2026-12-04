@@ -40,7 +40,7 @@ def start(page, server, position=TIP, segment="T20", size=(1280, 720), extra=())
             "segment": seg, "position": list(pos), "source": "MANUELL",
         })
         assert r["status"] == "ACCEPTED", r
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelector('.game-marker[data-dart-id]') !== null", "Marker sichtbar")
     page.js("document.querySelector('#board-host svg.dartboard').scrollIntoView({block: 'center'})")
     settle_layout(page)
@@ -330,7 +330,7 @@ def test_tap_within_old_radius_only_selects(page, server):
 def test_touch_action_only_while_markers_are_draggable(page, server):
     st = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})
     mid = st["match_id"]
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelector('#board-host svg.dartboard') !== null && document.querySelectorAll('.card').length === 2")
     touch = "getComputedStyle(document.querySelector('#board-host svg.dartboard')).touchAction"
     assert page.js(touch) == "auto", "ohne ziehbare Marker normales Scrollen"

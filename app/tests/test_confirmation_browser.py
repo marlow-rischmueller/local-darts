@@ -38,7 +38,7 @@ def start(page, server, size=(1280, 720)):
         "type": "record_dart", "command_id": "pk19a-1", "visit_id": st["current_visit_id"],
         "segment": "T20", "position": TIP, "source": "MANUELL"})
     assert r["status"] == "ACCEPTED", r
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelector('.game-marker[data-dart-id]') !== null", "Marker sichtbar")
     return mid
 

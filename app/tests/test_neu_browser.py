@@ -1,4 +1,4 @@
-"""U-Neu (E-137): neue Oberfläche unter /neu in echtem Edge (CDP, ohne Kamera, manueller Betrieb)."""
+"""Neue Oberfläche unter / und /neu in echtem Edge (CDP, ohne Kamera, manueller Betrieb)."""
 from __future__ import annotations
 
 import json
@@ -83,6 +83,28 @@ def start_x01(page, server, legs=1):
     page.click("[data-act=start]")
     page.wait("location.hash.startsWith('#/spiel/') && !!document.querySelector('#g .player')", "Spiel offen")
     return page.js("location.hash.split('/')[2]")
+
+
+def test_default_ui_can_switch_to_fallback_and_back(page, server):
+    page.goto(f"{server}/")
+    page.wait("location.pathname === '/' && location.hash === '#/start' && !!document.querySelector('[data-mode=x01]')")
+    page.click('a[href="#/system"]')
+    fallback = '[data-system] a[href="/alt"]'
+    page.wait(f"document.querySelector({fallback!r})?.textContent === 'Alte Oberfläche (Fallback)'")
+    page.click(fallback)
+    new_ui = '#overview a[href="/"]'
+    page.wait(f"location.pathname === '/alt' && document.querySelector({new_ui!r})?.textContent === 'Neue Oberfläche'")
+    page.click(new_ui)
+    page.wait("location.pathname === '/' && location.hash === '#/start' && !!document.querySelector('[data-mode=x01]')")
+
+
+def test_neu_bookmark_opens_match(page, server):
+    mid = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})["match_id"]
+    hash_ = f"#/spiel/{mid}"
+    open_neu(page, server, hash_)
+    page.wait("!!document.querySelector('#g-board') && document.querySelector('main').textContent.includes('Anna')")
+    assert page.js("location.pathname") == "/neu"
+    assert page.js("location.hash") == hash_
 
 
 def test_router_back_and_addresses(page, server):

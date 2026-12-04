@@ -5,7 +5,7 @@ from test_ui_flows import call, edge, page, pytestmark, server, start_server, st
 
 
 def open_bull_off_setup(page, server, names):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     page.click("#new-game")
     page.wait("!document.querySelector('#start').hidden")
     for slot, name in enumerate(names, 1):
@@ -108,7 +108,7 @@ def test_bull_off_cancel_keeps_the_form_order(page, server):
 
 
 def test_overview_opens_setup_and_lists_server_modes(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     page.wait("!document.querySelector('#overview').hidden")
     assert page.js("document.querySelector('#start').hidden")
     modes = call(server, "GET", "/api/modes")["modes"]
@@ -126,7 +126,7 @@ def test_overview_opens_setup_and_lists_server_modes(page, server):
 
 
 def test_party_previews_keep_start_and_profile_controls_independent(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     for mode in ("shanghai", "halve-it", "bermuda"):
         button = f"#overview-modes button[data-mode='{mode}-v1']"
         page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{button}\")?.textContent ?? '')")
@@ -157,7 +157,7 @@ def test_party_previews_keep_start_and_profile_controls_independent(page, server
 
 
 def test_killer_gotcha_elimination_have_independent_setup_controls(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     for mode in ("killer", "gotcha", "elimination"):
         button = f"#overview-modes button[data-mode='{mode}-v1']"
         page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{button}\")?.textContent ?? '')")
@@ -190,7 +190,7 @@ def test_killer_gotcha_elimination_have_independent_setup_controls(page, server)
 
 
 def test_exercise_previews_keep_form_groups_and_options_independent(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     target_mode = "#overview-modes button[data-mode='target-training-v1']"
     page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{target_mode}\")?.textContent ?? '')")
     page.click(target_mode)
@@ -222,7 +222,7 @@ def test_exercise_previews_keep_form_groups_and_options_independent(page, server
 
 
 def test_training_previews_hide_unsupported_lineup_and_start_with_selected_options(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     for mode in ("around-the-clock", "bobs-27", "segment-training"):
         button = f"#overview-modes button[data-mode='{mode}-v1']"
         page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{button}\")?.textContent ?? '')")
@@ -240,7 +240,7 @@ def test_training_previews_hide_unsupported_lineup_and_start_with_selected_optio
 
 
 def test_arcade_previews_draw_objects_and_show_dart_effects(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     for mode in ("monster-hunt", "fruit-samurai"):
         button = f"#overview-modes button[data-mode='{mode}-v1']"
         page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{button}\")?.textContent ?? '')")
@@ -268,7 +268,7 @@ def test_arcade_previews_draw_objects_and_show_dart_effects(page, server):
 
 
 def test_monster_preview_draws_target_and_moves_to_the_next_after_a_hit(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     button = "#overview-modes button[data-mode='monster-hunt-v1']"
     page.wait(f"!!document.querySelector(\"{button}\")")
     page.click(button)
@@ -288,7 +288,7 @@ def test_monster_preview_draws_target_and_moves_to_the_next_after_a_hit(page, se
 
 
 def test_bull_choices_keep_separate_radio_selections_on_mode_switch(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     page.wait("!!document.querySelector(\"#overview-modes button[data-mode='around-the-clock-v1']\")")
     page.click("#overview-modes button[data-mode='around-the-clock-v1']")
     clock = "#start-around-the-clock-options input[type=radio]"
@@ -307,7 +307,7 @@ def test_bull_choices_keep_separate_radio_selections_on_mode_switch(page, server
 
 
 def test_round_the_world_bull_radio_is_unique_by_mode_and_field(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     world_mode = "#overview-modes button[data-mode='round-the-world-v1']"
     page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{world_mode}\")?.textContent ?? '')")
     page.click(world_mode)
@@ -330,7 +330,7 @@ def test_round_the_world_bull_radio_is_unique_by_mode_and_field(page, server):
 
 
 def test_checkout_previews_share_attempt_option_and_render_hint(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     for mode in ("checkout-121", "random-checkout", "finish-170"):
         button = f"#overview-modes button[data-mode='{mode}-v1']"
         page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{button}\")?.textContent ?? '')")
@@ -350,7 +350,7 @@ def test_checkout_previews_share_attempt_option_and_render_hint(page, server):
 
 
 def test_cricket_modes_have_unique_radio_buttons_and_keep_round_options(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     standard = "#overview-modes button[data-mode='cricket-standard-v1']"
     page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{standard}\")?.textContent ?? '')")
     page.click(standard)
@@ -389,7 +389,7 @@ def test_cricket_modes_have_unique_radio_buttons_and_keep_round_options(page, se
 
 
 def test_random_and_hidden_cricket_keep_separate_bull_controls_and_render_hidden_targets(page, server):
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     random_mode = "#overview-modes button[data-mode='cricket-random-v1']"
     page.wait(f"(t => t.length > 0 && !t.includes('Vorschau'))(document.querySelector(\"{random_mode}\")?.textContent ?? '')")
     page.click(random_mode)
@@ -425,7 +425,7 @@ def test_random_and_hidden_cricket_keep_separate_bull_controls_and_render_hidden
 def test_shutdown_sheet_cancel_then_exit(page, tmp_path):
     proc, base = start_server(tmp_path / "data")
     try:
-        page.goto(base + "/")
+        page.goto(base + "/alt")
         page.click("#overview-shutdown")
         page.wait("document.querySelector('#shutdown-dialog').open")
         assert "bleibt gespeichert" in page.js("document.querySelector('#shutdown-dialog').textContent")
@@ -452,7 +452,7 @@ def test_calibration_explains_units_and_limits(page, server):
         } },
       })) : request(url, init);
     """)
-    page.goto(server + "/")
+    page.goto(server + "/alt")
     page.wait("document.querySelector('#overview-calibration-status').dataset.tone === 'ok'")
     page.click("#overview-calibration")
     page.wait("document.querySelector('#calibration-quality').innerText.includes('0,6 mm')")
@@ -465,7 +465,7 @@ def test_calibration_explains_units_and_limits(page, server):
 
 def test_game_menu_service_and_tappable_turn_details(page, server):
     match = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})
-    page.goto(f"{server}/?match={match['match_id']}")
+    page.goto(f"{server}/alt?match={match['match_id']}")
     page.wait("document.querySelector('#turn-instruction')?.innerText.includes('Dart 1')")
     assert not page.js("document.querySelector('#turn-instruction').innerText.includes('Aufnahme')")
     assert page.js("document.querySelector('#game-details').hidden")
@@ -484,6 +484,6 @@ def test_game_menu_service_and_tappable_turn_details(page, server):
     page.click("#confirm-panel > summary")
     page.click("#confirm-mode")
     page.wait("!document.querySelector('#confirm-body').hidden")
-    page.goto(f"{server}/?match={match['match_id']}")
+    page.goto(f"{server}/alt?match={match['match_id']}")
     page.wait("""!document.querySelector('#game-details').hidden &&
                  document.querySelector('#confirm-panel').open && document.querySelector('#confirm-mode').checked""")

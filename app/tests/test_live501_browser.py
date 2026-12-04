@@ -18,7 +18,7 @@ def test_board_mouse_correction_reset_remove_restore_and_manual_add(page, server
         "visit_id": start["current_visit_id"], "segment": "S20",
         "position": [2.0, 130.0], "uncertain": True,
     })
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelector('.game-marker') !== null", "real SVG marker")
     page.js("document.querySelector('.game-marker').dispatchEvent(new MouseEvent('click', {bubbles:true}))")
     page.wait("!document.getElementById('remove-dart').hidden", "marker selected")
