@@ -467,16 +467,21 @@ def test_busy_notice_disappears_after_the_correction_finished(page, server):
     """Review 2 NIEDRIG-1: Die Wartemeldung bleibt nach Abschluss der Korrektur nicht stehen."""
     start(page, server)
     page.js("""(() => { const f = window.fetch; window.fetch = async (...a) => {
+      const response = await f(...a);
       if (String(a[1] && a[1].body).includes('correct_dart')) {
-        await new Promise((resolve) => { window.__sendCorrection = resolve; });
+        await new Promise((resolve) => { window.__releaseCorrection = resolve; });
       }
-      return f(...a); }; })()""")
+      return response; }; })()""")
     a, b = drag(page, TIP, [0.0, -60.0])
-    page.wait("typeof window.__sendCorrection === 'function'", "Korrektur wartet auf Versand")
-    mouse(page, "mousePressed", a, pressed=True)  # zweiter Griff während die erste Korrektur noch läuft
-    mouse(page, "mouseReleased", a)
+    page.wait("window.__posts.length === 1 && typeof window.__releaseCorrection === 'function'",
+              "Korrektur angekommen, Antwort ausstehend")
+    moved = client_of(page, [0.0, -60.0])
+    page.wait("document.querySelector('.game-marker .position-point') && Math.abs(Number(document.querySelector('.game-marker .position-point').getAttribute('cy')) - 60) < 2",
+              "Marker an der gespeicherten Position")
+    mouse(page, "mousePressed", moved, pressed=True)  # zweiter Griff während die Antwort noch aussteht
+    mouse(page, "mouseReleased", moved)
     page.wait("document.getElementById('notice').textContent.includes('noch gespeichert')", "Wartemeldung sichtbar")
-    page.js("window.__sendCorrection()")
+    page.js("window.__releaseCorrection()")
     page.wait(f"{IDLE}", "Korrektur abgeschlossen")
     page.wait("!document.getElementById('notice').textContent.includes('noch gespeichert')", "Wartemeldung entfernt")
     assert len(corrections(page)) == 1
@@ -828,21 +833,40 @@ def test_r5_15_double_click_on_target_corrects_once_and_does_not_reselect(page, 
     a = client_of(page, FAR)
     page.js(f"""(() => {{
       let presses = 0;
+      let firstPress;
       document.addEventListener('pointerdown', () => {{
-        if (++presses !== 2) return;
+        if (++presses === 1) {{ firstPress = performance.now(); return; }}
         const marker = document.querySelector('.game-marker .position-point');
         window.__beforeSecondPress = {{
+          elapsed: performance.now() - firstPress,
           corrected: window.__posts.length === 1 && {IDLE},
           markerAtTarget: !!marker && Math.abs(Number(marker.getAttribute('cy')) - 134) < 2,
           selected: document.querySelector('.slot.selected') !== null,
         }};
       }}, true);
-      document.addEventListener('dblclick', (event) => {{ window.__doubleClicked = event.isTrusted; }}, true);
+      // Firefox setzt die Klickzählung bei jedem BiDi-Aktionsaufruf zurück.
+      // Für den zustandsabhängigen zweiten Aufruf wird die Klickzahl explizit
+      // vorgegeben, entsprechend dem früheren CDP-clickCount=2.
+      // Der folgende Test prüft zusätzlich den nativen, vertrauenswürdigen Doppelklick.
+      for (const type of ['mousedown', 'mouseup', 'click']) {{
+        document.addEventListener(type, (event) => {{
+          if (presses === 2) Object.defineProperty(event, 'detail', {{value: 2}});
+          if (type === 'click' && presses === 2) window.__secondClickDetail = event.detail;
+        }}, true);
+      }}
     }})()""")
-    page.double_click_at(*a, pause_ms=450)
+    mouse_press(page, a)
+    mouse_release(page, a)
+    page.wait(f"window.__posts.length === 1 && {IDLE} && "
+              "document.querySelector('.game-marker .position-point') && "
+              "Math.abs(Number(document.querySelector('.game-marker .position-point').getAttribute('cy')) - 134) < 2",
+              "Korrektur angekommen und Marker am Ziel", timeout=0.5)
+    mouse_press(page, a)
+    mouse_release(page, a)
     idle_after(page)
-    assert page.js("window.__doubleClicked") is True
+    assert page.js("window.__secondClickDetail") == 2
     before = page.js("window.__beforeSecondPress")
+    assert before["elapsed"] < 640, before  # Firefox-CLICK_INTERVAL
     assert before["corrected"] and before["markerAtTarget"], before
     assert len(corrections(page)) == 1 and len(posts(page)) == 1, posts(page)
     assert page.js("document.querySelector('.slot.selected') !== null") == before["selected"]
