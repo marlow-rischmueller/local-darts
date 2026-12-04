@@ -1,12 +1,11 @@
 """Backup-Anzeige in Firefox mit temporärem Server und simulierter Fehlermeldung."""
 import pytest
 
-from test_ui_flows import server  # noqa: F401
-
 pytestmark = pytest.mark.browser
 
 
-def test_backup_dialog_shows_generation_restore_hint_and_warning(page, server, tmp_path):
+def test_backup_dialog_shows_generation_restore_hint_and_warning(page, server_instance):
+    server, data_dir = server_instance
     page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
       const realFetch = window.fetch;
       window.fetch = (url, ...args) => url === '/api/health'
@@ -20,6 +19,6 @@ def test_backup_dialog_shows_generation_restore_hint_and_warning(page, server, t
     assert page.js("document.querySelector('#backups-dialog').open") is True
     command = page.js("document.querySelector('#backups-dialog code').textContent")
     assert "python -m localdarts.storage.restore" in command
-    assert f"--data-dir '{(tmp_path / 'data').resolve()}'" in command
+    assert f"--data-dir '{data_dir.resolve()}'" in command
     page.js("document.querySelector('#backups-close').click()")
     assert page.js("document.querySelector('#backups-dialog').open") is False
