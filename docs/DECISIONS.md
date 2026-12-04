@@ -957,3 +957,15 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   Segment, Teile auf den Ringen), Experte (wie Schwer ohne Hilfen). Golf zunächst wie Entwurf; Nutzer testet, ggf. golfnähere Variante später.
 - Umsetzung als neue Modi (Klasse kritisch: Spielzustand) über Codex, Pakete A1 Bingo+Golf, A2 Schatzsuche+Weltraum, A3 Schiffe; je Paket
   Tests zuerst, unabhängiges Review, max. zwei Runden. Status „Vorschau“ bis zum Nutzertest; Regelblätter je Modus nach Muster `monster-hunt.md`.
+
+## E-143 Umschalten, Autostart, neue Pakete (04.12.2026, Nutzer)
+- **Umschalten vor HW3:** `/` zeigt die neue Oberfläche (bisher `/neu`), damit HW3 sie gleich mittestet. Die alte Oberfläche bleibt als
+  **Fallback** unter `/alt` erhalten (nicht löschen); `/neu` bleibt als Alias gültig. Vorrang vor A1-Review, Fertigstellung vor 19:00.
+- **Autostart verworfen:** Start per Desktop-Symbol (`tools/Install-Verknuepfung.ps1`, Ziel Desktop) genügt (bestätigt E-134).
+- **Restordner:** Löschfreigabe für zurückgebliebene Worktree-/Tempordner nach Merge (auch künftig). Ordner mit gesperrtem
+  `.pytest_cache` aus der Codex-Sandbox lassen sich ohne Adminrechte nicht löschen → bleiben, Liste in `BEREINIGUNG.md`.
+- **Neue Pakete nach den Arcade-Modi (A1–A3):** S1 **Selbsttest beim Start** (Kameras, Kalibrierung, Speicherplatz, Sicherung; Ampel mit
+  Klartext auf der Startseite); R1 **Revanche nach Spielende** (ein Tipp: gleiche Aufstellung und Optionen, Anwurf gewechselt; optional per
+  Ansage angeboten); N1 **Sicherung auf das Netzlaufwerk nur per Klick** in der Oberfläche (Laufwerk nicht immer verfügbar: vorher prüfen,
+  klare Meldung; auf Z: nur neue Dateien/Ordner anlegen, nie ändern, überschreiben, verschieben oder löschen).
+- Nicht übernommen (vorerst): Turnier-Autopilot, Kalibrier-Drift-Warnung, Ruhemodus, Wochenrückblick, automatische Netzlaufwerk-Sicherung.
