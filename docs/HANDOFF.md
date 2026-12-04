@@ -733,3 +733,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   angenommen, Merge `bcc28b2`. Gezielt nach Merge: 186 bestanden/4 Skip (Backup, Netz, System-Browser, Selftest), Node 631/631. Restrisiken
   (Junction-TOCTOU, Ordneranlage nach Probe-Timeout, fsync nach Marker) im Code kommentiert. Echtlauf auf Z: nur durch Nutzerklick.
   **F3.13 vollständig.** Nächstes: HW3 (nach „HW3 bereit“), danach Golf-Feedback, ggf. volle Suite nach N1 außerhalb HW3.
+- Verifikation `bcc28b2`: App 3686/6 Skip/1 rot (`test_neu2_browser.py::test_cricket_setup_marks_and_win` Zeitüberschreitung Dart 2, bekannter Volllast-Flake, Datei allein 9/9) (`.local/verify-n1/`). Offen: Flake-Ursache nach HW3 an Codex. Warten auf „HW3 bereit“.
