@@ -8,6 +8,7 @@ import {
 } from "./model.js";
 import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
+import { golfScorecard } from "./arcade.js";
 import {
   $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage, fieldControl, handicapInput, updateHandicapLabel, uuid,
 } from "./ui.js";
@@ -386,6 +387,7 @@ async function renderWin(id) {
     ${kpis}
     ${x01 ? `<p class="others">${w.others.map((o) => `${esc(o.name)}: noch ${esc(o.score)}`).join(" · ")}</p>`
       : finalTable(state, mode)}
+    ${golfScorecard(state.presentation, state.player_order ?? Object.keys(state.scores))}
     <div class="acts">${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${S.rematch && ended ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}

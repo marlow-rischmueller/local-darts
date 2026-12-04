@@ -41,7 +41,7 @@ export const CATEGORIES = Object.freeze([
 const TRAINING = new Set(["checkout-121", "random-checkout", "finish-170", "checkout-training", "segment-training",
   "target-training", "around-the-clock", "bobs-27", "round-the-world", "catch-40"]);
 const PARTY = new Set(["count-up", "highscore", "shanghai", "halve-it", "bermuda", "killer", "gotcha", "elimination",
-  "monster-hunt", "fruit-samurai"]);
+  "monster-hunt", "fruit-samurai", "bingo", "golf"]);
 
 export function categoryOf(mode) {
   const id = mode?.form_id ?? "";
