@@ -65,6 +65,7 @@ class Backups:
         self.directory = data_dir / backup.BACKUP_DIR
         self.database = data_dir / backup.DB_NAME
         self.failed = False
+        self.last_verified_at: datetime | None = None
         self._known_defective: frozenset[Path] = frozenset()
         self._rotation_pending = False
         self._stop = threading.Event()
@@ -109,6 +110,9 @@ class Backups:
         with self._run_lock:
             self._tick(reason)
 
+    def _remember_verified(self, valid: tuple[backup.BackupInfo, ...]) -> None:
+        self.last_verified_at = valid[0].created_at if valid else None
+
     def run_now(self) -> backup.BackupResult:
         """F1: manuelle Sicherung. Gleiche Schritte wie ein fälliger Timer-Lauf (Bestand prüfen, create mit Platz- und
         Nebendateiprüfung und Verifikation, Rotation), nur ohne Fälligkeitsprüfung. Läuft schon ein Lauf: BackupBusy."""
@@ -119,7 +123,9 @@ class Backups:
             try:
                 listing = backup.list_backups(self.directory, cancelled=self._stop.is_set)
                 self._known_defective = frozenset(entry.path for entry in listing.defective)
+                self._remember_verified(listing.valid)
                 created = self.create(now, "manual")
+                self.last_verified_at = created.created_at
                 self._rotation_pending = True
                 self._rotate(now, listing.valid, created)
                 self._rotation_pending = False
@@ -145,6 +151,7 @@ class Backups:
             listing = backup.list_backups(self.directory, cancelled=self._stop.is_set)
             self._known_defective = frozenset(entry.path for entry in listing.defective)
             valid = listing.valid
+            self._remember_verified(valid)
 
             def changed() -> bool:
                 return not valid or backup.changed_since_backup(
@@ -154,6 +161,7 @@ class Backups:
             if backup.due_daily_backup(self.directory, now=now, changed_since_last=changed,
                                        known_valid=valid):
                 created = self.create(now, reason)
+                self.last_verified_at = created.created_at
                 self._rotation_pending = True
             if self._rotation_pending:
                 self._rotate(now, valid, created)

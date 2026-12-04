@@ -98,6 +98,31 @@ def test_default_ui_can_switch_to_fallback_and_back(page, server):
     page.wait("location.pathname === '/' && location.hash === '#/start' && !!document.querySelector('[data-mode=x01]')")
 
 
+@pytest.mark.parametrize("warning", [False, True])
+def test_systemcheck_on_start(page, server, warning):
+    checks = {key: {"tone": "ok", "text": "OK"}
+              for key in ("cameras", "calibration", "storage", "backup", "database")}
+    if warning:
+        checks["cameras"] = {"tone": "neutral", "text": "Erkennung nicht gestartet."}
+        checks["backup"] = {"tone": "warn", "text": "Sicherung ist älter als 7 Tage."}
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source=HOOKS + f"""
+        const realFetch = window.fetch.bind(window);
+        window.fetch = (url, ...args) => url === "/api/selftest"
+          ? Promise.resolve(new Response(JSON.stringify({json.dumps({"checks": checks})})))
+          : realFetch(url, ...args);
+    """)
+    page.goto(f"{server}/")
+    if warning:
+        page.wait("document.querySelector('#systemcheck')?.textContent.includes('älter als 7 Tage')")
+        assert page.js("document.querySelector('#systemcheck').textContent.includes('Erkennung nicht gestartet')")
+        page.click('#systemcheck a[href="#/system/sicherungen"]')
+        page.wait("document.querySelector('.tabs a[aria-current]')?.textContent === 'Sicherungen'")
+    else:
+        page.wait("document.querySelector('#systemcheck')?.textContent.trim() === 'System bereit'")
+        assert not page.js("document.querySelector('#systemcheck a')")
+    no_errors(page)
+
+
 def test_neu_bookmark_opens_match(page, server):
     mid = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})["match_id"]
     hash_ = f"#/spiel/{mid}"
