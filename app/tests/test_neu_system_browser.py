@@ -7,7 +7,7 @@ import json
 import pytest
 
 from test_neu_browser import no_errors, open_neu
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, edge, page, server, start_server, stop  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
@@ -63,6 +63,32 @@ def test_backup_now_creates_listed_generation(page, server):
     assert page.js("[...document.querySelectorAll('#backups li[data-backup]')].map((l) => l.dataset.backup)") ==         sorted((g["name"] for g in after), reverse=True)
     assert page.js("document.querySelector('#restore-cmd').textContent").strip()
     no_errors(page)
+
+
+def test_network_backup_on_click_and_status_after_reload(page, tmp_path, monkeypatch):
+    target = tmp_path / "netz-ziel"
+    monkeypatch.setenv("LOCALDARTS_NETWORK_BACKUP_DIR", str(target))
+    proc, base = start_server(tmp_path / "data")
+    try:
+        open_neu(page, base, "#/system/sicherungen", size=(390, 844), path="/")
+        page.wait("document.querySelectorAll('#backups li[data-backup]').length >= 1", "Liste geladen", timeout=20)
+        button = "[data-act=backup-network]"
+        assert page.js(f"document.querySelector('{button}')?.textContent.trim()") == "Auf Netzlaufwerk sichern"
+        assert not target.exists()
+        page.click(button)
+        page.wait("document.querySelector('#network-backup-msg').dataset.tone === 'bad'", "Fehlendes Ziel")
+        assert page.js("document.querySelector('#network-backup-msg').textContent") == "Netzlaufwerk nicht erreichbar"
+        assert page.js("document.querySelector('#backup-msg').textContent") == ""
+        target.mkdir()
+        page.click(button)
+        page.wait("document.querySelector('#network-backup-msg').dataset.tone === 'ok'", "Netzsicherung geprüft")
+        assert len(list(target.glob("*/FERTIG.sha256"))) == 1
+        page.cdp("Page.reload")
+        page.wait("document.querySelector('#network-backup-status')?.textContent.includes('Byte')", "Letzte Netzsicherung")
+        assert "Letzte Netzsicherung" in page.js("document.querySelector('#network-backup-status').textContent")
+        no_errors(page)
+    finally:
+        stop(proc)
 
 
 def test_cameras_read_only_with_system_cpu(page, server):

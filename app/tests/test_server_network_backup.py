@@ -1,0 +1,185 @@
+"""N1: Ausschließlich temporäre Ziele und synthetische Sicherungsgenerationen."""
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import timedelta
+from hashlib import sha256
+from pathlib import Path
+from threading import Event
+
+import pytest
+
+from localdarts.server.settings import Settings
+from localdarts.storage import backup
+from test_server_backups import Clock, generation, generations, settings, start  # noqa: F401
+from test_server_support import SAME
+
+NETWORK = "/api/backups/network"
+MARKER = "FERTIG.sha256"
+
+
+@pytest.fixture
+def configured(settings):
+    return replace(settings, network_backup_dir=settings.data_root / "netz-ziel")
+
+
+def snapshot(root):
+    return {p.relative_to(root).as_posix(): sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+            for p in root.rglob("*")}
+
+
+def assert_pathless(response, configured):
+    for path in (configured.data_root, configured.network_backup_dir, Path("Z:/LocalDartsSicherung")):
+        assert str(path).lower().replace("\\", "/") not in response.text.lower().replace("\\\\", "/")
+
+
+def test_target_setting(tmp_path, monkeypatch):
+    monkeypatch.delenv("LOCALDARTS_NETWORK_BACKUP_DIR", raising=False)
+    assert Settings(tmp_path).network_backup_dir == Path(r"Z:\LocalDartsSicherung")
+    target = tmp_path / "example"
+    monkeypatch.setenv("LOCALDARTS_NETWORK_BACKUP_DIR", str(target))
+    assert Settings(tmp_path).network_backup_dir == target
+
+
+def test_missing_target_and_same_origin(configured):
+    with start(configured, Clock()) as client:
+        generation(configured)
+        assert client.get(NETWORK).json() == {"last_network_backup": None}
+        assert client.post(NETWORK, json={}).status_code in (400, 403)
+        assert client.post(NETWORK, headers={**SAME, "Origin": "https://example.test"}, json={}).status_code == 403
+        response = client.post(NETWORK, headers=SAME, json={})
+        assert response.status_code == 503
+        assert response.json()["message"] == "Netzlaufwerk nicht erreichbar"
+        assert_pathless(response, configured)
+        assert not configured.network_backup_dir.exists()
+        assert client.get("/api/health").json()["backup_failed"] is False
+
+
+def test_latest_verified_generation_and_existing_target_untouched(configured):
+    target = configured.network_backup_dir
+    target.mkdir()
+    existing = target / "vorhanden"
+    existing.mkdir()
+    (existing / MARKER).write_bytes(b"vorhandene Daten")
+    before = snapshot(target)
+    clock = Clock()
+    with start(configured, clock) as client:
+        generation(configured)
+        assert snapshot(target) == before  # Start und Statusabfrage schreiben nichts ins Ziel.
+        clock.now += timedelta(minutes=1)
+        assert client.post("/api/backups/now", headers=SAME, json={}).status_code == 201
+        source = generation(configured, 2)
+        clock.now += timedelta(minutes=1)
+        assert client.post("/api/backups/now", headers=SAME, json={}).status_code == 201
+        (generation(configured, 3) / backup.DB_NAME).write_bytes(b"defekt")
+        response = client.post(NETWORK, headers=SAME, json={})
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert set(body) == {"created_at", "size_bytes"}
+        assert body["created_at"] == clock.now.isoformat()
+        assert_pathless(response, configured)
+        status = client.get(NETWORK)
+        assert_pathless(status, configured)
+        assert status.json() == {"last_network_backup": body}
+        copied, = set(target.iterdir()) - {existing}
+        assert copied.name == f"network-{clock.now:%Y%m%d-%H%M%S-%f}"
+        assert backup.verify_backup(copied / source.name).ok
+        hashes = {f"{source.name}/{rel}": digest for rel, digest in snapshot(source).items() if digest}
+        marker = copied / MARKER
+        assert marker.read_text(encoding="utf-8").splitlines() == [
+            f"{digest}  {rel}" for rel, digest in sorted(hashes.items())
+        ]
+        assert body["size_bytes"] == sum(p.stat().st_size for p in source.rglob("*") if p.is_file())
+        assert generations(configured)[1] == source
+        assert {"vorhanden": None, f"vorhanden/{MARKER}": snapshot(target)[f"vorhanden/{MARKER}"]} == before
+        before_collision = snapshot(target)
+        collision = client.post(NETWORK, headers=SAME, json={})
+        assert collision.status_code == 409
+        assert collision.json()["detail"] == "network_backup_exists"
+        assert_pathless(collision, configured)
+        assert snapshot(target) == before_collision
+        assert client.get(NETWORK).json() == {"last_network_backup": body}
+
+
+def test_read_only_target(configured, monkeypatch):
+    target = configured.network_backup_dir
+    target.mkdir()
+    mkdir = Path.mkdir
+
+    def deny_write(path, *args, **kwargs):
+        if path.parent == target:
+            raise PermissionError(f"schreibgeschützt: {path}")
+        return mkdir(path, *args, **kwargs)
+
+    with start(configured, Clock()) as client:
+        generation(configured)
+        monkeypatch.setattr(Path, "mkdir", deny_write)
+        response = client.post(NETWORK, headers=SAME, json={})
+        assert response.status_code == 503
+        assert response.json()["detail"] == "network_backup_failed"
+        assert_pathless(response, configured)
+        assert list(target.iterdir()) == []
+        assert client.get("/api/health").json()["backup_failed"] is False
+
+
+@pytest.mark.parametrize("fail", ["copy", "hash"])
+def test_partial_or_bad_copy_never_publishes_marker(configured, monkeypatch, fail):
+    from localdarts.storage import network_backup
+
+    target = configured.network_backup_dir
+    target.mkdir()
+    with start(configured, Clock()) as client:
+        generation(configured)
+        copy_file = network_backup._copy_file
+
+        def faulty_copy(source, destination, cancelled):
+            if source.name == backup.DB_NAME and fail == "copy":
+                with destination.open("xb") as file:
+                    file.write(b"unvollstaendig")
+                raise OSError(f"Kopie unterbrochen: {destination}")
+            if source.name == backup.DB_NAME and fail == "hash":
+                source = source.with_name(backup.MANIFEST_NAME)
+            return copy_file(source, destination, cancelled)
+
+        monkeypatch.setattr(network_backup, "_copy_file", faulty_copy)
+        response = client.post(NETWORK, headers=SAME, json={})
+        assert response.status_code == 503
+        assert response.json()["detail"] == ("network_backup_hash_failed" if fail == "hash"
+                                             else "network_backup_failed")
+        assert_pathless(response, configured)
+        partial, = target.iterdir()
+        assert list(partial.rglob(backup.DB_NAME))
+        assert not (partial / MARKER).exists()
+        assert client.get(NETWORK).json() == {"last_network_backup": None}
+        assert client.get("/api/health").json()["backup_failed"] is False
+
+
+def test_parallel_click_and_probe_timeout(configured, monkeypatch):
+    from localdarts.server import backups
+
+    configured.network_backup_dir.mkdir()
+    entered, release = Event(), Event()
+    plain_path = backups.plain_path
+
+    def slow_target(path):
+        if path == configured.network_backup_dir:
+            entered.set()
+            assert release.wait(10)
+        return plain_path(path)
+
+    with start(configured, Clock()) as client, ThreadPoolExecutor(max_workers=1) as executor:
+        generation(configured)
+        monkeypatch.setattr(backups, "plain_path", slow_target)
+        monkeypatch.setattr(backups, "_NETWORK_PROBE_TIMEOUT_S", 1)
+        request = executor.submit(client.post, NETWORK, headers=SAME, json={})
+        try:
+            assert entered.wait(5)
+            concurrent = client.post(NETWORK, headers=SAME, json={})
+            assert concurrent.status_code == 409
+            assert concurrent.json()["detail"] == "backup_running"
+            assert client.get("/api/health").json()["backup_failed"] is False
+            response = request.result(timeout=5)
+            assert response.status_code == 503
+            assert response.json()["message"] == "Netzlaufwerk nicht erreichbar"
+            assert list(configured.network_backup_dir.iterdir()) == []
+        finally:
+            release.set()
