@@ -57,15 +57,16 @@ export function gameStatus(state, vm, live, selection = null) {
   const flags = vm.actionFlags ?? [];
   const instruction = vm.turnInstruction ?? "";
   const takeout = /entfernen|Darts ziehen/.test(instruction);
+  const nextLabel = vm.presentation?.next_label ?? "Weiter";
   if (PLAIN.test(instruction) && !flags.length) return null;
   const warn = vm.presentation?.bull_off?.position_missing ? true : takeout ? false : Boolean(live?.reference_hint) || flags.length > 0 || /prüfen|gesperrt|ausgefallen/i.test(instruction);
   const bust = state.provisional_bust;
   return {
     tone: bust || warn ? "warn" : "info",
     text: PLAIN.test(instruction) ? flags[0] : instruction,
-    detail: [takeout ? "Danach ist der nächste Spieler dran. Board schon leer? „Weiter“ tippen." : "",
+    detail: [takeout ? `Danach ist der nächste Spieler dran. Board schon leer? „${nextLabel}“ tippen.` : "",
       ...(PLAIN.test(instruction) ? flags.slice(1) : flags)].filter(Boolean).join(" "),
-    action: takeout && !isBotTurn(state) ? { kind: "next", label: "Weiter" } : null,
+    action: takeout && !isBotTurn(state) ? { kind: "next", label: nextLabel } : null,
   };
 }
 
@@ -75,12 +76,15 @@ export function buildGameView(state, { live = null, config = null, stats = null,
   const display = vm.presentation ?? {};
   const players = vm.players.map((p) => {
     const row = stats?.[state.teams ? "teams" : "match"]?.[p.name];
-    const detail = display.legacy_stats ? "" : display.cards?.[p.name]?.detail ?? "";
+    const card = display.cards?.[p.name];
+    const detail = display.legacy_stats || card?.marked || card?.holes ? "" : card?.detail ?? "";
     // Cricket: Marks je Zahl als eigene Zeile statt Fließtext (gleiche Serverdaten).
     const marks = String(state.rules_version ?? "").startsWith("cricket") ? cricketMarks(detail) : null;
     return {
       ...p,
       marks,
+      bingo: card?.marked,
+      playoff: card?.playoff,
       detail: marks ? "" : detail,
       average: Number.isFinite(row?.average) ? row.average : null,
       darts: Number.isInteger(row?.darts) ? row.darts : null,
