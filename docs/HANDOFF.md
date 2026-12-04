@@ -723,3 +723,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - N1 Codex `01a2415e-bf24-7653-99f8-e34b4de7a480`: 5h-Limit 15:11 bis 17:15 (1 Commit `bb4f7e0` Tests, Rest uncommittet im Worktree n1x) → danach resume. Zwischenzeit: volle App-Suite auf `11bb37f`+ (`.local/verify-r1/`).
 - Verifikation `11bb37f`+: App 3649/6 Skip/1 rot (Flake Turnierseite noch nicht gerendert, einzeln grün; Wartebedingung ergänzt), Node 630/630 (`.local/verify-r1/`). Hauptlinie bereit für HW3.
 - N1 impl fortgesetzt (`bb4f7e0`..`8d5bb5d`; 158 Py/631 Node/6 Edge), Manager-Diff unauffällig (nur mkdir/`xb`). Review 1 läuft.
+- N1 Review 1 `01a241db-7c3e-7e50-9b76-1c8676877d12`: KEINE FREIGABE (Marker vor Inhalt sichtbar; Kopie ohne Zeitlimit blockiert POST/Sperre). Mittel: Quellhandle vs. Rotation; TOCTOU-Junctiontausch → Restrisiko (lokaler Angreifer nötig). Fix-Runde per resume.
