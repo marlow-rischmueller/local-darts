@@ -700,3 +700,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Vorschläge und MODE-008-Umsetzung (E-141); Löschfreigabe Restordner `.local/tmp-manager/`, `.local/worktrees/{uneu,f310c,d1p,d1pb,d2,d3,snd,elo,ms}`.
 - 04.12. Nutzer: **HW3 heute ca. 19:00** (Checkliste `.local/hw3/checkliste.html`). Arcade-Regelvorschläge zur Entscheidung:
   `.local/berichte/Arcade-Regelvorschlaege.html` (aus `docs/regeln/arcade-entwuerfe.md`); Nutzer entscheidet danach über Umsetzung.
+- 04.12. E-142: Arcade-Modi freigegeben. Laufend A1 Bingo+Golf Codex (`feature/a1-bingo-golf`, `.local/worktrees/a1`); danach A2 Schatzsuche+Weltraum, A3 Schiffe. HW3 19:00.
