@@ -2,7 +2,7 @@
    Die Spielansicht steckt in game.js. Buchung nur über die bestehenden Server-Schnittstellen. */
 import {
   parseRoute, routeHash, parentRoute, groupModes, modeTldr, modeTeaser, modeRules, modeSummary, fieldDefaults, bestOf,
-  entryLabel, lineupProblem, matchBody, entriesFromConfig, repeatBody, rematchBody, moveItem, startErrorText,
+  entryLabel, lineupProblem, matchBody, entriesFromConfig, repeatBody, moveItem, startErrorText,
   BOT_LEVELS, MAX_BOT_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
   GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder, bullOffView,
 } from "./model.js";
@@ -63,13 +63,14 @@ async function loadProfiles() {
 }
 
 /* Spiel anlegen: läuft noch ein Spiel, fragt ein Dialog, ob es beendet werden soll (wie bisherige Oberfläche). */
-async function createMatch(body, notice, { created = null } = {}) {
+async function createMatch(body, notice, { created = null, rematchId = null } = {}) {
   if (S.busy) return false;
   S.busy = true;
   notice("");
   try {
-    let r = await api("POST", "/api/matches", body);
-    while (r.code === 409 && r.data?.detail === "match_in_progress") {
+    const path = rematchId ? `/api/matches/${encodeURIComponent(rematchId)}/rematch` : "/api/matches";
+    let r = await api("POST", path, body);
+    while (!rematchId && r.code === 409 && r.data?.detail === "match_in_progress") {
       const list = r.data.matches.map((m) => m.players.map((n) => `${n} ${m.scores?.[n] ?? ""}`.trim()).join(", ")).join(" · ");
       const yes = await ask("Laufendes Spiel beenden?", `Es läuft noch ein Spiel (${list}). Beim Start eines neuen Spiels wird es beendet.`,
         "Neues Spiel starten", { danger: true });
@@ -82,7 +83,7 @@ async function createMatch(body, notice, { created = null } = {}) {
       location.hash = routeHash("spiel", body.match_id);
       return true;
     }
-    if (r.code === 201) {
+    if (r.code === 201 || (rematchId && r.code === 200)) {
       created?.(r.data.match_id);
       game.prime(r.data);
       location.hash = routeHash("spiel", r.data.match_id);
@@ -362,8 +363,8 @@ function setupAction(act, node) {
 /* Sieg -------------------------------------------------------------------------------------------------------- */
 async function renderWin(id) {
   setHTML(view, `<section class="win"><p class="dim">Lade Ergebnis …</p></section>`);
-  const [st, stats, cfg, , tour] = await Promise.all([api("GET", `/api/matches/${encodeURIComponent(id)}?include_session=true`),
-    api("GET", `/api/matches/${encodeURIComponent(id)}/stats`), api("GET", `/api/matches/${encodeURIComponent(id)}/config`), loadModes(),
+  const [st, stats, , tour] = await Promise.all([api("GET", `/api/matches/${encodeURIComponent(id)}?include_session=true`),
+    api("GET", `/api/matches/${encodeURIComponent(id)}/stats`), loadModes(),
     api("GET", `/api/tournaments/by-match/${encodeURIComponent(id)}`)]);
   const tournamentId = tour.code === 200 ? tour.data?.tournament_id ?? null : null;
   if (S.route.page !== "sieg" || S.route.id !== id) return;
@@ -377,7 +378,6 @@ async function renderWin(id) {
   if (bull) { renderBullResult(id, state, bull, tournamentId); return; }
   const w = winSummary(state, stats.data);
   const mode = modeByVersion(state.rules_version);
-  S.rematch = cfg.code === 200 && mode && !tournamentId ? rematchBody(mode, cfg.data) : null; // Turnierpartie: keine Revanche
   const x01 = state.rules_version === "x01-v1";
   const kpis = x01 && w.winner ? `<div class="kpis"><div class="kpi"><b>${de1(w.average)}</b><span>3-Dart-Average</span></div>
       <div class="kpi"><b>${w.highest ?? "–"}</b><span>Höchste Aufnahme</span></div>
@@ -401,7 +401,7 @@ async function renderWin(id) {
     ${battleship ? battleshipLegend(battleship.fleets) + battleshipBoards(battleship.fleets) : ""}
     ${resultCorrection(state)}
     <div class="acts">${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
-      ${S.rematch && ended ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
+      ${ended && tour.code === 200 && !tournamentId ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
       <a class="btn big" href="#/start">Neues Spiel</a></div>
     <p class="notice" id="win-notice" role="alert"></p>
@@ -496,8 +496,14 @@ document.addEventListener("click", async (event) => {
   if (S.route.page === "start" && act === "resume") return resumeMatch(node.dataset.id);
   if (S.route.page === "setup") return setupAction(act, node);
   if (S.route.page === "turnier") return tournaments.action(act, node);
-  if (S.route.page === "sieg" && act === "rematch" && S.rematch) {
-    return createMatch(S.rematch, (t) => { $("#win-notice").textContent = t; });
+  if (S.route.page === "sieg" && act === "rematch") {
+    const notice = $("#win-notice");
+    node.disabled = true;
+    try {
+      await createMatch({}, (t) => { notice.textContent = t; }, { rematchId: S.route.id });
+    } finally {
+      node.disabled = false;
+    }
   }
   if (S.route.page === "system") return system.action(act, node);
 });

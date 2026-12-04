@@ -29,9 +29,9 @@ class GameSession:
 
     @classmethod
     def start(cls, store: EventStore, config: MatchConfig, at: float, *,
-              tournament_match: TournamentMatch | None = None) -> GameSession:
+              tournament_match: TournamentMatch | None = None, test_mode: bool = False) -> GameSession:
         match = Match.start(config, at)
-        store.create_match(config, match.events, tournament_match=tournament_match)
+        store.create_match(config, match.events, tournament_match=tournament_match, test_mode=test_mode)
         return cls(store, match)
 
     @classmethod

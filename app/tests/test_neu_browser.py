@@ -20,10 +20,10 @@ HOOKS = """
 """
 
 
-def open_neu(page, server, hash_="#/start", size=(1080, 1920)):
+def open_neu(page, server, hash_="#/start", size=(1080, 1920), *, path="/neu"):
     page.cdp("Page.addScriptToEvaluateOnNewDocument", source=HOOKS)
     page.cdp("Emulation.setDeviceMetricsOverride", width=size[0], height=size[1], deviceScaleFactor=1, mobile=False)
-    page.goto(f"{server}/neu{hash_}")
+    page.goto(f"{server}{path}{hash_}")
 
 
 def no_errors(page):
@@ -67,9 +67,9 @@ def current_darts(server, mid):
     return [d for d in st["darts"] if d["visit_id"] == st["current_visit_id"] and not d["removed"]]
 
 
-def start_x01(page, server, legs=1):
+def start_x01(page, server, legs=1, *, path="/neu"):
     ids = profiles(server, "Anna", "Ben")
-    open_neu(page, server, "#/setup/x01")
+    open_neu(page, server, "#/setup/x01", path=path)
     page.wait("!!document.querySelector('[data-act=add-profile]')", "Setup bereit")
     page.click(f"[data-act=add-profile][data-id='{ids['Anna']}']")
     page.wait(f"!!document.querySelector(\"[data-act=add-profile][data-id='{ids['Ben']}']\")", "Ben wählbar")
@@ -177,7 +177,7 @@ def test_start_page_categories_with_rules(page, server):
 
 
 def test_x01_book_correct_by_click_and_keys_then_win(page, server):
-    mid = start_x01(page, server)
+    mid = start_x01(page, server, path="/")
     assert page.js("document.querySelector('#g-throw').textContent") == "Dart 1 von 3"
     board_click(page, 0, 103)  # T20
     wait_visit(page, ["T20", "–", "–"], "T20 gebucht")
@@ -269,7 +269,41 @@ def test_x01_book_correct_by_click_and_keys_then_win(page, server):
     page.wait(f"location.hash.startsWith('#/spiel/') && location.hash !== '#/spiel/{mid}' && !!document.querySelector('#g .player')", "Revanche läuft")
     first = page.js("document.querySelector('.player[aria-current] .p-name').textContent")
     assert first.startswith("Ben"), first  # Startreihenfolge rotiert
+    created = page.js("location.hash")
+    page.js("history.back()")
+    page.wait(f"location.hash === '#/sieg/{mid}' && !!document.querySelector('[data-act=rematch]')")
+    page.click("[data-act=rematch]")
+    page.wait(f"location.hash === {created!r} && !!document.querySelector('#g .player')", "Dieselbe Revanche wieder geöffnet")
+    assert len(call(server, "GET", "/api/matches")["matches"]) == 2
     no_errors(page)
+
+
+def test_rematch_hidden_on_aborted_and_tournament_results(page, server):
+    aborted = call(server, "POST", "/api/matches", {"players": ["Anna", "Ben"]})["match_id"]
+    call(server, "POST", f"/api/matches/{aborted}/commands", {"type": "abort", "command_id": "abort"})
+    page.goto(f"{server}/#/sieg/{aborted}")
+    page.wait("document.querySelector('.win h1')?.textContent === 'Spiel abgebrochen'")
+    assert not page.js("!!document.querySelector('[data-act=rematch]')")
+
+    tournament = call(server, "POST", "/api/tournaments", {
+        "participants": [{"guest_name": name} for name in ("Anna", "Ben", "Cleo", "Dirk")],
+        "rules": {"start_score": 301},
+    })
+    tid = tournament["tournament_id"]
+    mid = call(server, "POST", f"/api/tournaments/{tid}/start", {"pair_id": tournament["next_pairing_id"]})["match_id"]
+    for i, segments in enumerate((("T20", "T20", "T20"), (), ("T20", "T11", "D14"))):
+        visit_id = state(server, mid)["current_visit_id"]
+        for j, segment in enumerate(segments):
+            call(server, "POST", f"/api/matches/{mid}/commands", {
+                "type": "record_dart", "command_id": f"dart-{i}-{j}",
+                "visit_id": visit_id, "segment": segment, "source": "MANUELL",
+            })
+        call(server, "POST", f"/api/matches/{mid}/commands", {
+            "type": "manual_next", "command_id": f"next-{i}", "visit_id": visit_id,
+        })
+    page.goto(f"{server}/#/sieg/{mid}")
+    page.wait("document.querySelector('[data-act-link=turnier]')?.textContent === 'Zum Turnierbaum'")
+    assert not page.js("!!document.querySelector('[data-act=rematch]')")
 
 
 def test_best_of_legs_display(page, server):

@@ -244,14 +244,6 @@ export function repeatBody(mode, config) {
   return body;
 }
 
-// Revanche: gleiche Regeln, Startreihenfolge um einen Platz weiter (der bisher Zweite beginnt).
-export function rematchBody(mode, config) {
-  const entries = entriesFromConfig(config);
-  if (config?.teams?.length) return repeatBody(mode, config);
-  const rotated = entries.length > 1 ? [...entries.slice(1), entries[0]] : entries;
-  return matchBody(mode, valuesFromConfig(mode, config), rotated);
-}
-
 export function moveItem(list, index, delta) {
   const target = index + delta;
   if (index < 0 || index >= list.length || target < 0 || target >= list.length) return list;
@@ -263,6 +255,8 @@ export function moveItem(list, index, delta) {
 /* Startfehler → Klartext (gleiche Fälle wie die bisherige Oberfläche). */
 export function startErrorText(code, data) {
   const detail = data?.detail;
+  if (code === 409 && detail === "rematch_unavailable") return "Für diese Partie ist keine Revanche verfügbar.";
+  if (code === 409 && detail === "match_in_progress") return "Es läuft bereits ein Spiel. Beende es zuerst.";
   if (code === 409 && detail === "calibration_in_progress") return data.message || "Ein Kalibrierauftrag läuft. Bitte warten.";
   if (code === 409 && detail === "match_status_unknown") return "Spielstatus unklar. Der Start eines neuen Spiels ist gesperrt.";
   if (code === 422 && detail === "ghost_no_matching_leg") return data.message || "Für den Ghost gibt es kein passendes Leg.";
