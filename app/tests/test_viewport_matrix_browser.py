@@ -73,7 +73,7 @@ def start_four(server, start_score=501, **dart):
 def test_game_screen_fits_viewport(page, server, name, width, height, factor, mobile):
     mid = start_four(server)
     viewport(page, width, height, factor, mobile)
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 4 && document.querySelectorAll('#numbers button').length >= 20")
     assert json.loads(page.js(CHECK)) == [], name
     page.click("#header-menu")
@@ -83,7 +83,7 @@ def test_game_screen_fits_viewport(page, server, name, width, height, factor, mo
 @pytest.mark.parametrize("name,width,height,factor,mobile", VIEWPORTS, ids=[v[0] for v in VIEWPORTS])
 def test_start_screen_fits_viewport(page, server, name, width, height, factor, mobile):
     viewport(page, width, height, factor, mobile)
-    page.goto(f"{server}/")
+    page.goto(f"{server}/alt")
     page.click("#new-game")
     page.wait("!document.getElementById('start').hidden")
     assert page.js("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), name
@@ -100,7 +100,7 @@ def test_start_screen_fits_viewport(page, server, name, width, height, factor, m
 
 def test_resize_during_leg_keeps_game_state(page, server):
     mid = start_four(server)
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('.card').length === 4")
     before = call(server, "GET", f"/api/matches/{mid}")
     rests = "[...document.querySelectorAll('.card .rest')].map((e) => e.textContent).join(',')"
@@ -120,9 +120,9 @@ def test_resize_during_leg_keeps_game_state(page, server):
 def test_largest_font_and_contrast_still_fit(page, server, name, width, height, factor, mobile):
     mid = start_four(server)
     viewport(page, width, height, factor, mobile)
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.js("localStorage.setItem('localdarts.display.v1', JSON.stringify({fontPercent: 150, highContrast: true, reducedMotion: true}))")
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.documentElement.classList.contains('fs-150') && document.querySelectorAll('.card').length === 4")
     assert json.loads(page.js(CHECK)) == [], name
 
@@ -194,7 +194,7 @@ def measure_screens(page, server):
 
     pid = call(server, "POST", "/api/profiles", {"name": "Anna"})["profile_id"]
     mid = start_four(server, source="MANUELL", position=[0, 100])
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelector('.game-marker') && document.querySelector('.slot-v').textContent === 'T20'")
     page.wait("document.querySelector('#conn').textContent === 'Verbunden'")
     measure("Spiel", "#bar, #game")

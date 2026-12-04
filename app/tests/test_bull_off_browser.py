@@ -88,7 +88,7 @@ def test_board_click_repairs_missing_position_and_finished_result_can_be_applied
     page.wait("!document.getElementById('next').disabled && !!document.querySelector('#board-host .position-point')")
     page.click("#next")
     throw(page, server, mid, "Ben", "S20", [40, 0])
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("!document.getElementById('bull-off-apply').hidden")
     page.click("#slots .slot")
     page.js("document.querySelector('#board-host svg.dartboard').scrollIntoView({block: 'center'})")

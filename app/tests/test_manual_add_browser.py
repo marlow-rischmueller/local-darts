@@ -24,7 +24,7 @@ def start(page, server, darts=()):
             "segment": seg, "position": list(pos), "source": "MANUELL",
         })
         assert r["status"] == "ACCEPTED", r
-    page.goto(f"{server}/?match={mid}")
+    page.goto(f"{server}/alt?match={mid}")
     page.wait("document.querySelectorAll('#numbers button').length === 20 && "
               "document.querySelectorAll('#slots .slot').length === 3", "bereit")
     page.js("document.querySelector('#board-host svg.dartboard').scrollIntoView({block: 'center'})")

@@ -13,7 +13,7 @@ def test_backup_dialog_shows_generation_restore_hint_and_warning(page, server, t
         ? Promise.resolve(new Response(JSON.stringify({backup_failed: true})))
         : realFetch(url, ...args);
     """)
-    page.goto(server)
+    page.goto(server + "/alt")
     page.wait("document.querySelector('#backup-warning')?.hidden === false")
     page.click("#overview-backups")
     page.wait("document.querySelector('#backup-list li')?.textContent.includes('Geprüft')")

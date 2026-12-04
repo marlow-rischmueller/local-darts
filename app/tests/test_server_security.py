@@ -213,8 +213,9 @@ def test_security_headers_on_forbidden_and_invalid(client):
         assert r.headers["content-security-policy"] == CSP
 
 
-def test_security_headers_on_ui_path(client):
-    r = client.get("/")
+@pytest.mark.parametrize("path", ["/", "/alt", "/neu"])
+def test_security_headers_on_ui_path(client, path):
+    r = client.get(path)
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["content-security-policy"] == CSP
 
@@ -286,7 +287,7 @@ def test_settings_defaults(tmp_path):
 
 # --- Keine externen URLs --------------------------------------------------
 
-@pytest.mark.parametrize("path", ["/", "/docs", "/redoc", "/openapi.json", "/api/health", "/api/matches"])
+@pytest.mark.parametrize("path", ["/", "/alt", "/neu", "/docs", "/redoc", "/openapi.json", "/api/health", "/api/matches"])
 def test_no_external_url_in_responses(client, path):
     new_match(client)
     assert external_urls(client.get(path).text) == []

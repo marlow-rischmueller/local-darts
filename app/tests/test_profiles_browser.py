@@ -21,7 +21,7 @@ def set_field(page, selector, value):
 
 
 def open_start(page, server, query=""):
-    url = f"{server}/{query}"
+    url = f"{server}/alt{query}"
     page.goto(url)
     page.click("#new-game")
     page.wait(f"""location.href === {json.dumps(url)} &&

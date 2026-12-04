@@ -28,7 +28,7 @@ def _open(page, server, players=2):
       };
     """)
     st = call(server, "POST", "/api/matches", {"players": [f"Spieler {i}" for i in range(1, players + 1)]})
-    page.goto(f"{server}/?match={st['match_id']}")
+    page.goto(f"{server}/alt?match={st['match_id']}")
     page.wait("window.testSocket?.readyState === 1 && window.serverLiveSeen === true && document.querySelectorAll('.card').length === %d" % players)
     return st
 
