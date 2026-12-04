@@ -179,18 +179,22 @@ class BattleshipRules:
     def view(self, visit: Visit, *, show_hint: bool) -> RulesView:
         players = self.config.players
         fleets = {target: self._fleet_view(target, player) for player, target in self.targets.items()}
+        solo = len(players) == 1
+        darts_to_sink = self.dart_count if solo and self.finished and self.completed_by else None
         cards = {}
         for player, target in self.targets.items():
             sunk = len(fleets[target]["sunk"])
             total = len(self.fleets[target])
-            label = f"Flotte {target}" if len(players) > 1 else "Eigene Flotte"
-            cards[player] = {"value": self.scores[player], "detail": f"{label} · {sunk}/{total} Schiffe versenkt"}
+            label = "Eigene Flotte" if solo else f"Flotte {target}"
+            detail = f"{label} · {sunk}/{total} Schiffe versenkt"
+            if darts_to_sink is not None:
+                detail += f" · {darts_to_sink} Darts"
+            cards[player] = {"value": self.scores[player], "detail": detail}
         round_number = (self.turn - int(visit.closed)) // len(players) + 1
         target = self.targets[visit.player]
-        darts_to_sink = self.dart_count if self.finished and self.completed_by and len(players) == 1 else None
         return RulesView(scores=self.scores.copy(), presentation={
             "cards": cards, "score_label": "Getroffene Segmente", "progress": f"Runde {round_number} von {_ROUNDS}",
-            "goal": target if show_hint and len(players) > 1 else None, "goal_label": "Zielflotte",
+            "goal": target if show_hint and not solo else None, "goal_label": "Zielflotte",
             "visit_points": self.scores[visit.player] - visit.start_score, "can_correct_finished": True,
             "show_result_correction": True, "split_single_rings": not self.simple, "show_dart_feedback": True,
             "restart_label": "Neues Spiel", "stats_columns": [["Spieler", "name"], ["Getroffene Segmente", "points"]],

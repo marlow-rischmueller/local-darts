@@ -223,6 +223,7 @@ def test_solo_finish_counts_darts_and_reopens_when_corrected_to_other_single(lev
     assert g.view.phase is VisitPhase.VORLAEUFIG_GESPERRT
     g.advance()
     assert g.view.winner == "A" and g.view.presentation["battleship"]["darts_to_sink"] == 14
+    assert "14 Darts" in g.view.presentation["cards"]["A"]["detail"]
     assert g.correct(last.dart_id, f"S{final[0]}").status == "ACCEPTED"
     assert g.view.status is MatchStatus.LAEUFT and g.view.winner is None
     assert g.view.presentation["battleship"]["darts_to_sink"] is None
