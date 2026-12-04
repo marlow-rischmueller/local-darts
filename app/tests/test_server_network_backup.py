@@ -169,6 +169,45 @@ def test_partial_or_bad_copy_never_publishes_marker(configured, monkeypatch, fai
         assert client.get("/api/health").json()["backup_failed"] is False
 
 
+@pytest.mark.parametrize("failure", ["short_write", "exception"])
+def test_partial_marker_write_never_counts_as_complete(configured, monkeypatch, failure):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from localdarts.storage.network_backup import is_complete
+
+    configured.network_backup_dir.mkdir()
+    path_open = Path.open
+    writes = []
+
+    @contextmanager
+    def partial_marker(path, *args, **kwargs):
+        with path_open(path, *args, **kwargs) as handle:
+            def write(data):
+                writes.append(data)
+                handle.write(data[:12])
+                if failure == "exception":
+                    raise OSError("Marker unterbrochen")
+                return 12
+            yield SimpleNamespace(write=write, flush=handle.flush, fileno=handle.fileno)
+
+    def intercepted_open(path, *args, **kwargs):
+        if path.name == MARKER and args == ("xb",):
+            return partial_marker(path, *args, **kwargs)
+        return path_open(path, *args, **kwargs)
+
+    with start(configured, Clock()) as client:
+        generation(configured)
+        monkeypatch.setattr(Path, "open", intercepted_open)
+        response = run_network(client, configured)
+        assert response.json()["status"] == "failed"
+        copied, = configured.network_backup_dir.iterdir()
+        assert (copied / MARKER).stat().st_size == 12
+        assert len(writes) == 1
+        assert b"# VOLLST" in writes[0]
+        assert not is_complete(copied)
+        assert response.json()["last_network_backup"] is None
+
+
 def test_parallel_click_and_probe_timeout(configured, monkeypatch):
     from localdarts.server import backups
 

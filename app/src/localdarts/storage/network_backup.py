@@ -3,11 +3,37 @@
 import hashlib
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
 from . import backup
 from .backup_paths import plain_path
+
+MARKER_NAME = "FERTIG.sha256"
+
+
+def is_complete(folder: Path) -> bool:
+    """Prüft Abschluss, Hashlistenformat und Anzahl. Dateihashes separat gegen die Liste prüfen."""
+    try:
+        content = plain_path(folder / MARKER_NAME).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return False
+    lines = content.splitlines()
+    if not content.endswith("\n") or len(lines) < 2:
+        return False
+    if lines[-1] != f"# VOLLSTÄNDIG {len(lines) - 1}":
+        return False
+    names = set()
+    for line in lines[:-1]:
+        match = re.fullmatch(r"[0-9a-f]{64}  (.+)", line)
+        if match is None:
+            return False
+        name = match[1]
+        if not all(backup._safe_name(part) for part in name.split("/")) or name.casefold() in names:
+            return False
+        names.add(name.casefold())
+    return True
 
 
 class NoVerifiedGeneration(backup.BackupError):
@@ -54,6 +80,7 @@ def copy_latest(directory: Path, target: Path, now: datetime, cancelled: backup.
     backup._check_cancelled(cancelled)
     destination = target / f"network-{now:%Y%m%d-%H%M%S-%f}"
     try:
+        # Restrisiko: Ein externer Junctiontausch zwischen Pfadprüfung und Zugriff bleibt möglich (TOCTOU).
         plain_path(target)
         destination.mkdir()
     except FileExistsError as exc:
@@ -82,9 +109,14 @@ def copy_latest(directory: Path, target: Path, now: datetime, cancelled: backup.
         lines.append(f'{meta["sha256"]}  {source.name}/{rel}\n')
 
     backup._check_cancelled(cancelled)
-    # Ein abgebrochener Lauf bleibt liegen. Nur die vollständige Hashliste kennzeichnet eine fertige Kopie.
-    with (plain_path(destination) / "FERTIG.sha256").open("xb") as marker:
-        marker.write("".join(lines).encode("utf-8"))
+    # Ein sichtbarer Marker ist erst mit passendem Abschluss vollständig, siehe is_complete.
+    lines.append(f"# VOLLSTÄNDIG {len(entries)}\n")
+    content = "".join(lines).encode("utf-8")
+    with (plain_path(destination) / MARKER_NAME).open("xb") as marker:
+        if marker.write(content) != len(content):
+            raise backup.BackupError("Prüfdatei wurde unvollständig geschrieben.")
         marker.flush()
         os.fsync(marker.fileno())
+    if not is_complete(destination):
+        raise CopyMismatch("Prüfdatei ist unvollständig.")
     return sum(meta["size"] for meta in entries.values())
