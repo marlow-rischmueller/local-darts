@@ -37,7 +37,10 @@ function wedge(inner, outer, a, b) {
   return `M ${xy(polar(inner, a))} L ${xy(polar(outer, a))} A ${outer} ${outer} 0 0 1 ${xy(polar(outer, b))} L ${xy(polar(inner, b))} A ${inner} ${inner} 0 0 0 ${xy(polar(inner, a))} Z`;
 }
 
-export function boardMarkup({ id = 'board-svg', viewBox = '-240 -240 480 480', arcadeOverlay = false } = {}) {
+export function boardMarkup({
+  id = 'board-svg', viewBox = '-240 -240 480 480', arcadeOverlay = false,
+  overlayMarkup = '', label = 'Dartboard, 20 oben, Koordinaten in Millimetern',
+} = {}) {
   const fields = SEGMENT_ORDER.map((number, i) => {
     const a = i * 18 - 9, b = a + 18;
     return [[15.9, 99.4, i % 2 ? '#e5d6b5' : '#181b1b'],
@@ -54,13 +57,13 @@ export function boardMarkup({ id = 'board-svg', viewBox = '-240 -240 480 480', a
     const p = polar(192, i * 18);
     return `<text x="${p.x}" y="${p.y}" class="board-number" text-anchor="middle" dominant-baseline="central">${n}</text>`;
   }).join('');
-  return `<svg id="${escapeHTML(id)}" class="dartboard" viewBox="${escapeHTML(viewBox)}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dartboard, 20 oben, Koordinaten in Millimetern">
+  return `<svg id="${escapeHTML(id)}" class="dartboard" viewBox="${escapeHTML(viewBox)}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeHTML(label)}">
     <g id="${escapeHTML(id)}-art">
     <circle r="225" fill="#292e34"/><circle r="207" fill="#111518"/>
     ${fields}<circle r="15.9" fill="#087f50" data-field="S25"/><circle r="6.35" fill="#c73536" data-field="D25"/>
     <g class="wires" fill="none" stroke="#c4c8bf" stroke-width="0.45">${spokes}${Object.values(GEOMETRY).map((r) => `<circle r="${r}"/>`).join('')}</g>
     <g fill="#f4f1e9" font-size="16">${numbers}</g>
-    <g data-layer="boundary"></g>${arcadeOverlay ? '<g data-layer="arcade" pointer-events="none" aria-hidden="true"></g>' : ''}<g data-layer="markers"></g><g data-layer="selection"></g>
+    <g data-layer="boundary"></g>${arcadeOverlay ? `<g data-layer="arcade" pointer-events="none" aria-hidden="true">${overlayMarkup}</g>` : ''}<g data-layer="markers"></g><g data-layer="selection"></g>
     </g>
   </svg>`;
 }

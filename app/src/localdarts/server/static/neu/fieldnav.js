@@ -61,7 +61,7 @@ export function fieldCenter(field) {
 }
 
 /* Umriss eines Feldes als SVG-Pfad (SVG-Koordinaten: y nach unten), für die Hervorhebung der Auswahl. */
-const BANDS = { S: [107.4, 162], SI: [15.9, 99.4], SO: [107.4, 162], T: [99.4, 107.4], D: [162, 170], M: [170, 205] };
+const BANDS = { S: [107.4, 162], SI: [15.9, 99.4], SO: [107.4, 162], T: [99.4, 107.4], D: [162, 170], M: [170, 205], SEGMENT: [15.9, 170] };
 export function fieldOutline(field) {
   if (field.ring === "DB") return circle(6.35);
   if (field.ring === "SB") return `${circle(15.9)} ${circle(6.35)}`;
