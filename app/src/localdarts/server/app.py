@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import secrets
 import sqlite3
 import threading
@@ -53,6 +54,7 @@ from .schemas import (
     NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
 )
 from .security import SecurityMiddleware
+from .selftest import system_checks
 from .serialize import state_json, to_json
 from .settings import Settings
 from .shutdown import Shutdown
@@ -652,6 +654,11 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.get("/api/health")
     def health() -> dict:
         return {"status": "ok", "write_failed": matches.write_failed(), "backup_failed": backups.failed}
+
+    @app.get("/api/selftest")
+    def selftest() -> dict:
+        data_root = settings.data_root or Path(os.environ.get("LOCALDARTS_DATA_DIR") or settings.backup_root)
+        return {"checks": system_checks(bridge.status(), health(), data_root, backups.last_verified_at, backups.clock())}
 
     @app.post("/api/shutdown")
     async def request_shutdown() -> JSONResponse:

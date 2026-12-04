@@ -19,6 +19,7 @@ import { showHandicapSuggestion } from "./handicap.js";
 import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
 import { createSystem } from "./system.js";
+import { selftestMarkup } from "./selftest.js";
 import { initDisplay } from "./display.js";
 import { createCaller } from "../caller.js";
 import { createMilestoneNotices } from "./milestones.js";
@@ -99,8 +100,9 @@ async function createMatch(body, notice, { created = null } = {}) {
 /* Start ------------------------------------------------------------------------------------------------------- */
 async function renderStart() {
   setHTML(view, `<div class="page">${head("LocalDarts", { back: false })}<p class="dim">Lade …</p></div>`);
-  const [modes, , last, open, health] = await Promise.all([loadModes(), loadProfiles(),
-    api("GET", "/api/match-setup/last"), api("GET", "/api/matches?unfinished=true"), api("GET", "/api/health")]);
+  const selftest = api("GET", "/api/selftest");
+  const [modes, , last, open] = await Promise.all([loadModes(), loadProfiles(),
+    api("GET", "/api/match-setup/last"), api("GET", "/api/matches?unfinished=true")]);
   if (S.route.page !== "start") return;
   const running = open.code === 200 ? open.data.matches : [];
   const config = last.code === 200 && last.data?.players?.length ? last.data : null;
@@ -120,7 +122,7 @@ async function renderStart() {
     <div class="top-grid">${hero}
       <a class="card entry" href="#/profile"><b>${ico("chart")} Profile &amp; Statistik</b>
         <span class="dim">${esc(names || "Noch keine Profile angelegt")}</span><span class="more">Alle ansehen ›</span></a></div>
-    ${health.data?.backup_failed ? `<p class="notice" id="backup-warning">Die letzte Sicherung ist fehlgeschlagen. <a href="${routeHash("system", "sicherungen")}">Sicherungen prüfen</a></p>` : ""}
+    <div id="systemcheck" aria-live="polite"></div>
     <p class="notice" id="start-notice" role="alert"></p>
     ${groups.map((g) => `<section class="cat" aria-labelledby="cat-${g.key}" data-category="${g.key}"><header><h2 id="cat-${g.key}">${esc(g.title)}</h2>
       <span class="dim">${esc(g.text)}</span></header><div class="tiles">${g.modes.map((m) => `<a class="card tile" href="${routeHash("setup", m.form_id)}" data-mode="${esc(m.form_id)}">
@@ -130,6 +132,10 @@ async function renderStart() {
       <a class="card tile" href="${routeHash("turnier")}" data-mode="turnier"><b>Turnier</b><span class="d">K.-o.-Turnier mit Turnierbaum und Freilosen.</span></a></div></section>
     ${modes.length ? "" : '<p class="notice">Spielmodi konnten nicht geladen werden.</p>'}</div>`);
   S.lastConfig = config;
+  const checkHost = $("#systemcheck", view);
+  void selftest.then(({ code, data }) => {
+    if (checkHost.isConnected) setHTML(checkHost, selftestMarkup(code === 200 ? data : null));
+  });
 }
 
 async function repeatLast() {
