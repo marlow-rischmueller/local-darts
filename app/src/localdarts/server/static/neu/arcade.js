@@ -2,7 +2,7 @@ import { esc } from "./ui.js";
 import { routeHash } from "./model.js";
 
 export function resultCorrection(state) {
-  if (state.status !== "BEENDET" || !state.presentation?.can_correct_finished || !state.presentation.split_single_rings) return "";
+  if (!state.session_active || state.status !== "BEENDET" || !state.presentation?.can_correct_finished || !state.presentation.split_single_rings) return "";
   const visits = new Map(state.darts.filter((dart) => !dart.removed).map((dart) => [dart.visit_id, dart.player]));
   if (!visits.size) return "";
   return `<details id="result-correction"><summary class="btn">Darts korrigieren</summary><ul>${[...visits].reverse().map(([id, player]) =>

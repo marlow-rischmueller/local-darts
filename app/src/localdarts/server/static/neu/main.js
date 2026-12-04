@@ -356,7 +356,7 @@ function setupAction(act, node) {
 /* Sieg -------------------------------------------------------------------------------------------------------- */
 async function renderWin(id) {
   setHTML(view, `<section class="win"><p class="dim">Lade Ergebnis …</p></section>`);
-  const [st, stats, cfg, , tour] = await Promise.all([api("GET", `/api/matches/${encodeURIComponent(id)}`),
+  const [st, stats, cfg, , tour] = await Promise.all([api("GET", `/api/matches/${encodeURIComponent(id)}?include_session=true`),
     api("GET", `/api/matches/${encodeURIComponent(id)}/stats`), api("GET", `/api/matches/${encodeURIComponent(id)}/config`), loadModes(),
     api("GET", `/api/tournaments/by-match/${encodeURIComponent(id)}`)]);
   const tournamentId = tour.code === 200 ? tour.data?.tournament_id ?? null : null;

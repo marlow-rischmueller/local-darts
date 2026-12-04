@@ -179,6 +179,10 @@ class Matches:
             raise HTTPException(404, "match_not_found")
         return view
 
+    def result_state(self, match_id: str) -> dict:
+        with self._lock:
+            return {**state_json(self.view(match_id)), "session_active": match_id in self._sessions}
+
     def write_failed(self) -> bool:
         return any(session.write_failed for session in tuple(self._sessions.values()))
 
@@ -940,8 +944,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         return start_bound_match(lambda: matches.create(parsed))
 
     @app.get("/api/matches/{match_id}")
-    def get_match(match_id: str) -> dict:
-        return state_json(matches.view(match_id))
+    def get_match(match_id: str, include_session: bool = False) -> dict:
+        return matches.result_state(match_id) if include_session else state_json(matches.view(match_id))
 
     @app.get("/api/matches/{match_id}/config")
     def match_config(match_id: str) -> dict:
