@@ -55,25 +55,31 @@ def check_target(directory: Path, target: Path) -> None:
 
 
 def _copy_file(source: Path, destination: Path, cancelled: backup.Cancellation) -> None:
+    backup._check_cancelled(cancelled)
     with plain_path(source).open("rb") as reader, destination.open("xb") as writer:
         while chunk := reader.read(1024 * 1024):
             backup._check_cancelled(cancelled)
             writer.write(chunk)
+            backup._check_cancelled(cancelled)
         writer.flush()
+        backup._check_cancelled(cancelled)
         os.fsync(writer.fileno())
+        backup._check_cancelled(cancelled)
 
 
-def copy_latest(directory: Path, target: Path, now: datetime, cancelled: backup.Cancellation) -> int:
-    check_target(directory, target)
+def latest_verified(directory: Path, cancelled: backup.Cancellation) -> tuple[Path, dict]:
     candidates = backup.list_backups(directory, full_check=False, cancelled=cancelled).valid
     for candidate in candidates:
-        source = candidate.path
-        verdict, manifest = backup._inspect(source, cancelled=cancelled)
+        verdict, manifest = backup._inspect(candidate.path, cancelled=cancelled)
         if verdict.ok:
-            break
-    else:
-        raise NoVerifiedGeneration
+            return candidate.path, manifest
+    raise NoVerifiedGeneration
 
+
+def copy_latest(directory: Path, target: Path, now: datetime, cancelled: backup.Cancellation, *,
+                verified: tuple[Path, dict] | None = None, run_id: int | None = None) -> int:
+    check_target(directory, target)
+    source, manifest = verified or latest_verified(directory, cancelled)
     manifest_path = source / backup.MANIFEST_NAME
     manifest_bytes = plain_path(manifest_path).read_bytes()
     if json.loads(manifest_bytes) != manifest:
@@ -83,7 +89,8 @@ def copy_latest(directory: Path, target: Path, now: datetime, cancelled: backup.
     }}
 
     backup._check_cancelled(cancelled)
-    destination = target / f"network-{now:%Y%m%d-%H%M%S-%f}"
+    suffix = f"-{run_id}" if run_id is not None else ""
+    destination = target / f"network-{now:%Y%m%d-%H%M%S-%f}{suffix}"
     try:
         # Restrisiko: Ein externer Junctiontausch zwischen Pfadprüfung und Zugriff bleibt möglich (TOCTOU).
         plain_path(target)
@@ -118,10 +125,13 @@ def copy_latest(directory: Path, target: Path, now: datetime, cancelled: backup.
     lines.append(f"# VOLLSTÄNDIG {len(entries)}\n")
     content = "".join(lines).encode("utf-8")
     with (plain_path(destination) / MARKER_NAME).open("xb") as marker:
+        backup._check_cancelled(cancelled)
         if marker.write(content) != len(content):
             raise backup.BackupError("Prüfdatei wurde unvollständig geschrieben.")
         marker.flush()
+        # Restrisiko: Ein fsync-Fehler nach dem Schreiben kann einen gültigen Marker hinterlassen.
         os.fsync(marker.fileno())
     if not is_complete(destination):
         raise CopyMismatch("Prüfdatei ist unvollständig.")
+    backup._check_cancelled(cancelled)
     return sum(meta["size"] for meta in entries.values())

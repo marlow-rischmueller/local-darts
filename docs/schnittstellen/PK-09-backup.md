@@ -87,13 +87,15 @@ Auf dem Ziel werden ausschließlich neue Dateien und Ordner angelegt. Fehlversuc
 `GET /api/backups/network` liefert `status` (`idle/running/ok/failed`), `created_at`, `size_bytes`, `message`,
 bei Fehlern zusätzlich `detail`, sowie `last_network_backup` mit Zeit und Größe des letzten Erfolgs dieser Serversitzung.
 Alle Angaben sind pfadfrei. Die UI fragt den Status während eines laufenden Auftrags erneut ab.
-Ein hängender Kopierzugriff hält den Auftrag auf `running`. Der Kopierthread ist ein Daemon und wird beim Serverstopp
-nicht abgewartet. Sobald ein blockierter Zugriff zurückkehrt, wirkt das Abbruchsignal.
+Nach mehr als `NETWORK_STALL_S = 600` Sekunden ohne Kopierfortschritt meldet ein Wächter `failed` mit
+„Netzlaufwerk antwortet nicht“. Ein neuer Klick erhält eine eigene Auftragskennung und einen neuen exklusiven Ordner.
+Ein abgelaufener Auftrag kann den Status eines späteren Auftrags nicht überschreiben. Der Kopierthread ist ein Daemon
+und wird beim Serverstopp nicht abgewartet. Sobald ein blockierter Zugriff zurückkehrt, wirkt das Abbruchsignal.
 
-Die neueste voll verifizierte lokale Generation wird unter `network-<Zeitstempel>/backup-<Generation>/` kopiert.
-Währenddessen wird die lokale Rotation zurückgestellt und beim nächsten Tick erneut versucht, ohne den lokalen
-Sicherungsstatus auf fehlerhaft zu setzen. Dadurch bleibt die Quellgeneration bei geöffneten Lesehandles erhalten.
-Lokale Sicherungen können weiter erstellt werden.
+Die neueste voll verifizierte lokale Generation wird unter `network-<Zeitstempel>-<Auftragskennung>/backup-<Generation>/` kopiert.
+Die lokale Rotation schont ausschließlich Generationen mit noch laufenden Kopierthreads, auch nach deren Zeitüberschreitung.
+Alle übrigen Generationen rotieren weiter nach den vorhandenen Regeln. Nach dem Schließen der Quellhandles wird auch
+deren Aufbewahrung beim nächsten Tick erneut geprüft.
 
 Nach Rücklesen und Vergleich aller Zielhashes wird `FERTIG.sha256` exklusiv angelegt und ihr gesamter Inhalt
 mit einem Schreibaufruf geschrieben. Die letzte, mit Zeilenumbruch abgeschlossene Zeile muss
