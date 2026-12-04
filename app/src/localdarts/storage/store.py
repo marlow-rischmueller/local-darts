@@ -679,7 +679,7 @@ class EventStore:
         conn.executemany(_INSERT, rows)
 
     def create_match(self, config: MatchConfig, events: Sequence[Event], *,
-                     tournament_match: tournaments.TournamentMatch | None = None) -> None:
+                     tournament_match: tournaments.TournamentMatch | None = None, test_mode: bool = False) -> None:
         config_json, rows, marker = self._prepare_match(config, events)
 
         def work(conn):
@@ -690,6 +690,11 @@ class EventStore:
                 tournaments.link_match(conn, tournament_match, config.match_id)
             if marker:
                 conn.execute(_SAVE_META, marker)
+            if test_mode:
+                conn.execute(_INSERT_ANNOTATION, (
+                    config.match_id, 1, "sys:initial-test-mode", "session_meta", "", events[0].at, 1,
+                    '{"confirmation_mode":true}',
+                ))
 
         self._transaction(work)
 
@@ -697,6 +702,10 @@ class EventStore:
         with self._lock:
             if config.profiles is not None:
                 profiles.validate_assignments(self._db(), config.players, config.profiles)
+            if config.bots:
+                for slot, player in enumerate(config.players, start=1):
+                    if profile_id := config.bots.get(player, {}).get("profile_id"):
+                        profiles.active_profile(self._db(), profile_id, slot)
 
     def lineup_config(self, match_id: str, slots: Sequence[tuple[int, str | None, str | None]],
                       rules: dict, *, use_profile_prefs: bool, bots_by_slot: dict[int, dict[str, int]],

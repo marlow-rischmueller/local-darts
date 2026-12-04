@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, BinaryIO
 from uuid import uuid4
@@ -26,7 +27,7 @@ from pydantic import ValidationError
 from localdarts.game import (
     AbortMatch, CorrectDart, ManualNext, Match, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase,
 )
-from localdarts.game.config import MAX_PLAYERS, is_profile_id
+from localdarts.game.config import MAX_PLAYERS, MatchConfig, is_profile_id
 from localdarts.game.modes.bull_off import VERSION as BULL_OFF
 from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.live import LiveBridge
@@ -39,7 +40,7 @@ from localdarts.storage.tournaments import TOURNAMENT_MODES, TournamentMatch, pa
 
 from .hub import Hub, Subscription
 from .backups import CHECK_INTERVAL_S, BackupBusy, Backups
-from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError
+from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError, current_meta
 from .data_dir_lock import lock_data_dir
 from .elo import X01History
 from .milestones import MilestoneHistory
@@ -195,10 +196,13 @@ class Matches:
             raise HTTPException(409, "bull_off_result_changed")
         return bull
 
-    def create(self, body: NewMatch, *, tournament_match: TournamentMatch | None = None) -> MatchView | JSONResponse:
+    def create(self, body: NewMatch | MatchConfig, *, tournament_match: TournamentMatch | None = None,
+               test_mode: bool = False) -> MatchView | JSONResponse:
         match_id = body.match_id or uuid4().hex
         try:
-            config = body.to_config(match_id) if body.lineup is None else None
+            config = body
+            if isinstance(body, NewMatch):
+                config = body.to_config(match_id) if body.lineup is None else None
         except ValueError:
             raise _invalid() from None
         with self._lock:
@@ -207,7 +211,7 @@ class Matches:
                 raise HTTPException(409, "match_exists" if existing == match_id else "match_id_case_conflict")
             # Profilprüfung und Spielstart verwenden denselben Profilstand.
             with self.store.lock:
-                if body.bull_off_result is not None:
+                if isinstance(body, NewMatch) and body.bull_off_result is not None:
                     self._confirmed_bull(body.bull_off_result)
                 unfinished = None
                 try:
@@ -247,7 +251,8 @@ class Matches:
                            for old_id, match in unfinished.items() if match is None]
                 if unknown:
                     return JSONResponse({"detail": "match_status_unknown", "matches": unknown}, 409)
-                if unfinished and set(unfinished) != set(body.replace_match_ids):
+                replace_ids = body.replace_match_ids if isinstance(body, NewMatch) else ()
+                if unfinished and set(unfinished) != set(replace_ids):
                     summaries = [
                         {"match_id": view.match_id, "players": list(view.scores), "scores": dict(view.scores)}
                         for view in (match.state() for match in unfinished.values())
@@ -261,11 +266,36 @@ class Matches:
                         raise StorageError("Spielabbruch vor Neustart fehlgeschlagen")
                     self._publish(old_id, old.state())
 
-                session = GameSession.start(self.store, config, self.clock(), tournament_match=tournament_match)
+                session = GameSession.start(self.store, config, self.clock(), tournament_match=tournament_match,
+                                            test_mode=test_mode)
             self._sessions[match_id] = session
             self._bot_match_id = match_id if config.bots else None
             self.exports.request(match_id)
             return session.state()
+
+    def rematch(self, source_id: str) -> MatchView | JSONResponse:
+        with self._lock, self.store.lock:
+            source = self.view(source_id)
+            if (source.status is not MatchStatus.BEENDET or source.rules_version == BULL_OFF
+                    or self.store.tournament_for_match(source_id) is not None):
+                raise HTTPException(409, "rematch_unavailable")
+            # Der Punkt liegt außerhalb der für öffentliche Start-IDs erlaubten Zeichenmenge.
+            match_id = "rematch." + sha256(source_id.encode("utf-8")).hexdigest()[:56]
+            if self.store.match_id_ignoring_case(match_id) == match_id:
+                return JSONResponse(state_json(self.view(match_id)), 200)
+
+            data = self.config(source_id)
+            data["match_id"] = match_id
+            order = "teams" if "teams" in data else "players"
+            for key in (order, "start_scores"):
+                if key in data:
+                    data[key] = data[key][1:] + data[key][:1]
+            try:
+                config = MatchConfig.from_data(data, validate_players=True)
+            except ValueError:
+                raise _invalid() from None
+            test_mode = current_meta(self.store.load_annotations(source_id))["confirmation_mode"]
+            return self.create(config, test_mode=test_mode)
 
     def start_tournament(self, tournament_id: str, request: StartPairing, *, tiebreak=False,
                          starter_bull=False) -> MatchView | JSONResponse:
@@ -949,6 +979,10 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def create_match(body: Body) -> JSONResponse:
         parsed = _parse_body(NewMatch, body)
         return start_bound_match(lambda: matches.create(parsed))
+
+    @app.post("/api/matches/{match_id}/rematch")
+    def create_rematch(match_id: str) -> JSONResponse:
+        return start_bound_match(lambda: matches.rematch(match_id))
 
     @app.get("/api/matches/{match_id}")
     def get_match(match_id: str, include_session: bool = False) -> dict:
