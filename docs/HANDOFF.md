@@ -717,3 +717,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Verifikation `d087949`+: App 3618/6 Skip/2 rot (A1-Browsertest öffnete `/` statt `/alt`, vor SW geschrieben) → korrigiert, Datei 5/5; Node 627/627. Laufend: S1 Selbsttest Codex.
 - S1 Codex `01a2414a-3402-7f23-b237-f19205392a82` (`af1701e`; /api/selftest lesend, 8 ms; 82 Py/630 Node/11 Edge), Manager-Diff, Merge. Restrisiko: kurz nach Start gelb „noch keine Sicherung gemeldet“ bis Start-Tick. Laufend: R1 Revanche Codex.
 - R1 impl `01a24151-bc2b-7431-bfb3-9f56194eb689` (`1a9fe33`..`f06eb7f`; 451 Py/630 Node/12 Edge). Review 1 läuft.
+- R1 Review `01a2415b-4f89-79d0-a762-f89cf9d9b54d` **FREIGABE** (Rest mittel: nach Serverneustart öffnet erneuter Revanche-Tipp die gespeicherte
+  Partie ohne Sitzung → 409 `resume_required`, Wiederaufnahme über „Spiel fortsetzen“ funktioniert). Merge `11bb37f`. Laufend: N1 Netzsicherung Codex;
+  danach volle App-Suite vor HW3.
