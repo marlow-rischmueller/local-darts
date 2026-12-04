@@ -698,3 +698,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Version vor BK1; Punkteansage EN braucht englische Windows-Stimme am Dell; Meilenstein-Live-Abfrage ~20 ms/Dart bei 1000 Partien.
 - **Autonom offen: nichts.** Wartet auf Nutzer: HW3-Termin („HW3 bereit“), danach Umschalten `/`→`/neu`, Autostart/Update am Dell; Auswahl
   Vorschläge und MODE-008-Umsetzung (E-141); Löschfreigabe Restordner `.local/tmp-manager/`, `.local/worktrees/{uneu,f310c,d1p,d1pb,d2,d3,snd,elo,ms}`.
+- 04.12. Nutzer: **HW3 heute ca. 19:00** (Checkliste `.local/hw3/checkliste.html`). Arcade-Regelvorschläge zur Entscheidung:
+  `.local/berichte/Arcade-Regelvorschlaege.html` (aus `docs/regeln/arcade-entwuerfe.md`); Nutzer entscheidet danach über Umsetzung.
