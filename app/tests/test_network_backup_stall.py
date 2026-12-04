@@ -10,8 +10,7 @@ import pytest
 from localdarts.server import backups
 from localdarts.storage import EventStore, backup, network_backup
 from test_server_backups import Clock, generation, settings, start, wait_for  # noqa: F401
-from test_server_network_backup import NETWORK, configured, run_network, snapshot  # noqa: F401
-from test_server_support import SAME
+from test_server_network_backup import configured, run_network, snapshot  # noqa: F401
 
 
 @pytest.fixture

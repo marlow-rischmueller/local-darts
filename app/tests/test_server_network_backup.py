@@ -359,6 +359,7 @@ def test_rotation_only_spares_the_generation_with_an_open_source_handle(configur
     finally:
         release.set()
     wait_for(lambda: runner.network_status()["status"] == "ok")
+    runner._network_thread.join(5)
     runner.tick("scheduled")
     assert not runner.failed
     assert not runner._rotation_pending
