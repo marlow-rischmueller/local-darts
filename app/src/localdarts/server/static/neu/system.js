@@ -1,6 +1,6 @@
 /* U-Neu Teil 2: Systembereich – Sicherungen, Kameras (nur lesend), Kalibrierung, Service, Beenden.
    Nutzt dieselben Endpunkte und Auswertungen (logic.js) wie die bisherige Oberfläche. */
-import { SYSTEM_TABS, systemTab, routeHash, backupRows, backupNowText } from "./model.js";
+import { SYSTEM_TABS, systemTab, routeHash, backupRows, backupNowText, networkBackupSummary } from "./model.js";
 import {
   cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationQuality,
   calibrationJobView,
@@ -19,6 +19,7 @@ export function createSystem({ view, caller }) {
   let pending = false;      // laufende Anfrage (Sicherung, Kalibrierauftrag, Einstellung)
   let calibrationError = "";
   let token = 0;            // verwirft Antworten, die nach einem Seitenwechsel eintreffen
+  let networkRequest = 0;
   const confirm = createConfirm();
   let unmountDisplay;
 
@@ -42,7 +43,7 @@ export function createSystem({ view, caller }) {
       ${head("System")}${nav}<div id="sys-body">${skeleton(tab)}</div>
       <div><a class="btn ghost" href="/alt">Alte Oberfläche (Fallback)</a></div>
     </div>`);
-    if (tab === "sicherungen") return loadBackups(mine);
+    if (tab === "sicherungen") return Promise.all([loadBackups(mine), loadNetworkBackup(mine)]);
     if (tab === "service") unmountDisplay = mountDisplay($("#display-host"), caller);
     if (tab === "service") return Promise.all([loadDiagnostic(mine, "GET"), loadConfirm(mine, sub)]);
     if (tab === "kameras" || tab === "kalibrierung") return poll(mine);
@@ -57,7 +58,13 @@ export function createSystem({ view, caller }) {
         <ul class="list backups" id="backups"><li class="dim">Lade …</li></ul>
         <details class="mt" id="restore"><summary>Sicherung wiederherstellen</summary>
           <p class="dim">LocalDarts beenden und in PowerShell ausführen. Vor dem Wiederherstellen wird der aktuelle Stand gesichert.</p>
-          <pre class="cmd" id="restore-cmd"></pre></details></div>`;
+          <pre class="cmd" id="restore-cmd"></pre></details></div>
+        <div class="card"><div class="row-head"><h2>Netzlaufwerk</h2>
+          <button type="button" class="btn" data-act="backup-network">Auf Netzlaufwerk sichern</button></div>
+          <p id="network-backup-msg" role="status" class="sys-msg"></p>
+          <p id="network-backup-status" class="dim"></p>
+          <p id="network-backup-help" class="dim">Eine Kopie ist vollständig, wenn FERTIG.sha256 mit
+            „# VOLLSTÄNDIG &lt;Anzahl Dateien&gt;“ endet und die Anzahl der Hashzeilen stimmt.</p></div>`;
     }
     if (t === "kameras") {
       return `<div class="card"><h2>Kameras</h2><p id="cam-overall" class="dim">Lade …</p>
@@ -131,6 +138,42 @@ export function createSystem({ view, caller }) {
     msg.dataset.tone = ok ? "ok" : "bad";
     button.disabled = false;
     await loadBackups(mine);
+  }
+
+  async function loadNetworkBackup(mine) {
+    const request = ++networkRequest;
+    const r = await api("GET", "/api/backups/network");
+    if (mine !== token || request !== networkRequest) return;
+    clearTimeout(timer);
+    const msg = $("#network-backup-msg");
+    if (r.code !== 200) {
+      msg.textContent = "Status der Netzsicherung konnte nicht geladen werden. Erneute Abfrage läuft …";
+      msg.dataset.tone = "warn";
+      timer = setTimeout(() => loadNetworkBackup(mine), 1000);
+      return;
+    }
+    const running = r.data.status === "running";
+    $("[data-act=backup-network]").disabled = running;
+    $("#network-backup-status").textContent = networkBackupSummary(r.data.last_network_backup);
+    msg.textContent = r.data.message;
+    msg.dataset.tone = r.data.status === "ok" ? "ok" : r.data.status === "failed" ? "bad" : "";
+    if (running) timer = setTimeout(() => loadNetworkBackup(mine), 1000);
+  }
+
+  async function backupNetwork(button) {
+    const mine = token;
+    ++networkRequest;
+    clearTimeout(timer);
+    button.disabled = true;
+    const msg = $("#network-backup-msg");
+    msg.textContent = "Netzsicherung läuft …";
+    msg.dataset.tone = "";
+    const r = await api("POST", "/api/backups/network", {});
+    if (mine !== token) return;
+    if (r.code === 202 || r.code === 409 || r.code === 0) return loadNetworkBackup(mine);
+    msg.textContent = backupNowText(r.code, r.data).text;
+    msg.dataset.tone = "bad";
+    button.disabled = false;
   }
 
   /* Kameras und Kalibrierung: /api/live abfragen, solange die Seite offen ist ------------------------------------ */
@@ -262,6 +305,7 @@ export function createSystem({ view, caller }) {
   async function action(act, node) {
     if (act.startsWith("cf-")) return confirm.action(act, node);
     if (act === "backup-now") return backupNow(node);
+    if (act === "backup-network") return backupNetwork(node);
     if (act === "snapshot") return snapshot(node);
     if (act.startsWith("cal-")) return calibrate(act);
     if (act === "quit") {
