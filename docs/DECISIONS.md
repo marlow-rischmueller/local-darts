@@ -985,3 +985,10 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   wirksam); jede Änderung an Windows-Sicherheitsrichtlinien.
 - Nebenbei: Nutzer hält schnelle Doppeleingabe für unrealistisch → Tastaturpuffer (`fix/neu2-flake`) verworfen, Test tippt bei Hinweis
   erneut (`73668dc`).
+
+## E-145 Testlaufzeit messen und optimieren (04.12.2026, Nutzer)
+- Nutzer: „nach BT1 die Laufzeiten messen und prüfen wo Zeit eingespart werden kann oder optimierungs potential besteht“.
+- Vorgehen: Der volle App-Lauf nach dem BT1-Merge läuft mit `--durations=0`. Die Laufzeiten werden ausgewertet nach Datei, Fixture-Setup (Server/Browser) und Wartezeiten, außerdem wird nach doppelten Szenarien gesucht (`test_neu*`).
+- Danach folgt ein Bericht mit gemessenem Einsparpotenzial je Maßnahme; Umsetzung als eigenes Paket T1.
+- Grenzen: Keine Prüfung entfällt, Zählung vorher = nachher (B2.4-Regel), Browser nur Firefox.
+- Verworfen: Dateien nur zusammenlegen, weil das kaum Laufzeit spart.
