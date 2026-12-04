@@ -1,4 +1,4 @@
-"""F3.2a: Profilverwaltung, Spielerauswahl und Schnellstart in Edge headless."""
+"""F3.2a: Profilverwaltung, Spielerauswahl und Schnellstart in Firefox headless."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

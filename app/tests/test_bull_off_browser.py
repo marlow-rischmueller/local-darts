@@ -1,4 +1,4 @@
-"""Kamera-Auswahl und Regelablauf in Edge mit simulierten Würfen."""
+"""Kamera-Auswahl und Regelablauf in Firefox mit simulierten Würfen."""
 
 from uuid import uuid4
 
@@ -7,7 +7,7 @@ import pytest
 from test_correction_browser import client_of, mouse_click, settle_layout
 from test_profiles_browser import started_config
 from test_start_order_browser import open_lineup, pick_order
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

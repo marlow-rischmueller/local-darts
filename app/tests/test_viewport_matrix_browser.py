@@ -1,4 +1,4 @@
-"""F3.8b/d: Viewport-Matrix und Touch-Ziele in Edge headless (ohne Kameras)."""
+"""F3.8b/d: Viewport-Matrix und Touch-Ziele in Firefox headless (ohne Kameras)."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,8 @@ import json
 import pytest
 
 from test_profiles_browser import set_field
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from browser_harness import BiDiError
+from test_ui_flows import call, server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
@@ -265,7 +266,13 @@ def measure_screens(page, server):
 )
 def test_touch_targets_fit_without_overlap(page, server, width, height, factor, touch):
     viewport(page, width, height, factor, mobile=True)
-    page.cdp("Emulation.setTouchEmulationEnabled", enabled=touch, maxTouchPoints=5)
+    try:
+        page.cdp("Emulation.setTouchEmulationEnabled", enabled=touch, maxTouchPoints=5)
+    except BiDiError as error:
+        if error.code != "unknown command":
+            raise
+        if touch:
+            pytest.skip("Firefox 161 kann die CSS-Medienabfrage (pointer: coarse) über BiDi nicht emulieren")
     measures = measure_screens(page, server)
     assert page.js("matchMedia('(pointer: coarse)').matches") is touch
     assert page.js("innerWidth") == width

@@ -1,10 +1,10 @@
-"""The new instruction remains prominent in real Edge, without cameras."""
+"""The new instruction remains prominent in real Firefox, without cameras."""
 
 import json
 
 import pytest
 
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

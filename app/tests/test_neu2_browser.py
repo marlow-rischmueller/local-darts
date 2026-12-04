@@ -1,10 +1,10 @@
-"""U-Neu Teil 2: alle Modus-Typen in der neuen Spielansicht bis zum Sieg, Ausbullen, Teamnamen, Ghost-Legs (Edge, CDP)."""
+"""U-Neu Teil 2: alle Modus-Typen in der neuen Spielansicht bis zum Sieg, Ausbullen, Teamnamen, Ghost-Legs (Firefox, BiDi)."""
 from __future__ import annotations
 
 import pytest
 
 from test_neu_browser import key, no_errors, open_neu, profiles
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
@@ -66,7 +66,7 @@ def bind(page, server, mid):
 
 def test_cricket_setup_marks_and_win(page, server):
     open_neu(page, server, "#/setup/cricket-standard")
-    page.wait("!!document.querySelector('[data-setup=cricket-standard]')", "Setup Cricket", timeout=30)  # erster Aufruf der Datei: kalter Edge-Start unter Volllast
+    page.wait("!!document.querySelector('[data-setup=cricket-standard]')", "Setup Cricket", timeout=30)  # erster Aufruf der Datei: erster Seitenaufruf unter Volllast
     assert "Kurzregel" in page.js("document.querySelector('.tldr').textContent")
     assert page.js("!!document.querySelector('.tldr details')")  # ganze Regel einen Tipp entfernt
     for name in ("Anna", "Ben"):

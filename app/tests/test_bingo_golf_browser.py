@@ -7,7 +7,7 @@ import pytest
 from test_neu2_browser import bind, create, open_game, visit, win_page
 from test_neu_browser import no_errors, open_neu
 from test_product_browser import started_match
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 
 
 pytestmark = pytest.mark.browser

@@ -1,4 +1,4 @@
-"""F3.11 C: große Aufstellungen und Spielanzeige in Edge headless."""
+"""F3.11 C: große Aufstellungen und Spielanzeige in Firefox headless."""
 
 import json
 
@@ -7,7 +7,7 @@ import pytest
 from test_large_lineups import names
 from test_profiles_browser import open_start, set_field, started_config
 from test_start_order_browser import ROWS, order_names, pick_order
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, server  # noqa: F401
 from test_viewport_matrix_browser import CHECK, viewport
 
 pytestmark = pytest.mark.browser

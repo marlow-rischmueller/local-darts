@@ -1,7 +1,7 @@
-"""D1 in Edge auf dem Hochkant-TV, ohne Hardwarezugriff."""
+"""D1 in Firefox auf dem Hochkant-TV, ohne Hardwarezugriff."""
 
 from test_neu2_browser import call, finish_x01_301, no_errors, open_neu
-from test_ui_flows import edge, page, pytestmark, server  # noqa: F401
+from test_ui_flows import pytestmark, server  # noqa: F401
 
 
 def test_double_setup_and_brackets_at_1080x1920(page, server):

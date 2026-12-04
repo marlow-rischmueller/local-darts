@@ -1,4 +1,4 @@
-"""U-Neu Teil 2: Systembereich in der neuen Oberfläche (Edge, CDP): Sicherung jetzt anlegen, Kameras, Kalibrierung,
+"""U-Neu Teil 2: Systembereich in der neuen Oberfläche (Firefox, BiDi): Sicherung jetzt anlegen, Kameras, Kalibrierung,
 Service. Kameradaten kommen aus einem Fetch-Stub (keine Hardware); Sicherungen laufen gegen den echten Testserver."""
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import json
 import pytest
 
 from test_neu_browser import no_errors, open_neu
-from test_ui_flows import call, edge, page, server, start_server, stop  # noqa: F401
+from test_ui_flows import call, server, start_server, stop  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
@@ -127,7 +127,7 @@ def test_cameras_read_only_with_system_cpu(page, server):
     procs = page.js("[...document.querySelectorAll('#proc-rows li')].map((l) => l.textContent)")
     assert procs == ["Worker · CPU 21,5 % des Systems · RAM 310 MB", "Server · CPU 2 % des Systems · RAM 80,5 MB"]
     assert page.js("document.querySelector('#cam-overall').textContent").startswith("Kameras im Standby")
-    assert not page.js("document.querySelector('.sys button[data-act]')")  # nur lesend
+    assert page.js("[...document.querySelectorAll('.sys button[data-act]')].map((button) => button.dataset.act)") == ["back"]
     no_errors(page)
 
 
