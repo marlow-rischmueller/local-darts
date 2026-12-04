@@ -97,6 +97,7 @@ class TreasureHuntRules:
             "score_label": "Punkte",
             "progress": f"Runde {number} von {_ROUNDS}",
             "show_dart_feedback": True,
+            "split_single_rings": True,
             "visit_points": self.scores[visit.player] - visit.start_score,
             "can_correct_finished": self.reopen_on_correction,
             "restart_label": "Neues Spiel",

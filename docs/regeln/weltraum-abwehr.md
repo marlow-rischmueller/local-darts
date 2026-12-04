@@ -21,6 +21,7 @@ Regelversion `space-defense-v1`. Umsetzung nach E-142.
 - Jeder Angreifer, der am Rundenwechsel vom inneren Single zum Bull vorrückt, verschwindet und kostet ein Leben. Bei null Leben fällt die Basis sofort mit der Bestätigung, die diesen Wechsel auslöst. Die Ergebnisrunde ist die dabei erreichte Runde.
 - Nach der letzten Bestätigung in Runde 15 ist die Basis verteidigt, wenn mindestens ein Leben übrig ist. Es folgt kein weiterer Vorstoß. Das gemeinsame Ergebnis umfasst Gesamtpunkte, erreichte Runde und verbleibende Leben. Die Partie hat keine individuelle Rangfolge.
 - Eine Änderung des Feldes oder der Ring-Stufe nach Spielende öffnet die Schlussaufnahme zur erneuten Bestätigung. Korrekturen berechnen Angreifer, Punkte und Leben neu. Verschiebt sich das Ende nach vorn, bleiben die späteren Aufnahmen ihren Spielern zugeordnet und die Darts darin sind entwertet. Entfällt das vorgezogene Ende durch eine weitere Korrektur, zählen diese Darts wieder.
+- Über „Darts korrigieren“ auf der Ergebnisseite lässt sich eine Aufnahme am Board öffnen. Mit den Pfeiltasten sind inneres und äußeres Single getrennt anwählbar.
 
 ## Beispiel
 

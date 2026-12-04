@@ -2,7 +2,7 @@
    Zustand kommt vom Server (GET + WebSocket); jede Eingabe ist ein Kommando an /api/matches/{id}/commands. */
 import { boardMarkup, segmentAt, clickToBoard } from "../board.js";
 import { arcadeBoardMarkup } from "../modes/index.js";
-import { bingoGrid, golfScorecard } from "./arcade.js";
+import { bingoGrid, dartFeedback, golfScorecard } from "./arcade.js";
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
 import { buildGameView, compactPlayers, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
 import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fieldLabel } from "./fieldnav.js";
@@ -48,11 +48,11 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
   /* Ein- und Austritt ----------------------------------------------------------------------------------------- */
   function prime(state) { G.primed = state; }
 
-  function enter(id) {
+  function enter(id, reviewVisit = null) {
     leave();
     Object.assign(G, { active: true, matchId: id, state: null, live: null, config: null, stats: null, statsKey: null,
       sel: null, keys: keyEntryInit(), menuOpen: false, seen: new Set(), attempt: 0, bullNotice: "", offline: false,
-      testMode: false, testAt: 0, testBusy: false, tournamentId: null, bullLookup: false });
+      testMode: false, testAt: 0, testBusy: false, tournamentId: null, bullLookup: false, reviewVisit });
     ref.reset();
     snapshots.sync(null);
     view.className = "game";
@@ -62,6 +62,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
       <div class="boardcell" id="g-bc">${boardMarkup({ id: "g-board", viewBox: VIEWBOX, arcadeOverlay: true })}</div>
       <section class="scores" aria-label="Spielstand">
         <div class="status" id="g-status" role="status" aria-live="polite"></div>
+        <div id="g-dart-feedback" aria-live="polite"></div>
         <section class="refbox" id="g-ref" aria-label="Leerbild" hidden>
           <p class="notice" id="g-ref-msg" role="status" aria-live="polite"></p>
           <button type="button" class="btn" id="g-ref-btn" data-g="ref-open">${ico("repeat")} Leerbild neu aufnehmen</button>
@@ -125,6 +126,9 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     }
     const before = G.state;
     G.state = state;
+    if (state.status !== "BEENDET") G.reviewVisit = null;
+    const reviewing = state.presentation?.split_single_rings && canCorrectPosition(state)
+      && state.darts.some((dart) => dart.visit_id === G.reviewVisit && !dart.removed);
     caller.observe(before, state);
     milestones?.observe(state);
     if (state.presentation?.bull_off && !G.bullLookup) {
@@ -136,7 +140,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
         applyState(G.state);
       });
     }
-    if (state.status === "BEENDET" && (!state.presentation?.bull_off || G.tournamentId)) { onEnded(state.match_id); return; }
+    if (state.status === "BEENDET" && !reviewing && (!state.presentation?.bull_off || G.tournamentId)) { onEnded(state.match_id); return; }
     refreshStats();
     refreshTestMode();
     render();
@@ -231,7 +235,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     if (!st) return;
     const pos = position ? { position } : {};
     if (G.sel) {
-      const dart = currentDarts(st).find((d) => d.dart_id === G.sel.dartId);
+      const dart = visibleDarts().find((d) => d.dart_id === G.sel.dartId);
       if (!dart || !canCorrectPosition(st)) { G.sel = null; render(); return; }
       G.sel = null;
       render();
@@ -323,11 +327,23 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
   }
 
   /* Auswahl und Korrektur -------------------------------------------------------------------------------------- */
+  function displayedState() {
+    const st = G.state;
+    if (!G.reviewVisit) return st;
+    const dart = st.darts.find((d) => d.visit_id === G.reviewVisit && !d.removed);
+    return dart ? { ...st, current_visit_id: dart.visit_id, current_player: dart.player } : st;
+  }
+
+  function visibleDarts() {
+    return currentDarts(displayedState());
+  }
+
   function selectDart(index, stage = "field") {
-    const darts = currentDarts(G.state);
+    const darts = visibleDarts();
     const dart = darts[index];
     if (!dart || !canCorrectPosition(G.state)) return;
-    G.sel = { dartIndex: dart.slot - 1, dartId: dart.dart_id, stage, field: fieldFromSegment(dart.segment) };
+    const field = fieldFromSegment(dart.segment, 20, { splitSingles: G.state.presentation?.split_single_rings, position: dartPoint(dart) });
+    G.sel = { dartIndex: dart.slot - 1, dartId: dart.dart_id, stage, field };
     render();
   }
 
@@ -335,7 +351,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     if (!G.state) return;
     const marker = event.target.closest(".mk");
     if (marker) {
-      const index = currentDarts(G.state).findIndex((d) => d.dart_id === marker.dataset.dartId);
+      const index = visibleDarts().findIndex((d) => d.dart_id === marker.dataset.dartId);
       if (G.sel?.dartId === marker.dataset.dartId) G.sel = null;
       else return selectDart(index);
       return render();
@@ -354,7 +370,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     if (act !== "menu") closeMenu();
     if (act === "chip") {
       const index = Number(node.dataset.i);
-      if (G.sel?.dartIndex === index) { G.sel = null; render(); } else selectDart(currentDarts(G.state).findIndex((d) => d.slot === index + 1));
+      if (G.sel?.dartIndex === index) { G.sel = null; render(); } else selectDart(visibleDarts().findIndex((d) => d.slot === index + 1));
     }
     if (act === "undo") undo();
     if (act === "restore") editDart("restore_dart", node.dataset.dart);
@@ -382,11 +398,12 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
       return;
     }
     if (G.menuOpen) return;
-    const darts = currentDarts(G.state);
+    const darts = visibleDarts();
+    const splitSingles = G.state.presentation?.split_single_rings;
     if (event.key.startsWith("Arrow")) {
       if (target?.id === "g-cricket") return;
       if (G.sel?.stage === "field") {
-        G.sel.field = moveField(G.sel.field, event.key);
+        G.sel.field = moveField(G.sel.field, event.key, splitSingles);
         render();
       } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         if (!darts.length || !canCorrectPosition(G.state)) return;
@@ -396,7 +413,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
         selectDart(index, "dart");
       } else if (G.sel) {
         G.sel.stage = "field";
-        G.sel.field = moveField(G.sel.field, event.key);
+        G.sel.field = moveField(G.sel.field, event.key, splitSingles);
         render();
       } else return;
       event.preventDefault();
@@ -404,7 +421,12 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     }
     if (event.key === "Enter" && G.sel && (tag === "body" || target === view || target?.closest?.("#g-bc") || target?.dataset?.g === "chip")) {
       event.preventDefault();
-      if (G.sel.stage === "dart") { G.sel.stage = "field"; render(); } else submitSegment(segmentOf(G.sel.field));
+      if (G.sel.stage === "dart") { G.sel.stage = "field"; render(); }
+      else {
+        const field = G.sel.field;
+        const position = ["SI", "SO"].includes(field.ring) ? fieldCenter(field) : null;
+        submitSegment(segmentOf(field), position);
+      }
       return;
     }
     if (event.repeat) return;
@@ -472,15 +494,17 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
   /* Darstellung ------------------------------------------------------------------------------------------------ */
   function render() {
     if (!G.active || !G.state || !$("#g")) return;
-    const st = G.state;
+    const st = displayedState();
     if (G.sel && !currentDarts(st).some((d) => d.dart_id === G.sel.dartId)) G.sel = null;
-    const selection = G.sel ? { ...G.sel, segment: G.sel.stage === "field" ? segmentOf(G.sel.field) : null } : null;
+    const selection = G.sel ? { ...G.sel, segment: segmentOf(G.sel.field) } : null;
     const refView = ref.view(G.live, st);
     const gv = buildGameView(st, { live: G.live, config: G.config, stats: G.stats, selection, canRecaptureEmpty: refView.available });
+    const cooperative = gv.vm.presentation.cooperative;
     G.gv = gv;
     const mode = modeFor(st.rules_version);
     const summary = mode && G.config ? modeSummary(mode, G.config) : "";
-    const label = [mode && !mode.show_name_in_summary ? mode.name : "", summary, gv.progress].filter(Boolean).join(" · ");
+    const progress = G.reviewVisit ? `Aufnahme ${Number(G.reviewVisit.slice(1))} · ${st.current_player}` : gv.progress;
+    const label = [mode && !mode.show_name_in_summary ? mode.name : "", summary, progress].filter(Boolean).join(" · ");
     $("#g-label").textContent = label || mode?.name || "";
     $("#g-throw").textContent = gv.throwLabel;
     const focusKey = document.activeElement?.dataset?.g ? `${document.activeElement.dataset.g}:${document.activeElement.dataset.i ?? ""}` : null;
@@ -491,6 +515,9 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     statusNode.className = `status${s?.tone === "warn" ? " warn" : ""}`;
     setHTML(statusNode, s ? `${ico(s.tone === "warn" ? "warn" : "info")}<span class="grow" id="g-status-text">${esc(s.text)}${s.detail ? `<small>${esc(s.detail)}</small>` : ""}</span>
       ${s.action ? `<button type="button" class="btn" data-g="${s.action.kind}">${esc(s.action.label)}</button>` : ""}` : "");
+    const feedback = $("#g-dart-feedback");
+    const hints = gv.vm.presentation.show_dart_feedback ? dartFeedback(gv.slots) : "";
+    if (feedback.innerHTML !== hints) setHTML(feedback, hints);
 
     const compact = compactPlayers(gv.players);
     const startLabel = (name) => Object.hasOwn(st.start_scores ?? {}, name) ? `Startwert ${st.start_scores[name]}` : "";
@@ -515,10 +542,11 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     const cricketOffset = cricketScroll && [cricketScroll.scrollLeft, cricketScroll.scrollTop];
     const restoreCricketFocus = cricketScroll && document.activeElement === cricketScroll;
     $("#g-players").classList.toggle("compact", Boolean(compact));
+    $("#g-players").classList.toggle("cooperative", Boolean(cooperative));
     setHTML($("#g-players"), compact
       ? `${card(compact.active)}${cricketTable(gv.players)}<h3 class="psub">Als Nächstes</h3><ol class="pnext" aria-label="Als Nächstes">${compact.next.map(row).join("")}</ol>
         ${compact.rest.length ? `<ol class="prest" aria-label="Weitere Spieler" tabindex="0">${compact.rest.map(row).join("")}</ol>` : ""}`
-      : gv.players.map(card).join(""));
+      : gv.players.filter((p) => !cooperative || p.name === st.current_player).map(card).join(""));
     const cricket = $("#g-cricket");
     if (cricket && cricketOffset) {
       cricket.scrollTo(...cricketOffset);

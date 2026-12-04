@@ -14,6 +14,7 @@ Regelversion `treasure-hunt-v1`. Umsetzung nach E-142.
 
 - Nach der letzten bestätigten Aufnahme gewinnt die höchste Punktzahl. Bei Gleichstand gewinnt, wer diesen Wert zuerst erreicht hat. Besteht der Gleichstand von Beginn an, entscheidet die Wurfreihenfolge. Solo zählt auch die Anzahl gehobener Schätze.
 - Eine Korrektur berechnet Punkte, Hinweise und die Schatzfolge neu. Die Darts der folgenden Aufnahmen werden gegen die korrigierte Folge gewertet. Eine Änderung des Feldes oder der Ring-Stufe öffnet nach Spielende die Schlussaufnahme zur erneuten Bestätigung.
+- Über „Darts korrigieren“ auf der Ergebnisseite lässt sich eine Aufnahme am Board öffnen. Mit den Pfeiltasten sind inneres und äußeres Single getrennt anwählbar.
 
 ## Beispiel
 

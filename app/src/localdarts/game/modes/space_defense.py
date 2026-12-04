@@ -112,6 +112,7 @@ class SpaceDefenseRules:
             "score_label": "Gemeinsame Punkte",
             "progress": f"Runde {self.round_number} von {_ROUNDS}",
             "visit_points": self.points - visit.start_score,
+            "split_single_rings": True,
             "can_correct_finished": self.reopen_on_correction,
             "restart_label": "Neues Spiel",
             "arcade": {"type": "space-defense", "attackers": attackers},
