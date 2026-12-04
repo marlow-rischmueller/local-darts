@@ -66,7 +66,7 @@ def test_backup_now_creates_listed_generation(page, server):
 
 
 def test_network_backup_on_click_and_status_after_reload(page, tmp_path, monkeypatch):
-    target = tmp_path / "netz-ziel"
+    target = tmp_path / "fehlendes-laufwerk" / "netz-ziel"
     monkeypatch.setenv("LOCALDARTS_NETWORK_BACKUP_DIR", str(target))
     proc, base = start_server(tmp_path / "data")
     try:
@@ -79,7 +79,7 @@ def test_network_backup_on_click_and_status_after_reload(page, tmp_path, monkeyp
         page.wait("document.querySelector('#network-backup-msg').dataset.tone === 'bad'", "Fehlendes Ziel")
         assert page.js("document.querySelector('#network-backup-msg').textContent") == "Netzlaufwerk nicht erreichbar"
         assert page.js("document.querySelector('#backup-msg').textContent") == ""
-        target.mkdir()
+        target.parent.mkdir()
         page.click(button)
         page.wait("document.querySelector('#network-backup-msg').dataset.tone === 'ok'", "Netzsicherung geprüft")
         assert len(list(target.glob("*/FERTIG.sha256"))) == 1
@@ -89,6 +89,32 @@ def test_network_backup_on_click_and_status_after_reload(page, tmp_path, monkeyp
         no_errors(page)
     finally:
         stop(proc)
+
+
+def test_network_backup_polls_running_status_after_navigation(page, server):
+    open_neu(page, server, "#/start", path="/")
+    page.js("""
+      window.__networkPolls = 0;
+      const realFetch = window.fetch.bind(window);
+      window.fetch = async (url, init = {}) => {
+        if (String(url) !== "/api/backups/network") return realFetch(url, init);
+        window.__networkPolls += 1;
+        const running = window.__networkPolls < 3;
+        return new Response(JSON.stringify({
+          status: running ? "running" : "ok",
+          message: running ? "Netzsicherung läuft …" : "Netzsicherung angelegt und geprüft.",
+          last_network_backup: running ? null : { created_at: "2026-12-04T12:00:00", size_bytes: 12345 }
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      };
+      location.hash = "#/system/sicherungen";
+    """)
+    page.wait("document.querySelector('[data-act=backup-network]')?.disabled", "Laufende Kopie")
+    page.wait("document.querySelector('#network-backup-msg')?.dataset.tone === 'ok'", "Status abgefragt")
+    assert page.js("window.__networkPolls") == 3
+    assert not page.js("document.querySelector('[data-act=backup-network]').disabled")
+    assert "12.345 Byte" in page.js("document.querySelector('#network-backup-status').textContent")
+    assert "VOLLSTÄNDIG" in page.js("document.querySelector('#network-backup-help').textContent")
+    no_errors(page)
 
 
 def test_cameras_read_only_with_system_cpu(page, server):
