@@ -712,3 +712,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - A2 impl `01a2410a-1fe7-7e13-a83c-e8d2f8bfc83f` (`00035cd`..`244b0d0`; 347+107 Py/624 Node/2 Edge; Bestenliste entfällt). Review 1 läuft.
 - A2 Review `01a24117-b40f-7e11-8c5f-21b28736fd51` **FREIGABE** (Rest: Ergebnisseite nach Neustart „Darts korrigieren“ → in A3-Auftrag). Merge.
   Laufend: A3 Schiffe versenken Codex (`feature/a3-schiffe`). Volle App-Suite vor HW3 nach A3 bzw. spätestens 17:30.
+- A3 impl `01a2411b-172f-77f1-850c-d37769ed8777` (`d21f483`..`3c50db4`; 540 Py/627 Node/5 Edge). Review 1 läuft.
