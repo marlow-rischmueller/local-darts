@@ -6,7 +6,7 @@ from threading import Barrier
 import pytest
 
 from test_ghost_bots import config_for, source
-from test_profiles import finish, profile
+from test_profiles import finish, patch, profile
 from test_server_support import (  # noqa: F401
     SAME, client, clock, command, make_app, make_client, new_match, ok,
 )
@@ -49,6 +49,17 @@ def test_rematch_rotates_teams_and_keeps_members_in_order(client):
     assert config_for(client, state["match_id"]) == {
         **config_for(client, mid), "match_id": state["match_id"],
         "teams": teams[1:] + teams[:1], "start_scores": [50, 60, 40],
+    }
+
+
+def test_rematch_preserves_non_x01_mode_and_options(client):
+    mid = new_match(client, rules_version="count-up-v1", rounds=1)["match_id"]
+    finish(client, mid, [("T20", "T20", "T20"), ("S1", "S1", "S1")])
+    result = rematch(client, mid)
+    assert result.status_code == 201, result.text
+    created = result.json()["match_id"]
+    assert config_for(client, created) == {
+        **config_for(client, mid), "match_id": created, "players": ["Ben", "Anna"],
     }
 
 
@@ -134,3 +145,14 @@ def test_rematch_does_not_replace_a_running_match(client):
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == "match_in_progress"
     assert [m["match_id"] for m in client.get("/api/matches?unfinished=true").json()["matches"]] == [running]
+
+
+def test_rematch_revalidates_current_profiles(client):
+    pid = profile(client, "Anna")["profile_id"]
+    mid = new_match(client, profiles={"Anna": pid, "Ben": None}, start_scores=[40, 50])["match_id"]
+    finish(client, mid, [("D20",)])
+    assert patch(client, pid, archived=True).status_code == 200
+    refused = rematch(client, mid)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == "profile_unavailable"
+    assert len(client.get("/api/matches").json()["matches"]) == 1
