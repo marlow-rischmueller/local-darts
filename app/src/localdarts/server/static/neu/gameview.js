@@ -41,7 +41,9 @@ export const dartPoint = (d) => (d.corrected ? d.corrected_position : d.position
 export function gameStatus(state, vm, live, selection = null) {
   if (!state) return null;
   if (selection?.dartIndex != null) {
-    const label = selection.stage === "field" && selection.segment ? ` → ${fieldLabel(selection.segment)}` : "";
+    const ring = { SI: "Inneres Single", SO: "Äußeres Single" }[selection.field?.ring];
+    const field = ring ? `${ring} ${selection.field.number}` : fieldLabel(selection.segment);
+    const label = selection.stage === "field" && selection.segment ? ` → ${field}` : "";
     return {
       tone: "info",
       text: `Dart ${selection.dartIndex + 1} ändern${label}`,
@@ -94,7 +96,8 @@ export function buildGameView(state, { live = null, config = null, stats = null,
   const perVisit = display.slots_per_visit ?? 3;
   const slots = Array.from({ length: perVisit }, (_, i) => i).map((i) => {
     const d = darts.find((x) => x.slot === i + 1);
-    return d ? { index: i, dartId: d.dart_id, segment: d.segment, label: fieldLabel(d.segment), corrected: Boolean(d.corrected), voided: Boolean(d.voided) }
+    return d ? { index: i, dartId: d.dart_id, segment: d.segment, label: fieldLabel(d.segment), effect: d.effect,
+      corrected: Boolean(d.corrected), voided: Boolean(d.voided) }
       : { index: i, dartId: null, segment: null, label: "–", empty: true };
   });
   const parts = [];

@@ -1,4 +1,20 @@
 import { esc } from "./ui.js";
+import { routeHash } from "./model.js";
+
+export function resultCorrection(state) {
+  if (state.status !== "BEENDET" || !state.presentation?.can_correct_finished || !state.presentation.split_single_rings) return "";
+  const visits = new Map(state.darts.filter((dart) => !dart.removed).map((dart) => [dart.visit_id, dart.player]));
+  if (!visits.size) return "";
+  return `<details id="result-correction"><summary class="btn">Darts korrigieren</summary><ul>${[...visits].reverse().map(([id, player]) =>
+    `<li><a class="btn" href="${routeHash("spiel", state.match_id, id)}">Aufnahme ${Number(id.slice(1))} · ${esc(player)}</a></li>`).join("")}</ul></details>`;
+}
+
+export function dartFeedback(slots) {
+  const hints = slots.filter((slot) => slot.effect && !slot.voided);
+  if (!hints.length) return "";
+  return `<ol class="dart-feedback" aria-label="Schatzhinweise">${hints.map(({ index, effect }) =>
+    `<li><span>Dart ${index + 1}</span> ${esc(effect)}</li>`).join("")}</ol>`;
+}
 
 export function bingoGrid(fields, marked) {
   if (!fields || !marked) return "";
