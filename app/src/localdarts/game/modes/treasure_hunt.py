@@ -107,7 +107,7 @@ class TreasureHuntRules:
 
 SPEC = ModeSpec(
     rules_version="treasure-hunt-v1", name="Schatzsuche", status="vorschau",
-    fields=(), teams=False, bots=False, rules=TreasureHuntRules, correction_ring=ring_stage,
+    fields=(), teams=False, bots=False, rules=TreasureHuntRules, correction_ring=lambda _config, dart: ring_stage(dart),
     statistics=match_statistics, statistics_rows=statistics_rows, form_id="treasure-hunt", summary=(),
     help_sections=(
         ("Suche", "Alle suchen dasselbe verdeckte Feld. Der Hinweis nennt den Abstand auf dem Board "

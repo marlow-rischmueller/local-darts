@@ -2,7 +2,9 @@
    Zustand kommt vom Server (GET + WebSocket); jede Eingabe ist ein Kommando an /api/matches/{id}/commands. */
 import { boardMarkup, segmentAt, clickToBoard } from "../board.js";
 import { arcadeBoardMarkup } from "../modes/index.js";
-import { bingoGrid, dartFeedback, golfScorecard } from "./arcade.js";
+import {
+  battleshipBoards, battleshipFields, battleshipLegend, battleshipSunk, bingoGrid, canReviewResult, dartFeedback, golfScorecard,
+} from "./arcade.js";
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
 import { buildGameView, compactPlayers, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
 import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fieldLabel } from "./fieldnav.js";
@@ -14,6 +16,7 @@ import { createReference, createSnapshotPoller, snapshotTiles } from "./referenc
 
 const VIEWBOX = "-240 -240 480 480";
 const BOARD_EDGE_MM = 225;
+const BOARD_LABEL = "Dartboard. Feld antippen, um einen Dart einzutragen oder einen gewählten Dart zu korrigieren.";
 const TEST_POLL_MS = 15000;
 
 function cricketTable(players) {
@@ -74,7 +77,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
         <div id="g-bull"></div>
         <p class="hint" id="g-hint"></p>
       </section></div></div>`);
-    $("#g-board").setAttribute("aria-label", "Dartboard. Feld antippen, um einen Dart einzutragen oder einen gewählten Dart zu korrigieren.");
+    $("#g-board").setAttribute("aria-label", BOARD_LABEL);
     $("#g-board").addEventListener("click", onBoardClick);
     $("#g-menu").addEventListener("click", toggleMenu);
     $("#g").addEventListener("click", onGameClick);
@@ -127,7 +130,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     const before = G.state;
     G.state = state;
     if (state.status !== "BEENDET") G.reviewVisit = null;
-    const reviewing = state.presentation?.split_single_rings && canCorrectPosition(state)
+    const reviewing = canReviewResult(state.presentation) && canCorrectPosition(state)
       && state.darts.some((dart) => dart.visit_id === G.reviewVisit && !dart.removed);
     caller.observe(before, state);
     milestones?.observe(state);
@@ -500,6 +503,9 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     const refView = ref.view(G.live, st);
     const gv = buildGameView(st, { live: G.live, config: G.config, stats: G.stats, selection, canRecaptureEmpty: refView.available });
     const cooperative = gv.vm.presentation.cooperative;
+    const battleship = gv.vm.presentation.battleship;
+    const fleet = battleship?.fleets.find(({ owner, attacker }) => G.reviewVisit
+      ? attacker === st.current_player : owner === battleship.target);
     G.gv = gv;
     const mode = modeFor(st.rules_version);
     const summary = mode && G.config ? modeSummary(mode, G.config) : "";
@@ -516,7 +522,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     setHTML(statusNode, s ? `${ico(s.tone === "warn" ? "warn" : "info")}<span class="grow" id="g-status-text">${esc(s.text)}${s.detail ? `<small>${esc(s.detail)}</small>` : ""}</span>
       ${s.action ? `<button type="button" class="btn" data-g="${s.action.kind}">${esc(s.action.label)}</button>` : ""}` : "");
     const feedback = $("#g-dart-feedback");
-    const hints = gv.vm.presentation.show_dart_feedback ? dartFeedback(gv.slots) : "";
+    const hints = gv.vm.presentation.show_dart_feedback ? dartFeedback(gv.slots, fleet ? "Wurfergebnisse" : undefined) : "";
     if (feedback.innerHTML !== hints) setHTML(feedback, hints);
 
     const compact = compactPlayers(gv.players);
@@ -563,8 +569,11 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
         <button type="button" class="btn" data-g="next" ${gv.canNext ? "" : "disabled"}>${ico("next")} ${esc(gv.vm.presentation.next_label ?? "Weiter")}</button></div>`
       + extraActions(st, gv));
 
-    setHTML($("#g-co"), gv.checkout ? `<div class="checkout"><small>${esc(gv.checkoutLabel)}</small><b>${esc(gv.checkout)}</b></div>` : "");
-    const scorecard = golfScorecard(gv.vm.presentation, gv.players.map((player) => player.name));
+    const sunk = fleet ? battleshipSunk(fleet) : "";
+    const checkout = gv.checkout ? `<div class="checkout"><small>${esc(gv.checkoutLabel)}</small><b>${esc(gv.checkout)}</b></div>` : "";
+    setHTML($("#g-co"), checkout + (sunk ? `<p class="fleet-sunk">${esc(sunk)}</p>` : ""));
+    const scorecard = fleet ? battleshipLegend(battleship.fleets) + battleshipBoards(battleship.fleets, fleet.owner)
+      : golfScorecard(gv.vm.presentation, gv.players.map((player) => player.name));
     $("#g-scorecard").hidden = !scorecard;
     setHTML($("#g-scorecard"), scorecard);
     $("#g-hint").textContent = keyText || (currentDarts(st).length && canCorrectPosition(st)
@@ -574,7 +583,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     $("#g-test").hidden = !G.testMode;
     renderRef(refView);
     renderBull(st);
-    renderBoard(st);
+    renderBoard(st, fleet);
     if (focusKey) {
       const [g, i] = focusKey.split(":");
       $(`#g [data-g="${g}"]${i ? `[data-i="${i}"]` : ""}`)?.focus({ preventScroll: true });
@@ -636,10 +645,12 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
         <button type="button" class="btn" data-g="bull-cancel" ${busy ? "disabled" : ""}>${ico("x")} Ausbullen abbrechen</button></div></section>`);
   }
 
-  function renderBoard(st) {
+  function renderBoard(st, fleet) {
     const svg = $("#g-board");
     const arcade = svg.querySelector('[data-layer="arcade"]');
-    if (arcade) setHTML(arcade, arcadeBoardMarkup(G.gv.vm.presentation.arcade));
+    svg.classList.toggle("fleet-board", Boolean(fleet));
+    svg.setAttribute("aria-label", fleet ? `Flotte ${fleet.owner}. ${BOARD_LABEL}` : BOARD_LABEL);
+    if (arcade) setHTML(arcade, fleet ? battleshipFields(fleet) : arcadeBoardMarkup(G.gv.vm.presentation.arcade));
     const darts = currentDarts(st);
     const markers = darts.map((d) => {
       const point = dartPoint(d) ?? fieldCenter(fieldFromSegment(d.segment));
