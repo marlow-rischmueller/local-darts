@@ -159,6 +159,7 @@ class Backups:
             self._run_lock.release()
 
     def _network_target(self) -> Path:
+        network_backup.check_target(self.directory, self.settings.network_backup_dir)
         # Ein hängender Dateisystemaufruf lässt sich nicht abbrechen. Höchstens eine Leseprobe pro Server.
         if self._network_probe is not None and not self._network_probe.done():
             raise NetworkUnavailable
@@ -173,6 +174,7 @@ class Backups:
                         raise NetworkUnavailable
                     backup._check_cancelled(self._stop.is_set)
                     try:
+                        # Restrisiko: Die Ordneranlage kann nach Ablauf des Probe-Zeitlimits zurückkehren.
                         target.mkdir()
                     except FileExistsError:
                         # Ein anderer Ersteller war schneller. Erneut auf normalen Ordner prüfen.
