@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 
 _TRIPLE_INNER_MM = 99.4
+_MAX_PLAYOFF_ROUNDS = 3
 
 
 def _strokes(dart: DartView, hole: int | None) -> int:
@@ -100,7 +101,7 @@ class GolfRules:
         best = min(results[name] for name in self.contenders)
         self.contenders = tuple(name for name in self.contenders if results[name] == best)
         self.playoff.clear()
-        if len(self.contenders) == 1:
+        if len(self.contenders) == 1 or round_number >= self.config.holes + _MAX_PLAYOFF_ROUNDS:
             self.winning_player = self.contenders[0]
 
     def view(self, visit: Visit, *, show_hint: bool) -> RulesView:
@@ -143,7 +144,8 @@ SPEC = ModeSpec(
         ("Schläge", "Double 1, Triple 2, inneres Single 3, äußeres Single 4, sonst 5. "
                     "Ein Single ohne Position zählt als äußeres Single."),
         ("Spielende", "Die kleinste Summe gewinnt. Bei Gleichstand folgt ein Bull-Stechen: Doppelbull 1, Outer Bull 2, sonst 3. "
-                     "Die Besten unter den Gleichplatzierten bleiben bis zur Entscheidung im Stechen."),
+                     "Höchstens drei Stechrunden. Besteht danach noch Gleichstand, gewinnt der Erste "
+                     "der verbliebenen Gleichplatzierten in Wurfreihenfolge."),
     ),
     help_example=("Auf Bahn 1 bringen D1, dann S1 außen zusammen 4 Schläge, da der letzte Dart zählt.",),
     finish_example=FinishExample((("D1",),) + ((),) * 16 + (("MISS",),), correction="D9"),

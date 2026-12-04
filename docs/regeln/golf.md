@@ -21,6 +21,7 @@ Das gebuchte Feld bestimmt Segment und Ring. Bei einem Single unterscheidet der 
 
 - Nach Bestätigung aller regulären Bahnen gewinnt die niedrigste Schlagzahl. Bei Gleichstand folgt ein Bull-Stechen mit jeweils bis zu drei Darts. Wieder zählt der letzte Dart einer Aufnahme. Doppelbull zählt 1 Schlag, Outer Bull 2, jedes andere Feld und eine leere Aufnahme 3 Schläge.
 - Die Wurfreihenfolge bleibt auch im Stechen vollständig erhalten. Wer bereits ausgeschieden ist, kann seine Aufnahme leer bestätigen. Nur die im Gleichstand verbliebenen Spieler werden gewertet. In jedem Stechdurchgang bleiben die Spieler mit der niedrigsten Schlagzahl dieses Durchgangs im Rennen. Die regulären Summen bleiben dabei gleich.
+- Es gibt höchstens drei Stechrunden. Besteht danach noch Gleichstand, gewinnt der Erste der verbliebenen Gleichplatzierten in Wurfreihenfolge.
 - Korrekturen berechnen Bahnwertungen und Stechen neu. Aufnahmen behalten ihre Zuordnung. Wenn eine Korrektur bereits einen früheren Durchgang entscheidet, bleibt diese Entscheidung beim Nachrechnen späterer Aufnahmen erhalten. Eine Feldänderung nach Spielende öffnet die Schlussaufnahme zur erneuten Bestätigung.
 
 ## Beispiel
@@ -28,6 +29,8 @@ Das gebuchte Feld bestimmt Segment und Ring. Bei einem Single unterscheidet der 
 A und B spielen neun Bahnen mit Match-ID `golf-beispiel`. A wirft auf Bahn 1 D1 und bestätigt, B bestätigt leer. Bis auf einen MISS von B auf Bahn 9 bestätigen beide die folgenden Aufnahmen leer. A gewinnt mit 41 Schlägen gegen 45.
 
 Die Korrektur des letzten MISS zu D9 öffnet Bs Schlussaufnahme. B bestätigt den Treffer. Bei 41:41 folgt das Bull-Stechen. Beide werfen im ersten Durchgang Outer Bull. Im zweiten Durchgang wirft A Doppelbull, B erst MISS und danach Outer Bull. A gewinnt diesen Durchgang mit 1 zu 2 Schlägen und damit das Spiel.
+
+A, B, C und D bestätigen alle neun regulären Bahnen leer. Im Stechen werfen alle je Aufnahme drei MISS. Nach drei Stechrunden (36 Fehlwürfen) gewinnt A durch die Wurfreihenfolge. Weitere Wurfversuche werden abgelehnt. Eine Korrektur des letzten MISS zu Doppelbull öffnet die Schlussaufnahme. Nach Bestätigung gewinnt D. Wird dieser Dart wieder zu MISS korrigiert und bestätigt, gewinnt erneut A.
 
 ## Herkunft
 
