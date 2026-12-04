@@ -10,3 +10,6 @@ Tests nie abschwächen, um eine Freigabe zu erreichen. Keine Hardware- oder Kame
 Nutzers, kein Push, kein Merge nach `main`, keine Änderung von Rohaufnahmen, Ground Truth oder Kalibrierungen, keine
 Holdout-Daten zur Abstimmung. Nur der Manager pflegt `docs/HANDOFF.md`, `docs/STATUS.md`, `docs/TASKS.md`,
 `docs/DECISIONS.md` und `docs/PLAN.md`.
+
+**Browser (E-144):** Niemals Edge/Chrome/Chromium starten (auch nicht headless; sperrt das Windows-Konto). Browsertests nur mit Firefox,
+eine Instanz je Testsitzung. `LOCALDARTS_ALLOW_CHROMIUM` nie setzen.
