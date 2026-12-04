@@ -4,7 +4,7 @@ import pytest
 
 from test_bingo_golf_browser import record
 from test_neu_browser import HOOKS, key, no_errors
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 
 
 pytestmark = pytest.mark.browser

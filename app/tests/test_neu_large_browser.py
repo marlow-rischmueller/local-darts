@@ -11,7 +11,7 @@ import pytest
 from test_neu_browser import no_errors, open_neu
 from test_neu2_browser import create
 from test_profiles_browser import set_field
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

@@ -1,8 +1,8 @@
-"""F3.11 A: Startreihenfolge im Startformular mit Edge headless."""
+"""F3.11 A: Startreihenfolge im Startformular mit Firefox headless."""
 
 import pytest
 from test_profiles_browser import open_start, set_field, started_config
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 ORDER = "#start-order"
@@ -51,7 +51,6 @@ def drag_first_to_last(page, touch):
 def test_manual_order_with_buttons_and_pointer_starts_in_that_order(page, server, touch):
     if touch:
         page.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=3, mobile=True)
-        page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
     open_lineup(page, server, ("Anna", "Ben", "Cem"))
     assert page.js(f"document.querySelector('{ORDER}').value") == "added"
     pick_order(page, "manual")

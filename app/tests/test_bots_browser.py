@@ -2,7 +2,7 @@
 import pytest
 
 from test_profiles_browser import open_start, set_field, started_config
-from test_ui_flows import edge, page, server  # noqa: F401
+from test_ui_flows import server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

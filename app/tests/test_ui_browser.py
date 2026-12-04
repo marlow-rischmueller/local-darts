@@ -1,10 +1,9 @@
-"""PK-07: Browser-Prüfung mit Edge headless (Marker `browser`). Ohne Edge: skip."""
+"""PK-07: DOM- und Screenshot-Prüfungen in Firefox headless."""
 from __future__ import annotations
 
+import base64
 import json
 import os
-import shutil
-import socket
 import struct
 import subprocess
 import sys
@@ -14,34 +13,12 @@ import zlib
 from pathlib import Path
 
 import pytest
-from test_ui_flows import server as isolated_server  # noqa: F401
+from test_ui_flows import free_port, server as isolated_server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
 SIZES = [(1080, 1920), (1920, 1080), (3840, 2160), (2160, 3840), (1280, 720)]
 SRC = Path(__file__).resolve().parents[1] / "src"
-EDGE_CANDIDATES = [
-    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-]
-
-
-@pytest.fixture(scope="module")
-def edge() -> str:
-    # Sicherheitsstopp (04.12.2026): Edge mit frischem Profil ruft unter Windows LogonUser mit leerem Kennwort auf
-    # (Ereignis 4625) und sperrte das Nutzerkonto. Nur nach ausdrücklicher Freigabe starten; Ersatz durch Firefox geplant.
-    if os.environ.get("LOCALDARTS_ALLOW_CHROMIUM") != "1":
-        pytest.skip("Edge-Start gesperrt (Windows-Kontosperre, siehe docs/DECISIONS.md E-144)")
-    path = shutil.which("msedge") or next((p for p in EDGE_CANDIDATES if Path(p).is_file()), None)
-    if path is None:
-        pytest.skip("Edge nicht gefunden")
-    return path
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 @pytest.fixture(scope="module")
@@ -134,22 +111,19 @@ def png_info(data: bytes) -> tuple[int, int, int]:
     return w, h, len(seen)
 
 
-def run_edge(edge: str, args: list[str], profile: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [edge, "--headless", "--disable-gpu", "--no-first-run", "--disable-extensions",
-         f"--user-data-dir={profile}", "--virtual-time-budget=6000", *args],
-        capture_output=True, timeout=120,
-    )
+def open_match(page, url, w, h):
+    page.cdp("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+    page.goto(url)
+    page.wait("!!document.querySelector('.rest')", "Spielstand gerendert")
+    return page.js("document.documentElement.outerHTML")
 
 
 @pytest.mark.parametrize("w,h", SIZES)
-def test_reference_size_renders_players_and_rest(edge, server, match, tmp_path, w, h):
+def test_reference_size_renders_players_and_rest(page, server, match, tmp_path, w, h):
     mid, state = match
     url = f"{server}/alt?match={mid}"
-    dump = run_edge(edge, [f"--window-size={w},{h}", "--dump-dom", url], tmp_path / "p1")
-    dom = dump.stdout.decode("utf-8", "replace")
+    dom = open_match(page, url, w, h)
     (tmp_path / f"dom_{w}x{h}.html").write_text(dom, encoding="utf-8")
-    assert dump.returncode == 0, dump.stderr.decode("utf-8", "replace")[-500:]
     for name in ("Annabelle", "Bernd", "Cleo"):
         assert name in dom, name
     assert str(state["scores"]["Annabelle"]) in dom  # 441 nach T20
@@ -157,14 +131,14 @@ def test_reference_size_renders_players_and_rest(edge, server, match, tmp_path, 
     assert "<script>" not in dom.replace("<script></script>", "")
 
     shot = tmp_path / f"shot_{w}x{h}.png"
-    run_edge(edge, [f"--window-size={w},{h}", f"--screenshot={shot}", url], tmp_path / "p2")
+    shot.write_bytes(base64.b64decode(page.cdp("Page.captureScreenshot", format="png")["data"]))
     assert shot.is_file() and shot.stat().st_size > 2000
     sw, sh, distinct = png_info(shot.read_bytes())
     assert sw == w and 0.9 * h <= sh <= h
     assert distinct > 3, "Screenshot ist leer oder einfarbig"
 
 
-def test_checkout_hint_is_rendered_for_active_player(edge, isolated_server, tmp_path):
+def test_checkout_hint_is_rendered_for_active_player(page, isolated_server):
     """PK-18c: Rest 121 im Double-Out-Spiel zeigt einen Checkout-Vorschlag, Rest 301 keinen."""
     server = isolated_server
     st = post(server, "/api/matches", {
@@ -173,7 +147,7 @@ def test_checkout_hint_is_rendered_for_active_player(edge, isolated_server, tmp_
     })
     mid = st["match_id"]
     url = f"{server}/alt?match={mid}"
-    dom = run_edge(edge, ["--window-size=1920,1080", "--dump-dom", url], tmp_path / "c0").stdout.decode("utf-8", "replace")
+    dom = open_match(page, url, 1920, 1080)
     assert "Checkout:" not in dom
     for i, seg in enumerate(("T20", "T20", "T20")):
         r = post(server, f"/api/matches/{mid}/commands", {
@@ -183,5 +157,5 @@ def test_checkout_hint_is_rendered_for_active_player(edge, isolated_server, tmp_
     post(server, f"/api/matches/{mid}/commands", {
         "type": "manual_next", "command_id": "co-next", "visit_id": st["current_visit_id"],
     })
-    dom = run_edge(edge, ["--window-size=1920,1080", "--dump-dom", url], tmp_path / "c1").stdout.decode("utf-8", "replace")
+    dom = open_match(page, url, 1920, 1080)
     assert 'data-checkout="T17 T10 D20"' in dom and "Checkout: T17 T10 D20" in dom

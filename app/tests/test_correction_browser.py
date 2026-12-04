@@ -1,4 +1,4 @@
-"""PK-18b: Trefferkorrektur per Ziehen, Lupe und Pfeiltasten in echtem Edge (CDP, ohne Kamera)."""
+"""PK-18b: Trefferkorrektur per Ziehen, Lupe und Pfeiltasten in echtem Firefox (BiDi, ohne Kamera)."""
 from __future__ import annotations
 
 import json
@@ -6,12 +6,13 @@ import time
 
 import pytest
 
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
 RECORD_FETCH = """
   window.__posts = [];
+  window.addEventListener('pointerdown', (event) => { window.__lastPointerId = event.pointerId; }, true);
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (url, init) => {
     if (init && init.method === 'POST' && String(url).endsWith('/commands')) {
@@ -223,7 +224,6 @@ def test_old_click_paths_still_work(page, server):
 
 def test_touch_drag_on_phone_sends_one_correction_and_does_not_scroll(page, server):
     mid = start(page, server, size=(390, 844))
-    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
     before = state(server, mid)["revision"]
     scroll = page.js("window.scrollY")
     a, b = client_of(page, TIP), client_of(page, [0.0, -166.0])
@@ -231,7 +231,7 @@ def test_touch_drag_on_phone_sends_one_correction_and_does_not_scroll(page, serv
     for i in range(1, 7):
         page.cdp("Input.dispatchTouchEvent", type="touchMove", touchPoints=[{
             "x": a[0] + (b[0] - a[0]) * i / 6, "y": a[1] + (b[1] - a[1]) * i / 6, "id": 1}])
-    assert page.js("!document.getElementById('loupe').hidden")
+    page.wait("!document.getElementById('loupe').hidden", "Lupe während der Touch-Geste sichtbar")
     page.cdp("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
     page.wait(f"window.__posts.length === 1 && {IDLE}", "Korrektur per Touch")
     cmd = corrections(page)[0]
@@ -301,7 +301,6 @@ def test_enter_on_buttons_keeps_default_and_never_sends_a_correction(page, serve
 def test_tap_beyond_old_hit_radius_still_corrects_selected_dart_on_phone(page, server):
     """Review 1 MITTEL-2: Tippen 12 mm und 18 mm neben Markern nutzt den alten Klickweg."""
     mid = start(page, server, size=(390, 844), extra=[("S20", [0.0, 128.0])])
-    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
     dart2 = state(server, mid)["darts"][1]["dart_id"]
     page.click(".slot[data-slot='1']")
     page.wait("document.querySelector('.slot.selected') !== null")
@@ -320,7 +319,6 @@ def test_tap_beyond_old_hit_radius_still_corrects_selected_dart_on_phone(page, s
 
 def test_tap_within_old_radius_only_selects(page, server):
     start(page, server, size=(390, 844))
-    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
     tap(page, [4.0, 103.0])
     page.wait("document.querySelector('.slot.selected') !== null", "ausgewählt")
     time.sleep(0.5)  # ein spätes click über den alten Klickweg würde erst jetzt senden
@@ -365,7 +363,7 @@ def test_mouse_move_without_button_cancels_drag(page, server):
     start(page, server)
     a, b = drag(page, TIP, [0.0, -100.0], release=False)
     page.wait("!document.getElementById('loupe').hidden")
-    mouse(page, "mouseMoved", [b[0] + 3, b[1] + 3], pressed=False)  # Taste wurde unbemerkt losgelassen
+    move_without_button(page, b)
     page.wait("document.getElementById('loupe').hidden", "Ziehen abgebrochen")
     mouse(page, "mouseReleased", b)
     assert posts(page) == []
@@ -429,7 +427,6 @@ def test_click_right_after_selecting_a_marker_is_not_swallowed(page, server):
 def test_click_after_touch_drag_is_not_swallowed(page, server):
     """Review 2 MITTEL-2: Nach Touch-Ziehen (kein click) darf der nächste Klick nach 100 ms nicht verworfen werden."""
     mid = start(page, server, size=(390, 844))
-    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
     a, b = client_of(page, TIP), client_of(page, [0.0, -166.0])
     page.cdp("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": a[0], "y": a[1], "id": 1}])
     for i in range(1, 7):
@@ -470,14 +467,21 @@ def test_busy_notice_disappears_after_the_correction_finished(page, server):
     """Review 2 NIEDRIG-1: Die Wartemeldung bleibt nach Abschluss der Korrektur nicht stehen."""
     start(page, server)
     page.js("""(() => { const f = window.fetch; window.fetch = async (...a) => {
-      const r = await f(...a);
-      if (String(a[1] && a[1].body).includes('correct_dart')) await new Promise((ok) => setTimeout(ok, 800));
-      return r; }; })()""")
+      const response = await f(...a);
+      if (String(a[1] && a[1].body).includes('correct_dart')) {
+        await new Promise((resolve) => { window.__releaseCorrection = resolve; });
+      }
+      return response; }; })()""")
     a, b = drag(page, TIP, [0.0, -60.0])
-    page.wait("window.__posts.length === 1", "Korrektur gesendet, Antwort verzögert")
-    mouse(page, "mousePressed", a, pressed=True)  # zweiter Griff während die erste Korrektur noch läuft
-    mouse(page, "mouseReleased", a)
+    page.wait("window.__posts.length === 1 && typeof window.__releaseCorrection === 'function'",
+              "Korrektur angekommen, Antwort ausstehend")
+    moved = client_of(page, [0.0, -60.0])
+    page.wait("document.querySelector('.game-marker .position-point') && Math.abs(Number(document.querySelector('.game-marker .position-point').getAttribute('cy')) - 60) < 2",
+              "Marker an der gespeicherten Position")
+    mouse(page, "mousePressed", moved, pressed=True)  # zweiter Griff während die Antwort noch aussteht
+    mouse(page, "mouseReleased", moved)
     page.wait("document.getElementById('notice').textContent.includes('noch gespeichert')", "Wartemeldung sichtbar")
+    page.js("window.__releaseCorrection()")
     page.wait(f"{IDLE}", "Korrektur abgeschlossen")
     page.wait("!document.getElementById('notice').textContent.includes('noch gespeichert')", "Wartemeldung entfernt")
     assert len(corrections(page)) == 1
@@ -579,18 +583,24 @@ FAR = [60.0, -134.0]  # weit von jedem Marker (Single 3), alter Klickweg
 D3 = [0.0, -166.0]
 
 
-def mouse_press(page, point, count=1):
-    page.cdp("Input.dispatchMouseEvent", type="mousePressed", x=point[0], y=point[1], button="left", buttons=1, clickCount=count)
+def mouse_press(page, point):
+    page.cdp("Input.dispatchMouseEvent", type="mousePressed", x=point[0], y=point[1], button="left", buttons=1)
 
 
-def mouse_release(page, point, count=1):
-    page.cdp("Input.dispatchMouseEvent", type="mouseReleased", x=point[0], y=point[1], button="left", buttons=0, clickCount=count)
+def mouse_release(page, point):
+    page.cdp("Input.dispatchMouseEvent", type="mouseReleased", x=point[0], y=point[1], button="left", buttons=0)
 
 
-def synthetic(page, event, kind="PointerEvent", **init):
+def synthetic(page, event, **init):
     """Künstliches Ereignis am Board-SVG (so wie es ein Browser bei Abbruch oder verlorener Erfassung liefert)."""
-    detail = json.dumps({"bubbles": True, "cancelable": True, "pointerId": 1, "pointerType": "mouse", "isPrimary": True, **init})
-    page.js(f"document.querySelector('#board-host svg.dartboard').dispatchEvent(new {kind}({json.dumps(event)}, {detail}))")
+    detail = json.dumps({"bubbles": True, "cancelable": True, "pointerType": "mouse", "isPrimary": True, **init})
+    page.js(f"document.querySelector('#board-host svg.dartboard').dispatchEvent("
+            f"new PointerEvent({json.dumps(event)}, {{...{detail}, pointerId: window.__lastPointerId}}))")
+
+
+def move_without_button(page, point):
+    # BiDi verwaltet den Tastenstatus selbst. Simuliert eine unbemerkt losgelassene Taste.
+    synthetic(page, "pointermove", buttons=0, clientX=point[0] + 3, clientY=point[1] + 3)
 
 
 def synthetic_click_at(page, point):
@@ -634,6 +644,8 @@ def test_r5_02_synthetic_click_after_select_tap_is_discarded(page, server, prese
     start(page, server)
     if preselected:
         select_dart_by_button(page)
+    # Das explizite click unten vertritt das Folgeereignis des Browsers.
+    page.js("window.addEventListener('click', (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true)")
     a = client_of(page, [4.0, 103.0])
     mouse_press(page, a)
     mouse_release(page, a)
@@ -646,7 +658,6 @@ def test_r5_02_synthetic_click_after_select_tap_is_discarded(page, server, prese
 @pytest.mark.parametrize("preselected", [False, True])
 def test_r5_03_touch_tap_on_marker_selects_without_correction(page, server, preselected):
     start(page, server, size=(390, 844))
-    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
     if preselected:
         select_dart_by_button(page)
     tap(page, [4.0, 103.0])
@@ -696,7 +707,7 @@ def test_r5_05_press_beyond_grab_zone_uses_old_click_path_once(page, server):
 def test_r5_06_drag_sends_one_rounded_position_even_with_click_after(page, server):
     start(page, server)
     select_dart_by_button(page)
-    a, b = drag(page, TIP, D3)  # CDP liefert nach dem Loslassen ein click
+    a, b = drag(page, TIP, D3)  # Der Browser liefert nach dem Loslassen ein click
     page.wait(f"window.__posts.length === 1 && {IDLE}", "Korrektur")
     idle_after(page)
     cmds = corrections(page)
@@ -707,7 +718,6 @@ def test_r5_06_drag_sends_one_rounded_position_even_with_click_after(page, serve
 
 def test_r5_07_touch_drag_then_selected_click_50ms_later(page, server):
     mid = start(page, server, size=(390, 844))
-    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
     a, b = client_of(page, TIP), client_of(page, D3)
     page.cdp("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": a[0], "y": a[1], "id": 1}])
     for i in range(1, 7):
@@ -796,7 +806,7 @@ def test_r5_13_mouse_move_without_button_then_release_click(page, server):
     select_dart_by_button(page)
     a, b = drag(page, TIP, FAR, release=False)
     page.wait("!document.getElementById('loupe').hidden")
-    mouse(page, "mouseMoved", [b[0] + 3, b[1] + 3], pressed=False)
+    move_without_button(page, b)
     page.wait("document.getElementById('loupe').hidden", "abgebrochen")
     mouse(page, "mouseReleased", b)
     idle_after(page)
@@ -821,34 +831,60 @@ def test_r5_15_double_click_on_target_corrects_once_and_does_not_reselect(page, 
     start(page, server)
     select_dart_by_button(page)
     a = client_of(page, FAR)
-    mouse(page, "mouseMoved", a)
-    mouse_press(page, a, 1)
-    mouse_release(page, a, 1)
-    page.wait(f"window.__posts.length === 1 && {IDLE}", "erste Korrektur angekommen")
-    page.wait("document.querySelector('.game-marker .position-point') && Math.abs(Number(document.querySelector('.game-marker .position-point').getAttribute('cy')) - 134) < 2", "Marker steht am Ziel")
-    selected_before = page.js("document.querySelector('.slot.selected') !== null")
-    mouse_press(page, a, 2)
-    mouse_release(page, a, 2)
+    page.js(f"""(() => {{
+      let presses = 0;
+      let firstPress;
+      document.addEventListener('pointerdown', () => {{
+        if (++presses === 1) {{ firstPress = performance.now(); return; }}
+        const marker = document.querySelector('.game-marker .position-point');
+        window.__beforeSecondPress = {{
+          elapsed: performance.now() - firstPress,
+          corrected: window.__posts.length === 1 && {IDLE},
+          markerAtTarget: !!marker && Math.abs(Number(marker.getAttribute('cy')) - 134) < 2,
+          selected: document.querySelector('.slot.selected') !== null,
+        }};
+      }}, true);
+      // Firefox setzt die Klickzählung bei jedem BiDi-Aktionsaufruf zurück.
+      // Für den zustandsabhängigen zweiten Aufruf wird die Klickzahl explizit
+      // vorgegeben, entsprechend dem früheren CDP-clickCount=2.
+      // Der folgende Test prüft zusätzlich den nativen, vertrauenswürdigen Doppelklick.
+      for (const type of ['mousedown', 'mouseup', 'click']) {{
+        document.addEventListener(type, (event) => {{
+          if (presses === 2) Object.defineProperty(event, 'detail', {{value: 2}});
+          if (type === 'click' && presses === 2) window.__secondClickDetail = event.detail;
+        }}, true);
+      }}
+    }})()""")
+    mouse_press(page, a)
+    mouse_release(page, a)
+    page.wait(f"window.__posts.length === 1 && {IDLE} && "
+              "document.querySelector('.game-marker .position-point') && "
+              "Math.abs(Number(document.querySelector('.game-marker .position-point').getAttribute('cy')) - 134) < 2",
+              "Korrektur angekommen und Marker am Ziel", timeout=0.5)
+    mouse_press(page, a)
+    mouse_release(page, a)
     idle_after(page)
+    assert page.js("window.__secondClickDetail") == 2
+    before = page.js("window.__beforeSecondPress")
+    assert before["elapsed"] < 640, before  # Firefox-CLICK_INTERVAL
+    assert before["corrected"] and before["markerAtTarget"], before
     assert len(corrections(page)) == 1 and len(posts(page)) == 1, posts(page)
-    assert page.js("document.querySelector('.slot.selected') !== null") == selected_before
+    assert page.js("document.querySelector('.slot.selected') !== null") == before["selected"]
 
 
 def test_r5_15b_immediate_double_click_corrects_once(page, server):
     start(page, server)
     select_dart_by_button(page)
     a = client_of(page, FAR)
-    mouse(page, "mouseMoved", a)
-    for count in (1, 2):
-        mouse_press(page, a, count)
-        mouse_release(page, a, count)
+    page.js("document.addEventListener('dblclick', (event) => { window.__doubleClicked = event.isTrusted; }, true)")
+    page.double_click_at(*a)
     idle_after(page)
+    assert page.js("window.__doubleClicked") is True
     assert len(corrections(page)) == 1 and len(posts(page)) == 1, posts(page)
 
 
 def test_r5_16_second_finger_during_touch_drag(page, server):
     start(page, server, size=(390, 844))
-    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=2)
     a, b = client_of(page, TIP), client_of(page, D3)
     page.cdp("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": a[0], "y": a[1], "id": 1}])
     for i in range(1, 7):
@@ -958,7 +994,6 @@ def test_r5_22_click_without_pointerdown_still_corrects(page, server):
 def test_r5_touch_and_mouse_select_the_same_marker_when_two_overlap(page, server):
     """NIEDRIG-5: bei Markern innerhalb von 8 mm wählt auch Touch den nächsten, nicht den obersten."""
     mid = start(page, server, size=(390, 844), extra=[("S20", [6.0, 103.0])])
-    page.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
     tap(page, [1.0, 103.0])  # 1 mm vom ersten, 5 mm vom zweiten
     page.wait("document.querySelector('.slot.selected') !== null", "ausgewählt")
     idle_after(page)

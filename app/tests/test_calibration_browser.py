@@ -1,7 +1,7 @@
-"""F3.6b2, SIMULIERT: geführte Neukalibrierung im Edge mit Fake-Live."""
+"""F3.6b2, SIMULIERT: geführte Neukalibrierung im Firefox mit Fake-Live."""
 import pytest
 
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, server  # noqa: F401
 
 
 pytestmark = pytest.mark.browser

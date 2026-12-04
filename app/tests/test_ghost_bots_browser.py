@@ -1,4 +1,4 @@
-"""BOT-002: Auswahl und Herkunft eines Ghost-Legs in Edge."""
+"""BOT-002: Auswahl und Herkunft eines Ghost-Legs in Firefox."""
 
 import json
 
@@ -6,7 +6,7 @@ import pytest
 
 from test_ghost_bots import FAST, GHOST
 from test_profiles_browser import open_start, set_field, started_config
-from test_ui_flows import call, edge, page, server  # noqa: F401
+from test_ui_flows import call, server  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

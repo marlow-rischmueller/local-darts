@@ -1,8 +1,8 @@
-"""Actual Edge mouse corrections in both orientations; entirely synthetic darts."""
+"""Actual Firefox mouse corrections in both orientations; entirely synthetic darts."""
 
 import pytest
 
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 
 pytestmark = pytest.mark.browser
 

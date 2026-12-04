@@ -1,7 +1,7 @@
-"""Der Profilstatistik-Ablauf in Edge ohne angeschlossene Geräte."""
+"""Der Profilstatistik-Ablauf in Firefox ohne angeschlossene Geräte."""
 
 from test_profiles_browser import set_field
-from test_ui_flows import call, edge, page, pytestmark, server  # noqa: F401
+from test_ui_flows import call, pytestmark, server  # noqa: F401
 
 
 def test_overview_profile_statistics_filters_and_empty_state(page, server):

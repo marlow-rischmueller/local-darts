@@ -1,7 +1,7 @@
-"""Übersicht und Produktnavigation in Edge."""
+"""Übersicht und Produktnavigation in Firefox."""
 
 from test_profiles_browser import set_field
-from test_ui_flows import call, edge, page, pytestmark, server, start_server, stop  # noqa: F401
+from test_ui_flows import call, pytestmark, server, start_server, stop  # noqa: F401
 
 
 def open_bull_off_setup(page, server, names):

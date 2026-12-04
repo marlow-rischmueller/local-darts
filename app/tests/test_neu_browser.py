@@ -1,11 +1,11 @@
-"""Neue Oberfläche unter / und /neu in echtem Edge (CDP, ohne Kamera, manueller Betrieb)."""
+"""Neue Oberfläche unter / und /neu in echtem Firefox (BiDi, ohne Kamera, manueller Betrieb)."""
 from __future__ import annotations
 
 import json
 
 import pytest
 
-from test_ui_flows import call, edge, page, server, state  # noqa: F401
+from test_ui_flows import call, server, state  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
