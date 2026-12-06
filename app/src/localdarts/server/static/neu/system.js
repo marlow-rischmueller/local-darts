@@ -3,7 +3,7 @@
 import { SYSTEM_TABS, systemTab, routeHash, backupRows, backupNowText, networkBackupSummary } from "./model.js";
 import {
   cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationQuality,
-  calibrationJobView,
+  calibrationJobView, calibrationReleaseView, calibrationReleaseText,
 } from "../logic.js";
 import { $, esc, setHTML, api, ico, toast, ask, head } from "./ui.js";
 import { createConfirm } from "./confirm.js";
@@ -18,6 +18,8 @@ export function createSystem({ view, caller }) {
   let live = null;
   let pending = false;      // laufende Anfrage (Sicherung, Kalibrierauftrag, Einstellung)
   let calibrationError = "";
+  let boundMatch = null;    // H4: Zustand des gebundenen Spiels ({match_id, status}) für „Spiel lösen“
+  let releaseText = "";
   let token = 0;            // verwirft Antworten, die nach einem Seitenwechsel eintreffen
   let networkRequest = 0;
   const confirm = createConfirm();
@@ -28,6 +30,8 @@ export function createSystem({ view, caller }) {
     timer = null;
     tab = null;
     token += 1;
+    boundMatch = null;
+    releaseText = "";
     confirm.unmount();
     unmountDisplay?.();
     unmountDisplay = null;
@@ -83,7 +87,9 @@ export function createSystem({ view, caller }) {
           </dl></details></div>
         <div class="card"><h2>Neu kalibrieren</h2>
           <p class="dim">Board leeren, Lichtring einschalten. Vorher die Kamerabilder prüfen.</p>
-          <p id="cal-blocked" class="notice"></p><p id="cal-job" role="status" class="sys-msg"></p><ul class="list" id="cal-job-list"></ul>
+          <p id="cal-blocked" class="notice"></p>
+          <div class="sys-acts"><button type="button" class="btn" data-act="cal-release" hidden>Spiel lösen</button></div>
+          <p id="cal-release-msg" role="status" class="sys-msg"></p><p id="cal-job" role="status" class="sys-msg"></p><ul class="list" id="cal-job-list"></ul>
           <p id="cal-previous" class="dim"></p>
           <div class="sys-acts">
             <button type="button" class="btn" data-act="snapshot">Kamerabilder prüfen</button>
@@ -181,9 +187,35 @@ export function createSystem({ view, caller }) {
     const r = await api("GET", "/api/live");
     if (mine !== token) return;
     live = r.code === 200 ? r.data : null;
+    if (tab === "kalibrierung") await loadBoundMatch(mine);
+    if (mine !== token) return;
     if (tab === "kameras") paintCameras();
     else paintCalibration();
     timer = setTimeout(() => poll(mine), POLL_MS[tab] ?? 2000);
+  }
+
+  // H4: Status des gebundenen Spiels, damit die Kalibrierseite ein beendetes Spiel lösen kann.
+  async function loadBoundMatch(mine) {
+    const id = live?.attached_match;
+    if (!id) { boundMatch = null; return; }
+    const r = await api("GET", `/api/matches/${encodeURIComponent(id)}`);
+    if (mine !== token) return;
+    boundMatch = r.code === 200 ? { match_id: r.data?.match_id ?? id, status: r.data?.status } : null;
+  }
+
+  async function releaseMatch(button) {
+    const release = calibrationReleaseView(live, boundMatch);
+    if (!release || pending) return;
+    pending = true;
+    button.disabled = true;
+    const mine = token;
+    const r = await api("POST", `/api/matches/${encodeURIComponent(release.matchId)}/end-test`, {});
+    pending = false;
+    button.disabled = false;
+    if (mine !== token) return;
+    releaseText = calibrationReleaseText(r.code, r.data);
+    if (r.code === 200 && r.data?.live) { live = r.data.live; boundMatch = null; }
+    paintCalibration();
   }
 
   function paintCameras() {
@@ -209,6 +241,12 @@ export function createSystem({ view, caller }) {
     setHTML($("#cal-list"), active.rows.map((t) => `<li>${esc(t)}</li>`).join(""));
     const job = calibrationJobView(live);
     $("#cal-blocked").textContent = job.blocked;
+    const release = calibrationReleaseView(live, boundMatch);
+    const releaseButton = $("[data-act=cal-release]");
+    releaseButton.hidden = !release;
+    releaseButton.disabled = !release || pending;
+    if (release) $("#cal-blocked").textContent = `${job.blocked} Das gebundene Spiel ist beendet.`;
+    $("#cal-release-msg").textContent = releaseText;
     const status = $("#cal-job");
     status.textContent = calibrationError || job.message;
     status.dataset.tone = calibrationError || live?.calibration_job?.state === "failed" ? "bad" : "";
@@ -307,6 +345,7 @@ export function createSystem({ view, caller }) {
     if (act === "backup-now") return backupNow(node);
     if (act === "backup-network") return backupNetwork(node);
     if (act === "snapshot") return snapshot(node);
+    if (act === "cal-release") return releaseMatch(node);
     if (act.startsWith("cal-")) return calibrate(act);
     if (act === "quit") {
       if (!await ask("LocalDarts beenden?", "Laufende Spiele bleiben gespeichert.", "Beenden", { danger: true })) return;

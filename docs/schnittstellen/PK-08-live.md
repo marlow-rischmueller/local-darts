@@ -82,6 +82,7 @@ Argumente: `--calibration-dir`, `--devices` (Standard: alle drei), `--fps` (Erke
 ## Präzisierung nach Testentwurf (06.11.2026)
 Öffentliche Form und Zähler stehen in `app/tests/test_live_bridge.py`. Festlegungen:
 - `LiveBridge(command, session_lookup, clock, spawn=None, on_change=None, wait=None)` mit `start`, `stop(grace=4.0)`, `attach`, `detach`, `notify_changed`, `status`. `create_app(settings, clock=..., live_spawn=None)`, `Settings.live_worker: list[str] | None = None`.
+- HW3/H4: Erreicht das gebundene Spiel `BEENDET` oder `ABGEBROCHEN` (HTTP, Bot, Live-Kommando), ruft die Bridge in `notify_changed`/nach eigenem Kommando `detach(match_id)` auf (Worker `standby`). Eine Korrektur, die das Spiel wieder öffnet, bindet wie bisher neu; `POST /api/matches/{id}/end-test` bleibt idempotent und ist auf der Kalibrierseite der neuen Oberfläche als „Spiel lösen“ erreichbar, falls eine Bindung an ein beendetes Spiel besteht.
 - `dart` trägt optional `visit_id`, das Echo des letzten `reset_visit`. Weicht sie vom aktuellen Visit ab, wird der Dart verworfen (`stale`). Der Worker von Teil b sendet sie immer.
 - Gleiche `seq` im selben Lauf: `duplicates`. Kleinere `seq`: `stale`. Nichts davon wird weitergegeben.
 - `dart` wird nur bei `ready=true` weitergegeben, sonst `not_ready`. Wechsel von `ready=true` auf `false` und Worker-Ende erzeugen `ObserveBoard(UNBEKANNT)`.

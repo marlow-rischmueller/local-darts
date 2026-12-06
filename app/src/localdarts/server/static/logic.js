@@ -569,6 +569,22 @@ export function calibrationJobView(live) {
   return { blocked, message, rows, activateDir, previousDir: previousDir !== active ? previousDir || null : null };
 }
 
+/* HW3/H4: Kameras an ein beendetes/abgebrochenes Spiel gebunden → „Spiel lösen“ (POST end-test). `match` ist der
+   Zustand des gebundenen Spiels (GET /api/matches/<id>); ein laufendes Spiel wird hier nie gelöst. */
+export function calibrationReleaseView(live, match) {
+  const id = live?.attached_match;
+  if (!id || match?.match_id !== id || !["BEENDET", "ABGEBROCHEN"].includes(match.status)) return null;
+  return { matchId: id, label: "Spiel lösen" };
+}
+
+export function calibrationReleaseText(code, data) {
+  if (code === 200) return `Spiel gelöst.${data?.live?.standby ? " Kameras im Standby." : ""}`;
+  if (code === 0) return "Keine Antwort vom Server. Der Status wird neu geladen.";
+  if (data?.detail === "match_still_running") return "Das Spiel läuft noch. Bitte zuerst beenden oder abbrechen.";
+  if (data?.detail === "different_match_attached") return "Inzwischen ist ein anderes Spiel gebunden.";
+  return "Spiel konnte nicht gelöst werden.";
+}
+
 /* F3.8b: Regelhilfe X01 (RULE-002). Reine Texterzeugung aus der Konfiguration, keine Spiellogik. */
 export { START_SCORES, IN_RULES, OUT_RULES } from "./modes/x01.js";
 export { rulesHelp } from "./modes/index.js";
