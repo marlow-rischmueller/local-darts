@@ -173,6 +173,7 @@ td.best { font-weight: 700; color: var(--ok); }
 .topbar .throw { color: var(--fg); white-space: nowrap; }
 .boardcell { flex: 0 1 100cqw; min-height: 30cqh; container: bc / size; display: grid; place-items: center; }
 .boardcell svg { width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); display: block; touch-action: manipulation; cursor: pointer; }
+.boardcell svg .mk { touch-action: none; }
 .scores { flex: 1 0 auto; container: sc / inline-size; display: flex; flex-direction: column; gap: 12px; padding: 8px var(--space-3) var(--space-3); min-height: 0; }
 @container stage (min-aspect-ratio: 23/20) {
   .game { display: grid; grid-template-columns: minmax(0, 1fr) clamp(250px, 36cqw, 600px); grid-template-rows: 48px minmax(0, 1fr); }
@@ -280,13 +281,27 @@ td.best { font-weight: 700; color: var(--ok); }
 /* Board-Marker und Auswahl */
 .dartboard .board-number { fill: #f4f1e9; font-weight: 700; }
 .mk { cursor: pointer; }
+.dartboard.has-sel .mk:not(.sel) { pointer-events: none; }
 .mk .m-hit { fill: transparent; }
-.mk .m-dot { fill: var(--accent-fill); stroke: #fff; stroke-width: 2; }
-.mk .m-num { fill: #fff; font: 700 10px var(--font); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-.mk .m-lab { fill: #fff; stroke: #000; stroke-width: 3.5px; paint-order: stroke; font: 700 14px var(--font); text-anchor: middle; pointer-events: none; }
+.mk .m-dot { fill: var(--accent-fill); stroke: #fff; stroke-width: .7; paint-order: stroke; }
+.mk .m-num { fill: #fff; stroke: #000; stroke-width: 1.6px; paint-order: stroke; font: 700 7px var(--font); pointer-events: none; }
 .mk.sel .m-dot { fill: #c77700; }
-.mk .m-sel { fill: none; stroke: #ffcc85; stroke-width: 3; stroke-dasharray: 5 4; }
-.field-sel { fill: rgb(255 204 133 / 35%); stroke: #ffcc85; stroke-width: 2.5; pointer-events: none; fill-rule: evenodd; }
+.mk.sel .m-hit { stroke: #ffcc85; stroke-width: .8; stroke-dasharray: 2 1.6; }
+.field-sel { fill: rgb(255 204 133 / 35%); stroke: #ffcc85; stroke-width: 1.2; pointer-events: none; fill-rule: evenodd; }
+.origin-ghost { fill: none; stroke: #fff; stroke-width: .5; stroke-dasharray: 1.2 1.2; pointer-events: none; }
+.boardcell { position: relative; --bsz: min(100cqw, 100cqh); --boff: calc((100cqh - var(--bsz)) / 2); --boffx: calc((100cqw - var(--bsz)) / 2); }
+.loupe { position: absolute; width: calc(var(--bsz) * .36); aspect-ratio: 1; border-radius: 50%; overflow: hidden; z-index: 2;
+  border: 2px solid var(--accent-fill); background: #111518; box-shadow: 0 4px 16px rgb(0 0 0 / 45%); pointer-events: none; }
+.loupe[hidden] { display: none; }
+.loupe[data-corner="tl"] { top: var(--boff); left: var(--boffx); }
+.loupe[data-corner="tr"] { top: var(--boff); right: var(--boffx); }
+.loupe[data-corner="bl"] { bottom: var(--boff); left: var(--boffx); }
+.loupe[data-corner="br"] { bottom: var(--boff); right: var(--boffx); }
+.loupe svg { display: block; width: 100%; height: 100%; }
+.loupe::before, .loupe::after { content: ""; position: absolute; background: rgba(255, 255, 255, .7); }
+.loupe::before { left: 50%; top: 0; bottom: 0; width: 1px; }
+.loupe::after { top: 50%; left: 0; right: 0; height: 1px; }
+.loupe-label { position: absolute; left: 0; right: 0; bottom: .3em; text-align: center; font-weight: 800; font-size: 1.1em; color: #fff; text-shadow: 0 0 3px #000; }
 .mk.pop .m-dot { animation: pop .35s ease-out; transform-box: fill-box; transform-origin: center; }
 @keyframes pop { from { transform: scale(2.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
