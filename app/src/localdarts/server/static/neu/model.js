@@ -29,6 +29,12 @@ export function parentRoute(route) {
   return routeHash("start");
 }
 
+// Verlauf (U5): Wechsel innerhalb der System-Seiten (Reiter, Untermenüs) ersetzt den Verlaufseintrag statt einen neuen
+// anzulegen, damit „Zurück“ direkt in das Spiel bzw. die vorherige Hauptseite führt.
+export function replacesHistory(current, target) {
+  return current?.page === "system" && target?.page === "system" && Boolean(target.known);
+}
+
 /* Modus-Katalog ----------------------------------------------------------------------------------------------- */
 export const CATEGORIES = Object.freeze([
   { key: "x01", title: "X01", text: "Der Klassiker: von 301, 501 oder 701 auf genau 0." },
@@ -60,6 +66,23 @@ export function groupModes(modes) {
   }
   return groups.filter((group) => group.modes.length);
 }
+
+/* Startseite (U1): Cricket erscheint nur als eine Kachel „Cricket“; die Varianten (Cut-Throat, No Score, …) wählt man im
+   Cricket-Setup. Katalog und Server-API bleiben unverändert (jede Variante ist weiter ein eigener Modus). */
+export const CRICKET_HOME = "cricket-standard";
+
+export function startGroups(modes) {
+  return groupModes(modes).map((group) => group.key !== "cricket" ? group
+    : { ...group, modes: group.modes.filter((m) => m.form_id === CRICKET_HOME).map((m) => ({ ...m, name: "Cricket" })) })
+    .filter((group) => group.modes.length);
+}
+
+export function cricketVariants(modes) {
+  return (modes ?? []).filter((m) => categoryOf(m) === "cricket");
+}
+
+// Kurzname der Variante für die Auswahl im Setup („Cricket Cut-Throat“ → „Cut-Throat“).
+export const variantLabel = (mode) => (mode?.form_id === CRICKET_HOME ? "Standard" : String(mode?.name ?? "").replace(/^Cricket\s+/, ""));
 
 export const fieldDefaults = (mode) => Object.fromEntries((mode?.fields ?? []).map((f) => [f.name, f.default]));
 
@@ -452,6 +475,17 @@ export function markSymbol(marks) {
   if (marks === null) return { sym: "?", text: "verdeckt" };
   if (marks >= 3) return { sym: "⊗", text: "geschlossen" };
   return { sym: ["–", "/", "X"][marks], text: `${marks} ${marks === 1 ? "Mark" : "Marks"}` };
+}
+
+// Cricket (U6): Zahl, die alle Spieler geschlossen haben – dort kann niemand mehr punkten („tot“). Verdeckte Zahlen nie.
+export function deadTargets(players) {
+  const rows = (players ?? []).map((p) => p.marks);
+  if (rows.length < 2 || rows.some((marks) => !Array.isArray(marks))) return new Set();
+  const dead = new Set();
+  rows[0].forEach((field, i) => {
+    if (field.marks !== null && rows.every((marks) => marks[i]?.label === field.label && marks[i].marks >= 3)) dead.add(field.label);
+  });
+  return dead;
 }
 
 /* Siegseite für Nicht-X01-Modi: Endstand je Spieler/Team aus dem Anzeige-Modell (viewModel), Sieger markiert. */

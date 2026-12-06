@@ -173,20 +173,42 @@ def test_router_back_and_addresses(page, server):
     no_errors(page)
 
 
-def test_start_page_categories_with_rules(page, server):
+def test_start_page_categories_titles_only(page, server):
+    """U1: Startseite nur mit Modustiteln (ohne Erklärtexte); Cricket-Varianten nicht als eigene Kacheln."""
     open_neu(page, server)
     page.wait("document.querySelectorAll('[data-category]').length >= 4", "Kategorien")
     cats = page.js("[...document.querySelectorAll('[data-category]')].map((c) => c.dataset.category)")
     assert cats[:4] == ["x01", "cricket", "training", "party"], cats
     tiles = page.js("""[...document.querySelectorAll('a.tile[data-mode]')].map((t) => ({
-      mode: t.dataset.mode, href: t.getAttribute('href'), text: t.querySelector('.d')?.textContent.trim() ?? '' }))""")
-    assert len(tiles) >= 20
+      mode: t.dataset.mode, href: t.getAttribute('href'), title: t.querySelector('b').textContent.trim(),
+      desc: t.querySelector('.d')?.textContent.trim() ?? '' }))""")
+    assert len(tiles) >= 18
     for t in tiles:
         # Turnier hat eine eigene Seite (Teil 2), alle Spielmodi führen ins Setup.
         assert t["href"] == ("#/turnier" if t["mode"] == "turnier" else f"#/setup/{t['mode']}"), t
-        assert len(t["text"]) > 15, t  # jede Kachel nennt eine Kurzregel
-    # Kein großer Start-Knopf ohne eigene Funktion auf der Startseite.
+        assert t["desc"] == "", t  # kein Erklärtext auf der Kachel
+    cricket = [t for t in tiles if t["mode"].startswith("cricket")]
+    assert [(t["mode"], t["title"]) for t in cricket] == [("cricket-standard", "Cricket")], cricket
+    assert page.js("document.querySelectorAll('.cat > header .dim').length") == 0  # keine Kategorie-Erklärung
+    # Kein großer Start-Knopf und kein „Letztes Spiel wiederholen“ auf der Startseite.
     assert page.js("[...document.querySelectorAll('button')].filter((b) => /^\\s*Spiel starten\\s*$/.test(b.textContent)).length") == 0
+    assert page.js("!document.body.textContent.includes('Letztes Spiel wiederholen') && !document.querySelector('[data-act=repeat]')")
+    no_errors(page)
+
+
+def test_cricket_variants_are_options_in_setup(page, server):
+    """U1: Cricket-Varianten werden im Cricket-Setup gewählt; Wechsel ersetzt den Verlaufseintrag."""
+    open_neu(page, server)
+    page.wait("!!document.querySelector('a.tile[data-mode=cricket-standard]')", "Cricket-Kachel")
+    page.click("a.tile[data-mode=cricket-standard]")
+    page.wait("location.hash === '#/setup/cricket-standard' && !!document.querySelector('#cricket-variants')", "Cricket-Setup")
+    labels = page.js("[...document.querySelectorAll('#cricket-variants button')].map((b) => b.textContent.trim())")
+    assert labels == ["Standard", "Cut-Throat", "No Score", "Tactics", "Random", "Hidden"], labels
+    assert page.js("document.querySelector('#cricket-variants [aria-pressed=true]').textContent.trim()") == "Standard"
+    page.click("#cricket-variants [data-id=cricket-no-score]")
+    page.wait("location.hash === '#/setup/cricket-no-score' && document.querySelector('#cricket-variants [aria-pressed=true]')?.textContent.trim() === 'No Score'", "Variante")
+    page.js("history.back()")
+    page.wait("location.hash === '#/start'", "Zurück führt auf die Startseite, nicht zur Vorvariante")
     no_errors(page)
 
 
