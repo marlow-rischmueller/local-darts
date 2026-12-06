@@ -61,6 +61,23 @@ export function groupModes(modes) {
   return groups.filter((group) => group.modes.length);
 }
 
+/* Startseite (U1): Cricket erscheint nur als eine Kachel „Cricket“; die Varianten (Cut-Throat, No Score, …) wählt man im
+   Cricket-Setup. Katalog und Server-API bleiben unverändert (jede Variante ist weiter ein eigener Modus). */
+export const CRICKET_HOME = "cricket-standard";
+
+export function startGroups(modes) {
+  return groupModes(modes).map((group) => group.key !== "cricket" ? group
+    : { ...group, modes: group.modes.filter((m) => m.form_id === CRICKET_HOME).map((m) => ({ ...m, name: "Cricket" })) })
+    .filter((group) => group.modes.length);
+}
+
+export function cricketVariants(modes) {
+  return (modes ?? []).filter((m) => categoryOf(m) === "cricket");
+}
+
+// Kurzname der Variante für die Auswahl im Setup („Cricket Cut-Throat“ → „Cut-Throat“).
+export const variantLabel = (mode) => (mode?.form_id === CRICKET_HOME ? "Standard" : String(mode?.name ?? "").replace(/^Cricket\s+/, ""));
+
 export const fieldDefaults = (mode) => Object.fromEntries((mode?.fields ?? []).map((f) => [f.name, f.default]));
 
 const X01_TLDR = "Von {start_score} genau auf 0 herunterwerfen. Wer überwirft, dessen Aufnahme zählt nicht.";
