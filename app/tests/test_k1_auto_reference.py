@@ -162,3 +162,33 @@ def test_k1b_leer_lost_during_failed_user_request_is_accepted_when_worker_repeat
     assert view.armed and view.board is BoardState.LEER_VERIFIZIERT
     env.dart(3, "T20")
     assert [c for _, c in _active(env.view())] == ["T20"]
+
+
+# --------------------------------------------------------------------------- HW3-N H1 (Entnahme mit Restabdruck)
+
+def test_h1_auto_reference_after_removal_closes_visit_as_takeout_and_failure_shows_object_hint(env):
+    """H1: Bei bestätigter Referenz meldet der Worker nach dem Ziehen TEILENTNAHME (Restabdruck im Surround). Ein
+    Objektveto erscheint als Klartext; die automatische Übernahme (`trigger="entnahme"`) schützt den Durchgang nicht,
+    das folgende LEER schließt ihn wie eine normale Entnahme. Erfolg bleibt ohne Meldung."""
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    env.dart(2, "T20")
+    env.dart(3, "S13")
+    env.board(4, "TEILENTNAHME", evidence="teilweise_rueckkehr")
+    finalized = len(_finalized(env.session))
+    hint = {"confirmed": True, "cause": "objekt", "message": "Objekt erkannt (Kamera S20) – bitte entfernen."}
+    status(env, hint)
+    live = env.bridge.status()
+    assert live["reference_hint"] == hint["message"]
+    assert live["visit_guard"] is None
+    env.line({"type": "reference_recapture", "request_id": "auto-3", "binding": env.binding(), "trigger": "entnahme",
+              "state": "succeeded", "message": "Leerbild übernommen und gesichert.", "at": 1.0})
+    assert env.bridge.status()["visit_guard"] is None, "Entnahme bei bestätigter Referenz: kein Schutz"
+    env.board(5, "LEER", evidence="leerbild_neu")
+    status(env, {"confirmed": True})
+    assert len(_finalized(env.session)) == finalized + 1
+    assert _finalized(env.session)[-1].data["via"] == "TAKEOUT"
+    live = env.bridge.status()
+    assert live["reference_hint"] is None and live["visit_guard"] is None
+    assert env.counters["protocol_errors"] == 0
