@@ -69,3 +69,30 @@ def test_local_caller_announces_once_and_cancels_on_correction(page, server, neu
     call(server, "POST", url, {"type": "manual_next", "command_id": "silent-next", "visit_id": visit})
     page.wait("!!document.querySelector('#g [data-player=Anna][aria-current=true]')" if neu else
               "document.querySelector('.card.active .name')?.textContent.startsWith('Anna')", "Spiel läuft trotz Audiofehler")
+
+
+def test_caller_probe_and_rate_in_neu_service(page, server):
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
+        window.audioCalls = [];
+        Object.defineProperty(window, 'speechSynthesis', { value: {
+            getVoices: () => ['Hedda', 'Katja', 'Stefan'].map(n => ({ name: n, voiceURI: n, lang: 'de-DE', localService: true })),
+            speak: (u) => audioCalls.push([u.text, u.voice.voiceURI, u.rate]),
+            cancel: () => {},
+        } });
+        window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    """)
+    page.goto(f"{server}/neu#/system/service")
+    page.wait("!!document.querySelector('#caller-probe')", "Probe-Knopf")
+    assert page.js("Array.from(document.querySelector('#caller-voice').options, x => x.value)") == ["Hedda", "Katja", "Stefan"]
+    page.js("""(() => {
+        const r = document.querySelector('#caller-rate');
+        r.value = '1.2';
+        r.dispatchEvent(new Event('change', { bubbles: true }));
+        const v = document.querySelector('#caller-voice');
+        v.value = 'Katja';
+        v.dispatchEvent(new Event('change', { bubbles: true }));
+    })()""")
+    page.click("#caller-probe")
+    page.wait("audioCalls.length === 1", "Probe gesprochen")
+    assert page.js("audioCalls") == [["8, Sie benötigen 32", "Katja", 1.2]]
+    assert page.js("JSON.parse(localStorage.getItem('localdarts.caller')).rate") == 1.2

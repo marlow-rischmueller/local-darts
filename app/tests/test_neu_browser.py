@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 
 import pytest
 
@@ -44,6 +45,19 @@ def key(page, k):
     code = f"Digit{k}" if k.isdigit() else f"Key{k.upper()}"
     page.cdp("Input.dispatchKeyEvent", type="keyDown", key=k, code=code, text=k, windowsVirtualKeyCode=ord(k.upper()))
     page.cdp("Input.dispatchKeyEvent", type="keyUp", key=k, code=code, windowsVirtualKeyCode=ord(k.upper()))
+
+
+def key_shift(page, k):
+    code = {"ArrowDown": 40, "ArrowUp": 38, "ArrowLeft": 37, "ArrowRight": 39}[k]
+    page.cdp("Input.dispatchKeyEvent", type="keyDown", key=k, code=k, windowsVirtualKeyCode=code, modifiers=8)
+    page.cdp("Input.dispatchKeyEvent", type="keyUp", key=k, code=k, windowsVirtualKeyCode=code, modifiers=8)
+
+
+def field_click(page, ring_mm, number):
+    """Tippt auf die Mitte eines Feldes (Radius in mm, Zahl nach Boardreihenfolge)."""
+    order = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5]
+    angle = math.radians(order.index(number) * 18)
+    board_click(page, round(ring_mm * math.sin(angle), 1), round(ring_mm * math.cos(angle), 1))
 
 
 def board_click(page, x_mm, y_mm):
@@ -195,27 +209,28 @@ def test_x01_book_correct_by_click_and_keys_then_win(page, server):
     wait_visit(page, ["T20", "D20", "–"], "Korrektur per Klick")
     assert current_darts(server, mid)[1]["corrected"] is True
 
-    # Korrektur per Tastatur: ← wählt letzten Dart, Enter → Feldwahl, ↑/→ bewegen, Enter bestätigt.
+    # Korrektur per Tastatur (U2): ← wählt Dart, Pfeiltasten verschieben die Position fein, Lupe, Enter bestätigt.
     key(page, "ArrowLeft")
     page.wait("document.querySelector('#g-status').textContent.includes('Dart 2 ändern')", "Dart per Pfeil")
-    key(page, "ArrowLeft")
-    page.wait("document.querySelector('#g-status').textContent.includes('Dart 1 ändern')", "Dart 1 per Pfeil")
-    key(page, "Enter")
-    page.wait("!!document.querySelector('[data-field-sel]')", "Feldwahl sichtbar")
-    assert page.js("document.querySelector('[data-field-sel]').dataset.fieldSel") == "T20"
-    key(page, "ArrowRight")  # T1
-    key(page, "ArrowUp")  # D1
-    page.wait("document.querySelector('[data-field-sel]')?.dataset.fieldSel === 'D1'", "Feld D1 gewählt")
+    key(page, "ArrowLeft")  # mit Auswahl verschiebt der Pfeil die Position, wählt keinen anderen Dart
+    page.wait("!!document.querySelector('[data-field-sel]') && !document.querySelector('#g-loupe').hidden", "Lupe sichtbar")
+    assert "Dart 2 ändern" in page.js("document.querySelector('#g-status').textContent")
     key(page, "Escape")
     page.wait("!document.querySelector('[data-field-sel]') && document.querySelector('#g-status').textContent === ''", "Esc bricht ab")
+    assert page.js("document.querySelector('#g-loupe').hidden")
     assert [d["segment"] for d in current_darts(server, mid)] == ["T20", "D20"]
-    key(page, "ArrowRight")
-    key(page, "Enter")
-    key(page, "ArrowDown")  # S20 → ... Dart 1 ist T20: ↓ = S20
-    page.wait("document.querySelector('[data-field-sel]')?.dataset.fieldSel === 'S20'", "S20 gewählt")
+    origin = current_darts(server, mid)[0]["position"]
+    key(page, "ArrowRight")  # wählt Dart 1 (T20 bei y = 103)
+    page.wait("document.querySelector('#g-status').textContent.includes('Dart 1 ändern')", "Dart 1 per Pfeil")
+    key(page, "ArrowUp")
+    page.wait("document.querySelector('[data-field-sel]')?.dataset.fieldSel === 'T20'", "0,5 mm bleibt im Triple 20")
+    key_shift(page, "ArrowDown")  # 103,5 - 5 = 98,5: Single 20
+    page.wait("document.querySelector('[data-field-sel]')?.dataset.fieldSel === 'S20'", "S20 unter der Position")
     key(page, "Enter")
     wait_visit(page, ["20", "D20", "–"], "Korrektur per Tastatur")
-    assert [d["segment"] for d in current_darts(server, mid)] == ["S20", "D20"]
+    darts = current_darts(server, mid)
+    assert [d["segment"] for d in darts] == ["S20", "D20"]
+    assert darts[0]["corrected_position"] == pytest.approx([origin[0], origin[1] + 0.5 - 5], abs=0.011)
 
     # Tastatureingabe T/D/S+Zahl, B, M: dritter Dart T19.
     for ch in "T19":
@@ -429,4 +444,56 @@ def test_team_setup_starts_team_match(page, server):
     assert [t["name"] for t in st["teams"]] == ["Team A", "Team B"]
     assert st["teams"][0]["players"] == ["Anna", "Clara"]
     assert "Anna" in page.js("document.querySelector('#g .player').textContent")
+    no_errors(page)
+
+
+def board_xy(page, x_mm, y_mm):
+    return page.js(f"""(() => {{ const r = document.querySelector('#g-board').getBoundingClientRect();
+      const s = Math.min(r.width, r.height) / 480;
+      return [r.left + r.width / 2 + {x_mm} * s, r.top + r.height / 2 - {y_mm} * s]; }})()""")
+
+
+def mouse(page, type_, x, y):
+    page.cdp("Input.dispatchMouseEvent", type=type_, x=x, y=y, button="left" if type_ != "mouseMoved" else "none",
+             buttons=1 if type_ != "mouseReleased" else 0, clickCount=1)
+
+
+def test_x01_markers_small_drag_with_loupe_and_tap_hits_board(page, server):
+    mid = start_x01(page, server, path="/")
+    board_click(page, 0, 103)    # T20
+    board_click(page, 6, 103)    # T20, 6 mm daneben
+    wait_visit(page, ["T20", "T20", "–"], "zwei eng steckende Darts")
+    # U3: Punkt klein, Nummern daneben, Segment darunter bleibt sichtbar.
+    geo = page.js("""[...document.querySelectorAll('#g-board .mk')].map((g) => {
+      const dot = g.querySelector('.m-dot').getBoundingClientRect(), num = g.querySelector('.m-num');
+      return { dot: dot.width, anchor: num.getAttribute('text-anchor'), x: num.getAttribute('x'), sel: g.classList.contains('sel') };
+    })""")
+    board = page.js("document.querySelector('#g-board').getBoundingClientRect().width")
+    assert len(geo) == 2 and all(g["dot"] < board * 0.02 for g in geo), geo
+    assert geo[0]["x"] != geo[1]["x"] and geo[0]["anchor"] != geo[1]["anchor"]
+    assert page.js("!!document.querySelector('#g-board .mk .m-dot')")
+    assert page.js("document.querySelectorAll('#g-board .mk .m-lab').length") == 0
+
+    # Dart 1 wählen; Tippen auf das Board (auch genau auf den anderen Marker) setzt die Position, wählt keinen Marker.
+    page.click("#g-visit [data-g=chip][data-i='0']")
+    page.wait("document.querySelector('#g-status').textContent.includes('Dart 1 ändern')", "Dart 1 gewählt")
+    board_click(page, 6, 103)  # Marker von Dart 2
+    page.wait("document.querySelector('#g-status').textContent === ''", "Auswahl beendet, Korrektur gesendet")
+    d = current_darts(server, mid)
+    assert d[0]["corrected"] is True and d[1]["corrected"] is False
+    assert d[0]["corrected_position"] == pytest.approx([6, 103], abs=0.6)
+
+    # Ziehen mit Lupe: Dart 2 von T20 nach D20 (y = 166).
+    x0, y0 = board_xy(page, 6, 103)
+    x1, y1 = board_xy(page, 0, 166)
+    mouse(page, "mouseMoved", x0, y0)
+    mouse(page, "mousePressed", x0, y0)
+    for i in range(1, 6):
+        mouse(page, "mouseMoved", x0 + (x1 - x0) * i / 5, y0 + (y1 - y0) * i / 5)
+    page.wait("!document.querySelector('#g-loupe').hidden", "Lupe beim Ziehen")
+    page.wait("document.querySelector('#g-loupe .loupe-label').textContent === 'D20'", "Lupenbeschriftung")
+    mouse(page, "mouseReleased", x1, y1)
+    wait_visit(page, ["T20", "D20", "–"], "Ziehen korrigiert Dart 2")
+    assert current_darts(server, mid)[1]["segment"] == "D20"
+    assert page.js("document.querySelector('#g-loupe').hidden")
     no_errors(page)
