@@ -770,3 +770,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   hängt live, H3 falscher „nachtragen“-Hinweis nach Worker-Neustart (Doppelbuchungsgefahr), H4 beendetes Spiel bleibt gebunden; UI U1–U7.
   Plan `docs/pakete/HW3-nacharbeit.md` (TASKS HW3-N), Bericht `.local/berichte/HW3-Bericht-2026-12-06.html`, Rohnotizen `.local/hw3/feedback-A.md`.
   Live-Server läuft noch (Nutzer beendet). Wartet auf Nutzer: Freigabe Nacharbeit, Push Feature-Branch, Details Punkteansage (U7). `main` erst nach HW4.
+- 06.12. 21:00 E-149: Feature-Branch gepusht (`origin/feature/mvp-auto-x01`). HW3-N per Claude-Subagenten (Codex-Limit): Paket A (H2, H3, H4) Opus-Subagent
+  `aa996933c71d62b0e` im Worktree `.local/worktrees/hw3a` (`feature/hw3n-a`), danach frischer Opus-Review, dann H1 (Opus), dann U2/U3/U7a, U1/U4/U5/U6 (Sonnet).
+  U7: „8.“ → Ordinalaussprache (caller.js `${points}.`); Stimme robotisch (nur Hedda/Katja/Stefan) → U7b Offline-Neuralstimme = Nutzerentscheidung.
