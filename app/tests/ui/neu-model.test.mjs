@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   parseRoute, routeHash, parentRoute, groupModes, categoryOf, modeTldr, modeTeaser, bestOf, lineupProblem, matchBody,
-  entriesFromConfig, repeatBody, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor, maxPlayers,
+  entriesFromConfig, repeatBody, startGroups, cricketVariants, variantLabel, replacesHistory, deadTargets, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor, maxPlayers,
 } from "../../src/localdarts/server/static/neu/model.js";
 
 const X01 = {
@@ -167,4 +167,37 @@ test("F3.11 C: Höchstzahl je Modus wie der Server, mit Bot/Ghost 4, Teams 8", (
   assert.match(lineupProblem(guests(17), big), /Höchstens 16 Spieler\./);
   assert.match(lineupProblem([...guests(4), { kind: "bot", level: 50 }], big), /Höchstens 4 Spieler mit Bot oder Ghost/);
   assert.equal(lineupProblem([...guests(3), { kind: "bot", level: 50 }], big), "");
+});
+
+const VARIANTS = ["cricket-standard", "cricket-cut-throat", "cricket-no-score", "cricket-tactics", "cricket-random", "cricket-hidden"]
+  .map((form_id) => ({ form_id, rules_version: `${form_id}-v1`, name: form_id === "cricket-standard" ? "Cricket Standard"
+    : `Cricket ${{ "cricket-cut-throat": "Cut-Throat", "cricket-no-score": "No Score", "cricket-tactics": "Tactics", "cricket-random": "Random", "cricket-hidden": "Hidden" }[form_id]}` }));
+
+test("U1 Startseite: Cricket nur als eine Kachel, Varianten im Setup wählbar", () => {
+  const groups = startGroups([X01, ...VARIANTS, { form_id: "bobs-27", rules_version: "bobs-27-v1" }]);
+  const cricket = groups.find((g) => g.key === "cricket");
+  assert.deepEqual(cricket.modes.map((m) => [m.form_id, m.name]), [["cricket-standard", "Cricket"]]);
+  assert.deepEqual(groups.map((g) => g.key), ["x01", "cricket", "training"]);
+  assert.equal(cricketVariants([X01, ...VARIANTS]).length, 6);
+  assert.deepEqual(VARIANTS.map(variantLabel), ["Standard", "Cut-Throat", "No Score", "Tactics", "Random", "Hidden"]);
+  assert.equal(groupModes(VARIANTS)[0].modes.length, 6); // Katalog selbst bleibt unverändert
+});
+
+test("U5 Verlauf: nur Wechsel innerhalb der System-Seiten ersetzt den Eintrag", () => {
+  const to = (h) => parseRoute(h);
+  assert.equal(replacesHistory(to("#/system/anzeige"), to("#/system/sicherungen")), true);
+  assert.equal(replacesHistory(to("#/system"), to("#/system/service/abc")), true);
+  assert.equal(replacesHistory(to("#/spiel/abc"), to("#/system/service/abc")), false); // Eintritt aus dem Spiel bleibt ein Eintrag
+  assert.equal(replacesHistory(to("#/system"), to("#/start")), false);
+  assert.equal(replacesHistory(to("#/start"), to("#/system")), false);
+});
+
+test("U6 Cricket: Zahl ist tot, wenn alle Spieler sie geschlossen haben", () => {
+  const p = (...m) => ({ marks: m.map((marks, i) => ({ label: String(15 + i), marks })) });
+  assert.deepEqual([...deadTargets([p(3, 3, 1), p(3, 2, 3), p(4, 3, 0)])], ["15"]);
+  assert.deepEqual([...deadTargets([p(3, 3), p(3, 3)])], ["15", "16"]);
+  assert.equal(deadTargets([p(3), p(2)]).size, 0);
+  assert.equal(deadTargets([p(3)]).size, 0); // ein einzelner Spieler: nie „tot“
+  assert.equal(deadTargets([{ marks: [{ label: "?", marks: null }] }, { marks: [{ label: "?", marks: null }] }]).size, 0);
+  assert.equal(deadTargets([{ marks: null }, { marks: null }]).size, 0);
 });

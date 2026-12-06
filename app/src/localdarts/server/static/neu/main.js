@@ -1,8 +1,9 @@
 /* U-Neu (E-137): Einstieg, Hash-Router und die Seiten Start, Setup, Sieg, Profile, System.
    Die Spielansicht steckt in game.js. Buchung nur über die bestehenden Server-Schnittstellen. */
 import {
-  parseRoute, routeHash, parentRoute, groupModes, modeTldr, modeTeaser, modeRules, modeSummary, fieldDefaults, bestOf,
-  entryLabel, lineupProblem, matchBody, entriesFromConfig, repeatBody, moveItem, startErrorText,
+  parseRoute, routeHash, parentRoute, startGroups, cricketVariants, variantLabel, modeTldr, modeRules,
+  replacesHistory, fieldDefaults, bestOf,
+  entryLabel, lineupProblem, matchBody, entriesFromConfig, moveItem, startErrorText,
   BOT_LEVELS, MAX_BOT_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
   GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder, bullOffView,
 } from "./model.js";
@@ -107,43 +108,31 @@ async function renderStart() {
   if (S.route.page !== "start") return;
   const running = open.code === 200 ? open.data.matches : [];
   const config = last.code === 200 && last.data?.players?.length ? last.data : null;
-  const lastMode = config && modeByVersion(config.rules_version);
   let hero = "";
   if (running.length) {
     // Mehrere offene Spiele (z. B. nach Absturz): jedes einzeln fortsetzbar, wie bisherige Oberfläche.
     hero = running.map((m) => `<button type="button" class="hero" data-act="resume" data-id="${esc(m.match_id)}"><b>${ico("play")} Spiel fortsetzen</b>
       <span>${esc(m.players.join(", "))}</span></button>`).join("");
-  } else if (config && lastMode) {
-    hero = `<button type="button" class="hero" data-act="repeat"><b>${ico("repeat")} Letztes Spiel wiederholen</b>
-      <span>${esc(modeSummary(lastMode, config) || lastMode.name)} · ${esc(config.players.join(", "))}</span></button>`;
   }
   const names = [...S.profiles.values()].slice(0, 4).map((p) => p.name).join(" · ");
-  const groups = groupModes(modes);
+  const groups = startGroups(modes);
   setHTML(view, `<div class="page">${head("LocalDarts", { back: false })}
     <div class="top-grid">${hero}
       <a class="card entry" href="#/profile"><b>${ico("chart")} Profile &amp; Statistik</b>
         <span class="dim">${esc(names || "Noch keine Profile angelegt")}</span><span class="more">Alle ansehen ›</span></a></div>
     <div id="systemcheck" aria-live="polite"></div>
     <p class="notice" id="start-notice" role="alert"></p>
-    ${groups.map((g) => `<section class="cat" aria-labelledby="cat-${g.key}" data-category="${g.key}"><header><h2 id="cat-${g.key}">${esc(g.title)}</h2>
-      <span class="dim">${esc(g.text)}</span></header><div class="tiles">${g.modes.map((m) => `<a class="card tile" href="${routeHash("setup", m.form_id)}" data-mode="${esc(m.form_id)}">
-        <b>${esc(m.name)}${m.status === "vorschau" ? ' <span class="tag t-info">Vorschau</span>' : ""}</b><span class="d">${esc(modeTeaser(m))}</span></a>`).join("")}</div></section>`).join("")}
-    <section class="cat" aria-labelledby="cat-turnier" data-category="turnier"><header><h2 id="cat-turnier">Turnier</h2>
-      <span class="dim">K.-o.-Turniere mit 4 bis 8 Teilnehmern.</span></header><div class="tiles">
-      <a class="card tile" href="${routeHash("turnier")}" data-mode="turnier"><b>Turnier</b><span class="d">K.-o.-Turnier mit Turnierbaum und Freilosen.</span></a></div></section>
+    ${groups.map((g) => `<section class="cat" aria-labelledby="cat-${g.key}" data-category="${g.key}"><header><h2 id="cat-${g.key}">${esc(g.title)}</h2></header>
+      <div class="tiles">${g.modes.map((m) => `<a class="card tile" href="${routeHash("setup", m.form_id)}" data-mode="${esc(m.form_id)}">
+        <b>${esc(m.name)}${m.status === "vorschau" ? ' <span class="tag t-info">Vorschau</span>' : ""}</b></a>`).join("")}</div></section>`).join("")}
+    <section class="cat" aria-labelledby="cat-turnier" data-category="turnier"><header><h2 id="cat-turnier">Turnier</h2></header><div class="tiles">
+      <a class="card tile" href="${routeHash("turnier")}" data-mode="turnier"><b>Turnier</b></a></div></section>
     ${modes.length ? "" : '<p class="notice">Spielmodi konnten nicht geladen werden.</p>'}</div>`);
   S.lastConfig = config;
   const checkHost = $("#systemcheck", view);
   void selftest.then(({ code, data }) => {
     if (checkHost.isConnected) setHTML(checkHost, selftestMarkup(code === 200 ? data : null));
   });
-}
-
-async function repeatLast() {
-  const config = S.lastConfig;
-  const mode = config && modeByVersion(config.rules_version);
-  if (!mode) return;
-  await createMatch(repeatBody(mode, config), (t) => { const n = $("#start-notice"); if (n) n.textContent = t; });
 }
 
 async function resumeMatch(id) {
@@ -204,8 +193,11 @@ function renderSetup(form) {
   const min = mode.minimum_players ?? 1;
   const [main, ...more] = mode.fields;
   const best = bestOf(values);
+  const variants = mode.form_id.startsWith("cricket") ? cricketVariants(S.modes) : [];
   const optRow = (f) => `<div class="opt"><span>${esc(f.label)}</span>${fieldControl(f, values[f.name])}</div>`;
-  setHTML(view, `<div class="page" data-setup="${esc(mode.form_id)}">${head(mode.name)}
+  setHTML(view, `<div class="page" data-setup="${esc(mode.form_id)}">${head(variants.length > 1 ? "Cricket" : mode.name)}
+    ${variants.length > 1 ? `<section class="card" aria-labelledby="cv"><h2 id="cv">Variante</h2><div class="seg" id="cricket-variants" role="group" aria-label="Cricket-Variante">${variants.map((m) =>
+      `<button type="button" data-act="variant" data-id="${esc(m.form_id)}" aria-pressed="${m.form_id === mode.form_id}">${esc(variantLabel(m))}</button>`).join("")}</div></section>` : ""}
     <section class="card tldr" aria-label="Kurzregel">${ico("info")}<div><b>Kurzregel</b><p id="tldr">${esc(modeTldr(mode, values))}</p>
       ${mode.help_sections?.length ? `<details><summary>Ganze Regel</summary>${rulesMarkup(modeRules(mode, values))}</details>` : ""}</div></section>
     <section class="card" aria-labelledby="sp"><h2 id="sp">Spieler <span class="dim">(${min === modeLimit ? min : `${min} bis ${modeLimit}`})</span></h2>
@@ -333,6 +325,15 @@ function setupAction(act, node) {
   if (!mode) return;
   const setup = setupFor(mode);
   const i = Number(node.dataset.i);
+  if (act === "variant") {
+    const target = modeByForm(node.dataset.id);
+    if (!target || target.form_id === mode.form_id) return;
+    const next = setupFor(target);
+    next.entries = setup.entries.map((e) => ({ ...e }));
+    saveSetup(target, next);
+    saveSetup(mode, setup);
+    return replaceHash(routeHash("setup", target.form_id));
+  }
   if (act === "opt") setup.values[node.dataset.name] = JSON.parse(node.dataset.val);
   if (act === "step") {
     const field = mode.fields.find((f) => f.name === node.dataset.name);
@@ -487,12 +488,21 @@ if (!Number.isInteger(history.state?.neuDepth)) history.replaceState({ ...(histo
 S.depth = history.state.neuDepth;
 window.addEventListener("hashchange", () => { trackDepth(); route(); });
 
+// U5: Links innerhalb der System-Seiten (Reiter, Untermenüs) ersetzen den Verlaufseintrag, damit „Zurück“ ins Spiel führt.
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[href^='#/']");
+  if (!link || !view.contains(link) || event.defaultPrevented || event.button !== 0
+    || event.ctrlKey || event.metaKey || event.shiftKey || link.target) return;
+  if (!replacesHistory(S.route, parseRoute(link.getAttribute("href")))) return;
+  event.preventDefault();
+  if (link.getAttribute("href") !== location.hash) replaceHash(link.getAttribute("href"));
+});
+
 document.addEventListener("click", async (event) => {
   const node = event.target.closest("[data-act]");
   if (!node || node.disabled || !view.contains(node)) return;
   const act = node.dataset.act;
   if (act === "back") return goBack();
-  if (S.route.page === "start" && act === "repeat") return repeatLast();
   if (S.route.page === "start" && act === "resume") return resumeMatch(node.dataset.id);
   if (S.route.page === "setup") return setupAction(act, node);
   if (S.route.page === "turnier") return tournaments.action(act, node);
