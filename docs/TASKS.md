@@ -32,7 +32,6 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 | U1 | E-89: ein laufendes Spiel mit Warnung, Knopf Zur Startseite, Desktop-Verknüpfung statt Autostart | Normal+ | Codex | INTEGRIERT `4e6227d` (E-97, E-98; 3 Reviews) |
 | HW1 | Hardware-Testsitzung mit Nutzer (Plan `docs/pakete/HW1-testsitzung.md`): Werkzeug `Start-HwSitzung.ps1` vorab (Codex), dann Sitzung A (Aufnahmen Licht/M1), B (Live-Nachweise P1.1/P1.2b/P1.2c), C (Autostart) | Normal (Werkzeug) / Hardware | Codex + Nutzer | Plan + Werkzeug FERTIG `11c428f`; Sitzung 29./30.11. nach Bereitschaftsmeldung |
 | A1 | Leerbild-Automatik: M1-Replay-Simulation (Auto-Freigabe per Objektveto über alle Captures; Fehlannahmen, Fehlablehnungen, Zeit bis Freigabe, Randband 170–230 mm), Analyse `docs/analysen/leerbild-automatik.md` | Messung (REPLAY) | Codex | FERTIG `849eabc` (REPLAY: Daten reichen nicht; gezielte Aufnahmesitzung mit Nutzer nötig, siehe Analyse) |
-
 | HW3-N | HW3-Nacharbeit (`docs/pakete/HW3-nacharbeit.md`): H2 Kalibrier-Fit live seriell → H3 Hinweis nach Neustart → H4 Bindung lösen → H1 Teilentnahme/Surround-Leerbild → U2/U3 Korrektur+Marker → U1/U4/U5/U6 Oberfläche; danach HW4 | Kritisch (H1–H3) / Normal (U) | Codex | GEPLANT 06.12. (wartet auf Nutzerfreigabe) |
 
 ## Übernommen in Phase 3 (Fertigstellung)
