@@ -19,6 +19,7 @@ from helpers import GameDriver, config, plan_darts, rich_config, rich_scenario
 from localdarts.game import BoardState, Match, MatchConfig, MatchStatus, OperatingMode
 from localdarts.game.commands import RemoveDart, ResetDartCorrection, RestoreDart
 from localdarts.game.config import START_SCORES, InRule, OutRule
+from localdarts.game.modes.registry import DEFAULT_MODE
 from localdarts.game.events import EventType
 from localdarts.game.scoring import Scoreboard, Visit
 from localdarts.game.state import GameState
@@ -352,8 +353,15 @@ def test_real_database_replay(tmp_path):
     with closing(EventStore(tmp_path / source.name, allow_in_repo=True)) as store:
         ids = store.match_ids()
         assert ids, "Datenbank enthält keine Matches"
+        # Das Orakel (FullRescoreState) kennt nur X01; andere Modi (seit HW3 im Datenstamm) haben eigene Tests.
+        checked = 0
         for match_id in ids:
-            assert_equal_replay(store.load_events(match_id))
+            events = store.load_events(match_id)
+            if MatchConfig.from_data(events[0].data).rules_version != DEFAULT_MODE:
+                continue
+            assert_equal_replay(events)
+            checked += 1
+        assert checked, "Datenbank enthält keine X01-Matches"
 
 
 def long_log():
