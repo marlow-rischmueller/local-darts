@@ -457,6 +457,25 @@ class DetectionMachine:
         # Kameramehrheit, die für eine Teilentnahme ausreicht.
         return not any(self._present(dart) for dart in self._known)
 
+    def removal_residue(self) -> bool:
+        """HW3-N H1: Nach einer Entnahme bleibt ruhig eine Abweichung zur Leer-Referenz (z. B. Loch/Abdruck oder
+        verschobener Ring im Surround), aber kein bekannter Dart steht mehr in der Kameramehrheit.
+
+        Nur Anlass für eine automatische Leerbildprüfung mit Objektveto (Worker), nie selbst LEER. Ein bekannter
+        Dart, der nicht in mindestens `removal_min_cameras` Kameras verschwunden ist, gilt als steckend (auch im
+        Surround, den das Objektveto nicht prüft). Unerklärte Strukturen (möglicher unerkannter Dart), Bewegung,
+        Sperre oder ausstehender Neuaufbau schließen den Anlass ebenfalls aus."""
+        if (self._state != "RUHE" or self._current is None or self._empty is None or not self._removal_pending
+                or self._unexplained or self._rebase_pending or self.confirmed_empty):
+            return False
+        if not (self._board in (BoardObservation.TEILENTNAHME, BoardObservation.BELEGT)
+                or (self._board is BoardObservation.UNBEKANNT and self._board_evidence == "referenz_veraltet")):
+            return False
+        if self._near_empty():
+            return False  # die normale LEER-Bestätigung folgt
+        occupied = {cid: self._empty_mask(self._current, cid) for cid in self._calibrations}
+        return all(self._missing_cameras(dart, occupied) >= self._config.removal_min_cameras for dart in self._known)
+
     def _present(self, dart: _KnownDart) -> bool:
         for cid, mask in dart.masks.items():
             total = dart.areas_px[cid]

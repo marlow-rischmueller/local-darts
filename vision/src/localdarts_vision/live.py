@@ -23,6 +23,9 @@ Festlegungen aus den Abnahmetests (Abweichungen vom Wortlaut des Vertrags, in PK
   Objekt steckt; kurz nach neuer Marke, Bewegungsablehnung oder deutlicher Bildänderung). Der Zustand steht dauerhaft
   in jeder `status`-Zeile (`reference`). Ein verworfener Dart erzeugt immer `dart_discarded`. `--manual-reference`
   schaltet die Automatik ab (nur Nutzerbestätigung wie E-63).
+- H1 (HW3-Nacharbeit): Bei bestätigter Referenz startet derselbe automatische Versuch (`trigger` "entnahme"), wenn
+  nach einer Entnahme `RESIDUE_QUIET_S` lang eine ruhige Restabweichung ohne steckenden bekannten Dart bleibt
+  (`DetectionMachine.removal_residue`). Nur ein Objektveto wird gemeldet (`status.reference.message`).
 - Board-Zeilen gibt es erst ab der ersten Marke. `BELEGT` zusammen mit einem Dart wird nicht gesondert gemeldet.
 - Nach Ausfall der Bilder oder der Quelle wertet der Worker erst nach dem nächsten `reset_visit` wieder
   (nur `UNBEKANNT` und `LEER` gehen vorher hinaus; `LEER` hebt die Sperre auf, siehe Nachtrag Runde 1).
@@ -103,6 +106,11 @@ AUTO_REFERENCE_CHANGE_STRIDE = 8        # jedes 8. Pixel je Richtung (1280×720 
 AUTO_REFERENCE_CHANGE_LEVEL = 40        # Intensitätsstufen in einem Farbkanal
 AUTO_REFERENCE_CHANGE_MIN_PX = 12       # so viele geänderte Stichprobenpixel in einer Kamera gelten als deutlich
 AUTO_REFERENCE_PREFIX = "auto-"
+# HW3-N H1: Bleibt nach einer Entnahme bei bestätigter Referenz eine ruhige Restabweichung ohne steckenden bekannten
+# Dart (DetectionMachine.removal_residue, z. B. Loch/Abdruck im Surround), startet der Worker nach so langer Ruhe
+# (Stichprobe wie K1b, Zeit von `clock`) denselben automatischen Versuch wie K1 (`trigger` = "entnahme").
+RESIDUE_QUIET_S = 5.0
+RESIDUE_TRIGGER = "entnahme"
 # K1b: Erst ab diesem Alter gilt ein noch laufender Masken-/Objektprüf-Thread eines früheren Versuchs als hängend
 # (Neustarthinweis). Jünger: Die Maske der neuen Aufnahme entsteht parallel; die Objektprüfung wartet auf die alte.
 RECAPTURE_THREAD_HANG_S = 8.0
@@ -307,6 +315,9 @@ class _Worker:
         self._auto_reference_failures = 0       # K1b: Ablehnungen in Folge (Stufe in AUTO_REFERENCE_BACKOFF_S)
         self._auto_reference_watch: dict | None = None  # K1b: Stichprobenbild nach dem letzten Versuch
         self._reference_cause = "einregeln"
+        self._residue_since: float | None = None  # H1: Beginn der ruhigen Restabweichung nach Entnahme
+        self._residue_watch: dict | None = None   # H1: Stichprobenbild zu Beginn dieser Ruhe
+        self._residue_hint: str | None = None     # H1: Klartext nach Objektveto bei bestätigter Referenz
 
     # --- Ausgabe ----------------------------------------------------------------------------------
 
@@ -414,6 +425,8 @@ class _Worker:
         if self._machine is None or self._standby:
             return None
         if self._reference_confirmed:
+            if self._residue_hint:  # H1: nur Fehlschläge melden; Erfolg bleibt still
+                return {"confirmed": True, "cause": "objekt", "message": self._residue_hint}
             return {"confirmed": True}
         cause = self._reference_cause if self._auto_reference_enabled() else "manuell"
         text = getattr(self, "_reference_text", None) if cause == "objekt" else None
@@ -1305,18 +1318,25 @@ class _Worker:
         self._emit(event)
 
     def _maybe_auto_reference(self, gen: int, frames: dict) -> None:
-        """K1 (E-136): unbestätigte Referenz selbst prüfen und übernehmen, sobald die Bedingungen erfüllt sind."""
-        if (self._reference_confirmed or self._recapture is not None or self._reference_pending_input
+        """K1 (E-136): unbestätigte Referenz selbst prüfen und übernehmen, sobald die Bedingungen erfüllt sind.
+
+        H1: Bei bestätigter Referenz nur nach einer Entnahme mit ruhiger Restabweichung (`_residue_due`)."""
+        if (self._recapture is not None or self._reference_pending_input
                 or self._binding == 0 or self._standby or self._machine is None
                 or not self._auto_reference_enabled() or self._stop.is_set() or self._shutting_down.is_set()):
             return
         now = self._clock()
-        if self._settle_since is None or now - self._settle_since < REFERENCE_SETTLE_S:
+        if self._reference_confirmed:
+            if not self._residue_due(frames, now):
+                return
+        elif self._settle_since is None or now - self._settle_since < REFERENCE_SETTLE_S:
             return
-        if self._auto_reference_at is not None and now < self._auto_reference_at:
+        elif self._auto_reference_at is not None and now < self._auto_reference_at:
             self._watch_auto_reference(frames, now)
             if now < self._auto_reference_at:
                 return
+        if self._settle_since is None or now - self._settle_since < REFERENCE_SETTLE_S:
+            return
         if any(thread is not None and thread.is_alive()
                for thread in (self._recapture_mask_thread, self._veto_thread)):
             return
@@ -1326,36 +1346,67 @@ class _Worker:
         self._auto_reference_count += 1
         self._auto_reference_at = now + AUTO_REFERENCE_RETRY_S
         self._auto_reference_watch = None
-        if self._reference_cause == "einregeln":
+        message = {"type": "reference_recapture", "request_id": f"{AUTO_REFERENCE_PREFIX}{self._auto_reference_count}",
+                   "binding": self._binding, "confirmed": True, "automatic": True}
+        if self._reference_confirmed:
+            message["trigger"] = RESIDUE_TRIGGER
+        elif self._reference_cause == "einregeln":
             self._reference_cause = "pruefen"
-        self._start_recapture({"type": "reference_recapture",
-                               "request_id": f"{AUTO_REFERENCE_PREFIX}{self._auto_reference_count}",
-                               "binding": self._binding, "confirmed": True, "automatic": True})
+        self._start_recapture(message)
+
+    def _residue_due(self, frames: dict, now: float) -> bool:
+        """H1: Restabweichung nach Entnahme seit RESIDUE_QUIET_S unverändert (Stichprobe wie K1b) und Backoff um.
+
+        Nur Planung: Der Versuch durchläuft alle Prüfungen der Nutzeraufnahme einschließlich Objektveto."""
+        machine = self._machine
+        residue = getattr(machine, "removal_residue", None)
+        due = not self._untrusted and callable(residue) and residue()
+        if not due and (self._untrusted or self._residue_watch is None or getattr(machine, "state", None) == "RUHE"):
+            # Ruhig ohne Restanlass (LEER, neuer Dart, Sperre): Beobachtung und Hinweis enden.
+            self._residue_since = self._residue_watch = self._residue_hint = None
+            return False
+        # Bewegung des Automaten allein (auch die Bildlücke während eines Versuchs) beendet die Ruhe nicht; das tut
+        # die Stichprobe (K1b). Ein Versuch verlangt zusätzlich removal_residue() und selbst >= 1 s Ruhe.
+        sample = self._sample(frames)
+        if self._residue_watch is None or self._sample_changed(self._residue_watch, sample):
+            if self._residue_watch is not None:
+                self._auto_reference_failures = 0  # K1b: deutliche Bildänderung, wieder kurze Stufe
+            self._residue_since, self._residue_watch = now, sample
+            return False
+        if not due or now - self._residue_since < RESIDUE_QUIET_S:
+            return False
+        return self._auto_reference_at is None or now >= self._auto_reference_at
+
+    def _sample(self, frames: dict) -> dict:
+        step = AUTO_REFERENCE_CHANGE_STRIDE
+        return {cid: frames[cid][::step, ::step].copy() for cid in self._calibrations if cid in frames}
+
+    @staticmethod
+    def _sample_changed(previous: dict, sample: dict) -> bool:
+        for cid, image in sample.items():
+            before = previous.get(cid)
+            if before is None or before.shape != image.shape:
+                return True
+            diff = cv2.absdiff(before, image)
+            if diff.ndim == 3:
+                diff = diff.max(axis=2)
+            if int((diff > AUTO_REFERENCE_CHANGE_LEVEL).sum()) >= AUTO_REFERENCE_CHANGE_MIN_PX:
+                return True
+        return False
 
     def _watch_auto_reference(self, frames: dict, now: float) -> None:
         """K1b: Deutliche Bildänderung seit dem letzten Versuch (z. B. Darts gezogen) setzt den Abstand auf kurz.
 
         Nur Planung: Jede Übernahme durchläuft weiter alle Prüfungen. Stichprobe ohne Umrechnung, daher billig."""
-        step = AUTO_REFERENCE_CHANGE_STRIDE
-        sample = {cid: frames[cid][::step, ::step].copy() for cid in self._calibrations if cid in frames}
+        sample = self._sample(frames)
         previous = self._auto_reference_watch
         if previous is None:
             self._auto_reference_watch = sample
             return
-        for cid, image in sample.items():
-            before = previous.get(cid)
-            if before is None or before.shape != image.shape:
-                changed = True
-            else:
-                diff = cv2.absdiff(before, image)
-                if diff.ndim == 3:
-                    diff = diff.max(axis=2)
-                changed = int((diff > AUTO_REFERENCE_CHANGE_LEVEL).sum()) >= AUTO_REFERENCE_CHANGE_MIN_PX
-            if changed:
-                self._auto_reference_watch = sample
-                self._auto_reference_failures = 0
-                self._auto_reference_at = min(self._auto_reference_at, now + AUTO_REFERENCE_RETRY_S)
-                return
+        if self._sample_changed(previous, sample):
+            self._auto_reference_watch = sample
+            self._auto_reference_failures = 0
+            self._auto_reference_at = min(self._auto_reference_at, now + AUTO_REFERENCE_RETRY_S)
 
     @staticmethod
     def _thread_hung(thread: threading.Thread | None) -> bool:
@@ -1423,6 +1474,8 @@ class _Worker:
             return
         pending = self._recapture = {"request_id": request_id, "binding": binding, "check": check,
                                      "automatic": automatic}
+        if automatic and message.get("trigger") == RESIDUE_TRIGGER:
+            pending["trigger"] = RESIDUE_TRIGGER  # H1: Anlass für die Bridge (Entnahme statt Neustart)
         self._capture.journal("input", {**message, "context": self._context})
         self._prepare_recapture_masks(pending)
 
@@ -1468,6 +1521,8 @@ class _Worker:
             if state == "failed" and not message.startswith(_NEUTRAL_RECAPTURE_ENDS):
                 self._reference_cause, self._reference_text = _auto_reference_cause(
                     message, pending.get("objects") or ())
+                if pending.get("trigger") and self._reference_cause == "objekt":
+                    self._residue_hint = self._reference_text  # H1: Objekt sichtbar melden
                 # K1b: Bewegung/Licht heißt, das Bild ändert sich gerade (z. B. Darts werden gezogen): kurz bleiben.
                 escalate = self._reference_cause != "licht"
             if escalate:
@@ -1483,6 +1538,8 @@ class _Worker:
             event = {"type": "reference_recapture", "request_id": pending["request_id"],
                      "binding": pending["binding"], "state": state, "message": message,
                      "at": self._clock(), "measurements": pending["check"].measurements, **extra}
+            if pending.get("trigger"):
+                event["trigger"] = pending["trigger"]
             self._note(f"Leerbild {state}: {message}")
             try:
                 self._emit(event)
@@ -1669,6 +1726,8 @@ class _Worker:
                    "binding": pending["binding"], "state": "succeeded", "at": at,
                    "message": "Leerbild übernommen und gesichert. Vorhandene Treffer bleiben offen; mit Weiter bestätigen.",
                    "measurements": check.measurements, "capture_ref": ref}
+        if pending.get("trigger"):
+            success["trigger"] = pending["trigger"]
         board_seq = self._seq + 1
         board = {"type": "board", "seq": board_seq, "binding": self._binding,
                  "board": "LEER", "evidence": "leerbild_neu", "debug": json_value(candidate.board_debug)}
@@ -1739,6 +1798,7 @@ class _Worker:
              self._reference_version, self._recapture, self._board_had_darts, self._seq, self._leer_binding) = replacement
             self._ambiguity_episode = False
             self._reference_confirmed, self._untrusted, self._confirm_hint_binding = True, False, None
+            self._residue_since = self._residue_watch = self._residue_hint = None
 
         # A delivery failure cannot turn an installed reference into a rejection.
         try:
