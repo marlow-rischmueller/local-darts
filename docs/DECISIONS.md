@@ -1003,3 +1003,9 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   - Startzeit der Testserver aus der Laufzeit nehmen, mit voller Isolation je Test.
   - Bestätigungstests mit gesteuerter Uhr statt echter Wartezeiten.
   - Keine Prüfung entfällt; die Zählung muss vorher und nachher gleich sein.
+
+## E-147 Autostart endgültig verworfen (06.12.2026, Nutzer)
+- LocalDarts startet **nur** über die Desktop-Verknüpfung (`tools/Install-Verknuepfung.ps1`, Ziel Desktop), nie automatisch beim
+  PC-Start. Grund: Der PC wird auch für anderes genutzt. Bestätigt E-134/E-143.
+- Geprüft 06.12.: kein Eintrag im Autostart-Ordner, keine geplante Aufgabe. Die Option `-Ziel Autostart` im Werkzeug nicht verwenden
+  (Entfernen aus dem Werkzeug bei nächster Werkzeugarbeit; Tests betroffen). F3.7a-Einrichten auf dem Dell entfällt.
