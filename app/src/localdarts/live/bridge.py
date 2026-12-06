@@ -744,7 +744,7 @@ class LiveBridge:
                     self._reference_recapture = None
                     self._last_detection = None
                     self._board_evidence = None
-                    if self._notice in ("dart_verworfen", "kein_treffer", "abgelehnt"):
+                    if self._notice in ("dart_verworfen", "dart_ignoriert", "kein_treffer", "abgelehnt"):
                         self._notice = None
                 self._attached = match_id
                 self._standby = False
@@ -876,6 +876,14 @@ class LiveBridge:
                 self._sync_binding(run, view)
             else:
                 self._reference_guarded(match_id, view)
+            ended = view.status in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN)
+            if ended:
+                with self._lock:
+                    ended = self._attached == match_id
+            if ended:
+                # HW3/H4: ein beendetes/abgebrochenes Spiel gibt die Kameras frei (Standby), damit Kalibrierung
+                # ohne „Test beenden“ möglich ist. Korrektur nach Spielende bindet beim Wiederöffnen neu (attach).
+                self.detach(match_id)
 
     def _worker_context(self, run: _Run, visit_id: str | None) -> dict:
         return {"match_id": run.match_id, "visit_id": visit_id, "command_prefix": self._command_id(run, ""),
@@ -941,9 +949,11 @@ class LiveBridge:
         if message["type"] != "reference_recapture" and self._reference_guarded(run.match_id, view):
             # E-78: a protected visit is manual only. No automatic board or dart
             # event may arm, book or close it until Weiter or game end.
+            # HW3/H3: after a restart the reported dart is usually the one already booked and still in the
+            # board; never ask to add it manually (double booking). visit_guard names the manual mode.
             self._count("discarded")
             if message["type"] == "dart":
-                self._publish_status(notice="dart_verworfen")
+                self._publish_status(notice="dart_ignoriert")
             return False
         return True
 
@@ -1449,6 +1459,10 @@ class LiveBridge:
                 if self._forward(match_id, session, command).status == "ACCEPTED":
                     if state is BoardState.LEER_VERIFIZIERT:
                         run.wait_for_empty = False
+                        with self._lock:
+                            cleared = self._notice == "dart_ignoriert"
+                        if cleared:  # H3: Darts gezogen, Hinweis erledigt
+                            self._publish_status(notice=None)
                     capture_ref = message.get("capture_ref")
                     if capture_ref is None and message.get("capture_skipped") == CAPTURE_SKIPPED_LIMIT:
                         # PK-19c (additiv): Worker-Grenze erreicht; die Bestätigung nennt den Grund statt „Altdaten“.
@@ -1504,8 +1518,9 @@ class LiveBridge:
             if not self._valid_binding(run, session, message):
                 return
             if run.wait_for_empty:
+                # HW3/H3: the board has not been empty since restart/rearm: a dart still in the board, no new throw.
                 self._count("discarded")
-                self._publish_status(notice="dart_verworfen")
+                self._publish_status(notice="dart_ignoriert")
                 return
             if not hit:
                 self._count("no_hit")

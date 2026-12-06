@@ -71,6 +71,13 @@ function isBotTurn(state) {
     || Object.hasOwn(state.ghost_sources ?? {}, state.current_player);
 }
 
+// HW3/H3: „nachtragen“ nur für einen verworfenen neuen Wurf; ein nach Neustart gemeldeter, noch steckender Dart
+// (geschützte Aufnahme, Warten auf leeres Board) wird ignoriert – sonst droht eine Doppelbuchung.
+const LIVE_DART_NOTICES = Object.freeze({
+  dart_verworfen: "Dart verworfen; Wurf manuell nachtragen. ",
+  dart_ignoriert: "Steckender Dart ignoriert – bitte Darts ziehen. ",
+});
+
 function turnStatusFor(s, previous, live, capabilities, display) {
   const number = visitNumber(s.current_visit_id, s.visit_phases);
   const phase = s.phase || (s.visit_phases || {})[s.current_visit_id];
@@ -97,8 +104,7 @@ function turnStatusFor(s, previous, live, capabilities, display) {
   // K1 (E-136): unbestätigte Leer-Referenz – Klartext des Servers (Ursache: Einregeln, Objekt, Licht, Neustart),
   // dauerhaft sichtbar, bis die automatische Übernahme gelingt. Verworfene Darts stehen im Detail.
   if (!manual && typeof live?.reference_hint === "string" && live.reference_hint) {
-    const discarded = live.notice === "dart_verworfen" ? "Dart verworfen; Wurf manuell nachtragen." : "";
-    return status(live.reference_hint, discarded);
+    return status(live.reference_hint, LIVE_DART_NOTICES[live.notice]?.trim() ?? "");
   }
   if (!manual && s.board === "UNBEKANNT" && live?.board_evidence === "referenz_veraltet"
       && capabilities.canRecaptureEmpty) {
@@ -117,9 +123,9 @@ function turnStatusFor(s, previous, live, capabilities, display) {
   // A discarded-dart notice may outlive the lock. Never request takeout just
   // because of that stale notice when the current state permits another dart.
   if (!manual && (s.board === "TEILENTNAHME" || s.board === "UNBEKANNT"
-    || (!s.armed && live?.notice === "dart_verworfen"))) {
+    || (!s.armed && Object.hasOwn(LIVE_DART_NOTICES, live?.notice)))) {
     const reason = s.board === "TEILENTNAHME" ? "Teilentnahme. "
-      : live?.notice === "dart_verworfen" ? "Dart verworfen; Wurf manuell nachtragen. " : "";
+      : Object.hasOwn(LIVE_DART_NOTICES, live?.notice) ? LIVE_DART_NOTICES[live.notice] : "";
     return status("Board leer? Bitte alle Darts ziehen.", `${reason}${removalHint}`);
   }
 
@@ -173,6 +179,7 @@ function gameActionFlags(s, live) {
 
   const actions = {
     dart_verworfen: "Dart verworfen · Wurf manuell nachtragen.",
+    dart_ignoriert: "Steckender Dart ignoriert – bitte Darts ziehen.",
     kein_treffer: "Kein Treffer erkannt · Wurf prüfen.",
     abgelehnt: "Wurf nicht übernommen · Spielstand prüfen.",
     automatik_gestoppt: "Aktion nicht gespeichert · Spielstand prüfen.",
@@ -560,6 +567,22 @@ export function calibrationJobView(live) {
   }
   const previousDir = live?.previous_calibration_dir;
   return { blocked, message, rows, activateDir, previousDir: previousDir !== active ? previousDir || null : null };
+}
+
+/* HW3/H4: Kameras an ein beendetes/abgebrochenes Spiel gebunden → „Spiel lösen“ (POST end-test). `match` ist der
+   Zustand des gebundenen Spiels (GET /api/matches/<id>); ein laufendes Spiel wird hier nie gelöst. */
+export function calibrationReleaseView(live, match) {
+  const id = live?.attached_match;
+  if (!id || match?.match_id !== id || !["BEENDET", "ABGEBROCHEN"].includes(match.status)) return null;
+  return { matchId: id, label: "Spiel lösen" };
+}
+
+export function calibrationReleaseText(code, data) {
+  if (code === 200) return `Spiel gelöst.${data?.live?.standby ? " Kameras im Standby." : ""}`;
+  if (code === 0) return "Keine Antwort vom Server. Der Status wird neu geladen.";
+  if (data?.detail === "match_still_running") return "Das Spiel läuft noch. Bitte zuerst beenden oder abbrechen.";
+  if (data?.detail === "different_match_attached") return "Inzwischen ist ein anderes Spiel gebunden.";
+  return "Spiel konnte nicht gelöst werden.";
 }
 
 /* F3.8b: Regelhilfe X01 (RULE-002). Reine Texterzeugung aus der Konfiguration, keine Spiellogik. */

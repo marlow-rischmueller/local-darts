@@ -339,7 +339,9 @@ def test_third_dart_after_restart_is_discarded_and_guard_notice_is_visible(env):
     assert [c for _, c in _active(view)] == ["T20", "S5"]
     assert env.counters["rejected"] == rejected
     assert env.counters["discarded"] == discarded + 2
-    assert env.bridge.status()["notice"] == "dart_verworfen"
+    # HW3/H3: geschützte Aufnahme ist nur manuell (visit_guard nennt das); der Bridge-Hinweis verlangt kein
+    # Nachtragen, weil ein nach Neustart gemeldeter Dart meist der schon gebuchte, steckende ist.
+    assert env.bridge.status()["notice"] == "dart_ignoriert"
     assert env.bridge.status()["visit_guard"] == notice
 
     assert env.session.handle(ManualNext("weiter-1", 99.0, "v0001")).status == "ACCEPTED"
