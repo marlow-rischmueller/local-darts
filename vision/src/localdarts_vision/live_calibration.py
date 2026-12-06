@@ -9,7 +9,6 @@ import sys
 import threading
 import time
 from concurrent.futures import Future
-from multiprocessing.pool import ThreadPool
 from pathlib import Path
 
 import cv2
@@ -22,10 +21,11 @@ from .recording.format import format_utc, utc_now
 
 IMAGE_COUNT = 8
 INTERVAL_S = 1.0
-# V1: Der Fit ist überwiegend Python-/numpy-Code unter der GIL; Threads bremsen sich aus (REPLAY: seriell
-# ~13 s, drei Threads ~17 s, drei Prozesse ~5-6 s). Eigene Prozesse (spawn) je Kamera, im Worker-Job-Objekt.
-# False: Threads im selben Prozess, nur für Tests mit ersetztem fit_cli.calibrate_fit.
-FIT_IN_PROCESSES = True
+# HW3/H2: Live-Fit seriell im Worker-Prozess (Kamera für Kamera, HW2 ~22 s bewährt). Der V1-Parallelfit in eigenen
+# spawn-Prozessen (REPLAY ~5-6 s statt ~13 s) blieb am Gerät hängen: Aus dem Live-Worker (Konsolen-Starter, Job-Objekt,
+# stdout als JSON-Lines-Kanal) kamen die Kinder nie über den Interpreterstart hinaus. Pool bleibt abgeschaltet, bis ein
+# Test über den echten Startpfad (Starter -> Worker -> Fit) grün ist; True schaltet ihn wieder ein.
+FIT_IN_PROCESSES = False
 FIT_POLL_S = 0.1
 # Ein abgestürzter Pool-Prozess liefert nie ein Ergebnis (multiprocessing.Pool): Frist statt Hängen.
 # Normal ~5 s je Satz (HW2), unter Last seriell bis ~20 s gemessen.
@@ -90,18 +90,58 @@ def _init_fit_process() -> None:
     cv2.setNumThreads(1)
 
 
-def fit_cameras(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event) -> dict:
-    """Fittet alle Kameras gleichzeitig; Ergebnis in Eingabereihenfolge wie beim seriellen Fit.
+def _fit_serial(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event) -> dict:
+    """Kamera für Kamera im Worker-Prozess (HW3/H2); Stopp und Frist beenden das Warten sofort.
 
+    Ein laufender Fit lässt sich nicht unterbrechen: Er endet im Hintergrund, schreibt nur in seinen Staging-Ordner,
+    und danach startet keine weitere Kamera.
+    """
+    results: dict = {}
+    errors: dict = {}
+    cancel, done = threading.Event(), threading.Event()
+
+    def run():
+        try:
+            for cid, job in jobs.items():
+                if cancel.is_set() or stop.is_set():
+                    return
+                try:
+                    results[cid] = fit_camera(cid, *job)
+                except Exception as exc:  # noqa: BLE001 - wie beim Pool erst nach allen Fits weitergeben
+                    errors[cid] = exc
+        finally:
+            done.set()
+
+    threading.Thread(target=run, name="live-calibration-fit-serial", daemon=True).start()
+    deadline = time.monotonic() + FIT_TIMEOUT_S
+    try:
+        while not done.wait(FIT_POLL_S):
+            if stop.is_set():
+                raise CalibrationError("Worker wird beendet.")
+            if time.monotonic() >= deadline:
+                raise CalibrationError(f"Kalibrier-Fit nicht innerhalb von {FIT_TIMEOUT_S:g} s beendet.")
+    finally:
+        cancel.set()
+    if stop.is_set():
+        raise CalibrationError("Worker wird beendet.")
+    for cid in jobs:
+        if cid in errors:
+            raise errors[cid]
+    return {cid: results[cid] for cid in jobs}
+
+
+def fit_cameras(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event) -> dict:
+    """Fittet alle Kameras; Ergebnis in Eingabereihenfolge wie beim seriellen Fit.
+
+    Standard (HW3/H2): seriell im Worker-Prozess. Optional (`FIT_IN_PROCESSES`): V1-Prozesspool.
     Unerwartete Ausnahmen werden erst nach Ende aller Fits in Kamerareihenfolge weitergegeben.
     Bei `stop` werden laufende Prozesse beendet; ihre Teilausgaben liegen nur im Staging-Ordner.
     """
     if stop.is_set():
         raise CalibrationError("Worker wird beendet.")
-    if FIT_IN_PROCESSES:
-        pool = multiprocessing.get_context("spawn").Pool(len(jobs), initializer=_init_fit_process)
-    else:
-        pool = ThreadPool(len(jobs))
+    if not FIT_IN_PROCESSES:
+        return _fit_serial(jobs, stop)
+    pool = multiprocessing.get_context("spawn").Pool(len(jobs), initializer=_init_fit_process)
     with pool:  # __exit__ beendet die Prozesse (terminate), auch bei Abbruch
         pending = {cid: pool.apply_async(fit_camera, (cid, *job)) for cid, job in jobs.items()}
         deadline = time.monotonic() + FIT_TIMEOUT_S

@@ -44,3 +44,31 @@ test("Aktivierung bietet den bisherigen Ordner an, Spielbindung sperrt die Aktio
   assert.match(logic.calibrationJobView({ ...live, standby: false, attached_match: "spiel" }).blocked, /Spiel/);
   assert.match(logic.calibrationJobView({ ...live, running: false }).blocked, /Worker/);
 });
+
+test("H2: Fristablauf des Fits kommt als Klartext an", () => {
+  const reason = "Kalibrier-Fit nicht innerhalb von 120 s beendet.";
+  const view = logic.calibrationJobView({ ...standby, calibration_job: {
+    state: "failed", ok: false, dir: null, cameras: {}, reason } });
+  assert.equal(view.message, reason);
+  assert.equal(view.blocked, "");
+  assert.equal(view.activateDir, null);
+});
+
+test("H4: Bindung an beendetes oder abgebrochenes Spiel bietet „Spiel lösen“, laufendes nicht", () => {
+  const bound = { ...standby, standby: false, attached_match: "spiel" };
+  for (const status of ["BEENDET", "ABGEBROCHEN"]) {
+    assert.deepEqual(logic.calibrationReleaseView(bound, { match_id: "spiel", status }),
+      { matchId: "spiel", label: "Spiel lösen" });
+  }
+  assert.equal(logic.calibrationReleaseView(bound, { match_id: "spiel", status: "LAEUFT" }), null);
+  assert.equal(logic.calibrationReleaseView(bound, null), null);
+  assert.equal(logic.calibrationReleaseView(bound, { match_id: "anderes", status: "BEENDET" }), null);
+  assert.equal(logic.calibrationReleaseView(standby, { match_id: "spiel", status: "BEENDET" }), null);
+});
+
+test("H4: Antwort von end-test wird Klartext", () => {
+  assert.match(logic.calibrationReleaseText(200, { live: { standby: true } }), /gelöst.*Standby/);
+  assert.match(logic.calibrationReleaseText(409, { detail: "match_still_running" }), /läuft noch/);
+  assert.match(logic.calibrationReleaseText(409, { detail: "different_match_attached" }), /anderes Spiel/);
+  assert.match(logic.calibrationReleaseText(0, null), /Keine Antwort/);
+});
