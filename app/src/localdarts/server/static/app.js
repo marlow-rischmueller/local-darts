@@ -606,6 +606,7 @@ function renderLive() {
   if (typeof live.reference_hint === "string" && live.reference_hint) parts.push(live.reference_hint);
   const notices = {
     dart_verworfen: "Dart verworfen. Bitte manuell nachtragen.",
+    dart_ignoriert: "Steckender Dart ignoriert – bitte Darts ziehen.",
     automatik_gestoppt: "Automatik gestoppt: Aktion nicht gespeichert.",
     kein_treffer: "Kein Treffer erkannt. Bitte Wurf prüfen.",
     protokollfehler: "Protokollfehler bei der Live-Erkennung.",

@@ -104,7 +104,7 @@ Review: `.local/reviews/pk-08a-review-1.md`. Statt einzelner Abdichtungen gilt e
 ## Festlegungen PK-08c (07.11.2026)
 - `status()["stderr"]` ist das jüngste stderr-Ende als Text, maximal 65.536 UTF-8-Bytes. Separates Lesen verhindert blockierte Worker; das Ende bleibt über Ausfall und Neustart erhalten.
 - Keine Neustartgrenze: Nach 1, 2, 5, 10 s bleibt der Backoff bei 30 s. Der Ausfall bleibt sichtbar, manuelles Spielen bleibt möglich.
-- Bei aktiviertem Live folgt beim WebSocket-Verbinden auf den initialen `state` der aktuelle `live`-Status, auch ohne weiteren Worker-Statuswechsel. Ohne Live bleibt der manuelle Stream unverändert. Die UI zeigt Ausfall, Wiederkehr und `dart_verworfen` mit Aufforderung zum manuellen Nachtragen. Wiederbereitschaft löscht den Worker-Ausfallhinweis.
+- Bei aktiviertem Live folgt beim WebSocket-Verbinden auf den initialen `state` der aktuelle `live`-Status, auch ohne weiteren Worker-Statuswechsel. Ohne Live bleibt der manuelle Stream unverändert. Die UI zeigt Ausfall, Wiederkehr und `dart_verworfen` mit Aufforderung zum manuellen Nachtragen. HW3/H3: Meldet der Worker einen Dart in einer geschützten Aufnahme (E-78) oder solange die Bridge nach Neustart/`rearm` auf ein leeres Board wartet, setzt die Bridge stattdessen `notice="dart_ignoriert"` („Steckender Dart ignoriert – bitte Darts ziehen.“, ohne Nachtragen; ein angenommenes `LEER` löscht ihn). Wiederbereitschaft löscht den Worker-Ausfallhinweis.
 - Live bleibt optional und standardmäßig aus. Prozessprüfungen verwenden ausschließlich externe Testdaten und Fake-Worker, keine Kamera oder produktive Kalibrierung.
 
 ## Festlegungen PK-08b (07.11.2026)
