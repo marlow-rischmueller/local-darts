@@ -44,3 +44,12 @@ test("Aktivierung bietet den bisherigen Ordner an, Spielbindung sperrt die Aktio
   assert.match(logic.calibrationJobView({ ...live, standby: false, attached_match: "spiel" }).blocked, /Spiel/);
   assert.match(logic.calibrationJobView({ ...live, running: false }).blocked, /Worker/);
 });
+
+test("H2: Fristablauf des Fits kommt als Klartext an", () => {
+  const reason = "Kalibrier-Fit nicht innerhalb von 120 s beendet.";
+  const view = logic.calibrationJobView({ ...standby, calibration_job: {
+    state: "failed", ok: false, dir: null, cameras: {}, reason } });
+  assert.equal(view.message, reason);
+  assert.equal(view.blocked, "");
+  assert.equal(view.activateDir, null);
+});
