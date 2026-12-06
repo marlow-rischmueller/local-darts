@@ -773,3 +773,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 06.12. 21:00 E-149: Feature-Branch gepusht (`origin/feature/mvp-auto-x01`). HW3-N per Claude-Subagenten (Codex-Limit): Paket A (H2, H3, H4) Opus-Subagent
   `aa996933c71d62b0e` im Worktree `.local/worktrees/hw3a` (`feature/hw3n-a`), danach frischer Opus-Review, dann H1 (Opus), dann U2/U3/U7a, U1/U4/U5/U6 (Sonnet).
   U7: „8.“ → Ordinalaussprache (caller.js `${points}.`); Stimme robotisch (nur Hedda/Katja/Stefan) → U7b Offline-Neuralstimme = Nutzerentscheidung.
+- 06.12. Paket A fertig (Opus): `5c21bd5` H2, `6f85140` H3, `dfaf685` H4; Kern 3370/6/0, Node 639, Vision calib 511. Review Opus `aff4cd92b521b9b65` läuft. Restrisiko H2: echter Startpfad erst HW4.
