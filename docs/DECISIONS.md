@@ -1026,3 +1026,7 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - U7 Punkteansage: Zahl und Zeitpunkt stimmen. Fehler: Text `"8."` (Punkt nach Zahl) → Ordinalaussprache („achte“). Stimme klingt
   robotisch; installiert sind nur Hedda/Katja/Stefan (alte Windows-Stimmen). U7a: Text ohne Punkt nach Zahlen, beste lokale Stimme,
   Sprechtempo prüfen. U7b (Produktentscheidung offen): natürlichere Offline-Stimme nur mit neuer Abhängigkeit (z. B. Piper, MIT) → Nutzer fragen.
+
+## E-150 Punkteansage: vorerst Windows-Stimmen, Auswahl in der Oberfläche (06.12.2026, Nutzer)
+- Option 1: vorhandene lokale Windows-Stimmen; „8.“-Fehler beheben; Stimme in der Oberfläche wählbar mit „Probe anhören“ (zum Testen).
+- Verworfen vorerst: Piper (natürliche Offline-Stimme, neue Abhängigkeit) → frühestens nach HW4 als eigenes Paket, erneute Nutzerfreigabe.
