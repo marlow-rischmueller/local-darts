@@ -762,3 +762,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 06.12. 17:25 Lauf 1 ungültig: `%TEMP%\pytest-of-Darts` (angelegt 06.12. 03:12) verweigert Zugriff → 2328 Setup-Fehler App/Vision
   (Infrastruktur, kein Codefehler; Belege `lauf1-*.txt`). Neustart mit `TEMP=%LOCALAPPDATA%\Temp\ld-hw3`, ETA ≈ 18:45.
   Git-Bericht `.local/berichte/Git-Pushstatus-2026-12-06.html`: letzter Push 20.10.; Empfehlung nach HW3 Fast-Forward `main` + Tag + Push (Nutzerfreigabe).
+- 06.12. 18:43 **Volle Suite auf `0de06e3` grün** (SIMULIERT/REPLAY, allein, seriell): App 3685/8 Skip/0 rot (17:25 min, Firefox), Node 631/631,
+  Vision mit Echtdaten 4926/3 Skip/4 xfail/0 rot (60 min). Belege `.local/verify-hw3/`. Temp `ld-hw3` (7,5 GB) gelöscht (E-148).
+  **HW3-bereit** – wartet auf „HW3 bereit“. Nach HW3 ohne kritischen Befund: FF `main` + Tag `hw3-2026-12-06` + Push (Nutzerfreigabe).
