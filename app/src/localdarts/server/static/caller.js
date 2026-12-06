@@ -11,9 +11,21 @@ export function callerText(lang, { points, bust, finish, win } = {}) {
   const words = WORDS[lang];
   if (win) return lang === "en" ? "Game shot." : WINS[win];
   const score = bust ? words.bust : points === 180 ? words.max : points === 0 ? words.zero
-    : Number.isInteger(points) ? `${points}.` : "";
-  const rest = finish > 0 ? `${words.require} ${finish}.` : "";
-  return [score, rest].filter(Boolean).join(" ");
+    : Number.isInteger(points) ? `${points}` : "";
+  const rest = finish > 0 ? `${words.require} ${finish}` : "";
+  // Kein Punkt nach Zahlen: die Sprachausgabe läse ihn als Ordinalzahl ("Achter").
+  return [score, rest].filter(Boolean).join(", ");
+}
+
+export const RATE_MIN = 0.8;
+export const RATE_MAX = 1.3;
+export function clampRate(value) {
+  const rate = Number(value);
+  return Number.isFinite(rate) ? Math.min(RATE_MAX, Math.max(RATE_MIN, rate)) : 1;
+}
+
+export function sampleText(lang) {
+  return callerText(lang, { points: 8, finish: 32 });
 }
 
 export function localVoices(voices, lang) {
@@ -51,11 +63,11 @@ function edited(before, after) {
 }
 
 export function createCaller(browser = globalThis) {
-  let settings = { enabled: false, lang: "de", voice: "" };
+  let settings = { enabled: false, lang: "de", voice: "", rate: 1 };
   function readSettings() {
     try {
       const saved = JSON.parse(browser.localStorage.getItem(KEY));
-      settings = { enabled: saved?.enabled === true, lang: saved?.lang === "en" ? "en" : "de", voice: saved?.voice };
+      settings = { enabled: saved?.enabled === true, lang: saved?.lang === "en" ? "en" : "de", voice: saved?.voice, rate: clampRate(saved?.rate ?? 1) };
     } catch { /* Einstellung für diese Sitzung behalten. */ }
   }
   readSettings();
@@ -78,10 +90,15 @@ export function createCaller(browser = globalThis) {
       const speech = new browser.SpeechSynthesisUtterance(text);
       speech.voice = voice;
       speech.lang = voice.lang;
+      speech.rate = clampRate(settings.rate);
       if (!append) cancel();
       pending = true;
       browser.speechSynthesis.speak(speech);
     } catch { /* Ein Fehler der Sprachausgabe erreicht die Spielansicht nicht. */ }
+  }
+  function probe() {
+    cancel();
+    speak(sampleText(settings.lang), false);
   }
   function reset() {
     cancel();
@@ -124,10 +141,15 @@ export function createCaller(browser = globalThis) {
     host.insertAdjacentHTML("beforeend", `<label class="opt-row switch"><input id="caller-enabled" type="checkbox"> Punkteansage</label>
       <label class="opt-row">Sprache <select id="caller-lang"><option value="de">Deutsch</option><option value="en">Englisch</option></select></label>
       <label class="opt-row">Stimme <select id="caller-voice"></select></label>
+      <label class="opt-row">Sprechtempo <input id="caller-rate" type="range" min="${RATE_MIN}" max="${RATE_MAX}" step="0.05" value="1"> <output id="caller-rate-value"></output></label>
+      <button type="button" class="btn" id="caller-probe">Probe anhören</button>
       <p class="dim hint" role="status" id="caller-notice"></p>`);
     const enabled = host.querySelector("#caller-enabled");
     const lang = host.querySelector("#caller-lang");
     const voice = host.querySelector("#caller-voice");
+    const rate = host.querySelector("#caller-rate");
+    const rateValue = host.querySelector("#caller-rate-value");
+    const probeButton = host.querySelector("#caller-probe");
     const notice = host.querySelector("#caller-notice");
     function paint() {
       const available = localVoices(voices(), settings.lang);
@@ -136,14 +158,20 @@ export function createCaller(browser = globalThis) {
       voice.replaceChildren();
       for (const item of available) voice.add(new Option(item.name, item.voiceURI));
       voice.disabled = !available.length;
+      probeButton.disabled = !available.length;
+      rate.value = String(settings.rate);
+      rateValue.textContent = `${settings.rate.toFixed(2).replace(".", ",")}×`;
       if (available.some((item) => item.voiceURI === settings.voice)) voice.value = settings.voice;
       notice.textContent = available.length ? "" : `Keine lokale Stimme verfügbar. Windows-Sprachpaket für ${lang.selectedOptions[0].text} mit Sprachausgabe installieren.`;
     }
+    probeButton.addEventListener("click", probe);
+    host.addEventListener("input", (event) => { if (event.target === rate) rateValue.textContent = `${clampRate(rate.value).toFixed(2).replace(".", ",")}×`; });
     host.addEventListener("change", (event) => {
       if (event.target === lang) settings.voice = "";
       else if (event.target === voice) settings.voice = voice.value;
       settings.enabled = enabled.checked;
       settings.lang = lang.value;
+      settings.rate = clampRate(rate.value);
       try { browser.localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* Nur diese Sitzung. */ }
       cancel();
       paint();
