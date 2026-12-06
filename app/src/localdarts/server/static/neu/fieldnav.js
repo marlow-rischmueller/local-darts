@@ -2,6 +2,7 @@
    Ringe von innen nach außen: Bull (D25), 25 (S25), Single, Triple, Double, Miss.
    ←/→ wechselt die Zahl gegen bzw. im Uhrzeigersinn, ↑/↓ den Ring nach außen bzw. innen. */
 import { SEGMENT_ORDER } from "../board.js";
+import { arrowDelta, clampToBoard } from "../correction.js";
 
 export const RINGS = Object.freeze(["DB", "SB", "S", "T", "D", "M"]);
 const SPLIT_RINGS = ["DB", "SB", "SI", "T", "SO", "D", "M"];
@@ -74,4 +75,12 @@ export function fieldOutline(field) {
 
 function circle(r) {
   return `M ${-r} 0 A ${r} ${r} 0 1 0 ${r} 0 A ${r} ${r} 0 1 0 ${-r} 0 Z`;
+}
+
+/* Pfeiltasten verschieben die Position fein (0,5 mm, mit Umschalt 5 mm; wie die bisherige Oberfläche). */
+export function nudgePosition(position, key, shift = false) {
+  const delta = arrowDelta(key, shift);
+  if (!delta) return null;
+  const [x, y] = clampToBoard([position[0] + delta[0], position[1] + delta[1]]);
+  return [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
 }

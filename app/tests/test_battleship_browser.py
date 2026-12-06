@@ -4,7 +4,7 @@ import pytest
 
 from test_a2_arcade_browser import advance, open_alt_match, portrait
 from test_bingo_golf_browser import record
-from test_neu_browser import key, no_errors
+from test_neu_browser import field_click, no_errors
 from test_ui_flows import call, server, state  # noqa: F401
 
 
@@ -37,9 +37,7 @@ def test_fleets_options_and_split_ring_correction_on_portrait_tv(page, server):
     assert page.js("getComputedStyle(document.querySelector('[data-fleet-status=water]')).fill") == "rgb(33, 113, 204)"
     assert page.js("getComputedStyle(document.querySelector('[data-fleet-status=hit]')).fill") == "rgb(200, 56, 61)"
     page.click('#g-visit [data-g=chip][data-i="2"]')
-    key(page, "ArrowDown")
-    key(page, "ArrowDown")
-    key(page, "Enter")
+    field_click(page, 57.65, 16)  # inneres Single 16 per Tippen auf das Board
     page.wait("document.querySelectorAll('#g-board [data-fleet-status=sunk]').length === 2", "Zerstörer versenkt")
     assert state(server, mid)["darts"][-1]["corrected_position"]
     assert page.js("document.querySelector('#view').scrollWidth === document.querySelector('#view').clientWidth")
@@ -64,9 +62,7 @@ def test_easy_result_shows_fleets_and_reopens_for_correction(page, server):
     page.click("#result-correction a")
     page.wait("document.querySelectorAll('#g-visit [data-g=chip]').length === 3", "Schlussaufnahme")
     page.click('#g-visit [data-g=chip][data-i="2"]')
-    key(page, "ArrowUp")
-    key(page, "ArrowUp")
-    key(page, "Enter")
+    field_click(page, 166, 3)  # Double 3 per Tippen auf das Board
     page.wait("document.querySelector('[data-g=next]')?.disabled === false", "Aufnahme wieder offen")
     assert state(server, mid)["status"] == "LAEUFT"
     no_errors(page)

@@ -42,14 +42,13 @@ export function gameStatus(state, vm, live, selection = null) {
   if (!state) return null;
   if (selection?.dartIndex != null) {
     const ring = { SI: "Inneres Single", SO: "Äußeres Single" }[selection.field?.ring];
-    const field = ring ? `${ring} ${selection.field.number}` : fieldLabel(selection.segment);
-    const label = selection.stage === "field" && selection.segment ? ` → ${field}` : "";
+    const label = selection.segment ? ` → ${ring ? `${ring} ${selection.field.number}` : fieldLabel(selection.segment)}` : "";
     return {
       tone: "info",
       text: `Dart ${selection.dartIndex + 1} ändern${label}`,
-      detail: selection.stage === "field"
-        ? "Richtiges Feld im Board antippen oder mit den Pfeiltasten wählen; Enter bestätigt, Esc bricht ab."
-        : "Feld antippen oder Enter für die Pfeiltasten-Auswahl; Esc bricht ab.",
+      detail: selection.stage === "adjust"
+        ? "Enter oder Loslassen bestätigt; Feld antippen setzt neu, Esc bricht ab."
+        : "Feld im Board antippen, Marker ziehen oder mit den Pfeiltasten fein verschieben (Umschalt: grob); Esc bricht ab.",
       action: { kind: "deselect", label: "Abbrechen" },
     };
   }
