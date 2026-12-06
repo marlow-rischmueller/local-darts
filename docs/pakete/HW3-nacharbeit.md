@@ -49,7 +49,10 @@ Ereignisse in `localdarts.db` und Worker-Protokoll `captures/2026-12-06T181806�
 - U4 Überworfen (Bust) deutlich im Spielbereich (Overlay/Farbe, ggf. Ansage), nicht nur Statuszeile.
 - U5 Browser-Zurück aus ⋯-Menüs führt direkt ins Spiel (Menüs ersetzen den Verlaufseintrag statt neue anzulegen).
 - U6 Cricket: Marks (0/1/2/3) größer; Zahl, die alle geschlossen haben, deutlich als „tot“ markieren.
-- U7 Punkteansage: Nutzer nennt konkrete Abweichungen (offen).
+- U7a Punkteansage (Nutzer 06.12.: Zahl/Zeitpunkt ok; „8.“ wird als Ordinalzahl gesprochen; Stimme robotisch; Option 1 = Windows-Stimmen):
+  Text ohne Punkt nach Zahlen (`caller.js` `${points}.`); Stimmenauswahl (gibt es schon: System › Service › Anzeige und Ton › Stimme)
+  gut sichtbar mit Knopf „Probe anhören“ (Beispielansage, z. B. „Acht. Sie benötigen 32“); alle lokalen Stimmen der Sprache listen;
+  Sprechtempo als Einstellung (0,8–1,3). Hinweis: Edge zeigt Hedda/Katja/Stefan, Firefox nur Hedda (SAPI). U7b Piper: nach HW4 (E-150).
 - Bestätigt (keine Änderung): Erfolgreiche automatische Leerbildaufnahme bleibt im Spiel still; Meldung nur bei Fehlschlag, im Testmodus sichtbar.
 
 ## Reihenfolge
