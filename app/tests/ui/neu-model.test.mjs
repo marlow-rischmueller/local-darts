@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   parseRoute, routeHash, parentRoute, groupModes, categoryOf, modeTldr, modeTeaser, bestOf, lineupProblem, matchBody,
-  entriesFromConfig, repeatBody, startGroups, cricketVariants, variantLabel, replacesHistory, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor, maxPlayers,
+  entriesFromConfig, repeatBody, startGroups, cricketVariants, variantLabel, replacesHistory, deadTargets, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor, maxPlayers,
 } from "../../src/localdarts/server/static/neu/model.js";
 
 const X01 = {
@@ -190,4 +190,14 @@ test("U5 Verlauf: nur Wechsel innerhalb der System-Seiten ersetzt den Eintrag", 
   assert.equal(replacesHistory(to("#/spiel/abc"), to("#/system/service/abc")), false); // Eintritt aus dem Spiel bleibt ein Eintrag
   assert.equal(replacesHistory(to("#/system"), to("#/start")), false);
   assert.equal(replacesHistory(to("#/start"), to("#/system")), false);
+});
+
+test("U6 Cricket: Zahl ist tot, wenn alle Spieler sie geschlossen haben", () => {
+  const p = (...m) => ({ marks: m.map((marks, i) => ({ label: String(15 + i), marks })) });
+  assert.deepEqual([...deadTargets([p(3, 3, 1), p(3, 2, 3), p(4, 3, 0)])], ["15"]);
+  assert.deepEqual([...deadTargets([p(3, 3), p(3, 3)])], ["15", "16"]);
+  assert.equal(deadTargets([p(3), p(2)]).size, 0);
+  assert.equal(deadTargets([p(3)]).size, 0); // ein einzelner Spieler: nie „tot“
+  assert.equal(deadTargets([{ marks: [{ label: "?", marks: null }] }, { marks: [{ label: "?", marks: null }] }]).size, 0);
+  assert.equal(deadTargets([{ marks: null }, { marks: null }]).size, 0);
 });
