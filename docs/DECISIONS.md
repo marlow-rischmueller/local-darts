@@ -1030,3 +1030,7 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 ## E-150 Punkteansage: vorerst Windows-Stimmen, Auswahl in der Oberfläche (06.12.2026, Nutzer)
 - Option 1: vorhandene lokale Windows-Stimmen; „8.“-Fehler beheben; Stimme in der Oberfläche wählbar mit „Probe anhören“ (zum Testen).
 - Verworfen vorerst: Piper (natürliche Offline-Stimme, neue Abhängigkeit) → frühestens nach HW4 als eigenes Paket, erneute Nutzerfreigabe.
+
+## E-151 Testumfang je Paket (06.12.2026, Nutzer)
+- Je Paket nur die relevanten Tests (betroffene Dateien, bei UI die betroffenen Firefox-Dateien); keine Gesamtläufe pro Paket/Review.
+- Volle Suite (App inkl. Browser, Node, Vision mit Echtdaten) genau einmal gesammelt vor Merge/Push. Präzisiert E-146.
