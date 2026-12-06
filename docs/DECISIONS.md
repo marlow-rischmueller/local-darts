@@ -1018,3 +1018,11 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   Manager-Testläufe nutzen ebenfalls einen eigenen Temp-Ordner und löschen ihn nach dem Lauf (Logs in `.local/verify-*` bleiben).
 - Altbestand: Skript `.local/bereinigung/Remove-CodexSandboxReste.ps1` (ohne Schalter nur Liste; `-Loeschen` als Administrator durch den
   Nutzer). Verworfen: Rechte/Sicherheitsrichtlinien dauerhaft ändern; Sandbox abschalten.
+
+## E-149 HW3-Nacharbeit per Claude-Subagenten, Push Feature-Branch (06.12.2026, Nutzer)
+- Codex hat sein Limit erreicht → **Ausnahme zu E-138**: Der Manager lässt `docs/pakete/HW3-nacharbeit.md` von Claude-Subagenten umsetzen
+  (E-77: Opus für H1–H4, Sonnet für Oberfläche U*; Review jeweils in frischer, getrennter Subagent-Session; seriell, eine Umsetzung zurzeit).
+- Feature-Branch `feature/mvp-auto-x01` nach GitHub gepusht (erste externe Kopie seit 20.10.); `main` erst nach HW4.
+- U7 Punkteansage: Zahl und Zeitpunkt stimmen. Fehler: Text `"8."` (Punkt nach Zahl) → Ordinalaussprache („achte“). Stimme klingt
+  robotisch; installiert sind nur Hedda/Katja/Stefan (alte Windows-Stimmen). U7a: Text ohne Punkt nach Zahlen, beste lokale Stimme,
+  Sprechtempo prüfen. U7b (Produktentscheidung offen): natürlichere Offline-Stimme nur mit neuer Abhängigkeit (z. B. Piper, MIT) → Nutzer fragen.
