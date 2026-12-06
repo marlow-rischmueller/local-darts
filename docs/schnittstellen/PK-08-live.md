@@ -486,3 +486,29 @@ Die Protokollversion bleibt 1.
   die Live-Zeile zeigt ihn ebenfalls. Der Knopf „Leerbild neu aufnehmen“ bleibt als Rückfall.
 - **Restrisiko (E-63):** Das Objektveto übersieht dünne/farbgleiche Strukturen (Messung 26/248 synthetisch). Deshalb
   bleibt ein Durchgang mit aktiven Darts nach automatischer Übernahme bis „Weiter“ manuell (E-78).
+
+## H1: Automatischer Leerbildversuch nach Entnahme mit Restabdruck (06.12.2026, HW3-Nacharbeit)
+Additiv zu K1; ältere Gegenseiten ignorieren die neuen Felder.
+- **Anlass (Worker):** Referenz bestätigt, Automatik aktiv (Archiv, ohne `--manual-reference`), Marke ≠ 0 und
+  `DetectionMachine.removal_residue()`: Seit der letzten LEER-Bestätigung wurde eine Entnahme erkannt, der Automat ist
+  ruhig (`RUHE`), Board `TEILENTNAHME`, `BELEGT` oder `UNBEKANNT/referenz_veraltet`, es bleibt eine Abweichung zur
+  Leer-Referenz, keine unerklärte Struktur, und **jeder noch bekannte Dart ist in mindestens `removal_min_cameras`
+  (2) Kameras verschwunden**. Ein bekannter Dart, der noch in der Kameramehrheit steht (Board oder Surround), schließt
+  den Anlass aus – das Objektveto prüft nur bis 170 mm.
+- **Ruhe:** Der Anlass muss `RESIDUE_QUIET_S` = 5 s bestehen, ohne dass sich die K1b-Stichprobe (jedes 8. Pixel,
+  ≥ 12 Pixel einer Kamera mit > 40 Stufen) gegenüber dem Beginn ändert; eine Änderung beginnt die 5 s neu und setzt
+  die Backoff-Stufe zurück. Danach startet der Worker die unveränderte K1-Prüfung (`request_id="auto-<n>"`, Frische,
+  Ruhe ≥ 1 s, Lagekompensation, Objektveto, Archiv, Schlusstor) mit zusätzlichem Feld `trigger="entnahme"` in allen
+  `reference_recapture`-Meldungen dieses Versuchs. Wiederholung nach Ablehnung mit denselben Stufen
+  `AUTO_REFERENCE_BACKOFF_S` (3 s → 6 s → 10 s).
+- **Ablehnung durch Objektveto:** `status.reference` = `{"confirmed": true, "cause": "objekt", "message":
+  "Objekt erkannt (Kamera …) – bitte entfernen."}`, bis ein Versuch gelingt oder der Automat ruhig ohne Anlass ist
+  (LEER, neuer Dart). Andere Ablehnungen bleiben ohne Hinweis (neuer Versuch folgt). Board bleibt nicht leer.
+- **Erfolg:** wie K1 `reference_recapture state="succeeded"` (mit `trigger`), dann `board LEER evidence="leerbild_neu"`;
+  `status.reference` = `{"confirmed": true}` (keine Meldung).
+- **Bridge:** `reference.confirmed=true` mit `message` ergibt `reference_hint` = diese Meldung. Ein Auto-Erfolg mit
+  `trigger="entnahme"` schützt den Durchgang nicht (kein E-78-Schutz): Das folgende LEER schließt ihn wie eine
+  normale Entnahme (`TAKEOUT`). Ohne `trigger` (unbestätigte Referenz, Neustart) bleibt K1 unverändert.
+- **Restrisiko:** Ein nie erkannter Dart ohne unerklärte Struktur, oder ein steckender Dart, dessen gespeicherte
+  Projektion in zwei Kameras durch Nachbardarts/Wackeln verfälscht wurde, würde außerhalb des Vetobereichs (> 170 mm)
+  in die Referenz übernommen.

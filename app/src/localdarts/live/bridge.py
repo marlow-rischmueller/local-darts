@@ -184,6 +184,8 @@ _VISIT_GUARD_NOTICE = ("Automatik für diesen Durchgang pausiert: Treffer bleibe
                        "Weitere Darts manuell eintragen, dann „Nächster Spieler · manuell bestätigen“.")
 # K1 (E-136): automatische Leerbildversuche des Workers; unbestätigte Referenz im geschützten Durchgang.
 _AUTO_REFERENCE_PREFIX = "auto-"
+# HW3-N H1: automatischer Versuch nach Entnahme bei bestätigter Referenz (Restabdruck); kein Neustartfall.
+_RESIDUE_TRIGGER = "entnahme"
 _RESTART_HINT = "Erkennung neu gestartet – bitte Darts ziehen; bisherige Darts bleiben gezählt."
 
 
@@ -195,6 +197,8 @@ def _worker_reference(message: dict) -> dict | None:
     if not isinstance(reference, dict) or not isinstance(reference.get("confirmed"), bool):
         raise _ProtocolError("status.reference")
     if reference["confirmed"]:
+        if reference.get("message") is not None:  # H1: Hinweis nach Objektveto trotz bestätigter Referenz
+            return {"confirmed": True, "cause": _text(reference, "cause"), "message": _text(reference, "message")}
         return {"confirmed": True}
     return {"confirmed": False, "cause": _text(reference, "cause"), "message": _text(reference, "message")}
 
@@ -461,8 +465,11 @@ class LiveBridge:
     def _reference_hint(self, run: _Run | None) -> str | None:
         """K1: Klartext, solange die Leer-Referenz unbestätigt ist (unter _lock)."""
         reference = self._worker_reference
-        if (run is None or not run.ready or self._attached is None or not isinstance(reference, dict)
-                or reference.get("confirmed") is not False):
+        if run is None or not run.ready or self._attached is None or not isinstance(reference, dict):
+            return None
+        if reference.get("confirmed") is True:
+            return reference.get("message") or None  # H1: nur Fehlschläge (Objekt) melden
+        if reference.get("confirmed") is not False:
             return None
         message = reference.get("message") or None
         if self._attached in self._reference_visit_guards:
@@ -1369,13 +1376,16 @@ class LiveBridge:
         if target is None:
             return
         match_id, session = target
+        # H1: Nach einer vom Worker verfolgten Entnahme (bestätigte Referenz) schließt das folgende LEER den
+        # Durchgang wie eine normale Entnahme; der E-78-Schutz gilt nur für unbestätigte Referenzen (Neustart).
+        residue = message.get("trigger") == _RESIDUE_TRIGGER
         with getattr(session, "_lock", self._sync_lock), self._sync_lock:
             with self._lock:
                 if self._run is not run or run.retiring or self._attached != match_id:
                     self._count("discarded")
                     return
             view = session.state()
-            if any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts):
+            if not residue and any(d.visit_id == view.current_visit_id and not d.removed for d in view.darts):
                 with self._lock:
                     added = self._reference_visit_guards.get(match_id) != view.current_visit_id
                     self._reference_visit_guards[match_id] = view.current_visit_id
