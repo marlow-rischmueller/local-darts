@@ -774,3 +774,4 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   `aa996933c71d62b0e` im Worktree `.local/worktrees/hw3a` (`feature/hw3n-a`), danach frischer Opus-Review, dann H1 (Opus), dann U2/U3/U7a, U1/U4/U5/U6 (Sonnet).
   U7: „8.“ → Ordinalaussprache (caller.js `${points}.`); Stimme robotisch (nur Hedda/Katja/Stefan) → U7b Offline-Neuralstimme = Nutzerentscheidung.
 - 06.12. Paket A fertig (Opus): `5c21bd5` H2, `6f85140` H3, `dfaf685` H4; Kern 3370/6/0, Node 639, Vision calib 511. Review Opus `aff4cd92b521b9b65` läuft. Restrisiko H2: echter Startpfad erst HW4.
+- 06.12. Review A `aff4cd92b521b9b65` FREIGABE (Restrisiko: neuer Wurf in geschützter Aufnahme heißt auch „Steckender Dart ignoriert“ → HW4 beobachten; H2 ohne Fortschritt je Kamera/echten Startpfad-Test). Merge `2e034f3`, Worktree/Branch entfernt. Start H1 Worktree hw3b.
