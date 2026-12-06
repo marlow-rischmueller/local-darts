@@ -29,6 +29,12 @@ export function parentRoute(route) {
   return routeHash("start");
 }
 
+// Verlauf (U5): Wechsel innerhalb der System-Seiten (Reiter, Untermenüs) ersetzt den Verlaufseintrag statt einen neuen
+// anzulegen, damit „Zurück“ direkt in das Spiel bzw. die vorherige Hauptseite führt.
+export function replacesHistory(current, target) {
+  return current?.page === "system" && target?.page === "system" && Boolean(target.known);
+}
+
 /* Modus-Katalog ----------------------------------------------------------------------------------------------- */
 export const CATEGORIES = Object.freeze([
   { key: "x01", title: "X01", text: "Der Klassiker: von 301, 501 oder 701 auf genau 0." },

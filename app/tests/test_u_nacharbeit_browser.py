@@ -32,3 +32,20 @@ def test_bust_is_clearly_visible_in_game_area(page, server):
     no_errors(page)
 
 
+def test_system_menus_do_not_add_history_entries(page, server):
+    mid = create(server, "x01-v1")
+    open_neu(page, server, f"#/spiel/{mid}")
+    page.wait("!!document.querySelector('#g-menu')", "Spiel offen")
+    page.click("#g-menu")
+    page.click("#g-menu-box [data-g=service]")
+    page.wait("location.hash.startsWith('#/system/service/')", "Service")
+    for tab in ("kameras", "kalibrierung", "beenden"):
+        link = f".tabs a[href='#/system/{tab}']"
+        page.wait(f"!!document.querySelector({link!r})", f"Reiter {tab}")
+        page.click(link)
+        page.wait(f"location.hash === '#/system/{tab}'", f"Reiter {tab} offen")
+    page.js("history.back()")
+    page.wait(f"location.hash === '#/spiel/{mid}' && !!document.querySelector('#g-board')", "Zurück führt direkt ins Spiel")
+    no_errors(page)
+
+
