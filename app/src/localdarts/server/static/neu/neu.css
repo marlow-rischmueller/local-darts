@@ -230,6 +230,9 @@ td.best { font-weight: 700; color: var(--ok); }
 #view.game:has(.bingo-grid, .golf-scorecard, .dart-feedback, .fleet-board) { overflow-y: auto; }
 .p-legs .tag { font-size: clamp(.8rem, 4cqw, 1rem); }
 .player[aria-current="true"] { background: var(--accent-tint); border-color: var(--accent); }
+.player[data-bust="true"] { background: var(--bad-tint); border-color: var(--bad); }
+.p-bust { grid-column: 1; color: var(--bad); font-weight: 700; font-size: clamp(1.1rem, 6cqw, 1.8rem); }
+.vsum[data-bust] { color: var(--bad); }
 .player[aria-current="true"] .p-score { font-size: clamp(2.8rem, 24cqw, 7rem); }
 .player .p-score.wide { font-size: clamp(1.7rem, 16cqw, 4.5rem); }
 .player[aria-current="true"] .p-score.wide { font-size: clamp(1.8rem, 18cqw, 5rem); }

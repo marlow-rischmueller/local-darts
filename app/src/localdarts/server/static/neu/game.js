@@ -530,8 +530,10 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     const card = (p) => {
       const meta = [p.members ? p.members.join(" · ") : "", p.average !== null ? `Ø ${de1(p.average)}` : "",
         p.darts !== null && gv.vm.presentation.legacy_stats ? `${p.darts} Darts` : "", p.detail, startLabel(p.name)].filter(Boolean).join(" · ");
-      return `<div class="player" data-player="${esc(p.name)}" ${p.active ? 'aria-current="true"' : ""}><div class="pi">
+      const bust = p.active && gv.bust;
+      return `<div class="player" data-player="${esc(p.name)}" ${p.active ? 'aria-current="true"' : ""}${bust ? ' data-bust="true"' : ""}><div class="pi">
         <span class="p-name">${esc(p.name)}${p.active ? '<span class="sr"> (am Wurf)</span>' : ""}</span>
+        ${bust ? '<span class="p-bust" role="status">Überworfen</span>' : ""}
         <span class="p-score${p.rest >= 10000 ? " wide" : ""}" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span>
         ${gv.best.active ? `<span class="p-legs"><span class="tag t-info" data-legs="${p.legs}">Legs ${p.legs}</span>${gv.best.showSets ? `<span class="tag t-info" data-sets="${p.sets}">Sets ${p.sets}</span>` : ""}</span>` : ""}
         ${meta ? `<span class="p-meta">${esc(meta)}</span>` : ""}
@@ -564,7 +566,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
       ? `<span class="dchip empty" aria-label="Dart ${slot.index + 1} offen">–</span>`
       : `<button type="button" class="dchip" data-g="chip" data-i="${slot.index}" aria-pressed="${G.sel?.dartIndex === slot.index}"
           aria-label="Dart ${slot.index + 1}: ${esc(slot.label)}. Zum Korrigieren antippen">${esc(slot.label)}</button>`).join("")
-      + `${gv.showSum ? `<span class="vsum" aria-label="Summe der Aufnahme">${gv.bust ? "Bust" : esc(gv.sum)}</span>` : ""}
+      + `${gv.showSum ? `<span class="vsum"${gv.bust ? " data-bust" : ""} aria-label="Summe der Aufnahme">${gv.bust ? "Überworfen" : esc(gv.sum)}</span>` : ""}
       <div class="vacts"><button type="button" class="btn" data-g="undo" ${gv.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
         <button type="button" class="btn" data-g="next" ${gv.canNext ? "" : "disabled"}>${ico("next")} ${esc(gv.vm.presentation.next_label ?? "Weiter")}</button></div>`
       + extraActions(st, gv));
