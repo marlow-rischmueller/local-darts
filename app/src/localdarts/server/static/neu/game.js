@@ -8,7 +8,7 @@ import {
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
 import { buildGameView, compactPlayers, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
 import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fieldLabel } from "./fieldnav.js";
-import { modeSummary, modeRules, de1, markSymbol, bullOffView, routeHash } from "./model.js";
+import { modeSummary, modeRules, de1, markSymbol, deadTargets, bullOffView, routeHash } from "./model.js";
 import { rulesHelp } from "../modes/index.js";
 import { $, esc, setHTML, api, ico, toast, ask, uuid, rulesMarkup } from "./ui.js";
 import { metaFields } from "../confirmation.js";
@@ -23,13 +23,15 @@ function cricketTable(players) {
   const fields = players[0].marks;
   if (!fields || players.some((player) => player.marks?.length !== fields.length)) return "";
   const headers = players.map((player) => `<th scope="col"${player.active ? ' aria-current="true"' : ""}>${esc(player.name)}</th>`);
+  const dead = deadTargets(players);
   const rows = fields.map(({ label }, index) => {
+    const isDead = dead.has(label);
     const cells = players.map((player) => {
       const { marks } = player.marks[index];
       const { sym, text } = markSymbol(marks);
-      return `<td class="${player.active ? "active " : ""}${marks >= 3 ? "closed" : ""}" aria-label="${esc(text)}">${esc(sym)}</td>`;
+      return `<td class="${player.active ? "active " : ""}${marks >= 3 ? "closed" : ""}" aria-label="${esc(isDead ? `${text}, tot` : text)}">${esc(sym)}</td>`;
     });
-    return `<tr><th scope="row">${esc(label)}</th>${cells.join("")}</tr>`;
+    return `<tr${isDead ? ' class="dead" data-dead="true"' : ""}><th scope="row">${esc(label)}${isDead ? '<small class="dead-tag">tot</small>' : ""}</th>${cells.join("")}</tr>`;
   });
   return `<div id="g-cricket" class="cricket-scroll" role="region" aria-label="Marks aller Spieler" tabindex="0">
     <table><thead><tr><th scope="col">Feld</th>${headers.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>
@@ -527,6 +529,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
 
     const compact = compactPlayers(gv.players);
     const startLabel = (name) => Object.hasOwn(st.start_scores ?? {}, name) ? `Startwert ${st.start_scores[name]}` : "";
+    const dead = deadTargets(gv.players);
     const card = (p) => {
       const meta = [p.members ? p.members.join(" · ") : "", p.average !== null ? `Ø ${de1(p.average)}` : "",
         p.darts !== null && gv.vm.presentation.legacy_stats ? `${p.darts} Darts` : "", p.detail, startLabel(p.name)].filter(Boolean).join(" · ");
@@ -540,7 +543,8 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
         ${p.playoff ? `<span class="p-playoff">${esc(p.playoff)}</span>` : ""}
         ${bingoGrid(gv.vm.presentation.bingo_card, p.bingo)}
         ${!compact && p.marks ? `<span class="p-marks" role="list" aria-label="Marks">${p.marks.map((m) => { const k = markSymbol(m.marks);
-          return `<span class="mark${m.marks >= 3 ? " closed" : ""}" role="listitem" data-target="${esc(m.label)}" aria-label="${esc(m.label)}: ${esc(k.text)}"><small>${esc(m.label)}</small><b>${esc(k.sym)}</b></span>`; }).join("")}</span>` : ""}</div></div>`;
+          const isDead = dead.has(m.label);
+          return `<span class="mark${m.marks >= 3 ? " closed" : ""}${isDead ? " dead" : ""}" role="listitem" data-target="${esc(m.label)}" aria-label="${esc(m.label)}: ${esc(k.text)}${isDead ? ", tot" : ""}"><small>${esc(m.label)}</small><b>${esc(k.sym)}</b></span>`; }).join("")}</span>` : ""}</div></div>`;
     };
     const row = (p) => `<li class="prow" data-player="${esc(p.name)}"><span class="p-name">${esc(p.name)}</span>
       <span class="p-avg">${esc([gv.best.active ? `Legs ${p.legs}${gv.best.showSets ? ` · Sets ${p.sets}` : ""}` : "",

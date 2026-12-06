@@ -49,3 +49,31 @@ def test_system_menus_do_not_add_history_entries(page, server):
     no_errors(page)
 
 
+@pytest.mark.parametrize("count", [3, 6])
+def test_cricket_marks_large_and_dead_number_marked(page, server, count):
+    names = tuple(f"Spieler {i}" for i in range(1, count + 1))
+    mid = create(server, "cricket-standard-v1", players=names)
+    # Alle schließen die 20; danach ist sie tot, die 19 bleibt offen.
+    for i in range(count):
+        record(server, mid, f"t20-{i}", "T20")
+        visit_id = state(server, mid)["current_visit_id"]
+        call(server, "POST", f"/api/matches/{mid}/commands", {"type": "manual_next", "command_id": f"n{i}", "visit_id": visit_id})
+    open_neu(page, server, f"#/spiel/{mid}", size=(1080, 1920))
+    if count == 3:  # Karten mit Marks je Spieler
+        page.wait("!!document.querySelector('.p-marks .mark')", "Marks auf den Karten")
+        assert page.js("document.querySelectorAll('.p-marks .mark[data-target=\"20\"].dead').length") == 3
+        assert page.js("document.querySelectorAll('.p-marks .mark[data-target=\"19\"].dead').length") == 0
+        assert page.js("parseFloat(getComputedStyle(document.querySelector('.p-marks .mark b')).fontSize)") >= 22
+        no_errors(page)
+        return
+    page.wait("!!document.querySelector('#g-cricket')", "Cricket-Tabelle")
+    row20 = "[...document.querySelectorAll('#g-cricket tbody tr')].find((r) => r.cells[0].firstChild.textContent === '20')"
+    row19 = "[...document.querySelectorAll('#g-cricket tbody tr')].find((r) => r.cells[0].firstChild.textContent === '19')"
+    assert page.js(f"{row20}.classList.contains('dead')")
+    assert page.js(f"{row20}.cells[0].textContent.includes('tot')")
+    assert page.js(f"{row20}.cells[1].getAttribute('aria-label')") == "geschlossen, tot"
+    assert not page.js(f"{row19}.classList.contains('dead')")
+    assert page.js("[...document.querySelectorAll('#g-cricket tbody tr.dead')].map((r) => r.dataset.dead)") == ["true"]
+    # Marks deutlich größer als bisher (.85rem ≈ 14 px)
+    assert page.js(f"parseFloat(getComputedStyle({row19}.cells[1]).fontSize)") >= 24
+    no_errors(page)

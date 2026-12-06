@@ -477,6 +477,17 @@ export function markSymbol(marks) {
   return { sym: ["–", "/", "X"][marks], text: `${marks} ${marks === 1 ? "Mark" : "Marks"}` };
 }
 
+// Cricket (U6): Zahl, die alle Spieler geschlossen haben – dort kann niemand mehr punkten („tot“). Verdeckte Zahlen nie.
+export function deadTargets(players) {
+  const rows = (players ?? []).map((p) => p.marks);
+  if (rows.length < 2 || rows.some((marks) => !Array.isArray(marks))) return new Set();
+  const dead = new Set();
+  rows[0].forEach((field, i) => {
+    if (field.marks !== null && rows.every((marks) => marks[i]?.label === field.label && marks[i].marks >= 3)) dead.add(field.label);
+  });
+  return dead;
+}
+
 /* Siegseite für Nicht-X01-Modi: Endstand je Spieler/Team aus dem Anzeige-Modell (viewModel), Sieger markiert. */
 export function finalRows(vm) {
   return (vm?.players ?? []).map((p) => ({ name: p.name, value: p.rest, members: p.members ?? null,
