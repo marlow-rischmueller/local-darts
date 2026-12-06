@@ -766,3 +766,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Vision mit Echtdaten 4926/3 Skip/4 xfail/0 rot (60 min). Belege `.local/verify-hw3/`. Temp `ld-hw3` (7,5 GB) gelöscht (E-148).
   **HW3-bereit** – wartet auf „HW3 bereit“. Nach HW3 ohne kritischen Befund: FF `main` + Tag `hw3-2026-12-06` + Push (Nutzerfreigabe).
 - 06.12. 18:59 Nutzer: **„HW3 bereit“** – Kamerazugriff freigegeben. Kein Live-Server lief (Port 8765 frei); Checkliste geöffnet, Start per Desktop-Verknüpfung durch Nutzer.
+- 06.12. 20:35 **HW3 beendet** (A, B, D; C1 hängt, C3/E/F → HW4). Befunde: H1 Teilentnahme nach Surround ohne Auto-Leerbild, H2 V1-Parallelfit
+  hängt live, H3 falscher „nachtragen“-Hinweis nach Worker-Neustart (Doppelbuchungsgefahr), H4 beendetes Spiel bleibt gebunden; UI U1–U7.
+  Plan `docs/pakete/HW3-nacharbeit.md` (TASKS HW3-N), Bericht `.local/berichte/HW3-Bericht-2026-12-06.html`, Rohnotizen `.local/hw3/feedback-A.md`.
+  Live-Server läuft noch (Nutzer beendet). Wartet auf Nutzer: Freigabe Nacharbeit, Push Feature-Branch, Details Punkteansage (U7). `main` erst nach HW4.
