@@ -756,3 +756,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   entfernt. Kernlauf nach Merge 3358 bestanden/6 Skip/0 rot in 9:23 (`.local/verify-df41468/`). Nächstes: HW3 (05./06.12., nach „HW3 bereit“, vorher volle Suite allein).
 - 05.12. 15:30 Speicher-/Sicherungsprüfung (nur Plan): C: frei 29,3 GB, Temp wieder 68,7 GB. Bericht `docs/analysen/speicher-bereinigung-2026-12-05.md` (Empfehlung ≈ 82 GB Löschung). Delta-Sicherung auf Z: vorbereitet (`.local/backup-2026-12-05/Backup-Delta.ps1`, Plan 35 800 Dateien/2,0 GB). **Löschen und Sicherung warten auf Nutzerfreigabe.**
 - 05.12. 16:30 Delta-Sicherung Z: `CustomDartSoftware_delta_2026-12-05_153748` (35 811 Dateien/2,02 GB, geprüft) erstellt; Gruppen 1, 2, 3, 4a gelöscht → C: frei 107,9 GB. Reste mit Zugriffsverweigerung (Codex-Sandbox): Temp 2,05 GB, 36 Worktree-Restordner 228 MB. Details `docs/analysen/speicher-bereinigung-2026-12-05.md`.
+- 06.12. 16:40 HW3-Vorbereitung: Commit `64382af`; volle Suite seriell (App → Node → Vision Echtdaten) läuft im Hintergrund → `.local/verify-hw3/`
+  (`status.txt`), ETA ≈ 18:05. E-147: Autostart endgültig verworfen (kein Eintrag vorhanden, geprüft); Desktop-Verknüpfung `LocalDarts.lnk`
+  angelegt (öffnet Standardbrowser = Edge, normales Nutzerprofil). Checkliste `.local/hw3/checkliste.html` dem Nutzer in Firefox geöffnet.
