@@ -1,7 +1,8 @@
 /* U-Neu (E-137): Einstieg, Hash-Router und die Seiten Start, Setup, Sieg, Profile, System.
    Die Spielansicht steckt in game.js. Buchung nur über die bestehenden Server-Schnittstellen. */
 import {
-  parseRoute, routeHash, parentRoute, startGroups, cricketVariants, variantLabel, modeTldr, modeRules, fieldDefaults, bestOf,
+  parseRoute, routeHash, parentRoute, startGroups, cricketVariants, variantLabel, modeTldr, modeRules,
+  replacesHistory, fieldDefaults, bestOf,
   entryLabel, lineupProblem, matchBody, entriesFromConfig, moveItem, startErrorText,
   BOT_LEVELS, MAX_BOT_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
   GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder, bullOffView,
