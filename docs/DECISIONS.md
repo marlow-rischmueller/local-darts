@@ -1009,3 +1009,12 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   PC-Start. Grund: Der PC wird auch für anderes genutzt. Bestätigt E-134/E-143.
 - Geprüft 06.12.: kein Eintrag im Autostart-Ordner, keine geplante Aufgabe. Die Option `-Ziel Autostart` im Werkzeug nicht verwenden
   (Entfernen aus dem Werkzeug bei nächster Werkzeugarbeit; Tests betroffen). F3.7a-Einrichten auf dem Dell entfällt.
+
+## E-148 Temp-Ordner aus Codex-Sandbox und Aufräumen nach Testläufen (06.12.2026, Nutzer)
+- Befund: Codex führt Befehle unter dem lokalen Sandbox-Konto `DART-PC\CodexSandboxOffline` aus. Was es anlegt, gehört diesem Konto;
+  das Nutzerkonto `Darts` kann es ohne Adminrechte weder lesen noch löschen. Stand 06.12.: 415 solche Einträge in `%LOCALAPPDATA%\Temp`
+  (u. a. `pytest-of-Darts`, angelegt 06.12. 03:12, der Standard-Basisordner von pytest → blockierte den HW3-Vorlauf) und 36 Worktree-Restordner.
+- Regel: Codex setzt `TEMP`/`TMP` je Lauf auf `%LOCALAPPDATA%\Temp\cx-<paket>` und löscht ihn vor Sessionende selbst (`AGENTS.md`).
+  Manager-Testläufe nutzen ebenfalls einen eigenen Temp-Ordner und löschen ihn nach dem Lauf (Logs in `.local/verify-*` bleiben).
+- Altbestand: Skript `.local/bereinigung/Remove-CodexSandboxReste.ps1` (ohne Schalter nur Liste; `-Loeschen` als Administrator durch den
+  Nutzer). Verworfen: Rechte/Sicherheitsrichtlinien dauerhaft ändern; Sandbox abschalten.

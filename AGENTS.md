@@ -13,3 +13,7 @@ Holdout-Daten zur Abstimmung. Nur der Manager pflegt `docs/HANDOFF.md`, `docs/ST
 
 **Browser (E-144):** Niemals Edge/Chrome/Chromium starten (auch nicht headless; sperrt das Windows-Konto). Browsertests nur mit Firefox,
 eine Instanz je Testsitzung. `LOCALDARTS_ALLOW_CHROMIUM` nie setzen.
+
+**Temp-Dateien (E-148):** Codex läuft unter dem Sandbox-Konto `CodexSandbox…`; was es anlegt, kann der Nutzer ohne Adminrechte nicht löschen.
+Deshalb für jeden Test-/Werkzeuglauf `TEMP`/`TMP` auf einen eigenen Ordner `%LOCALAPPDATA%\Temp\cx-<paket>` setzen (nie den
+Standardordner `%TEMP%\pytest-of-*` verwenden) und diesen Ordner **vor Sessionende selbst löschen**; Löschung im Abschlussbericht nennen.
