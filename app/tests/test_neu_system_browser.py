@@ -172,3 +172,57 @@ def test_service_diagnostic_toggle_and_quit_dialog(page, server):
     page.click("#dlg-no")
     page.wait("!document.querySelector('#dlg').open", "abgebrochen")
     no_errors(page)
+
+
+def test_calibration_releases_binding_to_ended_match(page, server):
+    """HW3/H4: Kameras an ein abgebrochenes Spiel gebunden → „Spiel lösen“ ruft end-test, danach Kalibrieren möglich."""
+    stubbed(page, server, "#/start")
+    bound = {**LIVE, "standby": False, "attached_match": "m-ende", "reason": ""}
+    page.js(f"window.__live = {json.dumps(bound)}; window.__standby = {json.dumps(LIVE)};" + """
+      window.__ended = [];
+      const inner = window.fetch;
+      window.fetch = async (url, init = {}) => {
+        const path = String(url);
+        const reply = (code, data) => new Response(JSON.stringify(data), { status: code, headers: { "Content-Type": "application/json" } });
+        if (path === "/api/matches/m-ende") return reply(200, { match_id: "m-ende", status: "ABGEBROCHEN" });
+        if (path === "/api/matches/m-ende/end-test") {
+          window.__ended.push(init.method);
+          window.__live = window.__standby;
+          return reply(200, { status: "stopped", live: window.__standby });
+        }
+        return inner(url, init);
+      };
+      location.hash = "#/system/kalibrierung";
+    """)
+    page.wait("!document.querySelector('[data-act=cal-release]')?.hidden", "Knopf „Spiel lösen“")
+    assert "ohne gebundenes Spiel" in page.js("document.querySelector('#cal-blocked').textContent")
+    assert page.js("document.querySelector('[data-act=cal-capture]').disabled")
+    page.click("[data-act=cal-release]")
+    page.wait("document.querySelector('#cal-release-msg').textContent !== ''", "Rückmeldung")
+    assert page.js("window.__ended") == ["POST"]
+    assert page.js("document.querySelector('#cal-release-msg').textContent") == "Spiel gelöst. Kameras im Standby."
+    page.wait("document.querySelector('[data-act=cal-release]').hidden", "Knopf weg")
+    page.wait("!document.querySelector('[data-act=cal-capture]').disabled", "Kalibrieren möglich")
+    no_errors(page)
+
+
+def test_calibration_offers_no_release_for_running_match(page, server):
+    stubbed(page, server, "#/start")
+    bound = {**LIVE, "standby": False, "attached_match": "m-laeuft", "reason": ""}
+    page.js(f"window.__live = {json.dumps(bound)};" + """
+      const inner = window.fetch;
+      window.__matchGets = 0;
+      window.fetch = async (url, init = {}) => {
+        if (String(url) === "/api/matches/m-laeuft") {
+          window.__matchGets += 1;
+          return new Response(JSON.stringify({ match_id: "m-laeuft", status: "LAEUFT" }),
+            { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        return inner(url, init);
+      };
+      location.hash = "#/system/kalibrierung";
+    """)
+    page.wait("window.__matchGets >= 2", "Spielstatus abgefragt")
+    assert page.js("document.querySelector('[data-act=cal-release]').hidden")
+    assert page.js("document.querySelector('#cal-blocked').textContent") == "Kalibrierung ist nur ohne gebundenes Spiel möglich."
+    no_errors(page)

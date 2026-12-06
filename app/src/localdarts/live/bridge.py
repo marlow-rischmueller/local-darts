@@ -876,6 +876,14 @@ class LiveBridge:
                 self._sync_binding(run, view)
             else:
                 self._reference_guarded(match_id, view)
+            ended = view.status in (MatchStatus.BEENDET, MatchStatus.ABGEBROCHEN)
+            if ended:
+                with self._lock:
+                    ended = self._attached == match_id
+            if ended:
+                # HW3/H4: ein beendetes/abgebrochenes Spiel gibt die Kameras frei (Standby), damit Kalibrierung
+                # ohne „Test beenden“ möglich ist. Korrektur nach Spielende bindet beim Wiederöffnen neu (attach).
+                self.detach(match_id)
 
     def _worker_context(self, run: _Run, visit_id: str | None) -> dict:
         return {"match_id": run.match_id, "visit_id": visit_id, "command_prefix": self._command_id(run, ""),
