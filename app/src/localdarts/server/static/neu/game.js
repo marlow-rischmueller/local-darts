@@ -7,7 +7,8 @@ import {
 } from "./arcade.js";
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
 import { buildGameView, compactPlayers, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
-import { fieldFromSegment, segmentOf, moveField, fieldCenter, fieldOutline, fieldLabel } from "./fieldnav.js";
+import { fieldFromSegment, fieldCenter, fieldOutline, fieldLabel, nudgePosition } from "./fieldnav.js";
+import { dragThreshold, isOutsideBoard, loupeViewBox, pickLoupeCorner } from "../correction.js";
 import { modeSummary, modeRules, de1, markSymbol, bullOffView, routeHash } from "./model.js";
 import { rulesHelp } from "../modes/index.js";
 import { $, esc, setHTML, api, ico, toast, ask, uuid, rulesMarkup } from "./ui.js";
@@ -18,6 +19,8 @@ const VIEWBOX = "-240 -240 480 480";
 const BOARD_EDGE_MM = 225;
 const BOARD_LABEL = "Dartboard. Feld antippen, um einen Dart einzutragen oder einen gewählten Dart zu korrigieren.";
 const TEST_POLL_MS = 15000;
+// Nummer neben dem Punkt: Ausweichrichtung je Dart, damit eng steckende Darts unterscheidbar bleiben.
+const MARK_NUM = [{ x: 3.8, y: -2.6, anchor: "start" }, { x: -3.8, y: -2.6, anchor: "end" }, { x: 0, y: 6.8, anchor: "middle" }];
 
 function cricketTable(players) {
   const fields = players[0].marks;
@@ -62,7 +65,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     setHTML(view, `<div class="stage"><div class="game" id="g" data-match="${esc(id)}">
       <div class="topbar"><span class="label" id="g-label"></span><span class="tag t-info testbadge" id="g-test" role="status" hidden title="Testmodus: Bestätigungen für Aufnahmen werden gesammelt.">Test</span><span class="throw" id="g-throw" aria-live="polite"></span>
         <button type="button" class="btn ghost" id="g-menu" aria-haspopup="true" aria-expanded="false" aria-label="Menü">${ico("more")}</button></div>
-      <div class="boardcell" id="g-bc">${boardMarkup({ id: "g-board", viewBox: VIEWBOX, arcadeOverlay: true })}</div>
+      <div class="boardcell" id="g-bc">${boardMarkup({ id: "g-board", viewBox: VIEWBOX, arcadeOverlay: true })}<div class="loupe" id="g-loupe" data-corner="tl" aria-hidden="true" hidden><svg viewBox="-15 -15 30 30" preserveAspectRatio="xMidYMid slice"><use href="#g-board-art"/></svg><span class="loupe-label"></span></div></div>
       <section class="scores" aria-label="Spielstand">
         <div class="status" id="g-status" role="status" aria-live="polite"></div>
         <div id="g-dart-feedback" aria-live="polite"></div>
@@ -79,6 +82,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
       </section></div></div>`);
     $("#g-board").setAttribute("aria-label", BOARD_LABEL);
     $("#g-board").addEventListener("click", onBoardClick);
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) $("#g-board").addEventListener(type, onBoardPointer);
     $("#g-menu").addEventListener("click", toggleMenu);
     $("#g").addEventListener("click", onGameClick);
     if (G.primed?.match_id === id) applyState(G.primed);
@@ -345,20 +349,17 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     const darts = visibleDarts();
     const dart = darts[index];
     if (!dart || !canCorrectPosition(G.state)) return;
-    const field = fieldFromSegment(dart.segment, 20, { splitSingles: G.state.presentation?.split_single_rings, position: dartPoint(dart) });
-    G.sel = { dartIndex: dart.slot - 1, dartId: dart.dart_id, stage, field };
+    const origin = dartPoint(dart) ?? fieldCenter(fieldFromSegment(dart.segment));
+    G.sel = { dartIndex: dart.slot - 1, dartId: dart.dart_id, stage, origin: [origin[0], origin[1]], position: null };
     render();
   }
 
   function onBoardClick(event) {
     if (!G.state) return;
-    const marker = event.target.closest(".mk");
-    if (marker) {
-      const index = visibleDarts().findIndex((d) => d.dart_id === marker.dataset.dartId);
-      if (G.sel?.dartId === marker.dataset.dartId) G.sel = null;
-      else return selectDart(index);
-      return render();
-    }
+    if (G.dragged) { G.dragged = false; return; }  // Klick nach dem Ziehen gehört zur Ziehgeste
+    // Ohne Auswahl wählt ein Tippen auf den Marker den Dart; mit Auswahl trifft jedes Tippen das Board (neue Position).
+    const marker = G.sel ? null : event.target.closest(".mk");
+    if (marker) return selectDart(visibleDarts().findIndex((d) => d.dart_id === marker.dataset.dartId));
     const svg = $("#g-board");
     const p = clickToBoard(event.clientX, event.clientY, svg.getBoundingClientRect(), VIEWBOX);
     if (Math.hypot(p.x_mm, p.y_mm) > BOARD_EDGE_MM) return;
@@ -397,39 +398,29 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     if (["input", "select", "textarea"].includes(tag)) return;
     if (event.key === "Escape") {
       if (G.menuOpen) { closeMenu(); $("#g-menu")?.focus(); event.preventDefault(); return; }
+      if (G.drag) { G.drag = null; G.dragged = false; }
       if (G.sel) { G.sel = null; render(); event.preventDefault(); }
       return;
     }
     if (G.menuOpen) return;
     const darts = visibleDarts();
-    const splitSingles = G.state.presentation?.split_single_rings;
     if (event.key.startsWith("Arrow")) {
       if (target?.id === "g-cricket") return;
-      if (G.sel?.stage === "field") {
-        G.sel.field = moveField(G.sel.field, event.key, splitSingles);
+      if (G.sel) {
+        if (!canCorrectPosition(G.state)) return;
+        G.sel.position = nudgePosition(G.sel.position ?? G.sel.origin, event.key, event.shiftKey);
+        G.sel.stage = "adjust";
         render();
       } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         if (!darts.length || !canCorrectPosition(G.state)) return;
-        const current = G.sel ? darts.findIndex((d) => d.dart_id === G.sel.dartId) : -1;
-        const index = current < 0 ? (event.key === "ArrowLeft" ? darts.length - 1 : 0)
-          : Math.max(0, Math.min(darts.length - 1, current + (event.key === "ArrowRight" ? 1 : -1)));
-        selectDart(index, "dart");
-      } else if (G.sel) {
-        G.sel.stage = "field";
-        G.sel.field = moveField(G.sel.field, event.key, splitSingles);
-        render();
+        selectDart(event.key === "ArrowLeft" ? darts.length - 1 : 0, "dart");
       } else return;
       event.preventDefault();
       return;
     }
     if (event.key === "Enter" && G.sel && (tag === "body" || target === view || target?.closest?.("#g-bc") || target?.dataset?.g === "chip")) {
       event.preventDefault();
-      if (G.sel.stage === "dart") { G.sel.stage = "field"; render(); }
-      else {
-        const field = G.sel.field;
-        const position = ["SI", "SO"].includes(field.ring) ? fieldCenter(field) : null;
-        submitSegment(segmentOf(field), position);
-      }
+      if (G.sel.position) submitSegment(segmentAt(G.sel.position[0], G.sel.position[1]), G.sel.position);
       return;
     }
     if (event.repeat) return;
@@ -499,7 +490,9 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     if (!G.active || !G.state || !$("#g")) return;
     const st = displayedState();
     if (G.sel && !currentDarts(st).some((d) => d.dart_id === G.sel.dartId)) G.sel = null;
-    const selection = G.sel ? { ...G.sel, segment: segmentOf(G.sel.field) } : null;
+    const selSegment = G.sel?.position ? segmentAt(G.sel.position[0], G.sel.position[1]) : null;
+    const selection = G.sel ? { ...G.sel, segment: selSegment,
+      field: selSegment ? fieldFromSegment(selSegment, 20, { splitSingles: st.presentation?.split_single_rings, position: G.sel.position }) : null } : null;
     const refView = ref.view(G.live, st);
     const gv = buildGameView(st, { live: G.live, config: G.config, stats: G.stats, selection, canRecaptureEmpty: refView.available });
     const cooperative = gv.vm.presentation.cooperative;
@@ -577,7 +570,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     $("#g-scorecard").hidden = !scorecard;
     setHTML($("#g-scorecard"), scorecard);
     $("#g-hint").textContent = keyText || (currentDarts(st).length && canCorrectPosition(st)
-      ? "Korrigieren: Dart antippen, dann richtiges Feld – oder Pfeiltasten und Enter."
+      ? "Korrigieren: Dart wählen, Feld antippen, Marker ziehen oder Pfeiltasten + Enter."
       : canEnterDarts(st) ? "Eingabe: Feld im Board antippen oder Tastatur (z. B. T20, D16, B, M)." : "");
 
     $("#g-test").hidden = !G.testMode;
@@ -653,19 +646,78 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     if (arcade) setHTML(arcade, fleet ? battleshipFields(fleet) : arcadeBoardMarkup(G.gv.vm.presentation.arcade));
     const darts = currentDarts(st);
     const markers = darts.map((d) => {
-      const point = dartPoint(d) ?? fieldCenter(fieldFromSegment(d.segment));
-      const [x, y] = [point[0], -point[1]];
       const selected = G.sel?.dartId === d.dart_id;
+      const shown = selected && G.sel.position ? G.sel.position : (dartPoint(d) ?? fieldCenter(fieldFromSegment(d.segment)));
+      const [x, y] = [shown[0], -shown[1]];
       const fresh = !G.seen.has(`${d.dart_id}:${d.segment}`);
       G.seen.add(`${d.dart_id}:${d.segment}`);
+      const side = MARK_NUM[(d.slot - 1) % MARK_NUM.length];
+      const ghost = selected && G.sel.position
+        ? `<circle class="origin-ghost" cx="${G.sel.origin[0] - x}" cy="${-G.sel.origin[1] - y}" r="2.2"/>` : "";
       return `<g class="mk${selected ? " sel" : ""}${fresh ? " pop" : ""}" data-dart-id="${esc(d.dart_id)}" transform="translate(${x} ${y})"
         role="button" aria-label="Dart ${d.slot}: ${esc(fieldLabel(d.segment))}">
-        <circle class="m-hit" r="16"/>${selected ? '<circle class="m-sel" r="13"/>' : ""}<circle class="m-dot" r="8"/>
-        <text class="m-num" y="0.5">${d.slot}</text><text class="m-lab" y="${y > 0 ? -16 : 26}">${esc(fieldLabel(d.segment))}</text></g>`;
+        <circle class="m-hit" r="${selected ? 8 : 3.5}"/>${ghost}<circle class="m-dot" r="${selected ? 2.8 : 2.2}"/>
+        <text class="m-num" x="${side.x}" y="${side.y}" text-anchor="${side.anchor}">${d.slot}</text></g>`;
     }).join("");
     setHTML(svg.querySelector('[data-layer="markers"]'), markers);
-    setHTML(svg.querySelector('[data-layer="selection"]'), G.sel?.stage === "field"
-      ? `<path class="field-sel" d="${fieldOutline(G.sel.field)}" data-field-sel="${esc(segmentOf(G.sel.field))}"/>` : "");
+    svg.classList.toggle("has-sel", Boolean(G.sel));
+    const pos = G.sel?.position;
+    const segment = pos ? segmentAt(pos[0], pos[1]) : null;
+    const field = segment ? fieldFromSegment(segment, 20, { splitSingles: st.presentation?.split_single_rings, position: pos }) : null;
+    setHTML(svg.querySelector('[data-layer="selection"]'), field
+      ? `<path class="field-sel" d="${fieldOutline(field)}" data-field-sel="${esc(segment)}"/>` : "");
+    paintLoupe(pos, segment);
+  }
+
+  function paintLoupe(pos, segment) {
+    const loupe = $("#g-loupe");
+    if (!loupe) return;
+    loupe.hidden = !pos;
+    if (!pos) return;
+    loupe.querySelector("svg").setAttribute("viewBox", loupeViewBox(pos));
+    loupe.dataset.corner = pickLoupeCorner(loupe.dataset.corner, pos);
+    loupe.querySelector(".loupe-label").textContent = isOutsideBoard(pos) ? "Außerhalb" : fieldLabel(segment);
+  }
+
+  /* Ziehen des Markers mit Lupe: erst über der Zieh-Schwelle; ein Tippen bleibt Klick. Gesendet wird beim Loslassen. */
+  function onBoardPointer(event) {
+    if (!G.state || !canCorrectPosition(G.state)) return;
+    const svg = $("#g-board");
+    const mm = () => clickToBoard(event.clientX, event.clientY, svg.getBoundingClientRect(), VIEWBOX);
+    if (event.type === "pointerdown") {
+      const marker = event.target.closest(".mk");
+      if (!marker || (G.sel && G.sel.dartId !== marker.dataset.dartId) || event.button > 0) return;
+      const dart = visibleDarts().find((d) => d.dart_id === marker.dataset.dartId);
+      if (!dart) return;
+      const origin = dartPoint(dart) ?? fieldCenter(fieldFromSegment(dart.segment));
+      const p = mm();
+      G.drag = { dart, pointerId: event.pointerId, type: event.pointerType, start: [event.clientX, event.clientY], moving: false,
+        origin: [origin[0], origin[1]], grab: [origin[0] - p.x_mm, origin[1] - p.y_mm] };
+      return;
+    }
+    const drag = G.drag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (event.type === "pointermove") {
+      if (!drag.moving && Math.hypot(event.clientX - drag.start[0], event.clientY - drag.start[1]) < dragThreshold(drag.type)) return;
+      if (!drag.moving) {
+        drag.moving = true;
+        try { svg.setPointerCapture(event.pointerId); } catch { /* ohne Capture reicht die Bewegung auf dem Board */ }
+        const d = drag.dart;
+        G.sel = { dartIndex: d.slot - 1, dartId: d.dart_id, stage: "adjust", origin: drag.origin, position: drag.origin };
+      }
+      const p = mm();
+      const position = [Math.round((p.x_mm + drag.grab[0]) * 100) / 100, Math.round((p.y_mm + drag.grab[1]) * 100) / 100];
+      G.sel.position = position;
+      if (!G.dragFrame) G.dragFrame = requestAnimationFrame(() => { G.dragFrame = null; render(); });
+      return;
+    }
+    G.drag = null;
+    if (!drag.moving) return;
+    G.dragged = true;  // das folgende click gehört zur Geste
+    setTimeout(() => { G.dragged = false; }, 0);
+    const position = G.sel?.position;
+    if (event.type === "pointerup" && position && !isOutsideBoard(position)) submitSegment(segmentAt(position[0], position[1]), position);
+    else { G.sel = null; render(); }
   }
 
   return { prime, enter, leave };

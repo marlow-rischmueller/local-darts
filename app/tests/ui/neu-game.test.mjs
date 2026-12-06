@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { segmentAt, SEGMENT_ORDER } from "../../src/localdarts/server/static/board.js";
 import {
-  fieldFromSegment, segmentOf, moveField, fieldCenter, fieldLabel, fieldOutline,
+  fieldFromSegment, segmentOf, moveField, fieldCenter, fieldLabel, fieldOutline, nudgePosition,
 } from "../../src/localdarts/server/static/neu/fieldnav.js";
 import {
   buildGameView, gameStatus, canEnterDarts, canCorrect, currentDarts, isBotTurn, winSummary, compactPlayers,
@@ -91,7 +91,7 @@ test("Statuszeile: nur bei Handlungsbedarf, nie Sicherheitskennzeichnung", () =>
   const hint = gameStatus(state(), { turnInstruction: "Referenz prüfen: Board leeren.", actionFlags: [] }, { reference_hint: "x" });
   assert.equal(hint.tone, "warn");
   assert.equal(gameStatus(state({ mode: "PAUSE" }), { turnInstruction: "", actionFlags: [] }, null).action.kind, "resume");
-  const sel = gameStatus(state(), { turnInstruction: "", actionFlags: [] }, null, { dartIndex: 1, stage: "field", segment: "T20" });
+  const sel = gameStatus(state(), { turnInstruction: "", actionFlags: [] }, null, { dartIndex: 1, stage: "adjust", segment: "T20" });
   assert.equal(sel.text, "Dart 2 ändern → T20");
   for (const s of [takeout, hint, sel]) assert.doesNotMatch(`${s.text} ${s.detail}`, /\b(SICHER|UNSICHER|unsicher)\b/);
   const gv = buildGameView(state({ darts: [dart(1, "T20", { uncertain: true })] }), {});
@@ -120,4 +120,19 @@ test("F3.11 C: ab 5 Spielern kompakt – aktiver Spieler, nächste zwei, Rest in
   assert.deepEqual(view.next.map((p) => p.name), ["P12", "P1"]);
   assert.deepEqual(view.rest.map((p) => p.name), ["P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10"]);
   assert.deepEqual(compactPlayers(players(5, 0)).rest.map((p) => p.name), ["P4", "P5"]);
+});
+
+test("Pfeiltasten verschieben die Position fein (0,5 mm, Umschalt 5 mm) und bleiben im Board", () => {
+  assert.deepEqual(nudgePosition([0, 100], "ArrowUp"), [0, 100.5]);
+  assert.deepEqual(nudgePosition([0, 100], "ArrowLeft"), [-0.5, 100]);
+  assert.deepEqual(nudgePosition([10, 100], "ArrowDown", true), [10, 95]);
+  assert.equal(nudgePosition([0, 0], "Enter"), null);
+  const [x, y] = nudgePosition([224.9, 0], "ArrowRight", true);
+  assert.ok(Math.hypot(x, y) <= 225 + 1e-9);
+});
+
+test("Statuszeile der Korrektur nennt das Segment unter der Position, nicht eine Feldwahl", () => {
+  const s = gameStatus(state(), { turnInstruction: "", actionFlags: [] }, null, { dartIndex: 0, stage: "adjust", segment: "D20" });
+  assert.match(s.text, /Dart 1 ändern → D20/);
+  assert.match(s.detail, /Enter/);
 });

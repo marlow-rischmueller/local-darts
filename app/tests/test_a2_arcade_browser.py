@@ -3,7 +3,7 @@
 import pytest
 
 from test_bingo_golf_browser import record
-from test_neu_browser import HOOKS, key, no_errors
+from test_neu_browser import HOOKS, field_click, no_errors
 from test_ui_flows import call, server, state  # noqa: F401
 
 
@@ -81,12 +81,11 @@ def test_space_board_shared_card_and_cooperative_result(page, server):
     page.wait("document.querySelector('#g-visit [data-g=chip]')?.textContent === 'T18'", "Dart aus der früheren Aufnahme")
     page.js("document.querySelector('#g-visit [data-g=chip]').focus()")
     page.click("#g-visit [data-g=chip]")
-    key(page, "ArrowDown")
-    assert "Inneres Single 18" in page.js("document.querySelector('#g-status-text').textContent")
-    key(page, "Enter")
+    field_click(page, 57.65, 18)  # inneres Single 18 per Tippen auf das Board
     page.wait("document.querySelector('[data-g=next]')?.disabled === false", "Schlussaufnahme erneut geöffnet")
     reopened = state(server, mid)
     assert reopened["status"] == "LAEUFT" and reopened["current_visit_id"] == final
     assert reopened["presentation"]["cooperative"]["points"] == 0
     assert reopened["darts"][0]["segment"] == "S18" and reopened["darts"][0]["corrected_position"]
+    assert sum(v * v for v in reopened["darts"][0]["corrected_position"]) ** 0.5 < 99.4  # inneres Single
     no_errors(page)
