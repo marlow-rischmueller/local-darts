@@ -487,6 +487,16 @@ if (!Number.isInteger(history.state?.neuDepth)) history.replaceState({ ...(histo
 S.depth = history.state.neuDepth;
 window.addEventListener("hashchange", () => { trackDepth(); route(); });
 
+// U5: Links innerhalb der System-Seiten (Reiter, Untermenüs) ersetzen den Verlaufseintrag, damit „Zurück“ ins Spiel führt.
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[href^='#/']");
+  if (!link || !view.contains(link) || event.defaultPrevented || event.button !== 0
+    || event.ctrlKey || event.metaKey || event.shiftKey || link.target) return;
+  if (!replacesHistory(S.route, parseRoute(link.getAttribute("href")))) return;
+  event.preventDefault();
+  if (link.getAttribute("href") !== location.hash) replaceHash(link.getAttribute("href"));
+});
+
 document.addEventListener("click", async (event) => {
   const node = event.target.closest("[data-act]");
   if (!node || node.disabled || !view.contains(node)) return;

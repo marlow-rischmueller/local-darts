@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   parseRoute, routeHash, parentRoute, groupModes, categoryOf, modeTldr, modeTeaser, bestOf, lineupProblem, matchBody,
-  entriesFromConfig, repeatBody, startGroups, cricketVariants, variantLabel, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor, maxPlayers,
+  entriesFromConfig, repeatBody, startGroups, cricketVariants, variantLabel, replacesHistory, moveItem, startErrorText, periodParam, niceTicks, modeSummary, metricText, compareRows, durationText, teamsFor, maxPlayers,
 } from "../../src/localdarts/server/static/neu/model.js";
 
 const X01 = {
@@ -181,4 +181,13 @@ test("U1 Startseite: Cricket nur als eine Kachel, Varianten im Setup wählbar", 
   assert.equal(cricketVariants([X01, ...VARIANTS]).length, 6);
   assert.deepEqual(VARIANTS.map(variantLabel), ["Standard", "Cut-Throat", "No Score", "Tactics", "Random", "Hidden"]);
   assert.equal(groupModes(VARIANTS)[0].modes.length, 6); // Katalog selbst bleibt unverändert
+});
+
+test("U5 Verlauf: nur Wechsel innerhalb der System-Seiten ersetzt den Eintrag", () => {
+  const to = (h) => parseRoute(h);
+  assert.equal(replacesHistory(to("#/system/anzeige"), to("#/system/sicherungen")), true);
+  assert.equal(replacesHistory(to("#/system"), to("#/system/service/abc")), true);
+  assert.equal(replacesHistory(to("#/spiel/abc"), to("#/system/service/abc")), false); // Eintritt aus dem Spiel bleibt ein Eintrag
+  assert.equal(replacesHistory(to("#/system"), to("#/start")), false);
+  assert.equal(replacesHistory(to("#/start"), to("#/system")), false);
 });
