@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" role="img" aria-labelledby="t d">
+<title id="t">Local Darts – architecture overview</title>
+<desc id="d">Three USB cameras feed a vision worker running in a separate process. It streams hit events as JSON Lines to the LiveBridge, which sends commands to the game engine. The engine appends events to an SQLite event store and serves the browser UI through a loopback-only FastAPI server.</desc>
+<style>.b{fill:#fff;stroke:#16181D;stroke-width:1.5}.a{fill:#EBEEF9;stroke:#2A41B8;stroke-width:1.5}.t{font-family:'IBM Plex Sans','Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;fill:#16181D}.s{font-family:'IBM Plex Sans','Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;fill:#565B66}.l{stroke:#16181D;stroke-width:1.5;fill:none;marker-end:url(#m)}.g{fill:none;stroke:#878C97;stroke-dasharray:5 4}</style>
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#16181D"/></marker></defs>
+<rect width="960" height="360" fill="#F5F6F7"/>
+<rect class="g" x="20" y="40" width="330" height="200" rx="10"/><text class="s" x="32" y="62">separate process</text>
+<rect class="b" x="40" y="90" width="120" height="44" rx="6"/><text class="t" x="100" y="117" text-anchor="middle">3 USB cameras</text>
+<rect class="a" x="200" y="80" width="130" height="64" rx="6"/><text class="t" x="265" y="108" text-anchor="middle">Vision worker</text><text class="s" x="265" y="128" text-anchor="middle">detect · triangulate</text>
+<rect class="b" x="200" y="170" width="130" height="44" rx="6"/><text class="t" x="265" y="197" text-anchor="middle">Calibration</text>
+<path class="l" d="M160 112H198"/><path class="l" d="M265 168V146"/>
+<path class="l" d="M330 112H408"/><text class="s" x="338" y="102">JSON Lines</text>
+<rect class="a" x="410" y="80" width="130" height="64" rx="6"/><text class="t" x="475" y="108" text-anchor="middle">LiveBridge</text><text class="s" x="475" y="128" text-anchor="middle">uncertain → confirm</text>
+<path class="l" d="M540 112H608"/>
+<rect class="a" x="610" y="80" width="140" height="64" rx="6"/><text class="t" x="680" y="108" text-anchor="middle">Game engine</text><text class="s" x="680" y="128" text-anchor="middle">X01 · training · party</text>
+<path class="l" d="M750 112H808"/>
+<rect class="b" x="810" y="80" width="130" height="64" rx="6"/><text class="t" x="875" y="108" text-anchor="middle">Event store</text><text class="s" x="875" y="128" text-anchor="middle">SQLite, append-only</text>
+<path class="l" d="M680 146V218"/>
+<rect class="b" x="590" y="220" width="180" height="56" rx="6"/><text class="t" x="680" y="244" text-anchor="middle">FastAPI server</text><text class="s" x="680" y="263" text-anchor="middle">loopback only · origin check</text>
+<path class="l" d="M680 276V298"/>
+<rect class="b" x="560" y="300" width="240" height="44" rx="6"/><text class="t" x="680" y="327" text-anchor="middle">Browser UI – TV view · control view</text>
+<path class="l" d="M875 146V250H772"/><text class="s" x="790" y="242">replay → resume</text>
+</svg>
