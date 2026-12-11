@@ -789,3 +789,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 11.12. 17:58 Nutzer: **HW4 bereit** (Lichtring an, Darts bereit) – Kamerazugriff freigegeben. `git fetch`: GitHub hat nichts Neueres (`main` = `origin/main` =
   `d6c0e5c`, lokal 2 Doku-Commits voraus). Port 8765 frei, keine eigenen Testläufe. README auf `main` ist bewusst für Portfolio/CV angepasst → nicht ohne
   Auftrag ändern. Offene Punkte (H1-Rest, Piper, PRIV-002, Driftanzeige, CAL-006, Board-Überlagerung, TASKS/Abdeckung veraltet) in den HW4-Bericht aufnehmen.
+- 11.12. 19:31 **HW4 bestanden** (A–F; F4 optional ausgelassen), E-153. 114 Darts automatisch, 0 Feldkorrekturen, 0 Kameraausfälle. Neue Kalibrierung
+  `2026-12-11_180847` aktiv (Rückweg `2026-12-02_172728`). Am Board weiter nicht belegt: H1-Automatikversuch (nie ausgelöst), D25, Elo-/Handicap-Verlauf.
+  17 Befunde/Wünsche K1–K17: Rohnotizen `.local/hw4/feedback.md`, Bericht `.local/berichte/HW4-Bericht-2026-12-11.html` (Paketvorschlag 1–8, Turnierbaum A/B).
+  Live-Server über `/api/shutdown` beendet und Firefox geschlossen (Nutzerauftrag), DB integrity ok. **Wartet auf Besprechung mit dem Nutzer**, danach HW4-N per Codex.
