@@ -2,6 +2,8 @@
    Ohne DOM: Logik 1:1 aus der bisherigen Oberfläche (app.js), gleiche Server-Schnittstellen
    (POST /api/matches/{id}/reference-recapture, live.reference_recapture / reference_context_id, GET /api/live/snapshot). */
 
+import { restartTakeout } from "../logic.js";
+
 export const REFERENCE_LIMIT_MS = 20000; // länger als die 15 s der Bridge
 export const REFERENCE_UNKNOWN = "Ergebnis unbekannt, bitte Board prüfen und bei Bedarf erneut aufnehmen";
 export const SNAPSHOT_INTERVAL_MS = 2000;
@@ -94,9 +96,10 @@ export function createReference({ api, uuid, getMatchId, getLive, getState, onCh
     if (!local && result?.state === "succeeded") message = "";
     const live_ok = Boolean(live?.enabled) && !live?.standby && binding(live) && state?.status === "LAEUFT"
       && !["MANUELL", "PAUSE", "RECOVERY_PRUEFUNG"].includes(state.mode);
-    const wanted = live_ok && (EVIDENCE.has(live.board_evidence) || Boolean(live.reference_hint)
+    const wanted = live_ok && !restartTakeout(live) && (EVIDENCE.has(live.board_evidence) || Boolean(live.reference_hint)
       || ["UNBEKANNT", "TEILENTNAHME"].includes(state.board));
-    const showSnapshot = live_ok && ((available && live.board_evidence === "leerbild_bestaetigen") || ["checking", "failed"].includes(result?.state));
+    const showSnapshot = live_ok && ((wanted && available && live.board_evidence === "leerbild_bestaetigen")
+      || ["checking", "failed"].includes(result?.state));
     const show = Boolean(message) || checking || (live_ok && wanted && (available || showSnapshot));
     return { show, available: available && show, checking, message, showSnapshot, contextId: live?.reference_context_id ?? null, state: result?.state ?? null };
   }

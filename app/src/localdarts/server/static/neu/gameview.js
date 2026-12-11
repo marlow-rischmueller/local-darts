@@ -1,6 +1,6 @@
 /* U-Neu: Anzeige-Modell der Spielansicht (rein). Baut auf viewModel() der bisherigen Oberfläche auf,
    zeigt aber keine Kennzeichnung der Erkennungssicherheit (E-135) und eine Statuszeile nur, wenn etwas zu tun ist. */
-import { viewModel } from "../logic.js";
+import { restartTakeout, viewModel } from "../logic.js";
 import { bestOf, cricketMarks } from "./model.js";
 import { fieldLabel } from "./fieldnav.js";
 
@@ -65,7 +65,7 @@ export function gameStatus(state, vm, live, selection = null) {
   return {
     tone: bust || warn ? "warn" : "info",
     text: PLAIN.test(instruction) ? flags[0] : instruction,
-    detail: [takeout ? `Danach ist der nächste Spieler dran. Board schon leer? „${nextLabel}“ tippen.` : "",
+    detail: [takeout && !restartTakeout(live) ? `Danach ist der nächste Spieler dran. Board schon leer? „${nextLabel}“ tippen.` : "",
       ...(PLAIN.test(instruction) ? flags.slice(1) : flags)].filter(Boolean).join(" "),
     action: takeout && !isBotTurn(state) ? { kind: "next", label: nextLabel } : null,
   };

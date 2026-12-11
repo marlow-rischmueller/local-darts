@@ -3,12 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SYSTEM_TABS, systemTab, backupRows, backupNowText, networkBackupSummary, parentRoute, parseRoute } from "../../src/localdarts/server/static/neu/model.js";
 
-test("Systemreiter: unbekannt oder leer → Sicherungen, Elternseite System", () => {
+test("Systemreiter: unbekannt oder leer → Sicherungen, Elternseite ohne Spiel ist Start", () => {
   assert.deepEqual(Object.keys(SYSTEM_TABS), ["sicherungen", "kameras", "kalibrierung", "service", "beenden"]);
   assert.equal(systemTab(null), "sicherungen");
   assert.equal(systemTab("toString"), "sicherungen");
   assert.equal(systemTab("kalibrierung"), "kalibrierung");
-  assert.equal(parentRoute(parseRoute("#/system/kameras")), "#/system");
+  assert.equal(parentRoute(parseRoute("#/system/kameras")), "#/start");
 });
 
 test("Sicherungsliste: neueste zuerst, Grund und Status als Klartext", () => {

@@ -120,10 +120,10 @@ function compareMarkup(c) {
 
 export async function renderProfiles(view, id, _sub, { loadModes }) {
   setHTML(view, `<div class="page">${head("Profile & Statistik")}<p class="dim">Lade …</p></div>`);
-  const [r, modes] = await Promise.all([api("GET", "/api/profiles?include_archived=true"), loadModes()]);
-  const avatars = r.code === 200 ? r.data.avatars ?? [] : [];
   const page = $(".page", view);
-  if (!page) return;
+  const [r, modes] = await Promise.all([api("GET", "/api/profiles?include_archived=true"), loadModes()]);
+  if (!page.isConnected) return;
+  const avatars = r.code === 200 ? r.data.avatars ?? [] : [];
   const all = r.code === 200 ? r.data.profiles : [];
   const archived = all.filter((p) => p.archived);
   const profiles = all.filter((p) => !p.archived);
