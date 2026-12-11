@@ -1047,3 +1047,9 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   solange der Server läuft. Regeln im Spiel direkt erreichbar. Turnierbaum mit Spielkürzeln, Herkunft („Sieger VF2“) und abschaltbaren Linien. Turniere löschbar.
 - **Regel für Hardwaretests:** Auf die Checkliste kommt nur, was weder automatisch noch vom Manager prüfbar ist.
 - **Offen (Besprechung HW4-Bericht):** Paketreihenfolge, Turnierbaum A/B, Partien bei Turnierlöschung behalten, Spielerauswahl nach Neustart, Piper, CAL-006.
+
+## E-154 HW4-Nacharbeit freigegeben (11.12.2026, Nutzer)
+- Reihenfolge HW4-N 1–8 wie vorgeschlagen; Manager Claude, Umsetzung per Codex (E-138, E-100). Turnierbaum nach Entwurf A (links → rechts).
+- Turniere werden **ausgeblendet**, nicht gelöscht, und der Knopf heißt auch so. Partien, Statistik und Elo bleiben unverändert.
+- Setup-Werte **und** zuletzt gewählte Spieler bleiben nur gemerkt, solange der Server läuft; danach Standardwerte und leere Auswahl.
+- Windows-Stimmen genügen vorerst; Stimmenwahl mit „Probe anhören“ bleibt. Piper und manuelle Kalibrierpunkte (CAL-006) zurückgestellt, Autostart bleibt aus (E-147).
