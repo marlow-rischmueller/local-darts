@@ -9,9 +9,9 @@ import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_M
 import { buildGameView, compactPlayers, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
 import { fieldFromSegment, fieldCenter, fieldOutline, fieldLabel, nudgePosition } from "./fieldnav.js";
 import { dragThreshold, isOutsideBoard, loupeViewBox, pickLoupeCorner } from "../correction.js";
-import { modeSummary, modeRules, de1, markSymbol, deadTargets, bullOffView, routeHash } from "./model.js";
+import { modeSummary, fieldDefaults, de1, markSymbol, deadTargets, bullOffView, routeHash } from "./model.js";
 import { rulesHelp } from "../modes/index.js";
-import { $, esc, setHTML, api, ico, toast, ask, uuid, rulesMarkup } from "./ui.js";
+import { $, esc, setHTML, api, ico, toast, ask, uuid, backButton, rulesMarkup } from "./ui.js";
 import { metaFields } from "../confirmation.js";
 import { createReference, createSnapshotPoller, snapshotTiles } from "./reference.js";
 
@@ -65,7 +65,8 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     snapshots.sync(null);
     view.className = "game";
     setHTML(view, `<div class="stage"><div class="game" id="g" data-match="${esc(id)}">
-      <div class="topbar"><span class="label" id="g-label"></span><span class="tag t-info testbadge" id="g-test" role="status" hidden title="Testmodus: Bestätigungen für Aufnahmen werden gesammelt.">Test</span><span class="throw" id="g-throw" aria-live="polite"></span>
+      <div class="topbar">${backButton({ iconOnly: true })}<span class="label" id="g-label"></span><span class="tag t-info testbadge" id="g-test" role="status" hidden title="Testmodus: Bestätigungen für Aufnahmen werden gesammelt.">Test</span><span class="throw" id="g-throw" aria-live="polite"></span>
+        <button type="button" class="btn ghost" data-g="rules" aria-label="Regeln" disabled>?</button>
         <button type="button" class="btn ghost" id="g-menu" aria-haspopup="true" aria-expanded="false" aria-label="Menü">${ico("more")}</button></div>
       <div class="boardcell" id="g-bc">${boardMarkup({ id: "g-board", viewBox: VIEWBOX, arcadeOverlay: true })}<div class="loupe" id="g-loupe" data-corner="tl" aria-hidden="true" hidden><svg viewBox="-15 -15 30 30" preserveAspectRatio="xMidYMid slice"><use href="#g-board-art"/></svg><span class="loupe-label"></span></div></div>
       <section class="scores" aria-label="Spielstand">
@@ -324,15 +325,12 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
   }
 
   async function showRules() {
-    const mode = modeFor(G.state?.rules_version);
-    if (G.state?.presentation?.bull_off) {
-      const help = rulesHelp({ rules_version: "bull-off-v1" }, mode);
-      await ask(help.title, help.note, null, { body: rulesMarkup(help), cancel: "Schließen" });
-      return;
-    }
-    const rules = mode ? modeRules(mode, G.config ?? {}) : { sections: [], example: [] };
-    const body = rules.sections.length ? rulesMarkup(rules) : "<p>X01: Von der Startpunktzahl genau auf 0. Wer überwirft, dessen Aufnahme zählt nicht.</p>";
-    await ask(mode?.name ?? "Regeln", "", null, { body, cancel: "Schließen" });
+    const version = G.state.rules_version;
+    const mode = modeFor(version);
+    const defaults = mode?.help_sections?.length ? fieldDefaults(mode) : {};
+    const help = rulesHelp({ ...defaults, ...G.config, rules_version: version }, mode);
+    await ask(help.title, help.sections.length ? help.note : "Regeln konnten nicht geladen werden.", null,
+      { body: rulesMarkup(help), cancel: "Schließen" });
   }
 
   /* Auswahl und Korrektur -------------------------------------------------------------------------------------- */
@@ -467,7 +465,6 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     const bull = Boolean(st?.presentation?.bull_off);
     setHTML(box, `<button type="button" role="menuitem" data-g="undo" ${G.gv?.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
       <button type="button" role="menuitem" data-g="pause" ${!st || ended ? "disabled" : ""}>${ico(st?.mode === "PAUSE" ? "play" : "pause")} ${st?.mode === "PAUSE" ? "Fortsetzen" : "Pause"}</button>
-      <button type="button" role="menuitem" data-g="rules">${ico("book")} Regeln</button>
       <a role="menuitem" href="#/system/service/${encodeURIComponent(G.matchId)}" data-g="service">${ico("gear")} Test &amp; Bestätigung</a>
       <hr><a role="menuitem" href="#/start">${ico("home")} Startseite</a>
       <button type="button" role="menuitem" data-g="abort" ${ended && !bull ? "disabled" : ""}>${ico("x")} ${bull ? "Ausbullen abbrechen" : "Spiel abbrechen"}</button>`);
@@ -490,6 +487,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
   /* Darstellung ------------------------------------------------------------------------------------------------ */
   function render() {
     if (!G.active || !G.state || !$("#g")) return;
+    $("[data-g=rules]", view).disabled = false;
     const st = displayedState();
     if (G.sel && !currentDarts(st).some((d) => d.dart_id === G.sel.dartId)) G.sel = null;
     const selSegment = G.sel?.position ? segmentAt(G.sel.position[0], G.sel.position[1]) : null;

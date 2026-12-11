@@ -157,19 +157,92 @@ def test_router_back_and_addresses(page, server):
     page.wait("!!document.querySelector('.prof')", "Profile")
     page.js("location.hash = '#/system'")
     page.wait("!!document.querySelector('.tabs')", "System")
-    page.click("[data-act=back]")
-    page.wait("location.hash === '#/profile'", "Zurück-Knopf = vorige Seite")
     page.js("history.back()")
-    page.wait("location.hash === '#/start'", "Browser-Zurück = vorige Seite")
+    page.wait("location.hash === '#/profile' && !!document.querySelector('.prof')", "Browser-Zurück zur vorigen Seite")
+    page.js("history.forward()")
+    page.wait("location.hash === '#/system' && !!document.querySelector('.tabs')", "Browser-Vorwärts")
+    page.js("window.beforeReload = true; location.reload()")
+    page.wait("!window.beforeReload && !!document.querySelector('.tabs')", "System nach Reload")
+    page.click("[data-act=back]")
+    page.wait("location.hash === '#/start' && !!document.querySelector('[data-category]')", "App-Zurück überspringt Profile")
+    page.js("history.forward()")
+    page.wait("location.hash === '#/profile' && !!document.querySelector('.prof')", "Browser-Vorwärts erhält den Verlauf")
     # Direkt aufgerufene Unterseite: Zurück führt zur logischen Elternseite, nicht aus der App.
     page.goto("about:blank")
     page.goto(f"{server}/neu#/system/beenden")
     page.wait("!!document.querySelector('[data-act=back]')", "System direkt")
     page.click("[data-act=back]")
-    page.wait("location.hash === '#/system'", "Elternseite")
-    page.click("[data-act=back]")
-    page.wait("location.hash === '#/start'", "Elternseite der Elternseite")
+    page.wait("location.hash === '#/start'", "Systemreiter führt ohne Spielherkunft zum Start")
     assert page.js("location.pathname") == "/neu"
+    no_errors(page)
+
+
+@pytest.mark.parametrize(("path", "parent", "ready"), [
+    ("#/setup/x01", "#/start", "[data-setup]"),
+    ("#/profile", "#/start", ".prof"),
+    ("#/profile/fehlend", "#/profile", ".prof"),
+    ("#/turnier", "#/start", "[data-turnier=liste]"),
+    ("#/turnier/neu", "#/turnier", "[data-turnier=neu]"),
+    ("#/turnier/fehlend", "#/turnier", ".notice"),
+    ("#/sieg/fehlend", "#/start", ".notice"),
+    ("#/system/service/fehlend", "#/system/service", ".tabs"),
+])
+def test_app_back_replaces_entry_without_parent(page, server, path, parent, ready):
+    open_neu(page, server, path)
+    page.wait(f"!!document.querySelector({ready!r}) && !!document.querySelector('[data-act=back]')")
+    length = page.js("history.length")
+    page.click("[data-act=back]")
+    page.wait(f"location.hash === {parent!r}")
+    assert page.js("history.length") == length
+    no_errors(page)
+
+
+def test_systemcheck_polls_only_while_visible_and_keeps_equal_markup(page, server):
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source=HOOKS + """
+      const realFetch = window.fetch.bind(window);
+      const realTimeout = window.setTimeout.bind(window);
+      window.polls = [];
+      window.setTimeout = (fn, ms, ...args) =>
+        realTimeout(fn, fn.name === "poll" && ms === 5000 ? 50 : ms, ...args);
+      window.setVisible = (value) => {
+        Object.defineProperty(document, 'hidden', { value: !value, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      setVisible(true);
+      window.fetch = (url, init) => {
+        if (url !== '/api/selftest') return realFetch(url, init);
+        return new Promise((resolve, reject) => {
+          const poll = { aborted: false, answer(tone) {
+            const checks = Object.fromEntries(['cameras','calibration','storage','backup','database']
+              .map(key => [key, { tone: key === 'backup' ? tone : 'ok', text: 'Prüfstatus' }]));
+            resolve(new Response(JSON.stringify({checks})));
+          }};
+          polls.push(poll);
+          init.signal.addEventListener('abort', () => { poll.aborted = true; reject(Error('aborted')); });
+        });
+      };
+    """)
+    page.goto(f"{server}/neu")
+    page.wait("polls.length === 1")
+    page.js("setVisible(true); setVisible(true)")
+    assert page.js("polls.length") == 1
+    page.js("polls[0].answer('ok')")
+    page.wait("polls.length === 2 && !!document.querySelector('.selftest-ready')")
+    page.js("window.firstCheck = document.querySelector('.selftest-ready'); polls[1].answer('ok')")
+    page.wait("polls.length === 3")
+    assert page.js("firstCheck === document.querySelector('.selftest-ready')")
+    page.js("polls[2].answer('bad')")
+    page.wait("polls.length === 4 && !!document.querySelector('.selftest[data-tone=bad]')")
+    page.js("polls[3].answer('ok')")
+    page.wait("polls.length === 5 && !!document.querySelector('.selftest-ready')")
+    page.js("setVisible(false)")
+    page.wait("polls[4].aborted")
+    page.js("setVisible(true)")
+    page.wait("polls.length === 6")
+    page.click("[data-mode=x01]")
+    page.wait("polls[5].aborted && !!document.querySelector('[data-setup]')")
+    page.js("setVisible(true)")
+    assert page.js("polls.length") == 6
     no_errors(page)
 
 
@@ -432,11 +505,9 @@ def test_profiles_statistics_compare_and_h2h(page, server):
     # Gegner ohne gemeinsame Spiele: Klartext.
     page.click(f"[data-opponent='{ids['Clara']}']")
     page.wait("document.querySelector('#h2h').textContent.includes('Noch keine gemeinsamen Spiele')", "leeres H2H")
-    # Vergleich auf der Profilübersicht; Zurück führt zur vorigen Seite.
+    # Vergleich auf der Profilübersicht, der Elternseite des direkt geöffneten Profils.
     page.click("[data-act=back]")
-    page.wait("location.hash === '#/start'", "Zurück = vorige Seite")
-    page.js("location.hash = '#/profile'")
-    page.wait("document.querySelectorAll('[data-compare]').length === 3", "Vergleichsauswahl")
+    page.wait("location.hash === '#/profile' && document.querySelectorAll('[data-compare]').length === 3", "Vergleichsauswahl")
     page.click(f"[data-compare='{ids['Anna']}']")
     page.wait("document.querySelector('#compare').textContent.includes('Mindestens zwei')", "Hinweis bei einem Spieler")
     page.click(f"[data-compare='{ids['Ben']}']")
