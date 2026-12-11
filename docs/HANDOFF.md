@@ -807,3 +807,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 11.12. HW4-N 4 gemergt `b788402` (Codex `01a266e7`; Kürzel/Herkunft, Entwurf A für SE/DE, Linien-Schalter, Ausblenden über schema_meta-Kennzeichen,
   Trigger unverändert). Manager-Diff + Node 656, Turnier/Backup/Store 300, Firefox Turnier 18 grün. Offen: Sichtprüfung am Hochkant-TV (Boardtest).
   Reste `.local/worktrees/hw4c`, `hw4d` (Permission denied beim Entfernen, nicht mehr registriert) – nicht löschen ohne Bedarf. Start Paket 5 (hw4e).
+- 11.12. 22:14 Codex-5h-Limit bei Paket 5 (Session `01a266f3`, noch keine Änderung). Fortsetzung automatisch 12.12. 00:50 per `codex exec resume`
+  (Hintergrundbefehl), Log `.local/hw4n/p5-impl2.log`.
