@@ -273,6 +273,10 @@ class AbortTournament(_Body):
     pass
 
 
+class HideTournament(_Body):
+    pass
+
+
 class WithdrawParticipant(_Body):
     seed: Annotated[int, Field(ge=1, le=16)]
 
@@ -342,6 +346,8 @@ def overview(store: EventStore, tournament_id: str) -> dict:
                 "pair_id": pair_id, "round": round_number, "seeds": seeds, "match_id": match_id,
                 "status": status, "winner": winner, "locked": pair_id in locked, "result_changed": result_changed,
             }
+            if round_number > 1:
+                rows[pair_id]["sources"] = ((pair_id * 2, "winner"), (pair_id * 2 + 1, "winner"))
         round_number += 1
         width //= 2
 

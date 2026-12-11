@@ -60,7 +60,7 @@ from .serialize import state_json, to_json
 from .settings import Settings
 from .shutdown import Shutdown
 from .tournaments import (
-    AbortTournament, NewTournament, StartPairing, StartTournamentMatch, TemplateName, TournamentTemplate,
+    AbortTournament, HideTournament, NewTournament, StartPairing, StartTournamentMatch, TemplateName, TournamentTemplate,
     WithdrawParticipant, can_reopen_pairing, load_template, overview as tournament_overview, phase_match_locked,
     save_template, template_list,
 )
@@ -927,7 +927,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             return {
                 "modes": [mode_for(version).describe() for version in TOURNAMENT_MODES],
                 "tournaments": [
-                    tournament_overview(store, tournament_id) for tournament_id in store.tournament_ids()
+                    tournament_overview(store, tournament_id)
+                    for tournament_id in store.tournament_ids(include_hidden=False)
                 ],
             }
 
@@ -989,6 +990,17 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             if bracket["status"] != "aborted":
                 store.abort_tournament(tournament_id)
             return tournament_overview(store, tournament_id)
+
+    @app.post("/api/tournaments/{tournament_id}/hide", status_code=204)
+    def hide_tournament(tournament_id: str, body: Body) -> Response:
+        if body:
+            _parse_body(HideTournament, body)
+        with store.lock:
+            bracket = tournament_overview(store, tournament_id)
+            if bracket["status"] not in ("aborted", "finished"):
+                raise HTTPException(409, "tournament_active")
+            store.hide_tournament(tournament_id)
+        return Response(status_code=204)
 
     @app.post("/api/tournaments/{tournament_id}/withdraw")
     def withdraw_tournament_participant(tournament_id: str, body: Body) -> dict:
