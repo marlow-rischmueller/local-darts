@@ -61,7 +61,7 @@ test("Cricket-Marks aus der Server-Darstellung, verdeckte Zahlen und Fremdformat
   assert.deepEqual(cricketMarks("7: 1 · ? · ?"), [{ label: "7", marks: 1 }, { label: "?", marks: null }, { label: "?", marks: null }]);
   assert.equal(cricketMarks("Ziel 61 · Rest 61"), null);
   assert.equal(cricketMarks(""), null);
-  assert.equal(markSymbol(0).sym, "–");
+  assert.deepEqual(markSymbol(0), { sym: "", text: "0 Marks" });
   assert.equal(markSymbol(1).sym, "/");
   assert.equal(markSymbol(2).sym, "X");
   assert.equal(markSymbol(4).sym, "⊗");

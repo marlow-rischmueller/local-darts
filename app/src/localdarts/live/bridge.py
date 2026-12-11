@@ -1586,7 +1586,8 @@ class LiveBridge:
             self._publish_status(notice="abgelehnt")
         elif status == "REJECTED":
             self._count("rejected")
-            self._publish_status(notice="abgelehnt")
+            if not (isinstance(command, RecordDart) and outcome.reason == "visit_locked"):
+                self._publish_status(notice="abgelehnt")
         else:
             self._count("not_saved")
             self._publish_status(automation="gestoppt", notice="automatik_gestoppt")

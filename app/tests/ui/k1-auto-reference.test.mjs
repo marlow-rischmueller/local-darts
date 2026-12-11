@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { viewModel } from "../../src/localdarts/server/static/logic.js";
+import { buildGameView } from "../../src/localdarts/server/static/neu/gameview.js";
 import { liveHarness } from "./live-harness.mjs";
 
 const state = {
@@ -33,13 +34,22 @@ test("reference hint is the turn instruction while the reference is unconfirmed"
     "Objekt erkannt (Kamera S20) – bitte entfernen.");
 });
 
-test("restart hint stays visible with darts in the visit and a discarded dart", () => {
+test("Neustart mit geschützter Aufnahme zeigt einen Schritt und den Weiter-Knopf", () => {
   const darts = [{ dart_id: "v0001-d1", visit_id: "v0001", removed: false, source: "AUTOMATISCH", uncertain: false }];
   const hinted = { ...live, notice: "dart_verworfen", visit_guard: "Automatik pausiert",
     reference: { confirmed: false, cause: "objekt" }, reference_hint: RESTART };
-  const status = turn({ ...state, darts }, hinted);
-  assert.equal(status.instruction, RESTART);
-  assert.match(status.detail, /Dart verworfen/);
+  for (const notice of ["dart_verworfen", "dart_ignoriert"]) {
+    const view = buildGameView({ ...state, darts }, { live: { ...hinted, notice }, canRecaptureEmpty: true });
+    assert.equal(view.status.text, "Darts ziehen, dann „Weiter“ tippen.");
+    assert.equal(view.status.detail, "");
+    assert.deepEqual(view.status.action, { kind: "next", label: "Weiter" });
+  }
+});
+
+test("Eine andere Live-Ablehnung bleibt auch bei geschützter Aufnahme sichtbar", () => {
+  const hinted = { ...live, notice: "abgelehnt", visit_guard: "Automatik pausiert",
+    reference: { confirmed: false, cause: "objekt" }, reference_hint: RESTART };
+  assert.match(buildGameView(state, { live: hinted }).status.detail, /Spielstand prüfen/);
 });
 
 test("stale reference names light change instead of only asking to remove darts", () => {

@@ -11,14 +11,14 @@ export function setHTML(node, html) {
   node.insertAdjacentHTML("beforeend", html);
 }
 
-export async function api(method, path, body, timeoutMs = 8000) {
+export async function api(method, path, body, timeoutMs = 8000, signal) {
   const init = { method, headers: { "X-LocalDarts": "1" } };
   if (body !== undefined) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
   const ctl = new AbortController();
-  init.signal = ctl.signal;
+  init.signal = signal ? AbortSignal.any([ctl.signal, signal]) : ctl.signal;
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const r = await fetch(path, init);
@@ -89,8 +89,12 @@ export function ask(title, text, ok = "OK", { danger = false, body = "", cancel 
   });
 }
 
+export function backButton({ iconOnly = false } = {}) {
+  return `<button type="button" class="btn ${iconOnly ? "ghost" : "back"}" data-act="back" aria-label="Zurück">${ico("back")}${iconOnly ? "" : "<span>Zurück</span>"}</button>`;
+}
+
 export function head(title, { back = true } = {}) {
-  return `<header class="head">${back ? `<button type="button" class="btn back" data-act="back" aria-label="Zurück">${ico("back")}<span>Zurück</span></button>` : ""}
+  return `<header class="head">${back ? backButton() : ""}
     <h1 tabindex="-1">${esc(title)}</h1>${back ? "" : `<a class="btn" href="#/system">${ico("gear")} System</a>`}</header>`;
 }
 

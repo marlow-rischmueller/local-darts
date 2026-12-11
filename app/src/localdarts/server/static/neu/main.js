@@ -11,7 +11,7 @@ import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
 import { battleshipBoards, battleshipLegend, golfScorecard, resultCorrection } from "./arcade.js";
 import {
-  $, esc, setHTML, api, ico, toast, ask, head, rulesMarkup, storage, fieldControl, handicapInput, updateHandicapLabel, uuid,
+  $, esc, setHTML, api, ico, toast, ask, head, backButton, rulesMarkup, storage, fieldControl, handicapInput, updateHandicapLabel, uuid,
 } from "./ui.js";
 import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
 import { createGame } from "./game.js";
@@ -20,7 +20,7 @@ import { showHandicapSuggestion } from "./handicap.js";
 import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
 import { createSystem } from "./system.js";
-import { selftestMarkup } from "./selftest.js";
+import { createSelftestPoller } from "./selftest.js";
 import { initDisplay } from "./display.js";
 import { createCaller } from "../caller.js";
 import { createMilestoneNotices } from "./milestones.js";
@@ -33,8 +33,6 @@ const S = {
   modes: null,          // Katalog aus /api/modes
   profiles: new Map(),  // profile_id → Profil
   setups: new Map(),    // form_id → {entries, values, more}
-  depth: 0,             // Tiefe des aktuellen Verlaufseintrags in dieser App (0 = Einstieg; für „Zurück“)
-  replacing: false,     // nächster hashchange ersetzt den Eintrag (gleiche Tiefe)
   route: null,
   busy: false,
 };
@@ -44,6 +42,7 @@ const tournaments = createTournaments({ view, loadProfiles: () => loadProfiles()
 const caller = createCaller();
 const milestones = createMilestoneNotices({ api, paint: (text) => { $("#milestone-notice").textContent = text; } });
 const system = createSystem({ view, caller });
+const selftest = createSelftestPoller();
 const game = createGame({ view, caller, milestones, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
   bullOff: { canApply: (id) => cameraSetup(id) !== null, apply: (st) => applyCameraBullOff(st), cancelled: (id) => cameraBullOffCancelled(id) } });
 
@@ -101,11 +100,11 @@ async function createMatch(body, notice, { created = null, rematchId = null } = 
 
 /* Start ------------------------------------------------------------------------------------------------------- */
 async function renderStart() {
+  const route = S.route;
   setHTML(view, `<div class="page">${head("LocalDarts", { back: false })}<p class="dim">Lade …</p></div>`);
-  const selftest = api("GET", "/api/selftest");
   const [modes, , last, open] = await Promise.all([loadModes(), loadProfiles(),
     api("GET", "/api/match-setup/last"), api("GET", "/api/matches?unfinished=true")]);
-  if (S.route.page !== "start") return;
+  if (S.route !== route) return;
   const running = open.code === 200 ? open.data.matches : [];
   const config = last.code === 200 && last.data?.players?.length ? last.data : null;
   let hero = "";
@@ -129,10 +128,7 @@ async function renderStart() {
       <a class="card tile" href="${routeHash("turnier")}" data-mode="turnier"><b>Turnier</b></a></div></section>
     ${modes.length ? "" : '<p class="notice">Spielmodi konnten nicht geladen werden.</p>'}</div>`);
   S.lastConfig = config;
-  const checkHost = $("#systemcheck", view);
-  void selftest.then(({ code, data }) => {
-    if (checkHost.isConnected) setHTML(checkHost, selftestMarkup(code === 200 ? data : null));
-  });
+  selftest.start($("#systemcheck", view));
 }
 
 async function resumeMatch(id) {
@@ -401,7 +397,7 @@ async function renderWin(id) {
     ${battleship?.darts_to_sink ? `<p class="co">Flotte in ${esc(battleship.darts_to_sink)} Darts versenkt</p>` : ""}
     ${battleship ? battleshipLegend(battleship.fleets) + battleshipBoards(battleship.fleets) : ""}
     ${resultCorrection(state)}
-    <div class="acts">${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
+    <div class="acts">${backButton()}${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${ended && tour.code === 200 && !tournamentId ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
       <a class="btn big" href="#/start">Neues Spiel</a></div>
@@ -421,7 +417,7 @@ function renderBullResult(id, state, bull, tournamentId) {
     <h1 class="name small" id="wn" tabindex="-1">${esc(title)}</h1>${items}
     <p class="dim">${tournamentId ? "Die Reihenfolge entscheidet den Gleichstand in der Gruppe."
       : "Das Ausbullen legt nur die Startreihenfolge fest. Es zählt nicht als Spiel."}</p>
-    <div class="acts">${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnier</a>`
+    <div class="acts">${backButton()}${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnier</a>`
       : '<a class="btn primary big" href="#/start">Neues Spiel</a>'}</div></section>`);
   $("#wn").focus({ preventScroll: true });
 }
@@ -438,6 +434,7 @@ function finalTable(state, mode) {
 
 /* Router ------------------------------------------------------------------------------------------------------ */
 function route() {
+  selftest.stop();
   game.leave();
   system.leave();
   S.route = parseRoute(location.hash);
@@ -447,46 +444,71 @@ function route() {
   view.className = "";
   view.scrollTop = 0;
   const { page, id, sub } = S.route;
+  const active = S.route;
   document.title = { start: "LocalDarts", setup: "Spiel einrichten · LocalDarts", spiel: "Spiel · LocalDarts", sieg: "Ergebnis · LocalDarts",
     profile: "Profile · LocalDarts", system: "System · LocalDarts", turnier: "Turnier · LocalDarts" }[page];
   const done = (p) => Promise.resolve(p).then(() => {
-    if (page !== "spiel" && page !== "sieg") $("h1", view)?.focus({ preventScroll: true });
+    if (S.route === active && page !== "spiel" && page !== "sieg") $("h1", view)?.focus({ preventScroll: true });
   });
   if (page === "start") return done(renderStart());
   if (page === "setup") return done(Promise.all([loadModes(), loadProfiles(), S.lastConfig === undefined ? api("GET", "/api/match-setup/last").then((r) => { S.lastConfig = r.code === 200 ? r.data : null; }) : null])
-    .then(() => { if (S.route.page === "setup") renderSetup(id); }));
-  if (page === "spiel") return loadModes().then(() => { if (S.route.page === "spiel") game.enter(id, sub); });
+    .then(() => { if (S.route === active) renderSetup(id); }));
+  if (page === "spiel") return loadModes().then(() => { if (S.route === active) game.enter(id, sub); });
   if (page === "sieg") return done(renderWin(id));
   if (page === "profile") return done(renderProfiles(view, id, sub, { loadModes }));
   if (page === "system") return done(system.render(id, sub));
   if (page === "turnier") return done(tournaments.render(id));
 }
 
-/* Verlauf: jeder Eintrag trägt seine Tiefe in history.state. „Zurück“ geht zur vorigen Seite der App; ohne
-   vorige Seite (direkt aufgerufene Adresse) zur logischen Elternseite, statt die App zu verlassen. */
-function replaceHash(hash) {
-  S.replacing = true;
-  location.replace(hash);
+/* Die Einträge teilen eine Routenliste im Tab. Ersetzungen gelten so auch für vorhandene Vorwärts-Einträge. */
+const historyKey = history.state?.neuHistory?.key ?? `localdarts.neu.history.${uuid()}`;
+let routes = [];
+try { routes = JSON.parse(sessionStorage.getItem(historyKey)) ?? []; } catch { /* Verlauf im Speicher */ }
+let historyIndex = history.state?.neuHistory?.index ?? 0;
+let renderedHash = location.hash;
+
+function saveHistory(index, hash) {
+  historyIndex = index;
+  routes[index] = hash;
+  try { sessionStorage.setItem(historyKey, JSON.stringify(routes)); } catch { /* Verlauf im Speicher */ }
+  history.replaceState({ ...history.state, neuHistory: { key: historyKey, index } }, "", hash || undefined);
 }
 
-function trackDepth() {
-  const known = history.state?.neuDepth;
-  if (Number.isInteger(known)) S.depth = known;
+function replaceHash(hash) {
+  if (location.hash === hash) return;
+  saveHistory(historyIndex, hash);
+  renderedHash = hash;
+  route();
+}
+
+function trackHistory() {
+  const entry = history.state?.neuHistory;
+  if (entry?.key === historyKey) historyIndex = entry.index;
   else {
-    if (!S.replacing) S.depth += 1;
-    history.replaceState({ ...(history.state ?? {}), neuDepth: S.depth }, "");
+    routes = routes.slice(0, historyIndex + 1);
+    saveHistory(historyIndex + 1, location.hash);
   }
-  S.replacing = false;
+  if (renderedHash !== location.hash) {
+    renderedHash = location.hash;
+    route();
+  }
 }
 
 function goBack() {
-  if (S.depth > 0) history.back();
-  else replaceHash(parentRoute(S.route));
+  const previous = routes.slice(0, historyIndex);
+  const origin = S.route.page === "system" ? previous.findLast((hash) => parseRoute(hash).page !== "system") : null;
+  const parent = parentRoute(S.route, origin);
+  const index = previous.findLastIndex((hash) => {
+    const { page, id, sub } = parseRoute(hash);
+    return routeHash(page, id, sub) === parent;
+  });
+  if (index >= 0) history.go(index - historyIndex);
+  else replaceHash(parent);
 }
 
-if (!Number.isInteger(history.state?.neuDepth)) history.replaceState({ ...(history.state ?? {}), neuDepth: 0 }, "");
-S.depth = history.state.neuDepth;
-window.addEventListener("hashchange", () => { trackDepth(); route(); });
+saveHistory(historyIndex, location.hash);
+window.addEventListener("popstate", trackHistory);
+window.addEventListener("hashchange", trackHistory);
 
 // U5: Links innerhalb der System-Seiten (Reiter, Untermenüs) ersetzen den Verlaufseintrag, damit „Zurück“ ins Spiel führt.
 document.addEventListener("click", (event) => {
