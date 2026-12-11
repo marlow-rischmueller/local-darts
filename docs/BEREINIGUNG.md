@@ -159,3 +159,5 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
   `.pytest_cache` aus Codex-Sandbox, Zugriff verweigert auch für icacls): `.local/worktrees/{f310c,d1p,d1pb,d2,d3,snd,elo}` – nur mit Adminrechten.
 - 04.12.2026: Branch `feature/grenzen-16` (`e5c2644`, vollständig in `feature/mvp-auto-x01`) mit `branch -d` entfernt.
 - 04.12.2026: Worktree/Branch `tl1` (`feature/t1-testlaufzeit`, gemergt `df41468`) entfernt; Ordner leer gelöscht.
+- 11.12. HW4-N: Worktrees hw4a/hw4b/hw4c und Branches `feature/hw4n-1`, `-2`, `-3b` nach Merge entfernt. `feature/hw4n-3` bleibt (verworfene
+  Korrektur E-155, nur erzwungen löschbar).

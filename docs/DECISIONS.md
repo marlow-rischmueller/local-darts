@@ -1053,3 +1053,14 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - Turniere werden **ausgeblendet**, nicht gelöscht, und der Knopf heißt auch so. Partien, Statistik und Elo bleiben unverändert.
 - Setup-Werte **und** zuletzt gewählte Spieler bleiben nur gemerkt, solange der Server läuft; danach Standardwerte und leere Auswahl.
 - Windows-Stimmen genügen vorerst; Stimmenwahl mit „Probe anhören“ bleibt. Piper und manuelle Kalibrierpunkte (CAL-006) zurückgestellt, Autostart bleibt aus (E-147).
+
+## E-155 Leerbild-Restfall: Korrektur verworfen, Restrisiko bleibt (11.12.2026, Manager)
+- HW4-N 3: Zwei Codex-Korrekturen (`c790c0a`, `8788056`) hielten nach dem Ziehen jede neue Struktur außerhalb des Objektvetos als
+  „möglicher gekippter Dart“ fest. Beide unabhängigen Reviews (`01a266b2`, `01a266dc`): NACHBESSERN wegen H1-Rückfall – ein beim Ziehen
+  entstehender Surround-Abdruck (≥ ~40 px) hält das leere Board dauerhaft in TEILENTNAHME und sperrt den Auto-Versuch.
+- Grund (E-45, E-96): Aus der Bildänderung allein ist ein gekippter Surround-Dart > 170 mm nicht von einem Abdruck zu unterscheiden. H1 ist am
+  Board beobachtet (HW3) und blockiert das Spiel; der Restfall ist selten, am Board nie aufgetreten und bucht nichts Falsches (Dart im Surround
+  zählt nicht, wird beim späteren Ziehen nur als Änderung gesehen).
+- Übernommen: Bridge-Test Aufnahmeschutz + `trigger=entnahme`; beide Kipp-Szenarien als `xfail(strict=True)` dokumentiert.
+- Verworfen: Korrektur in `machine.py`; Branch `feature/hw4n-3` bleibt ungemergt (Löschen nur erzwungen möglich). Wiedervorlage nur mit
+  zusätzlichem Merkmal (z. B. Schaft-/Flight-Form im Surround) oder Boardbeobachtung.
