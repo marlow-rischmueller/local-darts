@@ -261,13 +261,15 @@ TACTICS = replace(
     finish_example=FinishExample((("T10", "T11", "T12"), (), ("T13", "T14", "T15"), (),
                                   ("T16", "T17", "T18"), (), ("T19", "T20", "D25"), (), ("S25",))),
 )
-_RANDOM_TARGET_HELP = ("Alle spielen auf denselben {target_count} zufälligen Zahlen von 1 bis 20. "
-                       "Die Bull-Option legt fest, ob Bull dazugehört.")
+_RANDOM_TARGET_HELP = "Die Bull-Option legt fest, ob Bull dazugehört."
 RANDOM = replace(
     STANDARD, rules_version="cricket-random-v1", name="Cricket Random", form_id="cricket-random",
     fields=(_ROUND_LIMIT, _TARGET_COUNT, _INCLUDE_BULL), summary=("rounds", "target_count", "include_bull"),
     rules=_random_rules,
-    help_sections=_standard_help(f"{_RANDOM_TARGET_HELP} Die Spielerkarten zeigen die Ziele ab Spielbeginn."),
+    help_sections=_standard_help(
+        "Dieselben {target_count} zufälligen Zielzahlen von 1 bis 20 sind für alle ab Spielbeginn sichtbar. "
+        f"{_RANDOM_TARGET_HELP}"
+    ),
     help_example=("Gehört die 19 zum Zielset, schließen T19 und D19 die 19 und bringen 38 Punkte, "
                   "solange sie bei einem Gegner offen ist.",),
     # Die Vertragsbeispiele starten mit Match-ID „mode-contract“.
@@ -277,7 +279,8 @@ HIDDEN = replace(
     RANDOM, rules_version="cricket-hidden-v1", name="Cricket Hidden", form_id="cricket-hidden",
     rules=partial(_random_rules, hidden=True),
     help_sections=_standard_help(
-        f"{_RANDOM_TARGET_HELP} Jedes Ziel erscheint als „?“, bis ein gültiger Treffer es für alle aufdeckt. "
+        "Jede der {target_count} zufälligen Zielzahlen von 1 bis 20 bleibt verdeckt, bis ein Treffer sie für alle aufdeckt. "
+        f"{_RANDOM_TARGET_HELP} Jedes verdeckte Ziel erscheint als „?“. "
         "Entfällt durch eine Korrektur der letzte gültige Treffer, wird das Ziel wieder verdeckt."
     ),
     help_example=("Gehört die 19 zum Zielset, deckt T19 sie auf und schreibt dem Werfer sofort 3 Marks gut.",),

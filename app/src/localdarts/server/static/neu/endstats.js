@@ -56,7 +56,7 @@ export function endStatsMarkup(stats) {
   const timing = timingView(stats?.timing);
   const heat = heatmapView(stats);
   if (!timing && !heat.length) return "";
-  return `<details class="endstats" id="endstats"><summary>Statistik: Zeiten und Treffer-Heatmap</summary>
+  return `<details class="endstats" id="endstats" open><summary>Statistik: Zeiten und Treffer-Heatmap</summary>
     ${timing ? `<section aria-labelledby="es-t"><h2 id="es-t">Zeiten</h2><dl class="times">${timing.rows.map((r) => `<div><dt>${esc(r.label)}</dt><dd>${esc(r.text)}</dd></div>`).join("")}</dl>
       ${timing.legs.length ? `<table class="legtimes" aria-label="Aktive Zeit je Leg"><thead><tr><th scope="col">Leg</th><th scope="col">Aktive Zeit</th><th scope="col"><span class="sr">Anteil</span></th></tr></thead><tbody>${timing.legs.map((l) =>
         `<tr><th scope="row">${esc(l.label)}</th><td class="num">${esc(l.text)}</td><td><progress class="bar" max="100" value="${(l.share * 100).toFixed(0)}" aria-label="${esc(l.label)}">${(l.share * 100).toFixed(0)} %</progress></td></tr>`).join("")}</tbody></table>` : ""}</section>` : ""}
