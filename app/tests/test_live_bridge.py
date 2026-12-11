@@ -1094,6 +1094,43 @@ def test_partial_takeout_does_not_finalize_or_rearm_evt05(env):
     assert sum(e.type == "VISIT_FINALIZED" for e in env.session.events) == 1
 
 
+def test_removal_reference_preserves_existing_visit_guard(env):
+    from test_live_restart_guard import GUARD_TEXT, _crash_and_restart, _darts_then_occupied
+
+    _darts_then_occupied(env)
+    _crash_and_restart(env)
+    before = env.session.events
+    guard = env.bridge.status()["visit_guard"]
+    assert guard and GUARD_TEXT in guard
+
+    for state in ("checking", "succeeded"):
+        env.line({"type": "reference_recapture", "request_id": "auto-3", "binding": env.binding(),
+                  "trigger": "entnahme", "state": state, "message": "Leerbildprüfung", "at": 1.0})
+        assert env.bridge.status()["visit_guard"] == guard
+    env.line({"type": "status", "ready": True, "binding": env.binding(), "reference": {"confirmed": True}})
+    env.board(1, "TEILENTNAHME", evidence="teilweise_rueckkehr")
+    env.dart(2, "T20")
+    assert env.bridge.status()["notice"] == "dart_ignoriert"
+    assert env.session.events == before
+    assert env.bridge.status()["visit_guard"] == guard
+
+    env.board(3, "LEER", evidence="leerbild_neu")
+    assert env.session.events == before
+    assert env.bridge.status()["visit_guard"] == guard
+    assert not env.view().armed
+    assert env.counters["protocol_errors"] == 0
+
+    assert env.session.handle(ManualNext("weiter-entnahme", 99.0, "v0001")).status == "ACCEPTED"
+    env.bridge.notify_changed(env.mid)
+    wait_for(lambda: env.proc.resets()[-1:] == ["v0002"], what="Reset nach Weiter")
+    assert env.bridge.status()["visit_guard"] is None
+    env.dart(4, "T20")
+    assert len(env.view().darts) == 1
+    env.board(5, "LEER", evidence="referenz_bestaetigt")
+    env.dart(6, "S5")
+    assert [(dart.visit_id, dart.raw_segment.code) for dart in env.view().darts] == [("v0001", "T20"), ("v0002", "S5")]
+
+
 def test_every_board_command_including_loss_is_bound_to_its_visit(env, monkeypatch):
     commands = []
     handle = env.session.handle

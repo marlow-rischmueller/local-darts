@@ -20,7 +20,7 @@ import cv2
 import pytest
 
 from machine_helpers import DART_WIDTH_PX, DT, EMPTY, S20, Dart, Scene, make_calibrations, project, render_all
-from localdarts_vision.detection import BoardChanged, BoardObservation, DetectionMachine
+from localdarts_vision.detection import BoardChanged, BoardObservation, DartDetected, DetectionMachine
 
 from test_live_worker import (  # noqa: F401 - Fixtures
     SEED, calibration_dir, completed_object_veto, isolated, make_worker, wait_until,
@@ -33,6 +33,7 @@ SUR1 = Dart(0.0, 200.0)        # Surround oberhalb der 20, r = 200 mm
 SUR2 = Dart(150.0, 130.0)      # Surround, r ≈ 198 mm
 MARKS = ((0.0, 200.0), (150.0, 130.0))
 THROWN = Scene((SUR1, SUR2, S20))
+TILTED_SURROUND = Scene((Dart(SUR1.x, SUR1.y, tilt_deg=50.0, azimuth_deg=90.0),))
 QUIET_S = 5.0
 
 
@@ -93,6 +94,23 @@ def test_machine_never_flags_residue_while_a_known_dart_still_sticks(remaining):
     sim.hold(remaining, 3.0, marks=MARKS)
     assert sim.boards()[-1] == (BoardObservation.TEILENTNAHME, "teilweise_rueckkehr")
     assert not sim.machine.removal_residue()
+
+
+@pytest.mark.xfail(strict=True, reason="E-155: Restrisiko gekippter Surround-Dart > 170 mm; ohne H1-Rückfall nicht vom Abdruck unterscheidbar")
+def test_tilted_surround_dart_keeps_machine_in_partial_removal():
+    sim = Sim()
+    thrown_and_pulled(sim)
+    sim.events.clear()
+
+    # Gleiche Spitze bei r = 200 mm, aber beim Ziehen wird der Schaft zur Seite gedrückt.
+    sim.hold(TILTED_SURROUND, 1.0, marks=MARKS)
+    assert sim.boards()[-1] == (BoardObservation.TEILENTNAHME, "teilweise_rueckkehr")
+    assert not sim.machine.removal_residue()
+    sim.hold(TILTED_SURROUND, QUIET_S + 1.0, marks=MARKS)
+    assert sim.machine.board is BoardObservation.TEILENTNAHME
+    assert not sim.machine.confirmed_empty
+    assert not sim.machine.removal_residue()
+    assert not any(isinstance(event, DartDetected) for event in sim.events)
 
 
 def test_machine_residue_ends_with_motion_and_with_new_dart():
@@ -194,6 +212,25 @@ def test_dart_still_sticking_stays_teilentnahme_without_attempt(make_worker, tmp
     assert residue_autos(worker) == []
     assert [b for b in boards(worker) if b[0] == "LEER"][-1] != ("LEER", "leerbild_neu") or \
         len([b for b in boards(worker) if b == ("LEER", "leerbild_neu")]) == 1, "nur die K1-Übernahme beim Start"
+
+
+@pytest.mark.xfail(strict=True, reason="E-155: Restrisiko gekippter Surround-Dart > 170 mm; ohne H1-Rückfall nicht vom Abdruck unterscheidbar")
+def test_worker_waits_for_tilted_surround_dart_before_taking_reference(make_worker, tmp_path):
+    worker = game(make_worker, tmp_path)
+    darts_before = worker.messages("dart")
+    board_count = len(boards(worker))
+
+    # Das Veto-Double lässt den Versuch passieren, wie das Board-Veto beim Surround-Treffer.
+    push(worker, TILTED_SURROUND, QUIET_S + 5.0, marks=MARKS)
+    assert not residue_autos(worker)
+    assert boards(worker)[-1] == ("TEILENTNAHME", "teilweise_rueckkehr")
+    assert all(board != "LEER" for board, _ in boards(worker)[board_count:])
+    assert worker.messages("dart") == darts_before
+
+    push_until(worker, EMPTY, lambda: residue_autos(worker, "succeeded"),
+               "Übernahme nach tatsächlicher Entnahme", marks=MARKS)
+    assert boards(worker)[-1] == ("LEER", "leerbild_neu")
+    assert worker.messages("dart") == darts_before
 
 
 def test_moving_hand_prevents_attempt(make_worker, tmp_path):
