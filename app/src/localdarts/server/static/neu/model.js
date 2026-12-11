@@ -716,26 +716,42 @@ export function tournamentErrorText(code, data) {
   return "Das Speichern des Turniers konnte nicht bestätigt werden.";
 }
 
-const ROUND_NAMES = ["Finale", "Halbfinale", "Viertelfinale"];
+const ROUND_NAMES = [
+  ["Finale", "F"], ["Halbfinale", "HF"], ["Viertelfinale", "VF"], ["Achtelfinale", "AF"],
+];
 
 // Turnierbaum: Runden in Spielreihenfolge, je Paarung Namen, Sieger, Zustand und Hinweise.
 export function bracketRounds(data, swiss = false) {
   const pairings = data?.pairings ?? [];
   if (!pairings.length) return [];
   const name = (seed) => data.participants?.[seed - 1]?.name ?? "?";
-  const last = Math.max(...pairings.map((p) => p.round));
+  const upper = pairings.filter((p) => !p.third_place && (!p.bracket || p.bracket === "winner"));
+  const last = Math.max(...upper.map((p) => p.round));
+  const lastLoser = Math.max(...pairings.filter((p) => p.bracket === "loser").map((p) => p.round));
   const rounds = [];
+  const codes = new Map();
+  let loserNumber = 0;
   for (const p of pairings) {
     const roundNumber = p.third_place ? last + 1 : p.round;
-    let round = rounds.find((r) => r.round === roundNumber);
+    const bracket = p.bracket ?? "winner";
+    const [label, prefix] = p.third_place ? ["Spiel um Platz 3", "P3"]
+      : bracket === "final" ? ["Grand Final", "GF"]
+      : swiss ? [`Runde ${p.round}`, ""]
+      : bracket === "loser" ? p.round === lastLoser ? ["Loser-Finale", "LF"] : [`Runde ${p.round}`, "L"]
+      : p.bracket === "winner" && p.round === last ? ["Winner-Finale", "WF"]
+      : ROUND_NAMES[last - p.round] ?? [`Runde ${p.round}`, `R${p.round}-`];
+    let round = rounds.find((r) => r.bracket === bracket && r.round === roundNumber);
     if (!round) {
-      const label = p.bracket === "final" ? "Grand Final"
-        : swiss || p.bracket === "loser" ? `Runde ${p.round}` : ROUND_NAMES[last - p.round] ?? `Runde ${p.round}`;
-      round = { round: roundNumber, label: p.third_place ? "Spiel um Platz 3" : label, pairs: [] };
+      round = { bracket, round: roundNumber, label, thirdPlace: Boolean(p.third_place), pairs: [] };
       rounds.push(round);
     }
+    const code = prefix === "L" ? `L${++loserNumber}`
+      : prefix && bracket === "winner" && p.round < last && !p.third_place ? `${prefix}${round.pairs.length + 1}` : prefix;
+    codes.set(p.pair_id, code);
     round.pairs.push({
       id: p.pair_id,
+      code,
+      sources: p.sources ?? [],
       sides: p.seeds.map((seed) => ({
         name: seed ? name(seed) : p.status === "bye" ? "Freilos" : p.status === "forfeit" ? "Kein Gegner" : "Noch offen",
         open: !seed,
@@ -757,6 +773,16 @@ export function bracketRounds(data, swiss = false) {
         ].filter(Boolean).join(" "),
       } : {}),
     });
+  }
+  for (const round of rounds) {
+    for (const pair of round.pairs) {
+      pair.sources.forEach(([id, outcome], index) => {
+        const side = pair.sides[index];
+        if (side.open && pair.status === "waiting" && codes.has(id)) {
+          side.name = `${outcome === "winner" ? "Sieger" : "Verlierer"} ${codes.get(id)}`;
+        }
+      });
+    }
   }
   return rounds.sort((a, b) => a.round - b.round);
 }

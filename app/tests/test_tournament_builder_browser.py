@@ -4,6 +4,35 @@ from test_neu2_browser import call, finish_x01_301, no_errors, open_neu
 from test_ui_flows import pytestmark, server  # noqa: F401
 
 
+TREE_LAYOUT_ERRORS = """(() => {
+    const tree = document.querySelector('.elimination');
+    const cards = [...tree.querySelectorAll('.pair')];
+    const boxes = cards.map(card => card.getBoundingClientRect());
+    const bounds = tree.getBoundingClientRect();
+    const errors = [];
+    if (document.querySelector('#view').scrollWidth > innerWidth) errors.push('Seite zu breit');
+    cards.forEach((card, i) => {
+        const a = boxes[i];
+        const code = card.querySelector('.pair-code').textContent;
+        if (card.scrollWidth > card.clientWidth + 2) {
+            errors.push(`${code}: Inhalt ${card.scrollWidth}px bei ${card.clientWidth}px`);
+        }
+        // Firefox kann beim Auflösen der Spaltenbreite auf CSS-Subpixel runden.
+        if (a.left < bounds.left - 1 || a.right > bounds.right + 1 ||
+            a.top < bounds.top - 1 || a.bottom > bounds.bottom + 1) {
+            errors.push(`${code}: Karte außerhalb des Baums (${a.right} > ${bounds.right})`);
+        }
+        for (let j = i + 1; j < boxes.length; j++) {
+            const b = boxes[j];
+            if (a.right > b.left && b.right > a.left && a.bottom > b.top && b.bottom > a.top) {
+                errors.push(`${code}: Überlappung mit ${cards[j].querySelector('.pair-code').textContent}`);
+            }
+        }
+    });
+    return errors;
+})()"""
+
+
 def test_double_setup_and_brackets_at_1080x1920(page, server):
     page.cdp("Emulation.setDeviceMetricsOverride", width=1080, height=1920, deviceScaleFactor=1, mobile=False)
     open_neu(page, server, "#/turnier/neu")
@@ -34,10 +63,69 @@ def test_double_setup_and_brackets_at_1080x1920(page, server):
     assert next(row for row in tournament["pairings"] if row["bracket"] == "final")["best_of"] == 3
     assert page.js("document.querySelectorAll('[data-bracket=winner] [data-pair]').length") == 15
     assert page.js("document.querySelectorAll('[data-bracket=loser] [data-pair]').length") == 14
-    assert page.js("""document.documentElement.scrollWidth <= innerWidth &&
-        [...document.querySelectorAll('[data-bracket] .bracket')].every(b => b.scrollWidth <= b.clientWidth)""")
+    assert page.js(TREE_LAYOUT_ERRORS) == []
+    scroll_width, client_width, final_right, scroll_right = page.js("""(() => {
+        const scroll = document.querySelector('.tree-scroll');
+        scroll.scrollLeft = scroll.scrollWidth;
+        return [scroll.scrollWidth, scroll.clientWidth,
+            document.querySelector('[data-bracket=final] .pair').getBoundingClientRect().right,
+            scroll.getBoundingClientRect().right];
+    })()""")
+    assert scroll_width > client_width
+    assert final_right <= scroll_right + 1
     page.click("[data-act=t-next]")
     page.wait("location.hash.startsWith('#/spiel/') && !!document.querySelector('#g .player')", "Partie offen")
+    no_errors(page)
+
+
+def test_eight_player_tree_and_hide_at_1080x1920(page, server):
+    page.cdp("Emulation.setDeviceMetricsOverride", width=1080, height=1920, deviceScaleFactor=1, mobile=False)
+    tournament = call(server, "POST", "/api/tournaments", {
+        "participants": [{"guest_name": f"Spieler {seed} mit langem Anzeigenamen"} for seed in range(1, 9)],
+        "phases": [{"kind": "double_elimination"}],
+    })
+    tid = tournament["tournament_id"]
+    open_neu(page, server, f"#/turnier/{tid}")
+    page.wait("document.querySelectorAll('.tree-lines path').length === 13", "nur Siegerlinien")
+    assert page.js("innerWidth === 1080 && innerHeight === 1920")
+    assert page.js(TREE_LAYOUT_ERRORS) == []
+    assert page.js("""(() => {
+        const center = id => {
+            const r = document.querySelector(`[data-pair="${id}"]`).getBoundingClientRect();
+            return (r.top + r.bottom) / 2;
+        };
+        const gf = document.querySelector('[data-bracket=final]').getBoundingClientRect();
+        const winner = document.querySelector('[data-bracket=winner]').getBoundingClientRect();
+        const loser = document.querySelector('[data-bracket=loser]').getBoundingClientRect();
+        return Math.abs(center(2) - (center(4) + center(5)) / 2) < 1 &&
+            Math.abs(center(21) - (center(19) + center(20)) / 2) < 1 &&
+            gf.top >= winner.bottom && gf.bottom <= loser.top &&
+            document.querySelector('[data-pair="19"]').textContent.includes('Verlierer HF2');
+    })()""")
+    width = page.js("document.querySelector('.elimination').offsetWidth")
+    assert page.js("document.querySelector('.tree-scroll').scrollWidth <= document.querySelector('.tree-scroll').clientWidth")
+    page.click("[data-act=t-lines]")
+    assert page.js("getComputedStyle(document.querySelector('.tree-lines')).display === 'none'")
+    assert page.js("document.querySelector('.elimination').offsetWidth") < width
+    assert page.js(TREE_LAYOUT_ERRORS) == []
+    page.js("location.hash = '#/turnier'")
+    page.wait("!!document.querySelector('[data-turnier=liste] [data-tid]')", "Turnierliste")
+    assert not page.js("!!document.querySelector('[data-act=t-hide]')")
+    page.click(".tlist a")
+    page.wait("document.querySelector('[data-act=t-lines]')?.getAttribute('aria-pressed') === 'false'", "Linienwahl")
+    page.click("[data-act=t-abort]")
+    page.click("#dlg-ok")
+    page.wait("document.querySelector('.tbanner')?.textContent.includes('Turnier abgebrochen')", "Abbruch")
+    page.js("location.hash = '#/turnier'")
+    page.wait("!!document.querySelector('[data-act=t-hide]')", "Ausblenden verfügbar")
+    page.click("[data-act=t-hide]")
+    assert page.js("document.querySelector('#dlg-t').textContent") == "Turnier ausblenden?"
+    page.click("#dlg-no")
+    assert page.js("document.querySelectorAll('.tlist li').length") == 1
+    page.click("[data-act=t-hide]")
+    page.click("#dlg-ok")
+    page.wait("!document.querySelector('.tlist li')", "Turnier ausgeblendet")
+    assert call(server, "GET", f"/api/tournaments/{tid}")["status"] == "aborted"
     no_errors(page)
 
 
