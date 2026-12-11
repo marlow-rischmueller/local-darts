@@ -207,8 +207,8 @@ def schema5_database(db):
         conn.execute("INSERT INTO schema_meta VALUES ('schema_version','5')")
 
 
-def test_schema5_is_backed_up_before_migration(tmp_path):
-    db = tmp_path / "matches.sqlite"
+def test_schema5_is_backed_up_before_migration(tmp_path, clock):
+    db = tmp_path / "localdarts.db"
     schema5_database(db)
     rules = rule_data({"start_score": 2})
     setup = {
@@ -233,6 +233,16 @@ def test_schema5_is_backed_up_before_migration(tmp_path):
     assert json.loads(manifest.read_text(encoding="utf-8"))["reason"] == "pre-migration"
     verdict = verify_backup(manifest.parent)
     assert verdict.ok and verdict.schema_version == 5
+    with make_client(make_app(tmp_path, clock)) as client:
+        assert [row["tournament_id"] for row in client.get(ROOT).json()["tournaments"]] == ["d1"]
+        assert client.post(f"{ROOT}/d1/abort", headers=SAME, json={}).status_code == 200
+        assert client.post(f"{ROOT}/d1/hide", headers=SAME, json={}).status_code == 204
+        assert client.get(ROOT).json()["tournaments"] == []
+        assert client.get(f"{ROOT}/by-match/d1-match").json()["tournament_id"] == "d1"
+    with closing(sqlite3.connect(db)) as conn:
+        for table in ("tournaments", "tournament_phase_log"):
+            with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+                conn.execute(f"DELETE FROM {table}")
 
 
 def test_backup_failure_leaves_schema5(tmp_path, monkeypatch):

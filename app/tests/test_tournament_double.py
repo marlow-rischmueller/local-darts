@@ -71,6 +71,9 @@ def test_double_crosses_second_round_drops(client):
         state = detail(client, tournament)
     upper_round = [p for p in state["pairings"] if p["bracket"] == "winner" and p["round"] == 2]
     lower_round = [p for p in state["pairings"] if p["bracket"] == "loser" and p["round"] == 2]
+    assert [row["sources"] for row in lower_round] == [
+        [[17, "winner"], [3, "loser"]], [[18, "winner"], [2, "loser"]],
+    ]
     assert [row["seeds"][1] for row in lower_round] == [loser(row) for row in reversed(upper_round)]
     for row in state["pairings"]:
         if row["bracket"] == "loser" and row["round"] == 2:

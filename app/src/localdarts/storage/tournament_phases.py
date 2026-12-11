@@ -166,7 +166,8 @@ class Phase:
                     seeds = tuple(self.entrants[seed - 1] if seed <= len(self.entrants) else None
                                   for seed in leaves[position:position + 2])
                 else:
-                    seeds = (rows[number * 2]["winner"], rows[number * 2 + 1]["winner"])
+                    children = (rows[number * 2], rows[number * 2 + 1])
+                    seeds = tuple(child["winner"] for child in children)
                 best_of = self.spec["round_best_of"].get(str(round_number), self.spec["best_of"])
                 ready = round_number == 1 or all(rows[child]["status"] in _SETTLED
                                                  for child in (number * 2, number * 2 + 1))
@@ -176,6 +177,8 @@ class Phase:
                     row.update(status="bye", winner=next(seed for seed in seeds if seed is not None))
                 else:
                     row = self.result(number, seeds, best_of, slots_ready=ready, round=round_number, **details)
+                    if round_number > 1:
+                        row["sources"] = tuple((child["pair_id"], "winner") for child in children)
                 rows[number] = row
             width //= 2
             round_number += 1
@@ -194,6 +197,7 @@ class Phase:
                 if None not in losers:
                     bronze = self.result(_THIRD_PLACE, tuple(losers), self.spec["best_of"],
                                          round=rows[1]["round"], third_place=True)
+                    bronze["sources"] = tuple((row["pair_id"], "loser") for row in semifinals)
                     return rows[1]["status"] in _SETTLED and bronze["status"] in _SETTLED
         return rows[1]["status"] in _SETTLED
 
@@ -211,11 +215,12 @@ class Phase:
             # Freilose und Aufgaben senden keinen Spieler ins Loser Bracket.
             return loser(row) if row["status"] == "finished" else None
 
-        def lower_match(round_number, sources, seeds):
+        def lower_match(round_number, sources, seeds, outcomes):
             nonlocal number
             ready = all(row["status"] in _SETTLED for row in sources)
             series = self.spec["loser_round_best_of"].get(str(round_number), best_of)
             row = self.result(number, seeds, series, slots_ready=ready, round=round_number, bracket="loser")
+            row["sources"] = tuple((source["pair_id"], outcome) for source, outcome in zip(sources, outcomes, strict=True))
             if ready and seeds == (None, None):
                 row["status"] = "bye"
             number += 1
@@ -228,14 +233,15 @@ class Phase:
             sources = [winners[i] for i in range(width, width * 2)] if round_number == 1 else lower
             get_seed = drop if round_number == 1 else lambda row: row["winner"]
             pairs = zip(sources[::2], sources[1::2], strict=True)
-            lower = [lower_match(round_number, (a, b), (get_seed(a), get_seed(b))) for a, b in pairs]
+            outcomes = ("loser", "loser") if round_number == 1 else ("winner", "winner")
+            lower = [lower_match(round_number, (a, b), (get_seed(a), get_seed(b)), outcomes) for a, b in pairs]
             width //= 2
             round_number += 1
             next_upper = [winners[i] for i in range(width, width * 2)]
             if width > 1:
                 # Benachbarte Absteiger tauschen die Pfade, damit sie ihre bisherigen Gegner meiden.
                 next_upper = [next_upper[i ^ 1] for i in range(width)]
-            lower = [lower_match(round_number, (a, b), (a["winner"], drop(b)))
+            lower = [lower_match(round_number, (a, b), (a["winner"], drop(b)), ("winner", "loser"))
                      for a, b in zip(lower, next_upper, strict=True)]
             round_number += 1
 
@@ -244,6 +250,8 @@ class Phase:
         final = self.result(_GRAND_FINAL, (upper_final["winner"], challenger),
                             self.spec.get("final_best_of", best_of), round=1, bracket="final",
                             slots_ready=all(row["status"] in _SETTLED for row in (upper_final, lower_final)))
+        final["sources"] = ((upper_final["pair_id"], "winner"),
+                            (lower_final["pair_id"], "winner" if lower else "loser"))
         self.winner = final["winner"]
         return final["status"] in _SETTLED
 

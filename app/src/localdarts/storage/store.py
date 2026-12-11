@@ -138,6 +138,7 @@ _INSERT ="INSERT INTO events (match_id, seq, type, at, command_id, data_json) VA
 _FINISHED_MATCH_PREFIX = "match_finished:"
 _DIAGNOSTIC_CAPTURES = "setting:diagnostic_captures"
 TOURNAMENT_TEMPLATE_PREFIX = "setting:tournament_template:"
+HIDDEN_TOURNAMENT_PREFIX = "setting:hidden_tournament:"
 DIAGNOSTIC_CAPTURE_BINDING = "diagnostic_capture_binding"
 _SAVE_META = (
     "INSERT INTO schema_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
@@ -792,8 +793,20 @@ class EventStore:
     def create_tournament(self, slots, rules: dict, seed: int | None, at: float, **options) -> str:
         return self._transaction(lambda conn: tournaments.create(conn, slots, rules, seed, at, **options))
 
-    def tournament_ids(self) -> tuple[str, ...]:
-        return tuple(row[0] for row in self._read("SELECT tournament_id FROM tournaments ORDER BY rowid DESC"))
+    def tournament_ids(self, *, include_hidden: bool = True) -> tuple[str, ...]:
+        if include_hidden:
+            rows = self._read("SELECT tournament_id FROM tournaments ORDER BY rowid DESC")
+        else:
+            rows = self._read(
+                "SELECT tournament_id FROM tournaments WHERE NOT EXISTS ("
+                "SELECT 1 FROM schema_meta WHERE key=? || tournament_id AND value='true') ORDER BY rowid DESC",
+                (HIDDEN_TOURNAMENT_PREFIX,),
+            )
+        return tuple(row[0] for row in rows)
+
+    def hide_tournament(self, tournament_id: str) -> None:
+        key = HIDDEN_TOURNAMENT_PREFIX + tournament_id
+        self._transaction(lambda conn: conn.execute(_SAVE_META, (key, "true")))
 
     def tournament_setup(self, tournament_id: str) -> dict | None:
         return tournaments.get(self._read, tournament_id)

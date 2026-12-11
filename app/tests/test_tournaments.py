@@ -381,13 +381,42 @@ def test_backup_detects_tournament_only_changes_and_restores_bracket(tmp_path, c
         assert client.post(f"{ROOT}/{tournament['tournament_id']}/abort", headers=SAME, json={}).status_code == 200
         assert changed_since_backup(db, before_abort.path, {})
         expected = detail(client, tournament)
+        before_hide = create_backup(db, tmp_path / "before-hide", now=now)
+        assert not changed_since_backup(db, before_hide.path, {})
+        assert client.post(f"{ROOT}/{tournament['tournament_id']}/hide", headers=SAME, json={}).status_code == 204
+        assert changed_since_backup(db, before_hide.path, {})
         saved = create_backup(db, tmp_path / "backups", now=now)
         assert verify_backup(saved.path).ok
     restored = tmp_path / "restored"
     restore_backup(saved.path, restored)
     with make_client(make_app(restored, clock)) as client:
+        assert client.get(ROOT).json()["tournaments"] == []
         assert detail(client, tournament) == expected
         assert get_state(client, mid)["winner"] == "Spieler 1"
+
+
+def test_only_closed_tournaments_can_be_hidden_and_played_data_stays_intact(client):
+    pids = [profile(client, name)["profile_id"] for name in ("Anna", "Ben")]
+    tournament = create(client, participants=[{"profile_id": pid} for pid in pids] + lineup()[2:])
+    tid = tournament["tournament_id"]
+    hide_url = f"{ROOT}/{tid}/hide"
+    assert client.post(f"{ROOT}/unbekannt/hide", headers=SAME, json={}).status_code == 404
+    assert client.post(hide_url, headers=SAME, json={}).status_code == 409
+    for _ in range(3):
+        mid = start(client, tournament)
+        finish(client, mid, FINISH_VISITS)
+    closed = detail(client, tournament)
+    assert closed["status"] == "finished"
+    stats_url = f"/api/profiles/{pids[0]}/stats"
+    stats = client.get(stats_url).json()
+    assert stats["matches"] > 0 and "elo" in stats
+    assert client.post(hide_url, headers=SAME, json={}).status_code == 204
+    assert client.post(hide_url, headers=SAME, json={}).status_code == 204
+    assert client.get(ROOT).json()["tournaments"] == []
+    assert client.get(f"{ROOT}/by-match/{mid}").json()["tournament_id"] == tid
+    assert detail(client, tournament) == closed
+    assert client.get(stats_url).json() == stats
+    assert tid in client.app.state.matches.store.tournament_ids()
 
 
 def test_backup_rejects_partie_link_with_other_players(tmp_path, clock):
