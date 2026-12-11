@@ -3,6 +3,7 @@ import { openBullOff } from "./bull-off-ui.js";
 import { moveEntry, syncOrder } from "./start-order.js";
 import { createProfileStatsUI } from "./profile_stats_ui.js";
 import { modeLabel } from "./modes/index.js";
+import { readSetup, writeSetup } from "./setup-storage.js";
 import {
   legacySummary, readLegacyRules, writeLegacyRules, parseStartScore, startScoreOverrides,
   START_SCORES, START_SCORE_MIN, START_SCORE_MAX, START_SCORE_ERROR,
@@ -188,6 +189,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   let modesRequest = null;
   let teamNames = TEAM_KEYS.map((key) => `Team ${key}`);
   const orderMethods = new Map();
+  let serverStartId = null;
   let manualOrder = [];
   let bullOff = null;
   let pendingCameraSetup = null;
@@ -304,8 +306,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   function orderMethod() {
     const version = orderMode();
     if (!orderMethods.has(version)) {
-      let stored;
-      try { stored = localStorage.getItem(orderKey(version)); } catch {}
+      const stored = readSetup(orderKey(version), serverStartId);
       orderMethods.set(version, stored === "manual" || stored === "bull" ? stored : "added");
     }
     return orderMethods.get(version);
@@ -946,7 +947,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     orderChoice.addEventListener("change", () => {
       const version = orderMode();
       orderMethods.set(version, orderChoice.value);
-      try { localStorage.setItem(orderKey(version), orderChoice.value); } catch {}
+      writeSetup(orderKey(version), serverStartId, orderChoice.value);
       syncOrderChoices();
     });
     syncSegments(orderChoice);
@@ -1026,11 +1027,22 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   }
 
   async function refreshStart() {
-    const [loaded, last] = await Promise.all([
+    const [loaded, setup] = await Promise.all([
       loadCatalog(),
-      api("GET", "/api/match-setup/last").catch(() => null),
+      api("GET", "/api/match-setup").catch(() => null),
     ]);
-    const config = last?.code === 200 && last.data?.players?.length ? last.data : null;
+    if (setup?.code === 200 && serverStartId !== setup.data.server_start_id) {
+      const restarted = serverStartId !== null;
+      serverStartId = setup.data.server_start_id;
+      orderMethods.clear();
+      if (restarted) {
+        startForm.reset();
+        manualOrder = [];
+        bullOff = null;
+        applyLast({ players: [], rules_version: defaultMode });
+      }
+    }
+    const config = setup?.code === 200 ? setup.data.last_config : null;
     $("last-setup").hidden = !config;
     $("start-play").classList.toggle("primary", !config);
     const mode = config && modeFor(config.rules_version);
