@@ -31,10 +31,18 @@ test("Adressen: Hash ↔ Seite, unbekannte Adressen landen auf Start", () => {
   assert.equal(routeHash("start"), "#/start");
 });
 
-test("Elternseite für direkt aufgerufene Adressen", () => {
-  assert.equal(parentRoute(parseRoute("#/profile/p1")), "#/profile");
-  assert.equal(parentRoute(parseRoute("#/system/beenden")), "#/system");
-  assert.equal(parentRoute(parseRoute("#/setup/x01")), "#/start");
+test("Elternseiten aller Routen und Herkunft der System-Reiter", () => {
+  for (const [hash, parent] of [
+    ["#/setup/x01", "#/start"], ["#/spiel/m1", "#/start"], ["#/spiel/m1/v0001", "#/sieg/m1"],
+    ["#/sieg/m1", "#/start"], ["#/profile", "#/start"], ["#/profile/p1", "#/profile"],
+    ["#/turnier", "#/start"], ["#/turnier/neu", "#/turnier"], ["#/turnier/t1", "#/turnier"],
+    ["#/system", "#/start"], ["#/system/service/m1", "#/system/service"],
+  ]) assert.equal(parentRoute(parseRoute(hash)), parent, hash);
+  for (const tab of ["sicherungen", "kameras", "kalibrierung", "service", "beenden"]) {
+    assert.equal(parentRoute(parseRoute(`#/system/${tab}`)), "#/start");
+    assert.equal(parentRoute(parseRoute(`#/system/${tab}`), "#/spiel/m1"), "#/spiel/m1");
+    assert.equal(parentRoute(parseRoute(`#/system/${tab}/m1`), "#/spiel/m1"), `#/system/${tab}`);
+  }
 });
 
 test("Katalog: Kategorien in fester Reihenfolge, Ausbullen ausgeblendet", () => {

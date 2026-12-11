@@ -46,6 +46,43 @@ def test_system_menus_do_not_add_history_entries(page, server):
         page.wait(f"location.hash === '#/system/{tab}'", f"Reiter {tab} offen")
     page.js("history.back()")
     page.wait(f"location.hash === '#/spiel/{mid}' && !!document.querySelector('#g-board')", "Zurück führt direkt ins Spiel")
+    page.js("history.forward()")
+    page.wait("location.hash === '#/system/beenden' && !!document.querySelector('.tabs')")
+    page.click("[data-act=back]")
+    page.wait(f"location.hash === '#/spiel/{mid}' && !!document.querySelector('#g-board')")
+    page.click("#g-menu")
+    page.click("#g-menu-box [data-g=service]")
+    page.wait(f"location.hash === '#/system/service/{mid}' && !!document.querySelector('.tabs')")
+    page.click("[data-act=back]")
+    page.wait("location.hash === '#/system/service' && !!document.querySelector('.tabs')")
+    page.click("[data-act=back]")
+    page.wait(f"location.hash === '#/spiel/{mid}' && !!document.querySelector('#g-board')")
+    page.click("#g [data-act=back]")
+    page.wait("location.hash === '#/start' && !!document.querySelector('[data-mode=x01]')")
+    no_errors(page)
+
+
+@pytest.mark.parametrize(("version", "name"), [("x01-v1", "Regeln"), ("cricket-hidden-v1", "Cricket Hidden")])
+def test_rules_open_directly_from_game(page, server, version, name):
+    mid = create(server, version)
+    open_neu(page, server, f"#/spiel/{mid}")
+    page.wait("document.querySelector('[data-g=rules]')?.disabled === false")
+    assert page.js("document.querySelector('[data-g=rules]').textContent") == "?"
+    page.js("document.querySelector('[data-g=rules]').focus()")
+    page.click("[data-g=rules]")
+    page.wait("document.querySelector('#dlg').open")
+    assert name in page.js("document.querySelector('#dlg-t').textContent")
+    assert page.js("!!document.querySelector('#dlg .rules h3')")
+    page.click("#dlg-no")
+    assert page.js("document.activeElement.dataset.g") == "rules"
+    no_errors(page)
+
+
+def test_cricket_random_and_hidden_have_distinct_short_rules(page, server):
+    open_neu(page, server, "#/setup/cricket-random")
+    page.wait("document.querySelector('#tldr')?.textContent.includes('ab Spielbeginn sichtbar')")
+    page.click("#cricket-variants [data-id=cricket-hidden]")
+    page.wait("document.querySelector('#tldr')?.textContent.includes('verdeckt, bis ein Treffer')")
     no_errors(page)
 
 
@@ -63,6 +100,8 @@ def test_cricket_marks_large_and_dead_number_marked(page, server, count):
         page.wait("!!document.querySelector('.p-marks .mark')", "Marks auf den Karten")
         assert page.js("document.querySelectorAll('.p-marks .mark[data-target=\"20\"].dead').length") == 3
         assert page.js("document.querySelectorAll('.p-marks .mark[data-target=\"19\"].dead').length") == 0
+        assert page.js("document.querySelector('.p-marks .mark[data-target=\"19\"] b').textContent") == ""
+        assert "0 Marks" in page.js("document.querySelector('.p-marks .mark[data-target=\"19\"]').getAttribute('aria-label')")
         assert page.js("parseFloat(getComputedStyle(document.querySelector('.p-marks .mark b')).fontSize)") >= 22
         no_errors(page)
         return
@@ -73,6 +112,8 @@ def test_cricket_marks_large_and_dead_number_marked(page, server, count):
     assert page.js(f"{row20}.cells[0].textContent.includes('tot')")
     assert page.js(f"{row20}.cells[1].getAttribute('aria-label')") == "geschlossen, tot"
     assert not page.js(f"{row19}.classList.contains('dead')")
+    assert page.js(f"{row19}.cells[1].textContent") == ""
+    assert page.js(f"{row19}.cells[1].getAttribute('aria-label')") == "0 Marks"
     assert page.js("[...document.querySelectorAll('#g-cricket tbody tr.dead')].map((r) => r.dataset.dead)") == ["true"]
     # Marks deutlich größer als bisher (.85rem ≈ 14 px)
     assert page.js(f"parseFloat(getComputedStyle({row19}.cells[1]).fontSize)") >= 24

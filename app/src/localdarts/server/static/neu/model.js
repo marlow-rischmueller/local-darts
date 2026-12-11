@@ -21,11 +21,14 @@ export function routeHash(page, id = null, sub = null) {
     .map((x) => encodeURIComponent(String(x))).join("/")}`;
 }
 
-// Logische Elternseite, wenn es keine vorige Seite in dieser Sitzung gibt (z. B. direkt aufgerufene Adresse).
-export function parentRoute(route) {
+export function parentRoute(route, systemOrigin = null) {
   if (route.page === "profile" && route.id) return routeHash("profile");
-  if (route.page === "system" && route.id) return routeHash("system");
   if (route.page === "turnier" && route.id) return routeHash("turnier");
+  if (route.page === "spiel" && route.sub) return routeHash("sieg", route.id);
+  if (route.page === "system") {
+    if (route.sub) return routeHash("system", systemTab(route.id));
+    if (parseRoute(systemOrigin).page === "spiel") return systemOrigin;
+  }
   return routeHash("start");
 }
 
@@ -470,11 +473,11 @@ export function cricketMarks(detail) {
   return out;
 }
 
-// Symbol nach Cricket-Konvention: 0 –, 1 /, 2 X, 3+ ⊗ (geschlossen); Text für Screenreader.
+// Cricket: 0 bleibt leer, 1 /, 2 X, 3+ ⊗ (geschlossen); Text für Screenreader.
 export function markSymbol(marks) {
   if (marks === null) return { sym: "?", text: "verdeckt" };
   if (marks >= 3) return { sym: "⊗", text: "geschlossen" };
-  return { sym: ["–", "/", "X"][marks], text: `${marks} ${marks === 1 ? "Mark" : "Marks"}` };
+  return { sym: ["", "/", "X"][marks], text: `${marks} ${marks === 1 ? "Mark" : "Marks"}` };
 }
 
 // Cricket (U6): Zahl, die alle Spieler geschlossen haben – dort kann niemand mehr punkten („tot“). Verdeckte Zahlen nie.
