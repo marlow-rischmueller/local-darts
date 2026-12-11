@@ -226,7 +226,7 @@ def test_end_stats_heatmap_and_times(page, server):
     open_neu(page, server, f"#/sieg/{mid}")
     page.wait("!!document.querySelector('#endstats')", "Statistikblock")
     assert "Spieldauer" in page.js("document.querySelector('#win-duration').textContent")
-    page.js("document.querySelector('#endstats').open = true")
+    assert page.js("document.querySelector('#endstats').open")
     assert page.js("document.querySelectorAll('.heatmap').length") == 2
     anna = page.js("document.querySelector('[data-heat=Anna] svg').querySelectorAll('.heat-dot').length")
     assert anna == 6
