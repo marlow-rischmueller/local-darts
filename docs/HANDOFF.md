@@ -798,3 +798,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 11.12. HW4-N 1 gemergt `b258fa2` (Codex `01a2666e`; Manager-Diff + Node 648/648, Bridge/Cricket/Modi 527, Firefox 46 grün). Restrisiko: zwei Touch-Fälle
   nicht automatisierbar (Firefox ohne `pointer: coarse`). Worktree hw4a entfernt. Start Paket 2 (Worktree hw4b, `feature/hw4n-2`, Prompt `hw4n2-impl-1.md`).
   Nutzer lädt weitere Windows-Stimmen (Sprachausgabe) nach.
+- 11.12. HW4-N 2 gemergt `ee6f75f` (Codex `01a2667e`; `/api/match-setup` mit Server-Start-ID, „Kein Limit“ für Cricket ohne neue Regelversion).
+  Manager: veralteten Turniertest an HW4-N 1 angeglichen (Zurück → Turnierliste, `cd60a2c`). Node 650, Server/Modi 804, Firefox+Alt-UI 91 grün.
+  Start Paket 3 (kritisch; Worktree hw4c, `feature/hw4n-3`, Codex Sol high, Prompt `hw4n3-impl-1.md`, Log `.local/hw4n/p3-impl.log`); danach Review in frischer Session.
