@@ -1064,3 +1064,9 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - Übernommen: Bridge-Test Aufnahmeschutz + `trigger=entnahme`; beide Kipp-Szenarien als `xfail(strict=True)` dokumentiert.
 - Verworfen: Korrektur in `machine.py`; Branch `feature/hw4n-3` bleibt ungemergt (Löschen nur erzwungen möglich). Wiedervorlage nur mit
   zusätzlichem Merkmal (z. B. Schaft-/Flight-Form im Surround) oder Boardbeobachtung.
+
+## E-156 Codex-Modell und Effort dynamisch (11.12.2026, Nutzer)
+- Ergänzt E-138/E-100: Der Manager wählt je Auftrag aus **Luna, Terra, Sol** (jeweils neueste Version; Stand 11.12.: `gpt-6-luna`,
+  `gpt-6.1-terra`, `gpt-6.2-sol`) und Effort **low, medium, high** nach Aufgabe und Risiko. Höhere Stufen (xhigh/max/ultra) und andere
+  Modelle (Astra u. a.) nicht freigegeben. Übrige Regeln (eine Session, max. zwei Reviews, getrennte Review-Session) unverändert.
+- Wahl und Ergebnis kurz in `.local/codex-effizienz.md` festhalten (begleitende Effizienzbeobachtung des Nutzers, keine Benchmarks).
