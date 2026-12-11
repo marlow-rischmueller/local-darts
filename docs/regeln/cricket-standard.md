@@ -12,7 +12,7 @@ Regelversion `cricket-standard-v1`. Freigegeben durch den Nutzer am 02.12.2026 (
 ## Spielende und Korrektur
 
 - Wer alle Ziele geschlossen und mindestens so viele Punkte wie jeder Gegner hat, sperrt mit dem entscheidenden Dart die Aufnahme und gewinnt mit ihrer Bestätigung. Wer beim Schließen aller Ziele zurückliegt, spielt weiter.
-- Das Rundenlimit beträgt standardmäßig 20. Zulässig sind 5 bis 50 vollständige Runden mit je einer Aufnahme pro Spieler. Nach der letzten bestätigten Aufnahme gewinnt die höchste Punktzahl, bei Gleichstand die höhere Summe der Marks. Bleibt Gleichstand, endet das Spiel unentschieden.
+- Das Rundenlimit beträgt standardmäßig 20. Zulässig sind 5 bis 50 vollständige Runden mit je einer Aufnahme pro Spieler. Mit „Kein Limit“ endet die Partie nur durch die Siegbedingung. Bei einem Limit gilt: Nach der letzten bestätigten Aufnahme gewinnt die höchste Punktzahl, bei Gleichstand die höhere Summe der Marks. Bleibt Gleichstand, endet das Spiel unentschieden.
 - Eine Feldkorrektur berechnet die Wertung der späteren Darts neu. Auch nach Ende kann sie die letzte Aufnahme zur erneuten Bestätigung öffnen. Fällt ein Sieg durch die Korrektur in eine frühere, bereits bestätigte Aufnahme, werden spätere Darts ab dem Siegtreffer entwertet. Alle Aufnahmen mitsamt Spielerzuordnung und Reihenfolge bleiben erhalten. Nach einem Serverneustart gilt die bestehende Einschränkung für bereits beendete Spiele.
 
 ## Beispiele

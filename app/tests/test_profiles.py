@@ -139,6 +139,8 @@ def test_profile_writes_use_existing_security_middleware(client, method, path, b
 def test_two_profiles_guest_resume_and_rename_keep_historical_names(tmp_path, clock):
     with make_client(make_app(tmp_path, clock)) as first:
         assert first.get("/api/match-setup/last").status_code == 404
+        scope = first.get("/api/match-setup").json()
+        assert scope["last_config"] is None
         anna = profile(first, "Anna")["profile_id"]
         ben = profile(first, "Ben")["profile_id"]
         players = ["Anna", "Gast", "Ben"]
@@ -153,13 +155,19 @@ def test_two_profiles_guest_resume_and_rename_keep_historical_names(tmp_path, cl
         config = first.get(f"/api/matches/{mid}/config").json()
         assert config["players"] == players and config["profiles"] == assignment
         assert first.get("/api/match-setup/last").json() == config
+        assert first.get("/api/match-setup").json() == {**scope, "last_config": config}
 
     with make_client(make_app(tmp_path, clock)) as second:
+        assert second.get("/api/match-setup/last").status_code == 404
+        restarted = second.get("/api/match-setup").json()
+        assert restarted["server_start_id"] != scope["server_start_id"]
+        assert restarted["last_config"] is None
         assert get_state(second, mid) == state
         resumed = ok(second.post(f"/api/matches/{mid}/resume", json={}, headers=SAME))
         assert resumed["mode"] == "RECOVERY_PRUEFUNG"
         for key in ("current_player", "scores", "darts", "legs", "sets"):
             assert resumed[key] == state[key]
+        assert second.get("/api/match-setup/last").status_code == 404
         assert patch(second, anna, name="Annika").status_code == 200
         assert second.get(f"/api/matches/{mid}/config").json() == config
         assert second.get(f"/api/matches/{mid}/report").json()["events"][0] == report["events"][0]
