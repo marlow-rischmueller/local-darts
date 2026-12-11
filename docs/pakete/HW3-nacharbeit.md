@@ -57,4 +57,4 @@ Ereignisse in `localdarts.db` und Worker-Protokoll `captures/2026-12-06T181806�
 
 ## Reihenfolge
 1. H2 seriell (klein) → 2. H3 → 3. H4 → 4. H1 (größter Umfang, Replay) → 5. U2+U3 (Korrektur) → 6. U1, U4, U5, U6 → 7. HW4 (Rest C, E, F + Wiederholung H1–H4).
-Merge nach `main` erst nach HW4 ohne kritischen Befund; bis dahin nur Feature-Branch pushen (nach Nutzerfreigabe).
+`main` wurde am 10.12. auf Nutzerentscheidung bereits vor HW4 veröffentlicht (E-152).
