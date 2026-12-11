@@ -786,3 +786,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Testblatt `docs/pakete/HW4-testsitzung.md`, Checkliste `.local/hw4/checkliste.html` (28 Punkte, Erzeuger `build.py` daneben), Snapshot
   `LocalDartsData\snapshots\live501-app-vor-hw4-2026-12-11` + `.sha256` (274 Dateien, DB integrity ok). App+Node auf `d6c0e5c` grün: App 3708/7 Skip/0 rot (18:15 min), Node 647/647 (`.local/verify-hw4/`)
   (Vision nicht wiederholt: Code seit `382d1ce` unverändert). Kamera erst nach „HW4 bereit“. N1-Echtlauf auf Z: war bereits in HW3 erfolgreich (D1).
+- 11.12. 17:58 Nutzer: **HW4 bereit** (Lichtring an, Darts bereit) – Kamerazugriff freigegeben. `git fetch`: GitHub hat nichts Neueres (`main` = `origin/main` =
+  `d6c0e5c`, lokal 2 Doku-Commits voraus). Port 8765 frei, keine eigenen Testläufe. README auf `main` ist bewusst für Portfolio/CV angepasst → nicht ohne
+  Auftrag ändern. Offene Punkte (H1-Rest, Piper, PRIV-002, Driftanzeige, CAL-006, Board-Überlagerung, TASKS/Abdeckung veraltet) in den HW4-Bericht aufnehmen.
