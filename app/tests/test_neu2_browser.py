@@ -291,8 +291,7 @@ def test_tournament_create_play_and_abort(page, server):
     page.click("#dlg-ok")
     page.wait("document.querySelector('.tbanner')?.textContent.includes('abgebrochen')", "Turnier abgebrochen")
     assert call(server, "GET", f"/api/tournaments/{tid}")["status"] == "aborted"
-    page.click("[data-act=back]")  # Zurück = vorige Seite (Siegseite der Partie)
-    page.wait(f"location.hash === '#/sieg/{mid}'", "zurück zur Siegseite")
-    page.js("location.hash = '#/turnier'")
+    page.click("[data-act=back]")  # HW4-N 1: Zurück = eine Ebene nach oben (Turnierliste), unabhängig vom Verlauf
+    page.wait("location.hash === '#/turnier'", "zurück zur Turnierliste")
     page.wait("document.querySelectorAll('.tlist li').length === 1 && document.querySelector('.tlist .tag').textContent === 'Abgebrochen'", "Liste mit Turnier")
     no_errors(page)

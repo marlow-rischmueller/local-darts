@@ -3,6 +3,7 @@ import { openBullOff } from "./bull-off-ui.js";
 import { moveEntry, syncOrder } from "./start-order.js";
 import { createProfileStatsUI } from "./profile_stats_ui.js";
 import { modeLabel } from "./modes/index.js";
+import { readSetup, writeSetup } from "./setup-storage.js";
 import {
   legacySummary, readLegacyRules, writeLegacyRules, parseStartScore, startScoreOverrides,
   START_SCORES, START_SCORE_MIN, START_SCORE_MAX, START_SCORE_ERROR,
@@ -81,6 +82,7 @@ export function readRules(form) {
     rules_version: version,
     ...Object.fromEntries(current.controls.map(({ spec, input }) => [
       spec.name, spec.name === "start_score" ? parseStartScore(input.value)
+        : spec.none_label && input.value === "" ? null
         : spec.type === "integer" ? Number(input.value) : input.value,
     ])),
   };
@@ -136,7 +138,8 @@ export function buildModeRules(form, prefix, container, modes, defaultMode, el) 
         const maximum = spec.form_maximum ?? spec.maximum;
         if (maximum != null) input.max = maximum;
         if (spec.type === "integer") input.inputMode = "numeric";
-        input.required = true;
+        input.required = !spec.none_label;
+        if (spec.none_label) input.placeholder = spec.none_label;
       }
       input.value = spec.default;
       label.append(input);
@@ -186,6 +189,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   let modesRequest = null;
   let teamNames = TEAM_KEYS.map((key) => `Team ${key}`);
   const orderMethods = new Map();
+  let serverStartId = null;
   let manualOrder = [];
   let bullOff = null;
   let pendingCameraSetup = null;
@@ -302,8 +306,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   function orderMethod() {
     const version = orderMode();
     if (!orderMethods.has(version)) {
-      let stored;
-      try { stored = localStorage.getItem(orderKey(version)); } catch {}
+      const stored = readSetup(orderKey(version), serverStartId);
       orderMethods.set(version, stored === "manual" || stored === "bull" ? stored : "added");
     }
     return orderMethods.get(version);
@@ -325,7 +328,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     const version = groups.has(rules.rules_version) ? rules.rules_version : defaultMode;
     field(form, "rules_version").value = version;
     for (const { spec, input } of groups.get(version).controls) {
-      input.value = rules[spec.name] ?? spec.default;
+      input.value = spec.none_label && rules[spec.name] === null ? "" : rules[spec.name] ?? spec.default;
       syncSegments(input);
     }
     syncRuleOptions(form);
@@ -944,7 +947,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     orderChoice.addEventListener("change", () => {
       const version = orderMode();
       orderMethods.set(version, orderChoice.value);
-      try { localStorage.setItem(orderKey(version), orderChoice.value); } catch {}
+      writeSetup(orderKey(version), serverStartId, orderChoice.value);
       syncOrderChoices();
     });
     syncSegments(orderChoice);
@@ -1024,16 +1027,28 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   }
 
   async function refreshStart() {
-    const [loaded, last] = await Promise.all([
+    const [loaded, setup] = await Promise.all([
       loadCatalog(),
-      api("GET", "/api/match-setup/last").catch(() => null),
+      api("GET", "/api/match-setup").catch(() => null),
     ]);
-    const config = last?.code === 200 && last.data?.players?.length ? last.data : null;
+    if (setup?.code === 200 && serverStartId !== setup.data.server_start_id) {
+      const restarted = serverStartId !== null;
+      serverStartId = setup.data.server_start_id;
+      orderMethods.clear();
+      if (restarted) {
+        startForm.reset();
+        manualOrder = [];
+        bullOff = null;
+        applyLast({ players: [], rules_version: defaultMode });
+      }
+    }
+    const config = setup?.code === 200 ? setup.data.last_config : null;
     $("last-setup").hidden = !config;
     $("start-play").classList.toggle("primary", !config);
     const mode = config && modeFor(config.rules_version);
     const parts = mode?.summary.map((name) => {
       const spec = mode.fields.find((field) => field.name === name);
+      if (spec.none_label && config[name] === null) return spec.none_label;
       const value = config[name] ?? spec.default;
       if (name === "start_score") return config.start_scores ? "Handicap" : String(value);
       return spec.choices?.find((choice) => choice.value === value)?.label ?? `${value} ${spec.label}`;

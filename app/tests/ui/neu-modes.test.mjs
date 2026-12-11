@@ -4,9 +4,22 @@ import assert from "node:assert/strict";
 import {
   bullStart, bullMethod, bullHit, bullDistance, bullRepeat, bullNextHit, bullRemaining, applyBullOrder,
   cricketMarks, markSymbol, finalRows, teamsFor, teamName, teamNameProblem, matchBody, teamNamesFromConfig, modeSummary,
-  placeFor, entriesFromConfig, GHOST_LEGS,
+  placeFor, entriesFromConfig, GHOST_LEGS, repeatBody,
 } from "../../src/localdarts/server/static/neu/model.js";
 import { rankBullRound } from "../../src/localdarts/server/static/bull-off.js";
+
+test("Cricket ohne Limit bleibt beim Spielstart, bei der Wiederholung und in der Zusammenfassung erhalten", () => {
+  const mode = {
+    name: "Cricket Standard", rules_version: "cricket-standard-v1", summary: ["rounds"],
+    fields: [{ name: "rounds", label: "Rundenlimit", default: 20, type: "integer", none_label: "Kein Limit" }],
+  };
+  const config = { players: ["A", "B"], rounds: null };
+  assert.equal(matchBody(mode, { rounds: null }, []).rounds, null);
+  assert.equal(matchBody(mode, {}, []).rounds, 20);
+  assert.equal(repeatBody(mode, config).rounds, null);
+  assert.equal(modeSummary(mode, config), "Kein Limit");
+  assert.equal(modeSummary(mode, { rounds: 5 }), "5 Rundenlimit");
+});
 
 test("Ausbullen nach Treffer: Reihenfolge nach Rang, Gleichstand an der Spitze wird nur unter den Führenden wiederholt", () => {
   let s = bullMethod(bullStart([0, 1, 2]), "hit");

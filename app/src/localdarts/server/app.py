@@ -130,6 +130,7 @@ class Matches:
         self.hub = hub
         self.clock = clock
         self._sessions: dict[str, GameSession] = {}
+        self._last_setup: dict | None = None
         self._bot_match_id: str | None = None
         self.exports = exports
         self._lock = threading.RLock()
@@ -161,6 +162,10 @@ class Matches:
         with self._lock:
             self.view(match_id)  # Unknown match returns 404.
             return self.store.load_events(match_id)[0].to_dict()["data"]
+
+    def last_setup(self) -> dict | None:
+        with self._lock:
+            return self._last_setup
 
     def _stored(self, match_id: str) -> MatchView | None:
         try:
@@ -269,6 +274,8 @@ class Matches:
                 session = GameSession.start(self.store, config, self.clock(), tournament_match=tournament_match,
                                             test_mode=test_mode)
             self._sessions[match_id] = session
+            if config.rules_version != BULL_OFF:
+                self._last_setup = config.to_data()
             self._bot_match_id = match_id if config.bots else None
             self.exports.request(match_id)
             return session.state()
@@ -557,6 +564,7 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     exports = Exports(store, clock, settings.data_dir / "reports", settings.data_dir / EXPORT_DIR,
                       camera_assignment=camera_assignment)
     matches = Matches(store, Hub(), clock, exports)
+    server_start_id = uuid4().hex
     confirmations = Confirmations(store, clock, lambda match_id: exports.request(match_id, report_changed=False))
 
     def capture_mode(match_id: str, visit_id: str, previous: str | None) -> str:
@@ -768,12 +776,17 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def game_modes() -> dict:
         return {"default": DEFAULT_MODE, "modes": [spec.describe() for spec in all_modes()]}
 
+    @app.get("/api/match-setup")
+    def match_setup() -> JSONResponse:
+        return JSONResponse({"server_start_id": server_start_id, "last_config": matches.last_setup()},
+                            headers={"Cache-Control": "no-store"})
+
     @app.get("/api/match-setup/last")
-    def last_match_config() -> dict:
-        config = store.latest_match_config()
+    def last_match_config() -> JSONResponse:
+        config = matches.last_setup()
         if config is None:
-            raise HTTPException(404, "match_not_found")
-        return config
+            return JSONResponse({"detail": "match_not_found"}, 404, headers={"Cache-Control": "no-store"})
+        return JSONResponse(config, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/profiles")
     def list_profiles(include_archived: bool = False) -> dict:
