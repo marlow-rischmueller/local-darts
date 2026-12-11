@@ -793,3 +793,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   `2026-12-11_180847` aktiv (Rückweg `2026-12-02_172728`). Am Board weiter nicht belegt: H1-Automatikversuch (nie ausgelöst), D25, Elo-/Handicap-Verlauf.
   17 Befunde/Wünsche K1–K17: Rohnotizen `.local/hw4/feedback.md`, Bericht `.local/berichte/HW4-Bericht-2026-12-11.html` (Paketvorschlag 1–8, Turnierbaum A/B).
   Live-Server über `/api/shutdown` beendet und Firefox geschlossen (Nutzerauftrag), DB integrity ok. **Wartet auf Besprechung mit dem Nutzer**, danach HW4-N per Codex.
+- 11.12. Nutzer: Besprechung erledigt, **HW4-N freigegeben (E-154)**. Spezifikation `docs/pakete/HW4-nacharbeit.md`. Start Paket 1 per Codex (Sol medium)
+  im Worktree `.local/worktrees/hw4a` (`feature/hw4n-1`), Prompt `.local/prompts/hw4n1-impl-1.md`, Ausgabe `.local/hw4n/`.
