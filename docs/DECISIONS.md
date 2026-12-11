@@ -1039,3 +1039,11 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - `main` per Fast-Forward auf `d6c0e5c` gebracht und gepusht. Das GitHub-Repo ist öffentlich und dient als Referenz für Bewerbungen und CV.
 - Ersetzt die Regel „`main` erst nach HW4“ (E-149, `HW3-nacharbeit.md`). Die HW3-Korrekturen sind bis HW4 nur durch Tests/Replay belegt.
 - Folge: Alles Gepushte ist öffentlich. Keine Personendaten, Kamerabilder oder Maschinenkonfiguration committen. Weitere Pushes nur auf Nutzerauftrag.
+
+## E-153 HW4 bestanden; Festlegungen des Nutzers aus HW4 (11.12.2026)
+- HW4 (AKTUELLE_HARDWARE, Code `d6c0e5c`): H1–H4 am Board ohne Wiederauftreten, kein kritischer Befund. Während HW4 bewusst keine Codeänderung.
+- **Festgelegt:** Systemcheck der Startseite aktualisiert sich selbst, in beide Richtungen. App-Zurück führt auf allen Seiten eine Ebene nach oben, nicht
+  wie Browser-Zurück. Ergebnisseite zeigt die Statistik ausgeklappt. Cricket: 0 Treffer = leeres Feld. Rundenlimit mit „Kein Limit“. Setup-Werte nur gemerkt,
+  solange der Server läuft. Regeln im Spiel direkt erreichbar. Turnierbaum mit Spielkürzeln, Herkunft („Sieger VF2“) und abschaltbaren Linien. Turniere löschbar.
+- **Regel für Hardwaretests:** Auf die Checkliste kommt nur, was weder automatisch noch vom Manager prüfbar ist.
+- **Offen (Besprechung HW4-Bericht):** Paketreihenfolge, Turnierbaum A/B, Partien bei Turnierlöschung behalten, Spielerauswahl nach Neustart, Piper, CAL-006.

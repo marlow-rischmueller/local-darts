@@ -62,3 +62,7 @@ Dauer ca. 1 h 40 min. B und C sind Pflicht, D wichtig, E und F einzeln abbrechba
 ## Auswertung danach (ohne Hardware)
 Ereignisse in `localdarts.db`, Worker-Protokoll `captures/*/events.jsonl` und Serverlog lesen: Kalibrierdauer, Zeit vom Ziehen bis LEER (C1),
 Verhalten nach Neustart (C4/C5), Trefferquote der Kontrollwürfe. Rohaufnahmen nie ändern. Befunde nach Schwere in ein Nacharbeitspaket.
+
+## Ergebnis (11.12.2026, AKTUELLE_HARDWARE)
+Bestanden, kein kritischer Befund. A–E und F1–F3 durchgeführt, F4 ausgelassen; E5/E6 vom Manager geprüft (nur Startwerte, keine gewertete Partie zwischen zwei
+Profilen). Kalibrierung 23,6 s; Kontrollwürfe 6/6; Neustart der Erkennung ~8 s ohne Doppelbuchung. Der H1-Automatikversuch wurde nicht ausgelöst. Festlegungen: E-153.
