@@ -2081,7 +2081,8 @@ function showOverview() {
   $("new-game").focus();
 }
 
-function openSetup(mode) {
+async function openSetup(mode) {
+  await profilesUI.refreshStart();
   $("overview").hidden = true;
   $("setup-resume").append($("resume"));
   $("start").hidden = false;

@@ -72,8 +72,9 @@ def test_v2_copy_migrates_without_rewriting_history_and_all_players_are_guests(t
     with make_client(make_app(tmp_path, clock)) as client:
         assert setup_info(client)["profiles"] == []
         pid = profile(client, "Gast")["profile_id"]
-        latest = client.get("/api/match-setup/last").json()
-        assert latest["players"] == ["Gast"] and "profiles" not in latest
+        assert client.get("/api/match-setup/last").status_code == 404
+        legacy = client.get(f"/api/matches/{fixtures[-1].state().match_id}/config").json()
+        assert legacy["players"] == ["Gast"] and "profiles" not in legacy
         assert client.get(f"/api/profiles/{pid}/stats").json()["matches"] == 0
         assert ok(client.post("/api/matches/legacy-0/resume", json={}, headers=SAME))["scores"] == fixtures[0].state().scores
     with closing(sqlite3.connect(old)) as original:

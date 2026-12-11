@@ -19,6 +19,7 @@ import { renderProfiles } from "./profiles.js";
 import { showHandicapSuggestion } from "./handicap.js";
 import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
+import { readSetup, writeSetup } from "../setup-storage.js";
 import { createSystem } from "./system.js";
 import { createSelftestPoller } from "./selftest.js";
 import { initDisplay } from "./display.js";
@@ -33,6 +34,8 @@ const S = {
   modes: null,          // Katalog aus /api/modes
   profiles: new Map(),  // profile_id → Profil
   setups: new Map(),    // form_id → {entries, values, more}
+  serverStartId: null,
+  lastConfig: null,
   route: null,
   busy: false,
 };
@@ -53,6 +56,18 @@ async function loadModes() {
   if (r.code === 200) S.modes = r.data.modes;
   return S.modes ?? [];
 }
+
+async function loadSetupScope(active) {
+  const { code, data } = await api("GET", "/api/match-setup");
+  if (S.route !== active) return;
+  const startId = code === 200 ? data.server_start_id : null;
+  if (S.serverStartId !== startId) {
+    S.setups.clear();
+    S.serverStartId = startId;
+  }
+  S.lastConfig = code === 200 ? data.last_config : null;
+}
+
 const modeByForm = (form) => (S.modes ?? []).find((m) => m.form_id === form) ?? null;
 const modeByVersion = (version) => (S.modes ?? []).find((m) => m.rules_version === version) ?? null;
 
@@ -102,11 +117,9 @@ async function createMatch(body, notice, { created = null, rematchId = null } = 
 async function renderStart() {
   const route = S.route;
   setHTML(view, `<div class="page">${head("LocalDarts", { back: false })}<p class="dim">Lade …</p></div>`);
-  const [modes, , last, open] = await Promise.all([loadModes(), loadProfiles(),
-    api("GET", "/api/match-setup/last"), api("GET", "/api/matches?unfinished=true")]);
+  const [modes, , open] = await Promise.all([loadModes(), loadProfiles(), api("GET", "/api/matches?unfinished=true")]);
   if (S.route !== route) return;
   const running = open.code === 200 ? open.data.matches : [];
-  const config = last.code === 200 && last.data?.players?.length ? last.data : null;
   let hero = "";
   if (running.length) {
     // Mehrere offene Spiele (z. B. nach Absturz): jedes einzeln fortsetzbar, wie bisherige Oberfläche.
@@ -127,7 +140,6 @@ async function renderStart() {
     <section class="cat" aria-labelledby="cat-turnier" data-category="turnier"><header><h2 id="cat-turnier">Turnier</h2></header><div class="tiles">
       <a class="card tile" href="${routeHash("turnier")}" data-mode="turnier"><b>Turnier</b></a></div></section>
     ${modes.length ? "" : '<p class="notice">Spielmodi konnten nicht geladen werden.</p>'}</div>`);
-  S.lastConfig = config;
   selftest.start($("#systemcheck", view));
 }
 
@@ -141,7 +153,7 @@ async function resumeMatch(id) {
 function setupFor(mode) {
   let setup = S.setups.get(mode.form_id);
   if (!setup) {
-    const saved = storage.get(`localdarts.neu.setup.${mode.form_id}`);
+    const saved = readSetup(`localdarts.neu.setup.${mode.form_id}`, S.serverStartId);
     const last = S.lastConfig ? entriesFromConfig(S.lastConfig) : [];
     const entries = (saved?.entries ?? last).filter((e) => e.kind === "guest" || e.kind === "bot"
       || S.profiles.has(e.id)).filter((e) => mode.bots || (e.kind !== "bot" && e.kind !== "ghost"));
@@ -158,7 +170,8 @@ function setupFor(mode) {
 }
 
 function saveSetup(mode, setup) {
-  storage.set(`localdarts.neu.setup.${mode.form_id}`, { entries: setup.entries, values: setup.values, teams: setup.teams, teamNames: setup.teamNames });
+  writeSetup(`localdarts.neu.setup.${mode.form_id}`, S.serverStartId,
+    { entries: setup.entries, values: setup.values, teams: setup.teams, teamNames: setup.teamNames });
 }
 
 function renderSetup(form) {
@@ -451,13 +464,18 @@ function route() {
     if (S.route === active && page !== "spiel" && page !== "sieg") $("h1", view)?.focus({ preventScroll: true });
   });
   if (page === "start") return done(renderStart());
-  if (page === "setup") return done(Promise.all([loadModes(), loadProfiles(), S.lastConfig === undefined ? api("GET", "/api/match-setup/last").then((r) => { S.lastConfig = r.code === 200 ? r.data : null; }) : null])
+  if (page === "setup") return done(Promise.all([loadModes(), loadProfiles(), loadSetupScope(active)])
     .then(() => { if (S.route === active) renderSetup(id); }));
   if (page === "spiel") return loadModes().then(() => { if (S.route === active) game.enter(id, sub); });
   if (page === "sieg") return done(renderWin(id));
   if (page === "profile") return done(renderProfiles(view, id, sub, { loadModes }));
   if (page === "system") return done(system.render(id, sub));
-  if (page === "turnier") return done(tournaments.render(id));
+  if (page === "turnier") {
+    if (id !== "neu") return done(tournaments.render(id));
+    return done(loadSetupScope(active).then(() => {
+      if (S.route === active) return tournaments.render(id, S.serverStartId);
+    }));
+  }
 }
 
 /* Die Einträge teilen eine Routenliste im Tab. Ersetzungen gelten so auch für vorhandene Vorwärts-Einträge. */
@@ -606,5 +624,4 @@ document.addEventListener("toggle", (event) => {
   }
 }, true);
 
-S.lastConfig = undefined;
 route();

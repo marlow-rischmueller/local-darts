@@ -4,7 +4,8 @@ import {
   tournamentListLabel, fieldDefaults, modeTldr, groupOptions, swissTargets, templateBody, templatePhases, isEliminationPhase,
   BUILDER_MAX, BUILDER_MIN, TOURNAMENT_STATUS,
 } from "./model.js";
-import { $, esc, setHTML, api, ico, ask, head, storage, fieldControl, handicapInput, updateHandicapLabel } from "./ui.js";
+import { $, esc, setHTML, api, ico, ask, head, fieldControl, handicapInput, updateHandicapLabel } from "./ui.js";
+import { readSetup, writeSetup } from "../setup-storage.js";
 import { bullOffDialog } from "./bulloff.js";
 import { showHandicapSuggestion } from "./handicap.js";
 import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
@@ -26,14 +27,21 @@ const starterRules = {
 const info = (label, rules) => `<details><summary>${label}</summary><p class="dim">${rules}</p></details>`;
 
 export function createTournaments({ view, loadProfiles, route, enterMatch, rememberStarterBull }) {
-  const T = { modes: [], profiles: new Map(), form: null, bracket: null, busy: false, templates: [], templateId: "" };
+  const T = { modes: [], profiles: new Map(), form: null, bracket: null, busy: false, templates: [], templateId: "", serverStartId: null };
 
   const current = () => route();
   const notice = (text) => { const n = $("#t-notice"); if (n) n.textContent = text; };
 
-  async function render(id) {
+  async function render(id, serverStartId) {
     setHTML(view, `<div class="page">${head("Turnier")}<p class="dim">Lade …</p></div>`);
-    if (id === "neu") return renderForm();
+    if (id === "neu") {
+      if (T.serverStartId !== serverStartId) {
+        T.serverStartId = serverStartId;
+        T.form = null;
+        T.templateId = "";
+      }
+      return renderForm();
+    }
     if (id) return renderBracket(id);
     return renderList();
   }
@@ -66,7 +74,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       return;
     }
     if (!T.form) {
-      const saved = storage.get(KEY);
+      const saved = readSetup(KEY, T.serverStartId);
       const version = T.modes.some((m) => m.rules_version === saved?.version) ? saved.version : T.modes[0].rules_version;
       T.form = { entries: (saved?.entries ?? []).filter((e) => e.kind === "guest" || T.profiles.has(e.id)), seeding: saved?.seeding ?? "input",
         phases: saved?.phases?.map((phase) => ({ starter: "seeded", ...phase }))
@@ -83,7 +91,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
   const newPhase = (kind) => ({ kind, version: T.modes[0].rules_version, values: {}, best_of: "1", starter: "seeded",
     ...(kind === "groups" ? { groupBy: "size" } : kind === "swiss" ? { first_round: "random", record_best_of: {} }
       : { round_best_of: {} }) });
-  const save = () => storage.set(KEY, T.form);
+  const save = () => writeSetup(KEY, T.serverStartId, T.form);
   const number = (label, key, value, max, step = 1, min = 1, placeholder = "") => `<label class="opt"><span>${esc(label)}</span>
     <input class="input" type="number" min="${min}" max="${max}" step="${step}" data-phase-field="${key}"
       value="${esc(value)}" placeholder="${esc(placeholder)}"></label>`;

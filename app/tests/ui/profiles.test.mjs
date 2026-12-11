@@ -56,6 +56,9 @@ async function setup(t, last = { players: ["Gast", "Anna"], profiles: { Gast: nu
       if (path === "/api/match-setup/last") {
         return { code: 200, data: { ...RULES, ...last } };
       }
+      if (path === "/api/match-setup") {
+        return { code: 200, data: { server_start_id: "start", last_config: { ...RULES, ...last } } };
+      }
       assert.equal(method, "POST");
       posted.push(body);
       const bad = body.lineup?.find((place) => place.profile_id && !profiles.some(
