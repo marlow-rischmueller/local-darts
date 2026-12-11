@@ -38,6 +38,7 @@ _MODES = {
         gotcha.ELIMINATION,
         monster_hunt.SPEC,
         fruit_samurai.SPEC,
+        bingo.LEGACY_SPEC,
         bingo.SPEC,
         golf.SPEC,
         treasure_hunt.SPEC,
