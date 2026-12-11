@@ -809,3 +809,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Reste `.local/worktrees/hw4c`, `hw4d` (Permission denied beim Entfernen, nicht mehr registriert) – nicht löschen ohne Bedarf. Start Paket 5 (hw4e).
 - 11.12. 22:14 Codex-5h-Limit bei Paket 5 (Session `01a266f3`, noch keine Änderung). Fortsetzung automatisch 12.12. 00:50 per `codex exec resume`
   (Hintergrundbefehl), Log `.local/hw4n/p5-impl2.log`.
+- 11.12. Nutzer: begleitende Codex-Effizienzbeobachtung (ohne Benchmarks/Zusatz-Sessions). Notizen lokal `.local/codex-effizienz.md`; globale
+  Agentenpraxis hat noch keine Codex-Struktur → erst nach Abgleich mit anderer Session ergänzen. Je Paket Modell/Effort/Dauer/Token/Nacharbeit nachtragen.
