@@ -804,3 +804,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 11.12. HW4-N 3 abgeschlossen `7f39040` mit **E-155**: Korrektur nach zwei negativen Reviews verworfen (H1-Rückfall), nur Tests übernommen
   (Bridge visit_guard + trigger=entnahme; Kipp-Fälle strict xfail). Vision h1 12+2xfail, Bridge 77 grün. Codex-Sessions: Impl `01a2668f`,
   Reviews `01a266b2`, `01a266dc`. Branch `feature/hw4n-3` bleibt (verworfen). Nutzer: über Nacht weiterarbeiten. Start Paket 4 (Worktree hw4d).
+- 11.12. HW4-N 4 gemergt `b788402` (Codex `01a266e7`; Kürzel/Herkunft, Entwurf A für SE/DE, Linien-Schalter, Ausblenden über schema_meta-Kennzeichen,
+  Trigger unverändert). Manager-Diff + Node 656, Turnier/Backup/Store 300, Firefox Turnier 18 grün. Offen: Sichtprüfung am Hochkant-TV (Boardtest).
+  Reste `.local/worktrees/hw4c`, `hw4d` (Permission denied beim Entfernen, nicht mehr registriert) – nicht löschen ohne Bedarf. Start Paket 5 (hw4e).
