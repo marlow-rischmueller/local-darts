@@ -1034,3 +1034,8 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 ## E-151 Testumfang je Paket (06.12.2026, Nutzer)
 - Je Paket nur die relevanten Tests (betroffene Dateien, bei UI die betroffenen Firefox-Dateien); keine Gesamtläufe pro Paket/Review.
 - Volle Suite (App inkl. Browser, Node, Vision mit Echtdaten) genau einmal gesammelt vor Merge/Push. Präzisiert E-146.
+
+## E-152 `main` vor HW4 veröffentlicht (10.12.2026, Nutzer; bestätigt 11.12.)
+- `main` per Fast-Forward auf `d6c0e5c` gebracht und gepusht. Das GitHub-Repo ist öffentlich und dient als Referenz für Bewerbungen und CV.
+- Ersetzt die Regel „`main` erst nach HW4“ (E-149, `HW3-nacharbeit.md`). Die HW3-Korrekturen sind bis HW4 nur durch Tests/Replay belegt.
+- Folge: Alles Gepushte ist öffentlich. Keine Personendaten, Kamerabilder oder Maschinenkonfiguration committen. Weitere Pushes nur auf Nutzerauftrag.
