@@ -78,6 +78,10 @@ const LIVE_DART_NOTICES = Object.freeze({
   dart_ignoriert: "Steckender Dart ignoriert – bitte Darts ziehen. ",
 });
 
+export function restartTakeout(live) {
+  return Boolean(live?.visit_guard && live.reference_hint && live.reference?.confirmed === false);
+}
+
 function turnStatusFor(s, previous, live, capabilities, display) {
   const number = visitNumber(s.current_visit_id, s.visit_phases);
   const phase = s.phase || (s.visit_phases || {})[s.current_visit_id];
@@ -101,6 +105,9 @@ function turnStatusFor(s, previous, live, capabilities, display) {
   if (s.mode === "RECOVERY_PRUEFUNG") return status("Board prüfen – Wiederherstellung bestätigen.");
   if (bull?.position_missing) return status("Position fehlt. Dart per Boardklick korrigieren oder Wurf wiederholen.");
   const manual = live?.enabled === false || s.mode === "MANUELL";
+  if (!manual && restartTakeout(live)) {
+    return status(`Darts ziehen, dann „${display.next_label ?? "Weiter"}“ tippen.`);
+  }
   // K1 (E-136): unbestätigte Leer-Referenz – Klartext des Servers (Ursache: Einregeln, Objekt, Licht, Neustart),
   // dauerhaft sichtbar, bis die automatische Übernahme gelingt. Verworfene Darts stehen im Detail.
   if (!manual && typeof live?.reference_hint === "string" && live.reference_hint) {
@@ -185,8 +192,13 @@ function gameActionFlags(s, live) {
     automatik_gestoppt: "Aktion nicht gespeichert · Spielstand prüfen.",
     protokollfehler: "Kameraerkennung prüfen · Wurf manuell eingeben.",
   };
-  if (Object.hasOwn(actions, live.notice)) flags.push(actions[live.notice]);
-  if (live.visit_guard) flags.push("Aufnahme geschützt · Darts manuell eingeben.");
+  const restart = restartTakeout(live);
+  if (Object.hasOwn(actions, live.notice) && !(restart && Object.hasOwn(LIVE_DART_NOTICES, live.notice))) {
+    flags.push(actions[live.notice]);
+  }
+  if (live.visit_guard) {
+    if (!restart) flags.push("Aufnahme geschützt · Darts manuell eingeben.");
+  }
   else if (!live.standby && (!live.ready || live.automation === "gestoppt")) {
     flags.push("Automatik gesperrt · Wurf manuell eingeben.");
   }
