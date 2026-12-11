@@ -123,8 +123,11 @@ class ConfigField:
     minimum: int | None = None
     maximum: int | None = None
     form_maximum: int | None = None
+    none_label: str | None = None
 
     def value(self, value, *, for_profile: bool = False):
+        if value is None and self.none_label is not None:
+            return None
         if self.choices:
             for candidate, _ in self.choices:
                 wire = _wire(candidate)
@@ -148,6 +151,8 @@ class ConfigField:
             data["maximum"] = self.maximum
             if self.form_maximum is not None:
                 data["form_maximum"] = self.form_maximum
+        if self.none_label is not None:
+            data["none_label"] = self.none_label
         return data
 
 

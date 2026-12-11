@@ -81,6 +81,7 @@ export function readRules(form) {
     rules_version: version,
     ...Object.fromEntries(current.controls.map(({ spec, input }) => [
       spec.name, spec.name === "start_score" ? parseStartScore(input.value)
+        : spec.none_label && input.value === "" ? null
         : spec.type === "integer" ? Number(input.value) : input.value,
     ])),
   };
@@ -136,7 +137,8 @@ export function buildModeRules(form, prefix, container, modes, defaultMode, el) 
         const maximum = spec.form_maximum ?? spec.maximum;
         if (maximum != null) input.max = maximum;
         if (spec.type === "integer") input.inputMode = "numeric";
-        input.required = true;
+        input.required = !spec.none_label;
+        if (spec.none_label) input.placeholder = spec.none_label;
       }
       input.value = spec.default;
       label.append(input);
@@ -325,7 +327,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     const version = groups.has(rules.rules_version) ? rules.rules_version : defaultMode;
     field(form, "rules_version").value = version;
     for (const { spec, input } of groups.get(version).controls) {
-      input.value = rules[spec.name] ?? spec.default;
+      input.value = spec.none_label && rules[spec.name] === null ? "" : rules[spec.name] ?? spec.default;
       syncSegments(input);
     }
     syncRuleOptions(form);
@@ -1034,6 +1036,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     const mode = config && modeFor(config.rules_version);
     const parts = mode?.summary.map((name) => {
       const spec = mode.fields.find((field) => field.name === name);
+      if (spec.none_label && config[name] === null) return spec.none_label;
       const value = config[name] ?? spec.default;
       if (name === "start_score") return config.start_scores ? "Handicap" : String(value);
       return spec.choices?.find((choice) => choice.value === value)?.label ?? `${value} ${spec.label}`;

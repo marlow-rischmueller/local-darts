@@ -140,7 +140,7 @@ def test_invalid_random_options(client, mode, option, value):
 
 
 @pytest.mark.parametrize("mode", NEW_MODES)
-@pytest.mark.parametrize("rounds", [4, 51, True, "20", 5.0, None])
+@pytest.mark.parametrize("rounds", [4, 51, True, "20", 5.0])
 def test_invalid_round_limits(client, mode, rounds):
     with pytest.raises(ValueError):
         cricket(mode, rounds=rounds)
@@ -161,6 +161,7 @@ def test_preview_descriptions_and_minimum_lineup(client, mode):
     assert len({item["form_id"] for item in modes.values()}) == len(modes)
     fields = [{
         "name": "rounds", "label": "Rundenlimit", "default": 20, "minimum": 5, "maximum": 50, "type": "integer",
+        "none_label": "Kein Limit",
     }]
     if mode in RANDOM_MODES:
         fields.extend([

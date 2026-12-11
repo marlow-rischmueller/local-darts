@@ -89,6 +89,11 @@ export const variantLabel = (mode) => (mode?.form_id === CRICKET_HOME ? "Standar
 
 export const fieldDefaults = (mode) => Object.fromEntries((mode?.fields ?? []).map((f) => [f.name, f.default]));
 
+function fieldValue(field, values) {
+  const value = values?.[field.name];
+  return value === null && field.none_label ? null : value ?? field.default;
+}
+
 const X01_TLDR = "Von {start_score} genau auf 0 herunterwerfen. Wer überwirft, dessen Aufnahme zählt nicht.";
 
 function fillText(text, values) {
@@ -127,7 +132,8 @@ export function modeSummary(mode, config) {
   const parts = (mode.summary ?? []).map((name) => {
     const field = mode.fields.find((f) => f.name === name);
     if (!field) return "";
-    const value = config?.[name] ?? field.default;
+    const value = fieldValue(field, config);
+    if (value === null) return field.none_label;
     if (name === "start_score") return config?.start_scores ? "Handicap" : String(value);
     if (field.choices) return choiceLabel(field, value);
     return field.type === "integer" ? `${value} ${field.label}` : String(value); // Freitext (z. B. Zielliste) ohne Erklärtext
@@ -199,8 +205,8 @@ export function lineupProblem(entries, mode, teams = false) {
 export function matchBody(mode, values, entries, teams = false, teamNames = TEAM_NAMES) {
   const rules = { rules_version: mode.rules_version };
   for (const field of mode.fields) {
-    const value = values?.[field.name] ?? field.default;
-    rules[field.name] = field.type === "integer" ? Number(value) : value;
+    const value = fieldValue(field, values);
+    rules[field.name] = value !== null && field.type === "integer" ? Number(value) : value;
   }
   const body = { ...rules, lineup: entries.map((entry, index) => placeFor(entry, index + 1)) };
   if (teams) body.teams = teamsFor(entries, teamNames);
@@ -258,7 +264,7 @@ export function entriesFromConfig(config) {
 }
 
 export function valuesFromConfig(mode, config) {
-  return Object.fromEntries((mode?.fields ?? []).map((f) => [f.name, config?.[f.name] ?? f.default]));
+  return Object.fromEntries((mode?.fields ?? []).map((f) => [f.name, fieldValue(f, config)]));
 }
 
 export function repeatBody(mode, config) {
