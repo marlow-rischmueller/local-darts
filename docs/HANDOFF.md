@@ -795,3 +795,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Live-Server über `/api/shutdown` beendet und Firefox geschlossen (Nutzerauftrag), DB integrity ok. **Wartet auf Besprechung mit dem Nutzer**, danach HW4-N per Codex.
 - 11.12. Nutzer: Besprechung erledigt, **HW4-N freigegeben (E-154)**. Spezifikation `docs/pakete/HW4-nacharbeit.md`. Start Paket 1 per Codex (Sol medium)
   im Worktree `.local/worktrees/hw4a` (`feature/hw4n-1`), Prompt `.local/prompts/hw4n1-impl-1.md`, Ausgabe `.local/hw4n/`.
+- 11.12. HW4-N 1 gemergt `b258fa2` (Codex `01a2666e`; Manager-Diff + Node 648/648, Bridge/Cricket/Modi 527, Firefox 46 grün). Restrisiko: zwei Touch-Fälle
+  nicht automatisierbar (Firefox ohne `pointer: coarse`). Worktree hw4a entfernt. Start Paket 2 (Worktree hw4b, `feature/hw4n-2`, Prompt `hw4n2-impl-1.md`).
+  Nutzer lädt weitere Windows-Stimmen (Sprachausgabe) nach.
