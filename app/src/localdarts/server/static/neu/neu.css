@@ -47,7 +47,7 @@ button { cursor: pointer; }
 .seg { display: inline-flex; background: var(--control); border-radius: 12px; padding: 3px; gap: 3px; flex-wrap: wrap; }
 .seg button { min-height: 44px; min-width: 64px; border: 0; border-radius: 9px; background: transparent; padding: 0 16px; font-weight: 600; color: var(--dim); }
 .seg button[aria-pressed="true"] { background: var(--panel); color: var(--fg); box-shadow: var(--shadow-card); }
-.stepper { display: inline-flex; align-items: center; gap: 8px; }
+.stepper { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .stepper output { min-width: 3ch; text-align: center; font-weight: 700; font-size: 1.2rem; }
 .input { min-height: var(--tap); border: 1px solid var(--separator); border-radius: var(--radius-control); background: var(--bg);
   padding: 0 12px; min-width: 0; }

@@ -1,15 +1,20 @@
 """F3.10c1: Cricket Standard, Rundenlimit und gemeinsamer Modusvertrag."""
 
+import hashlib
+import json
+
 import pytest
 
 from helpers import GameDriver
 from localdarts.game import Match, MatchConfig, MatchStatus, VisitPhase
+from localdarts.server.app import state_json
 from test_server_support import SAME, client, clock, get_state, new_match  # noqa: F401
 
 
 MODE = "cricket-standard-v1"
 SCORED_MODES = (MODE, "cricket-cut-throat-v1")
 CRICKET_MODES = (*SCORED_MODES, "cricket-no-score-v1")
+LIMIT_MODES = (*SCORED_MODES, "cricket-tactics-v1", "cricket-random-v1", "cricket-hidden-v1")
 
 
 def cricket(mode=MODE, players=("A", "B"), **options):
@@ -98,7 +103,7 @@ def test_round_option_boundaries_for_four_players(client, mode, rounds):
     assert game.view.status is MatchStatus.BEENDET and game.view.winner is None
 
 
-@pytest.mark.parametrize("rounds", [4, 51, True, "20", 5.0, None])
+@pytest.mark.parametrize("rounds", [4, 51, True, "20", 5.0])
 @pytest.mark.parametrize("mode", SCORED_MODES)
 def test_invalid_round_options_rejected(client, mode, rounds):
     with pytest.raises(ValueError):
@@ -106,6 +111,57 @@ def test_invalid_round_options_rejected(client, mode, rounds):
     assert client.post("/api/matches", headers=SAME, json={
         "players": ["A", "B"], "rules_version": mode, "rounds": rounds,
     }).status_code == 422
+
+
+@pytest.mark.parametrize("mode", LIMIT_MODES)
+def test_unlimited_cricket_continues_past_default_and_can_finish(client, mode):
+    assert cricket(mode).view.presentation["progress"] == "Runde 1 von 20"
+    response = client.post("/api/matches", headers=SAME, json={
+        "lineup": [{"slot": 1, "guest_name": "A"}, {"slot": 2, "guest_name": "B"}],
+        "rules_version": mode, "rounds": None,
+    })
+    assert response.status_code == 201
+    config = client.get(f"/api/matches/{response.json()['match_id']}/config").json()
+    assert config["rounds"] is None
+    decoded = MatchConfig.from_data(config)
+    game = GameDriver(decoded)
+    for _ in range(42):
+        game.advance()
+    assert game.view.status is MatchStatus.LAEUFT
+    assert game.view.presentation["progress"] == "Runde 22"
+
+    targets = decoded.spec.rules(decoded).targets
+    darts = [f"T{target}" for target in targets if target != 25]
+    if 25 in targets:
+        darts += ["D25", "S25"]
+    for i in range(0, len(darts), 3):
+        if i:
+            game.advance()  # B
+        game.throws(*darts[i:i + 3])
+        game.advance()
+    assert (game.view.status, game.view.winner) == (MatchStatus.BEENDET, "A")
+    assert Match.replay(game.match.events).state() == game.view
+
+
+@pytest.mark.parametrize(("mode", "expected"), tuple(zip(LIMIT_MODES, (
+    "de748df04812540ad3ebddce0b3866871825e9ed680d16a46350d2d1011730af",
+    "bcda754c3dd27ec89add6141e5ad00e98e5e175d63b1c09e231665702c04b604",
+    "9a21e22026e176ef59592716190deb29c8a06d802ace0f16f8fa9ea700aba379",
+    "343ee4d41aa832b86615b47911d4a0bb25c4ad3f41820ee234c1a4e10343dfad",
+    "b59057f13a2c1d89bc84536a45fad04e9491a141279d1de91108356be35d830c",
+), strict=True)))
+def test_legacy_cricket_replay_at_each_revision(mode, expected):
+    config = MatchConfig("cricket-legacy", ("A", "B"), rules_version=mode, rounds=5)
+    game = GameDriver(config)
+    target = config.spec.rules(config).targets[0]
+    game.throws(f"T{target}", f"S{target}")
+    for _ in range(10):
+        game.advance()
+    events = game.match.events
+    assert events[0].data["rounds"] == 5
+    views = [state_json(Match.replay(events[:i]).state()) for i in range(1, len(events) + 1)]
+    # Referenz je Variante aus dem Replay vor Einführung von „Kein Limit“.
+    assert hashlib.sha256(json.dumps(views, sort_keys=True).encode()).hexdigest() == expected
 
 
 @pytest.mark.parametrize("mode", CRICKET_MODES)
@@ -119,6 +175,7 @@ def test_cricket_preview_description(client, mode):
     assert len({modes[version]["form_id"] for version in CRICKET_MODES}) == len(CRICKET_MODES)
     assert spec["fields"] == ([{
         "name": "rounds", "label": "Rundenlimit", "default": 20, "minimum": 5, "maximum": 50, "type": "integer",
+        "none_label": "Kein Limit",
     }] if mode in SCORED_MODES else [])
 
 

@@ -123,10 +123,13 @@ export function fieldControl(field, value, prefix = "") {
   }
   if (field.type === "integer") {
     const max = field.form_maximum ?? field.maximum ?? 99;
+    const unlimited = value === null && Boolean(field.none_label);
     return `<div class="stepper" role="group" aria-label="${esc(field.label)}">
-      <button type="button" class="btn" data-act="step" data-name="${esc(field.name)}" data-d="-1" aria-label="${esc(field.label)} verringern" ${value <= field.minimum ? "disabled" : ""}>−</button>
-      <output id="${id}" aria-live="polite">${esc(value)}</output>
-      <button type="button" class="btn" data-act="step" data-name="${esc(field.name)}" data-d="1" aria-label="${esc(field.label)} erhöhen" ${value >= max ? "disabled" : ""}>+</button></div>`;
+      <button type="button" class="btn" data-act="step" data-name="${esc(field.name)}" data-d="-1" aria-label="${esc(field.label)} verringern" ${unlimited || value <= field.minimum ? "disabled" : ""}>−</button>
+      <output id="${id}" aria-live="polite">${unlimited ? "–" : esc(value)}</output>
+      <button type="button" class="btn" data-act="step" data-name="${esc(field.name)}" data-d="1" aria-label="${esc(field.label)} erhöhen" ${unlimited || value >= max ? "disabled" : ""}>+</button>
+      ${field.none_label ? `<button type="button" class="btn" data-act="opt" data-name="${esc(field.name)}"
+        data-focus="${id}-none" data-val="${unlimited ? field.default : "null"}" aria-pressed="${unlimited}">${esc(field.none_label)}</button>` : ""}</div>`;
   }
   return `<input class="input" id="${id}" data-field="${esc(field.name)}" value="${esc(value)}" aria-label="${esc(field.label)}">`;
 }

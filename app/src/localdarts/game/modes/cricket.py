@@ -19,7 +19,7 @@ _TARGETS = (15, 16, 17, 18, 19, 20, 25)
 _TACTICS_TARGETS = (*range(10, 21), 25)
 _CLOSED = 3
 _MIN_PLAYERS = 2
-_ROUND_LIMIT = ConfigField("rounds", "Rundenlimit", 20, minimum=5, maximum=50)
+_ROUND_LIMIT = ConfigField("rounds", "Rundenlimit", 20, minimum=5, maximum=50, none_label="Kein Limit")
 _TARGET_COUNT = ConfigField("target_count", "Anzahl Zahlen", 6, minimum=3, maximum=10)
 _INCLUDE_BULL = ConfigField("include_bull", "Bull als Ziel", 1, ((0, "Ohne Bull"), (1, "Mit Bull")))
 
@@ -208,8 +208,8 @@ _STANDARD_SCORING_HELP = (
                "solange das Ziel bei mindestens einem Gegner offen ist."),
     ("Sieg", "Alle Ziele schließen und mindestens so viele Punkte wie jeder Gegner haben. "
              "Der Sieg gilt mit der Bestätigung der Aufnahme."),
-    ("Rundenlimit", "Nach {rounds} Runden gewinnt die höchste Punktzahl, dann die höhere Anzahl Marks. "
-                    "Bei erneutem Gleichstand endet die Partie unentschieden."),
+    ("Rundenlimit", "Am Rundenlimit gewinnt die höchste Punktzahl, dann die höhere Anzahl Marks. "
+                    "Bei erneutem Gleichstand endet die Partie unentschieden. Ohne Limit gilt nur die Siegbedingung."),
 )
 _FINISH = FinishExample((("T15", "T16", "T17"), (), ("T18", "T19", "T20"), (), ("D25", "S25")))
 
@@ -237,8 +237,8 @@ CUT_THROAT = _spec(
                 "der dieses Ziel noch offen hat."),
      ("Sieg", "Alle Ziele schließen und höchstens so viele Punkte wie jeder Gegner haben. "
               "Der Sieg gilt mit der Bestätigung der Aufnahme."),
-     ("Rundenlimit", "Nach {rounds} Runden gewinnt die niedrigste Punktzahl, dann die höhere Anzahl Marks. "
-                     "Bei erneutem Gleichstand endet die Partie unentschieden.")),
+     ("Rundenlimit", "Am Rundenlimit gewinnt die niedrigste Punktzahl, dann die höhere Anzahl Marks. "
+                     "Bei erneutem Gleichstand endet die Partie unentschieden. Ohne Limit gilt nur die Siegbedingung.")),
     "T19 und T19 geben jedem Gegner mit offener 19 jeweils 57 Punkte.",
 )
 NO_SCORE = _spec(
