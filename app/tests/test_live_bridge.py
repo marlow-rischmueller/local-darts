@@ -549,10 +549,14 @@ def test_bust_with_automatic_darts(solo):
     solo.dart(seq + 2, "T20")                              # Visit gesperrt
     assert solo.counters["rejected"] == 1
     assert len(solo.view().darts) == 5
+    assert solo.bridge.status()["notice"] is None
+    rejection = solo.session.events[-1]
+    assert rejection.type == "COMMAND_REJECTED" and rejection.data["reason"] == "visit_locked"
     solo.board(seq + 3, "BELEGT")
     solo.board(seq + 4, "LEER")
     view = solo.view()
     assert view.scores["Anna"] == 121 and view.current_visit_id == "v0003"
+    assert solo.bridge.status()["notice"] is None
 
 
 def test_checkout_with_automatic_darts(solo):
@@ -759,9 +763,31 @@ def test_rejected_command_changes_nothing_and_is_counted(env):
     assert env.counters["rejected"] == 1
     assert env.counters["forwarded"] == 0
     assert env.bridge.status()["automation"] == "aktiv"
+    assert env.bridge.status()["notice"] == "abgelehnt"
     env.board(2, "LEER")
     env.dart(3, "T20")                         # Bridge arbeitet weiter
     assert len(env.view().darts) == 1
+
+
+def test_locked_full_visit_is_quiet_but_conflict_stays_visible(env, monkeypatch):
+    env.start()
+    env.ready()
+    env.board(1, "LEER")
+    play_visit(env, 2, ["S1", "S2", "S3"], final=None)
+    darts = env.view().darts
+    env.dart(6, "T20")
+    assert env.view().darts == darts
+    assert env.counters["rejected"] == 1
+    assert env.session.events[-1].type == "COMMAND_REJECTED"
+    assert env.session.events[-1].data["reason"] == "visit_locked"
+    assert env.bridge.status()["notice"] is None
+
+    with monkeypatch.context() as patch:
+        patch.setattr(env.session, "handle", lambda _: Outcome("CONFLICT", "visit_locked"))
+        env.dart(7, "T20")
+    assert env.view().darts == darts
+    assert env.counters["conflicts"] == 1
+    assert env.bridge.status()["notice"] == "abgelehnt"
 
 
 def test_not_saved_stops_automation_visibly(tmp_path):
