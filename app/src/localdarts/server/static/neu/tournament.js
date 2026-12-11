@@ -4,7 +4,7 @@ import {
   tournamentListLabel, fieldDefaults, modeTldr, groupOptions, swissTargets, templateBody, templatePhases, isEliminationPhase,
   BUILDER_MAX, BUILDER_MIN, TOURNAMENT_STATUS,
 } from "./model.js";
-import { $, esc, setHTML, api, ico, ask, head, fieldControl, handicapInput, updateHandicapLabel } from "./ui.js";
+import { $, esc, setHTML, api, ico, ask, head, fieldControl, handicapInput, updateHandicapLabel, storage } from "./ui.js";
 import { readSetup, writeSetup } from "../setup-storage.js";
 import { bullOffDialog } from "./bulloff.js";
 import { showHandicapSuggestion } from "./handicap.js";
@@ -13,6 +13,7 @@ import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
 const ROOT = "/api/tournaments";
 const TEMPLATES = "/api/tournament-templates";
 const KEY = "localdarts.neu.turnier";
+const LINES_KEY = "localdarts.neu.turnier.linien";
 const drawRules = "Zufall mischt die Eingabereihenfolge mit einem gespeicherten Seed. Gruppen werden für neue Turniere abwechselnd vorwärts und rückwärts besetzt. Die besten Setzplätze liegen in verschiedenen Hälften des K.-o.-Baums und erhalten zuerst ein Freilos.";
 const groupRules = "Es zählen Siege, dann Legdifferenz (bei Partienserien Partiedifferenz), dann Siege im direkten Vergleich der Gleichplatzierten. Bleibt ein Gleichstand, entscheidet Ausbullen.";
 const swissRules = "Die erste Runde folgt der Setzliste oder wird mit gespeichertem Seed ausgelost. Danach spielen möglichst gleiche Bilanzen gegeneinander. In jeder ungeraden Bilanzgruppe erhält der niedrigste Setzplatz ohne bisheriges Freilos einen Sieg. Hatten alle eines, ist der niedrigste Setzplatz an der Reihe. Nach den Freilosen wählt die Auslosung die Runde mit den wenigsten Wiederholungen. Bei Gleichstand zählt zuerst die Anzahl der Ausweichpaarungen und danach ihr Gesamtbilanzabstand. Jeweils der kleinere Wert entscheidet. Bei unvermeidbaren Wiederholungen kommen ältere Begegnungen zuerst infrage. Bei ungleicher Bilanz gilt das höhere Best of. Die Rangfolge ergibt sich aus mehr Siegen, weniger Niederlagen, Buchholz (Summe der Siege gewerteter Gegner) und Setzplatz.";
@@ -28,11 +29,13 @@ const info = (label, rules) => `<details><summary>${label}</summary><p class="di
 
 export function createTournaments({ view, loadProfiles, route, enterMatch, rememberStarterBull }) {
   const T = { modes: [], profiles: new Map(), form: null, bracket: null, busy: false, templates: [], templateId: "", serverStartId: null };
+  let lineObserver;
 
   const current = () => route();
   const notice = (text) => { const n = $("#t-notice"); if (n) n.textContent = text; };
 
   async function render(id, serverStartId) {
+    lineObserver?.disconnect();
     setHTML(view, `<div class="page">${head("Turnier")}<p class="dim">Lade …</p></div>`);
     if (id === "neu") {
       if (T.serverStartId !== serverStartId) {
@@ -58,7 +61,9 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       ${items.length ? `<h2 class="mt">Bisherige Turniere</h2><ul class="list tlist">${items.map((item) => {
         const l = tournamentListLabel(item);
         return `<li><a href="${routeHash("turnier", item.tournament_id)}" data-tid="${esc(item.tournament_id)}"><b>${esc(l.title)}</b>
-          <span class="dim">${esc(l.names)}</span></a><span class="tag ${item.winner ? "t-ok" : item.status === "aborted" ? "t-bad" : "t-info"}">${esc(l.state)}</span></li>`;
+          <span class="dim">${esc(l.names)}</span></a><span class="tag ${item.winner ? "t-ok" : item.status === "aborted" ? "t-bad" : "t-info"}">${esc(l.state)}</span>
+          ${["finished", "aborted"].includes(item.status) ? `<button type="button" class="btn ghost" data-act="t-hide"
+            data-tid="${esc(item.tournament_id)}">Ausblenden</button>` : ""}</li>`;
       }).join("")}</ul>` : r.code === 200 ? '<p class="dim mt">Noch kein Turnier angelegt.</p>' : ""}</div>`);
   }
 
@@ -339,6 +344,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
   }
 
   function drawBracket(data, message = "") {
+    lineObserver?.disconnect();
     T.bracket = data;
     const top = tournamentHeadline(data);
     const phases = data.phases ?? [{ kind: "knockout", pairings: data.pairings }];
@@ -371,12 +377,16 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
           ${phase.starter ? info(`Anwurf · ${starterLabels[phase.starter]}`,
             `${starterRules[phase.starter]} Bei Best of wechselt der Anwurf nach jedem Leg oder jeder gewerteten Partie.`) : ""}` : "";
         if (phase.status === "waiting") return `${heading}<p class="dim">Teilnehmer stehen nach der vorigen Phase fest.</p>`;
-        if (phase.kind === "double_elimination") return heading + drawDouble(data, phase, index);
+        if (isEliminationPhase(phase)) {
+          const rules = phase.kind === "double_elimination" ? info("Double-Elimination-Regeln", doubleRules) : "";
+          return heading + rules + drawTree(bracketRounds({ ...data, pairings: phase.pairings }), index);
+        }
         const swiss = phase.kind === "swiss";
         return heading + (phase.kind === "groups" ? drawGroups(phase, data.participants, index < phases.length - 1)
           : (swiss ? drawSwiss(phase, data.participants) : "")
             + drawRounds(bracketRounds({ ...data, pairings: phase.pairings }, swiss), index, swiss));
       }).join("")}${data.standings?.length ? drawStandings(data) : ""}</div>`);
+    observeLines();
   }
 
   function drawStandings(data) {
@@ -422,31 +432,99 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
         <td class="num">${row.wins}–${row.losses}</td><td class="num">${row.buchholz}</td><td>${states[row.status]}</td></tr>`).join("")}</tbody></table>`;
   }
 
-  function drawDouble(data, phase, index) {
-    const rules = info("Double-Elimination-Regeln", doubleRules);
-    if (!phase.pairings.length) return rules + '<p class="dim">Keine Paarung erforderlich.</p>';
-    return rules + [["winner", "Winner Bracket"], ["loser", "Loser Bracket"], ["final", "Grand Final"]]
-      .map(([bracket, label]) => {
-        const pairings = phase.pairings.filter((p) => p.bracket === bracket && (p.status !== "bye" || p.winner));
-        if (!pairings.length) return "";
-        const rounds = bracketRounds({ ...data, pairings });
-        return `<section data-bracket="${bracket}">${bracket === "final" ? "" : `<h3>${label}</h3>`}
-          ${drawRounds(rounds, `${index}-${bracket}`, false, label)}</section>`;
-      }).join("");
+  function drawTree(rounds, index) {
+    if (!rounds.length) return '<p class="dim">Keine Paarung erforderlich.</p>';
+    const upper = rounds.filter((r) => r.bracket === "winner" && !r.thirdPlace);
+    const lower = rounds.filter((r) => r.bracket === "loser");
+    const final = rounds.find((r) => r.bracket === "final");
+    const bronze = rounds.find((r) => r.thirdPlace);
+    const columns = final ? Math.max(upper.length + 1, lower.length) : upper.length;
+    const lines = storage.get(LINES_KEY) !== false;
+    return `<button type="button" class="btn" data-act="t-lines" aria-pressed="${lines}" aria-controls="t-tree-${index}">Linien</button>
+      <div class="tree-scroll" id="t-tree-${index}" tabindex="0" role="region" aria-label="Turnierbaum">
+        <div class="bracket elimination" data-columns="${columns}" data-lines="${lines}">
+          <svg class="tree-lines" aria-hidden="true"></svg>
+          ${treeSection(upper, "winner", final ? "Winner Bracket" : "")}
+          ${final ? `<section class="tree-special" data-bracket="final" data-column="${columns}">
+            <h3>Grand Final</h3>${pairCard(final.pairs[0], "article")}</section>` : ""}
+          ${lower.length ? treeSection(lower, "loser", "Loser Bracket") : ""}
+          ${bronze ? `<section class="tree-special" data-column="${columns}">
+            <h3>${bronze.label}</h3>${pairCard(bronze.pairs[0], "article")}</section>` : ""}
+        </div>
+      </div>`;
   }
 
-  function drawRounds(rounds, index, swiss, label = swiss ? "Swiss-Runden" : "Turnierbaum") {
-    return `<div class="bracket" aria-label="${label}">${rounds.map((round) => {
+  function treeSection(rounds, bracket, label) {
+    const rows = new Map();
+    return `${label ? `<h3 class="tree-heading">${label}</h3>` : ""}
+      <section class="tree-section" data-bracket="${bracket}" aria-label="${label || "K.-o.-Runden"}">
+      ${rounds.map((round, column) => `<h4 data-column="${column + 1}">${esc(round.label)}</h4>
+        ${round.pairs.map((pair, position) => {
+          const feeds = pair.sources.filter(([id, outcome]) => outcome === "winner" && rows.has(id));
+          // Ein Sieger bleibt auf seiner Höhe. Zwei Sieger treffen sich in der Mitte.
+          const row = feeds.length ? feeds.reduce((sum, [id]) => sum + rows.get(id), 0) / feeds.length
+            : 2 + position * 2;
+          rows.set(pair.id, row);
+          return pairCard(pair, "article", `data-row="${row}" data-column="${column + 1}"`);
+        }).join("")}`).join("")}</section>`;
+  }
+
+  function observeLines() {
+    const tree = $(".elimination");
+    if (!tree) return;
+    tree.style.setProperty("--columns", tree.dataset.columns);
+    for (const node of tree.querySelectorAll("[data-column]")) {
+      node.style.gridColumn = node.dataset.column;
+      if (node.dataset.row) node.style.gridRow = `${node.dataset.row} / span 2`;
+    }
+    const svg = tree.querySelector(".tree-lines");
+    const cards = new Map([...tree.querySelectorAll("[data-pair]")].map((card) => [card.dataset.pair, card]));
+    lineObserver = new ResizeObserver((_, observer) => {
+      if (!tree.isConnected) return observer.disconnect();
+      if (tree.dataset.lines === "false") return;
+      const bounds = tree.getBoundingClientRect();
+      const paths = [];
+      for (const card of cards.values()) {
+        const to = card.getBoundingClientRect();
+        for (const id of card.dataset.feeds.split(" ").filter(Boolean)) {
+          const from = cards.get(id).getBoundingClientRect();
+          const y1 = from.top + from.height / 2 - bounds.top;
+          const y2 = to.top + to.height / 2 - bounds.top;
+          if (from.left === to.left) {
+            const x = to.left - bounds.left + to.width * 0.85;
+            paths.push(`M${x} ${from.top - bounds.top}V${to.bottom - bounds.top}`);
+          } else {
+            const x1 = from.right - bounds.left;
+            const x2 = to.left - bounds.left;
+            const mid = x2 - Math.min(20, (x2 - x1) / 2);
+            paths.push(`M${x1} ${y1}H${mid}V${y2}H${x2}`);
+          }
+        }
+      }
+      svg.innerHTML = paths.map((path) => `<path d="${path}"/>`).join("");
+    });
+    lineObserver.observe(tree);
+    for (const card of cards.values()) lineObserver.observe(card);
+  }
+
+  function drawRounds(rounds, index, swiss) {
+    return `<div class="bracket" aria-label="${swiss ? "Swiss-Runden" : "Turnierbaum"}">${rounds.map((round) => {
       const id = `t-round-${index}-${round.round}`;
       return `<section class="bround" aria-labelledby="${id}"><h2 id="${id}">${esc(round.label)}</h2>
-        <ul>${round.pairs.map((p) => `<li class="card pair${p.next ? " next" : ""}" data-pair="${p.id}" data-status="${esc(p.status)}">
+        <ul>${round.pairs.map((p) => pairCard(p, "li")).join("")}</ul></section>`;
+    }).join("")}</div>`;
+  }
+
+  function pairCard(p, tag, placement = "") {
+    return `<${tag} class="card pair${p.next ? " next" : ""}" data-pair="${p.id}" data-status="${esc(p.status)}"
+          data-feeds="${p.sources.filter(([, outcome]) => outcome === "winner").map(([id]) => id).join(" ")}" ${placement}>
+          ${p.code ? `<b class="pair-code">${esc(p.code)}</b>` : ""}
           ${p.sides.map((s) => `<div class="side${s.winner ? " won" : ""}${s.open ? " open" : ""}">${s.winner ? ico("check") : ""}<span>${esc(s.name)}</span>${s.winner ? '<span class="sr"> (weiter)</span>' : ""}</div>`).join("")}
           ${p.status !== "bye" ? `<span class="tag ${p.status === "running" ? "t-info" : p.status === "finished" ? "t-ok" : ""}">${esc(p.next ? "Als Nächstes" : p.statusText)}</span>` : ""}
           ${p.note ? `<p class="dim">${esc(p.note)}</p>` : ""}
           ${p.records ? `<p class="dim">Bilanz ${esc(p.records)}</p>` : ""}
           ${p.pairingNotice ? `<p class="notice" data-swiss-pairing-notice>${esc(p.pairingNotice)}</p>` : ""}
-          ${p.matchId ? `<a class="btn ghost" href="${routeHash("sieg", p.matchId)}">Partie ansehen</a>` : ""}</li>`).join("")}</ul></section>`;
-    }).join("")}</div>`;
+          ${p.matchId ? `<a class="btn ghost" href="${routeHash("sieg", p.matchId)}">Partie ansehen</a>` : ""}</${tag}>`;
   }
 
   async function play(resume, bull = false) {
@@ -527,12 +605,35 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
     }
   }
 
+  async function hide(id) {
+    if (T.busy) return;
+    T.busy = true;
+    try {
+      if (!await ask("Turnier ausblenden?", "Das Turnier verschwindet aus der Liste. Gespielte Partien bleiben gespeichert.",
+        "Ausblenden", { cancel: "Zurück" })) return;
+      const r = await api("POST", `${ROOT}/${encodeURIComponent(id)}/hide`, {});
+      if (current().page !== "turnier" || current().id) return;
+      if (r.code === 204) await renderList();
+      else notice("Das Turnier konnte nicht ausgeblendet werden. Bitte Turnierstatus prüfen.");
+    } finally {
+      T.busy = false;
+    }
+  }
+
   /* Ereignisse (von main.js weitergereicht) ------------------------------------------------------------------- */
   function action(act, node) {
     if (act === "t-next") return play(false);
     if (act === "t-bull") return play(false, true);
     if (act === "t-resume") return play(true);
     if (act === "t-abort") return abort();
+    if (act === "t-hide") return hide(node.dataset.tid);
+    if (act === "t-lines") {
+      const lines = node.getAttribute("aria-pressed") !== "true";
+      storage.set(LINES_KEY, lines);
+      node.setAttribute("aria-pressed", lines);
+      document.getElementById(node.getAttribute("aria-controls")).querySelector(".elimination").dataset.lines = lines;
+      return;
+    }
     if (act === "t-withdraw") return withdraw(Number(node.dataset.seed));
     if (!T.form || current().id !== "neu") return;
     if (act.startsWith("t-template-")) return changeTemplate(act.slice("t-template-".length));
