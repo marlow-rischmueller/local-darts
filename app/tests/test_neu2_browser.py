@@ -270,7 +270,7 @@ def test_tournament_create_play_and_abort(page, server):
     data = call(server, "GET", f"/api/tournaments/{tid}")
     assert [p["name"] for p in data["participants"]] == ["Anna", "Ben", "Clara", "Dora", "Emil"]
     assert data["rules"]["start_score"] == 301
-    labels = page.js("[...document.querySelectorAll('.bround h2')].map((h) => h.textContent)")
+    labels = page.js("[...document.querySelectorAll('.tree-section h4')].map((h) => h.textContent)")
     assert labels == ["Viertelfinale", "Halbfinale", "Finale"], labels
     assert page.js("[...document.querySelectorAll('.pair .side')].some((s) => s.textContent.includes('Freilos'))")
     nxt = page.js("document.querySelector('[data-act=t-next]').textContent")
