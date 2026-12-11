@@ -784,5 +784,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 07.12. Nutzer: HW4 Dienstag 08.12. abends (C-Rest, E, F, H1–H4 wiederholen, UI-Sichtprüfung TV). Checkliste vorher bereitstellen.
 - 11.12. Nutzer: `main` = `d6c0e5c` gepusht und Repo öffentlich war gewollt (E-152). **HW4 heute abend** (für den 08.12. liegt kein HW4-Nachweis vor). Vorbereitet:
   Testblatt `docs/pakete/HW4-testsitzung.md`, Checkliste `.local/hw4/checkliste.html` (28 Punkte, Erzeuger `build.py` daneben), Snapshot
-  `LocalDartsData\snapshots\live501-app-vor-hw4-2026-12-11` + `.sha256` (274 Dateien, DB integrity ok). App+Node auf `d6c0e5c` laufen → `.local/verify-hw4/`
+  `LocalDartsData\snapshots\live501-app-vor-hw4-2026-12-11` + `.sha256` (274 Dateien, DB integrity ok). App+Node auf `d6c0e5c` grün: App 3708/7 Skip/0 rot (18:15 min), Node 647/647 (`.local/verify-hw4/`)
   (Vision nicht wiederholt: Code seit `382d1ce` unverändert). Kamera erst nach „HW4 bereit“. N1-Echtlauf auf Z: war bereits in HW3 erfolgreich (D1).
