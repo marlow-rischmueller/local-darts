@@ -262,6 +262,7 @@ def test_tournament_create_play_and_abort(page, server):
     for name in ("Anna", "Ben", "Clara", "Dora", "Emil"):
         page.click("[data-act=t-add-guest]")
         page.js(f"(() => {{ const i = [...document.querySelectorAll('[data-tguest]')].pop(); i.value = {name!r}; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+    page.click("[data-act=t-add-knockout]")
     page.click("[data-act=opt][data-name=start_score][data-val='301']")
     page.wait("!document.querySelector('[data-act=t-create]').disabled", "Anlegen möglich")
     page.click("[data-act=t-create]")

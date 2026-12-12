@@ -75,6 +75,7 @@ def test_neu_handicap_suggestion_is_opt_in_for_match_and_tournament(page, server
     page.wait("!!document.querySelector('[data-act=t-add-profile]')", "Turnierseite geladen")
     for name in ids:
         page.click(f"[data-act=t-add-profile][data-id='{ids[name]}']")
+    page.click("[data-act=t-add-knockout]")
     page.click("#t-handicap summary")
     page.wait("!!document.querySelector('#t-handicap [data-handicap-apply]')", "Turniervorschlag vorhanden")
     set_field(page, "#t-handicap [data-handicap-slot='3']", "301")
