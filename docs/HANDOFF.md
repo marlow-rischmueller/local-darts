@@ -837,3 +837,10 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Spiele 7 Tage/2 GiB → Paket HW4-N 9, Codex Sol medium im Worktree `.local/worktrees/hw4n9` (`feature/hw4n9-aufbewahrung`),
   Auftrag `.local/prompts/hw4n9-impl-1.md`, Log `.local/hw4n/p9-impl-1.log`. Delta-Sicherung Z: (Skript
   `.local/backup-2026-12-12/Backup-Delta.ps1`, Langpfad-Fix, + backup-staging/live501-Stamm) Plan läuft, danach `-Transfer` (Nutzerauftrag).
+- 12.12. 14:30: Vision-Suite je Datei grün (88 Dateien, 4973/0/11 Skip, 69 min, min. 8 GB frei, `.local/verify-hw4n-vision/`).
+  HW4-N 9: Codex Sol medium `24006cc`/`da05030`/`fc80342` (81k), Review Sol high NACHBESSERN (64k): 2 Befunde per Manager-Fix
+  `8b3f734` (Liste vor jeder Löschung neu lesen; Teillöschung nur Rest anrechnen), 2 als Restrisiko (zweiter Worker – Startskript
+  verhindert; Markierung scheitert → Capture fail-closed wie bisher). Merge `a4d560f`, Retention 27/Live 69/Worker 73/Werkzeuge 52 grün.
+  Delta-Sicherung Z: `…\Projekt-Sicherungen\CustomDartSoftware_delta_2026-12-12_132129` (2415 Dateien, 439 MB; 13 während der Kopie
+  geänderte Arbeitsdateien abweichend, Daten vollständig). Boardtest-Checkliste `docs/pakete/HW4N-boardtest.md` (`d5ef0a4`);
+  Start dann mit `-Live -Hardwaretest -OpenBrowser`. Nutzer: Merge/Push `main` erst nach unauffälligem Boardtest.

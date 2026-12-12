@@ -37,3 +37,6 @@ Automatisch nach 30 Tagen löschen (PRIV-002); bestätigte Ground Truth, Prüfda
 
 ## Paket 8 – Endabnahme
 Dauerbetrieb, Latenz, Offline, Kern-Akzeptanzfälle; Arcade-Modi freigeben; TASKS/Abdeckung aktualisieren; kurzer Boardtest nur mit nicht automatisierbaren Punkten.
+
+## Paket 9 – Aufbewahrung nach Nutzerentscheidung E-159 (Datenintegrität → Review)
+`Start-Live501.ps1 -Live -Hardwaretest` markiert neue Läufe mit `AUFBEWAHREN`; ungeschützte Läufe löschen ab 7 Tagen oder über 2 GiB (älteste zuerst).
