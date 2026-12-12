@@ -216,6 +216,15 @@ def prune_expired_runs(root: Path, now: datetime, *, days: int = RETENTION_DAYS,
         else:
             break
         try:
+            # Liste unmittelbar vor dem Löschen neu lesen: Einträge während der Inventur gelten sofort.
+            if run.name.casefold() in _protected_run_ids(root):
+                note(f"Diagnosebilder {run.name} beibehalten: Eintrag in aufbewahren.txt")
+                total_size -= size
+                continue
+        except (OSError, ValueError) as exc:
+            note(f"Aufbewahrung abgebrochen, aufbewahren.txt nicht lesbar: {exc}")
+            return removed
+        try:
             # Recheck the directory after scanning the other runs for the size limit.
             if _unprotected_run_size(run, active_calibration, note) is None:
                 total_size -= size
@@ -223,6 +232,12 @@ def prune_expired_runs(root: Path, now: datetime, *, days: int = RETENTION_DAYS,
             shutil.rmtree(run)
         except (OSError, RecursionError) as exc:
             note(f"Aufbewahrung für Diagnosebilder {run.name} abgebrochen: {exc}")
+            # Nach einer Teillöschung nur den verbliebenen Rest anrechnen.
+            try:
+                remaining = _run_protection(run)[1] if run.exists() else 0
+            except (OSError, RecursionError):
+                remaining = size
+            total_size -= size - remaining
             continue
         total_size -= size
         removed.append(run.name)

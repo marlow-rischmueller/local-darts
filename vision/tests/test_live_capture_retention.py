@@ -264,6 +264,50 @@ def test_failed_deletion_still_counts_toward_limit(tmp_path, monkeypatch, blocke
     assert any(blocked.name in note and "verweigert" in note for note in notes)
 
 
+def test_partial_deletion_counts_only_the_remaining_bytes(tmp_path, monkeypatch):
+    partial = _old_run(tmp_path, age=timedelta(days=3))
+    (partial / "rest.png").write_bytes(b"123")
+    middle = _old_run(tmp_path, age=timedelta(days=2))
+    newest = _old_run(tmp_path, age=timedelta(days=1))
+    rmtree = shutil.rmtree
+
+    def delete(path, *args, **kwargs):
+        if path == partial:
+            (partial / "diagnose.png").unlink()
+            raise PermissionError("Test: rest.png gesperrt")
+        return rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", delete)
+
+    # Vorher 12 + 9 + 9 = 30 Bytes; nach der Teillöschung 3 + 9 + 9 = 21 → nur ein weiterer Lauf muss weichen.
+    assert live_capture.prune_expired_runs(tmp_path, NOW, max_bytes=12) == [middle.name]
+    assert (partial / "rest.png").is_file() and newest.is_dir()
+
+
+@pytest.mark.parametrize("change", ["eintrag", "unlesbar"])
+def test_protection_list_is_reread_before_each_deletion(tmp_path, monkeypatch, change):
+    first = _old_run(tmp_path, age=timedelta(days=2))
+    second = _old_run(tmp_path, age=timedelta(days=1))
+    original = live_capture._protected_run_ids
+    calls = []
+
+    def changed_during_inventory(root):
+        calls.append(root)
+        if len(calls) == 1:
+            return original(root)
+        if change == "unlesbar":
+            raise ValueError("Test: Liste unlesbar")
+        return {first.name.casefold()}
+
+    monkeypatch.setattr(live_capture, "_protected_run_ids", changed_during_inventory)
+    notes = []
+
+    assert live_capture.prune_expired_runs(tmp_path, NOW, max_bytes=0, note=notes.append) == (
+        [second.name] if change == "eintrag" else [])
+    assert first.is_dir()
+    assert any(first.name in note or "nicht lesbar" in note for note in notes)
+
+
 def test_keep_marks_run_before_first_calibration_image(calibration_dir, tmp_path, monkeypatch):
     monkeypatch.setattr(live_capture, "utc_now", lambda: NOW)
     write_new = live_capture._write_new
