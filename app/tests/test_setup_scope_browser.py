@@ -69,6 +69,7 @@ def test_setup_drafts_are_remembered_until_server_restart(page, tmp_path):
         page.js(f"location.hash = {tournament!r}")
         page.wait(tour_ready, "Turnierentwurf")
         page.click(f'[data-act=t-add-profile][data-id="{anna}"]')
+        page.click("[data-act=t-add-knockout]")
         page.click("[data-act=opt][data-name=start_score][data-val='301']")
         page.cdp("Page.reload")
         page.wait(tour_ready, "Turnierentwurf nach Neuladen")
@@ -81,6 +82,9 @@ def test_setup_drafts_are_remembered_until_server_restart(page, tmp_path):
     with serve(tmp_path, port) as base:
         page.js(f"location.hash = {tournament!r}")
         page.wait(tour_ready, "Turnierentwurf nach Serverneustart")
+        assert page.js("document.querySelectorAll('[data-phase]').length") == 0
+        assert page.js("document.querySelector('#t-problem').textContent") == "Spielphase wählen"
+        page.click("[data-act=t-add-knockout]")
         assert page.js("document.querySelector('input[name=start_score]').value") == "501"
         assert page.js(f"!!document.querySelector('[data-act=t-add-profile][data-id=\"{anna}\"]')")
         page.js(f"location.hash = {cricket!r}")

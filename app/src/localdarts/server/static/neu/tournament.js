@@ -50,21 +50,32 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
   }
 
   /* Liste ----------------------------------------------------------------------------------------------------- */
+  function listItems(items) {
+    return `<ul class="list tlist">${items.map((item) => {
+      const l = tournamentListLabel(item);
+      return `<li${item.hidden ? ' class="dim"' : ""}><a href="${routeHash("turnier", item.tournament_id)}" data-tid="${esc(item.tournament_id)}"><b>${esc(l.title)}</b>
+        <span class="dim">${esc(l.names)}</span></a><span class="tag ${item.winner ? "t-ok" : item.status === "aborted" ? "t-bad" : "t-info"}">${esc(l.state)}</span>
+        ${item.hidden || ["finished", "aborted"].includes(item.status) ? `<button type="button" class="btn ghost"
+          data-act="${item.hidden ? "t-unhide" : "t-hide"}" data-tid="${esc(item.tournament_id)}">${item.hidden ? "Einblenden" : "Ausblenden"}</button>` : ""}</li>`;
+    }).join("")}</ul>`;
+  }
+
   async function renderList() {
-    const r = await api("GET", ROOT);
+    const r = await api("GET", `${ROOT}?hidden=1`);
     if (current().page !== "turnier" || current().id) return;
     if (r.code === 200) T.modes = r.data.modes;
     const items = r.code === 200 ? [...r.data.tournaments].reverse() : [];
+    const visible = items.filter((item) => !item.hidden);
+    const hidden = items.filter((item) => item.hidden);
+    const hiddenOpen = $("#t-hidden")?.open;
     setHTML(view, `<div class="page" data-turnier="liste">${head("Turnier")}
       <p class="mt"><a class="btn primary big" href="${routeHash("turnier", "neu")}" data-t="new">${ico("plus")} Neues Turnier</a></p>
       <p class="notice" id="t-notice" role="alert">${r.code === 200 ? "" : "Turniere konnten nicht geladen werden."}</p>
-      ${items.length ? `<h2 class="mt">Bisherige Turniere</h2><ul class="list tlist">${items.map((item) => {
-        const l = tournamentListLabel(item);
-        return `<li><a href="${routeHash("turnier", item.tournament_id)}" data-tid="${esc(item.tournament_id)}"><b>${esc(l.title)}</b>
-          <span class="dim">${esc(l.names)}</span></a><span class="tag ${item.winner ? "t-ok" : item.status === "aborted" ? "t-bad" : "t-info"}">${esc(l.state)}</span>
-          ${["finished", "aborted"].includes(item.status) ? `<button type="button" class="btn ghost" data-act="t-hide"
-            data-tid="${esc(item.tournament_id)}">Ausblenden</button>` : ""}</li>`;
-      }).join("")}</ul>` : r.code === 200 ? '<p class="dim mt">Noch kein Turnier angelegt.</p>' : ""}</div>`);
+      ${visible.length ? `<h2 class="mt">Bisherige Turniere</h2>${listItems(visible)}`
+        : hidden.length ? '<p class="dim mt">Keine eingeblendeten Turniere.</p>'
+        : r.code === 200 ? '<p class="dim mt">Noch kein Turnier angelegt.</p>' : ""}
+      ${hidden.length ? `<details class="mt" id="t-hidden" ${hiddenOpen ? "open" : ""}>
+        <summary class="dim">Ausgeblendete anzeigen (${hidden.length})</summary>${listItems(hidden)}</details>` : ""}</div>`);
   }
 
   /* Neues Turnier --------------------------------------------------------------------------------------------- */
@@ -83,7 +94,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
       const version = T.modes.some((m) => m.rules_version === saved?.version) ? saved.version : T.modes[0].rules_version;
       T.form = { entries: (saved?.entries ?? []).filter((e) => e.kind === "guest" || T.profiles.has(e.id)), seeding: saved?.seeding ?? "input",
         phases: saved?.phases?.map((phase) => ({ starter: "seeded", ...phase }))
-          ?? [{ ...newPhase("knockout"), version, values: saved?.values ?? {} }] };
+          ?? (saved ? [{ ...newPhase("knockout"), version, values: saved.values ?? {} }] : []) };
     }
     T.templates = templates.data?.templates ?? [];
     if (!T.templates.some(({ id }) => id === T.templateId)) T.templateId = "";
@@ -169,6 +180,8 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
   }
 
   function formProblem() {
+    if (!T.form.phases.length) return "Spielphase wählen";
+    if (!isEliminationPhase(T.form.phases.at(-1))) return "K.-o.-Phase oder Double Elimination hinzufügen.";
     const problem = builderProblem(T.form.entries, T.form.phases);
     if (problem) return problem;
     const x01 = T.form.phases.filter((phase) => formMode(phase).form_id === "x01");
@@ -257,7 +270,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
           <button type="button" class="btn" data-act="t-add-double">${ico("plus")} Double Elimination</button>`}</div>
       <div class="startbar"><p class="notice" id="t-notice" role="alert"></p>
         <button type="button" class="btn primary big" data-act="t-create" ${problem ? "disabled" : ""}>${ico("play")} Turnier anlegen</button>
-        <p class="dim center" id="t-problem">${esc(problem)}</p></div></div>`);
+        <p class="dim center" id="t-problem" aria-live="polite">${esc(problem)}</p></div></div>`);
     const groups = f.entries.map((entry, i) => ({
       slot: i + 1, profiles: [entry.kind === "profile" ? entry.id : null],
     }));
@@ -609,16 +622,23 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
     }
   }
 
-  async function hide(id) {
+  async function changeVisibility(id, hide) {
     if (T.busy) return;
     T.busy = true;
     try {
-      if (!await ask("Turnier ausblenden?", "Das Turnier verschwindet aus der Liste. Gespielte Partien bleiben gespeichert.",
+      if (hide && !await ask("Turnier ausblenden?", "Das Turnier verschwindet aus der Liste. Gespielte Partien bleiben gespeichert.",
         "Ausblenden", { cancel: "Zurück" })) return;
-      const r = await api("POST", `${ROOT}/${encodeURIComponent(id)}/hide`, {});
+      const r = await api("POST", `${ROOT}/${encodeURIComponent(id)}/${hide ? "hide" : "unhide"}`, {});
       if (current().page !== "turnier" || current().id) return;
-      if (r.code === 204) await renderList();
-      else notice("Das Turnier konnte nicht ausgeblendet werden. Bitte Turnierstatus prüfen.");
+      if (r.code === 204) {
+        await renderList();
+        const target = hide ? $("#t-hidden summary")
+          : [...view.querySelectorAll(".tlist a")].find((link) => link.dataset.tid === id);
+        target?.focus({ preventScroll: true });
+      } else {
+        notice(hide ? "Das Turnier konnte nicht ausgeblendet werden. Bitte Turnierstatus prüfen."
+          : "Das Turnier konnte nicht eingeblendet werden. Bitte Turnierliste neu laden.");
+      }
     } finally {
       T.busy = false;
     }
@@ -630,7 +650,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
     if (act === "t-bull") return play(false, true);
     if (act === "t-resume") return play(true);
     if (act === "t-abort") return abort();
-    if (act === "t-hide") return hide(node.dataset.tid);
+    if (act === "t-hide" || act === "t-unhide") return changeVisibility(node.dataset.tid, act === "t-hide");
     if (act === "t-lines") {
       const lines = node.getAttribute("aria-pressed") !== "true";
       storage.set(LINES_KEY, lines);
