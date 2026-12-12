@@ -808,6 +808,10 @@ class EventStore:
         key = HIDDEN_TOURNAMENT_PREFIX + tournament_id
         self._transaction(lambda conn: conn.execute(_SAVE_META, (key, "true")))
 
+    def unhide_tournament(self, tournament_id: str) -> None:
+        key = HIDDEN_TOURNAMENT_PREFIX + tournament_id
+        self._transaction(lambda conn: conn.execute("DELETE FROM schema_meta WHERE key=?", (key,)))
+
     def tournament_setup(self, tournament_id: str) -> dict | None:
         return tournaments.get(self._read, tournament_id)
 
