@@ -2,7 +2,7 @@ import { orderBullOffLineup } from "./bull-off.js";
 import { openBullOff } from "./bull-off-ui.js";
 import { moveEntry, syncOrder } from "./start-order.js";
 import { createProfileStatsUI } from "./profile_stats_ui.js";
-import { modeLabel } from "./modes/index.js";
+import { currentRuleOptions, modeLabel } from "./modes/index.js";
 import { readSetup, writeSetup } from "./setup-storage.js";
 import {
   legacySummary, readLegacyRules, writeLegacyRules, parseStartScore, startScoreOverrides,
@@ -185,6 +185,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   let startBusy = false;
   let editBusy = false;
   let catalog = new Map();
+  let legacyCatalog = new Map();
   let defaultMode;
   let modesRequest = null;
   let teamNames = TEAM_KEYS.map((key) => `Team ${key}`);
@@ -298,7 +299,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
   };
   const avatar = (id) => icons.get(profiles.get(id)?.avatar)?.icon || "";
 
-  const modeFor = (version = defaultMode) => catalog.get(version);
+  const modeFor = (version = defaultMode) => catalog.get(version) ?? legacyCatalog.get(version);
   const selectedMode = () => modeFor(field(startForm, "rules_version").value);
   const orderMode = () => field(startForm, "rules_version").value || "x01-v1";
   const orderKey = (version) => `localdarts.startOrder.${version}`;
@@ -322,7 +323,8 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     }
   }
 
-  function writeRules(form, rules) {
+  function writeRules(form, savedRules) {
+    const rules = currentRuleOptions(savedRules);
     const groups = forms.get(form);
     if (!groups) return writeLegacyRules(form, rules, syncSegments);
     const version = groups.has(rules.rules_version) ? rules.rules_version : defaultMode;
@@ -340,6 +342,7 @@ export function createProfileUI({ $, api, el, show, enterMatch, uuid }) {
     modesRequest = api("GET", "/api/modes").then(({ code, data }) => {
       if (code !== 200 || !Array.isArray(data?.modes)) return false;
       catalog = new Map(data.modes.map((mode) => [mode.rules_version, mode]));
+      legacyCatalog = new Map((data.legacy_modes ?? []).map((mode) => [mode.rules_version, mode]));
       if (!catalog.has(data.default)) return false;
       defaultMode = data.default;
       const modes = [...catalog.values()];

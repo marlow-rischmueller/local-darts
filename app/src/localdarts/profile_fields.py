@@ -3,6 +3,7 @@
 from math import isfinite
 
 from localdarts.game.config import is_profile_id
+from localdarts.game.modes.bingo import LEGACY_VERSION as BINGO_V1
 from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.training_goals import TRAINING_METRICS
 
@@ -122,7 +123,7 @@ def validate_profile(row: dict, *, trim_name: bool = False) -> dict:
         validate_training_goals(prefs["training_goals"])
     try:
         spec = mode_for(prefs.get("rules_version", DEFAULT_MODE))
-        if not spec.selectable:
+        if not spec.selectable and spec.rules_version != BINGO_V1:
             raise ValueError(f"{spec.name} ist keine Spielvorgabe")
         own = {field.name: field for field in spec.fields}
         for key in prefs.keys() - {"rules_version", "training_goals"}:

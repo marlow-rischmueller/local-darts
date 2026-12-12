@@ -5,6 +5,7 @@ import { PERIODS, periodParam, metricText, compareRows, durationText, routeHash 
 import { lineChart, EMPTY_TEXT } from "./chart.js";
 import { $, esc, setHTML, api, head, ask } from "./ui.js";
 import { trainingRows, trainingMarkup, prefsMarkup, prefFieldsMarkup, prefModes, prefsBody, goalBody, goalValue, avatarIcon, avatarOptions } from "./profileprefs.js";
+import { currentRuleOptions } from "../modes/index.js";
 import { X01_STATS_SCOPE } from "../modes/x01.js";
 import { milestoneMarkup } from "./milestones.js";
 
@@ -128,6 +129,7 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
   const archived = all.filter((p) => p.archived);
   const profiles = all.filter((p) => !p.archived);
   const current = profiles.find((p) => p.profile_id === id) ?? null;
+  const preferred = currentRuleOptions(current?.prefs);
   const others = profiles.filter((p) => p.profile_id !== id);
   if (current && !others.some((p) => p.profile_id === P.opponent)) P.opponent = others[0]?.profile_id ?? null;
   for (const pid of [...P.compare]) if (!profiles.some((p) => p.profile_id === pid)) P.compare.delete(pid);
@@ -147,7 +149,7 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
           <p class="dim">Archivierte Profile erscheinen nicht mehr in der Auswahl; Statistik und Spiele bleiben erhalten.</p>
           <form id="profile-prefs" class="prefs mt" aria-label="Avatar und bevorzugte Einstellungen"><h3>Avatar und Vorlieben</h3>
             <label>Avatar <select class="input" name="avatar" id="pref-avatar">${avatarOptions(avatars, current.avatar)}</select></label>
-            ${prefsMarkup(modes, current.prefs, DEFAULT_MODE)}
+            ${prefsMarkup(modes, preferred, DEFAULT_MODE)}
             <p class="dim">Bevorzugte Einstellungen gelten, wenn beim Spielstart „Bevorzugte Einstellungen“ gewählt wird.</p>
             <div class="acts"><button type="submit" class="btn primary">Speichern</button></div></form></details>
         ${periodSeg("profile")}
@@ -255,7 +257,7 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
     const t = event.target;
     if (t.id === "pref-mode") {
       const mode = prefModes(modes).find((m) => m.rules_version === t.value);
-      setHTML($("#pref-fields"), prefFieldsMarkup(mode, mode?.rules_version === current?.prefs?.rules_version ? current.prefs : {}));
+      setHTML($("#pref-fields"), prefFieldsMarkup(mode, mode?.rules_version === preferred?.rules_version ? preferred : {}));
     } else if (t.name === "metric" && t.closest("[data-goal-form]")) {
       const goalForm = t.closest("[data-goal-form]");
       const row = trainingRows(trainingData, modes).find((r) => r.version === goalForm.dataset.goalForm);

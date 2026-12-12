@@ -32,6 +32,7 @@ initDisplay();
 const view = $("#view");
 const S = {
   modes: null,          // Katalog aus /api/modes
+  legacyModes: [],
   profiles: new Map(),  // profile_id → Profil
   setups: new Map(),    // form_id → {entries, values, more}
   serverStartId: null,
@@ -53,7 +54,10 @@ const game = createGame({ view, caller, milestones, onEnded: (id) => replaceHash
 async function loadModes() {
   if (S.modes) return S.modes;
   const r = await api("GET", "/api/modes");
-  if (r.code === 200) S.modes = r.data.modes;
+  if (r.code === 200) {
+    S.modes = r.data.modes;
+    S.legacyModes = r.data.legacy_modes ?? [];
+  }
   return S.modes ?? [];
 }
 
@@ -69,7 +73,8 @@ async function loadSetupScope(active) {
 }
 
 const modeByForm = (form) => (S.modes ?? []).find((m) => m.form_id === form) ?? null;
-const modeByVersion = (version) => (S.modes ?? []).find((m) => m.rules_version === version) ?? null;
+const modeByVersion = (version) => S.modes?.find((m) => m.rules_version === version)
+  ?? S.legacyModes.find((m) => m.rules_version === version) ?? null;
 
 async function loadProfiles() {
   const r = await api("GET", "/api/profiles");

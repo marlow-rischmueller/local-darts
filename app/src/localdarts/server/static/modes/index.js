@@ -16,6 +16,11 @@ export function modeLabel(mode) {
   return mode.status === "vorschau" ? `${mode.name} (Vorschau)` : mode.name;
 }
 
+export function currentRuleOptions(config) {
+  if (config?.rules_version !== "bingo-v1") return config;
+  return { ...config, rules_version: "bingo-v2", difficulty: "SCHWER" };
+}
+
 export function rulesHelp(config, mode) {
   if (config?.rules_version === "bull-off-v1") {
     return {
