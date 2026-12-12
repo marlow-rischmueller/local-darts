@@ -6,7 +6,7 @@ Ergebnisse `AKTUELLE_HARDWARE`. Ist alles unauffällig, folgen danach Merge und 
 **Abbruch:** Sofort stoppen und melden: falsch gebuchter Dart, den die Anzeige als SICHER führt; Board gilt als leer, obwohl ein Dart
 steckt; Dart doppelt oder verloren; Kalibrierung hängt über 2 min.
 
-**Vom Nutzer:** 3 Darts, Lichtring an, TV hochkant, Handy im selben Netz. Nach „Boardtest bereit“ laufen keine Tests oder Agenten.
+**Vom Nutzer:** 3 Darts, Lichtring an, TV hochkant, Firefox am PC (Server ist nur lokal erreichbar, Handytests nach E-134 gestrichen). Nach „Boardtest bereit“ laufen keine Tests oder Agenten.
 
 **Start (Claude):** `tools\Start-Live501.ps1 -Live -Hardwaretest -OpenBrowser` (nicht das Desktop-Symbol: das startet ohne Schutz der
 Aufnahmen). Claude prüft danach selbst: neuer Aufnahmeordner enthält `AUFBEWAHREN`; beim Start wurde kein geschützter Lauf gelöscht.
@@ -28,7 +28,7 @@ Aufnahmen). Claude prüft danach selbst: neuer Aufnahmeordner enthält `AUFBEWAH
 ## Teil C – Touch (Paket 1, 5 min)
 | # | Handlung | Erwartet | Prüft |
 |---|---|---|---|
-| C1 | Handy: Startseite, „Spiel einrichten“, Turnier einrichten, Turnierbaum, je einen Dialog öffnen und schließen. | Jeder Knopf mit dem Finger sicher treffbar, nichts überlappt, kein Fehltipp. | Touchziele 390 px |
+| C1 | Am PC in Firefox: Strg+Umschalt+M (Bildschirmgrößen testen), Gerät 390 × 844, Touch-Simulation an. Startseite, „Spiel einrichten“, Turnier einrichten, Turnierbaum, je einen Dialog öffnen und schließen. | Knöpfe groß genug für einen Finger, nichts überlappt oder ist abgeschnitten. | Touchziele 390 px |
 | C2 | Falls der TV Touch hat: dieselben Seiten am Hochkant-TV. Sonst überspringen. | Wie C1. | Touchziele 1080 px |
 
 ## Teil D – Turnierbaum und Ansage (Pakete 4 und 1, 7 min)
