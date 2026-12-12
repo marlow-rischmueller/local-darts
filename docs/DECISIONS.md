@@ -1081,3 +1081,11 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   automatisch geschützt werden, entscheidet der Nutzer (Wiedervorlage im Bericht).
 - Verworfen: Löschung nach Dateialter (mtime) – Kopien/Wiederherstellungen würden sonst falsch eingeordnet; Löschung im Server statt Worker –
   nur der Worker kennt den Aufnahmestamm sicher; Bestand ungeschützt lassen – zerstört Prüfdaten.
+
+## E-158 Volle Testsuite je Datei über `tools/Test-Suite.ps1` (12.12.2026, Manager)
+- Anlass: Volle Vision-Suite am 12.12. in einem einzigen pytest-Prozess gestartet → bei 58 % wegen Speichermangel abgebrochen.
+  Der bewährte Lauf je Datei (27.11., `.local/verify-dfbd0c8/run.sh`) lag nur als Einmalskript in `.local` und wurde nicht benutzt.
+- Entscheidung: versioniertes Werkzeug `tools/Test-Suite.ps1` (jede Testdatei eigener Prozess, seriell, Warten auf ≥ 6 GB frei,
+  eigener TEMP mit Löschung, Summen aus JUnit). Pflicht für jede volle Suite (CLAUDE.md, Abschnitt Tests).
+- Verworfen: `pytest-xdist`/`--forked` (neue Abhängigkeit, parallele Prozesse erhöhen den Spitzenbedarf); Speicher der Tests
+  senken (T1, großer Umfang, trifft nur zwei Dateien); weiter Einmalskripte (gingen vergessen).

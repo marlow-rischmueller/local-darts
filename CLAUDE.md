@@ -72,4 +72,7 @@ geometrisch; kompaktes ML zulässig nach ADR-0001), X01 mit Korrektur, Persisten
 - `cd app; .venv\Scripts\python.exe -m pytest`; UI: `cd app; node --test tests/ui/*.test.mjs`.
 - Browsertests: kein Edge/Chrome (E-144, Windows-Kontosperre); Firefox, eine Instanz je Testlauf (BT1).
 - Umfang (E-146): regulär Kernlauf `-m "not browser"`; bei UI-Änderungen zusätzlich Browsertests; vor jedem Merge die volle Suite.
+- **Volle Suite immer je Datei** (E-158, Speicherschutz): `powershell -File tools\Test-Suite.ps1 -Bereich vision|app|node|alle
+  -Ausgabe .local\verify-<name>` – jede Testdatei eigener Prozess, seriell, wartet auf ≥ 6 GB frei, eigener TEMP (danach
+  gelöscht), Summen aus JUnit in `summary.txt`. Nie die ganze Vision-Suite in einem pytest-Prozess.
 - Live-Start: `tools\Start-Live501.ps1 -Live` (nur nach Bereitschaftsmeldung).
