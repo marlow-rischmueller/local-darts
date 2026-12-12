@@ -844,3 +844,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Delta-Sicherung Z: `…\Projekt-Sicherungen\CustomDartSoftware_delta_2026-12-12_132129` (2415 Dateien, 439 MB; 13 während der Kopie
   geänderte Arbeitsdateien abweichend, Daten vollständig). Boardtest-Checkliste `docs/pakete/HW4N-boardtest.md` (`d5ef0a4`);
   Start dann mit `-Live -Hardwaretest -OpenBrowser`. Nutzer: Merge/Push `main` erst nach unauffälligem Boardtest.
+- 12.12. abends Boardtest HW4-N (`docs/pakete/HW4N-boardtest.md`, AKTUELLE_HARDWARE, Start `-Live -Hardwaretest`; neuer Lauf
+  `2026-12-12T173957-…` mit `AUFBEWAHREN`, beim Start nichts gelöscht): **A bestanden** (neue Kalibrierung `2026-12-12_184346` aktiv,
+  alte 11.12. bleibt), **B bestanden** (Surround: kein Leer/kein Wechsel, nach Ziehen automatisch weiter < 15 s, Ansage ok),
+  **C1 bestanden** (Firefox-Touch-Simulation; Server nur lokal), C2 entfällt (TV ohne Touch), **D1 bestanden**, D2 wie umgesetzt
+  (Ausblenden per Knopf), D3 Stimmen: Hedda (de), Susan (en); Natürlichkeit/Caller-Stimmung unbefriedigend, bleibt vorerst.
+  Wünsche: Spielphase im Turnier-Setup ohne Vorauswahl (heute KO vorausgewählt); ausgeblendete Turniere ansehen und wieder einblenden.
