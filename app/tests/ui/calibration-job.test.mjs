@@ -24,6 +24,28 @@ test("Erfolgreicher Fit zeigt Kameraqualität und bietet den neuen Ordner zur Ak
   assert.match(view.rows[0], /S20.*OK.*0 mm.*0,72 mm/);
 });
 
+test("Laufende Phase nennt die tatsächlich bearbeitete Kamera", () => {
+  const live = { ...standby, calibration_job: { state: "running", progress: { phase: "fit", cameras: ["S16"] } } };
+  assert.equal(logic.calibrationJobView(live).message, "Fit berechnen · S16 …");
+});
+
+test("Vergleich nutzt Fit- und CV-RMS in mm und bewertet die exakte Schwelle", () => {
+  const camera = { fit_rms_mm: 0.62, cv_rms_mm: 0.7, rms_px: 200 };
+  const calibration = { dir: old, cameras: { S15: camera, S16: camera, S20: { rms_px: 100 } } };
+  const cameras = {
+    S15: { normal_rms_mm: 0.6, cv_rms_mm: 0.719, rms_px: 20 },
+    S16: { normal_rms_mm: 0.64, cv_rms_mm: 0.68 },
+    S20: { normal_rms_mm: 0, cv_rms_mm: null },
+  };
+  const rows = logic.calibrationComparison({ ...standby, calibration, calibration_job: { ...fit, cameras } });
+  assert.deepEqual(rows.map(({ delta, rating }) => [delta, rating]), [
+    ["-0,02", "besser"], ["+0,019", "gleich"], ["+0,02", "schlechter"], ["-0,02", "besser"],
+    ["—", ""], ["—", ""],
+  ]);
+  assert.equal(rows[4].before, "—");
+  assert.equal(rows[4].after, "0");
+});
+
 test("Abgelehnter Fit zeigt Gründe und Messwerte ohne Aktivierungsangebot", () => {
   const view = logic.calibrationJobView({ ...standby, calibration_job: {
     ...fit, state: "failed", ok: false, reason: "Qualitätsgrenze überschritten",

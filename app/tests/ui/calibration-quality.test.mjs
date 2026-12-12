@@ -28,3 +28,9 @@ test("Fehlende oder ungültige Messwerte ergeben keine grüne Ampel", () => {
   assert.equal(logic.calibrationQuality({ enabled: true, calibration: { error: "SHA256" } }).tone, "bad");
   assert.equal(logic.calibrationQuality({ enabled: false }).tone, "neutral");
 });
+
+test("Die Anzeige übernimmt nur vorhandene Pixelwerte aus Altdateien", () => {
+  const { rows } = logic.calibrationView(live({ S15: camera, S20: { ...camera, rms_px: null } }));
+  assert.match(rows[0], /RMS Bild 4,2 px/);
+  assert.doesNotMatch(rows[1], /px/);
+});

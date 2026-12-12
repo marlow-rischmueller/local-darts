@@ -534,6 +534,12 @@ class LiveBridge:
             self._calibration_request = _CalibrationRequest(reply_type, timer, run.calibration_dir)
             self._calibration_job = {"request_id": request_id, "state": "running",
                                      "dir": fields.get("dir"), "ok": None, "cameras": {}, "reason": None}
+            calibration = self._calibration if isinstance(self._calibration, dict) else {}
+            cameras = calibration.get("cameras")
+            self._calibration_job["progress"] = {
+                "phase": "activate" if kind == "activate_calibration" else "capture",
+                "cameras": sorted(cameras) if isinstance(cameras, dict) else [],
+            }
             try:
                 timer.start()
                 if kind == "activate_calibration":
@@ -552,6 +558,7 @@ class LiveBridge:
         if pending is None:
             return False
         pending.timer.cancel()
+        self._calibration_job.pop("progress", None)
         self._calibration_job = {**self._calibration_job, **fields, "state": "done" if ok else "failed",
                                  "ok": ok, "reason": reason}
         return True
@@ -1136,6 +1143,7 @@ class LiveBridge:
             "reference_recapture": self._on_reference_recapture,
             "dart_discarded": self._on_dart_discarded,
             "snapshot": self._on_snapshot,
+            "calibration_progress": self._on_calibration,
             "calibration_result": self._on_calibration,
             "calibration_activated": self._on_calibration,
         }.get(kind)
@@ -1147,8 +1155,17 @@ class LiveBridge:
     def _on_calibration(self, run: _Run, message: dict) -> None:
         with self._lock:
             pending = self._calibration_request
-            if (pending is None or run is not self._run or message["type"] != pending.reply_type
+            if (pending is None or run is not self._run
                     or message.get("request_id") != self._calibration_job["request_id"]):
+                return
+            if message["type"] == "calibration_progress" and pending.reply_type == "calibration_result":
+                phase, cameras = message.get("phase"), message.get("cameras")
+                if (phase not in ("capture", "fit", "check", "save") or not isinstance(cameras, list)
+                        or any(not isinstance(cid, str) or not cid for cid in cameras)):
+                    raise _ProtocolError("calibration_progress")
+                self._calibration_job["progress"] = {"phase": phase, "cameras": cameras}
+                return
+            if message["type"] != pending.reply_type:
                 return
             ok, directory, reason = (message.get(key) for key in ("ok", "dir", "reason"))
             if (type(ok) is not bool or (directory is not None and not isinstance(directory, str))
@@ -1167,6 +1184,8 @@ class LiveBridge:
                         camera["reason"] = _text(quality, "reason")
                     for key in ("normal_rms_mm", "cv_rms_mm"):
                         camera[key] = None if quality.get(key) is None else _millimetres(quality, key)
+                    if "overlay_dir" in quality:
+                        camera["overlay_dir"] = _text(quality, "overlay_dir")
                     cameras[name] = camera
                 if ok:
                     self._last_successful_fit_dir = directory

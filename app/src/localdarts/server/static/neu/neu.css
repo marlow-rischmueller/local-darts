@@ -421,8 +421,12 @@ table.cams { width: 100%; border-collapse: collapse; margin-top: var(--space-1);
 table.cams th, table.cams td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--separator); }
 table.cams .num { text-align: right; font-variant-numeric: tabular-nums; }
 .cal-help dt { font-weight: 600; margin-top: var(--space-1); } .cal-help dd { margin: 4px 0 0; color: var(--dim); }
+.cal-steps { padding-inline-start: var(--space-3); color: var(--dim); }
+.cal-steps [aria-current="step"] { color: var(--fg); font-weight: 600; }
+.cal-comparison caption { text-align: left; font-weight: 600; }
+table.cal-comparison th, table.cal-comparison td { padding-inline: 4px; }
 .sys-acts { display: flex; gap: var(--space-1); flex-wrap: wrap; margin-top: var(--space-2); }
-.snapshots { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-1); margin-top: var(--space-2); }
+.snapshots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-1); margin-top: var(--space-2); }
 .snapshots:empty { display: none; }
 .snap { margin: 0; } .snap img { width: 100%; border-radius: var(--radius-control); display: block; }
 .snap figcaption { font-weight: 600; margin-bottom: 4px; }

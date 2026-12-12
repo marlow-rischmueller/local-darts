@@ -7,6 +7,19 @@ from pathlib import Path
 _LOOPBACK = ("127.0.0.1", "::1")
 
 
+def worker_path(command: list[str] | None, option: str) -> Path | None:
+    if command is None:
+        return None
+    for index in range(len(command) - 1, -1, -1):
+        name, separator, value = command[index].partition("=")
+        if name == option:
+            if separator:
+                return Path(value)
+            if index + 1 < len(command):
+                return Path(command[index + 1])
+    return None
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path

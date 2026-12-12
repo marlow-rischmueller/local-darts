@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -16,7 +17,8 @@ import pytest
 from localdarts_vision import live, live_calibration
 from localdarts_vision.calibration import CalibrationError
 from localdarts_vision.calibration import fit_cli
-from test_live_worker import CAMERAS, EMPTY, SEED, FakeSource, calibration_dir, isolated, make_worker, wait_until
+from localdarts_vision.calibration.session import ExcessiveDrift
+from test_live_worker import CAMERAS, EMPTY, SEED, FakeSource, calibration_dir, isolated, make_worker, stub_compensate, wait_until
 from machine_helpers import render_all
 
 FIRST_CAMERA = next(iter(CAMERAS))
@@ -61,8 +63,8 @@ def setup(tmp_path, calibration_dir, make_worker, monkeypatch):
 
     monkeypatch.setattr(FakeSource, "identity_reference_update", identity_reference_update, raising=False)
 
-    def start():
-        worker = make_worker(extra_args=["--calibration-pointer", str(pointer)], confirmed=False)
+    def start(**kwargs):
+        worker = make_worker(extra_args=["--calibration-pointer", str(pointer)], confirmed=False, **kwargs)
         wait_until(lambda: worker.source.blocked, "laufende Fake-Quelle", timeout=5)
         return worker
 
@@ -166,6 +168,12 @@ def test_fit_keeps_source_and_control_running_and_pauses_detection(setup, monkey
         release.set()
     answer = result(worker, "capture")
     assert answer["ok"] is True and (root / answer["dir"]).is_dir()
+    progress = [(m["phase"], m["cameras"]) for m in worker.messages("calibration_progress")]
+    camera_order = sorted(CAMERAS)
+    assert progress == [
+        ("capture", camera_order), *(("fit", [cid]) for cid in camera_order),
+        ("check", camera_order), ("save", camera_order),
+    ]
     assert pointer.read_bytes() == previous
     for at in (11., 12.):
         worker.source.push(at, ready_frames)
@@ -176,6 +184,73 @@ def test_fit_keeps_source_and_control_running_and_pauses_detection(setup, monkey
     worker.send(type="activate_calibration", request_id="activate", dir=answer["dir"])
     assert result(worker, "activate", "calibration_activated")["ok"] is True
     assert json.loads(pointer.read_bytes()) == manifest(root / answer["dir"])
+
+
+def test_new_capture_only_cleans_old_unreferenced_job_staging(setup):
+    root, old, pointer, start = setup
+    abandoned = ".2026-12-06_203042.tmp"
+    recent = ".2026-12-06_203043.tmp"
+    unrelated = [".2026-12-06_203044.tmp-bak", ".2026-12-99_203042.tmp", "2026-12-06_203042", ".other.tmp"]
+    for name in [abandoned, recent, *unrelated]:
+        directory = root / name
+        directory.mkdir()
+        (directory / "sample").write_text(name, encoding="utf-8")
+        past = time.time() - (3500 if name == recent else 3700)
+        os.utime(directory, (past, past))
+    before = pointer.read_bytes()
+    worker = start()
+    worker.send(type="calibrate", request_id="first", confirm_board_empty=True)
+    assert result(worker, "first", "calibration_progress")["phase"] == "capture"
+    assert not (root / abandoned).exists()
+    assert all((root / name / "sample").read_text(encoding="utf-8") == name for name in [recent, *unrelated])
+    assert pointer.read_bytes() == before and json.loads(before) == manifest(old)
+
+
+def test_cleanup_preserves_active_and_pointer_targets(tmp_path):
+    paths = [tmp_path / f".2026-12-06_20304{n}.tmp" for n in range(4)]
+    for path in paths:
+        path.mkdir()
+        past = time.time() - 3700
+        os.utime(path, (past, past))
+    pointer = tmp_path / "custom.json"
+    pointer.write_text(json.dumps({"dir": paths[1].name}), encoding="utf-8")
+    (tmp_path / "active.json").write_text(json.dumps({"dir": paths[2].name}), encoding="utf-8")
+
+    live_calibration.cleanup_abandoned_jobs(pointer, paths[0])
+
+    assert all(path.is_dir() for path in paths[:3])
+    assert not paths[3].exists()
+
+
+def test_existing_drift_limit_is_reported_and_clears_after_success(setup):
+    _, old, pointer, start = setup
+    before = pointer.read_bytes()
+    allow = threading.Event()
+
+    def compensate(*args):
+        if not allow.is_set():
+            raise ExcessiveDrift("Drift 15.0 px überschreitet Grenze 12.0 px")
+        return stub_compensate(*args)
+
+    worker = start(compensate=compensate)
+    worker.send(type="rearm", binding=1, context={"match_id": "test"})
+    frames = render_all(EMPTY, SEED, 1)
+    for at in (1., 2.):
+        worker.source.push(at, frames)
+        worker.settle()
+    drift = wait_until(lambda: next((s for s in worker.messages("status")
+                                     if isinstance(s.get("calibration"), dict)
+                                     and s["calibration"].get("drift_reason")), None), "Drifthinweis")
+    assert drift["calibration"]["drift_reason"] == f"{min(CAMERAS)} · Drift 15.0 px überschreitet Grenze 12.0 px"
+    assert drift["calibration"]["dir"] == old.name
+
+    allow.set()
+    for at in (12., 13.):
+        worker.source.push(at, frames)
+        worker.settle()
+    worker.wait_ready()
+    assert "drift_reason" not in worker.messages("status")[-1]["calibration"]
+    assert pointer.read_bytes() == before
 
 
 def test_capture_refuses_existing_timestamp_folder(setup, monkeypatch):

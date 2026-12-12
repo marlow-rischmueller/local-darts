@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import tempfile
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -71,7 +72,8 @@ def calibrate_fit(*, camera, images, start, out, confirm_board_empty: bool = Fal
     fitted = fit_projection(frames, calibration, geometry)
     if fitted.status is FitStatus.ABGELEHNT:
         raise FitRejected(fitted.details, fitted.report)
-    cal = fitted.calibration
+    # Der Fit misst Normalabstände auf dem Board in mm.
+    cal = replace(fitted.calibration, rms_px=None)
     reference = min(frames, key=lambda f: hashlib.sha256(f.tobytes()).hexdigest())
     baseline = make_baseline(cal, reference)
     overlay = _overlay(cal, reference, geometry)

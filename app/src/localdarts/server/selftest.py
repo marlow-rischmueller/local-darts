@@ -43,6 +43,8 @@ def _calibration(live: dict) -> dict:
     if isinstance(calibration, dict):
         if "error" in calibration:
             return _check("bad", "Aktive Kalibrierung fehlt oder ist ungültig.")
+        if reason := calibration.get("drift_reason"):
+            return _check("warn", f"Kalibrierung prüfen empfohlen · {reason}")
         if calibration.get("dir"):
             return _check("ok", "Aktive Kalibrierung geladen und geprüft.")
     return _check("neutral", "Der Live-Worker hat noch keine Kalibrierung geprüft.")

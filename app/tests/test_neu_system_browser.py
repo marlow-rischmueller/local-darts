@@ -41,8 +41,8 @@ window.fetch = async (url, init = {}) => {
 """
 
 
-def stubbed(page, server, hash_):
-    open_neu(page, server, "#/start", size=(1920, 1080))
+def stubbed(page, server, hash_, size=(1920, 1080)):
+    open_neu(page, server, "#/start", size=size)
     page.wait("!!document.querySelector('[data-category]')", "Start")
     page.js(f"window.__live = {json.dumps(LIVE)};" + STUB)
     page.js(f"location.hash = {hash_!r}")
@@ -157,6 +157,30 @@ def test_calibration_blocked_without_worker(page, server):
     page.wait("document.querySelector('#cal-blocked').textContent !== ''", "Sperrgrund")
     assert page.js("document.querySelector('[data-act=cal-capture]').disabled")
     assert page.js("document.querySelector('#cal-blocked').textContent") == "Keine Live-Erkennung aktiv."
+    no_errors(page)
+
+
+def test_calibration_review_on_portrait_tv(page, server):
+    stubbed(page, server, "#/system/kalibrierung", size=(1080, 1920))
+    page.wait("document.querySelector('#cal-quality').dataset.tone === 'ok'", "Aktive Kalibrierung")
+    page.js("""window.__live.calibration_job = { state: "running",
+      progress: { phase: "fit", cameras: ["S15"] } };""")
+    page.wait("document.querySelector('#cal-job').textContent.includes('Fit berechnen · S15')", "Fit-Fortschritt")
+    assert page.js("document.querySelector('#cal-steps [aria-current=step]').textContent") == "Fit berechnen"
+    page.js("""window.__live.calibration.drift_reason = 'S15 · Drift 15.0 px überschreitet Grenze 12.0 px';
+      window.__live.calibration.cameras.S15.overlay_dir = 'S15';
+      window.__live.calibration_job = { state: 'done', ok: true, dir: 'neuer-fit', cameras: {
+        S15: { ok: true, normal_rms_mm: 0.62, cv_rms_mm: 0.55, overlay_dir: 'S15' } } };""")
+    page.wait("!document.querySelector('[data-act=cal-activate]').hidden", "Aktivierung möglich")
+    assert page.js("[...document.querySelectorAll('#cal-comparison tbody tr')].map(r => r.cells[3].textContent)") == [
+        "+0,02schlechter", "-0,15besser",
+    ]
+    assert "Kalibrierung prüfen empfohlen · S15" in page.js("document.querySelector('#cal-drift').textContent")
+    assert page.js("[...document.querySelectorAll('details .snapshots img')].map(img => img.getAttribute('src'))") == [
+        "/api/calibration/overlay?directory=2026-11-06_abend&camera=S15",
+        "/api/calibration/overlay?directory=neuer-fit&camera=S15",
+    ]
+    assert page.js("window.__posts") == []
     no_errors(page)
 
 
