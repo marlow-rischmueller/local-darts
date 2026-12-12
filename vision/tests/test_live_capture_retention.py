@@ -1,0 +1,194 @@
+"""SIMULIERT: Aufbewahrung der Live-Diagnosebilder in temporären Ordnern."""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from localdarts_vision import live_capture
+from test_live_worker import CAMERAS, calibration_dir, isolated, make_worker, wait_until
+
+
+NOW = datetime(2026, 12, 12, 10, 11, 12, 123456, tzinfo=timezone.utc)
+SUFFIX = "a" * 32
+
+
+def _run_id(at, suffix=SUFFIX):
+    return at.strftime("%Y-%m-%dT%H%M%S-%fZ-") + suffix
+
+
+def _old_run(root, suffix=SUFFIX, *, age=timedelta(days=31)):
+    run = root / _run_id(NOW - age, suffix)
+    run.mkdir(parents=True)
+    (run / "diagnose.png").write_bytes(b"synthetic")
+    return run
+
+
+def test_uses_name_and_strict_utc_cutoff(tmp_path):
+    ancient = _old_run(tmp_path, age=timedelta(days=30, microseconds=1))
+    boundary = _old_run(tmp_path, age=timedelta(days=30))
+    recent = _old_run(tmp_path, age=timedelta(days=29))
+    old_mtime = (NOW - timedelta(days=180)).timestamp()
+    os.utime(recent, (old_mtime, old_mtime))
+    notes = []
+
+    assert live_capture.prune_expired_runs(tmp_path, NOW, note=notes.append) == [ancient.name]
+    assert not ancient.exists()
+    assert boundary.is_dir() and recent.is_dir()
+    assert any(ancient.name in note for note in notes)
+
+
+def test_marker_and_utf8_list_with_comments_protect_runs(tmp_path):
+    marked = _old_run(tmp_path)
+    listed = _old_run(tmp_path, "b" * 32)
+    commented = _old_run(tmp_path, "c" * 32)
+    (marked / "AUFBEWAHREN").touch()
+    (tmp_path / "aufbewahren.txt").write_text(
+        f"  # Aufnahmen für Replay\n\n  {listed.name}  \n# {commented.name}\n",
+        encoding="utf-8-sig",
+    )
+
+    assert live_capture.prune_expired_runs(tmp_path, NOW) == [commented.name]
+    assert (marked / "diagnose.png").is_file()
+    assert (listed / "diagnose.png").is_file()
+
+
+@pytest.mark.parametrize("kind", ["invalid-utf8", "permission-error", "directory"])
+def test_unreadable_list_aborts_with_note(tmp_path, monkeypatch, kind):
+    run = _old_run(tmp_path)
+    protection = tmp_path / "aufbewahren.txt"
+    if kind == "directory":
+        protection.mkdir()
+    elif kind == "invalid-utf8":
+        protection.write_bytes(b"\xff")
+    else:
+        protection.touch()
+        read_text = Path.read_text
+
+        def denied(path, *args, **kwargs):
+            if path == protection:
+                raise PermissionError("Test: kein Lesezugriff")
+            return read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", denied)
+    notes = []
+
+    assert live_capture.prune_expired_runs(tmp_path, NOW, note=notes.append) == []
+    assert (run / "diagnose.png").is_file()
+    assert any("aufbewahren.txt" in note for note in notes)
+
+
+def test_only_exact_names_of_direct_child_directories(tmp_path):
+    timestamp = NOW - timedelta(days=31)
+    name = _run_id(timestamp)
+    foreign = [
+        "calibration", "ground_truth", "logs", name + ".partial", "x" + name, name[:-1],
+        _run_id(timestamp, "B" * 32), _run_id(timestamp, "c" * 32).replace("T", "t"),
+        name.replace("11", "99", 1),
+        name.replace("-123456Z", "-12345Z"),
+    ]
+    for folder in foreign:
+        (tmp_path / folder).mkdir()
+    nested = _old_run(tmp_path / "logs")
+    (tmp_path / name).write_bytes(b"ordinary file")
+
+    assert live_capture.prune_expired_runs(tmp_path, NOW) == []
+    assert (tmp_path / name).read_bytes() == b"ordinary file"
+    assert all((tmp_path / folder).is_dir() for folder in foreign)
+    assert (nested / "diagnose.png").is_file()
+
+
+@pytest.mark.parametrize("kind", ["junction", "symlink", "file-symlink"])
+def test_reparse_points_in_or_as_a_run_stay_with_external_target(tmp_path, kind):
+    root = tmp_path / "runs"
+    run = _old_run(root)
+    external = tmp_path / "external"
+    external.mkdir()
+    image = external / "keep.png"
+    image.write_bytes(b"outside")
+    as_run = root / _run_id(NOW - timedelta(days=31), "b" * 32)
+    inside = run / "nested" / "link"
+    inside.parent.mkdir()
+    links = [inside] if kind == "file-symlink" else [inside, as_run]
+    if kind == "junction":
+        if sys.platform != "win32":
+            pytest.skip("NTFS-Junction nur unter Windows")
+        import _winapi
+
+        for link in links:
+            _winapi.CreateJunction(str(external), str(link))
+    else:
+        try:
+            for link in links:
+                link.symlink_to(image if kind == "file-symlink" else external,
+                                target_is_directory=kind == "symlink")
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("Windows erlaubt diesem Konto keine Symlinks")
+            raise
+    unprotected = _old_run(root, "c" * 32)
+    notes = []
+
+    assert live_capture.prune_expired_runs(root, NOW, note=notes.append) == [unprotected.name]
+    assert all(link.exists() for link in links)
+    assert (run / "diagnose.png").is_file()
+    assert image.read_bytes() == b"outside"
+    for candidate in [run, *links[1:]]:
+        assert any(candidate.name in note for note in notes)
+
+
+def test_delete_error_is_reported_and_next_run_is_deleted(tmp_path, monkeypatch):
+    blocked = _old_run(tmp_path)
+    removable = _old_run(tmp_path, "b" * 32)
+    rmtree = shutil.rmtree
+
+    def delete(path, *args, **kwargs):
+        if path == blocked:
+            raise PermissionError("Test: Löschung verweigert")
+        return rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", delete)
+    notes = []
+
+    assert live_capture.prune_expired_runs(tmp_path, NOW, note=notes.append) == [removable.name]
+    assert (blocked / "diagnose.png").is_file()
+    assert not removable.exists()
+    assert any(blocked.name in note and "verweigert" in note for note in notes)
+
+
+def test_generated_run_id_matches_retention_pattern(calibration_dir, tmp_path, monkeypatch):
+    monkeypatch.setattr(live_capture, "utc_now", lambda: NOW)
+    store = live_capture.CaptureStore(tmp_path / "runs", calibration_dir, CAMERAS)
+
+    assert live_capture.prune_expired_runs(store.run_dir.parent, NOW) == []
+    assert (store.run_dir / "run.json").is_file()
+    assert live_capture.prune_expired_runs(store.run_dir.parent, NOW + timedelta(days=31)) == [store.run_id]
+
+
+@pytest.mark.parametrize("list_readable", [True, False])
+def test_worker_prunes_before_creating_capture_run_and_reports(tmp_path, monkeypatch, make_worker, list_readable):
+    root = tmp_path / "runs"
+    old = _old_run(root)
+    monkeypatch.setattr(live_capture, "utc_now", lambda: NOW)
+    if not list_readable:
+        (root / "aufbewahren.txt").write_bytes(b"\xff")
+    observed = []
+    mkdir = Path.mkdir
+
+    def observe_creation(path, *args, **kwargs):
+        if path.parent == root and path.name.startswith(NOW.strftime("%Y-%m-%dT")):
+            observed.append(old.exists())
+        return mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", observe_creation)
+    worker = make_worker(extra_args=("--test-data-dir", str(root)))
+    wait_until(lambda: worker.source.started, "simulierte Bildquelle gestartet")
+
+    assert observed == [not list_readable]
+    assert old.exists() is not list_readable
+    assert any((folder / "run.json").is_file() for folder in root.iterdir())
+    assert (old.name if list_readable else "aufbewahren.txt") in worker.err.getvalue()
