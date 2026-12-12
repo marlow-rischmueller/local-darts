@@ -141,4 +141,7 @@ def calibration_status(directory: Path, digest: str, calibrations: dict[str, Cam
         }
         cameras[cid] = {name: value for name, value in candidates.items()
                         if type(value) in (int, float) and math.isfinite(value)}
+        folder = Path(cal.source).parent
+        if folder.parent == directory and (folder / "overlay.png").is_file():
+            cameras[cid]["overlay_dir"] = folder.name
     return {"dir": directory.name, "sha256": digest, "created_at": created_at, "cameras": cameras}
