@@ -11,6 +11,7 @@ import pytest
 
 from localdarts_vision import live_capture
 from localdarts_vision.calibration.model import save_calibration
+from localdarts_vision.dataset.store import DATASET_FILE, HOLDOUT_LOG, STATES_HOLDOUT
 from localdarts_vision.recording.format import encode_png
 from machine_helpers import CAMERAS, EMPTY, make_calibrations, render_all
 from test_live_worker import isolated, make_worker, wait_until
@@ -61,15 +62,33 @@ def test_marker_and_utf8_list_with_comments_protect_runs(tmp_path):
     marked = _old_run(tmp_path)
     listed = _old_run(tmp_path, "b" * 32)
     commented = _old_run(tmp_path, "c" * 32)
-    (marked / "AUFBEWAHREN").touch()
+    (marked / "AuFbEwAhReN").touch()
     (tmp_path / "aufbewahren.txt").write_text(
-        f"  # Aufnahmen für Replay\n\n  {listed.name}  \n# {commented.name}\n",
+        f"  # Aufnahmen für Replay\n\n  {listed.name.upper()}  \n# {commented.name}\n",
         encoding="utf-8-sig",
     )
 
     assert live_capture.prune_expired_runs(tmp_path, NOW) == [commented.name]
     assert (marked / "diagnose.png").is_file()
     assert (listed / "diagnose.png").is_file()
+
+
+@pytest.mark.parametrize("name", [DATASET_FILE, HOLDOUT_LOG, STATES_HOLDOUT])
+def test_nested_dataset_entry_protects_run(tmp_path, name):
+    protected = _old_run(tmp_path)
+    removable = _old_run(tmp_path, "b" * 32)
+    entry = protected / "nested" / "dataset" / name
+    entry.parent.mkdir(parents=True)
+    if name == STATES_HOLDOUT:
+        entry.mkdir()
+    else:
+        entry.touch()
+    notes = []
+
+    assert live_capture.prune_expired_runs(tmp_path, NOW, note=notes.append) == [removable.name]
+    assert entry.exists()
+    assert (protected / "diagnose.png").is_file()
+    assert any(protected.name in note and "Prüfdatensatz" in note for note in notes)
 
 
 @pytest.mark.parametrize("kind", ["invalid-utf8", "permission-error", "directory"])
@@ -207,3 +226,25 @@ def test_worker_prunes_before_creating_capture_run_and_reports(tmp_path, monkeyp
     assert old.exists() is not list_readable
     assert any((folder / "run.json").is_file() for folder in root.iterdir())
     assert (old.name if list_readable else "aufbewahren.txt") in worker.err.getvalue()
+
+
+def test_worker_preserves_run_containing_loaded_calibration(tmp_path, monkeypatch, calibration_dir, make_worker):
+    root = tmp_path / "runs"
+    old = _old_run(root)
+    removable = _old_run(root, "b" * 32)
+    active = old / "calibration"
+    shutil.copytree(calibration_dir, active)
+    monkeypatch.setattr(live_capture, "utc_now", lambda: NOW)
+
+    worker = make_worker(calibration_dir=root / ".." / active.relative_to(tmp_path),
+                         extra_args=("--test-data-dir", str(root)))
+    wait_until(lambda: worker.source.started or worker.messages("error"), "Workerstart oder Fehler")
+
+    assert worker.source.started, worker.messages("error")
+    assert not removable.exists()
+    captured, = (folder for folder in root.iterdir() if (folder / "run.json").is_file())
+    for camera in CAMERAS:
+        for name in ("board.json", "board_reference.png"):
+            original = (active / camera / name).read_bytes()
+            assert (captured / "calibration" / camera / name).read_bytes() == original
+    assert old.name in worker.err.getvalue() and "aktive Kalibrierung" in worker.err.getvalue()
