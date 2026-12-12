@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 
 _ROUNDS = 15
 _LINES = ((0, 1, 2), (3, 4, 5), (6, 7, 8), (0, 3, 6), (1, 4, 7), (2, 5, 8), (0, 4, 8), (2, 4, 6))
+LEGACY_VERSION = "bingo-v1"
+VERSION = "bingo-v2"
 
 
 class Variant(Enum):
@@ -24,13 +26,32 @@ class Variant(Enum):
     VOLLE_KARTE = auto()
 
 
+class Difficulty(Enum):
+    EINFACH = auto()
+    MITTEL = auto()
+    SCHWER = auto()
+
+
 def _card(config: MatchConfig) -> tuple[str, ...]:
     def rank(code: str) -> bytes:
         return sha256(f"{config.rules_version}:{config.match_id}:{code}".encode("utf-8")).digest()
 
-    triples, doubles, singles = (sorted((f"{ring}{n}" for n in range(1, 21)), key=rank) for ring in "TDS")
-    right_column = sorted([*singles[:2], "Bull"], key=rank)
-    return tuple(code for row in zip(triples[:3], doubles[:3], right_column) for code in row)
+    def fields(ring: str) -> list[str]:
+        return sorted((f"{ring}{n}" for n in range(1, 21)), key=rank)
+
+    singles = fields("S")
+    if config.rules_version == LEGACY_VERSION or config.difficulty is Difficulty.SCHWER:
+        # Die Spalten und die per Hash bestimmte Bull-Zeile gehören zum v1-Replay.
+        right_column = sorted([*singles[:2], "Bull"], key=rank)
+        return tuple(code for row in zip(fields("T")[:3], fields("D")[:3], right_column) for code in row)
+
+    double_count = 0
+    doubles = []
+    if config.difficulty is Difficulty.MITTEL:
+        double_count = 2 + rank("double-count")[0] % 2
+        doubles = fields("D")[:double_count]
+    outer = sorted([*singles[:8 - double_count], *doubles], key=rank)
+    return (*outer[:4], "Bull", *outer[4:])
 
 
 class BingoRules:
@@ -43,7 +64,8 @@ class BingoRules:
         if config.variant is Variant.VOLLE_KARTE:
             self.lines = (frozenset(self.card),)
         bull = self.card.index("Bull")
-        self.jokers = self.card[bull - 2:bull]
+        row_start = bull - bull % 3
+        self.jokers = tuple(field for field in self.card[row_start:row_start + 3] if field != "Bull")
         self.marked = dict.fromkeys(config.players, frozenset())
         self.reached_at = dict.fromkeys(config.players, (0, 0))
         self.turn = 0
@@ -136,8 +158,8 @@ class BingoRules:
         })
 
 
-SPEC = ModeSpec(
-    rules_version="bingo-v1", name="Dart-Bingo", status="vorschau",
+LEGACY_SPEC = ModeSpec(
+    rules_version=LEGACY_VERSION, name="Dart-Bingo", status="vorschau", selectable=False,
     fields=(ConfigField("variant", "Variante", Variant.REIHE, ((Variant.REIHE, "Reihe"), (Variant.VOLLE_KARTE, "Volle Karte"))),),
     teams=False, bots=False, rules=BingoRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="bingo", summary=("variant",), report_fields=lambda config: config.spec.encode(config.options),
@@ -149,4 +171,28 @@ SPEC = ModeSpec(
     ),
     help_example=("Sind T17, D9 und S1 eine Zeile, gewinnt diese Kombination in der Variante Reihe.",),
     finish_example=FinishExample((("T10", "D5", "S25"),)),
+)
+
+SPEC = replace(
+    LEGACY_SPEC,
+    rules_version=VERSION,
+    selectable=True,
+    fields=(*LEGACY_SPEC.fields, ConfigField(
+        "difficulty", "Schwierigkeit", Difficulty.EINFACH,
+        tuple((level, level.name.capitalize()) for level in Difficulty),
+    )),
+    summary=("variant", "difficulty"),
+    help_sections=(
+        ("Ablauf", LEGACY_SPEC.help_sections[0][1]),
+        ("Schwierigkeit", "Einfach hat acht Singles, Mittel mischt zwei bis drei Double darunter und Schwer hat "
+                          "drei Triple, drei Double und zwei Singles. Bull liegt bei Einfach und Mittel in der Mitte "
+                          "und bei Schwer in der rechten Spalte."),
+        ("Bull", "Beide Bull-Felder markieren Bull. Doppelbull markiert außerdem das erste noch freie andere Feld "
+                 "in der Bull-Zeile von links nach rechts. Bei mittigem Bull zählt links vor rechts. "
+                 "Der Joker zählt auch bei bereits markiertem Bull."),
+        LEGACY_SPEC.help_sections[-1],
+    ),
+    help_example=("Stehen S10, Bull und S6 in der mittleren Zeile, markiert Doppelbull zuerst Bull und S10. "
+                  "Sind beide markiert, ergänzt ein weiterer Doppelbull S6.",),
+    finish_example=FinishExample((("S9", "S20", "S18"),)),
 )
