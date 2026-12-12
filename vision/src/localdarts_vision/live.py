@@ -925,7 +925,8 @@ class _Worker:
             try:
                 self._capture = CaptureStore(self._args.test_data_dir, self._args.calibration_dir,
                                              self._calibrations,
-                                             config={"devices": self._args.devices, "fps": self._args.fps})
+                                             config={"devices": self._args.devices, "fps": self._args.fps},
+                                             note=self._note)
                 self._capture.journal("output", {"type": "hello", "protocol": PROTOCOL, "worker": __version__})
             except (CaptureError, OSError, ValueError) as exc:
                 self._capture_failed(exc)

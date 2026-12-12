@@ -9,12 +9,16 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import logging
 import math
 import os
 import re
+import shutil
+import stat
 import sys
 import threading
-from datetime import timedelta
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 from uuid import uuid4
@@ -24,6 +28,11 @@ import numpy as np
 from . import __version__
 from .cli import find_git_root
 from .recording.format import decode_png, detect_git_commit_files, encode_png, format_utc, utc_now
+
+
+_LOG = logging.getLogger(__name__)
+# format_utc with ":" removed and "." replaced by "-", followed by uuid4().hex.
+_RUN_ID = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}-[0-9]{6}Z)-[0-9a-f]{32}")
 
 
 class CaptureError(RuntimeError):
@@ -75,12 +84,107 @@ def _write_new(path: Path, data: bytes) -> None:
         os.fsync(stream.fileno())
 
 
+def _is_link(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def _protected_run_ids(root: Path) -> set[str]:
+    protection = root / "aufbewahren.txt"
+    try:
+        info = protection.lstat()
+    except FileNotFoundError:
+        return set()
+    if _is_link(info) or not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"{protection} ist keine reguläre Datei")
+    lines = (line.strip() for line in protection.read_text(encoding="utf-8-sig").splitlines())
+    return {line for line in lines if line and not line.startswith("#")}
+
+
+def _contains_link(directory: Path) -> bool:
+    pending = [directory]
+    while pending:
+        for entry in pending.pop().iterdir():
+            info = entry.lstat()
+            if _is_link(info):
+                return True
+            if stat.S_ISDIR(info.st_mode):
+                pending.append(entry)
+    return False
+
+
+def prune_expired_runs(root: Path, now: datetime, *, days: int = 30,
+                       note: Callable[[str], None] = _LOG.warning) -> list[str]:
+    """Remove unprotected live capture runs strictly older than the UTC cutoff."""
+    cutoff = now.astimezone(timezone.utc) - timedelta(days=days)
+    try:
+        info = root.lstat()
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        note(f"Aufbewahrung abgebrochen, Aufnahmestamm {root}: {exc}")
+        return []
+    if _is_link(info) or not stat.S_ISDIR(info.st_mode):
+        note(f"Aufbewahrung abgebrochen, Aufnahmestamm ist kein unverknüpfter Ordner: {root}")
+        return []
+
+    try:
+        root = root.resolve(strict=True)
+        runs = sorted(root.iterdir())
+    except OSError as exc:
+        note(f"Aufbewahrung abgebrochen, Aufnahmestamm {root}: {exc}")
+        return []
+    try:
+        protected = _protected_run_ids(root)
+    except (OSError, ValueError) as exc:
+        note(f"Aufbewahrung abgebrochen, aufbewahren.txt nicht lesbar: {exc}")
+        return []
+
+    removed = []
+    for run in runs:
+        match = _RUN_ID.fullmatch(run.name)
+        if match is None or run.name in protected:
+            continue
+        try:
+            created = datetime.strptime(match[1], "%Y-%m-%dT%H%M%S-%fZ").replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if created >= cutoff:
+            continue
+        try:
+            info = run.lstat()
+            if _is_link(info):
+                note(f"Diagnosebilder {run.name} beibehalten: Verknüpfung am Laufordner")
+                continue
+            if not stat.S_ISDIR(info.st_mode):
+                continue
+            if run.resolve(strict=True).parent != root:
+                note(f"Diagnosebilder {run.name} beibehalten: Ziel liegt außerhalb des Aufnahmestamms")
+                continue
+            if (run / "AUFBEWAHREN").exists(follow_symlinks=False):
+                continue
+            if _contains_link(run):
+                note(f"Diagnosebilder {run.name} beibehalten: Verknüpfung im Laufordner")
+                continue
+            shutil.rmtree(run)
+        except OSError as exc:
+            note(f"Aufbewahrung für Diagnosebilder {run.name} abgebrochen: {exc}")
+            continue
+        removed.append(run.name)
+        note(f"Diagnosebilder gelöscht: {run}")
+    return removed
+
+
 class CaptureStore:
-    def __init__(self, root: Path, calibration_dir: Path, camera_ids, *, run_id: str | None = None, config=None):
-        root = Path(root).expanduser().resolve()
+    def __init__(self, root: Path, calibration_dir: Path, camera_ids, *, run_id: str | None = None, config=None,
+                 note: Callable[[str], None] = _LOG.warning):
+        capture_root = Path(root).expanduser()
+        root = capture_root.resolve()
         if find_git_root(root) is not None:
             raise CaptureError(f"Testdatenverzeichnis liegt im Git-Repository: {root}")
-        self.run_id = run_id or (format_utc(utc_now()).replace(":", "").replace(".", "-") + "-" + uuid4().hex)
+        started_at = utc_now()
+        self.run_id = run_id or (format_utc(started_at).replace(":", "").replace(".", "-") + "-" + uuid4().hex)
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", self.run_id):
             raise CaptureError("Ungültige run_id")
         self.camera_ids = tuple(sorted(camera_ids))
@@ -89,6 +193,8 @@ class CaptureStore:
             raise CaptureError("Testdatenerfassung braucht drei sichere Kamera-IDs")
         root.mkdir(parents=True, exist_ok=True)
         self.run_dir = root / self.run_id
+        if not self.run_dir.exists():
+            prune_expired_runs(capture_root, started_at, note=note)
         self.run_dir.mkdir()  # Deliberately fail on collision, never resume/overwrite.
         self._lock = threading.Lock()
         self._previous_hash = None

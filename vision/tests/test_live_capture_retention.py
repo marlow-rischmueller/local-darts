@@ -10,11 +10,26 @@ from pathlib import Path
 import pytest
 
 from localdarts_vision import live_capture
-from test_live_worker import CAMERAS, calibration_dir, isolated, make_worker, wait_until
+from localdarts_vision.calibration.model import save_calibration
+from localdarts_vision.recording.format import encode_png
+from machine_helpers import CAMERAS, EMPTY, make_calibrations, render_all
+from test_live_worker import isolated, make_worker, wait_until
 
 
 NOW = datetime(2026, 12, 12, 10, 11, 12, 123456, tzinfo=timezone.utc)
 SUFFIX = "a" * 32
+
+
+@pytest.fixture
+def calibration_dir(tmp_path):
+    root = tmp_path / "calibration"
+    images = render_all(EMPTY, 3, 0)
+    for camera, calibration in make_calibrations().items():
+        folder = root / camera
+        folder.mkdir(parents=True)
+        save_calibration(folder / "board.json", calibration)
+        (folder / "board_reference.png").write_bytes(encode_png(images[camera]))
+    return root
 
 
 def _run_id(at, suffix=SUFFIX):
