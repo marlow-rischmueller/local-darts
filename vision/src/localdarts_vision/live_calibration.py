@@ -5,10 +5,13 @@ import json
 import math
 import multiprocessing
 import os
+import re
+import shutil
 import sys
 import threading
 import time
 from concurrent.futures import Future
+from datetime import datetime
 from pathlib import Path
 
 import cv2
@@ -30,6 +33,39 @@ FIT_POLL_S = 0.1
 # Ein abgestürzter Pool-Prozess liefert nie ein Ergebnis (multiprocessing.Pool): Frist statt Hängen.
 # Normal ~5 s je Satz (HW2), unter Last seriell bis ~20 s gemessen.
 FIT_TIMEOUT_S = 120.0
+JOB_DIR_FORMAT = "%Y-%m-%d_%H%M%S"
+_JOB_STAGING = re.compile(r"\.([0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6})\.tmp")
+
+
+def cleanup_abandoned_jobs(pointer: Path, active: Path) -> None:
+    root = pointer.parent.resolve()
+    protected = {active.resolve()}
+    # Auch ein konfigurierter alternativer Zeiger darf keine von active.json
+    # referenzierte Kalibrierung zur Bereinigung freigeben.
+    for path in {pointer, root / "active.json"}:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            if path.is_symlink():
+                return
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("dir"), str):
+            return
+        protected.add(root / data["dir"])
+        protected.add((root / data["dir"]).resolve())
+    cutoff = time.time() - 3600
+    for folder in root.iterdir():
+        match = _JOB_STAGING.fullmatch(folder.name)
+        if not match or folder in protected:
+            continue
+        try:
+            datetime.strptime(match[1], JOB_DIR_FORMAT)
+        except ValueError:
+            continue
+        if (folder.is_symlink() or folder.is_junction() or not folder.is_dir()
+                or folder.resolve() != folder or folder.stat().st_mtime >= cutoff):
+            continue
+        shutil.rmtree(folder)
 
 
 def _rms(value):
@@ -66,7 +102,10 @@ def fit_camera(camera: str, images: Path, start: Path, out: Path) -> dict:
     """Fit einer Kamera; Ablehnungen und erwartete Fehler werden zum Kameraergebnis."""
     try:
         fit_cli.calibrate_fit(camera=camera, images=images, start=start, out=out, confirm_board_empty=True)
-        return camera_fit_result(out)
+        result = camera_fit_result(out)
+        if (out / "overlay.png").is_file():
+            result["overlay_dir"] = out.name
+        return result
     except fit_cli.FitRejected as exc:
         return _camera_result(exc.report, str(exc))
     except (CalibrationError, OSError, ValueError, cv2.error) as exc:
@@ -90,7 +129,7 @@ def _init_fit_process() -> None:
     cv2.setNumThreads(1)
 
 
-def _fit_serial(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event) -> dict:
+def _fit_serial(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event, progress) -> dict:
     """Kamera für Kamera im Worker-Prozess (HW3/H2); Stopp und Frist beenden das Warten sofort.
 
     Ein laufender Fit lässt sich nicht unterbrechen: Er endet im Hintergrund, schreibt nur in seinen Staging-Ordner,
@@ -106,6 +145,8 @@ def _fit_serial(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event)
                 if cancel.is_set() or stop.is_set():
                     return
                 try:
+                    if progress is not None:
+                        progress("fit", [cid])
                     results[cid] = fit_camera(cid, *job)
                 except Exception as exc:  # noqa: BLE001 - wie beim Pool erst nach allen Fits weitergeben
                     errors[cid] = exc
@@ -130,7 +171,7 @@ def _fit_serial(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event)
     return {cid: results[cid] for cid in jobs}
 
 
-def fit_cameras(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event) -> dict:
+def fit_cameras(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event, *, progress=None) -> dict:
     """Fittet alle Kameras; Ergebnis in Eingabereihenfolge wie beim seriellen Fit.
 
     Standard (HW3/H2): seriell im Worker-Prozess. Optional (`FIT_IN_PROCESSES`): V1-Prozesspool.
@@ -140,7 +181,9 @@ def fit_cameras(jobs: dict[str, tuple[Path, Path, Path]], stop: threading.Event)
     if stop.is_set():
         raise CalibrationError("Worker wird beendet.")
     if not FIT_IN_PROCESSES:
-        return _fit_serial(jobs, stop)
+        return _fit_serial(jobs, stop, progress)
+    if progress is not None:
+        progress("fit", list(jobs))
     pool = multiprocessing.get_context("spawn").Pool(len(jobs), initializer=_init_fit_process)
     with pool:  # __exit__ beendet die Prozesse (terminate), auch bei Abbruch
         pending = {cid: pool.apply_async(fit_camera, (cid, *job)) for cid, job in jobs.items()}
@@ -198,19 +241,19 @@ class CalibrationCapture:
         self._count += 1
         return self._count == IMAGE_COUNT
 
-    def start_fit(self, stop: threading.Event) -> None:
+    def start_fit(self, stop: threading.Event, progress) -> None:
         result = Future()
 
         def run():
             try:
-                result.set_result(self._fit(stop))
+                result.set_result(self._fit(stop, progress))
             except Exception as exc:
                 result.set_exception(exc)
 
         threading.Thread(target=run, name="live-calibration-fit", daemon=True).start()
         self.fit = result
 
-    def _fit(self, stop: threading.Event) -> dict:
+    def _fit(self, stop: threading.Event, progress) -> dict:
         _check_stable(self.images, CaptureConfig())
         if stop.is_set():
             raise CalibrationError("Worker wird beendet.")
@@ -218,9 +261,10 @@ class CalibrationCapture:
         folder = self._pending / IMAGES_DIR
         write_empty_set(folder, self.images)
         cameras = fit_cameras({cid: (folder / cid, self.start / cid / BOARD_FILE, self._pending / cid)
-                               for cid in self.images}, stop)
+                               for cid in self.images}, stop, progress=progress)
         if stop.is_set():
             raise CalibrationError("Worker wird beendet.")
+        progress("check", list(cameras))
         summary = {"created_at": format_utc(utc_now()), "images": IMAGE_COUNT, "start": str(self.start),
                    "cameras": cameras}
         (self._pending / "kalibrierung.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False),

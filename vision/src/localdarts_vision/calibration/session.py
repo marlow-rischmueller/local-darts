@@ -30,6 +30,10 @@ class InsufficientDriftEvidence(CalibrationError):
     """Zu wenig passende Boardmerkmale für eine belastbare Driftbestimmung."""
 
 
+class ExcessiveDrift(CalibrationError):
+    """Gemessene Drift oberhalb der vorhandenen Kompensationsgrenze."""
+
+
 @dataclass(frozen=True)
 class DriftConfig:
     max_drift_px: float = 12.0
@@ -142,5 +146,5 @@ def compensate(
         after = base.projection.distort(after)
     drift = float(np.linalg.norm(after - before, axis=1).max())
     if drift > config.max_drift_px:
-        raise CalibrationError(f"Drift {drift:.1f} px überschreitet Grenze {config.max_drift_px:.1f} px")
+        raise ExcessiveDrift(f"Drift {drift:.1f} px überschreitet Grenze {config.max_drift_px:.1f} px")
     return SessionCalibration(base, corr @ base.homography, corr, drift)

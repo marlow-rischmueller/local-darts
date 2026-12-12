@@ -13,6 +13,7 @@ from localdarts_vision.calibration import (
     compensate,
     load_calibration,
 )
+from localdarts_vision.calibration.session import ExcessiveDrift
 
 POINTS_MM = np.array([[0.0, 0.0], [100.0, 50.0], [-120.0, 60.0], [40.0, -150.0], [0.0, 160.0], [-90.0, -90.0]])
 
@@ -72,7 +73,7 @@ def test_unchanged_frame_gives_identity(base, reference, h_ref) -> None:
 def test_too_large_drift_raises(base, h_ref, reference) -> None:
     cal, _ = base
     frame = render_scene(translation(60.0, 0.0) @ h_ref, textured=True, with_background=True, bg_shift=(60.0, 0.0))
-    with pytest.raises(CalibrationError):
+    with pytest.raises(ExcessiveDrift, match="überschreitet Grenze 20.0 px"):
         compensate(cal, reference, frame, DriftConfig(max_drift_px=20.0))
 
 

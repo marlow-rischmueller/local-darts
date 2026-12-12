@@ -57,12 +57,12 @@ import cv2
 from . import __version__
 from .calibration import CalibrationError, compensate, load_calibrations
 from .calibration.active import calibration_status, select_calibration, staged_pointer
-from .calibration.session import InsufficientDriftEvidence
+from .calibration.session import ExcessiveDrift, InsufficientDriftEvidence
 from .cameras.identity import REFERENCE_IMAGE, load_references
 from .detection import BoardChanged, BoardObservation, DartDetected, DartQuality, DetectionMachine
 from .detection import object_veto
 from .recording.format import decode_png
-from .live_calibration import CalibrationCapture, camera_fit_result
+from .live_calibration import JOB_DIR_FORMAT, CalibrationCapture, camera_fit_result, cleanup_abandoned_jobs
 from .live_capture import CaptureError, CaptureStore, json_value
 from .process_metrics import ProcessMetrics
 from .reference_recapture import ReferenceRecapture, RecaptureRejected
@@ -396,7 +396,8 @@ class _Worker:
         dropouts = {}
         cameras = self._camera_status(dropouts=dropouts)
         reference = self._reference_status()
-        key = (ready, reason, self._calibration_text, tuple(sorted((k, v["status"]) for k, v in cameras.items())),
+        drift_reason = (self._calibration or {}).get("drift_reason")
+        key = (ready, reason, self._calibration_text, drift_reason, tuple(sorted((k, v["status"]) for k, v in cameras.items())),
                None if reference is None else tuple(sorted(reference.items())))
         now = time.monotonic()
         if not force and key == self._status_key and now - self._status_sent < HEARTBEAT_S:
@@ -1024,12 +1025,18 @@ class _Worker:
                 if activate:
                     self._activate_calibration(Path(pointer), name)
                 else:
-                    out = Path(pointer).parent.resolve() / datetime.now().strftime("%Y-%m-%d_%H%M%S")
+                    start = Path(self._args.calibration_dir)
+                    out = Path(pointer).parent.resolve() / datetime.now().strftime(JOB_DIR_FORMAT)
                     if out.exists():
                         raise CalibrationError(f"Kalibrierordner existiert bereits: {out.name}")
+                    try:
+                        cleanup_abandoned_jobs(Path(pointer), start)
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        self._note(f"Kalibrierreste nicht bereinigt: {exc}")
                     seen.add(request_id)  # Wiederholung derselben ID nach Abschluss löst keine zweite Aufnahme aus
                     self._calibration_job = CalibrationCapture(
-                        request_id, Path(self._args.calibration_dir), out, tuple(self._calibrations))
+                        request_id, start, out, tuple(self._calibrations))
+                    self._calibration_progress(request_id, "capture", list(self._calibrations))
                     return
             except (CalibrationError, OSError, ValueError, RuntimeError, cv2.error) as exc:
                 answer["reason"] = str(exc)
@@ -1037,6 +1044,9 @@ class _Worker:
                 answer["ok"] = True
                 self._status(False, "kein Spiel", force=True)
         self._emit(answer)
+
+    def _calibration_progress(self, request_id: str, phase: str, cameras: list[str]) -> None:
+        self._emit({"type": "calibration_progress", "request_id": request_id, "phase": phase, "cameras": cameras})
 
     def _activate_calibration(self, pointer: Path, name: str) -> None:
         with staged_pointer(pointer, name) as pending:
@@ -1073,11 +1083,12 @@ class _Worker:
         elif job.fit.done() and not self._stop.is_set():
             try:
                 cameras = job.fit.result()
+                reason = None if all(camera["ok"] for camera in cameras.values()) else "Mindestens ein Fit abgelehnt."
+                self._calibration_progress(job.request_id, "save", list(cameras))
                 job.publish()
             except Exception as exc:
                 self._end_calibration(reason=str(exc))
             else:
-                reason = None if all(camera["ok"] for camera in cameras.values()) else "Mindestens ein Fit abgelehnt."
                 self._end_calibration(cameras=cameras, reason=reason)
 
     def _end_calibration(self, *, reason: str | None, cameras: dict | None = None) -> None:
@@ -1224,7 +1235,7 @@ class _Worker:
                 if complete and job.fit is None and getattr(self, "_frame_calibration", None) is job:
                     try:
                         if job.add_frames(frames, at, metadata, self._camera_status()):
-                            job.start_fit(self._stop)
+                            job.start_fit(self._stop, lambda phase, ids: self._calibration_progress(job.request_id, phase, ids))
                     except (CalibrationError, RuntimeError) as exc:
                         self._end_calibration(reason=str(exc))
             return
@@ -1865,11 +1876,18 @@ class _Worker:
         compensation = {}
         drift = 0.0
         for cid, base in self._calibrations.items():
-            session = compensate(base, self._references[cid], frames[cid])
+            try:
+                session = compensate(base, self._references[cid], frames[cid])
+            except ExcessiveDrift as exc:
+                if self._calibration is not None:
+                    self._calibration["drift_reason"] = f"{cid} · {exc}"
+                raise
             used[cid] = dataclasses.replace(base, homography=session.homography)
             compensation[cid] = {"drift_px": float(session.drift_px),
                                  "homography": session.homography.tolist()}
             drift = max(drift, float(session.drift_px))
+        if self._calibration is not None:
+            self._calibration.pop("drift_reason", None)
         machine = DetectionMachine(used)
         machine.set_empty_reference({cid: frames[cid] for cid in used})
         return machine, compensation, drift

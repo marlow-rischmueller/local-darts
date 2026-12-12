@@ -8,6 +8,7 @@ from test_server_support import EVIL_ORIGIN, SAME, new_match, seed_legacy_match
 
 CAPTURE = "/api/calibration/capture"
 ACTIVATE = "/api/calibration/activate"
+OVERLAY = "/api/calibration/overlay"
 OLD = "2026-11-06_abend"
 NEW = "2026-11-30_123456"
 QUALITY = {"ok": True, "normal_rms_mm": 0.62, "cv_rms_mm": 0.85, "reason": None}
@@ -54,6 +55,21 @@ def test_capture_success_and_activation_keep_worker_protocol(env):
         "cameras": {}, "reason": None,
     }
     assert status["previous_calibration_dir"] == OLD
+
+
+def test_progress_tracks_only_the_current_capture(env):
+    env.start(attach=False)
+    job = env.bridge.calibrate()
+    assert job["progress"]["phase"] == "capture"
+    message = {"type": "calibration_progress", "request_id": "unrelated", "phase": "fit", "cameras": ["S20"]}
+    env.line(message)
+    assert env.bridge.status()["calibration_job"]["progress"]["phase"] == "capture"
+    env.line({**message, "request_id": job["request_id"]})
+    assert env.bridge.status()["calibration_job"]["progress"] == {"phase": "fit", "cameras": ["S20"]}
+    env.line({"type": "calibration_result", "request_id": job["request_id"], "ok": False,
+              "dir": None, "cameras": {}, "reason": "abgebrochen"})
+    env.line({**message, "request_id": job["request_id"]})
+    assert "progress" not in env.bridge.status()["calibration_job"]
 
 
 def test_failed_fit_keeps_camera_values_and_reason(env):
@@ -145,6 +161,39 @@ def live_client(tmp_path):
     with _client(_app(tmp_path, spawner)) as client:
         wait_for(lambda: client.get("/api/live").json()["running"])
         yield client, spawner.procs[0]
+
+
+def test_overlay_serves_only_advertised_camera_artifacts(tmp_path, live_client):
+    client, proc = live_client
+    active = {"dir": OLD, "sha256": "a" * 64, "cameras": {
+        "S20": {"overlay_dir": "board-camera"}, "S15": {}, "S16": {"overlay_dir": ".."},
+    }}
+    proc.feed({"type": "status", "ready": False, "reason": "kein Spiel", "calibration": active})
+    wait_for(lambda: client.get("/api/live").json()["calibration"] == active)
+    root = tmp_path / "calibration"
+    for directory, camera in [(OLD, "board-camera"), (OLD, "S15"), (NEW, "S20"), ("fremd", "S20")]:
+        path = root / directory / camera / "overlay.png"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"\x89PNG\r\n\x1a\n" + directory.encode())
+
+    def overlay(directory, camera):
+        return client.get(OVERLAY, params={"directory": directory, "camera": camera})
+
+    response = overlay(OLD, "S20")
+    assert response.status_code == 200 and response.headers["Content-Type"] == "image/png"
+    assert response.content == (root / OLD / "board-camera" / "overlay.png").read_bytes()
+    assert response.headers["Cache-Control"] == "no-store"
+    for directory, camera in [(OLD, "S15"), (OLD, "S16"), (NEW, "S20"), ("fremd", "S20"), ("../", "S20")]:
+        assert overlay(directory, camera).status_code == 404
+
+    job = client.post(CAPTURE, json={"confirm_board_empty": True}, headers=SAME).json()
+    sent(proc, "calibrate", job)
+    proc.feed({"type": "calibration_result", "request_id": job["request_id"], "ok": True, "dir": NEW,
+               "cameras": {"S20": {**QUALITY, "overlay_dir": "S20"}}, "reason": None})
+    wait_for(lambda: client.get("/api/live").json()["calibration_job"]["state"] == "done")
+    response = overlay(NEW, "S20")
+    assert response.status_code == 200
+    assert response.content == (root / NEW / "S20" / "overlay.png").read_bytes()
 
 
 @pytest.mark.parametrize("activate", [False, True], ids=["capture", "activate"])
