@@ -1,4 +1,4 @@
-"""Vorschaumodi in der Hochkantansicht und auf der bisherigen Spielerkarte."""
+"""Arcade-Modi in der Hochkantansicht und auf der bisherigen Spielerkarte."""
 
 import json
 
@@ -25,7 +25,7 @@ def record(server, mid, segment):
 def test_bingo_preview_option_and_individual_grids_on_portrait_tv(page, server, difficulty):
     open_neu(page, server)
     page.wait("!!document.querySelector('a[href=\"#/setup/bingo\"]')", "Dart-Bingo im Startmenü")
-    assert "Vorschau" in page.js("document.querySelector('a[href=\"#/setup/bingo\"]').textContent")
+    assert "Vorschau" not in page.js("document.querySelector('a[href=\"#/setup/bingo\"]').textContent")
     page.click('a[href="#/setup/bingo"]')
     page.wait("!!document.querySelector('[data-name=variant]')", "Variantenwahl")
     for index, name in enumerate(("Anna", "Ben")):
@@ -105,7 +105,7 @@ def test_golf_scorecard_is_available_on_the_result_page(page, server):
 def test_old_ui_uses_the_shared_player_card(page, server, mode, version, field, value):
     page.goto(server + "/alt")  # alte Oberfläche seit E-143 unter /alt
     button = f"#overview-modes button[data-mode='{version}']"
-    page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')", "Vorschau im Startmenü")
+    page.wait(f"document.querySelector(\"{button}\")&& !document.querySelector(\"{button}\").textContent.includes('Vorschau')", "freigegeben im Startmenü")
     page.click(button)
     page.wait(
         "!document.querySelector('#start').hidden && "

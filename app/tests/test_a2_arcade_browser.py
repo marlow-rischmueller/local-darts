@@ -1,4 +1,4 @@
-"""Vorschaumodi A2 auf dem Hochkant-TV und der gemeinsamen alten Spielerkarte."""
+"""Arcade-Modi A2 auf dem Hochkant-TV und der gemeinsamen alten Spielerkarte."""
 
 import pytest
 
@@ -38,7 +38,7 @@ def open_alt_match(page, server):
 def test_treasure_preview_and_each_hint_on_the_portrait_tv(page, server):
     portrait(page, server, "start")
     link = 'a[href="#/setup/treasure-hunt"]'
-    page.wait(f"document.querySelector({link!r})?.textContent.includes('Vorschau')", "Schatzsuche als Vorschau")
+    page.wait(f"document.querySelector({link!r})&& !document.querySelector({link!r}).textContent.includes('Vorschau')", "Schatzsuche freigegeben")
     mid = create(server, "treasure-hunt-v1", "schatz-beispiel", ["Anna"])
     page.goto(f"{server}/#/spiel/{mid}")
     page.wait("!!document.querySelector('#g-players .player')", "Spiel offen")

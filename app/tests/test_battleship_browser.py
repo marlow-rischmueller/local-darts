@@ -20,7 +20,7 @@ def create(server, mid, players, difficulty="EINFACH"):
 def test_fleets_options_and_split_ring_correction_on_portrait_tv(page, server):
     portrait(page, server, "start")
     link = 'a[href="#/setup/battleship"]'
-    page.wait(f"document.querySelector({link!r})?.textContent.includes('Vorschau')", "Modus im Startmenü")
+    page.wait(f"document.querySelector({link!r})&& !document.querySelector({link!r}).textContent.includes('Vorschau')", "Modus im Startmenü")
     page.click(link)
     page.wait("document.querySelectorAll('[data-name=difficulty]').length === 3", "Drei Stufen")
     assert page.js("document.querySelector('[data-name=difficulty][aria-pressed=true]').textContent") == "Einfach"

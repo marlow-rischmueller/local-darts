@@ -502,7 +502,7 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
         }
       }
       svg.replaceChildren(...paths.map((d) => {
-        const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        const line = document.createElementNS(svg.namespaceURI, "path");
         line.setAttribute("d", d);
         return line;
       }));
