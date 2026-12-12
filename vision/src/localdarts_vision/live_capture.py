@@ -27,6 +27,7 @@ import numpy as np
 
 from . import __version__
 from .cli import find_git_root
+from .dataset.store import DATASET_FILE, HOLDOUT_LOG, STATES_HOLDOUT
 from .recording.format import decode_png, detect_git_commit_files, encode_png, format_utc, utc_now
 
 
@@ -99,24 +100,36 @@ def _protected_run_ids(root: Path) -> set[str]:
     if _is_link(info) or not stat.S_ISREG(info.st_mode):
         raise ValueError(f"{protection} ist keine reguläre Datei")
     lines = (line.strip() for line in protection.read_text(encoding="utf-8-sig").splitlines())
-    return {line for line in lines if line and not line.startswith("#")}
+    return {line.casefold() for line in lines if line and not line.startswith("#")}
 
 
-def _contains_link(directory: Path) -> bool:
-    pending = [directory]
+def _run_protection(run: Path) -> str | None:
+    pending = [run]
     while pending:
-        for entry in pending.pop().iterdir():
+        directory = pending.pop()
+        for entry in directory.iterdir():
+            name = entry.name.casefold()
+            if directory == run and name == "aufbewahren":
+                return "Markierung AUFBEWAHREN"
             info = entry.lstat()
             if _is_link(info):
-                return True
+                return "Verknüpfung im Laufordner"
             if stat.S_ISDIR(info.st_mode):
+                if name == STATES_HOLDOUT:
+                    return f"Prüfdatensatz ({entry.relative_to(run)})"
                 pending.append(entry)
-    return False
+            elif stat.S_ISREG(info.st_mode) and name in (DATASET_FILE, HOLDOUT_LOG):
+                return f"Prüfdatensatz ({entry.relative_to(run)})"
+    return None
 
 
 def prune_expired_runs(root: Path, now: datetime, *, days: int = 30,
+                       calibration_dir: Path | None = None,
                        note: Callable[[str], None] = _LOG.warning) -> list[str]:
-    """Remove unprotected live capture runs strictly older than the UTC cutoff."""
+    """Remove unprotected live capture runs strictly older than the UTC cutoff.
+
+    Filesystem changes between the checks and deletion can race with pruning.
+    """
     cutoff = now.astimezone(timezone.utc) - timedelta(days=days)
     try:
         info = root.lstat()
@@ -140,11 +153,16 @@ def prune_expired_runs(root: Path, now: datetime, *, days: int = 30,
     except (OSError, ValueError) as exc:
         note(f"Aufbewahrung abgebrochen, aufbewahren.txt nicht lesbar: {exc}")
         return []
+    try:
+        active_calibration = Path(calibration_dir).resolve(strict=True) if calibration_dir is not None else None
+    except OSError as exc:
+        note(f"Aufbewahrung abgebrochen, aktive Kalibrierung nicht auflösbar: {exc}")
+        return []
 
     removed = []
     for run in runs:
         match = _RUN_ID.fullmatch(run.name)
-        if match is None or run.name in protected:
+        if match is None or run.name.casefold() in protected:
             continue
         try:
             created = datetime.strptime(match[1], "%Y-%m-%dT%H%M%S-%fZ").replace(tzinfo=timezone.utc)
@@ -159,13 +177,16 @@ def prune_expired_runs(root: Path, now: datetime, *, days: int = 30,
                 continue
             if not stat.S_ISDIR(info.st_mode):
                 continue
-            if run.resolve(strict=True).parent != root:
+            resolved_run = run.resolve(strict=True)
+            if resolved_run.parent != root:
                 note(f"Diagnosebilder {run.name} beibehalten: Ziel liegt außerhalb des Aufnahmestamms")
                 continue
-            if (run / "AUFBEWAHREN").exists(follow_symlinks=False):
+            if active_calibration is not None and active_calibration.is_relative_to(resolved_run):
+                note(f"Diagnosebilder {run.name} beibehalten: aktive Kalibrierung liegt im Laufordner")
                 continue
-            if _contains_link(run):
-                note(f"Diagnosebilder {run.name} beibehalten: Verknüpfung im Laufordner")
+            protection = _run_protection(run)
+            if protection is not None:
+                note(f"Diagnosebilder {run.name} beibehalten: {protection}")
                 continue
             shutil.rmtree(run)
         except OSError as exc:
@@ -194,7 +215,7 @@ class CaptureStore:
         root.mkdir(parents=True, exist_ok=True)
         self.run_dir = root / self.run_id
         if not self.run_dir.exists():
-            prune_expired_runs(capture_root, started_at, note=note)
+            prune_expired_runs(capture_root, started_at, calibration_dir=calibration_dir, note=note)
         self.run_dir.mkdir()  # Deliberately fail on collision, never resume/overwrite.
         self._lock = threading.Lock()
         self._previous_hash = None
