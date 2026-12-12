@@ -1,6 +1,6 @@
 """Isolated acceptance tests for the Windows Live501 operator scripts.
 
-No test invokes Start-Live501, cameras, a server, or a real network target.
+The Start-Live501 probes use a plan or a console stub. No camera, server, or real network target is contacted.
 Backup subprocesses use only tmp_path; the Z: PLAN probe intercepts path access.
 """
 
@@ -107,6 +107,68 @@ ConvertTo-Json -InputObject $values -Compress
             "--live-worker-arg=--test-data-dir", "localdarts.server", "--data-dir", "--port"} <= set(values)
     # Die Worker-Tests prüfen die Kameradateien einschließlich der Hashes vor dem Quellenstart.
     assert {"--live-worker-arg=--calibration-pointer", "active.json"} <= set(values)
+
+
+@pytest.mark.parametrize("hardwaretest", [True, False])
+def test_start_live_plan_forwards_keep_captures_only_for_hardwaretest(tmp_path, hardwaretest):
+    code = r"""
+$ErrorActionPreference = 'Stop'
+& $args[0] -PlanOnly -Live -Hardwaretest:($args[1] -eq 'keep') `
+    -InstallRoot $args[2] -DataRoot $args[3] -CalibrationDir $args[4]
+exit $LASTEXITCODE
+"""
+    data = tmp_path / "data"
+    result = powershell(tmp_path, code, START, "keep" if hardwaretest else "normal",
+                        tmp_path / "install", data, tmp_path / "calibration")
+    assert_ok(result)
+    arguments = json.loads(result.stdout)["liveWorkerArgs"]
+    assert "--live-worker-arg=--test-data-dir" in arguments
+    assert f"--live-worker-arg={data / 'captures'}" in arguments
+    assert ("--live-worker-arg=--keep-captures" in arguments) is hardwaretest
+    assert not data.exists()
+
+
+def test_start_hardwaretest_requires_live_even_in_plan(tmp_path):
+    code = r"""
+$ErrorActionPreference = 'Stop'
+& $args[0] -PlanOnly -Hardwaretest -InstallRoot $args[1] -DataRoot $args[2] -CalibrationDir $args[3]
+exit $LASTEXITCODE
+"""
+    result = powershell(tmp_path, code, START, tmp_path / "install", tmp_path / "data",
+                        tmp_path / "calibration")
+
+    assert result.returncode != 0
+    assert "-Hardwaretest erfordert -Live" in result.stderr
+
+
+def test_hardwaretest_cannot_reuse_running_server(tmp_path):
+    checkout = tmp_path / "checkout"
+    tools = checkout / "tools"
+    tools.mkdir(parents=True)
+    script = tools / START.name
+    shutil.copyfile(START, script)
+    (tools / COMMON.name).write_text(COMMON.read_text(encoding="utf-8-sig") + r"""
+function Wait-ServerThenOpenBrowser { throw 'TEST: Browserstart' }
+function Invoke-LocalDartsPythonConsole { throw 'TEST: Serverstart' }
+""", encoding="utf-8-sig")
+    for package in ("app", "vision"):
+        interpreter = checkout / package / ".venv" / "Scripts" / "python.exe"
+        interpreter.parent.mkdir(parents=True)
+        interpreter.touch()
+
+    code = r"""
+$ErrorActionPreference = 'Stop'
+$env:LOCALDARTS_TEST_HEALTH = 'up'
+& $args[0] -Live -Hardwaretest -OpenBrowser -InstallRoot $args[1] -DataRoot $args[2] -CalibrationDir $args[3]
+exit $LASTEXITCODE
+"""
+    data = tmp_path / "data"
+    result = powershell(tmp_path, code, script, tmp_path / "install", data, tmp_path / "calibration")
+
+    assert result.returncode != 0
+    assert "-Hardwaretest braucht einen neuen Serverstart" in result.stderr
+    assert "TEST:" not in result.stderr
+    assert not data.exists()
 
 
 def test_plan_does_not_contact_default_z_drive_or_create_target(tmp_path, inputs):
