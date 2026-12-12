@@ -816,3 +816,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Firefox Bingo/Golf 6 grün. Altfehler behoben `7502f4a`: P2 `server_start_id` aus `secrets` (uuid4 verschob Referenz-Hash Ghost-Bot),
   P4 Turnierlinien ohne `innerHTML`. Werkzeug/HW-Sitzung/Shutdown 46 grün (Codex-Fehlschläge dort = Sandbox). Worktree hw4e/Branch entfernt.
   Nächstes: Paket 6 Kalibrierung.
+- 12.12. Start Paket 6 (Codex Sol medium, Worktree hw4f, `feature/hw4n-6`, Prompt `.local/prompts/hw4n6-impl-1.md`, Log `.local/hw4n/p6-impl.log`).
+  K6 Ursache geklärt: Live-Fit übernimmt `rms_px` der Startkalibrierung unverändert (`fit_cli.save_calibration`), mm-Werte sind neu.
