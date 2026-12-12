@@ -58,7 +58,7 @@ from .schemas import (
 from .security import SecurityMiddleware
 from .selftest import system_checks
 from .serialize import state_json, to_json
-from .settings import Settings
+from .settings import Settings, worker_path
 from .shutdown import Shutdown
 from .tournaments import (
     AbortTournament, HideTournament, NewTournament, StartPairing, StartTournamentMatch, TemplateName, TournamentTemplate,
@@ -1165,6 +1165,37 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     @app.get("/api/live/snapshot")
     def live_snapshot() -> dict:
         return bridge.snapshot()
+
+    @app.get("/api/calibration/overlay")
+    def calibration_overlay(directory: str, camera: str) -> Response:
+        missing = HTTPException(404, "Board-Raster nicht verfügbar.")
+        live = bridge.status()
+        active = live["calibration"]
+        candidate = live["calibration_job"] or {}
+        is_active = isinstance(active, dict) and directory == active.get("dir")
+        if is_active:
+            selected = active
+        elif candidate.get("state") in ("done", "failed") and directory == candidate.get("dir"):
+            selected = candidate
+        else:
+            raise missing
+        cameras = selected.get("cameras")
+        info = cameras.get(camera) if isinstance(cameras, dict) else None
+        folder = info.get("overlay_dir") if isinstance(info, dict) else None
+        try:
+            CalibrationActivateRequest(dir=directory)
+            CalibrationActivateRequest(dir=folder)
+            pointer = worker_path(settings.live_worker, "--calibration-pointer")
+            root = pointer.parent if pointer is not None else settings.backup_root / "calibration"
+            fallback = worker_path(settings.live_worker, "--calibration-dir") or settings.active_calibration
+            if is_active and fallback.name == directory and (pointer is None or not pointer.is_file()):
+                root = fallback.parent
+            path = root.resolve() / directory / folder / "overlay.png"
+            if path.resolve() == path and path.is_file():
+                return Response(path.read_bytes(), media_type="image/png")
+        except (ValidationError, OSError, RuntimeError):
+            pass
+        raise missing
 
     @app.post("/api/calibration/capture")
     def calibration_capture(body: Body) -> JSONResponse:

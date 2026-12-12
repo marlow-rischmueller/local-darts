@@ -62,6 +62,7 @@ def test_disk_thresholds_and_manual_mode(tmp_path, setup, free, tone):
 
 @pytest.mark.parametrize(("cameras", "calibration", "camera_tone", "calibration_tone", "text"), [
     (CAMS, CAL, "ok", "ok", "3 von 3"),
+    (CAMS, {**CAL, "drift_reason": "S20 · Drift 15.0 px überschreitet Grenze 12.0 px"}, "ok", "warn", "3 von 3"),
     ({**CAMS, "S15": {"status": "IDENTITAET_UNBESTAETIGT"}}, CAL, "warn", "ok", "nicht bestätigt"),
     ({**CAMS, "S15": {"status": "NICHT_FRISCH"}}, CAL, "warn", "ok", "kein aktuelles Bild"),
     ({**CAMS, "S15": {"status": "AUSGEFALLEN"}}, CAL, "bad", "ok", "ausgefallen"),
@@ -87,6 +88,8 @@ def test_camera_and_calibration_from_existing_worker_status(
     assert result["cameras"]["tone"] == camera_tone
     assert text in result["cameras"]["text"]
     assert result["calibration"]["tone"] == calibration_tone
+    if "drift_reason" in calibration:
+        assert result["calibration"]["text"] == f"Kalibrierung prüfen empfohlen · {calibration['drift_reason']}"
 
 
 def test_backup_age_threshold_and_explicit_disk_root(tmp_path, setup, monkeypatch):
