@@ -107,11 +107,17 @@ def test_old_ui_uses_the_shared_player_card(page, server, mode, version, field, 
     button = f"#overview-modes button[data-mode='{version}']"
     page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')", "Vorschau im Startmenü")
     page.click(button)
+    page.wait(
+        "!document.querySelector('#start').hidden && "
+        f"document.querySelector('#new select[name=rules_version]').value === '{version}'",
+        "Spielaufbau mit gewähltem Modus",
+    )
     page.click(f"#start-{mode}-options input[value='{value}']")
     if mode == "bingo":
         page.click("#start-bingo-options input[value='VOLLE_KARTE']")
     page.click("#start-play")
     config, current = started_match(page, server)
+    assert config["rules_version"] == version
     assert str(config[field]) == value
     if mode == "bingo":
         assert config["variant"] == "VOLLE_KARTE"
