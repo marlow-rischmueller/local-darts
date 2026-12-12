@@ -1089,3 +1089,12 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   eigener TEMP mit Löschung, Summen aus JUnit). Pflicht für jede volle Suite (CLAUDE.md, Abschnitt Tests).
 - Verworfen: `pytest-xdist`/`--forked` (neue Abhängigkeit, parallele Prozesse erhöhen den Spitzenbedarf); Speicher der Tests
   senken (T1, großer Umfang, trifft nur zwei Dateien); weiter Einmalskripte (gingen vergessen).
+
+## E-159 Diagnosebilder: Hardwaretests immer schützen, normale Spiele kürzer (12.12.2026, Nutzer)
+- Nutzer: „Tests sollen immer geschützt werden. Normale Spiele müssen nicht 30 Tage aufbewahrt werden; je nach Speicherbedarf
+  dürfen sie früher gelöscht werden.“ Ändert E-157 (30 Tage).
+- Umsetzung: `Start-Live501.ps1 -Hardwaretest` → Worker `--keep-captures` → neuer Lauf erhält beim Anlegen die Markierung
+  `AUFBEWAHREN`. Ungeschützte Läufe: löschen ab 7 Tagen **oder** wenn sie zusammen mehr als 2 GiB belegen (älteste zuerst);
+  der neue Lauf zählt nie. Bestand (29 Läufe) bleibt über `aufbewahren.txt` geschützt. Werte als Konstanten, leicht änderbar.
+- Verworfen: Schutz per Handeintrag nach jedem Test (vergessbar, vgl. E-158); Erkennung über Tageszeit/Sitzungsdauer (unzuverlässig);
+  nur Größengrenze ohne Alter (kleine Läufe blieben unbegrenzt liegen).
