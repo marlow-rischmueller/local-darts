@@ -141,6 +141,36 @@ exit $LASTEXITCODE
     assert "-Hardwaretest erfordert -Live" in result.stderr
 
 
+def test_hardwaretest_cannot_reuse_running_server(tmp_path):
+    checkout = tmp_path / "checkout"
+    tools = checkout / "tools"
+    tools.mkdir(parents=True)
+    script = tools / START.name
+    shutil.copyfile(START, script)
+    (tools / COMMON.name).write_text(COMMON.read_text(encoding="utf-8-sig") + r"""
+function Wait-ServerThenOpenBrowser { throw 'TEST: Browserstart' }
+function Invoke-LocalDartsPythonConsole { throw 'TEST: Serverstart' }
+""", encoding="utf-8-sig")
+    for package in ("app", "vision"):
+        interpreter = checkout / package / ".venv" / "Scripts" / "python.exe"
+        interpreter.parent.mkdir(parents=True)
+        interpreter.touch()
+
+    code = r"""
+$ErrorActionPreference = 'Stop'
+$env:LOCALDARTS_TEST_HEALTH = 'up'
+& $args[0] -Live -Hardwaretest -OpenBrowser -InstallRoot $args[1] -DataRoot $args[2] -CalibrationDir $args[3]
+exit $LASTEXITCODE
+"""
+    data = tmp_path / "data"
+    result = powershell(tmp_path, code, script, tmp_path / "install", data, tmp_path / "calibration")
+
+    assert result.returncode != 0
+    assert "-Hardwaretest braucht einen neuen Serverstart" in result.stderr
+    assert "TEST:" not in result.stderr
+    assert not data.exists()
+
+
 def test_plan_does_not_contact_default_z_drive_or_create_target(tmp_path, inputs):
     # Intercept Join-Path as well: PowerShell otherwise resolves the drive provider.
     prelude = r"""
