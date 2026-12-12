@@ -248,3 +248,11 @@ def test_worker_preserves_run_containing_loaded_calibration(tmp_path, monkeypatc
             original = (active / camera / name).read_bytes()
             assert (captured / "calibration" / camera / name).read_bytes() == original
     assert old.name in worker.err.getvalue() and "aktive Kalibrierung" in worker.err.getvalue()
+
+
+def test_protection_list_name_is_case_insensitive(tmp_path):
+    from localdarts_vision.live_capture import _protected_run_ids
+
+    run = "2026-01-01T000000-000000Z-" + "a" * 32
+    (tmp_path / "AUFBEWAHREN.TXT").write_text("# Kommentar\n" + run.upper() + "\n", encoding="utf-8")
+    assert _protected_run_ids(tmp_path) == {run}

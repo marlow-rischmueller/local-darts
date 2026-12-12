@@ -92,15 +92,17 @@ def _is_link(info: os.stat_result) -> bool:
 
 
 def _protected_run_ids(root: Path) -> set[str]:
-    protection = root / "aufbewahren.txt"
-    try:
+    # Jede Schreibweise zählt (auch auf case-sensitiven Dateisystemen); mehrere Listen werden vereinigt.
+    protected = set()
+    for protection in root.iterdir():
+        if protection.name.casefold() != "aufbewahren.txt":
+            continue
         info = protection.lstat()
-    except FileNotFoundError:
-        return set()
-    if _is_link(info) or not stat.S_ISREG(info.st_mode):
-        raise ValueError(f"{protection} ist keine reguläre Datei")
-    lines = (line.strip() for line in protection.read_text(encoding="utf-8-sig").splitlines())
-    return {line.casefold() for line in lines if line and not line.startswith("#")}
+        if _is_link(info) or not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"{protection} ist keine reguläre Datei")
+        lines = (line.strip() for line in protection.read_text(encoding="utf-8-sig").splitlines())
+        protected |= {line.casefold() for line in lines if line and not line.startswith("#")}
+    return protected
 
 
 def _run_protection(run: Path) -> str | None:
