@@ -203,7 +203,7 @@ class BattleshipRules:
 
 
 SPEC = ModeSpec(
-    rules_version="battleship-v1", name="Schiffe versenken", status="vorschau",
+    rules_version="battleship-v1", name="Schiffe versenken", status="freigegeben",
     fields=(ConfigField("difficulty", "Schwierigkeit", Difficulty.EINFACH,
                         tuple((level, level.name.capitalize()) for level in Difficulty)),),
     teams=False, bots=False, rules=BattleshipRules, statistics=match_statistics, statistics_rows=statistics_rows,

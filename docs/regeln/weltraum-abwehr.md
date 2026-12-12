@@ -1,4 +1,6 @@
-# Weltraum-Abwehr (Vorschau, MODE-008)
+# Weltraum-Abwehr (MODE-008)
+
+Freigegeben nach HW4 mit der HW4-Nacharbeit (E-154, 12.12.2026).
 
 Regelversion `space-defense-v1`. Umsetzung nach E-142.
 

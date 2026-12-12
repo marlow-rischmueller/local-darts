@@ -1,4 +1,6 @@
-# Schiffe versenken (Vorschau, MODE-008)
+# Schiffe versenken (MODE-008)
+
+Freigegeben nach HW4 mit der HW4-Nacharbeit (E-154, 12.12.2026).
 
 Regelversion `battleship-v1`. Umsetzung nach E-142. Die Schwierigkeit ist **Einfach** (Standard), **Schwer** oder **Experte**.
 

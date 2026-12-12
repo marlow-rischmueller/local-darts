@@ -1,4 +1,6 @@
-# Dart-Golf (Vorschau, MODE-008)
+# Dart-Golf (MODE-008)
+
+Freigegeben nach HW4 mit der HW4-Nacharbeit (E-154, 12.12.2026).
 
 Regelversion `golf-v1`. Umsetzung nach E-142. Zur Auswahl stehen **9 Bahnen** (Standard) und **18 Bahnen**.
 
