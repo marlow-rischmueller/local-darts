@@ -28,6 +28,7 @@ from localdarts.game import (
     AbortMatch, CorrectDart, ManualNext, Match, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase,
 )
 from localdarts.game.config import MAX_PLAYERS, MatchConfig, is_profile_id
+from localdarts.game.modes import bingo
 from localdarts.game.modes.bull_off import VERSION as BULL_OFF
 from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
 from localdarts.live import LiveBridge
@@ -241,6 +242,10 @@ class Matches:
                                                          if body.teams is not None else None)
                     elif tournament_match is None:
                         self.store.validate_match_profiles(config)
+                    if config.rules_version == bingo.LEGACY_VERSION:
+                        config = MatchConfig.from_data(dict(
+                            config.to_data(), rules_version=bingo.VERSION, difficulty=bingo.Difficulty.SCHWER.name,
+                        ))
                     # Regelabhängige Aufstellungen prüfen, bevor eine laufende Partie ersetzt wird.
                     config.spec.rules(config)
                 except DuplicatePlayers:
@@ -774,7 +779,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.get("/api/modes")
     def game_modes() -> dict:
-        return {"default": DEFAULT_MODE, "modes": [spec.describe() for spec in all_modes()]}
+        return {"default": DEFAULT_MODE, "modes": [spec.describe() for spec in all_modes()],
+                "legacy_modes": [bingo.LEGACY_SPEC.describe()]}
 
     @app.get("/api/match-setup")
     def match_setup() -> JSONResponse:

@@ -21,7 +21,8 @@ def record(server, mid, segment):
     })
 
 
-def test_bingo_preview_option_and_individual_grids_on_portrait_tv(page, server):
+@pytest.mark.parametrize("difficulty", ["EINFACH", "MITTEL"])
+def test_bingo_preview_option_and_individual_grids_on_portrait_tv(page, server, difficulty):
     open_neu(page, server)
     page.wait("!!document.querySelector('a[href=\"#/setup/bingo\"]')", "Dart-Bingo im Startmenü")
     assert "Vorschau" in page.js("document.querySelector('a[href=\"#/setup/bingo\"]').textContent")
@@ -35,11 +36,24 @@ def test_bingo_preview_option_and_individual_grids_on_portrait_tv(page, server):
           input.dispatchEvent(new Event('input', {{bubbles: true}}));
         }})()""")
     page.click('[data-name=variant][data-val=\'"VOLLE_KARTE"\']')
+    assert "Einfach" in page.js("document.querySelector('#tldr').textContent")
+    page.click("#more summary")
+    page.wait("document.querySelector('#more').open", "Weitere Optionen")
+    assert page.js("[...document.querySelectorAll('[data-name=difficulty]')].map(e => e.textContent.trim())") == [
+        "Einfach", "Mittel", "Schwer",
+    ]
+    assert page.js("document.querySelector('[data-name=difficulty][aria-pressed=true]').textContent.trim()") == "Einfach"
+    if difficulty != "EINFACH":
+        page.click(f'''[data-name=difficulty][data-val='"{difficulty}"']''')
     page.click("[data-act=start]")
     page.wait("document.querySelectorAll('#g .bingo-grid').length === 2", "zwei Bingo-Karten")
     mid = page.js("location.hash.split('/')[2]")
-    assert call(server, "GET", f"/api/matches/{mid}/config")["variant"] == "VOLLE_KARTE"
+    config = call(server, "GET", f"/api/matches/{mid}/config")
+    assert config["variant"] == "VOLLE_KARTE"
+    assert config["rules_version"] == "bingo-v2" and config["difficulty"] == difficulty
+    page.wait(f"document.querySelector('#g-label').textContent.includes('{difficulty.capitalize()}')", "Schwierigkeit im Spiel")
     fields = state(server, mid)["presentation"]["bingo_card"]
+    assert fields[4] == "Bull"
     for name in ("Anna", "Ben"):
         assert page.js(f"[...document.querySelectorAll('[data-player={name}] .bingo-grid [data-field]')].map(e => e.dataset.field)") == fields
     assert page.js("getComputedStyle(document.querySelector('.bingo-grid')).gridTemplateColumns.split(' ').length") == 3
@@ -85,16 +99,28 @@ def test_golf_scorecard_is_available_on_the_result_page(page, server):
     no_errors(page)
 
 
-@pytest.mark.parametrize("mode,field,value", [("bingo", "variant", "VOLLE_KARTE"), ("golf", "holes", "18")])
-def test_old_ui_uses_the_shared_player_card(page, server, mode, field, value):
+@pytest.mark.parametrize("mode,version,field,value", [
+    ("bingo", "bingo-v2", "difficulty", "SCHWER"), ("golf", "golf-v1", "holes", "18"),
+])
+def test_old_ui_uses_the_shared_player_card(page, server, mode, version, field, value):
     page.goto(server + "/alt")  # alte Oberfläche seit E-143 unter /alt
-    button = f"#overview-modes button[data-mode='{mode}-v1']"
+    button = f"#overview-modes button[data-mode='{version}']"
     page.wait(f"document.querySelector(\"{button}\")?.textContent.includes('Vorschau')", "Vorschau im Startmenü")
     page.click(button)
+    page.wait(
+        "!document.querySelector('#start').hidden && "
+        f"document.querySelector('#new select[name=rules_version]').value === '{version}'",
+        "Spielaufbau mit gewähltem Modus",
+    )
     page.click(f"#start-{mode}-options input[value='{value}']")
+    if mode == "bingo":
+        page.click("#start-bingo-options input[value='VOLLE_KARTE']")
     page.click("#start-play")
     config, current = started_match(page, server)
+    assert config["rules_version"] == version
     assert str(config[field]) == value
+    if mode == "bingo":
+        assert config["variant"] == "VOLLE_KARTE"
     segment = current["presentation"]["bingo_card"][0] if mode == "bingo" else "D1"
     record(server, current["match_id"], segment)
     expected = f"{segment} ✓" if mode == "bingo" else "1: 1"
