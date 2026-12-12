@@ -134,7 +134,7 @@ class GolfRules:
 
 
 SPEC = ModeSpec(
-    rules_version="golf-v1", name="Dart-Golf", status="vorschau",
+    rules_version="golf-v1", name="Dart-Golf", status="freigegeben",
     fields=(ConfigField("holes", "Bahnen", 9, ((9, "9"), (18, "18"))),),
     teams=False, bots=False, rules=GolfRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="golf", summary=("holes",), report_fields=lambda config: config.spec.encode(config.options),

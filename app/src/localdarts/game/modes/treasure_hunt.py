@@ -106,7 +106,7 @@ class TreasureHuntRules:
 
 
 SPEC = ModeSpec(
-    rules_version="treasure-hunt-v1", name="Schatzsuche", status="vorschau",
+    rules_version="treasure-hunt-v1", name="Schatzsuche", status="freigegeben",
     fields=(), teams=False, bots=False, rules=TreasureHuntRules, correction_ring=lambda _config, dart: ring_stage(dart),
     statistics=match_statistics, statistics_rows=statistics_rows, form_id="treasure-hunt", summary=(),
     help_sections=(

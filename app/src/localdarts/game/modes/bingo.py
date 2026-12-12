@@ -159,7 +159,7 @@ class BingoRules:
 
 
 LEGACY_SPEC = ModeSpec(
-    rules_version=LEGACY_VERSION, name="Dart-Bingo", status="vorschau", selectable=False,
+    rules_version=LEGACY_VERSION, name="Dart-Bingo", status="freigegeben", selectable=False,
     fields=(ConfigField("variant", "Variante", Variant.REIHE, ((Variant.REIHE, "Reihe"), (Variant.VOLLE_KARTE, "Volle Karte"))),),
     teams=False, bots=False, rules=BingoRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="bingo", summary=("variant",), report_fields=lambda config: config.spec.encode(config.options),

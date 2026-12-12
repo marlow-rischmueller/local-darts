@@ -1,4 +1,6 @@
-# Dart-Bingo (Vorschau, MODE-008)
+# Dart-Bingo (MODE-008)
+
+Freigegeben nach HW4 mit der HW4-Nacharbeit (E-154, 12.12.2026).
 
 Regelversion `bingo-v2` für neue Partien. Zur Auswahl stehen **Reihe** (Standard) und **Volle Karte**.
 
