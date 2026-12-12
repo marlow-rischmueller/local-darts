@@ -12,7 +12,7 @@ from localdarts.storage import StorageError
 from .app import run
 from .backups import create_pre_update_backup
 from .log_queue import start_server_logging
-from .settings import Settings
+from .settings import Settings, worker_path
 from .shutdown import Shutdown
 
 
@@ -21,19 +21,6 @@ def _live_worker(args: argparse.Namespace) -> list[str] | None:
     if not args.live:
         return args.live_worker_arg or None
     return default_worker_command(args.live_python) + args.live_worker_arg
-
-
-def _worker_calibration(command: list[str] | None) -> Path | None:
-    if command is None:
-        return None
-    for index in range(len(command) - 1, -1, -1):
-        name, separator, value = command[index].partition("=")
-        if name == "--calibration-dir":
-            if separator:
-                return Path(value)
-            if index + 1 < len(command):
-                return Path(command[index + 1])
-    return None
 
 
 def main() -> None:
@@ -67,7 +54,7 @@ def main() -> None:
     with shutdown.handling_console():
         try:
             worker = None if args.pre_update_backup else _live_worker(args)
-            worker_calibration = _worker_calibration(worker)
+            worker_calibration = worker_path(worker, "--calibration-dir")
             if args.live and worker is not None and args.calibration_dir and worker_calibration is None:
                 worker += ["--calibration-dir", str(args.calibration_dir)]
             settings = Settings(data_dir=args.data_dir, port=args.port, live_worker=worker,
