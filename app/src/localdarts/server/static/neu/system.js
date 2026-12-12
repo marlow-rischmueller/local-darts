@@ -3,7 +3,7 @@
 import { SYSTEM_TABS, systemTab, routeHash, backupRows, backupNowText, networkBackupSummary } from "./model.js";
 import {
   cameraRows, trackCameras, cameraOverall, cameraProcessRows, diagnosticCaptureView, calibrationView, calibrationQuality,
-  calibrationJobView, calibrationReleaseView, calibrationReleaseText,
+  CALIBRATION_PHASES, calibrationComparison, calibrationJobView, calibrationReleaseView, calibrationReleaseText,
 } from "../logic.js";
 import { $, esc, setHTML, api, ico, toast, ask, head } from "./ui.js";
 import { createConfirm } from "./confirm.js";
@@ -79,18 +79,26 @@ export function createSystem({ view, caller }) {
     }
     if (t === "kalibrierung") {
       return `<div class="card"><h2>Kalibrierung</h2><p id="cal-quality" class="sys-msg" role="status"></p>
-          <p id="cal-action" class="notice"></p><p id="cal-overall" class="dim"></p><ul class="list" id="cal-list"></ul>
+          <p id="cal-action" class="notice"></p><p id="cal-drift" class="sys-msg" data-tone="warn" role="status"></p>
+          <p id="cal-overall" class="dim"></p><ul class="list" id="cal-list"></ul>
+          <details class="mt" id="cal-active-grid" hidden><summary>Board-Raster · aktive Kalibrierung</summary>
+            <div class="snapshots"></div></details>
           <details class="mt"><summary>Was bedeuten die Werte?</summary><dl class="cal-help">
             <dt>RMS Fit · höchstens 1,5 mm</dt><dd>Typische Abweichung der gemessenen Boardpunkte vom Modell auf den Kalibrierbildern.</dd>
             <dt>RMS Kreuzvalidierung · höchstens 1,5 mm</dt><dd>Abweichung an Boardpunkten, die beim Berechnen außen vor blieben.</dd>
             <dt>RMS Bild · höchstens 1,8 mm pro Kalibrierbild</dt><dd>Das schlechteste Kalibrierbild in Millimetern auf dem Board.</dd>
+            <dt>RMS-Vergleich</dt><dd>Ein Unterschied unter 0,02 mm gilt als gleich.</dd>
           </dl></details></div>
         <div class="card"><h2>Neu kalibrieren</h2>
           <p class="dim">Board leeren, Lichtring einschalten. Vorher die Kamerabilder prüfen.</p>
           <p id="cal-blocked" class="notice"></p>
           <div class="sys-acts"><button type="button" class="btn" data-act="cal-release" hidden>Spiel lösen</button></div>
-          <p id="cal-release-msg" role="status" class="sys-msg"></p><p id="cal-job" role="status" class="sys-msg"></p><ul class="list" id="cal-job-list"></ul>
+          <p id="cal-release-msg" role="status" class="sys-msg"></p><p id="cal-job" role="status" class="sys-msg"></p>
+          <ol id="cal-steps" class="cal-steps" hidden></ol><ul class="list" id="cal-job-list"></ul>
           <p id="cal-previous" class="dim"></p>
+          <div id="cal-comparison"></div>
+          <details class="mt" id="cal-new-grid" hidden><summary>Board-Raster · neue Kalibrierung</summary>
+            <div class="snapshots"></div></details>
           <div class="sys-acts">
             <button type="button" class="btn" data-act="snapshot">Kamerabilder prüfen</button>
             <button type="button" class="btn primary" data-act="cal-capture" disabled>Neu kalibrieren</button>
@@ -236,6 +244,10 @@ export function createSystem({ view, caller }) {
     q.textContent = quality.summary;
     q.dataset.tone = quality.tone;
     $("#cal-action").textContent = quality.action ?? "";
+    const drift = live?.calibration?.drift_reason;
+    const advisory = $("#cal-drift");
+    const advisoryText = drift ? `Kalibrierung prüfen empfohlen · ${drift}` : "";
+    if (advisory.textContent !== advisoryText) advisory.textContent = advisoryText;
     const active = calibrationView(live);
     $("#cal-overall").textContent = active.summary;
     setHTML($("#cal-list"), active.rows.map((t) => `<li>${esc(t)}</li>`).join(""));
@@ -248,11 +260,28 @@ export function createSystem({ view, caller }) {
     if (release) $("#cal-blocked").textContent = `${job.blocked} Das gebundene Spiel ist beendet.`;
     $("#cal-release-msg").textContent = releaseText;
     const status = $("#cal-job");
-    status.textContent = calibrationError || job.message;
-    status.dataset.tone = calibrationError || live?.calibration_job?.state === "failed" ? "bad" : "";
+    const statusText = calibrationError || job.message;
+    if (status.textContent !== statusText) status.textContent = statusText;
+    const request = live?.calibration_job;
+    status.dataset.tone = calibrationError || request?.state === "failed" ? "bad" : "";
+    const phases = Object.keys(CALIBRATION_PHASES).filter((phase) => phase !== "activate");
+    const step = request?.state === "running" ? phases.indexOf(request.progress?.phase) : -1;
+    const steps = $("#cal-steps");
+    steps.hidden = step === -1;
+    if (step !== -1) setHTML(steps, phases.map((phase, index) =>
+      `<li ${index === step ? 'aria-current="step"' : ""}>${index < step ? "✓ " : ""}${CALIBRATION_PHASES[phase]}</li>`).join(""));
     setHTML($("#cal-job-list"), job.rows.map((t) => `<li>${esc(t)}</li>`).join(""));
-    const previous = job.previousDir || (job.activateDir && live?.calibration?.dir);
+    const comparison = calibrationComparison(live);
+    const previous = comparison.length ? live.calibration.dir : job.previousDir || (job.activateDir && live?.calibration?.dir);
     $("#cal-previous").textContent = previous ? `Bisheriger Ordner: ${previous}` : "";
+    setHTML($("#cal-comparison"), comparison.length ? `<table class="cams cal-comparison">
+      <caption>RMS-Vergleich (mm)</caption><thead><tr><th scope="col">Kamera</th><th scope="col" class="num">Bisher</th>
+      <th scope="col" class="num">Neu</th><th scope="col" class="num">Δ</th></tr></thead><tbody>${comparison.map((row) =>
+      `<tr><th scope="row">${esc(row.camera)} · ${row.label}</th><td class="num">${row.before}</td>
+      <td class="num">${row.after}</td><td class="num">${row.delta}${row.rating ? `<br><span class="dim">${row.rating}</span>` : ""}</td></tr>`).join("")
+    }</tbody></table>` : "");
+    paintOverlays($("#cal-active-grid"), live?.calibration);
+    paintOverlays($("#cal-new-grid"), request?.dir !== live?.calibration?.dir && request?.state !== "running" ? request : null);
     const off = Boolean(job.blocked) || pending;
     $("[data-act=cal-capture]").disabled = off;
     const activate = $("[data-act=cal-activate]");
@@ -262,6 +291,27 @@ export function createSystem({ view, caller }) {
     rollback.hidden = !job.previousDir;
     rollback.textContent = job.previousDir ? `Zurück zu ${job.previousDir}` : "";
     rollback.disabled = off || !job.previousDir;
+  }
+
+  function paintOverlays(details, calibration) {
+    const box = details.querySelector(".snapshots");
+    const cameras = Object.entries(calibration?.cameras ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    details.hidden = !calibration?.dir || !cameras.length;
+    const html = details.hidden ? "" : cameras.map(([id, camera]) => {
+      const query = new URLSearchParams({ directory: calibration.dir, camera: id });
+      return `<figure class="snap"><figcaption>${esc(id)}</figcaption>${camera?.overlay_dir
+        ? `<img loading="lazy" alt="Board-Raster ${esc(id)}" src="/api/calibration/overlay?${esc(query)}">`
+        : '<p class="dim">Kein Board-Raster gespeichert.</p>'}</figure>`;
+    }).join("");
+    if (box.dataset.markup === html) return;
+    box.dataset.markup = html;
+    setHTML(box, html);
+    box.querySelectorAll("img").forEach((img) => img.addEventListener("error", () => {
+      const message = document.createElement("p");
+      message.className = "dim";
+      message.textContent = "Board-Raster nicht verfügbar.";
+      img.replaceWith(message);
+    }, { once: true }));
   }
 
   async function calibrate(act) {
