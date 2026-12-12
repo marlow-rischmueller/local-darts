@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { builderBody, builderProblem, groupOptions, templateBody, templatePhases } from "../../src/localdarts/server/static/neu/model.js";
+import { createTournaments } from "../../src/localdarts/server/static/neu/tournament.js";
 
 const modes = [{ rules_version: "x01-v1", fields: [{ name: "start_score", type: "integer", default: 501 }] }];
 const entries = ["Anna", "Ben", "Cem"].map((name) => ({ kind: "guest", name }));
@@ -8,6 +9,87 @@ const phases = [
   { kind: "groups", version: "x01-v1", values: { "x01-v1": { start_score: "301" } }, best_of: "3", group_count: "1", advance: "3" },
   { kind: "knockout", version: "x01-v1", values: {}, best_of: "1", round_best_of: { 2: "5" } },
 ];
+
+function tournamentView(t, id, request) {
+  const saved = new Map();
+  t.mock.method(globalThis, "fetch", async (path, { method, body }) => {
+    const data = request(path, method, body);
+    return { status: data === undefined ? 204 : 200, json: async () => data };
+  });
+  globalThis.document = { querySelector: () => null };
+  const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) },
+  });
+  t.after(() => {
+    delete globalThis.document;
+    if (storageDescriptor) Object.defineProperty(globalThis, "localStorage", storageDescriptor);
+    else delete globalThis.localStorage;
+  });
+  const view = {
+    markup: "",
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    replaceChildren() { this.markup = ""; },
+    insertAdjacentHTML(_position, html) { this.markup = html; },
+  };
+  const profiles = new Map(entries.map(({ name }) => [name, { profile_id: name, name }]));
+  const options = { view, route: () => ({ page: "turnier", id }), loadProfiles: async () => profiles };
+  return { view, controller: () => createTournaments(options) };
+}
+
+test("Neues Formular braucht eine Abschlussphase und merkt sie bis zum Serverneustart", async (t) => {
+  const { view, controller } = tournamentView(t, "neu", (path) =>
+    path === "/api/tournament-templates" ? { templates: [] } : { modes, tournaments: [] });
+  const ui = controller();
+  const disabled = /data-act="t-create" disabled/;
+  const click = (act, dataset = {}) => ui.action(act, { dataset, closest: () => null });
+  await ui.render("neu", "server-1");
+  assert.doesNotMatch(view.markup, /data-phase="0"/);
+  assert.match(view.markup, disabled);
+  assert.match(view.markup, /Spielphase wählen/);
+  for (const kind of ["group", "swiss", "knockout", "double"]) {
+    assert.match(view.markup, new RegExp(`data-act="t-add-${kind}"`));
+  }
+  for (const { name } of entries) click("t-add-profile", { id: name });
+  assert.match(view.markup, disabled);
+  click("t-add-group");
+  assert.match(view.markup, disabled);
+  click("t-add-knockout");
+  assert.doesNotMatch(view.markup, disabled);
+  await controller().render("neu", "server-1");
+  assert.match(view.markup, /data-phase="1"/);
+  assert.doesNotMatch(view.markup, disabled);
+  await controller().render("neu", "server-2");
+  assert.doesNotMatch(view.markup, /data-phase="0"/);
+  assert.match(view.markup, disabled);
+});
+
+test("Turnierliste bietet ausgeblendete Einträge zum Einblenden an", async (t) => {
+  const items = [
+    { tournament_id: "sichtbar", status: "aborted", participants: [], hidden: false },
+    { tournament_id: "ausgeblendet", status: "aborted", participants: [], hidden: true },
+  ];
+  const { view, controller } = tournamentView(t, null, (path, method, body) => {
+    if (method === "POST") {
+      assert.equal(path, "/api/tournaments/ausgeblendet/unhide");
+      assert.equal(body, "{}");
+      items[1].hidden = false;
+      return;
+    }
+    assert.equal(path, "/api/tournaments?hidden=1");
+    return { modes, tournaments: items };
+  });
+  const ui = controller();
+  await ui.render();
+  assert.match(view.markup, /<details[^>]*>\s*<summary[^>]*>Ausgeblendete anzeigen \(1\)<\/summary>/);
+  assert.match(view.markup, /data-act="t-hide"\s+data-tid="sichtbar"/);
+  assert.match(view.markup, /data-act="t-unhide"\s+data-tid="ausgeblendet"/);
+  await ui.action("t-unhide", { dataset: { tid: "ausgeblendet" } });
+  assert.doesNotMatch(view.markup, /Ausgeblendete anzeigen|data-act="t-unhide"/);
+  assert.match(view.markup, /data-act="t-hide"\s+data-tid="ausgeblendet"/);
+});
 
 test("Double Elimination erhält eigenes Best of je Baumrunde und für das Grand Final", () => {
   const double = { ...phases[1], kind: "double_elimination", round_best_of: { 2: "5" },

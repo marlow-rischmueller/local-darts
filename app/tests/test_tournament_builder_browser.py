@@ -37,6 +37,9 @@ def test_double_setup_and_brackets_at_1080x1920(page, server):
     page.cdp("Emulation.setDeviceMetricsOverride", width=1080, height=1920, deviceScaleFactor=1, mobile=False)
     open_neu(page, server, "#/turnier/neu")
     page.wait("!!document.querySelector('[data-turnier=neu]')", "Turnieraufbau")
+    assert page.js("document.querySelectorAll('[data-phase]').length") == 0
+    assert page.js("document.querySelector('#t-problem').textContent") == "Spielphase wählen"
+    assert page.js("document.querySelector('[data-act=t-create]').disabled")
     for seed in range(1, 17):
         page.click("[data-act=t-add-guest]")
         page.js(f"""(() => {{
@@ -44,8 +47,9 @@ def test_double_setup_and_brackets_at_1080x1920(page, server):
             input.value = 'Gast {seed} mit einem langen Anzeigenamen';
             input.dispatchEvent(new Event('input', {{bubbles: true}}));
         }})()""")
-    page.click("[data-act=t-rm-phase]")
+    assert page.js("document.querySelector('[data-act=t-create]').disabled")
     page.click("[data-act=t-add-double]")
+    assert not page.js("document.querySelector('[data-act=t-create]').disabled")
     page.click_text("[data-phase='0'] summary", "Double-Elimination-Regeln")
     assert page.js("document.querySelector('[data-phase=\"0\"]').innerText.includes("
                    "'Der Verlierer belegt Platz 2, auch wenn es seine erste Niederlage ist.')")
@@ -111,6 +115,7 @@ def test_eight_player_tree_and_hide_at_1080x1920(page, server):
     page.js("location.hash = '#/turnier'")
     page.wait("!!document.querySelector('[data-turnier=liste] [data-tid]')", "Turnierliste")
     assert not page.js("!!document.querySelector('[data-act=t-hide]')")
+    assert not page.js("!!document.querySelector('#t-hidden')")
     page.click(".tlist a")
     page.wait("document.querySelector('[data-act=t-lines]')?.getAttribute('aria-pressed') === 'false'", "Linienwahl")
     page.click("[data-act=t-abort]")
@@ -124,8 +129,19 @@ def test_eight_player_tree_and_hide_at_1080x1920(page, server):
     assert page.js("document.querySelectorAll('.tlist li').length") == 1
     page.click("[data-act=t-hide]")
     page.click("#dlg-ok")
-    page.wait("!document.querySelector('.tlist li')", "Turnier ausgeblendet")
+    page.wait("!!document.querySelector('#t-hidden summary')", "Turnier ausgeblendet")
+    assert page.js("document.querySelector('#t-hidden summary').textContent") == "Ausgeblendete anzeigen (1)"
+    assert not page.js("document.querySelector('#t-hidden').open")
+    assert not page.js("!!document.querySelector('[data-turnier=liste] > .tlist li')")
     assert call(server, "GET", f"/api/tournaments/{tid}")["status"] == "aborted"
+    page.click("#t-hidden summary")
+    assert page.js("document.querySelector('#t-hidden').open")
+    assert page.js("document.querySelector('#t-hidden li a').dataset.tid") == tid
+    assert page.js("document.querySelector('#t-hidden li').classList.contains('dim')")
+    page.click("#t-hidden [data-act=t-unhide]")
+    page.wait("!document.querySelector('#t-hidden') && !!document.querySelector('.tlist [data-act=t-hide]')",
+              "Turnier wieder eingeblendet")
+    assert page.js("document.querySelector('.tlist a').dataset.tid") == tid
     no_errors(page)
 
 
@@ -147,6 +163,7 @@ def test_builder_creates_and_plays_group_at_1080x1920(page, server):
         page.click("[data-act=t-add-guest]")
         page.js(f"(() => {{ const i = [...document.querySelectorAll('[data-tguest]')].pop(); i.value = {name!r}; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
     page.click("[data-act=t-add-group]")
+    page.click("[data-act=t-add-knockout]")
     page.click("[data-phase='0'] [data-act=opt][data-name=start_score][data-val='301']")
     page.click("[data-act=t-create]")
     page.wait("!!document.querySelector('[data-turnier=baum] table')", "Gruppentabelle")
@@ -173,6 +190,7 @@ def test_group_recommendations_and_withdrawal_in_neu(page, server):
         page.click("[data-act=t-add-guest]")
         page.js(f"(() => {{ const i = [...document.querySelectorAll('[data-tguest]')].pop(); i.value = {name!r}; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
     page.click("[data-act=t-add-group]")
+    page.click("[data-act=t-add-knockout]")
     assert page.js("document.querySelector('[data-phase-field=group_size]').value") == "4"
     assert page.js("!document.querySelector('[data-group-recommended]').hidden")
     assert "Es kommen 2 Spieler" in page.js("document.querySelector('[data-group-summary]').textContent")
@@ -199,6 +217,7 @@ def test_group_recommendations_and_withdrawal_in_neu(page, server):
 def test_template_management_and_manual_bull_off_in_neu(page, server):
     open_neu(page, server, "#/turnier/neu")
     page.wait("!!document.querySelector('[data-turnier=neu]')", "Turnieraufbau")
+    page.click("[data-act=t-add-knockout]")
     page.click("[data-act=t-starter][data-val=bull_off]")
     page.click("details:has([data-act=t-template-save]) > summary")
     page.js("document.querySelector('#t-template-name').value = 'Freitag'")
@@ -264,7 +283,8 @@ def test_swiss_setup_and_rematch_notice_in_neu(page, server):
         page.click("[data-act=t-add-guest]")
         page.js(f"(() => {{ const i = [...document.querySelectorAll('[data-tguest]')].pop(); i.value = {name!r}; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
     page.click("[data-act=t-add-swiss]")
-    page.click("[data-phase='1'] [data-act=t-rm-phase]")
+    assert page.js("document.querySelector('[data-act=t-create]').disabled")
+    page.click("[data-act=t-add-knockout]")
     page.click("[data-phase='0'] [data-act=opt][data-name=start_score][data-val='301']")
     for key, value in (("first_round", "seeded"), ("win_target", "3"), ("loss_limit", "3")):
         page.js(f"""(() => {{
@@ -285,6 +305,7 @@ def test_swiss_setup_and_rematch_notice_in_neu(page, server):
     page.wait("document.body.innerText.includes('Swiss-Tabelle')", "Swiss-Tabelle")
     tid = page.js("document.querySelector('[data-turnier=baum]').dataset.tid")
     tournament = call(server, "GET", f"/api/tournaments/{tid}")
+    assert [phase["kind"] for phase in tournament["phases"]] == ["swiss", "knockout"]
     assert tournament["phases"][0]["record_best_of"] == {"2-0": 3}
     assert tournament["pairings"][0]["seeds"] == [1, 2]
     page.click("[data-act=t-next]")

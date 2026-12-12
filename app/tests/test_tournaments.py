@@ -419,6 +419,57 @@ def test_only_closed_tournaments_can_be_hidden_and_played_data_stays_intact(clie
     assert tid in client.app.state.matches.store.tournament_ids()
 
 
+def test_unhide_removes_the_store_marker_idempotently(tmp_path):
+    with closing(EventStore(tmp_path / "localdarts.db")) as store:
+        tid = store.create_tournament(
+            [(i, f"Spieler {i}", None) for i in range(1, 5)],
+            {"rules_version": "x01-v1", "start_score": 301}, None, 1.0,
+        )
+        store.hide_tournament(tid)
+        assert store.tournament_ids(include_hidden=False) == ()
+        for _ in range(2):
+            store.unhide_tournament(tid)
+            assert store.tournament_ids(include_hidden=False) == (tid,)
+        with sqlite3.connect(tmp_path / "localdarts.db") as conn:
+            assert conn.execute("SELECT value FROM schema_meta WHERE key = ?",
+                                (storage.HIDDEN_TOURNAMENT_PREFIX + tid,)).fetchone() is None
+
+
+def test_list_hidden_and_unhide_tournament(client):
+    tid = create(client)["tournament_id"]
+    visible = create(client)["tournament_id"]
+    url = f"{ROOT}/{tid}"
+    assert client.post(f"{url}/abort", headers=SAME, json={}).status_code == 200
+    assert client.post(f"{url}/hide", headers=SAME, json={}).status_code == 204
+
+    def listed(query=""):
+        response = client.get(ROOT + query)
+        assert response.status_code == 200
+        return {row["tournament_id"]: row["hidden"] for row in response.json()["tournaments"]}
+
+    assert listed() == {visible: False}
+    assert listed("?hidden=0") == {visible: False}
+    assert listed("?hidden=1") == {visible: False, tid: True}
+    for _ in range(2):
+        response = client.post(f"{url}/unhide", headers=SAME, json={})
+        assert response.status_code == 204 and response.content == b""
+        assert listed() == {visible: False, tid: False}
+    assert client.post(f"{ROOT}/unbekannt/unhide", headers=SAME, json={}).status_code == 404
+
+
+def test_unhide_checks_origin_and_body_before_mutating(client):
+    tid = create(client)["tournament_id"]
+    url = f"{ROOT}/{tid}"
+    assert client.post(f"{url}/abort", headers=SAME, json={}).status_code == 200
+    assert client.post(f"{url}/hide", headers=SAME, json={}).status_code == 204
+    assert client.post(f"{url}/unhide", json={}).status_code == 403
+    assert client.post(f"{url}/unhide", headers={**SAME, "Origin": "http://example.test"}, json={}).status_code == 403
+    assert client.post(f"{url}/unhide", headers=SAME, content="{}").status_code == 403
+    assert client.post(f"{url}/unhide", headers=SAME, json={"unexpected": True}).status_code == 422
+    assert client.post(f"{url}/unhide", headers=SAME, json={"padding": "x" * (1024 * 1024)}).status_code == 413
+    assert client.get(ROOT).json()["tournaments"] == []
+
+
 def test_backup_rejects_partie_link_with_other_players(tmp_path, clock):
     source = tmp_path / "source"
     with make_client(make_app(source, clock)) as client:

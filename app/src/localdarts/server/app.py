@@ -928,13 +928,16 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         return Response(status_code=204)
 
     @app.get("/api/tournaments")
-    def list_tournaments() -> dict:
+    def list_tournaments(hidden: bool = False) -> dict:
         with store.lock:
+            visible_ids = store.tournament_ids(include_hidden=False)
+            visible = set(visible_ids)
+            ids = store.tournament_ids() if hidden else visible_ids
             return {
                 "modes": [mode_for(version).describe() for version in TOURNAMENT_MODES],
                 "tournaments": [
-                    tournament_overview(store, tournament_id)
-                    for tournament_id in store.tournament_ids(include_hidden=False)
+                    {**tournament_overview(store, tournament_id), "hidden": tournament_id not in visible}
+                    for tournament_id in ids
                 ],
             }
 
@@ -1006,6 +1009,16 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             if bracket["status"] not in ("aborted", "finished"):
                 raise HTTPException(409, "tournament_active")
             store.hide_tournament(tournament_id)
+        return Response(status_code=204)
+
+    @app.post("/api/tournaments/{tournament_id}/unhide", status_code=204)
+    def unhide_tournament(tournament_id: str, body: Body) -> Response:
+        if body:
+            _parse_body(HideTournament, body)
+        with store.lock:
+            if store.tournament_setup(tournament_id) is None:
+                raise HTTPException(404, "tournament_not_found")
+            store.unhide_tournament(tournament_id)
         return Response(status_code=204)
 
     @app.post("/api/tournaments/{tournament_id}/withdraw")
