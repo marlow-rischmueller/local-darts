@@ -119,6 +119,66 @@ def test_configuration_validates_described_fields_and_roundtrips(spec, client):
         config(spec, nonexistent_field=1)
 
 
+@pytest.mark.parametrize("difficulty", [None, "EINFACH", "MITTEL", "SCHWER"])
+def test_bingo_difficulty_is_selectable_and_persisted_in_report(client, difficulty):
+    catalog = client.get("/api/modes").json()
+    mode, = [mode for mode in catalog["modes"] if mode["form_id"] == "bingo"]
+    assert mode["rules_version"] == "bingo-v2"
+    assert mode["summary"] == ["variant", "difficulty"]
+    field, = [field for field in mode["fields"] if field["name"] == "difficulty"]
+    assert field["label"] == "Schwierigkeit" and field["default"] == "EINFACH"
+    assert field["choices"] == [
+        {"value": "EINFACH", "label": "Einfach"}, {"value": "MITTEL", "label": "Mittel"},
+        {"value": "SCHWER", "label": "Schwer"},
+    ]
+    assert catalog["legacy_modes"][0]["rules_version"] == "bingo-v1"
+    options = {} if difficulty is None else {"difficulty": difficulty}
+    new_match(client, match_id="bingo-contract", players=["A", "B"], rules_version="bingo-v2", **options)
+    saved = client.get("/api/matches/bingo-contract/config").json()
+    assert saved["difficulty"] == (difficulty or "EINFACH")
+    assert client.get("/api/matches/bingo-contract/report").json()["rules"] == saved
+
+
+def test_new_bingo_with_old_api_version_uses_v2_with_old_card_style(client):
+    started = new_match(client, match_id="bingo-old-client", players=["A"], rules_version="bingo-v1",
+                        variant="VOLLE_KARTE")
+    assert started["rules_version"] == "bingo-v2"
+    saved = client.get("/api/matches/bingo-old-client/config").json()
+    assert saved["difficulty"] == "SCHWER" and saved["variant"] == "VOLLE_KARTE"
+
+
+def test_bingo_rematch_upgrades_saved_v1_without_changing_original(client):
+    match_id = "mode-contract"
+    store = client.app.state.matches.store
+    legacy = MatchConfig(match_id, ("A", "B"), rules_version="bingo-v1")
+    GameSession.start(store, legacy, 1)
+    assert client.post(f"/api/matches/{match_id}/resume", headers=SAME, json={}).status_code == 200
+    _, finished = finish_via_api(client, match_id, legacy.spec.finish_example)
+    response = client.post(f"/api/matches/{match_id}/rematch", headers=SAME, json={})
+    assert response.status_code == 201
+    rematch = response.json()
+    assert rematch["rules_version"] == "bingo-v2" and rematch["current_player"] == "B"
+    assert client.get(f"/api/matches/{rematch['match_id']}/config").json()["difficulty"] == "SCHWER"
+    assert get_state(client, match_id) == finished
+    assert client.get(f"/api/matches/{match_id}/config").json() == legacy.to_data()
+
+
+def test_bingo_legacy_profile_preference_starts_v2(client):
+    response = client.post("/api/profiles", headers=SAME, json={
+        "name": "Bingo", "prefs": {"rules_version": "bingo-v1", "variant": "VOLLE_KARTE"},
+    })
+    assert response.status_code == 201
+    profile = response.json()
+    response = client.post("/api/matches", headers=SAME, json={
+        "match_id": "bingo-profile", "use_profile_prefs": True,
+        "lineup": [{"slot": 1, "profile_id": profile["profile_id"]}],
+    })
+    assert response.status_code == 201
+    assert response.json()["rules_version"] == "bingo-v2"
+    config = client.get("/api/matches/bingo-profile/config").json()
+    assert config["variant"] == "VOLLE_KARTE" and config["difficulty"] == "SCHWER"
+
+
 def test_api_rejects_lineup_features_reported_as_unsupported(unsupported_lineup, client):
     spec, feature = unsupported_lineup
     base = {"rules_version": spec.rules_version,

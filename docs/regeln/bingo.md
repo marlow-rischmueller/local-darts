@@ -1,12 +1,23 @@
 # Dart-Bingo (Vorschau, MODE-008)
 
-Regelversion `bingo-v1`. Umsetzung nach E-142. Zur Auswahl stehen **Reihe** (Standard) und **Volle Karte**.
+Regelversion `bingo-v2` für neue Partien. Zur Auswahl stehen **Reihe** (Standard) und **Volle Karte**.
+
+## Schwierigkeit
+
+| Stufe | Felder der gemeinsamen Karte |
+|---|---|
+| **Einfach** (Standard) | Acht Singles und Bull in der Mitte |
+| **Mittel** | Zwei bis drei Double, fünf bis sechs Singles und Bull in der Mitte |
+| **Schwer** | Drei Triple links, drei Double in der mittleren Spalte, zwei Singles und Bull rechts |
+
+Regelversion, Match-ID und Schwierigkeitsstufe legen die Karte fest. Bei Mittel bestimmt die Match-ID auch, ob zwei oder drei Double vorkommen. Jedes konkrete Trefferfeld kommt nur einmal vor.
 
 ## Ablauf und Treffer
 
 - 1 bis 4 Einzelspieler spielen höchstens 15 Runden. Jeder wirft pro Runde bis zu drei Darts. Mit der Bestätigung wechselt der Wurf zum nächsten Spieler. Teams und Bots sind ausgeschlossen.
-- Alle spielen dieselbe 3×3-Karte und markieren ihre eigenen Treffer. Regelversion und Match-ID legen die Karte fest. Je Zeile stehen links ein Triple, in der Mitte ein Double und rechts ein Single oder Bull. Die neun Felder sind verschieden. Genau eine Zeile enthält Bull.
-- Beide Single-Ringe des angegebenen Segments zählen für ein Single-Feld. Outer Bull markiert Bull. Doppelbull markiert Bull und das erste noch freie Feld derselben Zeile von links nach rechts. Der Joker zählt auch bei bereits markiertem Bull. Wiederholte Treffer auf ein markiertes Feld sowie MISS bringen kein weiteres Feld.
+- Alle spielen dieselbe 3×3-Karte und markieren ihre eigenen Treffer.
+- Beide Single-Ringe des angegebenen Segments zählen für ein Single-Feld. Outer Bull markiert Bull. Doppelbull markiert Bull und als Joker das erste noch freie andere Feld derselben Zeile von links nach rechts. Der Joker zählt auch bei bereits markiertem Bull. Wiederholte Treffer auf ein markiertes Feld sowie MISS bringen kein weiteres Feld.
+- Stehen S10, Bull und S6 in der mittleren Zeile, markiert der erste Doppelbull Bull und S10. Ein weiterer Doppelbull markiert S6.
 
 ## Spielende und Korrektur
 
@@ -14,9 +25,11 @@ Regelversion `bingo-v1`. Umsetzung nach E-142. Zur Auswahl stehen **Reihe** (Sta
 - Nach 15 Runden gewinnt bei unvollständigem Spielziel die höchste Anzahl markierter Felder. Bei Gleichstand zählt, wer diese Anzahl zuerst erreicht hat. Haben alle Beteiligten von Beginn an denselben Wert (null Felder), entscheidet die Wurfreihenfolge.
 - Eine Korrektur berechnet alle Markierungen einschließlich der Jokerwahl neu. Liegt der entscheidende Dart dadurch früher in einer Aufnahme, sind die restlichen Darts dieser Aufnahme und sämtliche Darts späterer Aufnahmen entwertet. Diese Treffer zählen weder für Karten noch für Statistik. Historische Aufnahmen bleiben ihren Spielern zugeordnet, auch wenn eine Korrektur einen früheren Sieg ergibt. Entfällt der frühere Sieg durch eine weitere Korrektur, werden die späteren Treffer wieder gewertet. Eine Feldänderung nach Spielende öffnet die Schlussaufnahme zur erneuten Bestätigung.
 
-## Beispiel
+## Wiedergabe gespeicherter Partien mit `bingo-v1`
 
-A und B spielen mit Match-ID `bingo-beispiel`.
+Bei `bingo-v1` bestimmen die Regelversion und die Match-ID dieselbe Karte wie bisher. Die Karte hat den Aufbau der heutigen Stufe Schwer. Doppelbull markiert Bull und das erste freie Feld links davon, zuerst das Triple und dann das Double. Revanchen aus `bingo-v1` starten mit `bingo-v2` auf Schwer.
+
+A und B spielen in `bingo-v1` mit Match-ID `bingo-beispiel`.
 
 | | | |
 |---|---|---|
