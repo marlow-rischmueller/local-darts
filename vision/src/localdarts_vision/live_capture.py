@@ -32,6 +32,8 @@ from .recording.format import decode_png, detect_git_commit_files, encode_png, f
 
 
 _LOG = logging.getLogger(__name__)
+RETENTION_DAYS = 7
+UNPROTECTED_MAX_BYTES = 2 * 1024**3
 # format_utc with ":" removed and "." replaced by "-", followed by uuid4().hex.
 _RUN_ID = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}-[0-9]{6}Z)-[0-9a-f]{32}")
 
@@ -105,30 +107,54 @@ def _protected_run_ids(root: Path) -> set[str]:
     return protected
 
 
-def _run_protection(run: Path) -> str | None:
+def _run_protection(run: Path) -> tuple[str | None, int]:
+    size = 0
     pending = [run]
     while pending:
         directory = pending.pop()
         for entry in directory.iterdir():
             name = entry.name.casefold()
             if directory == run and name == "aufbewahren":
-                return "Markierung AUFBEWAHREN"
+                return "Markierung AUFBEWAHREN", 0
             info = entry.lstat()
             if _is_link(info):
-                return "Verknüpfung im Laufordner"
+                return "Verknüpfung im Laufordner", 0
             if stat.S_ISDIR(info.st_mode):
                 if name == STATES_HOLDOUT:
-                    return f"Prüfdatensatz ({entry.relative_to(run)})"
+                    return f"Prüfdatensatz ({entry.relative_to(run)})", 0
                 pending.append(entry)
-            elif stat.S_ISREG(info.st_mode) and name in (DATASET_FILE, HOLDOUT_LOG):
-                return f"Prüfdatensatz ({entry.relative_to(run)})"
+            elif stat.S_ISREG(info.st_mode):
+                if name in (DATASET_FILE, HOLDOUT_LOG):
+                    return f"Prüfdatensatz ({entry.relative_to(run)})", 0
+                size += info.st_size
+    return None, size
+
+
+def _unprotected_run_size(run: Path, active_calibration: Path | None, note: Callable[[str], None]) -> int | None:
+    info = run.lstat()
+    if _is_link(info):
+        protection = "Verknüpfung am Laufordner"
+    elif not stat.S_ISDIR(info.st_mode):
+        return None
+    else:
+        resolved_run = run.resolve(strict=True)
+        if resolved_run.parent != run.parent:
+            protection = "Ziel liegt außerhalb des Aufnahmestamms"
+        elif active_calibration is not None and active_calibration.is_relative_to(resolved_run):
+            protection = "aktive Kalibrierung liegt im Laufordner"
+        else:
+            protection, size = _run_protection(run)
+            if protection is None:
+                return size
+    note(f"Diagnosebilder {run.name} beibehalten: {protection}")
     return None
 
 
-def prune_expired_runs(root: Path, now: datetime, *, days: int = 30,
+def prune_expired_runs(root: Path, now: datetime, *, days: int = RETENTION_DAYS,
+                       max_bytes: int = UNPROTECTED_MAX_BYTES,
                        calibration_dir: Path | None = None,
                        note: Callable[[str], None] = _LOG.warning) -> list[str]:
-    """Remove unprotected live capture runs strictly older than the UTC cutoff.
+    """Remove expired runs and enforce the byte limit on unprotected runs, oldest first.
 
     Filesystem changes between the checks and deletion can race with pruning.
     """
@@ -161,7 +187,9 @@ def prune_expired_runs(root: Path, now: datetime, *, days: int = 30,
         note(f"Aufbewahrung abgebrochen, aktive Kalibrierung nicht auflösbar: {exc}")
         return []
 
-    removed = []
+    candidates = []
+    total_size = 0
+    # The fixed-width UTC timestamps in the run names sort oldest first.
     for run in runs:
         match = _RUN_ID.fullmatch(run.name)
         if match is None or run.name.casefold() in protected:
@@ -170,38 +198,41 @@ def prune_expired_runs(root: Path, now: datetime, *, days: int = 30,
             created = datetime.strptime(match[1], "%Y-%m-%dT%H%M%S-%fZ").replace(tzinfo=timezone.utc)
         except ValueError:
             continue
-        if created >= cutoff:
-            continue
         try:
-            info = run.lstat()
-            if _is_link(info):
-                note(f"Diagnosebilder {run.name} beibehalten: Verknüpfung am Laufordner")
-                continue
-            if not stat.S_ISDIR(info.st_mode):
-                continue
-            resolved_run = run.resolve(strict=True)
-            if resolved_run.parent != root:
-                note(f"Diagnosebilder {run.name} beibehalten: Ziel liegt außerhalb des Aufnahmestamms")
-                continue
-            if active_calibration is not None and active_calibration.is_relative_to(resolved_run):
-                note(f"Diagnosebilder {run.name} beibehalten: aktive Kalibrierung liegt im Laufordner")
-                continue
-            protection = _run_protection(run)
-            if protection is not None:
-                note(f"Diagnosebilder {run.name} beibehalten: {protection}")
-                continue
-            shutil.rmtree(run)
+            size = _unprotected_run_size(run, active_calibration, note)
         except OSError as exc:
             note(f"Aufbewahrung für Diagnosebilder {run.name} abgebrochen: {exc}")
             continue
+        if size is not None:
+            candidates.append((run, created, size))
+            total_size += size
+
+    removed = []
+    for run, created, size in candidates:
+        if created < cutoff:
+            reason = f"Alter über {days} Tage"
+        elif total_size > max_bytes:
+            reason = f"Größengrenze von {max_bytes} Bytes überschritten"
+        else:
+            break
+        try:
+            # Recheck the directory after scanning the other runs for the size limit.
+            if _unprotected_run_size(run, active_calibration, note) is None:
+                total_size -= size
+                continue
+            shutil.rmtree(run)
+        except (OSError, RecursionError) as exc:
+            note(f"Aufbewahrung für Diagnosebilder {run.name} abgebrochen: {exc}")
+            continue
+        total_size -= size
         removed.append(run.name)
-        note(f"Diagnosebilder gelöscht: {run}")
+        note(f"Diagnosebilder gelöscht: {run} ({reason})")
     return removed
 
 
 class CaptureStore:
     def __init__(self, root: Path, calibration_dir: Path, camera_ids, *, run_id: str | None = None, config=None,
-                 note: Callable[[str], None] = _LOG.warning):
+                 keep: bool = False, note: Callable[[str], None] = _LOG.warning):
         capture_root = Path(root).expanduser()
         root = capture_root.resolve()
         if find_git_root(root) is not None:
@@ -219,6 +250,8 @@ class CaptureStore:
         if not self.run_dir.exists():
             prune_expired_runs(capture_root, started_at, calibration_dir=calibration_dir, note=note)
         self.run_dir.mkdir()  # Deliberately fail on collision, never resume/overwrite.
+        if keep:
+            _write_new(self.run_dir / "AUFBEWAHREN", b"")
         self._lock = threading.Lock()
         self._previous_hash = None
         self._event_seq = 0
