@@ -40,3 +40,7 @@ Dauerbetrieb, Latenz, Offline, Kern-Akzeptanzfälle; Arcade-Modi freigeben; TASK
 
 ## Paket 9 – Aufbewahrung nach Nutzerentscheidung E-159 (Datenintegrität → Review)
 `Start-Live501.ps1 -Live -Hardwaretest` markiert neue Läufe mit `AUFBEWAHREN`; ungeschützte Läufe löschen ab 7 Tagen oder über 2 GiB (älteste zuerst).
+
+## Paket 10 – Turnier-UI nach Boardtest (normal, E-160; Codex erst nach Nutzerfreigabe)
+Turnier-Setup ohne vorausgewählte Spielphase („Turnier anlegen“ erst mit Abschlussphase); ausgeblendete Turniere anzeigen und wieder einblenden
+(`?hidden=1`, `POST …/unhide`). Auftrag `.local/prompts/hw4n10-impl-1.md`.
