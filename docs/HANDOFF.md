@@ -818,3 +818,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Nächstes: Paket 6 Kalibrierung.
 - 12.12. Start Paket 6 (Codex Sol medium, Worktree hw4f, `feature/hw4n-6`, Prompt `.local/prompts/hw4n6-impl-1.md`, Log `.local/hw4n/p6-impl.log`).
   K6 Ursache geklärt: Live-Fit übernimmt `rms_px` der Startkalibrierung unverändert (`fit_cli.save_calibration`), mm-Werte sind neu.
+- 12.12. HW4-N 6 gemergt `d957c55` (Codex Sol medium, 145k Token; K6 `rms_px` neuer Fits = null, K3 Fortschritt, K4 Vergleich alt/neu mm,
+  K5 overlay.png je Kamera, CAL-007 Driftempfehlung, Bereinigung `.YYYY-MM-DD_HHMMSS.tmp` > 1 h beim nächsten Auftrag). Manager-Diff;
+  Vision Kalibrierung/Live 584 + Echtdaten 63, App 215, Node 659, Firefox 11 grün. Rest `.local/worktrees/hw4f` (Permission denied, abgemeldet).
+- 12.12. E-157 (Diagnosebilder 30 Tage, Bestandsschutz `aufbewahren.txt`). Start Paket 7 (kritisch; Codex Sol medium, Worktree hw4g,
+  `feature/hw4n-7`, Prompt `hw4n7-impl-1.md`); danach Review Sol high in frischer Session. Vor Merge: `aufbewahren.txt` mit 29 Läufen anlegen.
