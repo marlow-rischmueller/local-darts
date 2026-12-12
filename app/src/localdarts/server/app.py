@@ -569,7 +569,7 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     exports = Exports(store, clock, settings.data_dir / "reports", settings.data_dir / EXPORT_DIR,
                       camera_assignment=camera_assignment)
     matches = Matches(store, Hub(), clock, exports)
-    server_start_id = uuid4().hex
+    server_start_id = secrets.token_hex(16)  # eigene Quelle: uuid4 bleibt für Partie-IDs reproduzierbar
     confirmations = Confirmations(store, clock, lambda match_id: exports.request(match_id, report_changed=False))
 
     def capture_mode(match_id: str, visit_id: str, previous: str | None) -> str:

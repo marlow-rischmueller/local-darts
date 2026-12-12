@@ -501,7 +501,11 @@ export function createTournaments({ view, loadProfiles, route, enterMatch, remem
           }
         }
       }
-      svg.innerHTML = paths.map((path) => `<path d="${path}"/>`).join("");
+      svg.replaceChildren(...paths.map((d) => {
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        line.setAttribute("d", d);
+        return line;
+      }));
     });
     lineObserver.observe(tree);
     for (const card of cards.values()) lineObserver.observe(card);
