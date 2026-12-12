@@ -832,3 +832,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   alle 8 eigene Folgefehler (SVG-Namespace-URL aus `7502f4a`, Browsertests erwarteten „Vorschau“), behoben `83cff3e`, betroffene 129 grün;
   Node 659 grün. **Vision-Suite bei 58 % von Claude Code wegen Speichermangel abgebrochen** (nicht neu gestartet; Nutzer entscheidet).
   Offen: Vision-Suite, kurzer Boardtest (Surround-Fall, 2 Touch-Fälle, Turnierbaum Hochkant-TV, Stimmen, Kalibrier-UI K3–K5 live).
+- 12.12. mittags: Vision-Abbruch geklärt (Einzelprozess statt je Datei) → `tools/Test-Suite.ps1` + CLAUDE.md (E-158, `1c97a31`);
+  volle Vision-Suite je Datei läuft (`.local/verify-hw4n-vision/`). Nutzer E-159 (`bc411d7`): HW-Tests immer schützen, normale
+  Spiele 7 Tage/2 GiB → Paket HW4-N 9, Codex Sol medium im Worktree `.local/worktrees/hw4n9` (`feature/hw4n9-aufbewahrung`),
+  Auftrag `.local/prompts/hw4n9-impl-1.md`, Log `.local/hw4n/p9-impl-1.log`. Delta-Sicherung Z: (Skript
+  `.local/backup-2026-12-12/Backup-Delta.ps1`, Langpfad-Fix, + backup-staging/live501-Stamm) Plan läuft, danach `-Transfer` (Nutzerauftrag).
