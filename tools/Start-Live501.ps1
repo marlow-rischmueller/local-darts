@@ -7,9 +7,11 @@ param(
     [switch]$OpenBrowser,
     [string]$LogDir = '',
     [switch]$PlanOnly,
-    [string]$InstallRoot = ''
+    [string]$InstallRoot = '',
+    [switch]$Hardwaretest
 )
 $ErrorActionPreference = 'Stop'
+if ($Hardwaretest -and -not $Live) { throw '-Hardwaretest erfordert -Live.' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'LocalDarts.Common.ps1')
 $InstallRoot = Get-LocalDartsInstallRoot $InstallRoot
@@ -24,7 +26,20 @@ $backupCalibrationDir = $CalibrationDir
 if (-not $LogDir) { $LogDir = Join-Path $DataRoot 'logs' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $startPlan = Get-StartPlan -Port $Port -OpenBrowser ([bool]$OpenBrowser) -LogDir $(if ($OpenBrowser -or $PSBoundParameters.ContainsKey('LogDir')) { $LogDir } else { '' }) -Stamp $stamp
+$liveWorkerArgs = @()
+if ($Live) {
+    $calibrationPointer = Join-Path (Join-Path $dataHome 'calibration') 'active.json'
+    $liveWorkerArgs = @(
+        '--live-worker-arg=--calibration-dir', "--live-worker-arg=$CalibrationDir",
+        '--live-worker-arg=--calibration-pointer', "--live-worker-arg=$calibrationPointer",
+        '--live-worker-arg=--test-data-dir', "--live-worker-arg=$(Join-Path $DataRoot 'captures')")
+    if ($Hardwaretest) { $liveWorkerArgs += '--live-worker-arg=--keep-captures' }
+    $startPlan['liveWorkerArgs'] = $liveWorkerArgs
+}
 if ($PlanOnly) { $startPlan | ConvertTo-Json -Compress; exit 0 }
+if ($Hardwaretest -and -not $startPlan.startServer) {
+    throw '-Hardwaretest braucht einen neuen Serverstart. Bitte den laufenden Server zuerst beenden.'
+}
 $serverExit = 1
 $browserJob = $null
 $releaseLock = $null
@@ -51,15 +66,11 @@ try {
         '--data-root', $dataHome, '--port', "$Port")
     if ($Live) {
         if (-not (Test-Path -LiteralPath $visionPython -PathType Leaf)) { throw 'Vision-venv fehlt.' }
-        $calibrationPointer = Join-Path (Join-Path $dataHome 'calibration') 'active.json'
         $backupCalibrationDir = Get-LiveCalibrationDirectory -Pointer $calibrationPointer -Fallback $CalibrationDir
-        $arguments += @('--live', '--live-python', $visionPython,
-            '--live-worker-arg=--calibration-dir', "--live-worker-arg=$CalibrationDir",
-            '--live-worker-arg=--calibration-pointer', "--live-worker-arg=$calibrationPointer",
-            '--live-worker-arg=--test-data-dir', "--live-worker-arg=$(Join-Path $DataRoot 'captures')")
+        $arguments += @('--live', '--live-python', $visionPython) + $liveWorkerArgs
         Write-Host 'LIVE: Nur nach Bereitschaftsmeldung, Lichtring an und Board leer verwenden.'
     } else {
-        Write-Host 'Manueller Oberflaechentest; Kameras bleiben geschlossen. Fuer Hardwaretest -Live verwenden.'
+        Write-Host 'Manueller Oberflaechentest; Kameras bleiben geschlossen. Fuer Hardwaretests -Live -Hardwaretest verwenden.'
     }
     if ($Live -or $PSBoundParameters.ContainsKey('CalibrationDir')) {
         $arguments += @('--calibration-dir', $backupCalibrationDir)

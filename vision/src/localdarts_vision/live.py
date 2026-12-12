@@ -208,6 +208,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Erkennungstakt in Bildsätzen je Sekunde (Standard 10)")
     parser.add_argument("--test-data-dir", type=Path,
                         help="Optional: Originalbilder und Diagnose je Dart außerhalb Git speichern")
+    parser.add_argument("--keep-captures", action="store_true",
+                        help="Lauf unter --test-data-dir dauerhaft vor automatischer Löschung schützen")
     parser.add_argument("--max-ambiguity-captures", type=_non_negative_int, default=DEFAULT_MAX_AMBIGUITY_CAPTURES,
                         help="Höchstzahl Captures bei unklarer Kamerazuordnung je Worker-Lauf (Standard 100)")
     parser.add_argument("--manual-reference", action="store_true",
@@ -926,6 +928,7 @@ class _Worker:
                 self._capture = CaptureStore(self._args.test_data_dir, self._args.calibration_dir,
                                              self._calibrations,
                                              config={"devices": self._args.devices, "fps": self._args.fps},
+                                             keep=getattr(self._args, "keep_captures", False),
                                              note=self._note)
                 self._capture.journal("output", {"type": "hello", "protocol": PROTOCOL, "worker": __version__})
             except (CaptureError, OSError, ValueError) as exc:
