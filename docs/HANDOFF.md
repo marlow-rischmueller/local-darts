@@ -811,3 +811,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   (Hintergrundbefehl), Log `.local/hw4n/p5-impl2.log`.
 - 11.12. Nutzer: begleitende Codex-Effizienzbeobachtung (ohne Benchmarks/Zusatz-Sessions). Notizen lokal `.local/codex-effizienz.md`; globale
   Agentenpraxis hat noch keine Codex-Struktur → erst nach Abgleich mit anderer Session ergänzen. Je Paket Modell/Effort/Dauer/Token/Nacharbeit nachtragen.
+- 12.12. HW4-N 5 gemergt `eafcfa2` (Codex `01a266f3` nach Resume, Sol medium; `bingo-v2` mit Einfach/Mittel/Schwer, `bingo-v1` bleibt
+  wiedergebbar und wählbar nur als Altvorgabe → startet als v2/Schwer). Manager: Diff, Bingo/Vertrag/Profile/Ghost/Static 470, Node 656,
+  Firefox Bingo/Golf 6 grün. Altfehler behoben `7502f4a`: P2 `server_start_id` aus `secrets` (uuid4 verschob Referenz-Hash Ghost-Bot),
+  P4 Turnierlinien ohne `innerHTML`. Werkzeug/HW-Sitzung/Shutdown 46 grün (Codex-Fehlschläge dort = Sandbox). Worktree hw4e/Branch entfernt.
+  Nächstes: Paket 6 Kalibrierung.
