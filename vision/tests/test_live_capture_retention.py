@@ -255,4 +255,4 @@ def test_protection_list_name_is_case_insensitive(tmp_path):
 
     run = "2026-01-01T000000-000000Z-" + "a" * 32
     (tmp_path / "AUFBEWAHREN.TXT").write_text("# Kommentar\n" + run.upper() + "\n", encoding="utf-8")
-    assert _protected_run_ids(tmp_path) == {run}
+    assert _protected_run_ids(tmp_path) == {run.casefold()}
