@@ -823,3 +823,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Vision Kalibrierung/Live 584 + Echtdaten 63, App 215, Node 659, Firefox 11 grün. Rest `.local/worktrees/hw4f` (Permission denied, abgemeldet).
 - 12.12. E-157 (Diagnosebilder 30 Tage, Bestandsschutz `aufbewahren.txt`). Start Paket 7 (kritisch; Codex Sol medium, Worktree hw4g,
   `feature/hw4n-7`, Prompt `hw4n7-impl-1.md`); danach Review Sol high in frischer Session. Vor Merge: `aufbewahren.txt` mit 29 Läufen anlegen.
+- 12.12. HW4-N 7 gemergt `7e7bbc4` (Codex Impl `01a2679c…`-Folgesession Sol medium 82k+30k; Reviews Sol high 75k NACHBESSERN → 44k NACHBESSERN
+  nur case-sensitiver Listenname → Manager-Fix `0da8c3f`). `LocalDartsData\live501\captures\aufbewahren.txt` mit allen 29 Läufen angelegt
+  (geprüft 29/29 geschützt). Restrisiko: Wettlauf Prüfung→rmtree. Vision Capture/Live/Dataset 338 grün. Rest `.local/worktrees/hw4g` (abgemeldet).
+  Nächstes: Paket 8 Endabnahme (volle Suite).
