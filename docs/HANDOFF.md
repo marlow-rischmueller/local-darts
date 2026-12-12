@@ -827,3 +827,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   nur case-sensitiver Listenname → Manager-Fix `0da8c3f`). `LocalDartsData\live501\captures\aufbewahren.txt` mit allen 29 Läufen angelegt
   (geprüft 29/29 geschützt). Restrisiko: Wettlauf Prüfung→rmtree. Vision Capture/Live/Dataset 338 grün. Rest `.local/worktrees/hw4g` (abgemeldet).
   Nächstes: Paket 8 Endabnahme (volle Suite).
+- 12.12. Paket 8: Arcade-Modi freigegeben `5cae6e9` (Manager; Bull-off bleibt Vorschau), TASKS `04921f2`, Anforderungsabdeckung neu `c6209ed`
+  (Codex **Terra** medium 54k + Manager-Stichprobe: RULE-004 → TEILWEISE, SND-001 → UMGESETZT). Volle Suite: App 3738 bestanden/8 Skip/8 rot →
+  alle 8 eigene Folgefehler (SVG-Namespace-URL aus `7502f4a`, Browsertests erwarteten „Vorschau“), behoben `83cff3e`, betroffene 129 grün;
+  Node 659 grün. **Vision-Suite bei 58 % von Claude Code wegen Speichermangel abgebrochen** (nicht neu gestartet; Nutzer entscheidet).
+  Offen: Vision-Suite, kurzer Boardtest (Surround-Fall, 2 Touch-Fälle, Turnierbaum Hochkant-TV, Stimmen, Kalibrier-UI K3–K5 live).
