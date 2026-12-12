@@ -581,6 +581,10 @@ def test_calibrate_fit_confirmation_never_overrides_quality_rejection(tmp_path, 
 def test_calibrate_fit_writes_new_directory_and_loadable_artifacts(tmp_path, monkeypatch):
     monkeypatch.setattr(cv2, 'VideoCapture', lambda *a, **k: pytest.fail('kein Kamerazugriff'))
     images, start = _cli_input(tmp_path)
+    seed = json.loads(start.read_text(encoding="utf-8"))
+    seed["rms_px"] = 2.75
+    start.write_text(json.dumps(seed), encoding="utf-8")
+    assert load_calibration(start).rms_px == 2.75
     original = {p: p.read_bytes() for p in [start, *images.iterdir()]}
     out = tmp_path / 'new-calibration'
     assert not out.exists()
@@ -591,6 +595,7 @@ def test_calibrate_fit_writes_new_directory_and_loadable_artifacts(tmp_path, mon
     data = json.loads((out / 'board.json').read_text(encoding='utf-8'))
     assert data['schema_version'] == 2 and data['projection']['model'] == 'homography_radial_v1'
     assert cal.camera_id == 'S15'
+    assert cal.rms_px is None
     report = json.loads((out / 'fit-report.json').read_text(encoding='utf-8'))
     _assert_cv(report)
     assert data['fit'] == report
