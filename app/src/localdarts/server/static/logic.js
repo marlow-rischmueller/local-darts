@@ -549,6 +549,11 @@ export function calibrationView(live) {
   return { summary: `${calibration.dir} · ${date}`, rows };
 }
 
+export const CALIBRATION_PHASES = Object.freeze({
+  capture: "Leerbilder aufnehmen", fit: "Fit berechnen", check: "Ergebnisse prüfen",
+  save: "Kalibrierung speichern", activate: "Kalibrierung aktivieren",
+});
+
 export function calibrationJobView(live) {
   const job = live?.calibration_job;
   const active = live?.calibration?.dir;
@@ -567,7 +572,11 @@ export function calibrationJobView(live) {
   });
   let message = "";
   let activateDir = null;
-  if (job?.state === "running") message = "Kalibrierauftrag läuft …";
+  if (job?.state === "running") {
+    const label = Object.hasOwn(CALIBRATION_PHASES, job.progress?.phase) && CALIBRATION_PHASES[job.progress.phase];
+    const cameras = job.progress?.cameras?.join(", ");
+    message = label ? `${label}${cameras ? ` · ${cameras}` : ""} …` : "Kalibrierauftrag läuft …";
+  }
   if (job?.state === "failed") message = job.reason || "Kalibrierauftrag fehlgeschlagen.";
   if (job?.state === "done" && job.ok === true) {
     if (rows.length) {
@@ -579,6 +588,31 @@ export function calibrationJobView(live) {
   }
   const previousDir = live?.previous_calibration_dir;
   return { blocked, message, rows, activateDir, previousDir: previousDir !== active ? previousDir || null : null };
+}
+
+export function calibrationComparison(live) {
+  const active = live?.calibration;
+  const job = live?.calibration_job;
+  if (!active?.dir || job?.state === "running" || job?.dir === active.dir || !job?.cameras) return [];
+  const format = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 3 });
+  const signed = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 3, signDisplay: "exceptZero" });
+  const metrics = [["Fit", "fit_rms_mm", "normal_rms_mm"], ["CV", "cv_rms_mm", "cv_rms_mm"]];
+  const old = active.cameras ?? {};
+  const ids = Object.keys(job.cameras);
+  if (!ids.length) return [];
+  return [...new Set([...Object.keys(old), ...ids])].sort().flatMap((camera) => metrics.map(([label, oldKey, newKey]) => {
+    const before = old[camera]?.[oldKey];
+    const after = job.cameras[camera]?.[newKey];
+    const delta = calibrationErrorIsMeasured(before) && calibrationErrorIsMeasured(after) ? after - before : null;
+    const roundingError = Number.EPSILON * Math.max(1, before, after);
+    return {
+      camera, label,
+      before: calibrationErrorIsMeasured(before) ? format.format(before) : "—",
+      after: calibrationErrorIsMeasured(after) ? format.format(after) : "—",
+      delta: delta === null ? "—" : signed.format(delta),
+      rating: delta === null ? "" : Math.abs(delta) + roundingError < 0.02 ? "gleich" : delta < 0 ? "besser" : "schlechter",
+    };
+  }));
 }
 
 /* HW3/H4: Kameras an ein beendetes/abgebrochenes Spiel gebunden → „Spiel lösen“ (POST end-test). `match` ist der
