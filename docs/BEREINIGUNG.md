@@ -161,3 +161,4 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 04.12.2026: Worktree/Branch `tl1` (`feature/t1-testlaufzeit`, gemergt `df41468`) entfernt; Ordner leer gelöscht.
 - 11.12. HW4-N: Worktrees hw4a/hw4b/hw4c und Branches `feature/hw4n-1`, `-2`, `-3b` nach Merge entfernt. `feature/hw4n-3` bleibt (verworfene
   Korrektur E-155, nur erzwungen löschbar).
+- 12.12. HW4-N 9: Worktree hw4n9 und Branch `feature/hw4n9-aufbewahrung` nach Merge `a4d560f` entfernt.

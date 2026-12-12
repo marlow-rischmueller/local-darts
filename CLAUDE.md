@@ -75,4 +75,5 @@ geometrisch; kompaktes ML zulässig nach ADR-0001), X01 mit Korrektur, Persisten
 - **Volle Suite immer je Datei** (E-158, Speicherschutz): `powershell -File tools\Test-Suite.ps1 -Bereich vision|app|node|alle
   -Ausgabe .local\verify-<name>` – jede Testdatei eigener Prozess, seriell, wartet auf ≥ 6 GB frei, eigener TEMP (danach
   gelöscht), Summen aus JUnit in `summary.txt`. Nie die ganze Vision-Suite in einem pytest-Prozess.
-- Live-Start: `tools\Start-Live501.ps1 -Live` (nur nach Bereitschaftsmeldung).
+- Live-Start: `tools\Start-Live501.ps1 -Live` (nur nach Bereitschaftsmeldung); bei Hardwaretests immer `-Live -Hardwaretest`
+  (schützt die Aufnahmen, E-159).
