@@ -12,9 +12,9 @@ Quelle: 172 Anforderungen v0.2. Sichtung per Code/Doku, ohne Testläufe; Hardwar
 ## Zählung
 | Status | MUSS | Gesamt |
 |---|---:|---:|
-| UMGESETZT | 71 | 85 |
-| TEILWEISE | 29 | 37 |
-| FEHLT | 2 | 11 |
+| UMGESETZT | 70 | 85 |
+| TEILWEISE | 30 | 38 |
+| FEHLT | 2 | 10 |
 | NICHT_PRODUKT | 29 | 31 |
 | UNKLAR | 5 | 8 |
 | Summe | 136 | 172 |
@@ -114,7 +114,7 @@ NICHT_PRODUKT bezeichnet Governance, Prozess oder ersetzte Vorgaben.
 | RULE-001 | MUSS | P1 | X01-Wahrheitstabelle | UMGESETZT | test_x01_table.py, test_x01_cases.py |
 | RULE-002 | MUSS | P1 | Lokale Regelhilfe je Modus | UMGESETZT | Lokale Regelhilfe: app/tests/test_help_display_browser.py; E-75, E-133. |
 | RULE-003 | MUSS | M | Teamregeln bestätigen | UMGESETZT | Teamregeln bestätigt E-73; Implementierung app/tests/test_teams.py. |
-| RULE-004 | MUSS | P5 | Ausbullen-Regeln | UMGESETZT | Ausbullen: app/src/localdarts/game/modes/bull_off.py; app/tests/test_bull_off.py. |
+| RULE-004 | MUSS | P5 | Ausbullen-Regeln | TEILWEISE | Regeln und Modus: app/src/localdarts/game/modes/bull_off.py; app/tests/test_bull_off.py. Kamera-Messgenauigkeit nicht abgenommen, Modus bleibt Vorschau. |
 | RULE-005 | MUSS | P5 | RandomCricket-Regeln | UMGESETZT | Random Cricket: app/src/localdarts/game/modes/cricket.py; app/tests/test_scoring_cricket_random.py; E-133. |
 | RULE-006 | MUSS | P5 | Regelfreigabe je neuem Modus | NICHT_PRODUKT | Prozess vor Implementierung |
 | MODE-001 | MUSS | P1 | 501 Standard, 301/701 konfigurierbar | UMGESETZT | app/src/localdarts/game/config.py START_SCORES, rules_version |
@@ -170,7 +170,7 @@ NICHT_PRODUKT bezeichnet Governance, Prozess oder ersetzte Vorgaben.
 | GOV-008 | MUSS | P0 | Getrennte Testgates je Meilenstein | NICHT_PRODUKT | Governance/Prozess |
 | GOV-009 | MUSS | P0 | Produktiv-/Testdaten Dell trennen | NICHT_PRODUKT | Governance/Prozess |
 | NAME-001 | KANN | P4 | Eigener Produktname | NICHT_PRODUKT | Entscheidung, kein Feature |
-| SND-001 | KANN | P6 | Ansagen und Audio | FEHLT | Nicht vorhanden |
+| SND-001 | KANN | P6 | Ansagen und Audio | UMGESETZT | Offline-Punkteansage Deutsch/Englisch über Windows-Stimmen: app/src/localdarts/server/static/caller.js; app/tests/ui/caller.test.mjs, test_caller_browser.py; Stimmen am Board noch zu prüfen. |
 | MODE-009 | SOLL | P5 | 170er-Finishmodus | UMGESETZT | 170er-Finish: app/tests/test_scoring_finish_170.py; Spielmodi unter app/src/localdarts/game/modes/. |
 | MODE-010 | SOLL | P5 | Trainingsergebnisse mit Profil koppeln | UMGESETZT | Training mit Profilbezug: app/tests/test_profile_training.py; app/src/localdarts/server/static/neu/profileprefs.js. |
 | DATA-006 | MUSS | M | Lokaler Datenexport Historie/Statistik | TEILWEISE | Match-Report und Statistik-API: app/src/localdarts/server/report.py, profile_stats.py; vollständiger Historien-/Statistikexport nicht belegt. |
@@ -202,10 +202,10 @@ NICHT_PRODUKT bezeichnet Governance, Prozess oder ersetzte Vorgaben.
 Die Matrix enthält den jeweiligen konkreten Rest; Hardware- und Abnahmenachweise stehen gesondert in `docs/STATUS.md`.
 
 - **FEHLT:** CAL-006, DET-006.
-- **TEILWEISE:** CAM-003, CAM-006, CAL-001, CAL-003, CAL-009, CAL-010, GAME-012, GAME-013, DET-002, DET-009, PERF-001, PERF-003, REL-003, GT-002, GT-006, DATA-001, DATA-003, DATA-005, STAT-002, UI-001, UI-008, UI-011, UI-014, PRIV-003, OPS-005, DATA-006, DATA-BASE-002, BKP-BASE-001, PRIV-BASE-001.
+- **TEILWEISE:** CAM-003, CAM-006, CAL-001, CAL-003, CAL-009, CAL-010, GAME-012, GAME-013, DET-002, DET-009, PERF-001, PERF-003, REL-003, RULE-004, GT-002, GT-006, DATA-001, DATA-003, DATA-005, STAT-002, UI-001, UI-008, UI-011, UI-014, PRIV-003, OPS-005, DATA-006, DATA-BASE-002, BKP-BASE-001, PRIV-BASE-001.
 - **UNKLAR:** OFF-002, PERF-004, PERF-005, REL-001, NFR-001.
 
 ## SOLL/KANN offen
 
 - **SOLL:** CAL-008 (TEILWEISE), DET-005 (TEILWEISE), DET-007 (FEHLT), DET-010 (UNKLAR), PERF-002 (UNKLAR), REL-002 (UNKLAR), STAT-003 (TEILWEISE), STAT-006 (TEILWEISE), STAT-008 (TEILWEISE), STAT-009 (TEILWEISE), UI-009 (FEHLT), UI-012 (FEHLT), UI-015 (TEILWEISE), SEC-003 (FEHLT).
-- **KANN:** CAM-008 (FEHLT), BOT-002 (TEILWEISE), UI-010 (FEHLT), UI-013 (FEHLT), PROF-003 (FEHLT), SND-001 (FEHLT).
+- **KANN:** CAM-008 (FEHLT), BOT-002 (TEILWEISE), UI-010 (FEHLT), UI-013 (FEHLT), PROF-003 (FEHLT).
