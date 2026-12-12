@@ -1098,3 +1098,9 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   der neue Lauf zählt nie. Bestand (29 Läufe) bleibt über `aufbewahren.txt` geschützt. Werte als Konstanten, leicht änderbar.
 - Verworfen: Schutz per Handeintrag nach jedem Test (vergessbar, vgl. E-158); Erkennung über Tageszeit/Sitzungsdauer (unzuverlässig);
   nur Größengrenze ohne Alter (kleine Läufe blieben unbegrenzt liegen).
+
+## E-160 Turnier-UI nach Boardtest HW4-N (12.12.2026, Nutzer)
+- Boardtest unauffällig → Merge/Push `main` (`08382d7`). Wünsche: Spielphase im Turnier-Setup ohne Vorauswahl (bisher K.-o. vorausgewählt, musste
+  für Double Elimination erst entfernt werden); ausgeblendete Turniere ansehen und wieder einblenden. Paket HW4-N 10 (normal, Codex Sol medium),
+  Start erst nach Nutzerfreigabe. Stimmen: Hedda (de), Susan (en) bleiben; natürlichere Caller-Stimme (lokales neuronales TTS) später prüfen.
+- Verworfen: Double Elimination statt K.-o. vorauswählen (verschiebt das Problem); ausgeblendete Turniere löschbar machen (nicht gewünscht, Daten bleiben).

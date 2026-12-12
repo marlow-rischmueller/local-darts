@@ -850,3 +850,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   **C1 bestanden** (Firefox-Touch-Simulation; Server nur lokal), C2 entfällt (TV ohne Touch), **D1 bestanden**, D2 wie umgesetzt
   (Ausblenden per Knopf), D3 Stimmen: Hedda (de), Susan (en); Natürlichkeit/Caller-Stimmung unbefriedigend, bleibt vorerst.
   Wünsche: Spielphase im Turnier-Setup ohne Vorauswahl (heute KO vorausgewählt); ausgeblendete Turniere ansehen und wieder einblenden.
+- 12.12. abends: Server per `/api/shutdown` beendet (keine Live-Prozesse). Merge/Push: `main` = `feature/mvp-auto-x01` = `08382d7` (Fast-Forward,
+  Nutzerfreigabe nach Boardtest). E-160: Paket HW4-N 10 vorbereitet (Auftrag `.local/prompts/hw4n10-impl-1.md`), **Codex wartet auf Nutzerfreigabe**.
