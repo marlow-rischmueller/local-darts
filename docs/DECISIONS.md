@@ -1070,3 +1070,14 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   `gpt-6.1-terra`, `gpt-6.2-sol`) und Effort **low, medium, high** nach Aufgabe und Risiko. Höhere Stufen (xhigh/max/ultra) und andere
   Modelle (Astra u. a.) nicht freigegeben. Übrige Regeln (eine Session, max. zwei Reviews, getrennte Review-Session) unverändert.
 - Wahl und Ergebnis kurz in `.local/codex-effizienz.md` festhalten (begleitende Effizienzbeobachtung des Nutzers, keine Benchmarks).
+
+## E-157 Diagnosebilder: 30-Tage-Löschung mit Bestandsschutz (12.12.2026, Manager)
+- PRIV-002 (HW4-N 7): Der Live-Worker löscht beim Anlegen eines neuen Aufnahmelaufs (`--test-data-dir`) Laufordner, deren Zeitstempel im
+  Run-ID-Namen älter als 30 Tage ist. Nur Ordner im exakten Run-ID-Muster direkt unter dem Aufnahmestamm; nie Kalibrierungen, Datensätze,
+  Ground Truth, `.local/` oder andere Ordner. Jede Löschung wird protokolliert.
+- Schutz: Laufordner mit Markierungsdatei `AUFBEWAHREN` oder mit Run-ID in `<Aufnahmestamm>/aufbewahren.txt` bleiben dauerhaft.
+- Bestandsschutz: Die 29 vorhandenen Läufe (Nov./Dez. 2026) sind Replay-Prüfdaten der Tests (`LOCALDARTS_LIVE501_DATA`). Der Manager
+  trägt sie vor dem Merge in `aufbewahren.txt` ein (neue Datei, keine Änderung an Aufnahmen). Ob künftige HW-Testaufnahmen
+  automatisch geschützt werden, entscheidet der Nutzer (Wiedervorlage im Bericht).
+- Verworfen: Löschung nach Dateialter (mtime) – Kopien/Wiederherstellungen würden sonst falsch eingeordnet; Löschung im Server statt Worker –
+  nur der Worker kennt den Aufnahmestamm sicher; Bestand ungeschützt lassen – zerstört Prüfdaten.
