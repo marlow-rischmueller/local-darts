@@ -852,3 +852,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Wünsche: Spielphase im Turnier-Setup ohne Vorauswahl (heute KO vorausgewählt); ausgeblendete Turniere ansehen und wieder einblenden.
 - 12.12. abends: Server per `/api/shutdown` beendet (keine Live-Prozesse). Merge/Push: `main` = `feature/mvp-auto-x01` = `08382d7` (Fast-Forward,
   Nutzerfreigabe nach Boardtest). E-160: Paket HW4-N 10 vorbereitet (Auftrag `.local/prompts/hw4n10-impl-1.md`), **Codex wartet auf Nutzerfreigabe**.
+- 12.12. 19:15–19:30 HW4-N 10: Codex Sol medium `c350de8`/`6072048` (8 min, 97k), Manager-Diff ok, Tests: Turnier-Python 177, Firefox 7 Dateien
+  (builder 8, tournaments 1, neu2 9, setup_scope 1, x01_start_scores 3, neu 23, viewport 20/2 Skip), Node 661. Merge lokal, Worktree/Branch entfernt.
+  Push von HW4-N 10 noch offen (nicht am Board getestet).
