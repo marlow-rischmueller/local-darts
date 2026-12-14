@@ -47,3 +47,8 @@ PK-16j-b, PK-11g (Umsteck-Pläne), PK-19b (Ringpuffer-Aufnahme), PK-17b–d (Aut
 
 ## Geparkt
 PK-18a Live-Sitzung (Branch `feature/pk18a-live-sitzung`, Tag `sicherung-2026-11-22-pk18a-r5`), ersetzt durch P1.1 (E-68).
+
+## Zukünftige Erweiterungen (nicht eingeplant)
+- **Feedback-/Fehlermeldefunktion** (Nutzerwunsch 14.12.): In der Oberfläche Fehler oder Erweiterungswünsche eintragen; die
+  Einträge werden lokal gespeichert und können vom Manager (Claude) ausgelesen werden, um sie umzusetzen. Umsetzung noch nicht
+  festgelegt (Ort in der UI, Speicherformat, Ablauf); wird zu einem späteren Zeitpunkt geplant. Ausdrücklich jetzt nicht umsetzen.
