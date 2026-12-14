@@ -855,3 +855,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 12.12. 19:15–19:30 HW4-N 10: Codex Sol medium `c350de8`/`6072048` (8 min, 97k), Manager-Diff ok, Tests: Turnier-Python 177, Firefox 7 Dateien
   (builder 8, tournaments 1, neu2 9, setup_scope 1, x01_start_scores 3, neu 23, viewport 20/2 Skip), Node 661. Merge lokal, Worktree/Branch entfernt.
   Push von HW4-N 10 noch offen (nicht am Board getestet).
+- 14.12. Boardtest HW4-N 10 (AKTUELLE_HARDWARE, Start `-Live -Hardwaretest -OpenBrowser`, Hochkant-TV): **bestanden**:
+  1 Turnier-Setup ohne vorausgewählte Spielphase, 2 Turnier ausblenden/ausgeblendete ansehen/wieder einblenden, 3 Turnierspiel
+  mit Würfen (Erkennung, Turnierbaum fortgeschrieben). Server per TaskStop beendet (`/api/shutdown` von außen 403), keine Live-Prozesse.
+  HW4-N 10 war schon auf `origin/main` (`937d4ad`); diese Doku gepusht.
