@@ -859,3 +859,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   1 Turnier-Setup ohne vorausgewählte Spielphase, 2 Turnier ausblenden/ausgeblendete ansehen/wieder einblenden, 3 Turnierspiel
   mit Würfen (Erkennung, Turnierbaum fortgeschrieben). Server per TaskStop beendet (`/api/shutdown` von außen 403), keine Live-Prozesse.
   HW4-N 10 war schon auf `origin/main` (`937d4ad`); diese Doku gepusht.
+  Nachtrag Nutzer 14.12.: 2 Darts korrigiert, beide am Draht von Feld 10 (einmal Grenze zu 6, einmal zu 15); 1 Bull-Treffer
+  korrekt erkannt. Grenzfälle 10/6 und 10/15 für spätere Erkennungsauswertung vormerken.
