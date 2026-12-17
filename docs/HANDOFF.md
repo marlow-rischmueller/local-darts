@@ -872,4 +872,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   E2 Codex Sol high läuft (Worktree e2, `feature/e2-inout`, Log `.local/ext/e2-impl-1.log`); danach Review Sol high frische Session.
 - 17.12. E2 gemergt `f1364a0` (Codex Impl `01a2850d` Sol high 146k; Review `01a28518` Sol high 91k NACHBESSERN, 2 vorbestehende Statistikbefunde
   → E-163, Folgepaket E5). Boardtest-Checkliste `docs/pakete/E-boardtest.md` (Feedback + In/Out, ~20 min, Termin durch Nutzer).
-  Volle Suite je Datei läuft (`.local/verify-e1e4/`, Log `.local/ext/verify-e1e4.log`). Danach: Bericht an Nutzer, Stopp (E-161).
+  Volle Suite je Datei (`.local/verify-e1e4/`, Code `9871e96`, 18:48–20:22): Vision 4990/0 rot/11 Skip, App 3840/0 rot/7 Skip, Node 666/0.
+  **E1–E4 abgeschlossen, Stopp (E-161).** Offen: Boardtest `docs/pakete/E-boardtest.md` (Nutzer), danach Merge `main` nur mit Freigabe; E5 unbeauftragt.
+  Bericht `.local/berichte/e1-e4-bericht.html`.
