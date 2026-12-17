@@ -867,3 +867,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 17.12. E1 gemergt `ab4847a` (Codex `01a28500…`, Manager-Diff: Revanche-ID `rematch.<hash>` wurde vom Kontextmuster abgelehnt → Fix `e378457`
   + Test). Tests: Feedback/Server/Static 203, Firefox feedback+neu+neu2+viewport 53/2 Skip (pointer: coarse), Node 664. Worktree e1 entfernt.
   E4 ohne Code (E-162). E3 Codex Sol medium läuft (Worktree e3, `.local/ext/e3-impl-1.log`); danach E2 (Sol high, kritisch).
+- 17.12. E3 gemergt `f35a4ed` (Codex `01a28508…` 59k; Manager-Fix `991b5d5`: Live-DB hatte nach TaskStop 14.12. 2 MB WAL → Kopie mitlesen
+  statt abbrechen). Echtlauf nur lesend (SHA DB+WAL vor/nach gleich), Berichte `.local/e3/`, Analyse `docs/analysen/erkennung-kennzahlen-2026-12.md`.
+  E2 Codex Sol high läuft (Worktree e2, `feature/e2-inout`, Log `.local/ext/e2-impl-1.log`); danach Review Sol high frische Session.
