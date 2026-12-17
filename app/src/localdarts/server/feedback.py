@@ -15,7 +15,7 @@ class FeedbackContext(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     page: Annotated[str, Field(max_length=200)]
-    match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
+    match_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")] | None = None
 
 
 class Feedback(BaseModel):

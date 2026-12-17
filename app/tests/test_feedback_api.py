@@ -84,3 +84,11 @@ def test_data_root_fallback(tmp_path, clock, monkeypatch, use_env):
         assert c.post(URL, json=BODY, headers=SAME).status_code == 201
     expected = env_dir if use_env else db_dir
     assert (expected / "feedback" / "feedback.jsonl").is_file()
+
+
+@pytest.mark.parametrize("match_id", ["0" * 32, "rematch." + "a" * 56])
+def test_real_match_ids_accepted(client, match_id):
+    """Partie-IDs (uuid4.hex) und Revanche-IDs (`rematch.<sha256[:56]>`) sind gültiger Kontext."""
+    body = {**BODY, "context": {"page": "#/spiel", "match_id": match_id}}
+    assert client.post(URL, json=body, headers=OWN_ORIGIN).status_code == 201
+    assert client.get(URL).json()["entries"][0]["context"]["match_id"] == match_id
