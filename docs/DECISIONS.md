@@ -1119,3 +1119,12 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   + SHA-256) ins Match, der Bericht gibt es aus, Kalibrieren/Aktivieren ist nur ohne gebundenes Spiel möglich (kein Wechsel mitten im Match).
 - Nachweis (AKTUELLE_HARDWARE-Daten, nur lesend): Live-DB, alle 16 Matches mit automatischen Darts seit 01.12. tragen genau eine Bindung
   (02.12./11.12./12.12. Kalibrierungen). Verworfen: zusätzliche Kalibrierangabe je Dart (redundant, da kein Wechsel im Match möglich).
+
+## E-163 E2 freigegeben trotz NACHBESSERN (17.12.2026, Manager)
+- Review 1 (Codex Sol high `01a28518`) meldet zwei mittlere Befunde, beide nur in der Statistik (`_metrics`/`_dart_facts` in `modes/x01.py`):
+  (1) feste 170er-Grenze unterschlägt Checkout-Chancen bei Master-Out (bis 180) und Straight-Out; (2) bei Double-/Master-In zählen Darts vor dem
+  Öffnen als Checkout-Versuch. Beide Logiken sind unverändert vorbestehend (Basis `190352a` hatte sie schon für globale Regeln); E2 gibt nur die
+  Ausgangsregel je Spieler hinein. Buchung, Sieg, Bust und Anzeige sind nicht betroffen.
+- Nach E-96/E-100: keine zweite Reviewrunde für Vorbestehendes; Folgepaket E5 (normal) in `TASKS.md`. Nachweise vor Merge: Python 539, Firefox
+  5 + Static/neu/neu2 83, Node 666, Real-DB-Replay + Determinismus + Ghost 64 grün (SIMULIERT/REPLAY).
+- Verworfen: Befunde im E2-Merge mitbeheben (vergrößert ein kritisches Paket um nicht dazugehörige Statistiklogik).
