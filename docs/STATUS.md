@@ -1,6 +1,16 @@
 # Status
 
-Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`.
+Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`. Ältere Abschnitte unten sind historisch.
+
+## 17.12.2026 – Aktueller Stand
+- Phasen 0–3 aus `PLAN.md` abgeschlossen (F3.1–F3.13, U2, U3, HW3-N, HW4-N 1–10). `main` = `origin/main` mit HW4-N 10 (`937d4ad`) + Doku.
+- **Hardware:** HW4 11.12. bestanden (114 Darts automatisch, 0 Feldkorrekturen, 0 Kameraausfälle, AKTUELLE_HARDWARE); Boardtests HW4-N
+  12.12. und HW4-N 10 14.12. bestanden (14.12.: 2 Korrekturen am Draht von Feld 10, Grenze zu 6 bzw. 15). Aktive Kalibrierung `2026-12-12_184346`.
+- **Tests zuletzt** (SIMULIERT/REPLAY): Vision je Datei 4973/0 rot/11 Skip (12.12., `.local/verify-hw4n-vision/`); App 3738 + Folgefix `83cff3e`;
+  Node 661 (HW4-N 10). Volle Suite vor dem nächsten Merge.
+- **Bekannte Restrisiken:** Leerbild-Restfall > 170 mm (E-155, nur Tests); H1-Automatikversuch am Board nie ausgelöst; Wettlauf Prüfung→Löschung
+  bei der Aufbewahrung (HW4-N 7); zwei Touch-Fälle nur simuliert.
+- **Nächste Pakete:** E1–E4 (E-161, `TASKS.md`).
 
 ## 22.11.2026 – Bereinigung und Fertigstellung gestartet (E-66)
 - **Integrationsbranch:** `feature/mvp-auto-x01`. Letzter Code-Stand vor der Bereinigung: PK-18g (`b23296f`); seither

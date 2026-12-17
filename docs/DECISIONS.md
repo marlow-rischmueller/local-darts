@@ -1104,3 +1104,12 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   für Double Elimination erst entfernt werden); ausgeblendete Turniere ansehen und wieder einblenden. Paket HW4-N 10 (normal, Codex Sol medium),
   Start erst nach Nutzerfreigabe. Stimmen: Hedda (de), Susan (en) bleiben; natürlichere Caller-Stimme (lokales neuronales TTS) später prüfen.
 - Verworfen: Double Elimination statt K.-o. vorauswählen (verschiebt das Problem); ausgeblendete Turniere löschbar machen (nicht gewünscht, Daten bleiben).
+
+## E-161 Erweiterungen E1–E4 (17.12.2026, Nutzer)
+- Nach Sichtung aller vorgemerkten Erweiterungen und Abdeckungslücken: E0 Doku-Stand, E1 Feedback-Funktion, E2 In-/Out-Regel je Spieler,
+  E3 Erkennungsqualität messen (REL-003, DET-009, Draht-Grenzfälle Feld 10), E4 Kalibrierversion im Match – eigenständig in dieser Reihenfolge
+  (Codex nach E-100/E-156, Prüfaufwand nach Risiko).
+- Zurückgestellt: Bedienung per Handy/Heimnetz, Piper-Stimme, manuelle Kalibrierpunkte (CAL-006), Live-Überlagerung.
+- E1-Vorgabe (Manager, einfach änderbar): Knopf „Feedback“ (Übersicht + im Spiel erreichbar), Art Fehler/Wunsch, Freitext, Kontext automatisch
+  (Seite, Zeit, Spiel-ID, App-Version), Datei `feedback\feedback.jsonl` im Datenstamm, keine Kamerabilder. Verworfen: Speicherung in der Spiel-DB
+  (vermischt Produktdaten mit Rückmeldungen; JSON Lines ist ohne Server lesbar).

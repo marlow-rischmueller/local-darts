@@ -4,8 +4,17 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 `docs/archiv/TASKS-bis-2026-11-22.md`. Status: `OFFEN`, `VORBEREITET`, `IMPL`, `REVIEW`, `FERTIG`, `BLOCKIERT`.
 
 ## Aktiv
-- **HW2 Mi 02.12. abends** (nur nach „HW2 bereit“). Danach: Merge B, Paket R (Regelblätter freigegeben E-133: Status vorschau → freigegeben), Flake Profilstatistik-Browsertest.
-- **F3.11 (Stand 01.12. abends, PAUSE auf Nutzerwunsch):** A gemergt; B fertig auf Branch (Merge nach HW2); C Tests `0eeb88a`, Umsetzung offen; X (X01 freier Startwert 2–100001/Handicap) und D1/D1+/D2/D3 offen. Spezifikation `docs/pakete/F3.11-…md`.
+- **Erweiterungen E1–E4 (E-161, Nutzerfreigabe 17.12.)**, eigenständig in dieser Reihenfolge; Bedienung per Handy, Piper, CAL-006,
+  Live-Überlagerung bleiben zurückgestellt. Erledigte Altpakete unten (HW2/F3.11 abgeschlossen, Stand `PLAN.md`).
+| ID | Ziel | Klasse | Abhängig | Status |
+|---|---|---|---|---|
+| E0 | `TASKS.md`/`STATUS.md` auf aktuellen Stand | Doku | – | FERTIG 17.12. |
+| E1 | Feedback-/Fehlermeldefunktion: Knopf in der UI, Freitext + Art (Fehler/Wunsch), Kontext (Seite, Zeit, Spiel-ID), lokal als JSON Lines im Datenstamm, für den Manager auslesbar | Normal | – | OFFEN |
+| E2 | In-/Out-Regel je Spieler/Team (Straight/Double/Master) zusätzlich zur globalen Regel; Checkout-Hinweise, Bots, Statistik, Setup, Unbeendbarkeit | Kritisch (Spielregeln) | E1 | OFFEN |
+| E3 | Erkennungsqualität messen (nur messen): Kennzahl Eingriffe je 100 Darts (REL-003), Auswertung nach Trefferklasse (DET-009), Draht-Grenzfälle 10/6, 10/15 vom 14.12. (REPLAY) | Messung | – | OFFEN |
+| E4 | Kalibrierversion im Match speichern (DATA-BASE-002) | Kritisch (Datenmodell) | – | OFFEN |
+
+## Abgeschlossen bzw. Altstand
 | ID | Ziel | Klasse | Abhängig | Status |
 |---|---|---|---|---|
 | B0.3 | Ausgangswerte volle Suiten + Testliste | Normal | – | FERTIG (`.local/baseline-2026-11-22/`) |
@@ -49,6 +58,8 @@ PK-16j-b, PK-11g (Umsteck-Pläne), PK-19b (Ringpuffer-Aufnahme), PK-17b–d (Aut
 PK-18a Live-Sitzung (Branch `feature/pk18a-live-sitzung`, Tag `sicherung-2026-11-22-pk18a-r5`), ersetzt durch P1.1 (E-68).
 
 ## Zukünftige Erweiterungen (nicht eingeplant)
+- ~~Feedback-/Fehlermeldefunktion~~ → E1. ~~In-/Out-Regel je Spieler~~ → E2 (E-161, 17.12.).
+- Zurückgestellt (E-161): Bedienung per Handy/Heimnetz (SEC-003), natürlichere Stimme (Piper), manuelle Kalibrierpunkte (CAL-006), Live-Kamerabild mit Board-Überlagerung (UI-013).
 - **Feedback-/Fehlermeldefunktion** (Nutzerwunsch 14.12.): In der Oberfläche Fehler oder Erweiterungswünsche eintragen; die
   Einträge werden lokal gespeichert und können vom Manager (Claude) ausgelesen werden, um sie umzusetzen. Umsetzung noch nicht
   festgelegt (Ort in der UI, Speicherformat, Ablauf); wird zu einem späteren Zeitpunkt geplant. Ausdrücklich jetzt nicht umsetzen.
