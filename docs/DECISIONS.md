@@ -1113,3 +1113,9 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - E1-Vorgabe (Manager, einfach änderbar): Knopf „Feedback“ (Übersicht + im Spiel erreichbar), Art Fehler/Wunsch, Freitext, Kontext automatisch
   (Seite, Zeit, Spiel-ID, App-Version), Datei `feedback\feedback.jsonl` im Datenstamm, keine Kamerabilder. Verworfen: Speicherung in der Spiel-DB
   (vermischt Produktdaten mit Rückmeldungen; JSON Lines ist ohne Server lesbar).
+
+## E-162 E4 ohne Code erledigt (17.12.2026, Manager)
+- DATA-BASE-002 war in `ANFORDERUNGEN-ABDECKUNG.md` veraltet: Die Bridge bindet vor der ersten Kamerabuchung `CALIBRATION_BOUND` (Kalibrierordner
+  + SHA-256) ins Match, der Bericht gibt es aus, Kalibrieren/Aktivieren ist nur ohne gebundenes Spiel möglich (kein Wechsel mitten im Match).
+- Nachweis (AKTUELLE_HARDWARE-Daten, nur lesend): Live-DB, alle 16 Matches mit automatischen Darts seit 01.12. tragen genau eine Bindung
+  (02.12./11.12./12.12. Kalibrierungen). Verworfen: zusätzliche Kalibrierangabe je Dart (redundant, da kein Wechsel im Match möglich).

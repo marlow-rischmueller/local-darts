@@ -12,8 +12,8 @@ Quelle: 172 Anforderungen v0.2. Sichtung per Code/Doku, ohne Testläufe; Hardwar
 ## Zählung
 | Status | MUSS | Gesamt |
 |---|---:|---:|
-| UMGESETZT | 70 | 85 |
-| TEILWEISE | 30 | 38 |
+| UMGESETZT | 71 | 86 |
+| TEILWEISE | 29 | 37 |
 | FEHLT | 2 | 10 |
 | NICHT_PRODUKT | 29 | 31 |
 | UNKLAR | 5 | 8 |
@@ -186,7 +186,7 @@ NICHT_PRODUKT bezeichnet Governance, Prozess oder ersetzte Vorgaben.
 | GAME-BASE-002 | MUSS | P1 | Aktionen idempotent, versionsgeprüft | UMGESETZT | app/src/localdarts/game/commands.py command_id, revision; test_command_protocol.py |
 | GAME-BASE-003 | MUSS | P1 | Pause/Gerätefehler/Resume sicher | UMGESETZT | test_pause_modes.py; RECOVERY_PRUEFUNG |
 | DATA-BASE-001 | MUSS | P1 | Ereignis erst nach konsistenter Persistenz bestätigen | UMGESETZT | storage/store.py Transaktion; test_storage_crash.py |
-| DATA-BASE-002 | MUSS | P1 | Mindestdatensatz inkl. Kalibrierversion | TEILWEISE | Regelversion gespeichert; Kalibrier-/Messprovenienz im Match fehlt |
+| DATA-BASE-002 | MUSS | P1 | Mindestdatensatz inkl. Kalibrierversion | UMGESETZT | Ereignis `CALIBRATION_BOUND` (Ordner + SHA-256) vor der ersten Kamerabuchung je Match (`live/bridge.py` `_record_calibration`, `game/match.py`), im Match-Bericht (`server/report.py`); Tests `test_live_bridge.py`; Kalibrierwechsel nur ohne gebundenes Spiel. Echtdaten 17.12. (E4): 16/16 Matches mit Kameradarts seit 01.12. gebunden |
 | DATA-BASE-003 | MUSS | P1 | Automatische Spielzeit nur aktive Zeit | UMGESETZT | Aktive Zeit ohne Pause: app/src/localdarts/game/stats.py; E-74. |
 | BKP-BASE-001 | MUSS | P1 | Backup umfasst Korrekturen, Konfiguration, Kalibrierung | TEILWEISE | Server-Backup eingebunden: app/src/localdarts/server/backups.py; vollständiger Umfang aller Konfigurationen und Kalibrierungen nicht belegt. |
 | PRIV-BASE-001 | MUSS | P1 | Aufbewahrung/Löschen je Datenart | TEILWEISE | Diagnosebilder mit 30-Tage-Regel und Bestandsschutz (E-157); vollständige Löschverwaltung je Datenart nicht belegt. |
@@ -202,7 +202,7 @@ NICHT_PRODUKT bezeichnet Governance, Prozess oder ersetzte Vorgaben.
 Die Matrix enthält den jeweiligen konkreten Rest; Hardware- und Abnahmenachweise stehen gesondert in `docs/STATUS.md`.
 
 - **FEHLT:** CAL-006, DET-006.
-- **TEILWEISE:** CAM-003, CAM-006, CAL-001, CAL-003, CAL-009, CAL-010, GAME-012, GAME-013, DET-002, DET-009, PERF-001, PERF-003, REL-003, RULE-004, GT-002, GT-006, DATA-001, DATA-003, DATA-005, STAT-002, UI-001, UI-008, UI-011, UI-014, PRIV-003, OPS-005, DATA-006, DATA-BASE-002, BKP-BASE-001, PRIV-BASE-001.
+- **TEILWEISE:** CAM-003, CAM-006, CAL-001, CAL-003, CAL-009, CAL-010, GAME-012, GAME-013, DET-002, DET-009, PERF-001, PERF-003, REL-003, RULE-004, GT-002, GT-006, DATA-001, DATA-003, DATA-005, STAT-002, UI-001, UI-008, UI-011, UI-014, PRIV-003, OPS-005, DATA-006, BKP-BASE-001, PRIV-BASE-001.
 - **UNKLAR:** OFF-002, PERF-004, PERF-005, REL-001, NFR-001.
 
 ## SOLL/KANN offen

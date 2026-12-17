@@ -12,7 +12,7 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 | E1 | Feedback-/Fehlermeldefunktion: Knopf in der UI, Freitext + Art (Fehler/Wunsch), Kontext (Seite, Zeit, Spiel-ID), lokal als JSON Lines im Datenstamm, für den Manager auslesbar | Normal | – | OFFEN |
 | E2 | In-/Out-Regel je Spieler/Team (Straight/Double/Master) zusätzlich zur globalen Regel; Checkout-Hinweise, Bots, Statistik, Setup, Unbeendbarkeit | Kritisch (Spielregeln) | E1 | OFFEN |
 | E3 | Erkennungsqualität messen (nur messen): Kennzahl Eingriffe je 100 Darts (REL-003), Auswertung nach Trefferklasse (DET-009), Draht-Grenzfälle 10/6, 10/15 vom 14.12. (REPLAY) | Messung | – | OFFEN |
-| E4 | Kalibrierversion im Match speichern (DATA-BASE-002) | Kritisch (Datenmodell) | – | OFFEN |
+| E4 | Kalibrierversion im Match speichern (DATA-BASE-002) | Kritisch (Datenmodell) | – | FERTIG ohne Code: bereits umgesetzt (`CALIBRATION_BOUND`, `e1f4596`); Abdeckung war veraltet; Echtdaten 16/16 gebunden (E-162) |
 
 ## Abgeschlossen bzw. Altstand
 | ID | Ziel | Klasse | Abhängig | Status |

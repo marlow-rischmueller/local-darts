@@ -861,3 +861,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   HW4-N 10 war schon auf `origin/main` (`937d4ad`); diese Doku gepusht.
   Nachtrag Nutzer 14.12.: 2 Darts korrigiert, beide am Draht von Feld 10 (einmal Grenze zu 6, einmal zu 15); 1 Bull-Treffer
   korrekt erkannt. Grenzfälle 10/6 und 10/15 für spätere Erkennungsauswertung vormerken.
+- 17.12. Nutzer (E-161): E1–E4 eigenständig, danach Stopp mit Bericht + vorbereitetem Hardwaretest (Ausführung später durch Nutzer).
+  E0 Doku `1129774`. E1 Codex Sol medium im Worktree `.local/worktrees/e1` (`feature/e1-feedback`, venv-Junction), Auftrag
+  `.local/prompts/e1-impl-1.md`, Log `.local/ext/e1-impl-1.log`.
