@@ -121,6 +121,8 @@ details.card summary::after { content: "›"; transform: rotate(90deg); font-siz
 details[open].card summary::after { transform: rotate(-90deg); }
 .opt { display: grid; gap: 6px; padding: 10px 0; }
 .opt > span { color: var(--dim); font-size: .92rem; }
+.handicap-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 0 var(--space-1); }
+.handicap-row .input { min-width: 0; width: 100%; }
 .startbar { position: sticky; bottom: 0; padding: var(--space-2) 0; background: linear-gradient(transparent, var(--bg) 40%); display: grid; gap: 6px; z-index: 4; }
 
 /* Profile */
@@ -189,6 +191,7 @@ td.best { font-weight: 700; color: var(--ok); }
 .player { container: pl / inline-size; background: var(--panel); border-radius: 16px; border: 2px solid transparent; }
 .pi { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; padding: 10px 16px; }
 .p-name { font-weight: 600; font-size: clamp(1rem, 6cqw, 1.5rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-rule { color: var(--dim); font-size: .75em; }
 .p-score { font-size: clamp(2rem, 18cqw, 4.5rem); font-weight: 700; letter-spacing: -.03em; line-height: 1.05; grid-row: span 3; text-align: right; }
 .p-meta { color: var(--dim); font-size: clamp(.8rem, 4cqw, 1rem); }
 .p-legs { display: flex; gap: 6px; flex-wrap: wrap; }

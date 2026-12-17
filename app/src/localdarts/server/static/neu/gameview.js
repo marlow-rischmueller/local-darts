@@ -1,12 +1,13 @@
 /* U-Neu: Anzeige-Modell der Spielansicht (rein). Baut auf viewModel() der bisherigen Oberfläche auf,
    zeigt aber keine Kennzeichnung der Erkennungssicherheit (E-135) und eine Statuszeile nur, wenn etwas zu tun ist. */
 import { restartTakeout, viewModel } from "../logic.js";
-import { bestOf, cricketMarks } from "./model.js";
+import { bestOf, cricketMarks, HANDICAP_RULES } from "./model.js";
 import { fieldLabel } from "./fieldnav.js";
 
 const ENDED = new Set(["BEENDET", "ABGEBROCHEN"]);
 // Reine Wurfaufforderungen sind kein Handlungsbedarf: sie stehen als „Dart n von 3“ in der Kopfzeile.
 const PLAIN = /^(Dart \d bitte werfen|Dart \d manuell eingeben|Position prüfen und den nächsten Dart manuell eingeben)\.$/;
+const RULE_INITIAL = { STRAIGHT: "S", DOUBLE: "D", MASTER: "M" };
 
 export const isEnded = (state) => ENDED.has(state?.status);
 
@@ -81,9 +82,14 @@ export function buildGameView(state, { live = null, config = null, stats = null,
     const detail = display.legacy_stats || card?.marked || card?.holes ? "" : card?.detail ?? "";
     // Cricket: Marks je Zahl als eigene Zeile statt Fließtext (gleiche Serverdaten).
     const marks = String(state.rules_version ?? "").startsWith("cricket") ? cricketMarks(detail) : null;
+    const rules = HANDICAP_RULES.flatMap(({ wire, choices }) => {
+      const rule = Object.hasOwn(state[wire] ?? {}, p.name) ? state[wire][p.name] : undefined;
+      return rule ? [{ code: RULE_INITIAL[rule] + (wire === "in_rules" ? "I" : "O"), label: choices[rule] }] : [];
+    });
     return {
       ...p,
       marks,
+      rules,
       bingo: card?.marked,
       playoff: card?.playoff,
       detail: marks ? "" : detail,

@@ -27,7 +27,7 @@ from pydantic import ValidationError
 from localdarts.game import (
     AbortMatch, CorrectDart, ManualNext, Match, MatchStatus, MatchView, OperatingMode, RecordDart, Source, VisitPhase,
 )
-from localdarts.game.config import MAX_PLAYERS, MatchConfig, is_profile_id
+from localdarts.game.config import MAX_PLAYERS, X01_RULE_OVERRIDES, MatchConfig, is_profile_id
 from localdarts.game.modes import bingo
 from localdarts.game.modes.bull_off import VERSION as BULL_OFF
 from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
@@ -300,7 +300,7 @@ class Matches:
             data = self.config(source_id)
             data["match_id"] = match_id
             order = "teams" if "teams" in data else "players"
-            for key in (order, "start_scores"):
+            for key in (order, "start_scores", *X01_RULE_OVERRIDES):
                 if key in data:
                     data[key] = data[key][1:] + data[key][:1]
             try:

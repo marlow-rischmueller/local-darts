@@ -3,9 +3,10 @@
 import {
   parseRoute, routeHash, parentRoute, startGroups, cricketVariants, variantLabel, modeTldr, modeRules,
   replacesHistory, fieldDefaults, bestOf,
-  entryLabel, lineupProblem, matchBody, entriesFromConfig, moveItem, startErrorText,
+  entryLabel, lineupProblem, matchBody, entriesFromConfig, valuesFromConfig, moveItem, startErrorText,
   BOT_LEVELS, MAX_BOT_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
   GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder, bullOffView,
+  HANDICAP_RULES, handicapRuleSummary,
 } from "./model.js";
 import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
@@ -168,7 +169,8 @@ function setupFor(mode) {
     const teams = mode.teams !== false && Boolean(saved ? saved.teams : S.lastConfig?.rules_version === mode.rules_version && S.lastConfig?.teams);
     const lastNames = S.lastConfig?.rules_version === mode.rules_version ? teamNamesFromConfig(S.lastConfig) : [];
     const config = S.lastConfig?.rules_version === mode.rules_version ? S.lastConfig : null;
-    const values = saved?.values ?? (config?.start_scores ? { start_score: config.start_score } : {});
+    const values = saved?.values ?? (config?.in_rules || config?.out_rules ? valuesFromConfig(mode, config)
+      : config?.start_scores ? { start_score: config.start_score } : {});
     if (!saved && teams && config?.start_scores) values.teamStartScores = config.start_scores;
     setup = { entries: entries.slice(0, maxPlayers(teams, mode, entries)), teams, values: { ...fieldDefaults(mode), ...values }, more: false,
       teamNames: Array.isArray(saved?.teamNames) ? saved.teamNames : lastNames.map((n, i) => (n === TEAM_NAMES[i] ? "" : n)) };
@@ -180,6 +182,28 @@ function setupFor(mode) {
 function saveSetup(mode, setup) {
   writeSetup(`localdarts.neu.setup.${mode.form_id}`, S.serverStartId,
     { entries: setup.entries, values: setup.values, teams: setup.teams, teamNames: setup.teamNames });
+}
+
+function handicapRow(index, name, start, setup, ghost) {
+  const { entries, teams, values } = setup;
+  const slot = index + 1;
+  const picks = HANDICAP_RULES.map(({ field, player, team, label, choices }) => {
+    const value = ghost ? "" : (teams ? values[team]?.[index] : entries[index][player]) ?? "";
+    return `<label class="opt"><span>${label}</span>
+      <select class="input" data-handicap-rule="${field}" data-rule-slot="${slot}" data-focus="${field}${slot}"
+        aria-label="${label} für ${esc(name)}" ${ghost ? "disabled" : ""}>
+        <option value="">wie Spiel</option>${Object.entries(choices).map(([rule, text]) =>
+          `<option value="${rule}" ${rule === value ? "selected" : ""}>${text}</option>`).join("")}
+      </select></label>`;
+  });
+  return `<div class="handicap-row">${handicapInput(slot, name, start, values.start_score)}${picks.join("")}</div>`;
+}
+
+function renameHandicapRow(slot, name) {
+  updateHandicapLabel(slot, name);
+  for (const { field, label } of HANDICAP_RULES) {
+    $(`[data-rule-slot="${slot}"][data-handicap-rule="${field}"]`)?.setAttribute("aria-label", `${label} für ${name}`);
+  }
 }
 
 function renderSetup(form) {
@@ -239,8 +263,9 @@ function renderSetup(form) {
     ${main ? `<section class="card" aria-labelledby="mo"><h2 id="mo">${esc(main.label)}</h2>${fieldControl(main, values[main.name])}</section>` : ""}
     ${mode.form_id === "x01" && entries.length ? `<details class="card" id="setup-handicap" ${setup.handicapOpen ? "open" : ""}>
       <summary>Handicap</summary>
-      ${(teams ? usedTeams.map((t) => handicapInput(t + 1, teamName(setup.teamNames, t), values.teamStartScores?.[t], values.start_score))
-        : entries.map((e, i) => handicapInput(i + 1, entryLabel(e, S.profiles), e.startScore, values.start_score))).join("")}
+      ${(teams ? usedTeams.map((t) => handicapRow(t, teamName(setup.teamNames, t), values.teamStartScores?.[t], setup,
+        entries.some((e) => (e.team ?? 0) === t && e.kind === "ghost")))
+        : entries.map((e, i) => handicapRow(i, entryLabel(e, S.profiles), e.startScore, setup, e.kind === "ghost"))).join("")}
       <div data-handicap-suggestion></div>
     </details>` : ""}
     ${more.length ? `<details class="card" id="more" ${setup.more ? "open" : ""}><summary>Weitere Optionen${best.active ? ` · ${esc(best.text)}` : ""}</summary>
@@ -397,6 +422,8 @@ async function renderWin(id) {
   const w = winSummary(state, stats.data);
   const mode = modeByVersion(state.rules_version);
   const x01 = state.rules_version === "x01-v1";
+  const ruleSummary = x01 ? handicapRuleSummary(Object.keys(state.scores),
+    ({ wire }, name) => Object.hasOwn(state[wire] ?? {}, name) ? state[wire][name] : undefined) : "";
   const kpis = x01 && w.winner ? `<div class="kpis"><div class="kpi"><b>${de1(w.average)}</b><span>3-Dart-Average</span></div>
       <div class="kpi"><b>${w.highest ?? "–"}</b><span>Höchste Aufnahme</span></div>
       <div class="kpi"><b>${percent(w.doubleRate)}</b><span>Checkout-Quote${w.doubleAttempts ? ` (${w.doubleHits}/${w.doubleAttempts})` : ""}</span></div>
@@ -409,6 +436,7 @@ async function renderWin(id) {
   setHTML(view, `<section class="win" aria-labelledby="wn" data-match="${esc(id)}">${ended && !w.draw ? `<div class="check">${ico("check")}</div><div class="kicker">Gewinner</div>` : ""}
     <h1 class="name" id="wn" tabindex="-1">${esc(title ?? "")}</h1>
     ${x01 && w.checkout.length && w.winner ? `<p class="co">Checkout ${w.checkoutPoints ?? ""} · ${esc(w.checkout.join(" · "))}</p>` : ""}
+    ${ruleSummary ? `<p class="dim">${esc(ruleSummary)}</p>` : ""}
     ${ended ? `<p class="dim duration" id="win-duration">${esc(timingView(stats.data?.timing)?.summary ?? "")}</p>` : ""}
     ${kpis}
     ${x01 ? `<p class="others">${w.others.map((o) => `${esc(o.name)}: noch ${esc(o.score)}`).join(" · ")}</p>`
@@ -598,12 +626,17 @@ document.addEventListener("input", (event) => {
     const index = Number(node.dataset.guest);
     const entry = setup.entries[index];
     entry.name = node.value;
-    if (!setup.teams) updateHandicapLabel(index + 1, entryLabel(entry, S.profiles));
+    if (!setup.teams) renameHandicapRow(index + 1, entryLabel(entry, S.profiles));
   } else if (node.dataset.handicapSlot !== undefined) {
     const index = Number(node.dataset.handicapSlot) - 1;
     const value = node.validity.badInput ? "?" : node.value;
     if (setup.teams) (setup.values.teamStartScores ??= {})[index] = value;
     else setup.entries[index].startScore = value;
+  } else if (node.dataset.handicapRule) {
+    const index = Number(node.dataset.ruleSlot) - 1;
+    const { player, team } = HANDICAP_RULES.find(({ field }) => field === node.dataset.handicapRule);
+    if (setup.teams) (setup.values[team] ??= {})[index] = node.value;
+    else setup.entries[index][player] = node.value;
   } else if (node.dataset.field) {
     setup.values[node.dataset.field] = node.value;
     if (node.dataset.field === "start_score") {
@@ -618,7 +651,7 @@ document.addEventListener("input", (event) => {
     setup.teamNames[index] = node.value;
     const name = teamName(setup.teamNames, index);
     document.querySelectorAll(`select[data-team] option[value="${index}"]`).forEach((o) => { o.textContent = name; });
-    updateHandicapLabel(index + 1, name);
+    renameHandicapRow(index + 1, name);
   } else return;
   saveSetup(mode, setup);
   const problem = setupProblem(mode, setup);

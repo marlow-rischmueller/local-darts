@@ -43,6 +43,12 @@ class OutRule(_FieldRule):
     MASTER = "MASTER"
 
 
+IN_RULE_FIELD = ConfigField("in_rule", "Eingang", InRule.STRAIGHT,
+                            ((InRule.STRAIGHT, "Straight In"), (InRule.DOUBLE, "Double In"), (InRule.MASTER, "Master In")))
+OUT_RULE_FIELD = ConfigField("out_rule", "Ausgang", OutRule.DOUBLE,
+                             ((OutRule.STRAIGHT, "Straight Out"), (OutRule.DOUBLE, "Double Out"), (OutRule.MASTER, "Master Out")))
+
+
 MAX_DARTS = 3
 
 _TRIPLES = tuple(Segment(n, 3) for n in range(20, 0, -1))
@@ -130,6 +136,8 @@ class X01MatchView(MatchView):
     checkout_hint: tuple[str, ...] | None = None
     ghost_sources: dict[str, dict] | None = field(default=None, metadata={"omit_none": True})
     start_scores: dict[str, int] | None = field(default=None, metadata={"omit_none": True})
+    in_rules: dict[str, str] | None = field(default=None, metadata={"omit_none": True})
+    out_rules: dict[str, str] | None = field(default=None, metadata={"omit_none": True})
     _ghost_leg: int = 0
     _ghost_visit: int = 0
 
@@ -138,7 +146,7 @@ class X01MatchView(MatchView):
         "current_player", "current_visit_id", "phase", "visit_start_score", "in_open", "darts",
         "scores", "legs", "sets", "leg_number", "set_number", "winner", "provisional_checkout",
         "provisional_bust", "warnings", "conflict_visit_ids", "visit_phases", "out_rule", "checkout_hint",
-        "profiles", "bot_levels", "teams", "ghost_sources", "player_order", "start_scores",
+        "profiles", "bot_levels", "teams", "ghost_sources", "player_order", "start_scores", "in_rules", "out_rules",
     )
 
 
@@ -209,6 +217,7 @@ class X01Rules:
     def play(self, visit: Visit) -> None:
         """Wertet alle Darts des Visits; Rest und In-Status gelten danach vorläufig."""
         team = self.config.team_for(visit.player)
+        in_rule, out_rule = self.config.x01_rules_for_team(team)
         start_rest, start_open = self.scores[team], self.in_open[team]
         rest, opened = start_rest, start_open
         visit.start_score = start_rest
@@ -227,10 +236,10 @@ class X01Rules:
                     dart, score_after=rest, bust=False, checkout=False, voided=True
                 )
                 continue
-            opened = opened or self.config.in_rule.accepts(dart.segment)
+            opened = opened or in_rule.accepts(dart.segment)
             left = rest - dart.segment.points if opened else rest
-            visit.goal_reached = left == 0 and self.config.out_rule.accepts(dart.segment)
-            visit.stopped = not visit.goal_reached and self._is_dead_rest(left)
+            visit.goal_reached = left == 0 and out_rule.accepts(dart.segment)
+            visit.stopped = not visit.goal_reached and self._is_dead_rest(left, out_rule)
             rest = start_rest if visit.stopped else left
             if visit.stopped:
                 opened = start_open
@@ -247,8 +256,9 @@ class X01Rules:
         else:
             self.turn += 1
 
-    def _is_dead_rest(self, left: int) -> bool:
-        needs_field = self.config.out_rule is not OutRule.STRAIGHT
+    @staticmethod
+    def _is_dead_rest(left: int, out_rule: OutRule) -> bool:
+        needs_field = out_rule is not OutRule.STRAIGHT
         return left <= 0 or (left == 1 and needs_field)
 
     def _win_leg(self, team: str) -> None:
@@ -270,14 +280,15 @@ class X01Rules:
 
     def view(self, visit: Visit, *, show_hint: bool) -> RulesView:
         team = self.config.team_for(visit.player)
+        in_rule, out_rule = self.config.x01_rules_for_team(team)
         opened = self.in_open[team]
         hint = None
         if show_hint and not (visit.closed or visit.stopped or visit.goal_reached):
             left = SLOTS_PER_VISIT - sum(not dart.removed for dart in visit.darts)
-            if opened or self.config.in_rule is InRule.STRAIGHT:
-                hint = checkout_hint(self.scores[team], left, self.config.out_rule)
+            if opened or in_rule is InRule.STRAIGHT:
+                hint = checkout_hint(self.scores[team], left, out_rule)
             elif left > 0:
-                finish = opening_checkout(self.scores[team], self.config.in_rule, self.config.out_rule)
+                finish = opening_checkout(self.scores[team], in_rule, out_rule)
                 if finish is not None:
                     hint = (finish.code,)
         return RulesView(
@@ -287,6 +298,7 @@ class X01Rules:
                         checkout_hint=hint, provisional_checkout=visit.goal_reached and not visit.closed,
                         provisional_bust=visit.stopped and not visit.closed,
                         start_scores=self.config.x01_start_by_team if self.config.start_scores is not None else None,
+                        **self.config.x01_rule_overrides(),
                         **self._ghost_playback(team)),
             presentation={
                 "cards": {name: {"value": score, "detail": f"Legs {self.legs[name]} · Sets {self.sets[name]}"}
@@ -437,6 +449,8 @@ def match_statistics(state, *, include_first9_totals: bool = False) -> dict:
     players = list(config.players)
     leg, set_number, leg_in_set = 1, 1, 1
     set_legs = dict.fromkeys(config.team_names, 0)
+    out_by_team = {team: config.x01_rules_for_team(team)[1] for team in config.team_names}
+    out_by_player = {player: out_by_team[config.team_for(player)] for player in players}
     entries: list[dict] = []
     heatmap = {name: {"points": [], "without_position": 0} for name in players}
     leg_info: dict[int, dict] = {}
@@ -448,7 +462,7 @@ def match_statistics(state, *, include_first9_totals: bool = False) -> dict:
         if counted:
             info = leg_info.setdefault(leg, {"leg": leg, "set": set_number, "leg_in_set": leg_in_set,
                                              "winner": None})
-            segments, attempts = _dart_facts(visit, counted, config.out_rule)
+            segments, attempts = _dart_facts(visit, counted, out_by_team[team])
             entries.append({
                 "segments": segments, "attempts": attempts,
                 "player": visit.player, "team": team, "leg": leg, "start": visit.start_score,
@@ -470,8 +484,9 @@ def match_statistics(state, *, include_first9_totals: bool = False) -> dict:
                 leg_in_set += 1
 
     def scope(selected: list[dict], key, names, *, first9_totals: bool = False) -> dict:
+        out_rules = out_by_player if key == "player" else out_by_team
         return {
-            name: _metrics([e for e in selected if e[key] == name], config.out_rule,
+            name: _metrics([e for e in selected if e[key] == name], out_rules[name],
                            include_first9_totals=first9_totals)
             for name in names
         }
@@ -553,9 +568,11 @@ def bot_throw(config, bot, view, slot, draw_slot):
 
     from localdarts.bots import throw
 
+    team = view.current_team
+    in_rule = InRule[(view.in_rules or {}).get(team, config["in_rule"])]
+    out_rule = OutRule[(view.out_rules or {}).get(team, view.out_rule.name)]
     return throw(bot["seed"], bot["level"], int(view.current_visit_id[1:]), slot,
-                 view.scores[view.current_team], InRule[config["in_rule"]],
-                 view.in_open, view.out_rule, draw_slot=draw_slot)
+                 view.scores[team], in_rule, view.in_open, out_rule, draw_slot=draw_slot)
 
 
 _CSV_METRICS = (
@@ -585,10 +602,8 @@ def statistics_rows(stats: dict):
 
 _FIELDS = (
     START_SCORE_FIELD,
-    ConfigField("in_rule", "Eingang", InRule.STRAIGHT,
-                ((InRule.STRAIGHT, "Straight In"), (InRule.DOUBLE, "Double In"), (InRule.MASTER, "Master In"))),
-    ConfigField("out_rule", "Ausgang", OutRule.DOUBLE,
-                ((OutRule.STRAIGHT, "Straight Out"), (OutRule.DOUBLE, "Double Out"), (OutRule.MASTER, "Master Out"))),
+    IN_RULE_FIELD,
+    OUT_RULE_FIELD,
     ConfigField("legs_to_win_set", "Legs je Set", 1, minimum=1, form_maximum=20),
     ConfigField("sets_to_win_match", "Sets", 1, minimum=1, form_maximum=20),
 )
@@ -602,6 +617,7 @@ SPEC = ModeSpec(
     timed_sections=timed_sections, report_fields=lambda config: {
         "start_score": config.start_score,
         **({"start_scores": config.x01_start_by_team} if config.start_scores is not None else {}),
+        **config.x01_rule_overrides(),
     },
     finish_example=FinishExample((("T20", "T20", "T20"), (), ("T20", "T20", "T20"), (), ("T17", "D25", "D20"))),
 )
