@@ -52,3 +52,7 @@ PK-18a Live-Sitzung (Branch `feature/pk18a-live-sitzung`, Tag `sicherung-2026-11
 - **Feedback-/Fehlermeldefunktion** (Nutzerwunsch 14.12.): In der Oberfläche Fehler oder Erweiterungswünsche eintragen; die
   Einträge werden lokal gespeichert und können vom Manager (Claude) ausgelesen werden, um sie umzusetzen. Umsetzung noch nicht
   festgelegt (Ort in der UI, Speicherformat, Ablauf); wird zu einem späteren Zeitpunkt geplant. Ausdrücklich jetzt nicht umsetzen.
+- **In-/Out-Regel je Spieler als Handicap** (Nutzerwunsch 17.12.): Zusätzlich zum Startwert-Handicap einzelnen Spielern/Teams
+  eine abweichende In-/Out-Regel (Straight/Double/Master) geben, z. B. erfahrener Spieler Double-Out, Anfänger Single-Out.
+  Heute gelten `in_rule`/`out_rule` global je Spiel (`game/config.py`, `modes/x01.py`). Betrifft Spielregeln (kritisch: Tests
+  zuerst, Review), Checkout-Hinweise, Bots, Statistik, Setup-UI und Unbeendbarkeitsprüfung je Spieler. Noch nicht eingeplant.
