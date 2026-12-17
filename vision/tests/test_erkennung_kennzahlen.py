@@ -180,18 +180,23 @@ def test_wal_db_ohne_nebenwirkungen(db, tmp_path):
     assert sorted(pfad.name for pfad in tmp_path.iterdir()) == sorted((db.name, "wal-berichte"))
 
 
-def test_db_mit_offenem_wal_wird_nicht_ausgewertet(db, tmp_path, capsys):
+def test_db_mit_offenem_wal_wird_ueber_kopie_ausgewertet(db, tmp_path):
+    """Nach hartem Serverende liegen Buchungen noch im WAL: sie zählen mit, die Quelle bleibt unverändert."""
     with closing(sqlite3.connect(db)) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("CREATE TABLE probe (id INTEGER)")
+        conn.execute("PRAGMA wal_autocheckpoint=0")
+        with conn:
+            conn.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)",
+                         ("wal-match", 1, "DART_RECORDED", TAG_1, "cmd-1", json.dumps(
+                             dict(dart_id="d1", segment="S20", source="AUTOMATISCH", position=[0, 100], uncertain=False))))
         wal = db.with_name(db.name + "-wal")
-        vorher = wal.read_bytes()
-        with pytest.raises(SystemExit) as fehler:
-            tool.main(["--db", str(db), "--out", str(tmp_path / "berichte")])
-        assert fehler.value.code == 1
-        assert "enthält Daten" in capsys.readouterr().err
-        assert wal.read_bytes() == vorher
-        assert not (tmp_path / "berichte").exists()
+        assert wal.stat().st_size
+        vorher = (db.read_bytes(), wal.read_bytes())
+        assert tool.main(["--db", str(db), "--out", str(tmp_path / "berichte")]) == 0
+        assert (db.read_bytes(), wal.read_bytes()) == vorher
+    ergebnis = json.loads((tmp_path / "berichte" / "kennzahlen.json").read_text(encoding="utf-8"))
+    assert ergebnis["gesamt"]["auto"] == 1
+    assert "+-wal:" in ergebnis["datenstand"]["sha256"]
 
 
 def test_ausgabe_darf_db_nicht_ueberschreiben(db, tmp_path, capsys):

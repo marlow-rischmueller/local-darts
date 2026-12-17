@@ -96,43 +96,50 @@ def datei_hash(pfad):
         return file_digest(datei, "sha256").hexdigest()
 
 
-def pruefe_offline(db):
-    # immutable verhindert auch das Anlegen oder Ändern der WAL-Indexdatei.
-    # Ein angehängtes Journal kann Änderungen enthalten, die im DB-Hash fehlen.
+def quellen_hash(db):
+    """SHA-256 über DB und, falls vorhanden, WAL/Journal (Reihenfolge fest)."""
+    teile = [datei_hash(db)]
     for suffix in ("-wal", "-journal"):
         journal = db.with_name(db.name + suffix)
         if journal.exists() and journal.stat().st_size:
-            raise ValueError(f"{journal.name} enthält Daten. Die Spiel-DB nach dem regulären Schließen auswerten.")
+            teile.append(f"{suffix}:{datei_hash(journal)}")
+    return "+".join(teile)
 
 
 def lese_matches(db, praefixe):
-    pruefe_offline(db)
-    sha256 = datei_hash(db)
+    # Die Quelle wird nie geöffnet: DB und WAL werden in einen Temp-Ordner kopiert, nur die Kopie wird gelesen.
+    # So zählen auch Buchungen, die nach einem harten Serverende noch im WAL liegen.
+    sha256 = quellen_hash(db)
     matches = {}
-    with closing(sqlite3.connect(db.as_uri() + "?mode=ro&immutable=1", uri=True)) as conn:
-        for match_id, typ, at, daten in conn.execute("""
-            SELECT match_id, type, at, data_json FROM events
-            WHERE type IN ('MATCH_STARTED', 'CALIBRATION_BOUND', 'DART_RECORDED', 'DART_CORRECTED',
-                           'DART_CORRECTION_RESET', 'DART_REMOVED', 'DART_RESTORED')
-            ORDER BY match_id, seq
-        """):
-            if not praefixe or match_id.startswith(praefixe):
-                if match_id not in matches:
-                    matches[match_id] = Match()
-                matches[match_id].ereignis(typ, zeit_utc(at), json.loads(daten))
-
-        # Der produktive Eventstore führt den Testmodus in Sitzungsannotationen.
-        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='annotations'").fetchone():
-            for match_id, daten in conn.execute("""
-                SELECT match_id, data_json FROM annotations
-                WHERE kind='session_meta' ORDER BY match_id, seq
+    with TemporaryDirectory(prefix="kennzahlen-db-") as ablage:
+        kopie = Path(ablage) / "kopie.db"
+        kopie.write_bytes(db.read_bytes())
+        wal = db.with_name(db.name + "-wal")
+        if wal.exists() and wal.stat().st_size:
+            kopie.with_name("kopie.db-wal").write_bytes(wal.read_bytes())
+        with closing(sqlite3.connect(kopie)) as conn:
+            for match_id, typ, at, daten in conn.execute("""
+                SELECT match_id, type, at, data_json FROM events
+                WHERE type IN ('MATCH_STARTED', 'CALIBRATION_BOUND', 'DART_RECORDED', 'DART_CORRECTED',
+                               'DART_CORRECTION_RESET', 'DART_REMOVED', 'DART_RESTORED')
+                ORDER BY match_id, seq
             """):
-                if match_id in matches:
-                    matches[match_id].testmodus = bool(json.loads(daten).get("confirmation_mode", False))
+                if not praefixe or match_id.startswith(praefixe):
+                    if match_id not in matches:
+                        matches[match_id] = Match()
+                    matches[match_id].ereignis(typ, zeit_utc(at), json.loads(daten))
 
-    pruefe_offline(db)
-    if datei_hash(db) != sha256:
-        raise ValueError("Die DB-Datei hat sich während des Lesens geändert.")
+            # Der produktive Eventstore führt den Testmodus in Sitzungsannotationen.
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='annotations'").fetchone():
+                for match_id, daten in conn.execute("""
+                    SELECT match_id, data_json FROM annotations
+                    WHERE kind='session_meta' ORDER BY match_id, seq
+                """):
+                    if match_id in matches:
+                        matches[match_id].testmodus = bool(json.loads(daten).get("confirmation_mode", False))
+
+    if quellen_hash(db) != sha256:
+        raise ValueError("Die DB-Dateien haben sich während des Lesens geändert.")
     return matches, sha256
 
 
