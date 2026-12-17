@@ -1,7 +1,7 @@
 /* U-Neu (E-137): reine, DOM-freie Logik der neuen Oberfläche: Adressen, Modus-Katalog, Aufstellung, Anzeige-Werte.
    Spielregeln und Buchung bleiben auf dem Server; hier wird nur aufbereitet. */
 
-import { parseStartScore, startScoreOverrides, START_SCORE_ERROR } from "../modes/x01.js";
+import { IN_RULES, OUT_RULES, parseStartScore, startScoreOverrides, START_SCORE_ERROR } from "../modes/x01.js";
 
 /* Adressen ---------------------------------------------------------------------------------------------------- */
 const PAGES = new Set(["start", "setup", "spiel", "sieg", "profile", "system", "turnier"]);
@@ -127,6 +127,18 @@ export function choiceLabel(field, value) {
   return field?.choices?.find((c) => c.value === value)?.label ?? String(value);
 }
 
+export const HANDICAP_RULES = [
+  { field: "in_rule", wire: "in_rules", player: "inRule", team: "teamInRules", label: "Eingang", choices: IN_RULES },
+  { field: "out_rule", wire: "out_rules", player: "outRule", team: "teamOutRules", label: "Ausgang", choices: OUT_RULES },
+];
+
+export function handicapRuleSummary(names, ruleFor) {
+  return names.map((name, index) => {
+    const labels = HANDICAP_RULES.map((rule) => rule.choices[ruleFor(rule, name, index)]).filter(Boolean);
+    return labels.length ? `${name} ${labels.join(" / ")}` : "";
+  }).filter(Boolean).join(" · ");
+}
+
 export function modeSummary(mode, config) {
   if (!mode) return "";
   const parts = (mode.summary ?? []).map((name) => {
@@ -139,7 +151,9 @@ export function modeSummary(mode, config) {
     return field.type === "integer" ? `${value} ${field.label}` : String(value); // Freitext (z. B. Zielliste) ohne Erklärtext
   }).filter(Boolean);
   if (mode.show_name_in_summary) parts.unshift(mode.name);
-  return parts.join(" · ");
+  const overrides = handicapRuleSummary(config?.teams?.map((t) => t.name) ?? config?.players ?? [],
+    ({ field, wire }, _, index) => config[wire]?.[index] === config[field] ? undefined : config[wire]?.[index]);
+  return [...parts, overrides].filter(Boolean).join(" · ");
 }
 
 /* Best of: legs_to_win_set / sets_to_win_match sind „Erster mit n“. */
@@ -217,6 +231,17 @@ export function matchBody(mode, values, entries, teams = false, teamNames = TEAM
       : entries.map((entry) => entry.startScore);
     const scores = startScoreOverrides(raw, body.start_score);
     if (scores) body.start_scores = scores;
+    const groups = teams ? body.teams.map(({ players }) => players.map((slot) => entries[slot - 1]))
+      : entries.map((entry) => [entry]);
+    for (const { field, wire, player, team, choices } of HANDICAP_RULES) {
+      const common = body[field];
+      const overrides = groups.map((group) => {
+        const entry = group[0];
+        const rule = teams ? values?.[team]?.[entry.team ?? 0] : entry[player];
+        return group.some((member) => member.kind === "ghost") || !Object.hasOwn(choices, rule) ? common : rule;
+      });
+      if (overrides.some((rule) => rule !== common)) body[wire] = overrides;
+    }
   }
   return body;
 }
@@ -251,8 +276,17 @@ export function entriesFromConfig(config) {
     const index = (config?.teams ?? []).findIndex((team) => team.players.includes(name));
     return index < 0 ? {} : { team: index };
   };
-  return (config?.players ?? []).map((name, index) => ({ ...entryFor(name), ...teamOf(name),
-    ...(!config.teams && config.start_scores ? { startScore: config.start_scores[index] } : {}) }));
+  return (config?.players ?? []).map((name, index) => {
+    const entry = { ...entryFor(name), ...teamOf(name) };
+    if (!config.teams) {
+      if (config.start_scores) entry.startScore = config.start_scores[index];
+      for (const { field, wire, player } of HANDICAP_RULES) {
+        const value = config[wire]?.[index];
+        if (value && value !== config[field]) entry[player] = value;
+      }
+    }
+    return entry;
+  });
   function entryFor(name) {
     if (Object.hasOwn(bots, name)) {
       const bot = bots[name];
@@ -264,7 +298,13 @@ export function entriesFromConfig(config) {
 }
 
 export function valuesFromConfig(mode, config) {
-  return Object.fromEntries((mode?.fields ?? []).map((f) => [f.name, fieldValue(f, config)]));
+  const values = Object.fromEntries((mode?.fields ?? []).map((f) => [f.name, fieldValue(f, config)]));
+  if (config?.teams) {
+    for (const { field, wire, team } of HANDICAP_RULES) {
+      if (config[wire]) values[team] = config[wire].map((value) => value === config[field] ? "" : value);
+    }
+  }
+  return values;
 }
 
 export function repeatBody(mode, config) {
@@ -273,6 +313,9 @@ export function repeatBody(mode, config) {
     name: team.name, players: team.players.map((p) => config.players.indexOf(p) + 1),
   }));
   if (config.start_scores) body.start_scores = config.start_scores;
+  for (const { field, wire } of HANDICAP_RULES) {
+    if (config[wire]?.some((rule) => rule !== config[field])) body[wire] = config[wire];
+  }
   return body;
 }
 

@@ -528,13 +528,15 @@ export function createGame({ view, caller, milestones, openFeedback, onEnded, mo
 
     const compact = compactPlayers(gv.players);
     const startLabel = (name) => Object.hasOwn(st.start_scores ?? {}, name) ? `Startwert ${st.start_scores[name]}` : "";
+    const ruleLabels = (p) => p.rules.map(({ code, label }) =>
+      ` <small class="p-rule" title="${esc(label)}" aria-label="${esc(label)}">${esc(code)}</small>`).join("");
     const dead = deadTargets(gv.players);
     const card = (p) => {
       const meta = [p.members ? p.members.join(" · ") : "", p.average !== null ? `Ø ${de1(p.average)}` : "",
         p.darts !== null && gv.vm.presentation.legacy_stats ? `${p.darts} Darts` : "", p.detail, startLabel(p.name)].filter(Boolean).join(" · ");
       const bust = p.active && gv.bust;
       return `<div class="player" data-player="${esc(p.name)}" ${p.active ? 'aria-current="true"' : ""}${bust ? ' data-bust="true"' : ""}><div class="pi">
-        <span class="p-name">${esc(p.name)}${p.active ? '<span class="sr"> (am Wurf)</span>' : ""}</span>
+        <span class="p-name">${esc(p.name)}${ruleLabels(p)}${p.active ? '<span class="sr"> (am Wurf)</span>' : ""}</span>
         ${bust ? '<span class="p-bust" role="status">Überworfen</span>' : ""}
         <span class="p-score${p.rest >= 10000 ? " wide" : ""}" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span>
         ${gv.best.active ? `<span class="p-legs"><span class="tag t-info" data-legs="${p.legs}">Legs ${p.legs}</span>${gv.best.showSets ? `<span class="tag t-info" data-sets="${p.sets}">Sets ${p.sets}</span>` : ""}</span>` : ""}
@@ -545,7 +547,7 @@ export function createGame({ view, caller, milestones, openFeedback, onEnded, mo
           const isDead = dead.has(m.label);
           return `<span class="mark${m.marks >= 3 ? " closed" : ""}${isDead ? " dead" : ""}" role="listitem" data-target="${esc(m.label)}" aria-label="${esc(m.label)}: ${esc(k.text)}${isDead ? ", tot" : ""}"><small>${esc(m.label)}</small><b>${esc(k.sym)}</b></span>`; }).join("")}</span>` : ""}</div></div>`;
     };
-    const row = (p) => `<li class="prow" data-player="${esc(p.name)}"><span class="p-name">${esc(p.name)}</span>
+    const row = (p) => `<li class="prow" data-player="${esc(p.name)}"><span class="p-name">${esc(p.name)}${ruleLabels(p)}</span>
       <span class="p-avg">${esc([gv.best.active ? `Legs ${p.legs}${gv.best.showSets ? ` · Sets ${p.sets}` : ""}` : "",
         p.average !== null ? `Ø ${de1(p.average)}` : "", startLabel(p.name)].filter(Boolean).join(" · "))}</span>
       <span class="p-score" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span></li>`;
