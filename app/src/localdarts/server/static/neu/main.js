@@ -26,6 +26,7 @@ import { initDisplay } from "./display.js";
 import { createCaller } from "../caller.js";
 import { createMilestoneNotices } from "./milestones.js";
 import { endStatsMarkup, timingView } from "./endstats.js";
+import { createFeedbackDialog } from "./feedback.js";
 
 initDisplay();
 
@@ -47,7 +48,8 @@ const caller = createCaller();
 const milestones = createMilestoneNotices({ api, paint: (text) => { $("#milestone-notice").textContent = text; } });
 const system = createSystem({ view, caller });
 const selftest = createSelftestPoller();
-const game = createGame({ view, caller, milestones, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
+const openFeedback = createFeedbackDialog($("#feedback-dialog"));
+const game = createGame({ view, caller, milestones, openFeedback, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
   bullOff: { canApply: (id) => cameraSetup(id) !== null, apply: (st) => applyCameraBullOff(st), cancelled: (id) => cameraBullOffCancelled(id) } });
 
 /* Daten ------------------------------------------------------------------------------------------------------- */
@@ -133,7 +135,8 @@ async function renderStart() {
   }
   const names = [...S.profiles.values()].slice(0, 4).map((p) => p.name).join(" · ");
   const groups = startGroups(modes);
-  setHTML(view, `<div class="page">${head("LocalDarts", { back: false })}
+  setHTML(view, `<div class="page">${head("LocalDarts", { back: false,
+    actions: '<button type="button" class="btn ghost" data-act="feedback" aria-haspopup="dialog">Feedback</button>' })}
     <div class="top-grid">${hero}
       <a class="card entry" href="#/profile"><b>${ico("chart")} Profile &amp; Statistik</b>
         <span class="dim">${esc(names || "Noch keine Profile angelegt")}</span><span class="more">Alle ansehen ›</span></a></div>
@@ -548,6 +551,10 @@ document.addEventListener("click", async (event) => {
   if (!node || node.disabled || !view.contains(node)) return;
   const act = node.dataset.act;
   if (act === "back") return goBack();
+  if (S.route.page === "start" && act === "feedback") {
+    node.focus();
+    return openFeedback(routeHash("start"));
+  }
   if (S.route.page === "start" && act === "resume") return resumeMatch(node.dataset.id);
   if (S.route.page === "setup") return setupAction(act, node);
   if (S.route.page === "turnier") return tournaments.action(act, node);
