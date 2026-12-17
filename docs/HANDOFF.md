@@ -864,3 +864,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 17.12. Nutzer (E-161): E1–E4 eigenständig, danach Stopp mit Bericht + vorbereitetem Hardwaretest (Ausführung später durch Nutzer).
   E0 Doku `1129774`. E1 Codex Sol medium im Worktree `.local/worktrees/e1` (`feature/e1-feedback`, venv-Junction), Auftrag
   `.local/prompts/e1-impl-1.md`, Log `.local/ext/e1-impl-1.log`.
+- 17.12. E1 gemergt `ab4847a` (Codex `01a28500…`, Manager-Diff: Revanche-ID `rematch.<hash>` wurde vom Kontextmuster abgelehnt → Fix `e378457`
+  + Test). Tests: Feedback/Server/Static 203, Firefox feedback+neu+neu2+viewport 53/2 Skip (pointer: coarse), Node 664. Worktree e1 entfernt.
+  E4 ohne Code (E-162). E3 Codex Sol medium läuft (Worktree e3, `.local/ext/e3-impl-1.log`); danach E2 (Sol high, kritisch).
