@@ -75,6 +75,8 @@ button { cursor: pointer; }
   background: var(--bg); padding: 4px 0; }
 .head h1 { font-size: clamp(1.5rem, 4vw, 2.1rem); letter-spacing: -.02em; flex: 1; outline: none; }
 .head .btn.back { padding: 0 12px 0 6px; color: var(--accent); background: transparent; }
+.head-actions { flex-wrap: wrap; }
+.head-actions h1 { flex-basis: max-content; }
 h2 { font-size: 1.15rem; letter-spacing: -.01em; margin-bottom: var(--space-1); }
 .top-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--space-2); }
 .hero { display: grid; gap: 6px; padding: var(--space-3); background: linear-gradient(135deg, var(--accent-fill), #08407f); color: #fff;
@@ -316,7 +318,7 @@ td.best { font-weight: 700; color: var(--ok); }
 @keyframes pop { from { transform: scale(2.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
 /* Menü, Dialog, Toast */
-.menu { position: absolute; right: 8px; top: 46px; z-index: 20; min-width: 260px; background: var(--panel); border-radius: 14px; box-shadow: 0 8px 28px rgb(0 0 0 / 40%); padding: 6px; border: 1px solid var(--separator); }
+.menu { position: absolute; right: 8px; top: 46px; z-index: 20; min-width: 260px; max-height: calc(100dvh - 56px); overflow: auto; background: var(--panel); border-radius: 14px; box-shadow: 0 8px 28px rgb(0 0 0 / 40%); padding: 6px; border: 1px solid var(--separator); }
 .menu button, .menu a { display: flex; width: 100%; align-items: center; gap: 12px; min-height: 52px; padding: 0 12px; border: 0; background: transparent; border-radius: 10px; text-align: left; font-weight: 600; color: var(--fg); text-decoration: none; }
 .menu button:hover, .menu a:hover { background: var(--control); } .menu button[disabled] { opacity: .45; }
 .menu hr { border: 0; border-top: 1px solid var(--separator); margin: 4px 0; }
@@ -325,6 +327,11 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
 dialog h2 { font-size: 1.3rem; } dialog p { margin: 8px 0 var(--space-2); color: var(--dim); }
 dialog .acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: var(--space-2); }
 dialog .rules { max-height: 60vh; overflow: auto; }
+#feedback-dialog { width: min(92vw, 560px); border-radius: var(--radius-card); }
+#feedback-dialog form { display: grid; gap: var(--space-1); }
+#feedback-dialog textarea { font: inherit; color: inherit; padding: var(--space-1) var(--space-2); resize: vertical; }
+#feedback-error { color: var(--bad); margin: 0; }
+#feedback-error:empty { display: none; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 12px 18px; border-radius: 999px; font-weight: 600; z-index: 60; max-width: 92vw; box-shadow: 0 6px 20px rgb(0 0 0 / 35%); }
 #toast:empty { display: none; }
 #milestone-notice { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(92vw, 700px); padding: 12px 18px; border-radius: 14px; background: var(--fg); color: var(--bg); font-weight: 600; z-index: 59; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 35%); }

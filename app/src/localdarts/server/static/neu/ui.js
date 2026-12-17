@@ -93,9 +93,9 @@ export function backButton({ iconOnly = false } = {}) {
   return `<button type="button" class="btn ${iconOnly ? "ghost" : "back"}" data-act="back" aria-label="Zurück">${ico("back")}${iconOnly ? "" : "<span>Zurück</span>"}</button>`;
 }
 
-export function head(title, { back = true } = {}) {
-  return `<header class="head">${back ? backButton() : ""}
-    <h1 tabindex="-1">${esc(title)}</h1>${back ? "" : `<a class="btn" href="#/system">${ico("gear")} System</a>`}</header>`;
+export function head(title, { back = true, actions = "" } = {}) {
+  return `<header class="head${actions ? " head-actions" : ""}">${back ? backButton() : ""}
+    <h1 tabindex="-1">${esc(title)}</h1>${actions}${back ? "" : `<a class="btn" href="#/system">${ico("gear")} System</a>`}</header>`;
 }
 
 export function rulesMarkup(rules) {

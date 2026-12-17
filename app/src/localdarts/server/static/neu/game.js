@@ -41,7 +41,7 @@ function cricketTable(players) {
   </div>`;
 }
 
-export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff = null }) {
+export function createGame({ view, caller, milestones, openFeedback, onEnded, modeFor, bullOff = null }) {
   const G = {
     active: false, matchId: null, state: null, primed: null, live: null, config: null, stats: null, statsKey: null,
     statsBusy: false, socket: null, timer: null, attempt: 0, sel: null, keys: keyEntryInit(), keyTimer: null,
@@ -385,6 +385,13 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     if (act === "home") location.hash = "#/start";
     if (act === "abort") abort();
     if (act === "rules") showRules();
+    if (act === "feedback") {
+      clearTimeout(G.keyTimer);
+      G.keys = keyEntryInit();
+      render();
+      $("#g-menu").focus();
+      openFeedback(routeHash("spiel", G.matchId, G.reviewVisit), G.state?.status === "LAEUFT" ? G.matchId : null);
+    }
     if (act === "ref-open") recaptureEmpty();
     if (act === "bull-apply") applyBullOff();
     if (act === "bull-cancel") cancelBullOff();
@@ -466,6 +473,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     setHTML(box, `<button type="button" role="menuitem" data-g="undo" ${G.gv?.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
       <button type="button" role="menuitem" data-g="pause" ${!st || ended ? "disabled" : ""}>${ico(st?.mode === "PAUSE" ? "play" : "pause")} ${st?.mode === "PAUSE" ? "Fortsetzen" : "Pause"}</button>
       <a role="menuitem" href="#/system/service/${encodeURIComponent(G.matchId)}" data-g="service">${ico("gear")} Test &amp; Bestätigung</a>
+      <button type="button" role="menuitem" data-g="feedback" aria-haspopup="dialog">${ico("info")} Feedback</button>
       <hr><a role="menuitem" href="#/start">${ico("home")} Startseite</a>
       <button type="button" role="menuitem" data-g="abort" ${ended && !bull ? "disabled" : ""}>${ico("x")} ${bull ? "Ausbullen abbrechen" : "Spiel abbrechen"}</button>`);
     $(".topbar").append(box);
