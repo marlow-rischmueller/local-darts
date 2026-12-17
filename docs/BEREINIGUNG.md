@@ -163,3 +163,5 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
   Korrektur E-155, nur erzwungen löschbar).
 - 12.12. HW4-N 9: Worktree hw4n9 und Branch `feature/hw4n9-aufbewahrung` nach Merge `a4d560f` entfernt.
 - 12.12. HW4-N 10: Worktree hw4n10 und Branch `feature/hw4n10-turnier-ui` nach Merge entfernt.
+- 17.12.2026 (E1–E4): Branches `feature/e1-feedback`, `feature/e3-kennzahlen`, `feature/e2-inout` nach Merge gelöscht; Worktrees e1, e3 entfernt
+  (venv-Junctions vorher gelöst), e2 abgemeldet, Ordner `.local/worktrees/e2` blieb (Permission denied, wie hw4c/hw4d) – nicht ohne Bedarf löschen.

@@ -870,3 +870,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - 17.12. E3 gemergt `f35a4ed` (Codex `01a28508…` 59k; Manager-Fix `991b5d5`: Live-DB hatte nach TaskStop 14.12. 2 MB WAL → Kopie mitlesen
   statt abbrechen). Echtlauf nur lesend (SHA DB+WAL vor/nach gleich), Berichte `.local/e3/`, Analyse `docs/analysen/erkennung-kennzahlen-2026-12.md`.
   E2 Codex Sol high läuft (Worktree e2, `feature/e2-inout`, Log `.local/ext/e2-impl-1.log`); danach Review Sol high frische Session.
+- 17.12. E2 gemergt `f1364a0` (Codex Impl `01a2850d` Sol high 146k; Review `01a28518` Sol high 91k NACHBESSERN, 2 vorbestehende Statistikbefunde
+  → E-163, Folgepaket E5). Boardtest-Checkliste `docs/pakete/E-boardtest.md` (Feedback + In/Out, ~20 min, Termin durch Nutzer).
+  Volle Suite je Datei läuft (`.local/verify-e1e4/`, Log `.local/ext/verify-e1e4.log`). Danach: Bericht an Nutzer, Stopp (E-161).
