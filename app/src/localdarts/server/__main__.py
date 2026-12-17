@@ -1,8 +1,10 @@
 """Start: python -m localdarts.server --data-dir <Pfad> [--port N] [--live] [--live-worker-arg ARG]..."""
 
 import argparse
+import json
 import logging
 import os
+import sys
 import traceback
 from pathlib import Path
 
@@ -11,6 +13,7 @@ from localdarts.storage import StorageError
 
 from .app import run
 from .backups import create_pre_update_backup
+from .feedback import FeedbackStore
 from .log_queue import start_server_logging
 from .settings import Settings, worker_path
 from .shutdown import Shutdown
@@ -23,8 +26,44 @@ def _live_worker(args: argparse.Namespace) -> list[str] | None:
     return default_worker_command(args.live_python) + args.live_worker_arg
 
 
+def _show_feedback(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog="python -m localdarts.server feedback",
+                                     description="Lokal gespeichertes Feedback lesen")
+    parser.add_argument("--json", action="store_true", help="Ausgabe als JSON")
+    args = parser.parse_args(argv)
+    root = Path(os.environ.get("LOCALDARTS_DATA_DIR") or Path.home() / "LocalDartsData")
+    try:
+        listing = FeedbackStore(root).listing()
+    except OSError:
+        parser.exit(1, "Feedback-Datei konnte nicht gelesen werden.\n")
+
+    if args.json:
+        print(json.dumps(listing, indent=2))
+        return
+    for entry in listing["entries"]:
+        context = entry["context"]
+        details = [context["page"]]
+        if "match_id" in context:
+            details.append(f"Spiel {context['match_id']}")
+        if "app_version" in context:
+            details.append(f"Version {context['app_version']}")
+        print(f"{entry['created_at']} · {entry['kind'].capitalize()} · {entry['status']} · {entry['id']}")
+        print("  " + " · ".join(details))
+        for line in entry["text"].splitlines():
+            print(f"  {line}")
+        print()
+    if not listing["entries"]:
+        print("Keine Feedback-Einträge vorhanden.")
+    if listing["skipped"]:
+        print(f"Übersprungene Zeilen: {listing['skipped']}")
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="python -m localdarts.server")
+    if sys.argv[1:2] == ["feedback"]:
+        _show_feedback(sys.argv[2:])
+        return
+    parser = argparse.ArgumentParser(prog="python -m localdarts.server",
+                                     epilog="Feedback lesen: python -m localdarts.server feedback [--json]")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--data-root", type=Path, help="Gemeinsamer Datenstamm für Kalibrierung und Konfiguration")
     parser.add_argument("--calibration-dir", type=Path, help="Aktive Kalibrierung für die Sicherung")

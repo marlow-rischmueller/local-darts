@@ -44,6 +44,7 @@ from .backups import CHECK_INTERVAL_S, BackupBusy, Backups
 from .confirmation import CONFIRMATION_VERSION, EXPORT_DIR, Confirmations, ConfirmationBusy, ConfirmationError, current_meta
 from .data_dir_lock import lock_data_dir
 from .elo import X01History
+from .feedback import Feedback, FeedbackStore, installed_app_version
 from .milestones import MilestoneHistory
 from .exports import Exports
 from .profile_stats import profile_statistics, time_bound
@@ -571,6 +572,8 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     matches = Matches(store, Hub(), clock, exports)
     server_start_id = secrets.token_hex(16)  # eigene Quelle: uuid4 bleibt für Partie-IDs reproduzierbar
     confirmations = Confirmations(store, clock, lambda match_id: exports.request(match_id, report_changed=False))
+    data_root = settings.data_root or Path(os.environ.get("LOCALDARTS_DATA_DIR") or settings.backup_root)
+    feedback = FeedbackStore(data_root, installed_app_version())
 
     def capture_mode(match_id: str, visit_id: str, previous: str | None) -> str:
         forced = captures_available and confirmations.mode_on(match_id)
@@ -700,8 +703,15 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
 
     @app.get("/api/selftest")
     def selftest() -> dict:
-        data_root = settings.data_root or Path(os.environ.get("LOCALDARTS_DATA_DIR") or settings.backup_root)
         return {"checks": system_checks(bridge.status(), health(), data_root, backups.last_verified_at, backups.clock())}
+
+    @app.post("/api/feedback", status_code=201)
+    def post_feedback(body: Body) -> dict:
+        return {"id": feedback.append(_parse_body(Feedback, body))}
+
+    @app.get("/api/feedback")
+    def get_feedback() -> dict:
+        return feedback.listing()
 
     @app.post("/api/shutdown")
     async def request_shutdown() -> JSONResponse:
