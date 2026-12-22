@@ -44,7 +44,7 @@ Git läuft nur lesend mit `GIT_OPTIONAL_LOCKS=0`, jeder Befehl hat 10 s Zeitgren
 
 # /handoff: Sessionwechsel mit frischem Kontext (E-36)
 
-Der Nutzer gibt `/handoff` ein. Der Projekt-Skill `.claude/skills/handoff/SKILL.md` (nur vom Nutzer auslösbar, `disable-model-invocation`) führt die Manager-Session durch drei Phasen. Werkzeug: `session_handoff.py`, nur Standardbibliothek.
+Stillgelegt am 22.12.2026: Der Projekt-Skill wurde entfernt; `/handoff` ist jetzt ein globaler Skill, der nur den Stand sichert. Die folgende Beschreibung (früher drei Phasen) gilt nur als Referenz für die verbliebenen Skripte. Werkzeug: `session_handoff.py`, nur Standardbibliothek.
 
 | Phase | Wer | Was |
 |---|---|---|
