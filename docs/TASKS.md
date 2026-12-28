@@ -51,6 +51,9 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 - PK-16b Folgepunkt: Meldungstexte nennen den Knopf „Nächster Spieler · manuell bestätigen“ noch „Weiter“.
 - Weitere Pakete aus der Anforderungsabdeckung (folgt).
 
+## Streuung vermessen (E-164, 28.12.2026)
+Pakete: 1 Doku · 2a Modus (kritisch) · 2b Einrichtung/Zielmarke · 3 Rechenkern + Daten · 4 Auswertungsseite · 5 volle Suite + `docs/pakete/streuung-boardtest.md`.
+
 ## Zurückgestellt bis nach der MVP-Abnahme (nur messen, nicht ändern)
 PK-16e (Gabel-/Schattenmasken), PK-16g (Lageausgleich vor Differenz, 3 `xfail`), PK-12 (Kalibrierung Ringkanten),
 PK-16j-b, PK-11g (Umsteck-Pläne), PK-19b (Ringpuffer-Aufnahme), PK-17b–d (Autodarts, E-32).

@@ -1128,3 +1128,14 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - Nach E-96/E-100: keine zweite Reviewrunde für Vorbestehendes; Folgepaket E5 (normal) in `TASKS.md`. Nachweise vor Merge: Python 539, Firefox
   5 + Static/neu/neu2 83, Node 666, Real-DB-Replay + Determinismus + Ghost 64 grün (SIMULIERT/REPLAY).
 - Verworfen: Befunde im E2-Merge mitbeheben (vergrößert ein kritisches Paket um nicht dazugehörige Statistiklogik).
+
+## E-164 Modus „Streuung vermessen“ (28.12.2026, Nutzerauftrag Dartlabor-Integration, Variante B)
+- Auftrag: `DevWorkflow\.local\prompts\2026-12-28-dartlabor-integration.md`, Grundlage `Unspent-Usage\berichte\P3-localdarts.md`, Rechenkern aus
+  `Unspent-Usage\dartlabor` `e210c0e` (nur lesend). Regeln: `docs/regeln/streuung-vermessen.md`.
+- Nutzer: Profil = alle Vermessungen eines Profils, auch abgebrochene, Zeitraum wählbar (Standard alles), Testmodus zählt nicht, Gäste nur die
+  aktuelle Sitzung. Bei Codex-Wochenlimit geeignete Claude-Subagenten. Nach zwei Reviews ohne Freigabe erst Umfang reduzieren bzw. Pakete
+  kleiner schneiden, dann dürfen einzelne Punkte entfallen (ohne Rückfrage; nie falsche Buchung oder falsche Werte).
+- Manager-Festlegungen (einfach änderbar): Ziele als Textfeld im Start-Event (kein Schema-Wechsel); Ergebnisse werden immer aus den Ereignissen
+  berechnet, nichts gespeichert; Rechnung im Browser (Web Worker) nur auf der Auswertungsseite und nicht während eines Kameraspiels.
+- Verworfen: Profil je Sitzung (150 Darts am Stück nötig); Rechenkern nach Python portieren (zweite Implementierung ohne Referenz);
+  Heatmap/`counted_darts` der bestehenden Statistik als Datenquelle (enthält korrigierte und manuelle Darts).
