@@ -74,7 +74,7 @@ def _visits_per_target(config: MatchConfig) -> int:
 def target_of(config: MatchConfig, visit_index: int) -> Target:
     """Nullbasierter Index über alle Spieler, einschließlich leerer Aufnahmen."""
     targets = parse_targets(config.targets)
-    if not 0 <= visit_index < len(targets) * _visits_per_target(config):
+    if type(visit_index) is not int or not 0 <= visit_index < len(targets) * _visits_per_target(config):
         raise ValueError("Aufnahme außerhalb der Vermessung")
     return targets[visit_index // _visits_per_target(config)]
 
