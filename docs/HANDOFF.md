@@ -885,3 +885,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Paket 2a fertig und gemergt (Codex Sol high; Review 1 NACHBESSERN, Review 2 FREIGABE). 397 Tests Modus + Vertrag, 60 neue grün.
   Festlegung: keine doppelten Ziele; reine Lagekorrektur öffnet nicht neu. Paket 3 muss lagekorrigierte Darts ausschließen.
 - Als Nächstes 2b (`.local/ext/st2b-impl-1.md`, Worktree `st2b`), dann 3 (`st3-impl-1.md`, Sollwerte `.local/ext/st3-referenz/`), 4, 5.
+- Paket 2b fertig und gemergt (Codex Sol medium, 1.014 Tests grün, Manager-Diff + Screenshots). Paket 3 läuft: Worktree `st3`
+  (`feature/streuung-rechnung`), Auftrag `.local/ext/st3-impl-1.md`.

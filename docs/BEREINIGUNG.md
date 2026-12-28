@@ -168,3 +168,5 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 
 ## 28.12.2026 – Streuung vermessen (E-164)
 - Paket 2a: Branch `feature/streuung-modus` gemergt und entfernt, Worktree `.local/worktrees/st2a` entfernt.
+- Paket 2b: Branch `feature/streuung-einrichtung` gemergt und entfernt; Worktree `st2b` abgemeldet (`git worktree remove --force`, Stand war
+  vollständig gemergt). Rest: Codex-Sandbox-Cache `.local/worktrees/st2b/app/.pytest_cache` ohne Zugriffsrecht (Löschen nur per Admin, E-148).
