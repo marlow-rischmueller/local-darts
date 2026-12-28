@@ -890,3 +890,5 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Paket 3 fertig und gemergt (Codex Sol medium; 378 Python/676 Node grün, Referenz gegen Dartlabor in Toleranz; SIMULIERT). Endpunkte
   `/api/profiles/{id}/spread`, `/api/matches/{id}/spread`; Worker `static/spread/worker.js` (bestAim+Karte in Node 0,2–0,6 s).
   Paket 4 läuft: Worktree `st4` (`feature/streuung-ansicht`), Auftrag `.local/ext/st4-impl-1.md`.
+- Paket 4 fertig und gemergt (Codex Sol medium; 679 Node, 193 pytest inkl. 10 Firefox grün; Manager-Diff + Screenshots; Karte bei 60 Darts
+  1,46 s in Firefox). Paket 5 läuft: volle Suite je Datei nach `.local/verify-streuung`, dann Boardtest-Checkliste.
