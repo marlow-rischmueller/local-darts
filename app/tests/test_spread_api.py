@@ -122,6 +122,7 @@ def test_period_and_test_mode(client, pid, clock):
         if mid == "alt":
             game.abort()
         store = save(client, game, test_mode=mid == "test")
+    assert get(client, f"/api/profiles/{pid}/spread")["used"] == 3
     store.add_annotation("test", annotation_id="aus", kind="session_meta", key="", at=20,
                          data={"confirmation_mode": False})
     clock.now = 7 * 86400 + 50
@@ -130,6 +131,19 @@ def test_period_and_test_mode(client, pid, clock):
     assert get(client, path)["used"] == 3
     assert get(client, "/api/matches/test/spread")["players"][0]["used"] == 1
     assert get(client, path + "?period=30d")["used"] == 3
+
+
+def test_open_match_uses_start_and_empty_visits_count(client, pid, clock):
+    game = game_for(pid, targets="Bull,T20")
+    game.advance()
+    game.arm()
+    game.play_auto("T20", position=(4, 103.4))
+    save(client, game)
+    path = f"/api/profiles/{pid}/spread?period=7d"
+    clock.now = 7 * 86400
+    assert get(client, path)["deviations"] == [{"dx": 4, "dy": 0}]
+    clock.now = 7 * 86400 + 1
+    assert get(client, path)["used"] == 0
 
 
 def test_errors_and_security(client, pid):

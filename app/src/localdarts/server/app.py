@@ -31,6 +31,7 @@ from localdarts.game.config import MAX_PLAYERS, X01_RULE_OVERRIDES, MatchConfig,
 from localdarts.game.modes import bingo
 from localdarts.game.modes.bull_off import VERSION as BULL_OFF
 from localdarts.game.modes.registry import DEFAULT_MODE, all_modes, mode_for
+from localdarts.game.modes.streuung import SPEC as SPREAD_MODE
 from localdarts.live import LiveBridge
 from localdarts.profile_fields import AVATARS, InvalidProfile
 from localdarts.storage import CorruptDatabaseError, EventStore, GameSession, StorageError
@@ -48,6 +49,7 @@ from .feedback import Feedback, FeedbackStore, installed_app_version
 from .milestones import MilestoneHistory
 from .exports import Exports
 from .profile_stats import profile_statistics, time_bound
+from .spread import match_spread, profile_spread
 from .stats_compare import H2H_LIMIT_MAX, MAX_COMPARE, compare_statistics, head_to_head
 from .stats_extended import period_bounds
 from .report import camera_assignment_path, report_filename, statistics_csv, statistics_from_events
@@ -856,6 +858,22 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
     def get_match_milestones(match_id: str) -> dict:
         matches.view(match_id)
         return milestone_history.live(match_id)
+
+    @app.get("/api/profiles/{profile_id}/spread")
+    def get_profile_spread(profile_id: str, period: str = "all") -> JSONResponse:
+        lower, upper = statistics_filter("all", "", "", period)
+        data = profile_spread(store, profile_id, period, lower, upper)
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/matches/{match_id}/spread")
+    def get_match_spread(match_id: str) -> JSONResponse:
+        if store.match_id_ignoring_case(match_id) != match_id:
+            raise HTTPException(404, "match_not_found")
+        with store.read_snapshot() as reader:
+            events = reader.load_events(match_id)
+        if events[0].data.get("rules_version") != SPREAD_MODE.rules_version:
+            raise HTTPException(422, "invalid_spread_mode")
+        return JSONResponse(match_spread(events), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/profiles/{profile_id}/stats")
     def get_profile_stats(profile_id: str, mode: str = "all", from_: str = Query("", alias="from"),
