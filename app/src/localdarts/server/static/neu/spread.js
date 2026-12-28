@@ -1,0 +1,300 @@
+/* Streuung vermessen: nur diese Seite startet den Rechenkern. */
+import { boardMarkup, segmentAt } from "../board.js";
+import { de1, PERIODS, periodParam, routeHash } from "./model.js";
+import { $, api, esc, head, setHTML } from "./ui.js";
+
+export function spreadLinks(id, profiles) {
+  const links = Object.entries(profiles ?? {}).filter(([, pid]) => pid)
+    .map(([name, pid]) => `<a class="btn" href="${routeHash("streuung", "profil", pid)}">Profil von ${esc(name)}</a>`);
+  return `<div class="acts"><a class="btn primary big" href="${routeHash("streuung", "spiel", id)}">Streuung auswerten</a>${links.join("")}</div>`;
+}
+
+const reasons = { manual: "manuell eingegeben", corrected: "korrigiert", removed: "entfernt",
+  no_position: "ohne Position", bot: "vom Bot geworfen" };
+
+export function sampleText({ used, excluded }) {
+  const counts = Object.entries(excluded).filter(([, count]) => count > 0);
+  const skipped = counts.reduce((sum, [, count]) => sum + count, 0);
+  const share = skipped ? de1(100 * skipped / (used + skipped)) : "0";
+  const details = counts.map(([key, n]) => `${n} ${reasons[key]}`).join(", ");
+  return `<p><b>${used} ${used === 1 ? "Dart" : "Darts"} verwendet</b> · ${skipped} ausgeschlossen (${share} %)${details ? ` – ${details}` : ""}</p>`;
+}
+
+export function assessment(count) {
+  if (count < 60) return `Noch ${60 - count} ${count === 59 ? "Dart" : "Darts"} bis zur ersten Auswertung.`;
+  return count < 150 ? "vorläufig" : "belastbar";
+}
+
+function direction(value, negative, positive) {
+  if (Math.abs(value) < 0.05) return "";
+  return `${de1(Math.abs(value))} mm nach ${value < 0 ? negative : positive}`;
+}
+
+export function offset(x, y) {
+  return [direction(x, "links", "rechts"), direction(y, "unten", "oben")].filter(Boolean).join(" und ") || "0,0 mm";
+}
+
+// Gemeinsame, symmetrische Skala in Millimetern. Das Ziel liegt immer im Ursprung.
+export function extent(points) {
+  let limit = 10;
+  for (const { dx, dy } of points) limit = Math.max(limit, Math.abs(dx), Math.abs(dy));
+  return Math.ceil(limit / 10) * 10;
+}
+
+function scatter(points) {
+  const limit = extent(points);
+  const scale = 136 / limit;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 600;
+  const g = canvas.getContext("2d");
+  g.setTransform(2 * scale, 0, 0, -2 * scale, 300, 300);
+  g.fillStyle = "rgba(12, 97, 159, 0.55)";
+  for (const { dx, dy } of points) {
+    g.beginPath();
+    g.arc(dx, dy, 3 / scale, 0, 2 * Math.PI);
+    g.fill();
+  }
+  return `<svg class="spread-plot" viewBox="-200 -200 400 400" role="img" aria-label="${points.length} Treffer relativ zum Ziel in Millimetern">
+    <rect x="-150" y="-150" width="300" height="300" rx="8" fill="#edf3f7"/>
+    <path d="M-150 0H150 M0 -150V150" stroke="#64788b"/>
+    <image x="-150" y="-150" width="300" height="300" href="${canvas.toDataURL()}"/>
+    <circle r="5" stroke="#151b21" stroke-width="2" fill="white"/>
+    <g fill="currentColor" text-anchor="middle" font-size="16">
+      <text x="-136" y="169">−${limit}</text><text x="0" y="169">0</text><text x="136" y="169">${limit}</text>
+      <text x="0" y="191">Links – rechts (mm)</text>
+      <text x="154" y="-130" text-anchor="start">${limit}</text><text x="154" y="6" text-anchor="start">0</text>
+      <text x="154" y="142" text-anchor="start">−${limit}</text>
+      <text transform="rotate(-90)" y="-164">Tief – hoch (mm)</text>
+    </g></svg>`;
+}
+
+// Die Karte enthält schon den Versatz. Nur die Bildzeilen für die SVG-Achse umkehren.
+const colors = [[248, 249, 216], [108, 204, 181], [34, 128, 164], [24, 26, 79]];
+function color(t) {
+  const x = Math.max(0, Math.min(1, t)) * (colors.length - 1);
+  const i = Math.min(colors.length - 2, Math.floor(x));
+  return colors[i].map((c, channel) => c + (colors[i + 1][channel] - c) * (x - i));
+}
+
+export function mapRange({ values, size, origin, step }) {
+  let low = Infinity;
+  let high = -Infinity;
+  for (let i = 0; i < values.length; i++) {
+    if (Math.hypot(origin + i % size * step, origin + Math.floor(i / size) * step) > 170) continue;
+    low = Math.min(low, values[i]);
+    high = Math.max(high, values[i]);
+  }
+  return { low, high };
+}
+
+function paintMap(root, { values, size, origin, step }, { low, high }) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext("2d");
+  const pixels = g.createImageData(size, size);
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      const value = values[(size - row - 1) * size + col];
+      pixels.data.set([...color((value - low) / (high - low || 1)), 255], 4 * (row * size + col));
+    }
+  }
+  g.putImageData(pixels, 0, 0);
+  const start = origin - step / 2;
+  $(".wires", root).insertAdjacentHTML("beforebegin", `<defs><clipPath id="spread-disc"><circle r="170"/></clipPath></defs>
+    <image x="${start}" y="${start}" width="${size * step}" height="${size * step}" clip-path="url(#spread-disc)" href="${canvas.toDataURL()}"/>`);
+  const legend = $("canvas", root);
+  const ctx = legend.getContext("2d");
+  for (let i = 0; i < legend.width; i++) {
+    const rgb = color(i / (legend.width - 1)).map(Math.round);
+    ctx.fillStyle = `rgb(${rgb.join(",")})`;
+    ctx.fillRect(i, 0, 1, legend.height);
+  }
+}
+
+function field(label) {
+  if (label === "BULL" || label === "D25") return "Bull";
+  if (label === "25" || label === "S25") return "äußeres Bull";
+  if (label === "MISS") return "außerhalb des Doppelrings";
+  return label;
+}
+
+function renderResult(root, points, { profile, best, map, compare }) {
+  const { sx, sy, bx, by } = profile;
+  const range = mapRange(map);
+  const aim = field(segmentAt(best.x, best.y));
+  const radius = Math.max(226, Math.ceil(Math.hypot(best.x, best.y)) + 12);
+  const marker = `<g transform="translate(${best.x} ${-best.y})"><circle r="8" fill="none" stroke="white" stroke-width="5"/>
+    <circle r="8" fill="none" stroke="#111518" stroke-width="2"/><circle r="2" fill="white" stroke="#111518"/></g>`;
+  setHTML(root, `<div class="spread-charts">
+    <section><h2>Zielkarte</h2>
+      <p class="spread-best"><b>${esc(aim)} · ${de1(best.ev)} Punkte je Dart</b></p>
+      <p>Der Ring zeigt, wohin du zielen kannst. Mit deinem Versatz liegt die erwartete Treffermitte im Feld ${esc(field(best.label))}.</p>
+      ${boardMarkup({ id: "spread-board", label: `Zielkarte mit Markierung bei ${aim}`, arcadeOverlay: true,
+        overlayMarkup: marker, viewBox: `${-radius} ${-radius} ${2 * radius} ${2 * radius}` })}
+      <canvas width="360" height="12" aria-hidden="true"></canvas>
+      <div class="spread-scale"><span>${de1(range.low)}</span><span>${de1((range.low + range.high) / 2)}</span><span>${de1(range.high)}</span></div>
+      <p class="dim center">Erwartete Punkte je Dart</p>
+      <h3>Vergleich der Zielpunkte</h3>
+      <dl>${compare.map(({ label, ev }) => `<div><dt>${esc(label)}</dt><dd>${de1(ev)} Punkte je Dart</dd></div>`).join("")}</dl>
+    </section>
+    <section><h2>Abweichungen vom Ziel</h2>
+      <p>Links–rechts <b>${de1(sx)} mm</b> · Hoch–tief <b>${de1(sy)} mm</b></p>
+      <p class="mt">Versatz der Treffermitte gegenüber dem Ziel <b>${offset(bx, by)}</b>.</p>
+      ${scatter(points)}
+      <p class="dim">Jeder Punkt steht für einen Dart. Der weiße Kreis zeigt das jeweilige Ziel.</p>
+    </section></div>`);
+  paintMap(root, map, range);
+}
+
+const cameraBusy = "Ein Kameraspiel läuft. Bitte nach Spielende erneut versuchen.";
+const unknownStatus = "Der Kamerastatus konnte nicht geprüft werden.";
+const engineError = "Die Modellrechnung ist fehlgeschlagen.";
+
+async function cameraProblem(get) {
+  const live = await get("/api/live");
+  if (live.code !== 200 || typeof live.data?.enabled !== "boolean") return unknownStatus;
+  if (!live.data.enabled) return "";
+  const id = live.data.attached_match;
+  if (!id) return "";
+  // Auch eine beendete Partie kann bis zum nächsten Spiel noch gebunden sein.
+  const match = await get(`/api/matches/${encodeURIComponent(id)}`);
+  if (match.code !== 200 || !match.data?.status) return unknownStatus;
+  return ["BEENDET", "ABGEBROCHEN"].includes(match.data.status) ? "" : cameraBusy;
+}
+
+export function createSpread(view) {
+  let job = 0;
+  let worker = null;
+  let timer = null;
+  let request = null;
+
+  function stop() {
+    clearTimeout(timer);
+    worker?.terminate();
+    worker = null;
+  }
+
+  function leave() {
+    job++;
+    request?.abort();
+    stop();
+  }
+
+  function enter(kind, key) {
+    const profile = kind === "profil";
+    const path = `${profile ? "/api/profiles" : "/api/matches"}/${encodeURIComponent(key)}/spread`;
+    setHTML(view, `<div class="page spread">${head("Streuung")}
+      <div><h2></h2><div class="seg" role="group" aria-label="${profile ? "Zeitraum" : "Spieler"}"></div></div>
+      <div id="spread-sample"></div>
+      <div role="status"></div><div id="spread-result"></div></div>`);
+    const page = $(".spread", view);
+    const controls = $(".seg", page);
+    const sample = $("#spread-sample", page);
+    const status = $('[role="status"]', page);
+    const result = $("#spread-result", page);
+    let selected = profile ? "all" : null;
+
+    function choose(options) {
+      setHTML(controls, options.map(({ key, label }) => `<button type="button" data-choice="${esc(key)}"
+        aria-pressed="${key === selected}">${esc(label)}</button>`).join(""));
+    }
+
+    function fail(message) {
+      leave();
+      setHTML(status, `<p>${esc(message)}</p><button class="btn mt" type="button">Erneut versuchen</button>`);
+      $("button", status).onclick = () => {
+        (controls.querySelector('[aria-pressed="true"]') ?? $("h1", page)).focus();
+        load();
+      };
+    }
+
+    async function load() {
+      leave();
+      const id = job;
+      request = new AbortController();
+      const { signal } = request;
+      const get = path => api("GET", path, undefined, 8000, signal);
+      const current = () => id === job && page.isConnected;
+      sample.replaceChildren();
+      result.replaceChildren();
+      status.textContent = "Lade Messdaten …";
+      if (!key || !["profil", "spiel"].includes(kind)) {
+        fail("Die Adresse der Vermessung ist unvollständig.");
+        return;
+      }
+      const problem = await cameraProblem(get);
+      if (!current()) return;
+      if (problem) return fail(problem);
+      const response = await get(profile ? `${path}?${periodParam(selected)}` : path);
+      if (!current()) return;
+      if (response.code !== 200 || !response.data) {
+        return fail(response.code === 404 ? "Profil oder Vermessung nicht gefunden." : "Der Server konnte die Messdaten nicht laden.");
+      }
+      let data = response.data;
+      if (!profile) {
+        const players = data.players;
+        if (!players?.length) return fail("Für dieses Spiel fehlen die Spieler.");
+        if (!players.some(p => p.name === selected)) selected = players[0].name;
+        data = players.find(p => p.name === selected);
+        if (!controls.children.length) choose(players.map(p => ({ key: p.name, label: p.name })));
+      }
+      const { used, deviations } = data;
+      setHTML(sample, sampleText(data));
+      if (used < 60) {
+        status.textContent = assessment(used);
+        return;
+      }
+      status.textContent = "Berechne Zielkarte …";
+      // Profilabfragen können länger dauern. Direkt vor dem Start nochmals prüfen.
+      const blocked = await cameraProblem(get);
+      if (!current()) return;
+      if (blocked) return fail(blocked);
+      const guard = async () => {
+        const problem = await cameraProblem(get);
+        if (!current() || !worker) return;
+        if (problem) fail(problem);
+        else timer = setTimeout(guard, 500);
+      };
+      try {
+        worker = new Worker("/static/spread/worker.js", { type: "module" });
+        worker.onerror = worker.onmessageerror = () => { if (current()) fail(engineError); };
+        worker.onmessage = ({ data }) => {
+          if (!current() || data.id !== id) return;
+          stop();
+          if (data.error || data.count !== used) return fail(engineError);
+          try {
+            renderResult(result, deviations, data);
+            status.textContent = `Modellrechnung · ${assessment(used)}`;
+          } catch {
+            result.replaceChildren();
+            fail("Die Zielkarte konnte nicht angezeigt werden.");
+          }
+        };
+        worker.postMessage({ id, deviations });
+        timer = setTimeout(guard, 500);
+      } catch {
+        fail(engineError);
+      }
+    }
+
+    controls.onclick = event => {
+      const button = event.target.closest("button");
+      if (!button || selected === button.dataset.choice) return;
+      selected = button.dataset.choice;
+      for (const item of controls.children) item.setAttribute("aria-pressed", String(item === button));
+      load();
+    };
+    if (profile) {
+      choose(PERIODS);
+      $("h2", page).textContent = "Alle Vermessungen im Profil";
+      api("GET", "/api/profiles?include_archived=true").then(({ data }) => {
+        const person = data?.profiles?.find(p => p.profile_id === key);
+        if (person && page.isConnected) $("h2", page).textContent = `${person.name} · Vermessungen im Profil`;
+      });
+    } else {
+      $("h2", page).textContent = "Diese Vermessung";
+    }
+    load();
+  }
+  return { enter, leave };
+}

@@ -18,6 +18,7 @@ import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
 import { MEASUREMENT, bindTargets, targetMarkup, targetProblem } from "./targets.js";
 import { createGame } from "./game.js";
 import { renderProfiles } from "./profiles.js";
+import { createSpread, spreadLinks } from "./spread.js";
 import { showHandicapSuggestion } from "./handicap.js";
 import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
@@ -33,6 +34,7 @@ import { createFeedbackDialog } from "./feedback.js";
 initDisplay();
 
 const view = $("#view");
+const spread = createSpread(view);
 const S = {
   modes: null,          // Katalog aus /api/modes
   legacyModes: [],
@@ -444,6 +446,9 @@ async function renderWin(id) {
       <div class="kpi"><b>${w.darts ?? "–"}</b><span>Darts</span></div></div>` : "";
   const ended = state.status === "BEENDET";
   const aborted = state.status === "ABGEBROCHEN";
+  const measurement = mode?.form_id === MEASUREMENT && (ended || aborted);
+  const config = measurement ? await api("GET", `/api/matches/${encodeURIComponent(id)}/config`) : null;
+  if (S.route.page !== "sieg" || S.route.id !== id) return;
   const cooperative = state.presentation?.cooperative;
   const battleship = state.presentation?.battleship;
   const drawLabel = state.presentation?.draw_label ?? "Unentschieden";
@@ -461,6 +466,7 @@ async function renderWin(id) {
     ${battleship?.darts_to_sink ? `<p class="co">Flotte in ${esc(battleship.darts_to_sink)} Darts versenkt</p>` : ""}
     ${battleship ? battleshipLegend(battleship.fleets) + battleshipBoards(battleship.fleets) : ""}
     ${resultCorrection(state)}
+    ${measurement ? spreadLinks(id, config.data?.profiles) : ""}
     <div class="acts">${backButton()}${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${ended && tour.code === 200 && !tournamentId ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
@@ -498,6 +504,7 @@ function finalTable(state, mode) {
 
 /* Router ------------------------------------------------------------------------------------------------------ */
 function route() {
+  spread.leave();
   selftest.stop();
   game.leave();
   system.leave();
@@ -510,7 +517,7 @@ function route() {
   const { page, id, sub } = S.route;
   const active = S.route;
   document.title = { start: "LocalDarts", setup: "Spiel einrichten · LocalDarts", spiel: "Spiel · LocalDarts", sieg: "Ergebnis · LocalDarts",
-    profile: "Profile · LocalDarts", system: "System · LocalDarts", turnier: "Turnier · LocalDarts" }[page];
+    profile: "Profile · LocalDarts", streuung: "Streuung · LocalDarts", system: "System · LocalDarts", turnier: "Turnier · LocalDarts" }[page];
   const done = (p) => Promise.resolve(p).then(() => {
     if (S.route === active && page !== "spiel" && page !== "sieg") $("h1", view)?.focus({ preventScroll: true });
   });
@@ -519,6 +526,7 @@ function route() {
     .then(() => { if (S.route === active) renderSetup(id); }));
   if (page === "spiel") return loadModes().then(() => { if (S.route === active) game.enter(id, sub); });
   if (page === "sieg") return done(renderWin(id));
+  if (page === "streuung") return done(spread.enter(id, sub));
   if (page === "profile") return done(renderProfiles(view, id, sub, { loadModes }));
   if (page === "system") return done(system.render(id, sub));
   if (page === "turnier") {
