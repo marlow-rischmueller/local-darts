@@ -5,6 +5,7 @@ import { PERIODS, periodParam, metricText, compareRows, durationText, routeHash 
 import { lineChart, EMPTY_TEXT } from "./chart.js";
 import { $, esc, setHTML, api, head, ask } from "./ui.js";
 import { trainingRows, trainingMarkup, prefsMarkup, prefFieldsMarkup, prefModes, prefsBody, goalBody, goalValue, avatarIcon, avatarOptions } from "./profileprefs.js";
+import { MEASUREMENT, bindTargets, targetProblem } from "./targets.js";
 import { currentRuleOptions } from "../modes/index.js";
 import { X01_STATS_SCOPE } from "../modes/x01.js";
 import { milestoneMarkup } from "./milestones.js";
@@ -211,6 +212,7 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
       : games.length ? games.map((m) => `<li><a href="${routeHash("sieg", m.match_id)}">${esc(m.players.join(" · "))}</a>
         <span class="dim">${m.rules_version === "bull-off-v1" ? "Ausbullen · " : ""}${m.status === "BEENDET" ? "Beendet" : "Abgebrochen"}</span></li>`).join("") : '<li class="dim">Noch keine abgeschlossenen Spiele.</li>');
   };
+  if ($("#pref-fields .targets")) bindTargets($("#pref-fields .targets"));
   $("#history")?.addEventListener("toggle", (e) => { if (e.target.open) loadHistory(); });
 
   const msg = (text) => { const n = $("#profile-msg"); if (n) n.textContent = text; };
@@ -228,6 +230,11 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
       const version = form.elements.namedItem("rules_version")?.value;
       const mode = prefModes(modes).find((m) => m.rules_version === version);
       const raw = Object.fromEntries([...form.querySelectorAll("[data-pref]")].map((i) => [i.dataset.pref, i.value]));
+      const problem = mode?.form_id === MEASUREMENT ? targetProblem(raw) : "";
+      if (problem) {
+        $("#pref-fields .targets [role=status]").textContent = problem;
+        return;
+      }
       const body = { avatar: form.elements.namedItem("avatar").value,
         ...(mode ? prefsBody(version, raw, mode, { defaultVersion: DEFAULT_MODE, hadVersion: Boolean(current.prefs?.rules_version) }) : {}) };
       const row = await save(`/api/profiles/${q(current.profile_id)}`, "PATCH", body);
@@ -258,6 +265,7 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
     if (t.id === "pref-mode") {
       const mode = prefModes(modes).find((m) => m.rules_version === t.value);
       setHTML($("#pref-fields"), prefFieldsMarkup(mode, mode?.rules_version === preferred?.rules_version ? preferred : {}));
+      if ($("#pref-fields .targets")) bindTargets($("#pref-fields .targets"));
     } else if (t.name === "metric" && t.closest("[data-goal-form]")) {
       const goalForm = t.closest("[data-goal-form]");
       const row = trainingRows(trainingData, modes).find((r) => r.version === goalForm.dataset.goalForm);

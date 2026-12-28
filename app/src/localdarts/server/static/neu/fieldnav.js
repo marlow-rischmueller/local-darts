@@ -52,8 +52,7 @@ export function moveField(field, key, splitSingles = false) {
 
 /* Mittelpunkt eines Feldes in Board-Millimetern (x rechts, y oben); Single = äußerer Single-Bereich. */
 const RADIUS = { DB: 0, SB: 11, S: 134, SI: 57.65, SO: 134, T: 103.4, D: 166, M: 195 };
-export function fieldCenter(field) {
-  const r = RADIUS[field.ring];
+export function fieldCenter(field, r = RADIUS[field.ring]) {
   if (!r) return [0, 0];
   const angle = SEGMENT_ORDER.indexOf(field.number) * 18 * Math.PI / 180;
   const round = (v) => Math.round(v * 10) / 10;
