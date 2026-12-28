@@ -1,13 +1,18 @@
 """Streuung vermessen in Firefox, ohne Hardware."""
 import base64
+import math
 import os
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from helpers import GameDriver
+from localdarts.game import MatchConfig
+from localdarts.storage import EventStore
 from test_a2_arcade_browser import open_alt_match
 from test_neu_browser import board_click, key, no_errors, open_neu, profiles, wait_visit
-from test_ui_flows import call, server  # noqa: F401
+from test_ui_flows import call, server, server_instance, _server_reserve  # noqa: F401
 
 pytestmark = pytest.mark.browser
 
@@ -101,6 +106,11 @@ def test_targets_portrait(page, server):
     page.wait("document.querySelector('.win h1')?.textContent === 'Vermessung abgeschlossen'", "Ergebnis")
     assert not page.js("!!document.querySelector('.win .kicker')")
     screenshot(page, "abschluss")
+    page.click(f'a[href="#/streuung/spiel/{mid}"]')
+    page.wait("document.querySelector('.spread [role=status]')?.textContent.includes('60 Darts')", "Manuelle Darts")
+    assert "manuell" in page.js("document.querySelector('#spread-sample').textContent")
+    page.js("history.back()")
+    page.wait("!!document.querySelector('[data-act=rematch]')", "Zurück zum Abschluss")
     page.click("[data-act=rematch]")
     page.wait(f"!!document.querySelector('#g-board {AIM}')", "Revanche")
     again = page.js("location.hash.split('/')[2]")
@@ -140,3 +150,148 @@ def test_profile_targets(page, server):
     assert page.js(f"document.querySelector('{DARTS}').value") == "9"
     assert page.js("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
     no_errors(page)
+
+
+def measurements(server_instance):
+    base, directory = server_instance
+    pid = profiles(base, "Anna")["Anna"]
+    # Gleichmäßig verteilte Winkel mit bekannter Streuung und festem Versatz.
+    with closing(EventStore(directory / "localdarts.db")) as store:
+        for mid, count in (("kurz", 60), ("lang", 90)):
+            lineup = {"Anna": pid, "Gast": None} if mid == "kurz" else {"Anna": pid}
+            config = MatchConfig(mid, tuple(lineup), profiles=lineup, rules_version="streuung-vermessen-v1",
+                                 targets="Bull", darts_per_target=count + 3)
+            game = GameDriver(config)
+            for i in range(0, count, 3):
+                game.arm()
+                for j in range(i, i + 3):
+                    a = 2 * math.pi * j / count
+                    pos = (8 + 14 * math.sqrt(2) * math.cos(a), -6 + 21 * math.sqrt(2) * math.sin(a))
+                    game.play_auto("S1", position=pos)
+                game.advance()
+                if mid == "kurz":
+                    game.play("S2")
+                    game.advance()
+            if mid == "kurz":
+                game.abort()
+            else:
+                game.play("S3")
+                game.advance()
+            store.create_match(config, game.match.events)
+    return pid
+
+
+def wait_map(page, level):
+    page.wait("!!document.querySelector('#spread-board image') || !!document.querySelector('.spread [role=status] button')",
+              "Zielkarte", timeout=20)
+    assert level in page.js("document.querySelector('.spread [role=status]').textContent")
+    assert page.js("document.querySelector('#spread-board image').getAttribute('href').startsWith('data:image/png')")
+    assert page.js("document.querySelectorAll('#spread-board [data-layer=arcade] circle').length") >= 2
+    assert page.js("[...document.querySelectorAll('.spread dt')].map(e=>e.textContent)") == ["T20", "T19", "Bull"]
+    assert page.js("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
+    assert page.js("[...document.querySelectorAll('.spread button')].every(b=>b.offsetWidth>=44 && b.offsetHeight>=44)")
+    assert page.js("violations") == []
+    no_errors(page)
+
+
+def test_spread_portrait(page, server, server_instance):
+    pid = measurements(server_instance)
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
+      window.violations = [];
+      addEventListener('securitypolicyviolation', e => violations.push(e.violatedDirective));
+    """)
+    open_neu(page, server, "#/sieg/kurz")
+    link = 'a[href="#/streuung/spiel/kurz"]'
+    page.wait(f"!!document.querySelector('{link}')", "Auswertung nach Abbruch")
+    assert page.js(f"""!!document.querySelector('a[href="#/streuung/profil/{pid}"]')""")
+    assert not page.js("document.querySelector('.win .acts').textContent.includes('Gast')")
+    page.js(f"""document.querySelector('{link}').focus()""")
+    page.js("""(() => {
+        const observer = new MutationObserver(() => {
+            if (!document.querySelector('#spread-board image')) return;
+            observer.disconnect();
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                window.mapTime = Math.round(performance.now() - startMap);
+            }));
+        });
+        observer.observe(document.querySelector('#view'), {childList:true, subtree:true});
+        window.startMap = performance.now();
+    })()""")
+    key(page, "Enter")
+    wait_map(page, "vorläufig")
+    page.wait("Number.isFinite(window.mapTime)", "Karte gezeichnet")
+    elapsed = page.js("window.mapTime")
+    print(f"Firefox bis Zielkarte (60 Darts): {elapsed} ms")
+    screenshot(page, "zielkarte")
+    page.js("document.querySelector('[data-choice=Gast]').focus()")
+    key(page, "Enter")
+    page.wait("document.querySelector('#spread-sample').textContent.includes('20 ausgeschlossen')", "Gast")
+    assert "60 Darts" in page.js("document.querySelector('.spread [role=status]').textContent")
+    assert not page.js("!!document.querySelector('#spread-board')")
+    page.js("history.back()")
+    page.wait("!!document.querySelector('.win h1')", "Zurück zum Ergebnis")
+    page.js(f"location.hash='#/profile/{pid}'")
+    profile_link = f'a[href="#/streuung/profil/{pid}"]'
+    page.wait(f"!!document.querySelector('{profile_link}')", "Profilzugang")
+    page.click(profile_link)
+    wait_map(page, "belastbar")
+    assert "150 Darts" in page.js("document.querySelector('#spread-sample').textContent")
+    values = page.js("[...document.querySelectorAll('.spread-charts section:nth-child(2) b')].map(b=>b.textContent)")
+    for value, expected in zip(values[:2], (14, 21), strict=True):
+        assert float(value.split()[0].replace(',', '.')) == pytest.approx(expected, abs=3)
+    assert "rechts" in values[2] and "unten" in values[2]
+    shift = [float(v.replace(',', '.')) for v in values[2].split() if ',' in v]
+    assert shift == pytest.approx([8, 6], abs=1)
+    screenshot(page, "profilkarte")
+    page.js("""document.querySelector('[data-choice="7d"]').focus()""")
+    key(page, "Enter")
+    page.wait("document.querySelector('#spread-sample').textContent.startsWith('0 Darts')", "Zeitraum")
+    assert not page.js("!!document.querySelector('#spread-board')")
+    page.click("[data-act=back]")
+    page.wait("!!document.querySelector('#profile-stats')", "Zurück zum Profil")
+    assert page.js("violations") == []
+    no_errors(page)
+
+
+def test_spread_narrow_retry(page, server, server_instance):
+    measurements(server_instance)
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
+      window.violations = [];
+      addEventListener('securitypolicyviolation', e => violations.push(e.violatedDirective));
+      window.busyCamera = true;
+      window.starts = 0;
+      const nativeFetch = window.fetch;
+      window.fetch = (url, opts) => {
+        if (busyCamera && url === '/api/live') return Promise.resolve(Response.json({enabled:true, attached_match:'live'}));
+        if (url === '/api/matches/live') return Promise.resolve(Response.json({status:'LAEUFT'}));
+        return nativeFetch(url, opts);
+      };
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker {
+        constructor(...args) { super(...args); starts++; }
+      };
+    """)
+    open_neu(page, server, "#/streuung/spiel/kurz", size=(320, 740))
+    page.wait("document.querySelector('.spread [role=status]')?.textContent.includes('Kameraspiel')", "Kamerasperre")
+    assert page.js("starts") == 0
+    page.js("""(() => {
+      window.busyCamera = false;
+      window.savedWorker = window.Worker;
+      window.Worker = class {
+        postMessage({id}) {
+          this.onmessage({data:{id:id-1, error:"veraltet"}});
+          window.ignoredStale = !window.terminated;
+          this.onmessage({data:{id, error:"Test"}});
+        }
+        terminate() { window.terminated = true; }
+      };
+    })()""")
+    page.click(".spread [role=status] button")
+    page.wait("document.querySelector('.spread [role=status]').textContent.includes('fehlgeschlagen')", "Workerfehler")
+    assert page.js("window.ignoredStale && window.terminated") is True
+    page.js("window.Worker = savedWorker")
+    page.click(".spread [role=status] button")
+    wait_map(page, "vorläufig")
+    page.js("document.querySelector('#spread-board').scrollIntoView({block:'center'})")
+    screenshot(page, "karte-schmal")
+    assert page.js("starts") == 1
