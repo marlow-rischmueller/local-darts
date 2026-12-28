@@ -153,6 +153,7 @@ export async function renderProfiles(view, id, _sub, { loadModes }) {
             ${prefsMarkup(modes, preferred, DEFAULT_MODE)}
             <p class="dim">Bevorzugte Einstellungen gelten, wenn beim Spielstart „Bevorzugte Einstellungen“ gewählt wird.</p>
             <div class="acts"><button type="submit" class="btn primary">Speichern</button></div></form></details>
+        <div class="acts"><a class="btn" href="${routeHash("streuung", "profil", current.profile_id)}">Streuung auswerten</a></div>
         ${periodSeg("profile")}
         <div id="profile-stats"><p class="dim mt">Lade Statistik …</p></div></section>
       <section class="card" aria-labelledby="hh"><h2 id="hh">Head-to-Head</h2>${others.length

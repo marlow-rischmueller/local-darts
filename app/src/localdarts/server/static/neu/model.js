@@ -4,7 +4,7 @@
 import { IN_RULES, OUT_RULES, parseStartScore, startScoreOverrides, START_SCORE_ERROR } from "../modes/x01.js";
 
 /* Adressen ---------------------------------------------------------------------------------------------------- */
-const PAGES = new Set(["start", "setup", "spiel", "sieg", "profile", "system", "turnier"]);
+const PAGES = new Set(["start", "setup", "spiel", "sieg", "profile", "streuung", "system", "turnier"]);
 
 export function parseRoute(hash) {
   const raw = String(hash ?? "").replace(/^#\/?/, "");
@@ -22,6 +22,10 @@ export function routeHash(page, id = null, sub = null) {
 }
 
 export function parentRoute(route, systemOrigin = null) {
+  if (route.page === "streuung" && route.sub) {
+    if (route.id === "profil") return routeHash("profile", route.sub);
+    if (route.id === "spiel") return routeHash("sieg", route.sub);
+  }
   if (route.page === "profile" && route.id) return routeHash("profile");
   if (route.page === "turnier" && route.id) return routeHash("turnier");
   if (route.page === "spiel" && route.sub) return routeHash("sieg", route.id);
