@@ -15,6 +15,7 @@ import {
   $, esc, setHTML, api, ico, toast, ask, head, backButton, rulesMarkup, storage, fieldControl, handicapInput, updateHandicapLabel, uuid,
 } from "./ui.js";
 import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
+import { MEASUREMENT, bindTargets, targetMarkup, targetProblem } from "./targets.js";
 import { createGame } from "./game.js";
 import { renderProfiles } from "./profiles.js";
 import { showHandicapSuggestion } from "./handicap.js";
@@ -169,7 +170,8 @@ function setupFor(mode) {
     const teams = mode.teams !== false && Boolean(saved ? saved.teams : S.lastConfig?.rules_version === mode.rules_version && S.lastConfig?.teams);
     const lastNames = S.lastConfig?.rules_version === mode.rules_version ? teamNamesFromConfig(S.lastConfig) : [];
     const config = S.lastConfig?.rules_version === mode.rules_version ? S.lastConfig : null;
-    const values = saved?.values ?? (config?.in_rules || config?.out_rules ? valuesFromConfig(mode, config)
+    const useConfig = config && (config.in_rules || config.out_rules || mode.form_id === MEASUREMENT);
+    const values = saved?.values ?? (useConfig ? valuesFromConfig(mode, config)
       : config?.start_scores ? { start_score: config.start_score } : {});
     if (!saved && teams && config?.start_scores) values.teamStartScores = config.start_scores;
     setup = { entries: entries.slice(0, maxPlayers(teams, mode, entries)), teams, values: { ...fieldDefaults(mode), ...values }, more: false,
@@ -232,7 +234,10 @@ function renderSetup(form) {
   const free = [...S.profiles.values()].filter((p) => !used.has(p.profile_id));
   const ghostOk = mode.bots && mode.form_id === "x01";
   const min = mode.minimum_players ?? 1;
-  const [main, ...more] = mode.fields;
+  const measurement = mode.form_id === MEASUREMENT;
+  const [main, ...more] = measurement ? [] : mode.fields;
+  const presets = measurement ? entries.filter((e) => e.kind === "profile")
+    .map((e) => S.profiles.get(e.id)).filter((p) => p?.prefs?.rules_version === mode.rules_version) : [];
   const best = bestOf(values);
   const variants = mode.form_id.startsWith("cricket") ? cricketVariants(S.modes) : [];
   const optRow = (f) => `<div class="opt"><span>${esc(f.label)}</span>${fieldControl(f, values[f.name])}</div>`;
@@ -260,6 +265,9 @@ function renderSetup(form) {
       <p class="dim mt">${teams ? "Teams werfen abwechselnd, im Team wechseln sich die Spieler ab. Bis 4 Teams zu je 2 Spielern."
         : "Die Reihenfolge ist die Wurfreihenfolge; mit den Pfeilen ändern."}
         ${(teams ? usedTeams.length : entries.length) > 1 ? ` Oder per <button type="button" class="btn" data-act="bull" data-focus="bull" ${problem ? "disabled" : ""}>Ausbullen</button> festlegen.` : ""}</p></section>
+    ${measurement ? `<div class="card">
+      ${presets.map((p) => `<button type="button" class="btn mb" data-act="target-prefs" data-id="${esc(p.profile_id)}">Vorgaben von ${esc(p.name)} übernehmen</button>`).join("")}
+      ${targetMarkup(values)}</div>` : ""}
     ${main ? `<section class="card" aria-labelledby="mo"><h2 id="mo">${esc(main.label)}</h2>${fieldControl(main, values[main.name])}</section>` : ""}
     ${mode.form_id === "x01" && entries.length ? `<details class="card" id="setup-handicap" ${setup.handicapOpen ? "open" : ""}>
       <summary>Handicap</summary>
@@ -273,6 +281,7 @@ function renderSetup(form) {
     <div class="startbar"><p class="notice" id="setup-notice" role="alert"></p>
       <button type="button" class="btn primary big" data-act="start" ${problem ? "disabled" : ""}>${ico("play")} Spiel starten</button>
       <p class="dim center" id="setup-problem">${esc(problem)}</p></div></div>`);
+  if (measurement) bindTargets($(".targets", view));
   view.scrollTop = keep;
   if (focusKey) $(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   showHandicapSuggestion($("#setup-handicap"), view.querySelector("input[name=start_score]"), handicapGroups, (scores) => {
@@ -289,6 +298,7 @@ function renderSetup(form) {
 
 function setupProblem(mode, setup) {
   const problem = lineupProblem(setup.entries, mode, setup.teams) || (setup.teams ? teamNameProblem(setup.entries, setup.teamNames) : "");
+  if (mode.form_id === MEASUREMENT) return targetProblem(setup.values) || problem;
   if (problem || mode.form_id !== "x01") return problem;
   const scores = setup.teams ? setup.entries.map((e) => setup.values.teamStartScores?.[e.team ?? 0])
     : setup.entries.map((e) => e.startScore);
@@ -376,6 +386,10 @@ function setupAction(act, node) {
     saveSetup(mode, setup);
     return replaceHash(routeHash("setup", target.form_id));
   }
+  if (act === "target-prefs" && mode.form_id === MEASUREMENT) {
+    const prefs = S.profiles.get(node.dataset.id)?.prefs;
+    if (prefs?.rules_version === mode.rules_version) Object.assign(setup.values, valuesFromConfig(mode, prefs));
+  }
   if (act === "opt") setup.values[node.dataset.name] = JSON.parse(node.dataset.val);
   if (act === "step") {
     const field = mode.fields.find((f) => f.name === node.dataset.name);
@@ -432,7 +446,8 @@ async function renderWin(id) {
   const aborted = state.status === "ABGEBROCHEN";
   const cooperative = state.presentation?.cooperative;
   const battleship = state.presentation?.battleship;
-  const title = aborted ? "Spiel abgebrochen" : !ended ? "Spiel läuft noch" : cooperative?.outcome ?? (w.draw ? "Unentschieden" : w.winner);
+  const drawLabel = state.presentation?.draw_label ?? "Unentschieden";
+  const title = aborted ? "Spiel abgebrochen" : !ended ? "Spiel läuft noch" : cooperative?.outcome ?? (w.draw ? drawLabel : w.winner);
   setHTML(view, `<section class="win" aria-labelledby="wn" data-match="${esc(id)}">${ended && !w.draw ? `<div class="check">${ico("check")}</div><div class="kicker">Gewinner</div>` : ""}
     <h1 class="name" id="wn" tabindex="-1">${esc(title ?? "")}</h1>
     ${x01 && w.checkout.length && w.winner ? `<p class="co">Checkout ${w.checkoutPoints ?? ""} · ${esc(w.checkout.join(" · "))}</p>` : ""}

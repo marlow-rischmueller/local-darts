@@ -1,6 +1,8 @@
 /* U-Neu: Profil-Avatar, bevorzugte Einstellungen (prefs) und Trainingsziele (prefs.training_goals).
    Gleiche Server-Schnittstelle wie die bisherige Oberfläche: PATCH /api/profiles/{id} {avatar, prefs}; Ziele stehen in
    GET /api/profiles/{id}/stats unter „training“. Hier nur reine Logik und Markup. */
+import { fieldDefaults } from "./model.js";
+import { MEASUREMENT, targetMarkup } from "./targets.js";
 import { esc } from "./ui.js";
 
 const LABELS = {
@@ -63,6 +65,9 @@ export const prefModes = (modes) => (modes ?? []).filter((m) => m.rules_version 
 
 export function prefFieldsMarkup(mode, prefs) {
   if (!mode) return "";
+  if (mode.form_id === MEASUREMENT) {
+    return targetMarkup({ ...fieldDefaults(mode), ...prefs }, "data-pref");
+  }
   return mode.fields.map((f) => {
     const value = prefs?.[f.name] ?? f.default;
     const id = `pf-${f.name}`;
