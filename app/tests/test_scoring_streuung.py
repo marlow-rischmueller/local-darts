@@ -176,6 +176,8 @@ def test_api_profile_start_stats_csv_and_rematch(client):
 
 @pytest.mark.parametrize("index", [None, 1.0, True, "0", -1, 10_000])
 def test_target_of_rejects_invalid_visit_index(index):
+    from localdarts.game.modes.streuung import target_of
+
     cfg = MatchConfig("index", ("A",), rules_version="streuung-vermessen-v1")
     with pytest.raises(ValueError):
         target_of(cfg, index)
