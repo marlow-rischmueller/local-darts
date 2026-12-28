@@ -875,3 +875,10 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Volle Suite je Datei (`.local/verify-e1e4/`, Code `9871e96`, 18:48–20:22): Vision 4990/0 rot/11 Skip, App 3840/0 rot/7 Skip, Node 666/0.
   **E1–E4 abgeschlossen, Stopp (E-161).** Offen: Boardtest `docs/pakete/E-boardtest.md` (Nutzer), danach Merge `main` nur mit Freigabe; E5 unbeauftragt.
   Bericht `.local/berichte/e1-e4-bericht.html`.
+
+## Session 28.12.2026 – Streuung vermessen (E-164), Manager Sonnet 5.6
+- Plan (vom Nutzer freigegeben): `C:\Users\Darts\.claude\plans\lies-den-auftrag-c-users-darts-replicated-flask-of-36e0d514-6da2-4d8b-8660-ef280a926765.md`;
+  Regeln `docs/regeln/streuung-vermessen.md`. Ziel: Pakete 1, 2a, 2b, 3, 4, 5 lokal auf `feature/mvp-auto-x01`; kein Push/Merge nach `main`/Hardwarestart.
+- Paket 1 fertig (`7b4c3c4`).
+- Paket 2a läuft: Worktree `.local/worktrees/st2a` (`feature/streuung-modus`), Codex Sol high, Auftrag `.local/ext/st2a-impl-1.md`,
+  Log `st2a-impl-1.log`. Danach Review in frischer Session (Sol high), Merge, dann 2b/3/4.
