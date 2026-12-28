@@ -887,3 +887,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Als Nächstes 2b (`.local/ext/st2b-impl-1.md`, Worktree `st2b`), dann 3 (`st3-impl-1.md`, Sollwerte `.local/ext/st3-referenz/`), 4, 5.
 - Paket 2b fertig und gemergt (Codex Sol medium, 1.014 Tests grün, Manager-Diff + Screenshots). Paket 3 läuft: Worktree `st3`
   (`feature/streuung-rechnung`), Auftrag `.local/ext/st3-impl-1.md`.
+- Paket 3 fertig und gemergt (Codex Sol medium; 378 Python/676 Node grün, Referenz gegen Dartlabor in Toleranz; SIMULIERT). Endpunkte
+  `/api/profiles/{id}/spread`, `/api/matches/{id}/spread`; Worker `static/spread/worker.js` (bestAim+Karte in Node 0,2–0,6 s).
+  Paket 4 läuft: Worktree `st4` (`feature/streuung-ansicht`), Auftrag `.local/ext/st4-impl-1.md`.
