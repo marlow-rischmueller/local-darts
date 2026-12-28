@@ -882,3 +882,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
 - Paket 1 fertig (`7b4c3c4`).
 - Paket 2a läuft: Worktree `.local/worktrees/st2a` (`feature/streuung-modus`), Codex Sol high, Auftrag `.local/ext/st2a-impl-1.md`,
   Log `st2a-impl-1.log`. Danach Review in frischer Session (Sol high), Merge, dann 2b/3/4.
+- Paket 2a fertig und gemergt (Codex Sol high; Review 1 NACHBESSERN, Review 2 FREIGABE). 397 Tests Modus + Vertrag, 60 neue grün.
+  Festlegung: keine doppelten Ziele; reine Lagekorrektur öffnet nicht neu. Paket 3 muss lagekorrigierte Darts ausschließen.
+- Als Nächstes 2b (`.local/ext/st2b-impl-1.md`, Worktree `st2b`), dann 3 (`st3-impl-1.md`, Sollwerte `.local/ext/st3-referenz/`), 4, 5.

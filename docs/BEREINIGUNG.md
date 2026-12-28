@@ -165,3 +165,6 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
 - 12.12. HW4-N 10: Worktree hw4n10 und Branch `feature/hw4n10-turnier-ui` nach Merge entfernt.
 - 17.12.2026 (E1–E4): Branches `feature/e1-feedback`, `feature/e3-kennzahlen`, `feature/e2-inout` nach Merge gelöscht; Worktrees e1, e3 entfernt
   (venv-Junctions vorher gelöst), e2 abgemeldet, Ordner `.local/worktrees/e2` blieb (Permission denied, wie hw4c/hw4d) – nicht ohne Bedarf löschen.
+
+## 28.12.2026 – Streuung vermessen (E-164)
+- Paket 2a: Branch `feature/streuung-modus` gemergt und entfernt, Worktree `.local/worktrees/st2a` entfernt.
