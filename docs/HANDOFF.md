@@ -892,3 +892,7 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   Paket 4 läuft: Worktree `st4` (`feature/streuung-ansicht`), Auftrag `.local/ext/st4-impl-1.md`.
 - Paket 4 fertig und gemergt (Codex Sol medium; 679 Node, 193 pytest inkl. 10 Firefox grün; Manager-Diff + Screenshots; Karte bei 60 Darts
   1,46 s in Firefox). Paket 5 läuft: volle Suite je Datei nach `.local/verify-streuung`, dann Boardtest-Checkliste.
+- Paket 5: volle Suite je Datei (`.local/verify-streuung/`, 28.12. 18:50–21:07, SIMULIERT/REPLAY): Vision 89 Dateien 4990/0 rot/11 Skip; Node 679/0;
+  App 173 Dateien 3926 Tests, 9 rot + 2 Fehler in 7 Dateien. Einzelwiederholung: 4 Dateien grün; rot bleiben `test_product_browser.py`
+  (Monster-Hunt auf `/alt` startet X01), `test_profile_statistics.py` (1,05 s statt < 1 s), `test_server_shutdown.py` (Zeitgrenzen).
+  Alle drei auf Basis `b92645a` ebenso rot → nicht durch E-164. CPU dabei 100 % (fremde Simulationen). Wiederholung bei freier CPU offen.
