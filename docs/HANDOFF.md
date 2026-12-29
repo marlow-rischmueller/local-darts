@@ -901,3 +901,6 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   (Firefox-Start > 10 s, Zeitgrenzen). Wiederholung der acht Dateien wartet auf freie CPU (`calm-*.txt` im selben Ordner).
 - Abschluss offen nur: diese Wiederholung. Boardtest `docs/pakete/streuung-boardtest.md` macht der Nutzer (NOT_RUN). **Nächster Push macht den
   übernommenen Dartlabor-Code öffentlich.**
+- 29.12. 09:32 bei freier CPU: alle acht roten Dateien aus `.local/verify-streuung-app2/` einzeln grün (92 Tests, `calm-*.txt`).
+  Damit App je Datei ohne Fehler (im Gesamtlauf plus Wiederholung). Paket 5 und E-164 abgeschlossen.
+- Reste: `.local/worktrees/st2b` und `st4` enthalten gesperrte `.pytest_cache` (nur per Admin löschbar, E-148).

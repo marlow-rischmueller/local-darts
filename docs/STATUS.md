@@ -4,7 +4,7 @@ Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`
 
 ## 29.12.2026 – Streuung vermessen (E-164)
 - Modus „Streuung vermessen“ (Vorschau) mit Auswertung und Zielkarte auf `feature/mvp-auto-x01`; nicht in `main`, kein Push.
-- Tests (SIMULIERT/REPLAY): Vision 4990/0 rot, Node 679/0; App je Datei, lastbedingt rote Dateien werden einzeln wiederholt (`HANDOFF.md`).
+- Tests (SIMULIERT/REPLAY): Vision 4990/0 rot, Node 679/0; App 173 Dateien je Datei, lastbedingt rote Dateien bei freier CPU einzeln grün wiederholt.
 - Offen: Boardtest `docs/pakete/streuung-boardtest.md` durch den Nutzer (NOT_RUN).
 
 ## 17.12.2026 – Aktueller Stand
