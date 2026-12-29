@@ -3,6 +3,18 @@
 Nur der Manager ändert diese Datei. Kompakt halten (≤ ~120 Zeilen); Abgeschlossenes ins Archiv.
 Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDOFF-2026-11-07-bis-2026-11-22.md`.
 
+## Aktueller Stand (2026-12-29)
+- E-164 Modus „Streuung vermessen“ (Vorschau, mit Profil und Zielkarte) abgeschlossen: Pakete 1–5, lokal auf `feature/mvp-auto-x01`
+  (`a39ac1f`). Nicht in `main`, kein Push. Details unten: „Session 28.12.2026“.
+- Tests (SIMULIERT/REPLAY): Vision 4990/0, Node 679/0, App 173 Dateien (3926); 8 lastbedingt rote Dateien bei freier CPU
+  einzeln grün (92 Tests, `.local/verify-streuung-app2/calm-*.txt`). Review des Modus: FREIGABE.
+- Worktrees: registriert nur `.local/worktrees/pk18a` (geparkt, +7 Commits). Ordnerreste `st2b`, `st4` mit gesperrtem
+  `.pytest_cache` (nur per Admin löschbar, E-148).
+- Hintergrundaufgaben: keine eigenen. Uncommittet: nur die zwei unversionierten Nutzerdateien im Projektstamm.
+- Offene Nutzerpunkte: Boardtest `docs/pakete/streuung-boardtest.md` (NOT_RUN); Merge nach `main`/Push nur mit Freigabe –
+  **der nächste Push macht den übernommenen Dartlabor-Code im öffentlichen Repo sichtbar**.
+**Nächster Schritt:** Nutzer macht den Boardtest „Streuung vermessen“; Manager wartet auf Ergebnis (kein Hardwarestart ohne Bereitschaftsmeldung).
+
 ## Stand 22.11.2026 – Bereinigung und Fertigstellung (E-66), Manager Opus 5.5
 - Branch `feature/mvp-auto-x01`; Plan `docs/PLAN.md`; Pakete `docs/TASKS.md`.
 - Erledigt: E-66 (Nutzerfreigabe), E-67 (Kalibrierung nach `%USERPROFILE%\LocalDartsData\calibration\2026-11-06_abend`,
