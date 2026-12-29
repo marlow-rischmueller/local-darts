@@ -2,6 +2,11 @@
 
 Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`. Ältere Abschnitte unten sind historisch.
 
+## 29.12.2026 – Streuung vermessen (E-164)
+- Modus „Streuung vermessen“ (Vorschau) mit Auswertung und Zielkarte auf `feature/mvp-auto-x01`; nicht in `main`, kein Push.
+- Tests (SIMULIERT/REPLAY): Vision 4990/0 rot, Node 679/0; App je Datei, lastbedingt rote Dateien werden einzeln wiederholt (`HANDOFF.md`).
+- Offen: Boardtest `docs/pakete/streuung-boardtest.md` durch den Nutzer (NOT_RUN).
+
 ## 17.12.2026 – Aktueller Stand
 - Phasen 0–3 aus `PLAN.md` abgeschlossen (F3.1–F3.13, U2, U3, HW3-N, HW4-N 1–10). `main` = `origin/main` mit HW4-N 10 (`937d4ad`) + Doku.
 - **Hardware:** HW4 11.12. bestanden (114 Darts automatisch, 0 Feldkorrekturen, 0 Kameraausfälle, AKTUELLE_HARDWARE); Boardtests HW4-N

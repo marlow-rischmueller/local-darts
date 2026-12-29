@@ -896,3 +896,8 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   App 173 Dateien 3926 Tests, 9 rot + 2 Fehler in 7 Dateien. Einzelwiederholung: 4 Dateien grün; rot bleiben `test_product_browser.py`
   (Monster-Hunt auf `/alt` startet X01), `test_profile_statistics.py` (1,05 s statt < 1 s), `test_server_shutdown.py` (Zeitgrenzen).
   Alle drei auf Basis `b92645a` ebenso rot → nicht durch E-164. CPU dabei 100 % (fremde Simulationen). Wiederholung bei freier CPU offen.
+- 28./29.12. bei freier CPU: `test_profile_statistics.py` 8/0, `test_server_shutdown.py` 20/0; Monster-Hunt-Test war ein Test-Wettlauf, behoben
+  (`cc4a05e`, 18/18 zweimal). Neuer App-Lauf `.local/verify-streuung-app2/`: erneut Last 100 % durch fremde Simulationen, 8 Dateien rot
+  (Firefox-Start > 10 s, Zeitgrenzen). Wiederholung der acht Dateien wartet auf freie CPU (`calm-*.txt` im selben Ordner).
+- Abschluss offen nur: diese Wiederholung. Boardtest `docs/pakete/streuung-boardtest.md` macht der Nutzer (NOT_RUN). **Nächster Push macht den
+  übernommenen Dartlabor-Code öffentlich.**
