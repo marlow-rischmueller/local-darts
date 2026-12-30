@@ -100,6 +100,7 @@ def test_targets_portrait(page, server):
     page.click("[data-act=add-profile]")
     labels = "document.querySelector('[data-field=targets]').value"
     assert page.js(labels) == "T20, D16, Bull"
+    assert page.js("document.querySelector('[data-field=alternate_targets]').value") == "1"
     assert page.js("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
     assert page.js("[...document.querySelectorAll('.targets button')].every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44)")
     screenshot(page, "ziele")

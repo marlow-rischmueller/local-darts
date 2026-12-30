@@ -109,6 +109,11 @@ export function targetMarkup(values, attribute = "data-field") {
     <label class="opt"><span>Darts je Ziel · 3 bis 150 in Dreierschritten</span><input class="input" type="number" inputmode="numeric" required
       min="3" max="150" step="3" ${attribute}="darts_per_target" data-type="integer" data-focus="darts_per_target"
       value="${esc(values.darts_per_target)}"></label>
+    <label class="opt"><span>Ziele abwechseln</span>
+      <select class="input" ${attribute}="alternate_targets" data-type="integer" data-focus="alternate_targets">
+        <option value="1" ${Number(values.alternate_targets) === 0 ? "" : "selected"}>An · nach jeder Runde</option>
+        <option value="0" ${Number(values.alternate_targets) === 0 ? "selected" : ""}>Aus · je Ziel am Stück</option>
+      </select></label>
   </section>`;
 }
 

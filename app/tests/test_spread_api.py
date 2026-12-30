@@ -68,6 +68,17 @@ def test_filters_and_read_only(client, pid):
     assert before == (store.load_events("messung"), store.load_annotations("messung"))
 
 
+def test_alternating_deviations(client, pid):
+    game = GameDriver(MatchConfig("wechsel", ("Anna",), profiles={"Anna": pid},
+                                  rules_version="streuung-vermessen-v1", targets="Bull,P(10;0)", darts_per_target=6))
+    for x in (0, 10, 0, 10):
+        game.arm()
+        game.play_auto("S1", position=(x, 0))
+        game.advance()
+    save(client, game)
+    assert get(client, f"/api/profiles/{pid}/spread")["deviations"] == [{"dx": 0, "dy": 0}] * 4
+
+
 def test_bot_and_voided_with_position():
     from localdarts.server.spread import exclusion
 

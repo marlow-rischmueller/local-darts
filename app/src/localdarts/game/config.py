@@ -259,6 +259,9 @@ class MatchConfig:
     def from_data(cls, data: Mapping, *, validate_players: bool = False) -> "MatchConfig":
         values = dict(data)
         spec = mode_for(values.get("rules_version", DEFAULT_MODE))
+        if spec.rules_version == "streuung-vermessen-v1":
+            # Vor Einführung des Zielwechsels wurden alle Aufnahmen je Ziel am Stück gespielt.
+            values.setdefault("alternate_targets", 0)
         for key in spec.required_event_fields:
             if key not in values:
                 raise ValueError(f"Regelfeld fehlt: {key}")
