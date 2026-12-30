@@ -10,10 +10,11 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 |---|---|---|---|---|
 | E0 | `TASKS.md`/`STATUS.md` auf aktuellen Stand | Doku | – | FERTIG 17.12. |
 | E1 | Feedback-/Fehlermeldefunktion: Knopf in der UI, Freitext + Art (Fehler/Wunsch), Kontext (Seite, Zeit, Spiel-ID), lokal als JSON Lines im Datenstamm, für den Manager auslesbar | Normal | – | FERTIG Merge `ab4847a` (Codex Sol medium `01a28500`, 95k; Manager-Fix `e378457` Revanche-IDs; Python 203, Firefox 53/2 Skip, Node 664). Auslesen: `python -m localdarts.server feedback [--json]` |
-| E2 | In-/Out-Regel je Spieler/Team (Straight/Double/Master) zusätzlich zur globalen Regel; Checkout-Hinweise, Bots, Statistik, Setup, Unbeendbarkeit | Kritisch (Spielregeln) | E1 | OFFEN |
+| E2 | In-/Out-Regel je Spieler/Team (Straight/Double/Master) zusätzlich zur globalen Regel; Checkout-Hinweise, Bots, Statistik, Setup, Unbeendbarkeit | Kritisch (Spielregeln) | E1 | FERTIG Merge `f1364a0` (E-163); Boardtest in HW5 |
 | E3 | Erkennungsqualität messen (nur messen): Kennzahl Eingriffe je 100 Darts (REL-003), Auswertung nach Trefferklasse (DET-009), Draht-Grenzfälle 10/6, 10/15 vom 14.12. | Messung | – | FERTIG Merge `f35a4ed` (Codex `01a28508`, 59k; Manager-Fix WAL-Kopie `991b5d5`); Analyse `docs/analysen/erkennung-kennzahlen-2026-12.md`: 7 Feldkorrekturen in 454 Auto-Darts, alle ≤ 2,5 mm vom Draht, keine Erkennungsänderung nötig |
 | E5 | Statistik Checkout-Chancen bei Nicht-Standard-Regeln: 170er-Grenze bei Master-/Straight-Out (Rest > 170 mit Finish), Double-/Master-In-Versuche vor dem Öffnen als Checkout-Versuch gezählt (vorbestehend, aus E2-Review) | Normal (Statistik aus Ereignissen) | – | OFFEN (nicht in E1–E4 enthalten) |
 | E4 | Kalibrierversion im Match speichern (DATA-BASE-002) | Kritisch (Datenmodell) | – | FERTIG ohne Code: bereits umgesetzt (`CALIBRATION_BOUND`, `e1f4596`); Abdeckung war veraltet; Echtdaten 16/16 gebunden (E-162) |
+| HW5 | Boardtest E1/E2 + Streuung vermessen (`docs/pakete/HW5-testsitzung.md`) | Hardware | Nutzer | VORBEREITET; Start nach „HW5 bereit“ |
 
 ## Abgeschlossen bzw. Altstand
 | ID | Ziel | Klasse | Abhängig | Status |

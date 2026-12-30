@@ -3,7 +3,15 @@
 Nur der Manager ändert diese Datei. Kompakt halten (≤ ~120 Zeilen); Abgeschlossenes ins Archiv.
 Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDOFF-2026-11-07-bis-2026-11-22.md`.
 
-## Aktueller Stand (2026-12-29)
+## Aktueller Stand (2026-12-30) – HW5 vorbereitet (Manager Sonnet 5.6)
+- **HW5** = E1/E2 + „Streuung vermessen“ in einer Sitzung (~50 min): `docs/pakete/HW5-testsitzung.md`, Checkliste
+  `.local/hw5/checkliste.html` (18 Punkte, Erzeuger `build.py`). Ersetzt beide Einzelblätter. Plan vom Nutzer freigegeben.
+- Ohne Hardware geprüft: Sicherung `LocalDartsData\snapshots\live501-app-vor-hw5-2026-12-30` + `.sha256` (integrity ok, Original
+  unverändert), Kalibrierung `2026-12-12_184346` 40/40 SHA256, Startplan mit `--keep-captures`, Port frei, 3 USB-Kameras erkannt.
+  Gezielte Tests (SIMULIERT, `.local/verify-hw5/`): Streuung/Feedback/In-Out 183 grün inkl. Firefox, Node 679/0.
+- **Nur auf „HW5 bereit“:** `tools\Start-Live501.ps1 -Live -Hardwaretest -OpenBrowser`, neuen Aufnahmeordner auf `AUFBEWAHREN` prüfen.
+
+## Stand 2026-12-29
 - E-164 Modus „Streuung vermessen“ (Vorschau, mit Profil und Zielkarte) abgeschlossen: Pakete 1–5, lokal auf `feature/mvp-auto-x01`
   (`a39ac1f`). Nicht in `main`, kein Push. Details unten: „Session 28.12.2026“.
 - Tests (SIMULIERT/REPLAY): Vision 4990/0, Node 679/0, App 173 Dateien (3926); 8 lastbedingt rote Dateien bei freier CPU

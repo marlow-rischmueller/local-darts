@@ -1,5 +1,7 @@
 # E1–E4 – Kurzer Boardtest mit dem Nutzer (Termin offen; Kamera erst nach „Boardtest bereit“)
 
+> Ersetzt durch `HW5-testsitzung.md` (30.12.2026).
+
 Ziel: Nur die Punkte aus E1 (Feedback) und E2 (In-/Out-Regel je Spieler), die sich nicht automatisch prüfen lassen (Regel 11.12.:
 nur Nicht-Automatisierbares). E3 und E4 brauchen keine Hardware. Dauer ca. 20 min. Ergebnisse `AKTUELLE_HARDWARE`.
 Ist alles unauffällig, folgen danach Merge und Push nach `main` (nur mit Nutzerfreigabe).

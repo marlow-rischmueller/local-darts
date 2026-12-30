@@ -1,5 +1,7 @@
 # Streuung vermessen – kurzer Boardtest (durch den Nutzer)
 
+> Ersetzt durch `HW5-testsitzung.md` (30.12.2026).
+
 Ziel: nur, was sich nicht automatisch prüfen lässt (E-164). Dauer ca. 20 Minuten. Ergebnisse `AKTUELLE_HARDWARE`.
 Bis dieser Test bestanden ist, trägt der Modus „Vorschau“.
 
