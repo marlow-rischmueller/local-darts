@@ -166,6 +166,7 @@ def test_targets_portrait(page, server):
     assert not page.js(f"!!{NOTICE}")
     assert not page.js("!!document.querySelector('.win .kicker')")
     screenshot(page, "abschluss")
+    assert page.js("document.querySelectorAll('#endstats .heat-dot').length") == 2
     page.click(f'a[href="#/streuung/spiel/{mid}"]')
     page.wait("document.querySelector('.spread [role=status]')?.textContent.includes('60 Darts')", "Manuelle Darts")
     assert "manuell" in page.js("document.querySelector('#spread-sample').textContent")

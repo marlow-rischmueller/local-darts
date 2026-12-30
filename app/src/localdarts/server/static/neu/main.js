@@ -434,7 +434,7 @@ async function renderWin(id) {
   const state = st.data;
   milestones.observe(state);
   const bull = bullOffView(state);
-  if (bull) { renderBullResult(id, state, bull, tournamentId); return; }
+  if (bull) { renderBullResult(id, state, bull, tournamentId, stats.data); return; }
   const w = winSummary(state, stats.data);
   const mode = modeByVersion(state.rules_version);
   const x01 = state.rules_version === "x01-v1";
@@ -472,13 +472,13 @@ async function renderWin(id) {
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
       <a class="btn big" href="#/start">Neues Spiel</a></div>
     <p class="notice" id="win-notice" role="alert"></p>
-    ${ended ? endStatsMarkup(stats.data) : ""}
+    ${ended || aborted ? endStatsMarkup(stats.data) : ""}
     <p class="dim downloads">Herunterladen: <a href="/api/matches/${encodeURIComponent(id)}/report" download>Spielbericht (JSON)</a> · <a href="/api/matches/${encodeURIComponent(id)}/stats.csv" download>Statistik (CSV)</a></p></section>`);
   $("#wn").focus({ preventScroll: true });
 }
 
 // Ausbullen (bull-off-v1) hat keinen Sieger und keine Punkte: Ergebnisseite zeigt die Rangfolge mit Abstand.
-function renderBullResult(id, state, bull, tournamentId) {
+function renderBullResult(id, state, bull, tournamentId, stats) {
   const aborted = state.status === "ABGEBROCHEN";
   const title = aborted ? "Ausbullen abgebrochen" : "Ausbullen";
   const items = bull.ranking.length ? `<ol class="bull-order" id="bull-result">${bull.ranking.map((r) => `<li value="${r.rank}">${esc(r.text)}${r.tie ? " (Gleichstand)" : ""}</li>`).join("")}</ol>`
@@ -488,7 +488,8 @@ function renderBullResult(id, state, bull, tournamentId) {
     <p class="dim">${tournamentId ? "Die Reihenfolge entscheidet den Gleichstand in der Gruppe."
       : "Das Ausbullen legt nur die Startreihenfolge fest. Es zählt nicht als Spiel."}</p>
     <div class="acts">${backButton()}${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnier</a>`
-      : '<a class="btn primary big" href="#/start">Neues Spiel</a>'}</div></section>`);
+      : '<a class="btn primary big" href="#/start">Neues Spiel</a>'}</div>
+    ${endStatsMarkup(stats)}</section>`);
   $("#wn").focus({ preventScroll: true });
 }
 

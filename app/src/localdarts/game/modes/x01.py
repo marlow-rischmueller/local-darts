@@ -14,7 +14,7 @@ from ..dart import Segment, parse_segment
 from .base import (
     ConfigField, DartView, FinishExample, MAX_PLAYERS, MatchView, ModeSpec, RulesView, SLOTS_PER_VISIT, STATS_VERSION, Visit,
 )
-from .base import counted_darts as _counted
+from .base import add_heat_dart, counted_darts as _counted
 
 START_SCORES = (301, 501, 701)
 START_SCORE_FIELD = ConfigField("start_score", "Startwert", 501, minimum=2, maximum=100001)
@@ -465,7 +465,7 @@ def match_statistics(state, *, include_first9_totals: bool = False) -> dict:
         team = config.team_for(visit.player)
         counted = _counted(visit)
         for dart in counted:
-            _heat_dart(heatmap[visit.player], dart, leg)
+            add_heat_dart(heatmap[visit.player], dart, leg)
         if counted:
             info = leg_info.setdefault(leg, {"leg": leg, "set": set_number, "leg_in_set": leg_in_set,
                                              "winner": None})
@@ -534,16 +534,6 @@ def aggregate_profile_statistics(matches: Iterable[dict]) -> dict:
         "first9_average": _average(totals["first9_points"], totals["first9_darts"]),
         "checkout_rate": _checkout_rate(totals["legs_won"], totals["checkout_chances"]),
     }
-
-
-def _heat_dart(entry: dict, dart, leg: int) -> None:
-    position = dart.corrected_position if dart.corrected_position is not None else dart.position
-    if position is None or len(position) < 2:
-        entry["without_position"] += 1
-    else:
-        entry["points"].append({"x": float(position[0]), "y": float(position[1]), "leg": leg,
-                                "segment": dart.segment.code})
-
 
 
 def timed_sections(state, leg_ends, started_at, overlap):
