@@ -54,6 +54,7 @@ function aimMarkup({ x, y, field, label }) {
     const outline = label === "Bull" ? circleOutline(15.9) : fieldOutline(fieldFromSegment(label, 20, { splitSingles: true }));
     return `<g data-arcade-object="aim" pointer-events="none">
       <path d="${circleOutline(170)} ${outline}" fill="#080b10" fill-opacity="0.76" fill-rule="evenodd"/>
+      <path d="${outline}" fill="none" stroke="#fff" stroke-width="0.85" stroke-linejoin="round"/>
     </g>`;
   }
   const sight = `<circle r="13"/><path d="M-19 0H-5 M5 0H19 M0 -19V-5 M0 5V19"/>`;
