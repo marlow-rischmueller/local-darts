@@ -1139,3 +1139,8 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   berechnet, nichts gespeichert; Rechnung im Browser (Web Worker) nur auf der Auswertungsseite und nicht während eines Kameraspiels.
 - Verworfen: Profil je Sitzung (150 Darts am Stück nötig); Rechenkern nach Python portieren (zweite Implementierung ohne Referenz);
   Heatmap/`counted_darts` der bestehenden Statistik als Datenquelle (enthält korrigierte und manuelle Darts).
+
+## E-165 Nachbesserungen nach HW5 (30.12.2026, Nutzer)
+- HW5 bestanden (18/18). Pakete HW5-N1…N5 (TASKS). Merge/Push `main` erst nach der Nachbesserung (Dartlabor-Code wird damit öffentlich).
+- N4: Auswertungsseite zuerst als Entwurf (Fazit, eigene Würfe, Übungshinweise, Zielkarte unter „Details“), Bau erst nach Freigabe.
+- N5: nur messen; Änderung an Erkennung/Kalibrierung wäre eigenes kritisches Paket mit Vorlage beim Nutzer.

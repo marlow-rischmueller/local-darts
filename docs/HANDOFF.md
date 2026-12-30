@@ -3,7 +3,12 @@
 Nur der Manager ändert diese Datei. Kompakt halten (≤ ~120 Zeilen); Abgeschlossenes ins Archiv.
 Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDOFF-2026-11-07-bis-2026-11-22.md`.
 
-## Aktueller Stand (2026-12-30) – HW5 vorbereitet (Manager Sonnet 5.6)
+## Aktueller Stand (2026-12-30 abends) – HW5 bestanden, Nachbesserungen HW5-N laufen
+- HW5 18/18 OK (AKTUELLE_HARDWARE, STATUS). Plan freigegeben (E-165): N5 Analyse (nur messen) → N1–N3 per Codex (Worktree
+  `.local/worktrees/hw5n`) → N4 Entwurf an Nutzer, erst nach Freigabe bauen → volle Suite → Fast-Forward `main` + Push
+  (Nutzer: erst nach Nachbesserung). Server/Firefox regulär beendet.
+
+## Stand 2026-12-30 – HW5 vorbereitet (Manager Sonnet 5.6)
 - **HW5** = E1/E2 + „Streuung vermessen“ in einer Sitzung (~50 min): `docs/pakete/HW5-testsitzung.md`, Checkliste
   `.local/hw5/checkliste.html` (18 Punkte, Erzeuger `build.py`). Ersetzt beide Einzelblätter. Plan vom Nutzer freigegeben.
 - Ohne Hardware geprüft: Sicherung `LocalDartsData\snapshots\live501-app-vor-hw5-2026-12-30` + `.sha256` (integrity ok, Original

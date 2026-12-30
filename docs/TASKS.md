@@ -14,7 +14,12 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 | E3 | Erkennungsqualität messen (nur messen): Kennzahl Eingriffe je 100 Darts (REL-003), Auswertung nach Trefferklasse (DET-009), Draht-Grenzfälle 10/6, 10/15 vom 14.12. | Messung | – | FERTIG Merge `f35a4ed` (Codex `01a28508`, 59k; Manager-Fix WAL-Kopie `991b5d5`); Analyse `docs/analysen/erkennung-kennzahlen-2026-12.md`: 7 Feldkorrekturen in 454 Auto-Darts, alle ≤ 2,5 mm vom Draht, keine Erkennungsänderung nötig |
 | E5 | Statistik Checkout-Chancen bei Nicht-Standard-Regeln: 170er-Grenze bei Master-/Straight-Out (Rest > 170 mit Finish), Double-/Master-In-Versuche vor dem Öffnen als Checkout-Versuch gezählt (vorbestehend, aus E2-Review) | Normal (Statistik aus Ereignissen) | – | OFFEN (nicht in E1–E4 enthalten) |
 | E4 | Kalibrierversion im Match speichern (DATA-BASE-002) | Kritisch (Datenmodell) | – | FERTIG ohne Code: bereits umgesetzt (`CALIBRATION_BOUND`, `e1f4596`); Abdeckung war veraltet; Echtdaten 16/16 gebunden (E-162) |
-| HW5 | Boardtest E1/E2 + Streuung vermessen (`docs/pakete/HW5-testsitzung.md`) | Hardware | Nutzer | VORBEREITET; Start nach „HW5 bereit“ |
+| HW5 | Boardtest E1/E2 + Streuung vermessen (`docs/pakete/HW5-testsitzung.md`) | Hardware | Nutzer | FERTIG 30.12. (18/18 OK) |
+| HW5-N1 | Straight Out: letzter Dart Single → 25 → Double → Triple → Bull (Rest 15 = S15) | Normal | – | OFFEN |
+| HW5-N2 | Streuung: Zielfeld hell, übrige abgedunkelt statt Fadenkreuz | Normal | – | OFFEN |
+| HW5-N3 | Streuung: Zielwechsel ~2,5 s groß anzeigen | Normal | – | OFFEN |
+| HW5-N4 | Auswertungsseite als Trainingshilfe; erst Entwurf, Nutzerfreigabe | Normal | – | OFFEN |
+| HW5-N5 | Erkennungsfehler 30.12. analysieren (nur messen) → `docs/analysen/hw5-erkennung.md` | Messung | – | OFFEN |
 
 ## Abgeschlossen bzw. Altstand
 | ID | Ziel | Klasse | Abhängig | Status |

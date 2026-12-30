@@ -2,6 +2,13 @@
 
 Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`. Ältere Abschnitte unten sind historisch.
 
+## 30.12.2026 – HW5 bestanden (AKTUELLE_HARDWARE)
+- Checkliste 18/18 OK (E1/E2, „Streuung vermessen“), Kalibrierung `2026-12-12_184346`, 3 Kameras ohne Aussetzer; Aufnahmen
+  geschützt `captures\2026-12-30T202527-140694Z-…`. Server regulär beendet, DB integrity ok.
+- Befunde: N1 Checkout Straight Out, N2 Zielfeld statt Fadenkreuz, N3 Zielwechsel groß, N4 Auswertungsseite als Trainingshilfe,
+  N5 Erkennung eng steckender Darts (Vermessung D5→S5, S5→S20; laut Nutzer beides echte Fehler). X01 weiter korrigiert:
+  S16→S8, S10→S6, S10→S15. Modus bleibt „Vorschau“ bis N4 abgenommen.
+
 ## 30.12.2026 – HW5 vorbereitet
 - Boardtest E1/E2 + „Streuung vermessen“: `docs/pakete/HW5-testsitzung.md`, NOT_RUN. Gezielte Tests 183 + Node 679 grün (SIMULIERT).
 
