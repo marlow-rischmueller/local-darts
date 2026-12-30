@@ -1144,3 +1144,5 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - HW5 bestanden (18/18). Pakete HW5-N1…N5 (TASKS). Merge/Push `main` erst nach der Nachbesserung (Dartlabor-Code wird damit öffentlich).
 - N4: Auswertungsseite zuerst als Entwurf (Fazit, eigene Würfe, Übungshinweise, Zielkarte unter „Details“), Bau erst nach Freigabe.
 - N5: nur messen; Änderung an Erkennung/Kalibrierung wäre eigenes kritisches Paket mit Vorlage beim Nutzer.
+- Nachtrag Nutzer 30.12.: Streuungsmessungen optional mit Dartset kennzeichnen, um Sets desselben Spielers zu vergleichen (HW5-N6).
+- N4: Erklärung „Warum dort?“ angenommen; Kartendarstellung noch offen (Entwurf mit fünf Varianten).
