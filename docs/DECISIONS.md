@@ -1146,3 +1146,5 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - N5: nur messen; Änderung an Erkennung/Kalibrierung wäre eigenes kritisches Paket mit Vorlage beim Nutzer.
 - Nachtrag Nutzer 30.12.: Streuungsmessungen optional mit Dartset kennzeichnen, um Sets desselben Spielers zu vergleichen (HW5-N6).
 - N4: Erklärung „Warum dort?“ angenommen; Kartendarstellung noch offen (Entwurf mit fünf Varianten).
+- N4 Karte (Nutzer 30.12. spät): Varianten 1–4 (Felder, Top 3, Zahlenkranz, Trefferwolke) gefallen und werden umschaltbar gebaut; Zonen entfallen vorerst
+  (Idee gut, Umsetzung nicht). Bau erst nach der laufenden Messsitzung (Rechenlast darf die Erkennung nicht bremsen).
