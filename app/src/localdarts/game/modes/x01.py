@@ -59,6 +59,8 @@ _BULL, _OUTER = Segment(25, 2), Segment(25, 1)
 # Setup-/Allgemeinreihenfolge: Triple, Bull, Single, Outer Bull, Double.
 _ORDER = _TRIPLES + (_BULL,) + _SINGLES + (_OUTER,) + _DOUBLES
 _RANK = {segment: index for index, segment in enumerate(_ORDER)}
+_STRAIGHT_GROUPS = (_SINGLES, (_OUTER,), _DOUBLES, _TRIPLES, (_BULL,))
+_STRAIGHT_RANK = {segment: rank for rank, group in enumerate(_STRAIGHT_GROUPS) for segment in group}
 
 # Übliche Abschlussdoppel (Reihenfolge: D20, D16, D8, dann gerade/ungerade nach Gebrauch).
 _FINISH_DOUBLES = tuple(
@@ -71,7 +73,7 @@ def _finish_order(out_rule: OutRule) -> tuple[Segment, ...]:
         return _FINISH_DOUBLES
     if out_rule is OutRule.MASTER:
         return _FINISH_DOUBLES + _TRIPLES
-    return _ORDER
+    return tuple(_STRAIGHT_RANK)
 
 
 def opening_checkout(rest: int, in_rule: InRule, out_rule: OutRule) -> Segment | None:
@@ -105,7 +107,12 @@ def _search(rest: int, darts: int, out_rule: OutRule) -> tuple[str, ...] | None:
                 continue
             doubles = sum(segment.multiplier == 2 for segment in setup)
             odd = sum((seg.multiplier == 3 and seg.base < 10) or seg == _OUTER for seg in setup)
-            key = (doubles, odd, found[0], tuple(_RANK[segment] for segment in setup))
+            setup_rank = tuple(_RANK[segment] for segment in setup)
+            if out_rule is OutRule.STRAIGHT:
+                # Nur die Feldart entscheidet vor dem Setup, nicht die Zahl des Abschlussfelds.
+                key = (_STRAIGHT_RANK[found[1]], doubles, odd, setup_rank)
+            else:
+                key = (doubles, odd, found[0], setup_rank)
             if best is None or key < best[0]:
                 best = (key, setup + (found[1],))
         if best is not None:
