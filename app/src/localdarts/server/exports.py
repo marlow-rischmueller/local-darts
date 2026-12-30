@@ -120,8 +120,10 @@ class Exports:
             if not self._expired():
                 self._export_confirmation(match_id)
 
-    def build_report(self, events, capture_history: list[dict]) -> dict:
+    def build_report(self, events, capture_history: list[dict], dartsets: dict) -> dict:
         document = report.build_report(events)
+        if dartsets:
+            document["dartsets"] = dartsets
         document["diagnostic_captures"] = capture_history[-1]["mode"] if capture_history else "off"
         document["diagnostic_capture_history"] = capture_history
         if reference := report.camera_assignment_reference(self._camera_assignment):
@@ -133,9 +135,10 @@ class Exports:
             with self._store.read_snapshot() as snapshot:
                 events = snapshot.load_events(match_id)
                 capture_history = snapshot.diagnostic_capture_history(match_id)
+                dartsets = snapshot.dartsets(match_id)
             if self._expired():
                 return
-            document = self.build_report(events, capture_history)
+            document = self.build_report(events, capture_history, dartsets)
             if report.save_report(self._report_dir, document, cancelled=self._expired):
                 self._finished(match_id, "report", "saved", events[-1].seq)
         except Exception:
@@ -146,7 +149,8 @@ class Exports:
         try:
             with self._store.read_snapshot() as snapshot:
                 annotations = snapshot.load_annotations(match_id)
-                has_confirmation = any(a.kind not in ("capture_link", DIAGNOSTIC_CAPTURE_BINDING) for a in annotations)
+                has_confirmation = any(a.kind not in ("capture_link", DIAGNOSTIC_CAPTURE_BINDING, "dartset")
+                                       for a in annotations)
                 events = snapshot.load_events(match_id) if has_confirmation else None
             if self._expired():
                 return

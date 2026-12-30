@@ -101,6 +101,11 @@ def test_targets_portrait(page, server):
     labels = "document.querySelector('[data-field=targets]').value"
     assert page.js(labels) == "T20, D16, Bull"
     assert page.js("document.querySelector('[data-field=alternate_targets]').value") == "1"
+    page.js("""(() => {
+        const input = document.querySelector('[data-set-start]');
+        input.value = 'Blau';
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+    })()""")
     assert page.js("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
     assert page.js("[...document.querySelectorAll('.targets button')].every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44)")
     screenshot(page, "ziele")
@@ -167,6 +172,11 @@ def test_targets_portrait(page, server):
     assert not page.js(f"!!{NOTICE}")
     assert not page.js("!!document.querySelector('.win .kicker')")
     screenshot(page, "abschluss")
+    assert page.js("document.querySelector('.dartset input').value") == "Blau"
+    page.js("document.querySelector('.dartset input').value = 'Rot'")
+    page.click(".dartset button")
+    page.wait("document.querySelector('.dartset output').textContent.includes('Gespeichert')", "Dartset geändert")
+    assert call(server, "GET", f"/api/matches/{mid}/spread")["players"][0]["dartset"] == "Rot"
     assert page.js("document.querySelectorAll('#endstats .heat-dot').length") == 2
     page.click(f'a[href="#/streuung/spiel/{mid}"]')
     page.wait("document.querySelector('.spread [role=status]')?.textContent.includes('60 Darts')", "Manuelle Darts")
@@ -204,6 +214,7 @@ def test_profile_targets(page, server):
     })()""")
     page.wait("!!document.querySelector('#pref-fields .targets')", "Ziele im Profil")
     page.click("[data-edit=remove]")
+    page.js("document.querySelector('[data-pref=alternate_targets]').value='0'")
     page.click("[data-kind=point]")
     page.click('[data-arrow="ArrowRight"]')
     key(page, "Enter")
@@ -216,7 +227,31 @@ def test_profile_targets(page, server):
     page.click("[data-act=target-prefs]")
     assert page.js("document.querySelector('[data-field=targets]').value") == "D16, Bull, P(1;0)"
     assert page.js(f"document.querySelector('{DARTS}').value") == "9"
+    assert page.js("document.querySelector('[data-field=alternate_targets]').value") == "0"
     assert page.js("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
+    no_errors(page)
+
+
+def test_dartset_error_still_starts(page, server):
+    pid = profiles(server, "Anna")["Anna"]
+    call(server, "POST", "/api/matches", {"match_id": "alt", "players": ["Anna"], "profiles": {"Anna": pid},
+                                         "rules_version": "streuung-vermessen-v1"})
+    call(server, "POST", "/api/matches/alt/dartset", {"player": "Anna", "name": "Silber"})
+    call(server, "POST", "/api/matches/alt/commands", {"type": "abort", "command_id": "ende"})
+    open_neu(page, server, "#/setup/streuung-vermessen")
+    page.wait("!!document.querySelector('[data-set-start]')", "Profil vom letzten Spiel")
+    page.wait("document.querySelector('[data-set-start]').list.options[0]?.value === 'Silber'", "Vorschlag")
+    page.js("""(() => {
+        const input = document.querySelector('[data-set-start]');
+        input.value = 'Blau';
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+        const original = window.fetch;
+        window.fetch = (url, opts) => url.endsWith('/dartset') ? Promise.resolve(new Response('', {status:503}))
+          : original(url, opts);
+    })()""")
+    page.click("[data-act=start]")
+    page.wait("!!document.querySelector('#g-board')", "Start trotz Fehler")
+    page.wait("document.querySelector('#toast').textContent.includes('Dartset')", "Hinweis zum Dartset")
     no_errors(page)
 
 
@@ -311,6 +346,11 @@ def test_spread_portrait(page, server, server_instance):
     shift = [float(v.replace(',', '.')) for v in values[2].split() if ',' in v]
     assert shift == pytest.approx([8, 6], abs=1)
     screenshot(page, "profilkarte")
+    page.js("document.querySelector('#spread-sessions .dartset input').value = 'Training'")
+    page.click("#spread-sessions .dartset button")
+    page.wait("document.querySelector('.dartset output').textContent.includes('Gespeichert')", "Set im Profil")
+    assert "Training" in call(server, "GET", f"/api/profiles/{pid}/dartsets")["names"]
+    screenshot(page, "auswahl")
     page.click('[data-session="lang"]')
     wait_map(page, "vorläufig")
     assert "60 Darts" in page.js("document.querySelector('#spread-sample').textContent")

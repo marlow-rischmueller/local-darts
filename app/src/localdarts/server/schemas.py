@@ -69,6 +69,19 @@ class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False, frozen=True)
 
 
+class Dartset(_Body):
+    player: Player
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def trimmed_name(cls, value):
+        name = value.strip()
+        if len(name) > 40 or not name.isprintable():
+            raise ValueError("Ungültiges Dartset")
+        return name
+
+
 class DiagnosticCaptureSetting(_Body):
     diagnostic_captures: bool
 

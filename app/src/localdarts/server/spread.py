@@ -44,13 +44,28 @@ def _collect(game, results):
                 result["used"] += 1
 
 
-def match_spread(events) -> dict:
+def match_spread(events, dartsets) -> dict:
     game, _ = replay_with_timing(events)
     config = game.config
     profiles = config.profiles or {}
-    players = {name: {"name": name, "profile_id": profiles.get(name), **_empty()} for name in config.players}
+    players = {name: {"name": name, "profile_id": profiles.get(name), "dartset": dartsets.get(name, ""),
+                      **_empty()} for name in config.players}
     _collect(game, players)
     return {"match_id": config.match_id, "players": list(players.values())}
+
+
+def dartset_names(store, profile_id) -> list[str]:
+    names = {}
+    with store.read_snapshot() as reader:
+        reader.profile_prefs(profile_id)
+        for match_id, player in reversed(reader.profile_matches(profile_id)):
+            notes = reader.load_annotations(match_id)
+            if any(a.kind == "session_meta" and a.data.get("confirmation_mode") for a in notes):
+                continue
+            for note in reversed(notes):
+                if note.kind == "dartset" and note.key == player and note.data["name"]:
+                    names[note.data["name"]] = None
+    return list(names)
 
 
 def profile_spread(store, profile_id, period, lower, upper, match_ids=None) -> dict:
@@ -73,7 +88,8 @@ def profile_spread(store, profile_id, period, lower, upper, match_ids=None) -> d
                 sample = _empty()
                 _collect(game, {player: sample})
                 result["sessions"].append({"match_id": match_id, "at": at, "targets": game.config.targets,
-                                           "used": sample["used"], "dartset": ""})
+                                           "used": sample["used"], "player": player,
+                                           "dartset": reader.dartsets(match_id).get(player, "")})
                 if selected is None or match_id in selected:
                     result["used"] += sample["used"]
                     result["deviations"].extend(sample["deviations"])

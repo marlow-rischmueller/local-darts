@@ -18,7 +18,9 @@ import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
 import { MEASUREMENT, bindTargets, targetMarkup, targetProblem } from "./targets.js";
 import { createGame } from "./game.js";
 import { renderProfiles } from "./profiles.js";
-import { createSpread, spreadLinks } from "./spread.js";
+import {
+  bindDartsets, createSpread, dartsetEditor, dartsetInput, saveStartSets, spreadLinks, suggestDartsets,
+} from "./spread.js";
 import { showHandicapSuggestion } from "./handicap.js";
 import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
@@ -89,7 +91,7 @@ async function loadProfiles() {
 }
 
 /* Spiel anlegen: läuft noch ein Spiel, fragt ein Dialog, ob es beendet werden soll (wie bisherige Oberfläche). */
-async function createMatch(body, notice, { created = null, rematchId = null } = {}) {
+async function createMatch(body, notice, { created = null, rematchId = null, measurements = null } = {}) {
   if (S.busy) return false;
   S.busy = true;
   notice("");
@@ -113,6 +115,7 @@ async function createMatch(body, notice, { created = null, rematchId = null } = 
       created?.(r.data.match_id);
       game.prime(r.data);
       location.hash = routeHash("spiel", r.data.match_id);
+      if (measurements) saveStartSets(r.data.match_id, measurements);
       return true;
     }
     if (r.code === 0) notice("Keine Verbindung zum Server.");
@@ -269,7 +272,8 @@ function renderSetup(form) {
         ${(teams ? usedTeams.length : entries.length) > 1 ? ` Oder per <button type="button" class="btn" data-act="bull" data-focus="bull" ${problem ? "disabled" : ""}>Ausbullen</button> festlegen.` : ""}</p></section>
     ${measurement ? `<div class="card">
       ${presets.map((p) => `<button type="button" class="btn mb" data-act="target-prefs" data-id="${esc(p.profile_id)}">Vorgaben von ${esc(p.name)} übernehmen</button>`).join("")}
-      ${targetMarkup(values)}</div>` : ""}
+      ${targetMarkup(values)}
+      ${entries.map((entry, i) => dartsetInput(entryLabel(entry, S.profiles), entry.dartset, i, true)).join("")}</div>` : ""}
     ${main ? `<section class="card" aria-labelledby="mo"><h2 id="mo">${esc(main.label)}</h2>${fieldControl(main, values[main.name])}</section>` : ""}
     ${mode.form_id === "x01" && entries.length ? `<details class="card" id="setup-handicap" ${setup.handicapOpen ? "open" : ""}>
       <summary>Handicap</summary>
@@ -283,7 +287,13 @@ function renderSetup(form) {
     <div class="startbar"><p class="notice" id="setup-notice" role="alert"></p>
       <button type="button" class="btn primary big" data-act="start" ${problem ? "disabled" : ""}>${ico("play")} Spiel starten</button>
       <p class="dim center" id="setup-problem">${esc(problem)}</p></div></div>`);
-  if (measurement) bindTargets($(".targets", view));
+  if (measurement) {
+    bindTargets($(".targets", view));
+    for (const input of view.querySelectorAll("[data-set-start]")) {
+      const entry = entries[Number(input.dataset.setStart)];
+      if (entry.kind === "profile") suggestDartsets(input, entry.id);
+    }
+  }
   view.scrollTop = keep;
   if (focusKey) $(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   showHandicapSuggestion($("#setup-handicap"), view.querySelector("input[name=start_score]"), handicapGroups, (scores) => {
@@ -357,7 +367,7 @@ async function applyCameraBullOff(state) {
   const body = { ...matchBody(mode, setup.values, entries, setup.teams, setup.teamNames), match_id: setup.targetId,
     bull_off_result: { match_id: state.match_id, revision: state.revision } };
   let message = "";
-  const ok = await createMatch(body, (t) => { message = t; }, { created: () => {
+  const ok = await createMatch(body, (t) => { message = t; }, { measurements: mode.form_id === MEASUREMENT ? entries : null, created: () => {
     storage.set(CAMERA_BULL_KEY, null);
     const kept = setupFor(mode);
     kept.entries = entries; // Setup merkt sich die ermittelte Reihenfolge
@@ -411,7 +421,8 @@ function setupAction(act, node) {
   if (act === "start") {
     if (setupProblem(mode, setup)) return;
     saveSetup(mode, setup);
-    return createMatch(matchBody(mode, setup.values, setup.entries, setup.teams, setup.teamNames), (t) => { $("#setup-notice").textContent = t; });
+    return createMatch(matchBody(mode, setup.values, setup.entries, setup.teams, setup.teamNames),
+      (t) => { $("#setup-notice").textContent = t; }, { measurements: mode.form_id === MEASUREMENT ? setup.entries : null });
   }
   if (act === "bull") return runBullOff(mode, setup);
   saveSetup(mode, setup);
@@ -447,7 +458,8 @@ async function renderWin(id) {
   const ended = state.status === "BEENDET";
   const aborted = state.status === "ABGEBROCHEN";
   const measurement = mode?.form_id === MEASUREMENT && (ended || aborted);
-  const config = measurement ? await api("GET", `/api/matches/${encodeURIComponent(id)}/config`) : null;
+  const spreadData = measurement ? await api("GET", `/api/matches/${encodeURIComponent(id)}/spread`) : null;
+  const measured = spreadData?.data?.players ?? [];
   if (S.route.page !== "sieg" || S.route.id !== id) return;
   const cooperative = state.presentation?.cooperative;
   const battleship = state.presentation?.battleship;
@@ -466,7 +478,9 @@ async function renderWin(id) {
     ${battleship?.darts_to_sink ? `<p class="co">Flotte in ${esc(battleship.darts_to_sink)} Darts versenkt</p>` : ""}
     ${battleship ? battleshipLegend(battleship.fleets) + battleshipBoards(battleship.fleets) : ""}
     ${resultCorrection(state)}
-    ${measurement ? spreadLinks(id, config.data?.profiles) : ""}
+    ${measurement ? spreadLinks(id, Object.fromEntries(measured.map(p => [p.name, p.profile_id]))) : ""}
+    ${measurement && !measured.length ? '<p class="notice">Dartsets konnten nicht geladen werden. Bitte Seite neu laden.</p>' : ""}
+    ${measured.map((p, i) => dartsetEditor(id, p.name, p.dartset, i)).join("")}
     <div class="acts">${backButton()}${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${ended && tour.code === 200 && !tournamentId ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
@@ -474,6 +488,10 @@ async function renderWin(id) {
     <p class="notice" id="win-notice" role="alert"></p>
     ${ended || aborted ? endStatsMarkup(stats.data) : ""}
     <p class="dim downloads">Herunterladen: <a href="/api/matches/${encodeURIComponent(id)}/report" download>Spielbericht (JSON)</a> · <a href="/api/matches/${encodeURIComponent(id)}/stats.csv" download>Statistik (CSV)</a></p></section>`);
+  if (measurement) {
+    bindDartsets(view);
+    view.querySelectorAll(".dartset input").forEach((input, i) => suggestDartsets(input, measured[i].profile_id));
+  }
   $("#wn").focus({ preventScroll: true });
 }
 
@@ -646,10 +664,14 @@ document.addEventListener("input", (event) => {
   const mode = modeByForm(S.route.id);
   const setup = mode && setupFor(mode);
   if (!setup) return;
-  if (node.dataset.guest !== undefined) {
+  if (node.dataset.setStart !== undefined) {
+    setup.entries[Number(node.dataset.setStart)].dartset = node.value;
+  } else if (node.dataset.guest !== undefined) {
     const index = Number(node.dataset.guest);
     const entry = setup.entries[index];
     entry.name = node.value;
+    const setInput = $(`[data-set-start="${index}"]`, view);
+    if (setInput) $("span", setInput.closest("label")).textContent = `Dartset · ${entryLabel(entry, S.profiles)}`;
     if (!setup.teams) renameHandicapRow(index + 1, entryLabel(entry, S.profiles));
   } else if (node.dataset.handicapSlot !== undefined) {
     const index = Number(node.dataset.handicapSlot) - 1;
