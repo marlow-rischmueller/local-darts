@@ -1,4 +1,4 @@
-import { fieldFromSegment, fieldOutline } from "../neu/fieldnav.js";
+import { circleOutline, fieldFromSegment, fieldOutline } from "../neu/fieldnav.js";
 
 // Arcade-Objekte liegen wie die Treffer in Board-Millimetern.
 const monsterColors = {
@@ -50,10 +50,14 @@ function attackerMarkup({ segment, stage, ring, x, y }) {
 }
 
 function aimMarkup({ x, y, field, label }) {
-  const outline = field ? fieldOutline(fieldFromSegment(label === "Bull" ? "D25" : label)) : "";
+  if (field) {
+    const outline = label === "Bull" ? circleOutline(15.9) : fieldOutline(fieldFromSegment(label, 20, { splitSingles: true }));
+    return `<g data-arcade-object="aim" pointer-events="none">
+      <path d="${circleOutline(170)} ${outline}" fill="#080b10" fill-opacity="0.76" fill-rule="evenodd"/>
+    </g>`;
+  }
   const sight = `<circle r="13"/><path d="M-19 0H-5 M5 0H19 M0 -19V-5 M0 5V19"/>`;
   return `<g data-arcade-object="aim" fill="none" stroke="#10151c" stroke-linejoin="round" pointer-events="none">
-    ${outline ? `<path d="${outline}" stroke-width="4"/><path d="${outline}" stroke="#fff" stroke-width="2"/>` : ""}
     <g transform="translate(${Number(x)} ${-y})">
       <g stroke-width="6">${sight}</g>
       <g stroke="#ffdf37" stroke-width="3">${sight}</g>

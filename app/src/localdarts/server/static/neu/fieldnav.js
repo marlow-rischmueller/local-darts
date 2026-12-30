@@ -63,8 +63,8 @@ export function fieldCenter(field, r = RADIUS[field.ring]) {
 /* Umriss eines Feldes als SVG-Pfad (SVG-Koordinaten: y nach unten), für die Hervorhebung der Auswahl. */
 const BANDS = { S: [107.4, 162], SI: [15.9, 99.4], SO: [107.4, 162], T: [99.4, 107.4], D: [162, 170], M: [170, 205], SEGMENT: [15.9, 170] };
 export function fieldOutline(field) {
-  if (field.ring === "DB") return circle(6.35);
-  if (field.ring === "SB") return `${circle(15.9)} ${circle(6.35)}`;
+  if (field.ring === "DB") return circleOutline(6.35);
+  if (field.ring === "SB") return `${circleOutline(15.9)} ${circleOutline(6.35)}`;
   const [inner, outer] = BANDS[field.ring];
   const centre = SEGMENT_ORDER.indexOf(field.number) * 18;
   const p = (r, a) => { const t = a * Math.PI / 180; return `${(r * Math.sin(t)).toFixed(2)} ${(-r * Math.cos(t)).toFixed(2)}`; };
@@ -72,7 +72,7 @@ export function fieldOutline(field) {
   return field.ring === "S" ? `${wedge(15.9, 99.4)} ${wedge(inner, outer)}` : wedge(inner, outer);
 }
 
-function circle(r) {
+export function circleOutline(r) {
   return `M ${-r} 0 A ${r} ${r} 0 1 0 ${r} 0 A ${r} ${r} 0 1 0 ${-r} 0 Z`;
 }
 

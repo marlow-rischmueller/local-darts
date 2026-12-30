@@ -49,13 +49,18 @@ test("Dreierschritte und Klartext bei ungültigen Werten", () => {
   for (const n of ["", null, 0, -3, 1, 4, 3.5, 151, 153]) assert.match(problem("Bull", n), /Drei/);
 });
 
-test("Zielmarke spiegelt y und umrandet nur Felder", () => {
+test("Freier Punkt behält das Fadenkreuz ohne Abdunkelung", () => {
   const point = arcadeBoardMarkup({ type: "aim", ...pointTarget(-4, 23) });
   assert.match(point, /translate\(-4 -23\)/);
   assert.doesNotMatch(point, /<path d="M /);
+  assert.match(point, /<circle/);
+});
+
+test("Feldziele sparen das Ziel in der Abdunkelung aus", () => {
   for (const label of ["Bull", "S20", "D16", "T1"]) {
     const markup = arcadeBoardMarkup({ type: "aim", ...parseTarget(label) });
-    assert.match(markup, /<path d="M /);
+    assert.match(markup, /fill-rule="evenodd"/);
+    assert.doesNotMatch(markup, /<circle/);
     assert.match(markup, /pointer-events="none"/);
   }
 });

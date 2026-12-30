@@ -34,6 +34,35 @@ def set_darts(page, value):
     }})()""")
 
 
+def check_shade(page, board, bright, dark):
+    """Firefox prüft die tatsächliche SVG-Füllfläche in Board-Koordinaten."""
+    selector = f'{board} {AIM} path[fill-rule=evenodd]'
+    page.wait(f"!!document.querySelector('{selector}')", "Zielfeld ausgespart")
+    assert page.js(f"""(() => {{
+      const shade = document.querySelector('{selector}');
+      const dimmed = ([x, y]) => shade.isPointInFill(new DOMPoint(x, -y));
+      return getComputedStyle(shade).fill !== 'none' && Number(getComputedStyle(shade).fillOpacity) > 0.5
+        && !{bright}.some(dimmed) && {dark}.every(dimmed) && !dimmed([0, 190]);
+    }})()""")
+    assert not page.js(f"!!document.querySelector('{board} {AIM} circle')")
+
+
+def test_single_and_bull_portrait(page, server):
+    mid = call(server, "POST", "/api/matches", {
+        "players": ["Anna"], "rules_version": "streuung-vermessen-v1",
+        "targets": "S20, Bull", "darts_per_target": 3,
+    })["match_id"]
+    open_neu(page, server, f"#/spiel/{mid}")
+    check_shade(page, "#g-board", [[0, 134]], [[0, 57], [0, 103], [0, 166], [0, 0]])
+    screenshot(page, "single")
+    board_click(page, 0, 134)
+    wait_visit(page, ["20", "–", "–"], "Single")
+    page.click("#g-visit [data-g=next]")
+    page.wait(f"document.querySelector('{AIM} path')?.getAttribute('d').includes('15.9')", "Bull")
+    check_shade(page, "#g-board", [[0, 0], [0, 11]], [[0, 17], [0, 134]])
+    screenshot(page, "bull")
+
+
 def test_targets_portrait(page, server):
     profiles(server, "Anna")
     page.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
@@ -86,10 +115,8 @@ def test_targets_portrait(page, server):
     assert page.js(labels) == "T20, P(-1;1)"
     assert page.js(f"document.querySelector('{DARTS}').value") == "3"
     page.click("[data-act=start]")
-    page.wait(f"!!document.querySelector('#g-board {AIM} circle')", "Zielmarke")
+    check_shade(page, "#g-board", [[0, 103]], [[0, 95], [0, 112], [32, 98]])
     mid = page.js("location.hash.split('/')[2]")
-    assert page.js(f"document.querySelector('{AIM} g').getAttribute('transform')") == "translate(0 -103.4)"
-    assert page.js(f"document.querySelector('{AIM} circle').getBoundingClientRect().width > 30")
     board_click(page, 0, 103)
     wait_visit(page, ["T20", "–", "–"], "Treffer auf Marke")
     screenshot(page, "treffer")
@@ -120,7 +147,8 @@ def test_targets_portrait(page, server):
     assert page.js("window.violations") == []
     no_errors(page)
     open_alt_match(page, server)
-    page.wait(f"!!document.querySelector('#board-svg {AIM} circle')", "Ziel auch auf /alt")
+    check_shade(page, "#board-svg", [[0, 103]], [[0, 95], [0, 112]])
+    screenshot(page, "alt")
     assert page.js("window.violations") == []
 
 
