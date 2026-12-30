@@ -232,6 +232,42 @@ def test_profile_targets(page, server):
     no_errors(page)
 
 
+@pytest.mark.parametrize("changed", ["Blau", ""])
+def test_next_measurement_after_edit(page, server, changed):
+    profiles(server, "Anna")
+    open_neu(page, server, "#/setup/streuung-vermessen")
+    page.wait("!!document.querySelector('[data-act=add-profile]')", "Aufstellung")
+    page.click("[data-act=add-profile]")
+    page.js("""(() => {
+        const input = document.querySelector('[data-set-start]');
+        input.value = 'Rot';
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+    })()""")
+    page.click("[data-act=start]")
+    page.wait("!!document.querySelector('#g-board')", "Erste Messung")
+    mid = page.js("location.hash.split('/')[2]")
+    call(server, "POST", f"/api/matches/{mid}/commands", {"type": "abort", "command_id": "ende"})
+    page.js(f"location.hash='#/sieg/{mid}'")
+    page.wait("document.querySelector('.dartset input')?.value === 'Rot'", "Dartset vom Start")
+    page.js(f"document.querySelector('.dartset input').value = '{changed}'")
+    page.click(".dartset button")
+    page.wait("document.querySelector('.dartset output').textContent.includes('Gespeichert') || "
+              "document.querySelector('.dartset output').textContent.includes('entfernt')", "Änderung bestätigt")
+    page.js("location.hash='#/setup/streuung-vermessen'")
+    page.wait("!!document.querySelector('[data-set-start]')", "Wiederverwendete Aufstellung")
+    if not changed:
+        page.cdp("Page.reload")
+        page.wait("!!document.querySelector('[data-set-start]')", "Aufstellung aus Browserspeicher")
+    value = page.js("document.querySelector('[data-set-start]').value")
+    assert value in ("", changed)
+    page.click("[data-act=start]")
+    page.wait("!!document.querySelector('#g-board')", "Nächste Messung")
+    second = page.js("location.hash.split('/')[2]")
+    assert second != mid
+    assert call(server, "GET", f"/api/matches/{second}/spread")["players"][0]["dartset"] == value
+    no_errors(page)
+
+
 def test_dartset_error_still_starts(page, server):
     pid = profiles(server, "Anna")["Anna"]
     call(server, "POST", "/api/matches", {"match_id": "alt", "players": ["Anna"], "profiles": {"Anna": pid},
@@ -282,6 +318,51 @@ def measurements(server_instance):
                 game.advance()
             store.create_match(config, game.match.events)
     return pid
+
+
+def test_new_session_during_selection(page, server, server_instance):
+    pid = measurements(server_instance)
+    open_neu(page, server, f"#/streuung/profil/{pid}")
+    sample = "document.querySelector('#spread-sample')?.textContent"
+    page.wait(f"{sample}?.startsWith('150 Darts')", "Zwei Messungen")
+    page.click('[data-session="lang"]')
+    page.wait(f"{sample}?.startsWith('60 Darts')", "Nur die kurze Messung")
+    page.js("""document.querySelector('[data-id="kurz"] input').value = 'Entwurf'""")
+    with closing(EventStore(server_instance[1] / "localdarts.db")) as store:
+        config = MatchConfig("neu", ("Anna",), profiles={"Anna": pid}, rules_version="streuung-vermessen-v1",
+                             targets="Bull", darts_per_target=3)
+        game = GameDriver(config)
+        game.arm()
+        game.play_auto("S1", position=(1, 2))
+        game.advance()
+        store.create_match(config, game.match.events)
+    page.click("#spread-all")
+    page.wait(f"{sample}?.startsWith('151 Darts')", "Alle Messungen")
+    assert page.js("[...document.querySelectorAll('[data-session]:checked')].map(e=>e.dataset.session).sort()") == [
+        "kurz", "lang", "neu"]
+    assert page.js("""document.querySelector('[data-id="kurz"] input').value""") == "Entwurf"
+    page.click('[data-session="neu"]')
+    page.wait(f"{sample}?.startsWith('150 Darts')", "Neue Messung abgewählt")
+    no_errors(page)
+
+
+def test_profile_keeps_previous_dartset_suggestions(page, server, server_instance):
+    pid = measurements(server_instance)
+    for name in ("Silber", "Rot"):
+        call(server, "POST", "/api/matches/lang/dartset", {"player": "Anna", "name": name})
+    open_neu(page, server, f"#/streuung/profil/{pid}")
+    page.wait("document.querySelector('.dartset input')?.value === 'Rot'", "Aktuelles Dartset")
+    page.wait("document.querySelector('.dartset input').list.options.length === 2", "Früherer Name")
+    page.js("document.querySelector('.dartset input').value = 'Blau'")
+    page.click(".dartset button")
+    page.wait("document.querySelector('.dartset output').textContent.includes('Gespeichert')", "Dartset geändert")
+    choices = "[...document.querySelectorAll('.dartset input')].map(i=>[...i.list.options].map(o=>o.value))"
+    assert page.js(choices) == [["Blau", "Rot", "Silber"], ["Blau", "Rot", "Silber"]]
+    page.cdp("Page.reload")
+    page.wait("document.querySelector('.dartset input')?.value === 'Blau'", "Gespeichertes Set")
+    page.wait("document.querySelector('.dartset input').list.options.length === 3", "Dartset-Vorschläge")
+    assert page.js(choices) == [["Blau", "Rot", "Silber"], ["Blau", "Rot", "Silber"]]
+    no_errors(page)
 
 
 def wait_map(page, level):

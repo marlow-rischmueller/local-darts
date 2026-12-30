@@ -172,6 +172,10 @@ function setupFor(mode) {
     const last = S.lastConfig ? entriesFromConfig(S.lastConfig) : [];
     const entries = (saved?.entries ?? last).filter((e) => e.kind === "guest" || e.kind === "bot"
       || S.profiles.has(e.id)).filter((e) => mode.bots || (e.kind !== "bot" && e.kind !== "ghost"));
+    // Frühere Versionen haben auch das Dartset in der Aufstellung abgelegt.
+    if (mode.form_id === MEASUREMENT) {
+      for (const entry of entries) delete entry.dartset;
+    }
     const teams = mode.teams !== false && Boolean(saved ? saved.teams : S.lastConfig?.rules_version === mode.rules_version && S.lastConfig?.teams);
     const lastNames = S.lastConfig?.rules_version === mode.rules_version ? teamNamesFromConfig(S.lastConfig) : [];
     const config = S.lastConfig?.rules_version === mode.rules_version ? S.lastConfig : null;
@@ -187,8 +191,10 @@ function setupFor(mode) {
 }
 
 function saveSetup(mode, setup) {
+  // Das Dartset gehört zur einzelnen Messung, nicht zur gespeicherten Aufstellung.
+  const entries = mode.form_id === MEASUREMENT ? setup.entries.map(({ dartset, ...entry }) => entry) : setup.entries;
   writeSetup(`localdarts.neu.setup.${mode.form_id}`, S.serverStartId,
-    { entries: setup.entries, values: setup.values, teams: setup.teams, teamNames: setup.teamNames });
+    { entries, values: setup.values, teams: setup.teams, teamNames: setup.teamNames });
 }
 
 function handicapRow(index, name, start, setup, ghost) {

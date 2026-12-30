@@ -4,11 +4,11 @@ import { de1, PERIODS, periodParam, routeHash } from "./model.js";
 import { $, api, esc, head, setHTML, toast } from "./ui.js";
 
 export function dartsetInput(label, value, index, setup = false) {
-  const list = `sets-${index}`;
+  const list = index == null ? "profile-sets" : `sets-${index}`;
   return `<label class="dartset-label"><span>Dartset · ${esc(label)}</span>
     <input class="input" placeholder="Optional" autocomplete="off" maxlength="40" list="${list}"
       ${setup ? `data-set-start="${index}" data-focus="ds${index}"` : ""} value="${esc(value ?? "")}"></label>
-    <datalist id="${list}"></datalist>`;
+    ${index == null ? "" : `<datalist id="${list}"></datalist>`}`;
 }
 
 export function dartsetEditor(id, player, name, index) {
@@ -17,11 +17,16 @@ export function dartsetEditor(id, player, name, index) {
     <output></output></form>`;
 }
 
+function addSuggestions(list, names) {
+  const choices = new Set([...names, ...Array.from(list.options, option => option.value)].filter(Boolean));
+  setHTML(list, [...choices].map(name => `<option value="${esc(name)}"></option>`).join(""));
+}
+
 export async function suggestDartsets(input, pid) {
   if (!pid) return;
   const response = await api("GET", `/api/profiles/${encodeURIComponent(pid)}/dartsets`);
   if (input.isConnected && response.code === 200) {
-    setHTML(input.list, response.data.names.map(name => `<option value="${esc(name)}"></option>`).join(""));
+    addSuggestions(input.list, response.data.names);
   }
 }
 
@@ -41,7 +46,9 @@ export function bindDartsets(root) {
       const response = await writeSet(form.dataset.id, form.dataset.player, input.value);
       button.disabled = input.disabled = false;
       if (response.code === 200) {
+        if (input.isConnected) addSuggestions(input.list, [response.data.name, input.defaultValue]);
         input.value = response.data.name;
+        input.defaultValue = input.value;
         output.textContent = input.value ? "Gespeichert" : "Dartset entfernt";
       } else {
         output.textContent = response.code === 422 ? "Bitte höchstens 40 druckbare Zeichen eingeben."
@@ -52,12 +59,15 @@ export function bindDartsets(root) {
 }
 
 export async function saveStartSets(id, entries) {
-  if (!entries.some(entry => entry.dartset?.trim())) return;
+  // Erst nach erfolgreichem Spielstart verbrauchen, vor der ersten asynchronen Anfrage.
+  const names = entries.map(entry => entry.dartset?.trim());
+  for (const entry of entries) delete entry.dartset;
+  if (!names.some(Boolean)) return;
   const config = await api("GET", `/api/matches/${encodeURIComponent(id)}/config`, undefined, 2500);
-  const saved = await Promise.all(entries.map(async (entry, i) => {
-    if (!entry.dartset?.trim()) return true;
+  const saved = await Promise.all(names.map(async (name, i) => {
+    if (!name) return true;
     const player = config.data?.players?.[i];
-    return player && (await writeSet(id, player, entry.dartset)).code === 200;
+    return player && (await writeSet(id, player, name)).code === 200;
   }));
   if (!saved.every(Boolean)) toast("Dartset konnte nicht gespeichert werden. Im Ergebnis kannst du es nachtragen.");
 }
@@ -260,16 +270,41 @@ export function createSpread(view) {
         list.textContent = "Keine Messungen im Zeitraum.";
         return;
       }
-      if (list.querySelector("[data-session]")) return;
-      setHTML(list, `<div class="acts"><h3>Messungen</h3><button class="btn" id="spread-all">Alle auswählen</button></div>
-        ${rows.map((row, i) => `<div class="measurement-row"><label class="spread-session"><input type="checkbox" data-session="${esc(row.match_id)}"
-          ${!selection || selection.includes(row.match_id) ? "checked" : ""}>
-          <span>${new Date(row.at * 1000).toLocaleString("de-DE")} · ${esc(row.targets)} · ${row.used} Darts</span></label>
-          ${dartsetEditor(row.match_id, row.player, row.dartset, i)}</div>`).join("")}`);
-      bindDartsets(list);
-      const suggestions = [...new Set(rows.map(row => row.dartset).filter(Boolean))];
-      for (const choices of list.querySelectorAll("datalist")) {
-        setHTML(choices, suggestions.map(name => `<option value="${esc(name)}"></option>`).join(""));
+      const first = !$("#spread-all", list);
+      if (first) {
+        setHTML(list, `<div class="acts"><h3>Messungen</h3><button class="btn" id="spread-all">Alle auswählen</button></div>
+          <datalist id="profile-sets"></datalist>`);
+      }
+      // Das Ergebnis und die Häkchen stammen aus derselben Antwort. Offene Eingaben bleiben je Partie erhalten.
+      const existing = new Map([...list.querySelectorAll(".measurement-row")].map(node => [
+        $("[data-session]", node).dataset.session, node,
+      ]));
+      let previous = $("#profile-sets", list);
+      for (const row of rows) {
+        let node = existing.get(row.match_id);
+        if (!node) {
+          node = document.createElement("div");
+          node.className = "measurement-row";
+          setHTML(node, `<label class="spread-session"><input type="checkbox" data-session="${esc(row.match_id)}">
+            <span></span></label>${dartsetEditor(row.match_id, row.player, row.dartset)}`);
+          bindDartsets(node);
+        }
+        existing.delete(row.match_id);
+        $("[data-session]", node).checked = !selection || selection.includes(row.match_id);
+        $(".spread-session span", node).textContent =
+          `${new Date(row.at * 1000).toLocaleString("de-DE")} · ${row.targets} · ${row.used} Darts`;
+        const input = $(".dartset input", node);
+        if (!input.disabled && input.value === input.defaultValue && input.value !== row.dartset) {
+          input.value = input.defaultValue = row.dartset;
+          $("output", node).textContent = "";
+        }
+        if (previous.nextElementSibling !== node) previous.after(node);
+        previous = node;
+      }
+      for (const obsolete of existing.values()) obsolete.remove();
+      if (first) {
+        addSuggestions($("#profile-sets", list), rows.map(row => row.dartset));
+        suggestDartsets($(".dartset input", list), key);
       }
       const boxes = [...list.querySelectorAll("[data-session]")];
       $("#spread-all", list).onclick = () => {
