@@ -19,7 +19,7 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 | HW5-N2 | Streuung: Zielfeld hell, übrige abgedunkelt statt Fadenkreuz | Normal | – | OFFEN |
 | HW5-N3 | Streuung: Zielwechsel ~2,5 s groß anzeigen | Normal | – | OFFEN |
 | HW5-N4 | Auswertungsseite als Trainingshilfe; erst Entwurf, Nutzerfreigabe | Normal | – | OFFEN |
-| HW5-N5 | Erkennungsfehler 30.12. analysieren (nur messen) → `docs/analysen/hw5-erkennung.md` | Messung | – | OFFEN |
+| HW5-N5 | Erkennungsfehler 30.12. analysieren (nur messen) → `docs/analysen/hw5-erkennung.md` | Messung | – | FERTIG 30.12. |
 
 ## Abgeschlossen bzw. Altstand
 | ID | Ziel | Klasse | Abhängig | Status |
