@@ -3,7 +3,7 @@
 import { boardMarkup, segmentAt, clickToBoard } from "../board.js";
 import { arcadeBoardMarkup } from "../modes/index.js";
 import {
-  battleshipBoards, battleshipFields, battleshipLegend, battleshipSunk, bingoGrid, canReviewResult, dartFeedback, golfScorecard,
+  battleshipBoards, battleshipFields, battleshipLegend, battleshipSunk, bingoGrid, canReviewResult, dartFeedback, golfScorecard, newAimGoal,
 } from "./arcade.js";
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
 import { buildGameView, compactPlayers, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
@@ -56,6 +56,20 @@ export function createGame({ view, caller, milestones, openFeedback, onEnded, mo
   /* Ein- und Austritt ----------------------------------------------------------------------------------------- */
   function prime(state) { G.primed = state; }
 
+  let aimTimer;
+  function clearAimNotice() {
+    clearTimeout(aimTimer);
+    $("#g-aim-notice")?.replaceChildren();
+  }
+
+  function announceAim(goal) {
+    clearAimNotice();
+    const name = document.createElement("strong");
+    name.textContent = goal;
+    $("#g-aim-notice").append("Neues Ziel ", name);
+    aimTimer = setTimeout(clearAimNotice, 2500);
+  }
+
   function enter(id, reviewVisit = null) {
     leave();
     Object.assign(G, { active: true, matchId: id, state: null, live: null, config: null, stats: null, statsKey: null,
@@ -82,7 +96,7 @@ export function createGame({ view, caller, milestones, openFeedback, onEnded, mo
         <div id="g-scorecard" hidden></div>
         <div id="g-bull"></div>
         <p class="hint" id="g-hint"></p>
-      </section></div></div>`);
+      </section></div></div><div id="g-aim-notice" role="status" aria-atomic="true"></div>`);
     $("#g-board").setAttribute("aria-label", BOARD_LABEL);
     $("#g-board").addEventListener("click", onBoardClick);
     for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) $("#g-board").addEventListener(type, onBoardPointer);
@@ -103,6 +117,7 @@ export function createGame({ view, caller, milestones, openFeedback, onEnded, mo
   function leave() {
     if (!G.active) return;
     G.active = false;
+    clearAimNotice();
     const ws = G.socket;
     G.socket = null;
     ws?.close();
@@ -136,6 +151,9 @@ export function createGame({ view, caller, milestones, openFeedback, onEnded, mo
     }
     const before = G.state;
     G.state = state;
+    const goal = newAimGoal(before, state, state === G.primed);
+    if (goal) announceAim(goal);
+    else if (state.status !== "LAEUFT" || state.presentation?.arcade?.type !== "aim") clearAimNotice();
     if (state.status !== "BEENDET") G.reviewVisit = null;
     const reviewing = canReviewResult(state.presentation) && canCorrectPosition(state)
       && state.darts.some((dart) => dart.visit_id === G.reviewVisit && !dart.removed);

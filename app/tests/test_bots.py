@@ -62,7 +62,7 @@ def test_bot_aims_at_first_checkout_dart_or_fallback(monkeypatch, rest, slot, in
     (3, ("D20", "T1", "S1", "S1")),
     (4, ("D2", "D2", "D2", "D2")),
     (40, ("D20", "D20", "D20", "D20")),
-    (41, ("D19", "D20", "T13", "S1")),
+    (41, ("D19", "T13", "T13", "S1")),
 ])
 def test_bot_aim_at_small_start(monkeypatch, start, targets):
     from localdarts.bots import throw

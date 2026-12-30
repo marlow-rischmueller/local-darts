@@ -5,6 +5,19 @@ import {
 } from "../../src/localdarts/server/static/neu/targets.js";
 import { moveItem, categoryOf } from "../../src/localdarts/server/static/neu/model.js";
 import { arcadeBoardMarkup } from "../../src/localdarts/server/static/modes/arcade.js";
+import { newAimGoal } from "../../src/localdarts/server/static/neu/arcade.js";
+
+test("Neues Ziel nur bei Start oder Wechsel in laufender Vermessung", () => {
+  const aim = (goal) => ({ status: "LAEUFT", presentation: { arcade: { type: "aim" }, goal } });
+  const first = aim("T20");
+  assert.equal(newAimGoal(null, first, true), "T20");
+  assert.equal(newAimGoal(null, first, false), null);
+  assert.equal(newAimGoal(first, { ...aim("T20"), current_player: "Ben" }), null);
+  assert.equal(newAimGoal(first, { ...aim("T20"), revision: 5 }), null);
+  assert.equal(newAimGoal(first, aim("Bull")), "Bull");
+  assert.equal(newAimGoal(first, { ...aim("Bull"), status: "BEENDET" }), null);
+  assert.equal(newAimGoal(first, { presentation: { goal: "T19" }, status: "LAEUFT" }), null);
+});
 
 const problem = (targets, darts_per_target = 3) => targetProblem({ targets, darts_per_target });
 
@@ -49,13 +62,18 @@ test("Dreierschritte und Klartext bei ungültigen Werten", () => {
   for (const n of ["", null, 0, -3, 1, 4, 3.5, 151, 153]) assert.match(problem("Bull", n), /Drei/);
 });
 
-test("Zielmarke spiegelt y und umrandet nur Felder", () => {
+test("Freier Punkt behält das Fadenkreuz ohne Abdunkelung", () => {
   const point = arcadeBoardMarkup({ type: "aim", ...pointTarget(-4, 23) });
   assert.match(point, /translate\(-4 -23\)/);
   assert.doesNotMatch(point, /<path d="M /);
+  assert.match(point, /<circle/);
+});
+
+test("Feldziele sparen das Ziel in der Abdunkelung aus", () => {
   for (const label of ["Bull", "S20", "D16", "T1"]) {
     const markup = arcadeBoardMarkup({ type: "aim", ...parseTarget(label) });
-    assert.match(markup, /<path d="M /);
+    assert.match(markup, /fill-rule="evenodd"/);
+    assert.doesNotMatch(markup, /<circle/);
     assert.match(markup, /pointer-events="none"/);
   }
 });
