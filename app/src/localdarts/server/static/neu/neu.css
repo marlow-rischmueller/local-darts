@@ -172,6 +172,15 @@ td.best { font-weight: 700; color: var(--ok); }
    Das Board schrumpft, wenn die Scores mehr Platz brauchen (flex-shrink); Restfläche liegt unter den Scores. */
 .stage { height: 100dvh; container: stage / size; background: var(--bg); }
 .game { height: 100%; display: flex; flex-direction: column; }
+#g-aim-notice { pointer-events: none; }
+#g-aim-notice:not(:empty) { position: fixed; inset: 0; z-index: 58; display: grid; align-content: center;
+  gap: var(--space-3); padding: 4vw; text-align: center; background: var(--accent-fill); color: var(--on-accent);
+  font-size: clamp(24px, 6vmin, 88px); font-weight: 600; }
+#g-aim-notice strong { font-size: clamp(32px, 15vw, 32vh); line-height: 1.1; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  #g-aim-notice strong { animation: aim-pulse 1.4s ease-in-out; }
+}
+@keyframes aim-pulse { 50% { transform: scale(1.06); } }
 .topbar { flex: none; height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 var(--space-2); color: var(--dim); font-weight: 600; position: relative; }
 .topbar .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar .throw { color: var(--fg); white-space: nowrap; }

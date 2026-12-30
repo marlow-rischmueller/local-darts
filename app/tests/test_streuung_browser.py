@@ -18,6 +18,7 @@ pytestmark = pytest.mark.browser
 
 AIM = '[data-arcade-object="aim"]'
 DARTS = '[data-field=darts_per_target]'
+NOTICE = "document.querySelector('#g-aim-notice')"
 
 
 def screenshot(page, name):
@@ -32,6 +33,21 @@ def set_darts(page, value):
       e.value = '{value}';
       e.dispatchEvent(new Event('input', {{bubbles:true}}));
     }})()""")
+
+
+def wait_notice(page, goal):
+    page.wait(f"{NOTICE}?.textContent === 'Neues Ziel {goal}'", f"Neues Ziel {goal}")
+    assert page.js(f"""(() => {{
+      const e = {NOTICE};
+      const r = e.getBoundingClientRect();
+      return e.getAttribute('role') === 'status' && getComputedStyle(e).pointerEvents === 'none'
+        && r.width === innerWidth && r.height === innerHeight && !e.contains(document.activeElement)
+        && e.scrollWidth <= innerWidth;
+    }})()""")
+
+
+def wait_hidden(page):
+    page.wait(f"{NOTICE}?.textContent === ''", "Zielhinweis verschwunden", timeout=4)
 
 
 def check_shade(page, board, bright, dark):
@@ -49,16 +65,23 @@ def check_shade(page, board, bright, dark):
 
 def test_single_and_bull_portrait(page, server):
     mid = call(server, "POST", "/api/matches", {
-        "players": ["Anna"], "rules_version": "streuung-vermessen-v1",
+        "players": ["Anna", "Bea"], "rules_version": "streuung-vermessen-v1",
         "targets": "S20, Bull", "darts_per_target": 3,
     })["match_id"]
     open_neu(page, server, f"#/spiel/{mid}")
     check_shade(page, "#g-board", [[0, 134]], [[0, 57], [0, 103], [0, 166], [0, 0]])
+    assert page.js(f"{NOTICE}.textContent") == ""
     screenshot(page, "single")
     board_click(page, 0, 134)
     wait_visit(page, ["20", "–", "–"], "Single")
     page.click("#g-visit [data-g=next]")
-    page.wait(f"document.querySelector('{AIM} path')?.getAttribute('d').includes('15.9')", "Bull")
+    wait_visit(page, ["–", "–", "–"], "Spielerwechsel bei gleichem Ziel")
+    assert page.js(f"{NOTICE}.textContent") == ""
+    board_click(page, 0, 134)
+    wait_visit(page, ["20", "–", "–"], "Zweite Spielerin")
+    page.click("#g-visit [data-g=next]")
+    wait_notice(page, "Bull")
+    wait_hidden(page)
     check_shade(page, "#g-board", [[0, 0], [0, 11]], [[0, 17], [0, 134]])
     screenshot(page, "bull")
 
@@ -116,6 +139,11 @@ def test_targets_portrait(page, server):
     assert page.js(f"document.querySelector('{DARTS}').value") == "3"
     page.click("[data-act=start]")
     check_shade(page, "#g-board", [[0, 103]], [[0, 95], [0, 112], [32, 98]])
+    wait_notice(page, "T20")
+    page.js("window.aimStart = performance.now()")
+    screenshot(page, "neues-ziel")
+    wait_hidden(page)
+    assert 1800 < page.js("performance.now() - aimStart") < 3500
     mid = page.js("location.hash.split('/')[2]")
     board_click(page, 0, 103)
     wait_visit(page, ["T20", "–", "–"], "Treffer auf Marke")
@@ -123,14 +151,19 @@ def test_targets_portrait(page, server):
     page.click("#g-visit [data-g=chip]")
     board_click(page, 0, 115)
     wait_visit(page, ["20", "–", "–"], "Korrektur durch Zielring")
+    assert page.js(f"{NOTICE}.textContent") == ""
     page.click("#g-visit [data-g=next]")
     page.wait(f"document.querySelector('{AIM} g')?.getAttribute('transform') === 'translate(-1 -1)'", "Punkt")
     assert not page.js(f"!!document.querySelector('{AIM} > path')")
+    wait_notice(page, "P(-1;1)")
+    screenshot(page, "zielwechsel")
+    wait_hidden(page)
     screenshot(page, "punkt")
     board_click(page, 0, 0)
     page.wait("document.querySelector('#g-visit [data-g=next]')?.disabled === false", "Abschluss")
     page.click("#g-visit [data-g=next]")
     page.wait("document.querySelector('.win h1')?.textContent === 'Vermessung abgeschlossen'", "Ergebnis")
+    assert not page.js(f"!!{NOTICE}")
     assert not page.js("!!document.querySelector('.win .kicker')")
     screenshot(page, "abschluss")
     page.click(f'a[href="#/streuung/spiel/{mid}"]')
@@ -140,12 +173,17 @@ def test_targets_portrait(page, server):
     page.wait("!!document.querySelector('[data-act=rematch]')", "Zurück zum Abschluss")
     page.click("[data-act=rematch]")
     page.wait(f"!!document.querySelector('#g-board {AIM}')", "Revanche")
+    wait_notice(page, "T20")
     again = page.js("location.hash.split('/')[2]")
     assert mid != again
     config = call(server, "GET", f"/api/matches/{again}/config")
     assert config["targets"] == "T20, P(-1;1)" and config["darts_per_target"] == 3
     assert page.js("window.violations") == []
     no_errors(page)
+    page.cdp("Page.reload")
+    page.wait(f"!!document.querySelector('#g-board {AIM}')", "Spiel neu geladen")
+    assert page.js(f"{NOTICE}.textContent") == ""
+    assert page.js("window.violations") == []
     open_alt_match(page, server)
     check_shade(page, "#board-svg", [[0, 103]], [[0, 95], [0, 112]])
     screenshot(page, "alt")

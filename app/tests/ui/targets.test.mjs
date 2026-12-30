@@ -5,6 +5,19 @@ import {
 } from "../../src/localdarts/server/static/neu/targets.js";
 import { moveItem, categoryOf } from "../../src/localdarts/server/static/neu/model.js";
 import { arcadeBoardMarkup } from "../../src/localdarts/server/static/modes/arcade.js";
+import { newAimGoal } from "../../src/localdarts/server/static/neu/arcade.js";
+
+test("Neues Ziel nur bei Start oder Wechsel in laufender Vermessung", () => {
+  const aim = (goal) => ({ status: "LAEUFT", presentation: { arcade: { type: "aim" }, goal } });
+  const first = aim("T20");
+  assert.equal(newAimGoal(null, first, true), "T20");
+  assert.equal(newAimGoal(null, first, false), null);
+  assert.equal(newAimGoal(first, { ...aim("T20"), current_player: "Ben" }), null);
+  assert.equal(newAimGoal(first, { ...aim("T20"), revision: 5 }), null);
+  assert.equal(newAimGoal(first, aim("Bull")), "Bull");
+  assert.equal(newAimGoal(first, { ...aim("Bull"), status: "BEENDET" }), null);
+  assert.equal(newAimGoal(first, { presentation: { goal: "T19" }, status: "LAEUFT" }), null);
+});
 
 const problem = (targets, darts_per_target = 3) => targetProblem({ targets, darts_per_target });
 

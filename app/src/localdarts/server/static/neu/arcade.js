@@ -3,6 +3,13 @@ import { routeHash } from "./model.js";
 import { boardMarkup } from "../board.js";
 import { fieldOutline } from "./fieldnav.js";
 
+export function newAimGoal(before, state, started) {
+  const display = state.presentation;
+  if (state.status !== "LAEUFT" || display?.arcade?.type !== "aim") return null;
+  if (!before && !started) return null;
+  return display.goal && display.goal !== before?.presentation?.goal ? display.goal : null;
+}
+
 export function canReviewResult(presentation) {
   return Boolean(presentation?.can_correct_finished && (presentation.split_single_rings || presentation.show_result_correction));
 }
