@@ -8,7 +8,9 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   `.local/worktrees/hw5n`) → N4 Entwurf an Nutzer, erst nach Freigabe bauen → volle Suite → Fast-Forward `main` + Push
   (Nutzer: erst nach Nachbesserung). Server/Firefox regulär beendet.
 - N5 fertig (`analysen/hw5-erkennung.md`). Korrektur zum Plan: die Feld-10-Fälle waren vom 14.12., nicht vom 30.12.
-- Codex läuft: Auftrag `.local/ext/hw5n-impl-1.md`, Log `.local/ext/hw5n-impl-1.log`, Branch `feature/hw5n` (Sol medium).
+- N1–N3 integriert (Merge `feature/hw5n`; Node 681, Python 960 laut Codex `.local/ext/hw5n-impl-1-bericht.md`, Manager-Diff;
+  SIMULIERT, TV-Wahrnehmbarkeit offen). N4-Entwurf `.local/hw5/entwurf/streuung-entwurf.html` wartet auf Freigabe;
+  danach Bau, volle Suite, `main` + Push; Worktree `hw5n` dann entfernen.
 
 ## Stand 2026-12-30 – HW5 vorbereitet (Manager Sonnet 5.6)
 - **HW5** = E1/E2 + „Streuung vermessen“ in einer Sitzung (~50 min): `docs/pakete/HW5-testsitzung.md`, Checkliste
