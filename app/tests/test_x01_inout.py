@@ -177,7 +177,7 @@ def test_checkout_metrics_follow_player_and_team_out_rules():
     assert stats["match"]["A"]["checkout_chances"] == 1
     assert stats["match"]["B"]["checkout_chances"] == 0
     assert stats["match"]["B"]["checkout_attempts"] == 0
-    assert stats["match"]["C"]["checkout_targets"] == {"T1": {"attempts": 1, "hits": 1}}
+    assert stats["match"]["C"]["checkout_targets"] == {"S3": {"attempts": 1, "hits": 1}}
     assert stats["match"]["C"]["checkout_dart_rate"] == 1.0
     assert stats["teams"]["Rot"]["checkout_chances"] == 2
     assert stats["teams"]["Blau"]["checkout_chances"] == 0
