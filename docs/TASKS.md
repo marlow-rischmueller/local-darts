@@ -21,6 +21,7 @@ Pakete gemäß `docs/PLAN.md` (E-66). Ältere Paketliste PK-01 … PK-19c mit Ab
 | HW5-N4 | Auswertungsseite als Trainingshilfe; erst Entwurf, Nutzerfreigabe | Normal | – | ENTWURF vorgelegt, wartet auf Nutzer |
 | HW5-N5 | Erkennungsfehler 30.12. analysieren (nur messen) → `docs/analysen/hw5-erkennung.md` | Messung | – | FERTIG 30.12. |
 | HW5-N6 | Streuung: optionales Dartset-Merkmal je Messung, Auswertung danach filtern/vergleichen (Nutzer 30.12.) | Normal (Speicherung prüfen) | N4 | OFFEN |
+| HW5-N7 | Abschlussbildschirm: Treffer-Heatmap auch außerhalb von X01 (z. B. Highscore); derzeit nur Zeiten (Nutzer 30.12.) | Normal | – | OFFEN |
 
 ## Abgeschlossen bzw. Altstand
 | ID | Ziel | Klasse | Abhängig | Status |
