@@ -1159,3 +1159,5 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   (verschachtelte Codex-Läufe in der Sandbox, zusätzlicher Verbrauch).
 - Nachtrag 31.12. (Nutzer): Zonendarstellung angenommen, fünf Kartenvarianten (inkl. Zonen) kommen in die Seite (N4).
   Lageangaben auf der Scheibe als „weiter innen (Richtung Bull)“ / „weiter außen“, nicht „über/unter“.
+- Nachtrag 31.12. (Nutzer): **Entwurf 4 abgenommen** mit fünf Kartenvarianten. Bedingungen: Beschriftungen verdecken keine
+  Felder (Nummern außerhalb der Scheibe), Farblegenden mit Farbfeld, Trefferwolke Grün/Blau/Rot.
