@@ -1148,3 +1148,5 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - N4: Erklärung „Warum dort?“ angenommen; Kartendarstellung noch offen (Entwurf mit fünf Varianten).
 - N4 Karte (Nutzer 30.12. spät): Varianten 1–4 (Felder, Top 3, Zahlenkranz, Trefferwolke) gefallen und werden umschaltbar gebaut; Zonen entfallen vorerst
   (Idee gut, Umsetzung nicht). Bau erst nach der laufenden Messsitzung (Rechenlast darf die Erkennung nicht bremsen).
+- N4 Nachtrag: Zonen bleiben, werden überarbeitet (Variante 5) und im Entwurf mit den neuen Messdaten gezeigt. Dartset der Messung vom 30.12. spät
+  (nach Serverstart 23:04): silbernes Barrel, kurzer Schaft, neue Flights – bei HW5-N6 dieser Messung zuordnen, nicht mit den 64 Darts davor gleichsetzen.
