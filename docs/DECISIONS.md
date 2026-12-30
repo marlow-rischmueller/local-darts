@@ -1150,3 +1150,10 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   (Idee gut, Umsetzung nicht). Bau erst nach der laufenden Messsitzung (Rechenlast darf die Erkennung nicht bremsen).
 - N4 Nachtrag: Zonen bleiben, werden überarbeitet (Variante 5) und im Entwurf mit den neuen Messdaten gezeigt. Dartset der Messung vom 30.12. spät
   (nach Serverstart 23:04): silbernes Barrel, kurzer Schaft, neue Flights – bei HW5-N6 dieser Messung zuordnen, nicht mit den 64 Darts davor gleichsetzen.
+
+## E-166 Streuung: Vergleich, Auswahl, Ideen-Brainstorming (30.12.2026, Nutzer)
+- Entwurf 4 mit Vergleich beider Messungen, neuen Zonen, Ausweichziel; Profilauswertung mit Auswahl einzelner Messungen;
+  Dartset-Merkmal nachträglich änderbar (Anmerkung); Heatmap in allen Modi; Option „Ziele abwechseln“ (Vorgabe an).
+- Brainstorming: je bis zu 10 Läufe `gpt-6.1-terra` und `gpt-6-luna`, nur lesend, low/medium nach Manager, je Runde ein Paar
+  (Ausnahme von E-100), Abbruch je Modell bei 3 Läufen mit höchstens 1 neuer Idee. Verworfen: Sol als Orchestrator
+  (verschachtelte Codex-Läufe in der Sandbox, zusätzlicher Verbrauch).

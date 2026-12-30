@@ -3,6 +3,11 @@
 Nur der Manager ändert diese Datei. Kompakt halten (≤ ~120 Zeilen); Abgeschlossenes ins Archiv.
 Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDOFF-2026-11-07-bis-2026-11-22.md`.
 
+## Aktueller Stand (2026-12-30 nachts) – Plan „Streuung: Vergleich/Auswahl/Seite“ freigegeben (E-166)
+- Reihenfolge: Entwurf 4 an Nutzer → Brainstorming (`.local/ideen/runde.sh`, je Runde Terra+Luna, read-only, Kopie im Scratchpad)
+  → Codex-Bau N6/N7/N8 → nach Abnahme N4 → volle Suite → `main` + Push. Nutzerwunsch: Codex-/Brainstorming-Erkenntnisse in
+  `~/.claude/skills/agenten-praxis/codex.md` festhalten.
+
 ## Aktueller Stand (2026-12-30 abends) – HW5 bestanden, Nachbesserungen HW5-N laufen
 - HW5 18/18 OK (AKTUELLE_HARDWARE, STATUS). Plan freigegeben (E-165): N5 Analyse (nur messen) → N1–N3 per Codex (Worktree
   `.local/worktrees/hw5n`) → N4 Entwurf an Nutzer, erst nach Freigabe bauen → volle Suite → Fast-Forward `main` + Push

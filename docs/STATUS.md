@@ -2,6 +2,10 @@
 
 Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`. Ältere Abschnitte unten sind historisch.
 
+## 30.12.2026 spät – zweite Streuungsmessung (AKTUELLE_HARDWARE)
+- Partie `2ee125b8` (T20/Bull/T19 je 51, 152 gewertet, 1 korrigiert), silbernes Barrel, kurzer Schaft, neue Flights; Diagnosebilder
+  an, Aufnahmen geschützt. Streuung 28×33 mm (erste Messung `6881eea3`: 31×37 mm). Server regulär beendet, DB integrity ok.
+
 ## 30.12.2026 – HW5 bestanden (AKTUELLE_HARDWARE)
 - Checkliste 18/18 OK (E1/E2, „Streuung vermessen“), Kalibrierung `2026-12-12_184346`, 3 Kameras ohne Aussetzer; Aufnahmen
   geschützt `captures\2026-12-30T202527-140694Z-…`. Server regulär beendet, DB integrity ok.
