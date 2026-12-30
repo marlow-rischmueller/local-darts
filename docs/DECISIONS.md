@@ -1157,3 +1157,5 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
 - Brainstorming: je bis zu 10 Läufe `gpt-6.1-terra` und `gpt-6-luna`, nur lesend, low/medium nach Manager, je Runde ein Paar
   (Ausnahme von E-100), Abbruch je Modell bei 3 Läufen mit höchstens 1 neuer Idee. Verworfen: Sol als Orchestrator
   (verschachtelte Codex-Läufe in der Sandbox, zusätzlicher Verbrauch).
+- Nachtrag 31.12. (Nutzer): Zonendarstellung angenommen, fünf Kartenvarianten (inkl. Zonen) kommen in die Seite (N4).
+  Lageangaben auf der Scheibe als „weiter innen (Richtung Bull)“ / „weiter außen“, nicht „über/unter“.
