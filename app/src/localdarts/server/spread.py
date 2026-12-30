@@ -53,8 +53,9 @@ def match_spread(events) -> dict:
     return {"match_id": config.match_id, "players": list(players.values())}
 
 
-def profile_spread(store, profile_id, period, lower, upper) -> dict:
-    result = {"profile_id": profile_id, "period": period, **_empty()}
+def profile_spread(store, profile_id, period, lower, upper, match_ids=None) -> dict:
+    result = {"profile_id": profile_id, "period": period, "sessions": [], **_empty()}
+    selected = None if match_ids is None else set(match_ids)
     with store.read_snapshot() as reader:
         reader.profile_prefs(profile_id)
         for match_id, player in reader.profile_matches(profile_id):
@@ -69,5 +70,14 @@ def profile_spread(store, profile_id, period, lower, upper) -> dict:
             # Wie in der Profilstatistik zählt das Ende, bei laufenden Partien der Start.
             at = timing["ended_at"] if timing["ended_at"] is not None else timing["started_at"]
             if lower <= at < upper:
-                _collect(game, {player: result})
+                sample = _empty()
+                _collect(game, {player: sample})
+                result["sessions"].append({"match_id": match_id, "at": at, "targets": game.config.targets,
+                                           "used": sample["used"], "dartset": ""})
+                if selected is None or match_id in selected:
+                    result["used"] += sample["used"]
+                    result["deviations"].extend(sample["deviations"])
+                    for reason, count in sample["excluded"].items():
+                        result["excluded"][reason] += count
+    result["sessions"].reverse()
     return result

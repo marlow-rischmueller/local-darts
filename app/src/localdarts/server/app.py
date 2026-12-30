@@ -860,9 +860,12 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         return milestone_history.live(match_id)
 
     @app.get("/api/profiles/{profile_id}/spread")
-    def get_profile_spread(profile_id: str, period: str = "all") -> JSONResponse:
+    def get_profile_spread(profile_id: str, period: str = "all",
+                           match_ids: list[str] | None = Query(None)) -> JSONResponse:
         lower, upper = statistics_filter("all", "", "", period)
-        data = profile_spread(store, profile_id, period, lower, upper)
+        data = profile_spread(store, profile_id, period, lower, upper, match_ids)
+        if match_ids and set(match_ids).difference(s["match_id"] for s in data["sessions"]):
+            raise HTTPException(422, "invalid_spread_selection")
         return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/matches/{match_id}/spread")

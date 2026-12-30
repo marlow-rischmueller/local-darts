@@ -185,14 +185,40 @@ export function createSpread(view) {
     const path = `${profile ? "/api/profiles" : "/api/matches"}/${encodeURIComponent(key)}/spread`;
     setHTML(view, `<div class="page spread">${head("Streuung")}
       <div><h2></h2><div class="seg" role="group" aria-label="${profile ? "Zeitraum" : "Spieler"}"></div></div>
-      <div id="spread-sample"></div>
+      <div id="spread-sessions"></div><div id="spread-sample"></div>
       <div role="status"></div><div id="spread-result"></div></div>`);
     const page = $(".spread", view);
     const controls = $(".seg", page);
     const sample = $("#spread-sample", page);
+    const list = $("#spread-sessions", page);
     const status = $('[role="status"]', page);
     const result = $("#spread-result", page);
     let selected = profile ? "all" : null;
+    let selection = null;
+
+    function sessions(rows) {
+      if (!rows.length) {
+        list.textContent = "Keine Messungen im Zeitraum.";
+        return;
+      }
+      const focused = document.activeElement?.dataset.session;
+      setHTML(list, `<div class="acts"><h3>Messungen</h3><button class="btn" id="spread-all">Alle auswählen</button></div>
+        ${rows.map(row => `<label class="spread-session"><input type="checkbox" data-session="${esc(row.match_id)}"
+          ${!selection || selection.includes(row.match_id) ? "checked" : ""}>
+          <span>${new Date(row.at * 1000).toLocaleString("de-DE")} · ${esc(row.targets)} · ${row.used} Darts</span></label>`).join("")}`);
+      const boxes = [...list.querySelectorAll("input")];
+      boxes.find(box => box.dataset.session === focused)?.focus({ preventScroll: true });
+      $("#spread-all", list).onclick = () => {
+        selection = null;
+        boxes.forEach(box => { box.checked = true; });
+        load();
+      };
+      list.onchange = () => {
+        selection = boxes.filter(box => box.checked).map(box => box.dataset.session);
+        if (selection.length === boxes.length) selection = null;
+        load();
+      };
+    }
 
     function choose(options) {
       setHTML(controls, options.map(({ key, label }) => `<button type="button" data-choice="${esc(key)}"
@@ -217,6 +243,10 @@ export function createSpread(view) {
       const current = () => id === job && page.isConnected;
       sample.replaceChildren();
       result.replaceChildren();
+      if (selection?.length === 0) {
+        status.textContent = "Wähle mindestens eine Messung aus.";
+        return;
+      }
       status.textContent = "Lade Messdaten …";
       if (!key || !["profil", "spiel"].includes(kind)) {
         fail("Die Adresse der Vermessung ist unvollständig.");
@@ -225,13 +255,17 @@ export function createSpread(view) {
       const problem = await cameraProblem(get);
       if (!current()) return;
       if (problem) return fail(problem);
-      const response = await get(profile ? `${path}?${periodParam(selected)}` : path);
+      const query = new URLSearchParams(periodParam(selected));
+      selection?.forEach(mid => query.append("match_ids", mid));
+      const response = await get(profile ? `${path}?${query}` : path);
       if (!current()) return;
       if (response.code !== 200 || !response.data) {
         return fail(response.code === 404 ? "Profil oder Vermessung nicht gefunden." : "Der Server konnte die Messdaten nicht laden.");
       }
       let data = response.data;
-      if (!profile) {
+      if (profile) {
+        sessions(data.sessions);
+      } else {
         const players = data.players;
         if (!players?.length) return fail("Für dieses Spiel fehlen die Spieler.");
         if (!players.some(p => p.name === selected)) selected = players[0].name;
@@ -281,6 +315,8 @@ export function createSpread(view) {
       const button = event.target.closest("button");
       if (!button || selected === button.dataset.choice) return;
       selected = button.dataset.choice;
+      selection = null;
+      list.replaceChildren();
       for (const item of controls.children) item.setAttribute("aria-pressed", String(item === button));
       load();
     };
