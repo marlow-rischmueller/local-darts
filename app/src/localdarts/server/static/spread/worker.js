@@ -2,6 +2,7 @@
 import { targets } from './board-score.js';
 import { fitProfile } from './throw.js';
 import { bestAim, expectedScore, expectedScoreMap } from './ev.js';
+import { analyse, measurement, stability } from './report.js';
 
 const named = targets();
 const comparison = ['T20', 'T19', 'Bull'].map(label => ({
@@ -27,7 +28,15 @@ self.onmessage = ({ data }) => {
     const compare = comparison.map(({ label, point }) => ({
       label, ev: expectedScore(profile, point.x, point.y),
     }));
-    self.postMessage({ id, count, profile, best, map, compare }, [map.values.buffer]);
+    const report = analyse(profile, map, best);
+    report.gains = stability(throws, best);
+    if (data.sizes?.length === 2 && data.sizes[0] + data.sizes[1] === count) {
+      report.pair = [throws.slice(0, data.sizes[0]), throws.slice(data.sizes[0])].map(group => {
+        const points = group.map(({ hit }) => hit);
+        return { points, ...(group.length >= 60 ? measurement(group) : {}) };
+      });
+    }
+    self.postMessage({ id, count, profile, best, map, compare, report }, [map.values.buffer]);
   } catch (error) {
     self.postMessage({ id, error: error.message });
   }

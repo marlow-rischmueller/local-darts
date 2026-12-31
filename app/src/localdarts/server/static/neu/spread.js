@@ -2,6 +2,7 @@
 import { boardMarkup, segmentAt } from "../board.js";
 import { de1, PERIODS, periodParam, routeHash } from "./model.js";
 import { $, api, esc, head, setHTML, toast } from "./ui.js";
+import { bindMaps, disc, mark } from "./spread-maps.js";
 
 export function dartsetInput(label, value, index, setup = false) {
   const list = index == null ? "profile-sets" : `sets-${index}`;
@@ -175,7 +176,7 @@ function paintMap(root, { values, size, origin, step }, { low, high }) {
   }
   g.putImageData(pixels, 0, 0);
   const start = origin - step / 2;
-  $(".wires", root).insertAdjacentHTML("beforebegin", `<defs><clipPath id="spread-disc"><circle r="170"/></clipPath></defs>
+  $("#spread-board .wires", root).insertAdjacentHTML("beforebegin", `<defs><clipPath id="spread-disc"><circle r="170"/></clipPath></defs>
     <image x="${start}" y="${start}" width="${size * step}" height="${size * step}" clip-path="url(#spread-disc)" href="${canvas.toDataURL()}"/>`);
   const legend = $("canvas", root);
   const ctx = legend.getContext("2d");
@@ -193,14 +194,80 @@ function field(label) {
   return label;
 }
 
-function renderResult(root, points, { profile, best, map, compare }) {
+function table(title, a, b, rows) {
+  return `<table><thead><tr><th>${title}</th><th>${a}</th><th>${b}</th></tr></thead>
+    <tbody>${rows.map(([name, x, y]) => `<tr><th scope="row">${name}</th><td>${x}</td><td>${y}</td></tr>`).join("")}</tbody></table>`;
+}
+
+function comparison(pair, rows) {
+  if (!pair) return "";
+  const radius = pair.reduce((r, m) => m.points.reduce((v, q) => Math.max(v, Math.abs(q.x) + 6, Math.abs(q.y) + 6), r), 130);
+  const clouds = pair.map(({ points, profile: p }, i) => {
+    const label = `${i + 1}. Messung · ${points.length} Darts`;
+    const dots = points.map(q => `<circle cx="${q.x}" cy="${-q.y}" r="3.2" fill="#83baff" stroke="#08111c"/>`).join("");
+    const center = p ? `<ellipse cx="${p.bx}" cy="${-p.by}" rx="${p.sx}" ry="${p.sy}" fill="none" stroke="white"
+      stroke-width="2.5" stroke-dasharray="7 5"/><circle cx="${p.bx}" cy="${-p.by}" r="6" fill="#ffcc85" stroke="#111"/>` : "";
+    return `<div><h3>${label}</h3><p>${esc(new Date(rows[i].at * 1000).toLocaleString("de-DE"))}</p>
+      ${disc("measurement-" + i, label, dots + center + '<path d="M-9 0H9M0-9V9" stroke="white" stroke-width="3"/>', radius)}</div>`;
+  }).join("");
+  const row = (title, format) => [title, ...pair.map(m => m.profile ? format(m, m.profile) : "–")];
+  const short = pair.some(m => !m.profile);
+  return `<section class="card" id="spread-comparison"><h2>Vergleich deiner beiden Messungen</h2>
+    <div class="spread-pair">${clouds}</div>
+    <p>Jeder blaue Punkt ist ein gemessener Dart. Das Kreuz zeigt das Ziel. Ab 60 Darts markiert der orange Punkt die Treffermitte. Die gestrichelte Linie zeigt die Streuung.</p>
+    ${table("Messwert", "1.", "2.", [
+      row("Streuung zur Seite", (_, p) => de1(p.sx / 10) + " cm"),
+      row("Streuung in der Höhe", (_, p) => de1(p.sy / 10) + " cm"),
+      row("Mittlerer Abstand (Median)", m => de1(m.median / 10) + " cm"),
+      row("Versatz zur Seite (+ rechts)", (_, p) => de1(p.bx) + " mm"),
+      row("Versatz in der Höhe (+ nach oben)", (_, p) => de1(p.by) + " mm"),
+      row("Auf Triple 20", m => de1(m.t20)),
+      row("Auf das beste Ziel", m => de1(m.best)),
+    ])}
+    <p class="dim">${short ? "Für jede einzelne Modellrechnung braucht es 60 Darts. " : ""}Die letzten beiden Zeilen zeigen Modellpunkte je Aufnahme. Unterschiede können zufällig entstehen. Aus zwei Messungen lässt sich die Ursache nicht bestimmen.</p></section>`;
+}
+
+function summary(best, compare, report, rows, radius) {
+  const { target, parts, gains, pair, alternatives, practice } = report;
+  const [twenty, nineteen] = compare;
+  const rows100 = [["14 Punkte oder mehr", "high"], ["1 bis 7 Punkte", "low"],
+    ["Double oder Triple", "ring"], ["Daneben", "miss"]].map(([label, k]) => [label, parts[0][k], parts[1][k]]);
+  const blocked = alternatives.map((f, i) => [`Triple ${i ? 19 : 20} verdeckt`, "→ Triple " + f.label.slice(1),
+    `${de1(f.value)} statt ${de1(3 * (i ? nineteen : twenty).ev)}`]);
+  const same = target.startsWith("Auf Triple 20") && de1(3 * best.ev) === de1(3 * twenty.ev);
+  return `<section class="card"><h2>Fazit: Wohin beim Punkten zielen?</h2>
+    <p class="spread-best">${target}</p>
+    ${disc("aim", target, mark(best), radius)}
+    <p class="spread-gain">Etwa <b>${de1(3 * best.ev)} Punkte je Aufnahme</b>${same ? " wie beim Zielen auf Triple 20" : ` statt ${de1(3 * twenty.ev)} beim Zielen auf Triple 20`}.</p>
+    <p class="dim">Die Rechnung gilt fürs Punkten mit drei Darts. Beim Finish zählt der Restwert.</p></section>
+    <section class="card"><h2>Warum dort?</h2>
+    <p>Ein Triple ist nur 8 mm breit. Welche Punkte du erzielst, hängt auch von den Nachbarfeldern ab. ${report.neighbors}</p>
+    ${table("Von 100 Darts", "Triple 20", "Markierung", rows100)}
+    <p class="dim">Die Gruppen können sich überschneiden. Das Modell nimmt an, dass du auf jedes Ziel gleich streust.</p>
+    <p>Wie stark schwankt der Vergleich? Wir haben 200 Stichproben aus deinen Darts gezogen und beide Ziele jedes Mal neu bewertet.
+      In den mittleren 95 % der Rechnungen lag der Unterschied zwischen ${de1(gains[0])} und ${de1(gains[1])} Punkten je Aufnahme.
+      Positive Werte sprechen für die Markierung, negative für Triple 20.</p></section>
+    ${comparison(pair, rows)}
+    <section class="card"><h2>Wenn das Ziel verdeckt ist</h2>
+    <p>Verdeckt ein Dart dein Ziel, kannst du auf das jeweils beste andere Triple ausweichen.</p>
+    ${table("Ziel", "Ausweichziel", "Punkte je Aufnahme", blocked)}
+    <p class="dim">Die Rechnung vergleicht freie Felder. Abpraller und Ablenkungen können das Ergebnis ändern.</p></section>
+    <section class="card"><h2>Was du üben kannst</h2><ul>${practice.map(t => `<li>${t}</li>`).join("")}</ul></section>
+    <section class="card" id="spread-maps"><h2>Karte</h2>
+      <div class="seg" role="group" aria-label="Kartendarstellung"></div>
+      <p class="dim">Kartenauswahl: Pfeiltasten oder 1 bis 5.</p>
+      <div id="spread-variant"></div></section>`;
+}
+
+function renderResult(root, points, { profile, best, map, compare, report }, rows) {
   const { sx, sy, bx, by } = profile;
   const range = mapRange(map);
   const aim = field(segmentAt(best.x, best.y));
   const radius = Math.max(226, Math.ceil(Math.hypot(best.x, best.y)) + 12);
   const marker = `<g transform="translate(${best.x} ${-best.y})"><circle r="8" fill="none" stroke="white" stroke-width="5"/>
     <circle r="8" fill="none" stroke="#111518" stroke-width="2"/><circle r="2" fill="white" stroke="#111518"/></g>`;
-  setHTML(root, `<div class="spread-charts">
+  setHTML(root, `${summary(best, compare, report, rows, radius)}
+    <details class="card"><summary>Details</summary><div class="spread-charts">
     <section><h2>Zielkarte</h2>
       <p class="spread-best"><b>${esc(aim)} · ${de1(best.ev)} Punkte je Dart</b></p>
       <p>Der Ring zeigt, wohin du zielen kannst. Mit deinem Versatz liegt die erwartete Treffermitte im Feld ${esc(field(best.label))}.</p>
@@ -217,8 +284,9 @@ function renderResult(root, points, { profile, best, map, compare }) {
       <p class="mt">Versatz der Treffermitte gegenüber dem Ziel <b>${offset(bx, by)}</b>.</p>
       ${scatter(points)}
       <p class="dim">Jeder Punkt steht für einen Dart. Der weiße Kreis zeigt das jeweilige Ziel.</p>
-    </section></div>`);
+    </section></div></details>`);
   paintMap(root, map, range);
+  bindMaps($("#spread-maps", root), report, best);
 }
 
 const cameraBusy = "Ein Kameraspiel läuft. Bitte nach Spielende erneut versuchen.";
@@ -372,7 +440,8 @@ export function createSpread(view) {
       }
       let data = response.data;
       if (profile) {
-        sessions(data.sessions);
+        // Ohne gewerteten Dart (etwa abgebrochene Revanche) ist es keine auswählbare Messung.
+        sessions(data.sessions.filter(row => row.used));
       } else {
         const players = data.players;
         if (!players?.length) return fail("Für dieses Spiel fehlen die Spieler.");
@@ -381,6 +450,8 @@ export function createSpread(view) {
         if (!controls.children.length) choose(players.map(p => ({ key: p.name, label: p.name })));
       }
       const { used, deviations } = data;
+      // Die API dreht nur die Liste für die Anzeige um. Abweichungen stehen in Erfassungsreihenfolge.
+      const rows = profile ? data.sessions.filter(row => row.used && (!selection || selection.includes(row.match_id))).reverse() : [];
       setHTML(sample, sampleText(data));
       if (used < 60) {
         status.textContent = assessment(used);
@@ -405,14 +476,14 @@ export function createSpread(view) {
           stop();
           if (data.error || data.count !== used) return fail(engineError);
           try {
-            renderResult(result, deviations, data);
+            renderResult(result, deviations, data, rows);
             status.textContent = `Modellrechnung · ${assessment(used)}`;
           } catch {
             result.replaceChildren();
             fail("Die Zielkarte konnte nicht angezeigt werden.");
           }
         };
-        worker.postMessage({ id, deviations });
+        worker.postMessage({ id, deviations, sizes: rows.map(row => row.used) });
         timer = setTimeout(guard, 500);
       } catch {
         fail(engineError);

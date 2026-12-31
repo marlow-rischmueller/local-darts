@@ -387,6 +387,18 @@ def test_saved_dartset_survives_older_list_response(page, server, server_instanc
     no_errors(page)
 
 
+def test_empty_rematch_is_no_measurement(page, server, server_instance):
+    pid = measurements(server_instance)
+    with closing(EventStore(server_instance[1] / "localdarts.db")) as store:
+        config = MatchConfig("leer", ("Anna",), profiles={"Anna": pid}, rules_version="streuung-vermessen-v1",
+                             targets="Bull", darts_per_target=3)
+        store.create_match(config, GameDriver(config).match.events)
+    open_neu(page, server, f"#/streuung/profil/{pid}")
+    page.wait("!!document.querySelector('#spread-comparison')", "Vergleich der zwei Messungen", timeout=60)
+    assert page.js("document.querySelectorAll('[data-session]').length") == 2
+    no_errors(page)
+
+
 def wait_map(page, level):
     page.wait("!!document.querySelector('#spread-board image') || !!document.querySelector('.spread [role=status] button')",
               "Zielkarte", timeout=20)
@@ -425,6 +437,8 @@ def test_spread_portrait(page, server, server_instance):
     })()""")
     key(page, "Enter")
     wait_map(page, "vorläufig")
+    assert not page.js("!!document.querySelector('#spread-comparison')")
+    assert page.js("!!document.querySelector('#spread-aim circle')")
     page.wait("Number.isFinite(window.mapTime)", "Karte gezeichnet")
     elapsed = page.js("window.mapTime")
     print(f"Firefox bis Zielkarte (60 Darts): {elapsed} ms")
@@ -441,6 +455,23 @@ def test_spread_portrait(page, server, server_instance):
     page.wait(f"!!document.querySelector('{profile_link}')", "Profilzugang")
     page.click(profile_link)
     wait_map(page, "belastbar")
+    assert page.js("[...document.querySelectorAll('#spread-result > section > h2')].map(e=>e.textContent)") == [
+        "Fazit: Wohin beim Punkten zielen?", "Warum dort?", "Vergleich deiner beiden Messungen",
+        "Wenn das Ziel verdeckt ist", "Was du üben kannst", "Karte"]
+    assert page.js("document.querySelectorAll('#spread-comparison svg').length") == 2
+    assert page.js("document.querySelectorAll('#spread-comparison tbody tr').length") >= 6
+    assert page.js("[...document.querySelectorAll('#spread-comparison h3')].map(e=>e.textContent)") == [
+        "1. Messung · 60 Darts", "2. Messung · 90 Darts"]
+    assert page.js("[...document.querySelectorAll('#spread-comparison .dartboard')].map(e=>"
+                   "e.querySelectorAll('[data-layer=arcade] circle').length)") == [61, 91]
+    screenshot(page, "profil-oben")
+    page.js("document.querySelector('#spread-comparison').scrollIntoView()")
+    screenshot(page, "vergleich")
+    page.js("document.querySelector('#spread-comparison').previousElementSibling.scrollIntoView()")
+    screenshot(page, "warum")
+    page.js("document.querySelector('#spread-comparison').nextElementSibling.scrollIntoView()")
+    screenshot(page, "ausweichen")
+    check_variants(page, "hoch")
     assert "150 Darts" in page.js("document.querySelector('#spread-sample').textContent")
     values = page.js("[...document.querySelectorAll('.spread-charts section:nth-child(2) b')].map(b=>b.textContent)")
     for value, expected in zip(values[:2], (14, 21), strict=True):
@@ -456,6 +487,8 @@ def test_spread_portrait(page, server, server_instance):
     screenshot(page, "auswahl")
     page.click('[data-session="lang"]')
     wait_map(page, "vorläufig")
+    assert not page.js("!!document.querySelector('#spread-comparison')")
+    assert page.js("document.querySelector('[data-map=zonen]').getAttribute('aria-pressed')") == "true"
     assert "60 Darts" in page.js("document.querySelector('#spread-sample').textContent")
     page.click('[data-session="kurz"]')
     page.wait("document.querySelector('.spread [role=status]').textContent.includes('Wähle mindestens')", "Leere Auswahl")
@@ -513,4 +546,31 @@ def test_spread_narrow_retry(page, server, server_instance):
     wait_map(page, "vorläufig")
     page.js("document.querySelector('#spread-board').scrollIntoView({block:'center'})")
     screenshot(page, "karte-schmal")
+    check_variants(page, "handy")
     assert page.js("starts") == 1
+
+
+def check_variants(page, size):
+    names = ["Felder", "Top 3", "Zahlenkranz", "Trefferwolke", "Zonen"]
+    assert page.js("[...document.querySelectorAll('[data-map]')].map(b=>b.textContent)") == names
+    page.click("[data-map=felder]")
+    page.js("document.querySelector('[data-map=felder]').focus()")
+    for i, name in enumerate(names):
+        if i:
+            key(page, "ArrowRight")
+        page.wait(f"document.querySelector('[data-map][aria-pressed=true]')?.textContent === '{name}'", name)
+        assert page.js("document.querySelectorAll('#spread-variant .spread-legend i').length") >= 2
+        assert page.js("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
+        if i == 0:
+            assert page.js("document.querySelectorAll('#spread-variant line.rank-line').length") == 3
+        if i == 3:
+            assert page.js("document.querySelectorAll('#spread-variant .dartboard').length") == 2
+        if i == 4:
+            assert page.js("document.querySelectorAll('#spread-variant path[stroke-linejoin=round]').length") == 2
+        page.js("document.querySelector('#spread-maps').scrollIntoView()")
+        screenshot(page, f"{size}-{name.lower().replace(' ', '')}")
+        if size == "handy":
+            page.js("document.querySelector('#spread-variant .spread-legend').scrollIntoView({block:'end'})")
+            screenshot(page, f"{size}-{name.lower().replace(' ', '')}-legende")
+        assert page.js("violations") == []
+        no_errors(page)
