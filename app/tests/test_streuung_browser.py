@@ -387,6 +387,18 @@ def test_saved_dartset_survives_older_list_response(page, server, server_instanc
     no_errors(page)
 
 
+def test_empty_rematch_is_no_measurement(page, server, server_instance):
+    pid = measurements(server_instance)
+    with closing(EventStore(server_instance[1] / "localdarts.db")) as store:
+        config = MatchConfig("leer", ("Anna",), profiles={"Anna": pid}, rules_version="streuung-vermessen-v1",
+                             targets="Bull", darts_per_target=3)
+        store.create_match(config, GameDriver(config).match.events)
+    open_neu(page, server, f"#/streuung/profil/{pid}")
+    page.wait("!!document.querySelector('#spread-comparison')", "Vergleich der zwei Messungen", timeout=60)
+    assert page.js("document.querySelectorAll('[data-session]').length") == 2
+    no_errors(page)
+
+
 def wait_map(page, level):
     page.wait("!!document.querySelector('#spread-board image') || !!document.querySelector('.spread [role=status] button')",
               "Zielkarte", timeout=20)

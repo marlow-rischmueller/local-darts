@@ -440,7 +440,8 @@ export function createSpread(view) {
       }
       let data = response.data;
       if (profile) {
-        sessions(data.sessions);
+        // Ohne gewerteten Dart (etwa abgebrochene Revanche) ist es keine auswählbare Messung.
+        sessions(data.sessions.filter(row => row.used));
       } else {
         const players = data.players;
         if (!players?.length) return fail("Für dieses Spiel fehlen die Spieler.");
@@ -450,7 +451,7 @@ export function createSpread(view) {
       }
       const { used, deviations } = data;
       // Die API dreht nur die Liste für die Anzeige um. Abweichungen stehen in Erfassungsreihenfolge.
-      const rows = profile ? data.sessions.filter(row => !selection || selection.includes(row.match_id)).reverse() : [];
+      const rows = profile ? data.sessions.filter(row => row.used && (!selection || selection.includes(row.match_id))).reverse() : [];
       setHTML(sample, sampleText(data));
       if (used < 60) {
         status.textContent = assessment(used);
