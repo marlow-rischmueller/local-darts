@@ -3,7 +3,7 @@
 import { boardMarkup, segmentAt, clickToBoard } from "../board.js";
 import { arcadeBoardMarkup } from "../modes/index.js";
 import {
-  battleshipBoards, battleshipFields, battleshipLegend, battleshipSunk, bingoGrid, canReviewResult, dartFeedback, golfScorecard,
+  battleshipBoards, battleshipFields, battleshipLegend, battleshipSunk, bingoGrid, canReviewResult, dartFeedback, golfScorecard, newAimGoal,
 } from "./arcade.js";
 import { keyEntryInit, keyEntry, keyEntryTimeout, keyEntryText, KEY_ENTRY_WAIT_MS, nextPollDelay } from "../logic.js";
 import { buildGameView, compactPlayers, currentDarts, canEnterDarts, canCorrect, canCorrectPosition, isEnded, dartPoint } from "./gameview.js";
@@ -41,7 +41,7 @@ function cricketTable(players) {
   </div>`;
 }
 
-export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff = null }) {
+export function createGame({ view, caller, milestones, openFeedback, onEnded, modeFor, bullOff = null }) {
   const G = {
     active: false, matchId: null, state: null, primed: null, live: null, config: null, stats: null, statsKey: null,
     statsBusy: false, socket: null, timer: null, attempt: 0, sel: null, keys: keyEntryInit(), keyTimer: null,
@@ -55,6 +55,20 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
 
   /* Ein- und Austritt ----------------------------------------------------------------------------------------- */
   function prime(state) { G.primed = state; }
+
+  let aimTimer;
+  function clearAimNotice() {
+    clearTimeout(aimTimer);
+    $("#g-aim-notice")?.replaceChildren();
+  }
+
+  function announceAim(goal) {
+    clearAimNotice();
+    const name = document.createElement("strong");
+    name.textContent = goal;
+    $("#g-aim-notice").append("Neues Ziel ", name);
+    aimTimer = setTimeout(clearAimNotice, 2500);
+  }
 
   function enter(id, reviewVisit = null) {
     leave();
@@ -82,7 +96,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
         <div id="g-scorecard" hidden></div>
         <div id="g-bull"></div>
         <p class="hint" id="g-hint"></p>
-      </section></div></div>`);
+      </section></div></div><div id="g-aim-notice" role="status" aria-atomic="true"></div>`);
     $("#g-board").setAttribute("aria-label", BOARD_LABEL);
     $("#g-board").addEventListener("click", onBoardClick);
     for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) $("#g-board").addEventListener(type, onBoardPointer);
@@ -103,6 +117,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
   function leave() {
     if (!G.active) return;
     G.active = false;
+    clearAimNotice();
     const ws = G.socket;
     G.socket = null;
     ws?.close();
@@ -136,6 +151,9 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     }
     const before = G.state;
     G.state = state;
+    const goal = newAimGoal(before, state, state === G.primed);
+    if (goal) announceAim(goal);
+    else if (state.status !== "LAEUFT" || state.presentation?.arcade?.type !== "aim") clearAimNotice();
     if (state.status !== "BEENDET") G.reviewVisit = null;
     const reviewing = canReviewResult(state.presentation) && canCorrectPosition(state)
       && state.darts.some((dart) => dart.visit_id === G.reviewVisit && !dart.removed);
@@ -385,6 +403,13 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     if (act === "home") location.hash = "#/start";
     if (act === "abort") abort();
     if (act === "rules") showRules();
+    if (act === "feedback") {
+      clearTimeout(G.keyTimer);
+      G.keys = keyEntryInit();
+      render();
+      $("#g-menu").focus();
+      openFeedback(routeHash("spiel", G.matchId, G.reviewVisit), G.state?.status === "LAEUFT" ? G.matchId : null);
+    }
     if (act === "ref-open") recaptureEmpty();
     if (act === "bull-apply") applyBullOff();
     if (act === "bull-cancel") cancelBullOff();
@@ -466,6 +491,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
     setHTML(box, `<button type="button" role="menuitem" data-g="undo" ${G.gv?.canUndo ? "" : "disabled"}>${ico("undo")} Rückgängig</button>
       <button type="button" role="menuitem" data-g="pause" ${!st || ended ? "disabled" : ""}>${ico(st?.mode === "PAUSE" ? "play" : "pause")} ${st?.mode === "PAUSE" ? "Fortsetzen" : "Pause"}</button>
       <a role="menuitem" href="#/system/service/${encodeURIComponent(G.matchId)}" data-g="service">${ico("gear")} Test &amp; Bestätigung</a>
+      <button type="button" role="menuitem" data-g="feedback" aria-haspopup="dialog">${ico("info")} Feedback</button>
       <hr><a role="menuitem" href="#/start">${ico("home")} Startseite</a>
       <button type="button" role="menuitem" data-g="abort" ${ended && !bull ? "disabled" : ""}>${ico("x")} ${bull ? "Ausbullen abbrechen" : "Spiel abbrechen"}</button>`);
     $(".topbar").append(box);
@@ -520,13 +546,15 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
 
     const compact = compactPlayers(gv.players);
     const startLabel = (name) => Object.hasOwn(st.start_scores ?? {}, name) ? `Startwert ${st.start_scores[name]}` : "";
+    const ruleLabels = (p) => p.rules.map(({ code, label }) =>
+      ` <small class="p-rule" title="${esc(label)}" aria-label="${esc(label)}">${esc(code)}</small>`).join("");
     const dead = deadTargets(gv.players);
     const card = (p) => {
       const meta = [p.members ? p.members.join(" · ") : "", p.average !== null ? `Ø ${de1(p.average)}` : "",
         p.darts !== null && gv.vm.presentation.legacy_stats ? `${p.darts} Darts` : "", p.detail, startLabel(p.name)].filter(Boolean).join(" · ");
       const bust = p.active && gv.bust;
       return `<div class="player" data-player="${esc(p.name)}" ${p.active ? 'aria-current="true"' : ""}${bust ? ' data-bust="true"' : ""}><div class="pi">
-        <span class="p-name">${esc(p.name)}${p.active ? '<span class="sr"> (am Wurf)</span>' : ""}</span>
+        <span class="p-name">${esc(p.name)}${ruleLabels(p)}${p.active ? '<span class="sr"> (am Wurf)</span>' : ""}</span>
         ${bust ? '<span class="p-bust" role="status">Überworfen</span>' : ""}
         <span class="p-score${p.rest >= 10000 ? " wide" : ""}" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span>
         ${gv.best.active ? `<span class="p-legs"><span class="tag t-info" data-legs="${p.legs}">Legs ${p.legs}</span>${gv.best.showSets ? `<span class="tag t-info" data-sets="${p.sets}">Sets ${p.sets}</span>` : ""}</span>` : ""}
@@ -537,7 +565,7 @@ export function createGame({ view, caller, milestones, onEnded, modeFor, bullOff
           const isDead = dead.has(m.label);
           return `<span class="mark${m.marks >= 3 ? " closed" : ""}${isDead ? " dead" : ""}" role="listitem" data-target="${esc(m.label)}" aria-label="${esc(m.label)}: ${esc(k.text)}${isDead ? ", tot" : ""}"><small>${esc(m.label)}</small><b>${esc(k.sym)}</b></span>`; }).join("")}</span>` : ""}</div></div>`;
     };
-    const row = (p) => `<li class="prow" data-player="${esc(p.name)}"><span class="p-name">${esc(p.name)}</span>
+    const row = (p) => `<li class="prow" data-player="${esc(p.name)}"><span class="p-name">${esc(p.name)}${ruleLabels(p)}</span>
       <span class="p-avg">${esc([gv.best.active ? `Legs ${p.legs}${gv.best.showSets ? ` · Sets ${p.sets}` : ""}` : "",
         p.average !== null ? `Ø ${de1(p.average)}` : "", startLabel(p.name)].filter(Boolean).join(" · "))}</span>
       <span class="p-score" aria-label="${esc(gv.vm.scoreLabel ?? "Rest")} ${esc(p.rest)}">${esc(p.rest)}</span></li>`;

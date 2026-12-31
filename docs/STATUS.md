@@ -1,6 +1,38 @@
 # Status
 
-Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`.
+Nur der aktuelle Stand. Frühere Stände: `docs/archiv/STATUS-bis-2026-11-22.md`. Ältere Abschnitte unten sind historisch.
+
+## 30.12.2026 spät – zweite Streuungsmessung (AKTUELLE_HARDWARE)
+- Partie `2ee125b8` (T20/Bull/T19 je 51, 152 gewertet, 1 korrigiert), silbernes Barrel, kurzer Schaft, neue Flights; Diagnosebilder
+  an, Aufnahmen geschützt. Streuung 28×33 mm (erste Messung `6881eea3`: 31×37 mm). Server regulär beendet, DB integrity ok.
+
+## 30.12.2026 – HW5 bestanden (AKTUELLE_HARDWARE)
+- Checkliste 18/18 OK (E1/E2, „Streuung vermessen“), Kalibrierung `2026-12-12_184346`, 3 Kameras ohne Aussetzer; Aufnahmen
+  geschützt `captures\2026-12-30T202527-140694Z-…`. Server regulär beendet, DB integrity ok.
+- Befunde: N1 Checkout Straight Out, N2 Zielfeld statt Fadenkreuz, N3 Zielwechsel groß, N4 Auswertungsseite als Trainingshilfe,
+  N5 Erkennung eng steckender Darts (Vermessung D5→S5, S5→S20; laut Nutzer beides echte Fehler). X01: eine Korrektur S16→S8.
+  Analyse `analysen/hw5-erkennung.md` (keine Bilder je Dart, Diagnosebilder waren aus). Modus bleibt „Vorschau“ bis N4 abgenommen.
+
+## 30.12.2026 – HW5 vorbereitet
+- Boardtest E1/E2 + „Streuung vermessen“: `docs/pakete/HW5-testsitzung.md`, NOT_RUN. Gezielte Tests 183 + Node 679 grün (SIMULIERT).
+
+## 29.12.2026 – Streuung vermessen (E-164)
+- Modus „Streuung vermessen“ (Vorschau) mit Auswertung und Zielkarte auf `feature/mvp-auto-x01`; nicht in `main`, kein Push.
+- Tests (SIMULIERT/REPLAY): Vision 4990/0 rot, Node 679/0; App 173 Dateien je Datei, lastbedingt rote Dateien bei freier CPU einzeln grün wiederholt.
+- Offen: Boardtest `docs/pakete/streuung-boardtest.md` durch den Nutzer (NOT_RUN).
+
+## 17.12.2026 – Aktueller Stand
+- Phasen 0–3 aus `PLAN.md` abgeschlossen (F3.1–F3.13, U2, U3, HW3-N, HW4-N 1–10). `main` = `origin/main` mit HW4-N 10 (`937d4ad`) + Doku.
+- **Hardware:** HW4 11.12. bestanden (114 Darts automatisch, 0 Feldkorrekturen, 0 Kameraausfälle, AKTUELLE_HARDWARE); Boardtests HW4-N
+  12.12. und HW4-N 10 14.12. bestanden (14.12.: 2 Korrekturen am Draht von Feld 10, Grenze zu 6 bzw. 15). Aktive Kalibrierung `2026-12-12_184346`.
+- **E1–E4 fertig** (E-161–E-163) auf `feature/mvp-auto-x01` (Code `9871e96`): Feedback (E1), In-/Out je Spieler (E2), Erkennungskennzahlen
+  (E3, `docs/analysen/erkennung-kennzahlen-2026-12.md`), Kalibrierversion im Match (E4, vorhanden). Noch nicht in `main`; Boardtest
+  `docs/pakete/E-boardtest.md` offen (NOT_RUN). Folgepaket E5 (Statistik bei Nicht-Standard-Regeln) offen.
+- **Tests zuletzt** (17.12., Code `9871e96`, SIMULIERT/REPLAY, volle Suite je Datei, `.local/verify-e1e4/`): Vision 89 Dateien 4990/0 rot/
+  11 Skip; App 170 Dateien 3840/0 rot/7 Skip (inkl. Firefox-Browsertests); Node 666/0.
+- **Bekannte Restrisiken:** Leerbild-Restfall > 170 mm (E-155, nur Tests); H1-Automatikversuch am Board nie ausgelöst; Wettlauf Prüfung→Löschung
+  bei der Aufbewahrung (HW4-N 7); zwei Touch-Fälle nur simuliert.
+- **Nächste Schritte:** Boardtest E1/E2 durch Nutzer, danach Merge nach `main` nur mit Freigabe; E5 nach Beauftragung.
 
 ## 22.11.2026 – Bereinigung und Fertigstellung gestartet (E-66)
 - **Integrationsbranch:** `feature/mvp-auto-x01`. Letzter Code-Stand vor der Bereinigung: PK-18g (`b23296f`); seither

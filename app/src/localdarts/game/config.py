@@ -8,7 +8,7 @@ from .dart import parse_segment
 from .events import FrozenMapping, freeze, thaw
 from .modes.base import MAX_PLAYERS, ModeSpec, SLOTS_PER_VISIT
 from .modes.registry import DEFAULT_MODE, mode_for
-from .modes.x01 import START_SCORE_FIELD, START_SCORES, InRule, OutRule  # bisherige öffentliche Importe
+from .modes.x01 import IN_RULE_FIELD, OUT_RULE_FIELD, START_SCORE_FIELD, START_SCORES, InRule, OutRule
 
 MAX_BOT_PLAYERS = 4  # Partien mit Bot oder Ghost behalten ihre bisherige Grenze.
 MAX_TEAMS = 4
@@ -20,6 +20,7 @@ MAX_GHOST_DARTS_PER_LEG = 60
 MAX_GHOST_VISITS_PER_LEG = 60
 PROFILE_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _PROFILE_UUID = re.compile(PROFILE_ID_PATTERN)
+X01_RULE_OVERRIDES = {"in_rules": IN_RULE_FIELD, "out_rules": OUT_RULE_FIELD}
 
 
 def lineup_limit(spec: ModeSpec, bots: bool = False) -> int:
@@ -36,6 +37,12 @@ def validate_start_scores(version: str, values, count: int) -> tuple[int, ...]:
     if version != DEFAULT_MODE or not isinstance(values, (list, tuple)) or len(values) != count:
         raise ValueError("Handicap benötigt in X01 einen Startwert je Spieler oder Team")
     return tuple(START_SCORE_FIELD.value(value) for value in values)
+
+
+def validate_rule_overrides(version: str, field, values, count: int) -> tuple[InRule | OutRule, ...]:
+    if version != DEFAULT_MODE or not isinstance(values, (list, tuple)) or len(values) != count:
+        raise ValueError(f"{field.label} benötigt in X01 eine Regel je Spieler oder Team")
+    return tuple(field.value(value) for value in values)
 
 
 def reject_unfinishable_start(options: Mapping, starts) -> None:
@@ -80,9 +87,12 @@ class MatchConfig:
     teams: Sequence[Mapping] | None
     options: Mapping
     start_scores: tuple[int, ...] | None
+    in_rules: tuple[InRule, ...] | None
+    out_rules: tuple[OutRule, ...] | None
 
     def __init__(self, match_id, players, *, rules_version=DEFAULT_MODE,
-                 profiles=None, bots=None, teams=None, options=None, start_scores=None, **fields):
+                 profiles=None, bots=None, teams=None, options=None, start_scores=None,
+                 in_rules=None, out_rules=None, **fields):
         spec = mode_for(rules_version)
         if bots and not spec.bots:
             raise ValueError(f"{spec.name} unterstützt keine Bots")
@@ -98,8 +108,24 @@ class MatchConfig:
         self._validate_lineup()
         object.__setattr__(self, "start_scores", None if start_scores is None else
                            validate_start_scores(rules_version, start_scores, len(self.team_names)))
+        count = len(self.team_names)
+        object.__setattr__(self, "in_rules", None if in_rules is None else
+                           validate_rule_overrides(rules_version, IN_RULE_FIELD, in_rules, count))
+        object.__setattr__(self, "out_rules", None if out_rules is None else
+                           validate_rule_overrides(rules_version, OUT_RULE_FIELD, out_rules, count))
         if rules_version == DEFAULT_MODE:
-            reject_unfinishable_start(self.options, self.start_scores or (self.options["start_score"],))
+            self._validate_x01_starts()
+
+    def _validate_x01_starts(self) -> None:
+        if self.in_rules is None and self.out_rules is None:
+            reject_unfinishable_start(self.options, self.start_scores or (self.start_score,))
+            return
+        ghost_teams = {self.team_for(name) for name, bot in (self.bots or {}).items() if "legs" in bot}
+        for team, start in self.x01_start_by_team.items():
+            in_rule, out_rule = self.x01_rules_for_team(team)
+            if team in ghost_teams and (in_rule, out_rule) != (self.in_rule, self.out_rule):
+                raise ValueError("Für Ghosts gelten die Ein- und Ausgangsregeln des Spiels")
+            reject_unfinishable_start({"in_rule": in_rule, "out_rule": out_rule}, (start,))
 
     @property
     def spec(self) -> ModeSpec:
@@ -185,6 +211,23 @@ class MatchConfig:
             return dict.fromkeys(self.team_names, self.start_score)
         return dict(zip(self.team_names, self.start_scores, strict=True))
 
+    def x01_rules_for_team(self, team: str) -> tuple[InRule, OutRule]:
+        if self.in_rules is None and self.out_rules is None:
+            return self.in_rule, self.out_rule
+        index = self.team_names.index(team)
+        return (self.in_rule if self.in_rules is None else self.in_rules[index],
+                self.out_rule if self.out_rules is None else self.out_rules[index])
+
+    def x01_rule_overrides(self) -> dict[str, dict[str, str]]:
+        overrides = {}
+        for name, field in X01_RULE_OVERRIDES.items():
+            if (rules := getattr(self, name)) is not None:
+                common = self.options[field.name]
+                by_team = {team: rule.name for team, rule in zip(self.team_names, rules, strict=True) if rule != common}
+                if by_team:
+                    overrides[name] = by_team
+        return overrides
+
     def player_at(self, turn: int, order_start: int = 0) -> str:
         if self.teams is None:
             return self.players[turn % len(self.players)]
@@ -207,12 +250,18 @@ class MatchConfig:
             data["teams"] = thaw(self.teams)
         if self.start_scores is not None:
             data["start_scores"] = list(self.start_scores)
+        for name in X01_RULE_OVERRIDES:
+            if (rules := getattr(self, name)) is not None:
+                data[name] = [rule.name for rule in rules]
         return data
 
     @classmethod
     def from_data(cls, data: Mapping, *, validate_players: bool = False) -> "MatchConfig":
         values = dict(data)
         spec = mode_for(values.get("rules_version", DEFAULT_MODE))
+        if spec.rules_version == "streuung-vermessen-v1":
+            # Vor Einführung des Zielwechsels wurden alle Aufnahmen je Ziel am Stück gespielt.
+            values.setdefault("alternate_targets", 0)
         for key in spec.required_event_fields:
             if key not in values:
                 raise ValueError(f"Regelfeld fehlt: {key}")
@@ -228,8 +277,10 @@ class MatchConfig:
             raise ValueError("Teams müssen eine Liste sein")
         if "start_scores" in values and values["start_scores"] is None:
             raise ValueError("Handicap muss eine Liste sein")
+        if any(name in values and values[name] is None for name in X01_RULE_OVERRIDES):
+            raise ValueError("Ein- und Ausgangsregeln je Spieler oder Team müssen Listen sein")
         # Neue Startereignisse brauchen eine Spielerliste. Altdaten behalten ihre bisherige Dekodierung.
-        if (validate_players or values.keys() & {"profiles", "bots", "teams", "start_scores"}) and (
+        if (validate_players or values.keys() & {"profiles", "bots", "teams", "start_scores", *X01_RULE_OVERRIDES}) and (
             not isinstance(players, (tuple, list)) or any(not isinstance(name, str) for name in players)
         ):
             raise ValueError("Spielerliste muss Spielernamen enthalten")

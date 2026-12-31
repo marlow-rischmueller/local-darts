@@ -1104,3 +1104,60 @@ gesetzten Ergebnissen geprüft) – nur Leistungsproben am Maximum werden kleine
   für Double Elimination erst entfernt werden); ausgeblendete Turniere ansehen und wieder einblenden. Paket HW4-N 10 (normal, Codex Sol medium),
   Start erst nach Nutzerfreigabe. Stimmen: Hedda (de), Susan (en) bleiben; natürlichere Caller-Stimme (lokales neuronales TTS) später prüfen.
 - Verworfen: Double Elimination statt K.-o. vorauswählen (verschiebt das Problem); ausgeblendete Turniere löschbar machen (nicht gewünscht, Daten bleiben).
+
+## E-161 Erweiterungen E1–E4 (17.12.2026, Nutzer)
+- Nach Sichtung aller vorgemerkten Erweiterungen und Abdeckungslücken: E0 Doku-Stand, E1 Feedback-Funktion, E2 In-/Out-Regel je Spieler,
+  E3 Erkennungsqualität messen (REL-003, DET-009, Draht-Grenzfälle Feld 10), E4 Kalibrierversion im Match – eigenständig in dieser Reihenfolge
+  (Codex nach E-100/E-156, Prüfaufwand nach Risiko).
+- Zurückgestellt: Bedienung per Handy/Heimnetz, Piper-Stimme, manuelle Kalibrierpunkte (CAL-006), Live-Überlagerung.
+- E1-Vorgabe (Manager, einfach änderbar): Knopf „Feedback“ (Übersicht + im Spiel erreichbar), Art Fehler/Wunsch, Freitext, Kontext automatisch
+  (Seite, Zeit, Spiel-ID, App-Version), Datei `feedback\feedback.jsonl` im Datenstamm, keine Kamerabilder. Verworfen: Speicherung in der Spiel-DB
+  (vermischt Produktdaten mit Rückmeldungen; JSON Lines ist ohne Server lesbar).
+
+## E-162 E4 ohne Code erledigt (17.12.2026, Manager)
+- DATA-BASE-002 war in `ANFORDERUNGEN-ABDECKUNG.md` veraltet: Die Bridge bindet vor der ersten Kamerabuchung `CALIBRATION_BOUND` (Kalibrierordner
+  + SHA-256) ins Match, der Bericht gibt es aus, Kalibrieren/Aktivieren ist nur ohne gebundenes Spiel möglich (kein Wechsel mitten im Match).
+- Nachweis (AKTUELLE_HARDWARE-Daten, nur lesend): Live-DB, alle 16 Matches mit automatischen Darts seit 01.12. tragen genau eine Bindung
+  (02.12./11.12./12.12. Kalibrierungen). Verworfen: zusätzliche Kalibrierangabe je Dart (redundant, da kein Wechsel im Match möglich).
+
+## E-163 E2 freigegeben trotz NACHBESSERN (17.12.2026, Manager)
+- Review 1 (Codex Sol high `01a28518`) meldet zwei mittlere Befunde, beide nur in der Statistik (`_metrics`/`_dart_facts` in `modes/x01.py`):
+  (1) feste 170er-Grenze unterschlägt Checkout-Chancen bei Master-Out (bis 180) und Straight-Out; (2) bei Double-/Master-In zählen Darts vor dem
+  Öffnen als Checkout-Versuch. Beide Logiken sind unverändert vorbestehend (Basis `190352a` hatte sie schon für globale Regeln); E2 gibt nur die
+  Ausgangsregel je Spieler hinein. Buchung, Sieg, Bust und Anzeige sind nicht betroffen.
+- Nach E-96/E-100: keine zweite Reviewrunde für Vorbestehendes; Folgepaket E5 (normal) in `TASKS.md`. Nachweise vor Merge: Python 539, Firefox
+  5 + Static/neu/neu2 83, Node 666, Real-DB-Replay + Determinismus + Ghost 64 grün (SIMULIERT/REPLAY).
+- Verworfen: Befunde im E2-Merge mitbeheben (vergrößert ein kritisches Paket um nicht dazugehörige Statistiklogik).
+
+## E-164 Modus „Streuung vermessen“ (28.12.2026, Nutzerauftrag Dartlabor-Integration, Variante B)
+- Auftrag: `DevWorkflow\.local\prompts\2026-12-28-dartlabor-integration.md`, Grundlage `Unspent-Usage\berichte\P3-localdarts.md`, Rechenkern aus
+  `Unspent-Usage\dartlabor` `e210c0e` (nur lesend). Regeln: `docs/regeln/streuung-vermessen.md`.
+- Nutzer: Profil = alle Vermessungen eines Profils, auch abgebrochene, Zeitraum wählbar (Standard alles), Testmodus zählt nicht, Gäste nur die
+  aktuelle Sitzung. Bei Codex-Wochenlimit geeignete Claude-Subagenten. Nach zwei Reviews ohne Freigabe erst Umfang reduzieren bzw. Pakete
+  kleiner schneiden, dann dürfen einzelne Punkte entfallen (ohne Rückfrage; nie falsche Buchung oder falsche Werte).
+- Manager-Festlegungen (einfach änderbar): Ziele als Textfeld im Start-Event (kein Schema-Wechsel); Ergebnisse werden immer aus den Ereignissen
+  berechnet, nichts gespeichert; Rechnung im Browser (Web Worker) nur auf der Auswertungsseite und nicht während eines Kameraspiels.
+- Verworfen: Profil je Sitzung (150 Darts am Stück nötig); Rechenkern nach Python portieren (zweite Implementierung ohne Referenz);
+  Heatmap/`counted_darts` der bestehenden Statistik als Datenquelle (enthält korrigierte und manuelle Darts).
+
+## E-165 Nachbesserungen nach HW5 (30.12.2026, Nutzer)
+- HW5 bestanden (18/18). Pakete HW5-N1…N5 (TASKS). Merge/Push `main` erst nach der Nachbesserung (Dartlabor-Code wird damit öffentlich).
+- N4: Auswertungsseite zuerst als Entwurf (Fazit, eigene Würfe, Übungshinweise, Zielkarte unter „Details“), Bau erst nach Freigabe.
+- N5: nur messen; Änderung an Erkennung/Kalibrierung wäre eigenes kritisches Paket mit Vorlage beim Nutzer.
+- Nachtrag Nutzer 30.12.: Streuungsmessungen optional mit Dartset kennzeichnen, um Sets desselben Spielers zu vergleichen (HW5-N6).
+- N4: Erklärung „Warum dort?“ angenommen; Kartendarstellung noch offen (Entwurf mit fünf Varianten).
+- N4 Karte (Nutzer 30.12. spät): Varianten 1–4 (Felder, Top 3, Zahlenkranz, Trefferwolke) gefallen und werden umschaltbar gebaut; Zonen entfallen vorerst
+  (Idee gut, Umsetzung nicht). Bau erst nach der laufenden Messsitzung (Rechenlast darf die Erkennung nicht bremsen).
+- N4 Nachtrag: Zonen bleiben, werden überarbeitet (Variante 5) und im Entwurf mit den neuen Messdaten gezeigt. Dartset der Messung vom 30.12. spät
+  (nach Serverstart 23:04): silbernes Barrel, kurzer Schaft, neue Flights – bei HW5-N6 dieser Messung zuordnen, nicht mit den 64 Darts davor gleichsetzen.
+
+## E-166 Streuung: Vergleich, Auswahl, Ideen-Brainstorming (30.12.2026, Nutzer)
+- Entwurf 4 mit Vergleich beider Messungen, neuen Zonen, Ausweichziel; Profilauswertung mit Auswahl einzelner Messungen;
+  Dartset-Merkmal nachträglich änderbar (Anmerkung); Heatmap in allen Modi; Option „Ziele abwechseln“ (Vorgabe an).
+- Brainstorming: je bis zu 10 Läufe `gpt-6.1-terra` und `gpt-6-luna`, nur lesend, low/medium nach Manager, je Runde ein Paar
+  (Ausnahme von E-100), Abbruch je Modell bei 3 Läufen mit höchstens 1 neuer Idee. Verworfen: Sol als Orchestrator
+  (verschachtelte Codex-Läufe in der Sandbox, zusätzlicher Verbrauch).
+- Nachtrag 31.12. (Nutzer): Zonendarstellung angenommen, fünf Kartenvarianten (inkl. Zonen) kommen in die Seite (N4).
+  Lageangaben auf der Scheibe als „weiter innen (Richtung Bull)“ / „weiter außen“, nicht „über/unter“.
+- Nachtrag 31.12. (Nutzer): **Entwurf 4 abgenommen** mit fünf Kartenvarianten. Bedingungen: Beschriftungen verdecken keine
+  Felder (Nummern außerhalb der Scheibe), Farblegenden mit Farbfeld, Trefferwolke Grün/Blau/Rot.

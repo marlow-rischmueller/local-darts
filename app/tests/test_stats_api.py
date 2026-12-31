@@ -102,6 +102,21 @@ def test_stats_contain_timing_and_heatmap(client, clock):
     assert stats["heatmap"]["Ben"] == {"points": [], "without_position": 0}
 
 
+def test_training_heatmap_from_stored_events(client):
+    mid = new_match(client, rules_version="streuung-vermessen-v1", targets="Bull", darts_per_target=3)["match_id"]
+    ok(dart(client, mid, "S1", position=[2, -3]))
+    ok(dart(client, mid, "S5"))
+    ok(next_visit(client, mid))
+    ok(next_visit(client, mid))
+    stats = client.get(f"/api/matches/{mid}/stats").json()
+    assert stats["heatmap"] == {
+        "Anna": {"points": [{"x": 2, "y": -3, "leg": 1, "segment": "S1"}], "without_position": 1},
+        "Ben": {"points": [], "without_position": 0},
+    }
+    assert client.get(f"/api/matches/{mid}/report").json()["statistics"] == stats
+    assert "heatmap" not in client.get(f"/api/matches/{mid}/stats.csv").text
+
+
 def test_csv_has_active_seconds_only_on_match_rows(client):
     mid = new_match(client)["match_id"]
     play(client, mid)

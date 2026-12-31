@@ -1,11 +1,15 @@
 """PK-18c: Checkout-Vorschläge (reine Funktion und Anzeigezustand)."""
 
+import hashlib
+import json
+
 import pytest
 
 from helpers import driver, solo_at_rest
 from localdarts.game.checkout_hint import checkout_hint
 from localdarts.game.config import InRule, OutRule
 from localdarts.game.dart import parse_segment
+from localdarts.game.modes.x01 import opening_checkout
 from localdarts.server.serialize import state_json
 
 IMPOSSIBLE_DOUBLE = {159, 162, 163, 165, 166, 168, 169}
@@ -159,6 +163,30 @@ def test_darts_left_limits_suggestion():
 def test_invalid_rest_has_no_hint():
     for rest in (0, -5):
         assert checkout_hint(rest, 3, OutRule.DOUBLE) is None
+
+
+@pytest.mark.parametrize("rule, digest", [
+    (OutRule.DOUBLE, "398d5a8e39d113033674c9bf152cdc5b3e2514572e8e2cd7867050be8b7fe0fe"),
+    (OutRule.MASTER, "215c697f10278c14755f0cd6749f718e1dcf7e6aed18bdc8342f38f444f7093b"),
+])
+def test_unchanged_finish_routes(rule, digest):
+    """Alle 540 Vorschläge je Regel aus dem Stand vor HW5-N1, einschließlich fehlender Wege."""
+    hints = [checkout_hint(rest, darts, rule) for rest in range(1, 181) for darts in (1, 2, 3)]
+    assert hashlib.sha256(json.dumps(hints).encode()).hexdigest() == digest
+
+
+@pytest.mark.parametrize("rest, expected", [
+    (15, ("S15",)), (25, ("S25",)), (30, ("D15",)), (50, ("D25",)),
+    (70, ("T20", "S10")), (80, ("T20", "S20")), (130, ("T20", "T20", "S10")),
+])
+def test_straight_out_prefers_easy_finish_then_high_setup(rest, expected):
+    assert checkout_hint(rest, 3, OutRule.STRAIGHT) == expected
+
+
+def test_straight_opening_checkout_respects_in_rule():
+    assert opening_checkout(15, InRule.STRAIGHT, OutRule.STRAIGHT).code == "S15"
+    assert opening_checkout(15, InRule.MASTER, OutRule.STRAIGHT).code == "T5"
+    assert opening_checkout(30, InRule.MASTER, OutRule.STRAIGHT).code == "D15"
 
 
 def test_master_and_straight_examples():

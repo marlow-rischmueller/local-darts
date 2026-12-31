@@ -272,6 +272,7 @@ def test_monster_preview_draws_target_and_moves_to_the_next_after_a_hit(page, se
     button = "#overview-modes button[data-mode='monster-hunt-v1']"
     page.wait(f"!!document.querySelector(\"{button}\")")
     page.click(button)
+    page.wait("!document.querySelector('#start').hidden")
     page.click("#start-monster-hunt-options input[type=radio][value=SCHWER]")
     page.click("#start-play")
     config, state = started_match(page, server)

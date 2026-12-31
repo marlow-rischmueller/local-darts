@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import Event, EventType, Match, MatchConfig, MatchStatus
-from localdarts.game.config import validate_start_scores
+from localdarts.game.config import X01_RULE_OVERRIDES, validate_start_scores
 from localdarts.game.modes.bull_off import VERSION as BULL_OFF
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.profile_fields import profile_rule_data
@@ -287,6 +287,12 @@ class _MatchReader:
                 raise CorruptDatabaseError(f"Annotation {match_id}/{seq} nicht lesbar") from exc
             result.append(Annotation(match_id, seq, annotation_id, kind, key, at, event_seq, data))
         return tuple(result)
+
+    def dartsets(self, match_id: str) -> dict[str, str]:
+        rows = self._read("SELECT key, data_json FROM annotations WHERE match_id=? AND kind='dartset' ORDER BY seq",
+                          (match_id,))
+        latest = {player: json.loads(data)["name"] for player, data in rows}
+        return {player: name for player, name in latest.items() if name}
 
     def diagnostic_capture_history(self, match_id: str, visit_id: str | None = None) -> list[dict]:
         query = "SELECT key, event_seq, data_json FROM annotations WHERE match_id=? AND kind=?"
@@ -719,9 +725,12 @@ class EventStore:
             )
             if use_profile_prefs and preferred is None:
                 raise ValueError("Für Profilregeln ist ein Profil erforderlich")
-            start_scores = rules.get("start_scores")
-            rules = profile_rule_data(preferred) if use_profile_prefs else rules
-            version = rules.get("rules_version", DEFAULT_MODE)
+            handicap = {key: rules[key] for key in ("start_scores", *X01_RULE_OVERRIDES) if key in rules}
+            start_scores = handicap.get("start_scores")
+            common_rules = profile_rule_data(preferred) if use_profile_prefs else {
+                key: value for key, value in rules.items() if key not in handicap
+            }
+            version = common_rules.get("rules_version", DEFAULT_MODE)
             if start_scores is not None:
                 start_scores = validate_start_scores(version, start_scores, len(slots if teams is None else teams))
             bot_places = {slot: (f"Bot {bot['level']}", bot) for slot, bot in bots_by_slot.items()}
@@ -729,7 +738,7 @@ class EventStore:
                 if version != DEFAULT_MODE:
                     raise ValueError("Ghosts werden nur in X01 unterstützt")
                 options = mode_for(version).validate({
-                    key: value for key, value in rules.items() if key not in {"rules_version", "start_scores"}
+                    key: value for key, value in common_rules.items() if key != "rules_version"
                 })
                 by_slot = {}
                 if start_scores is not None:
@@ -768,7 +777,8 @@ class EventStore:
                     assignments[name] = None
                     bots[name] = bot
             data = {
-                **rules,
+                **common_rules,
+                **handicap,
                 "match_id": match_id, "players": tuple(assignments), "profiles": assignments,
                 "bots": bots or None,
                 "start_scores": start_scores,

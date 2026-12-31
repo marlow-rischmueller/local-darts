@@ -3,9 +3,10 @@
 import {
   parseRoute, routeHash, parentRoute, startGroups, cricketVariants, variantLabel, modeTldr, modeRules,
   replacesHistory, fieldDefaults, bestOf,
-  entryLabel, lineupProblem, matchBody, entriesFromConfig, moveItem, startErrorText,
+  entryLabel, lineupProblem, matchBody, entriesFromConfig, valuesFromConfig, moveItem, startErrorText,
   BOT_LEVELS, MAX_BOT_PLAYERS, TEAM_NAMES, maxPlayers, de1, percent, finalRows, teamName, teamNameProblem, teamNamesFromConfig,
   GHOST_LEGS, applyBullOrder, CAMERA_BULL_KEY, cameraBullOffBody, cameraBullOrder, bullOffView,
+  HANDICAP_RULES, handicapRuleSummary,
 } from "./model.js";
 import { viewModel } from "../logic.js";
 import { winSummary } from "./gameview.js";
@@ -14,8 +15,12 @@ import {
   $, esc, setHTML, api, ico, toast, ask, head, backButton, rulesMarkup, storage, fieldControl, handicapInput, updateHandicapLabel, uuid,
 } from "./ui.js";
 import { parseStartScore, START_SCORE_ERROR } from "../modes/x01.js";
+import { MEASUREMENT, bindTargets, targetMarkup, targetProblem } from "./targets.js";
 import { createGame } from "./game.js";
 import { renderProfiles } from "./profiles.js";
+import {
+  bindDartsets, createSpread, dartsetEditor, dartsetInput, saveStartSets, spreadLinks, suggestDartsets,
+} from "./spread.js";
 import { showHandicapSuggestion } from "./handicap.js";
 import { bullOffDialog } from "./bulloff.js";
 import { createTournaments } from "./tournament.js";
@@ -26,10 +31,12 @@ import { initDisplay } from "./display.js";
 import { createCaller } from "../caller.js";
 import { createMilestoneNotices } from "./milestones.js";
 import { endStatsMarkup, timingView } from "./endstats.js";
+import { createFeedbackDialog } from "./feedback.js";
 
 initDisplay();
 
 const view = $("#view");
+const spread = createSpread(view);
 const S = {
   modes: null,          // Katalog aus /api/modes
   legacyModes: [],
@@ -47,7 +54,8 @@ const caller = createCaller();
 const milestones = createMilestoneNotices({ api, paint: (text) => { $("#milestone-notice").textContent = text; } });
 const system = createSystem({ view, caller });
 const selftest = createSelftestPoller();
-const game = createGame({ view, caller, milestones, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
+const openFeedback = createFeedbackDialog($("#feedback-dialog"));
+const game = createGame({ view, caller, milestones, openFeedback, onEnded: (id) => replaceHash(routeHash("sieg", id)), modeFor: (v) => modeByVersion(v),
   bullOff: { canApply: (id) => cameraSetup(id) !== null, apply: (st) => applyCameraBullOff(st), cancelled: (id) => cameraBullOffCancelled(id) } });
 
 /* Daten ------------------------------------------------------------------------------------------------------- */
@@ -83,7 +91,7 @@ async function loadProfiles() {
 }
 
 /* Spiel anlegen: läuft noch ein Spiel, fragt ein Dialog, ob es beendet werden soll (wie bisherige Oberfläche). */
-async function createMatch(body, notice, { created = null, rematchId = null } = {}) {
+async function createMatch(body, notice, { created = null, rematchId = null, measurements = null } = {}) {
   if (S.busy) return false;
   S.busy = true;
   notice("");
@@ -107,6 +115,7 @@ async function createMatch(body, notice, { created = null, rematchId = null } = 
       created?.(r.data.match_id);
       game.prime(r.data);
       location.hash = routeHash("spiel", r.data.match_id);
+      if (measurements) saveStartSets(r.data.match_id, measurements);
       return true;
     }
     if (r.code === 0) notice("Keine Verbindung zum Server.");
@@ -133,7 +142,8 @@ async function renderStart() {
   }
   const names = [...S.profiles.values()].slice(0, 4).map((p) => p.name).join(" · ");
   const groups = startGroups(modes);
-  setHTML(view, `<div class="page">${head("LocalDarts", { back: false })}
+  setHTML(view, `<div class="page">${head("LocalDarts", { back: false,
+    actions: '<button type="button" class="btn ghost" data-act="feedback" aria-haspopup="dialog">Feedback</button>' })}
     <div class="top-grid">${hero}
       <a class="card entry" href="#/profile"><b>${ico("chart")} Profile &amp; Statistik</b>
         <span class="dim">${esc(names || "Noch keine Profile angelegt")}</span><span class="more">Alle ansehen ›</span></a></div>
@@ -162,10 +172,16 @@ function setupFor(mode) {
     const last = S.lastConfig ? entriesFromConfig(S.lastConfig) : [];
     const entries = (saved?.entries ?? last).filter((e) => e.kind === "guest" || e.kind === "bot"
       || S.profiles.has(e.id)).filter((e) => mode.bots || (e.kind !== "bot" && e.kind !== "ghost"));
+    // Frühere Versionen haben auch das Dartset in der Aufstellung abgelegt.
+    if (mode.form_id === MEASUREMENT) {
+      for (const entry of entries) delete entry.dartset;
+    }
     const teams = mode.teams !== false && Boolean(saved ? saved.teams : S.lastConfig?.rules_version === mode.rules_version && S.lastConfig?.teams);
     const lastNames = S.lastConfig?.rules_version === mode.rules_version ? teamNamesFromConfig(S.lastConfig) : [];
     const config = S.lastConfig?.rules_version === mode.rules_version ? S.lastConfig : null;
-    const values = saved?.values ?? (config?.start_scores ? { start_score: config.start_score } : {});
+    const useConfig = config && (config.in_rules || config.out_rules || mode.form_id === MEASUREMENT);
+    const values = saved?.values ?? (useConfig ? valuesFromConfig(mode, config)
+      : config?.start_scores ? { start_score: config.start_score } : {});
     if (!saved && teams && config?.start_scores) values.teamStartScores = config.start_scores;
     setup = { entries: entries.slice(0, maxPlayers(teams, mode, entries)), teams, values: { ...fieldDefaults(mode), ...values }, more: false,
       teamNames: Array.isArray(saved?.teamNames) ? saved.teamNames : lastNames.map((n, i) => (n === TEAM_NAMES[i] ? "" : n)) };
@@ -175,8 +191,32 @@ function setupFor(mode) {
 }
 
 function saveSetup(mode, setup) {
+  // Das Dartset gehört zur einzelnen Messung, nicht zur gespeicherten Aufstellung.
+  const entries = mode.form_id === MEASUREMENT ? setup.entries.map(({ dartset, ...entry }) => entry) : setup.entries;
   writeSetup(`localdarts.neu.setup.${mode.form_id}`, S.serverStartId,
-    { entries: setup.entries, values: setup.values, teams: setup.teams, teamNames: setup.teamNames });
+    { entries, values: setup.values, teams: setup.teams, teamNames: setup.teamNames });
+}
+
+function handicapRow(index, name, start, setup, ghost) {
+  const { entries, teams, values } = setup;
+  const slot = index + 1;
+  const picks = HANDICAP_RULES.map(({ field, player, team, label, choices }) => {
+    const value = ghost ? "" : (teams ? values[team]?.[index] : entries[index][player]) ?? "";
+    return `<label class="opt"><span>${label}</span>
+      <select class="input" data-handicap-rule="${field}" data-rule-slot="${slot}" data-focus="${field}${slot}"
+        aria-label="${label} für ${esc(name)}" ${ghost ? "disabled" : ""}>
+        <option value="">wie Spiel</option>${Object.entries(choices).map(([rule, text]) =>
+          `<option value="${rule}" ${rule === value ? "selected" : ""}>${text}</option>`).join("")}
+      </select></label>`;
+  });
+  return `<div class="handicap-row">${handicapInput(slot, name, start, values.start_score)}${picks.join("")}</div>`;
+}
+
+function renameHandicapRow(slot, name) {
+  updateHandicapLabel(slot, name);
+  for (const { field, label } of HANDICAP_RULES) {
+    $(`[data-rule-slot="${slot}"][data-handicap-rule="${field}"]`)?.setAttribute("aria-label", `${label} für ${name}`);
+  }
 }
 
 function renderSetup(form) {
@@ -205,7 +245,10 @@ function renderSetup(form) {
   const free = [...S.profiles.values()].filter((p) => !used.has(p.profile_id));
   const ghostOk = mode.bots && mode.form_id === "x01";
   const min = mode.minimum_players ?? 1;
-  const [main, ...more] = mode.fields;
+  const measurement = mode.form_id === MEASUREMENT;
+  const [main, ...more] = measurement ? [] : mode.fields;
+  const presets = measurement ? entries.filter((e) => e.kind === "profile")
+    .map((e) => S.profiles.get(e.id)).filter((p) => p?.prefs?.rules_version === mode.rules_version) : [];
   const best = bestOf(values);
   const variants = mode.form_id.startsWith("cricket") ? cricketVariants(S.modes) : [];
   const optRow = (f) => `<div class="opt"><span>${esc(f.label)}</span>${fieldControl(f, values[f.name])}</div>`;
@@ -233,11 +276,16 @@ function renderSetup(form) {
       <p class="dim mt">${teams ? "Teams werfen abwechselnd, im Team wechseln sich die Spieler ab. Bis 4 Teams zu je 2 Spielern."
         : "Die Reihenfolge ist die Wurfreihenfolge; mit den Pfeilen ändern."}
         ${(teams ? usedTeams.length : entries.length) > 1 ? ` Oder per <button type="button" class="btn" data-act="bull" data-focus="bull" ${problem ? "disabled" : ""}>Ausbullen</button> festlegen.` : ""}</p></section>
+    ${measurement ? `<div class="card">
+      ${presets.map((p) => `<button type="button" class="btn mb" data-act="target-prefs" data-id="${esc(p.profile_id)}">Vorgaben von ${esc(p.name)} übernehmen</button>`).join("")}
+      ${targetMarkup(values)}
+      ${entries.map((entry, i) => dartsetInput(entryLabel(entry, S.profiles), entry.dartset, i, true)).join("")}</div>` : ""}
     ${main ? `<section class="card" aria-labelledby="mo"><h2 id="mo">${esc(main.label)}</h2>${fieldControl(main, values[main.name])}</section>` : ""}
     ${mode.form_id === "x01" && entries.length ? `<details class="card" id="setup-handicap" ${setup.handicapOpen ? "open" : ""}>
       <summary>Handicap</summary>
-      ${(teams ? usedTeams.map((t) => handicapInput(t + 1, teamName(setup.teamNames, t), values.teamStartScores?.[t], values.start_score))
-        : entries.map((e, i) => handicapInput(i + 1, entryLabel(e, S.profiles), e.startScore, values.start_score))).join("")}
+      ${(teams ? usedTeams.map((t) => handicapRow(t, teamName(setup.teamNames, t), values.teamStartScores?.[t], setup,
+        entries.some((e) => (e.team ?? 0) === t && e.kind === "ghost")))
+        : entries.map((e, i) => handicapRow(i, entryLabel(e, S.profiles), e.startScore, setup, e.kind === "ghost"))).join("")}
       <div data-handicap-suggestion></div>
     </details>` : ""}
     ${more.length ? `<details class="card" id="more" ${setup.more ? "open" : ""}><summary>Weitere Optionen${best.active ? ` · ${esc(best.text)}` : ""}</summary>
@@ -245,6 +293,13 @@ function renderSetup(form) {
     <div class="startbar"><p class="notice" id="setup-notice" role="alert"></p>
       <button type="button" class="btn primary big" data-act="start" ${problem ? "disabled" : ""}>${ico("play")} Spiel starten</button>
       <p class="dim center" id="setup-problem">${esc(problem)}</p></div></div>`);
+  if (measurement) {
+    bindTargets($(".targets", view));
+    for (const input of view.querySelectorAll("[data-set-start]")) {
+      const entry = entries[Number(input.dataset.setStart)];
+      if (entry.kind === "profile") suggestDartsets(input, entry.id);
+    }
+  }
   view.scrollTop = keep;
   if (focusKey) $(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   showHandicapSuggestion($("#setup-handicap"), view.querySelector("input[name=start_score]"), handicapGroups, (scores) => {
@@ -261,6 +316,7 @@ function renderSetup(form) {
 
 function setupProblem(mode, setup) {
   const problem = lineupProblem(setup.entries, mode, setup.teams) || (setup.teams ? teamNameProblem(setup.entries, setup.teamNames) : "");
+  if (mode.form_id === MEASUREMENT) return targetProblem(setup.values) || problem;
   if (problem || mode.form_id !== "x01") return problem;
   const scores = setup.teams ? setup.entries.map((e) => setup.values.teamStartScores?.[e.team ?? 0])
     : setup.entries.map((e) => e.startScore);
@@ -317,7 +373,7 @@ async function applyCameraBullOff(state) {
   const body = { ...matchBody(mode, setup.values, entries, setup.teams, setup.teamNames), match_id: setup.targetId,
     bull_off_result: { match_id: state.match_id, revision: state.revision } };
   let message = "";
-  const ok = await createMatch(body, (t) => { message = t; }, { created: () => {
+  const ok = await createMatch(body, (t) => { message = t; }, { measurements: mode.form_id === MEASUREMENT ? entries : null, created: () => {
     storage.set(CAMERA_BULL_KEY, null);
     const kept = setupFor(mode);
     kept.entries = entries; // Setup merkt sich die ermittelte Reihenfolge
@@ -348,6 +404,10 @@ function setupAction(act, node) {
     saveSetup(mode, setup);
     return replaceHash(routeHash("setup", target.form_id));
   }
+  if (act === "target-prefs" && mode.form_id === MEASUREMENT) {
+    const prefs = S.profiles.get(node.dataset.id)?.prefs;
+    if (prefs?.rules_version === mode.rules_version) Object.assign(setup.values, valuesFromConfig(mode, prefs));
+  }
   if (act === "opt") setup.values[node.dataset.name] = JSON.parse(node.dataset.val);
   if (act === "step") {
     const field = mode.fields.find((f) => f.name === node.dataset.name);
@@ -367,7 +427,8 @@ function setupAction(act, node) {
   if (act === "start") {
     if (setupProblem(mode, setup)) return;
     saveSetup(mode, setup);
-    return createMatch(matchBody(mode, setup.values, setup.entries, setup.teams, setup.teamNames), (t) => { $("#setup-notice").textContent = t; });
+    return createMatch(matchBody(mode, setup.values, setup.entries, setup.teams, setup.teamNames),
+      (t) => { $("#setup-notice").textContent = t; }, { measurements: mode.form_id === MEASUREMENT ? setup.entries : null });
   }
   if (act === "bull") return runBullOff(mode, setup);
   saveSetup(mode, setup);
@@ -390,22 +451,30 @@ async function renderWin(id) {
   const state = st.data;
   milestones.observe(state);
   const bull = bullOffView(state);
-  if (bull) { renderBullResult(id, state, bull, tournamentId); return; }
+  if (bull) { renderBullResult(id, state, bull, tournamentId, stats.data); return; }
   const w = winSummary(state, stats.data);
   const mode = modeByVersion(state.rules_version);
   const x01 = state.rules_version === "x01-v1";
+  const ruleSummary = x01 ? handicapRuleSummary(Object.keys(state.scores),
+    ({ wire }, name) => Object.hasOwn(state[wire] ?? {}, name) ? state[wire][name] : undefined) : "";
   const kpis = x01 && w.winner ? `<div class="kpis"><div class="kpi"><b>${de1(w.average)}</b><span>3-Dart-Average</span></div>
       <div class="kpi"><b>${w.highest ?? "–"}</b><span>Höchste Aufnahme</span></div>
       <div class="kpi"><b>${percent(w.doubleRate)}</b><span>Checkout-Quote${w.doubleAttempts ? ` (${w.doubleHits}/${w.doubleAttempts})` : ""}</span></div>
       <div class="kpi"><b>${w.darts ?? "–"}</b><span>Darts</span></div></div>` : "";
   const ended = state.status === "BEENDET";
   const aborted = state.status === "ABGEBROCHEN";
+  const measurement = mode?.form_id === MEASUREMENT && (ended || aborted);
+  const spreadData = measurement ? await api("GET", `/api/matches/${encodeURIComponent(id)}/spread`) : null;
+  const measured = spreadData?.data?.players ?? [];
+  if (S.route.page !== "sieg" || S.route.id !== id) return;
   const cooperative = state.presentation?.cooperative;
   const battleship = state.presentation?.battleship;
-  const title = aborted ? "Spiel abgebrochen" : !ended ? "Spiel läuft noch" : cooperative?.outcome ?? (w.draw ? "Unentschieden" : w.winner);
+  const drawLabel = state.presentation?.draw_label ?? "Unentschieden";
+  const title = aborted ? "Spiel abgebrochen" : !ended ? "Spiel läuft noch" : cooperative?.outcome ?? (w.draw ? drawLabel : w.winner);
   setHTML(view, `<section class="win" aria-labelledby="wn" data-match="${esc(id)}">${ended && !w.draw ? `<div class="check">${ico("check")}</div><div class="kicker">Gewinner</div>` : ""}
     <h1 class="name" id="wn" tabindex="-1">${esc(title ?? "")}</h1>
     ${x01 && w.checkout.length && w.winner ? `<p class="co">Checkout ${w.checkoutPoints ?? ""} · ${esc(w.checkout.join(" · "))}</p>` : ""}
+    ${ruleSummary ? `<p class="dim">${esc(ruleSummary)}</p>` : ""}
     ${ended ? `<p class="dim duration" id="win-duration">${esc(timingView(stats.data?.timing)?.summary ?? "")}</p>` : ""}
     ${kpis}
     ${x01 ? `<p class="others">${w.others.map((o) => `${esc(o.name)}: noch ${esc(o.score)}`).join(" · ")}</p>`
@@ -415,18 +484,25 @@ async function renderWin(id) {
     ${battleship?.darts_to_sink ? `<p class="co">Flotte in ${esc(battleship.darts_to_sink)} Darts versenkt</p>` : ""}
     ${battleship ? battleshipLegend(battleship.fleets) + battleshipBoards(battleship.fleets) : ""}
     ${resultCorrection(state)}
+    ${measurement ? spreadLinks(id, Object.fromEntries(measured.map(p => [p.name, p.profile_id]))) : ""}
+    ${measurement && !measured.length ? '<p class="notice">Dartsets konnten nicht geladen werden. Bitte Seite neu laden.</p>' : ""}
+    ${measured.map((p, i) => dartsetEditor(id, p.name, p.dartset, i)).join("")}
     <div class="acts">${backButton()}${!ended && !aborted ? `<a class="btn primary big" href="${routeHash("spiel", id)}">Zum Spiel</a>` : ""}
       ${ended && tour.code === 200 && !tournamentId ? `<button type="button" class="btn primary big" data-act="rematch">${ico("repeat")} Revanche</button>` : ""}
       ${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnierbaum</a>` : ""}
       <a class="btn big" href="#/start">Neues Spiel</a></div>
     <p class="notice" id="win-notice" role="alert"></p>
-    ${ended ? endStatsMarkup(stats.data) : ""}
+    ${ended || aborted ? endStatsMarkup(stats.data) : ""}
     <p class="dim downloads">Herunterladen: <a href="/api/matches/${encodeURIComponent(id)}/report" download>Spielbericht (JSON)</a> · <a href="/api/matches/${encodeURIComponent(id)}/stats.csv" download>Statistik (CSV)</a></p></section>`);
+  if (measurement) {
+    bindDartsets(view);
+    view.querySelectorAll(".dartset input").forEach((input, i) => suggestDartsets(input, measured[i].profile_id));
+  }
   $("#wn").focus({ preventScroll: true });
 }
 
 // Ausbullen (bull-off-v1) hat keinen Sieger und keine Punkte: Ergebnisseite zeigt die Rangfolge mit Abstand.
-function renderBullResult(id, state, bull, tournamentId) {
+function renderBullResult(id, state, bull, tournamentId, stats) {
   const aborted = state.status === "ABGEBROCHEN";
   const title = aborted ? "Ausbullen abgebrochen" : "Ausbullen";
   const items = bull.ranking.length ? `<ol class="bull-order" id="bull-result">${bull.ranking.map((r) => `<li value="${r.rank}">${esc(r.text)}${r.tie ? " (Gleichstand)" : ""}</li>`).join("")}</ol>`
@@ -436,7 +512,8 @@ function renderBullResult(id, state, bull, tournamentId) {
     <p class="dim">${tournamentId ? "Die Reihenfolge entscheidet den Gleichstand in der Gruppe."
       : "Das Ausbullen legt nur die Startreihenfolge fest. Es zählt nicht als Spiel."}</p>
     <div class="acts">${backButton()}${tournamentId ? `<a class="btn primary big" href="${routeHash("turnier", tournamentId)}" data-act-link="turnier">Zum Turnier</a>`
-      : '<a class="btn primary big" href="#/start">Neues Spiel</a>'}</div></section>`);
+      : '<a class="btn primary big" href="#/start">Neues Spiel</a>'}</div>
+    ${endStatsMarkup(stats)}</section>`);
   $("#wn").focus({ preventScroll: true });
 }
 
@@ -452,6 +529,7 @@ function finalTable(state, mode) {
 
 /* Router ------------------------------------------------------------------------------------------------------ */
 function route() {
+  spread.leave();
   selftest.stop();
   game.leave();
   system.leave();
@@ -464,7 +542,7 @@ function route() {
   const { page, id, sub } = S.route;
   const active = S.route;
   document.title = { start: "LocalDarts", setup: "Spiel einrichten · LocalDarts", spiel: "Spiel · LocalDarts", sieg: "Ergebnis · LocalDarts",
-    profile: "Profile · LocalDarts", system: "System · LocalDarts", turnier: "Turnier · LocalDarts" }[page];
+    profile: "Profile · LocalDarts", streuung: "Streuung · LocalDarts", system: "System · LocalDarts", turnier: "Turnier · LocalDarts" }[page];
   const done = (p) => Promise.resolve(p).then(() => {
     if (S.route === active && page !== "spiel" && page !== "sieg") $("h1", view)?.focus({ preventScroll: true });
   });
@@ -473,6 +551,7 @@ function route() {
     .then(() => { if (S.route === active) renderSetup(id); }));
   if (page === "spiel") return loadModes().then(() => { if (S.route === active) game.enter(id, sub); });
   if (page === "sieg") return done(renderWin(id));
+  if (page === "streuung") return done(spread.enter(id, sub));
   if (page === "profile") return done(renderProfiles(view, id, sub, { loadModes }));
   if (page === "system") return done(system.render(id, sub));
   if (page === "turnier") {
@@ -548,6 +627,10 @@ document.addEventListener("click", async (event) => {
   if (!node || node.disabled || !view.contains(node)) return;
   const act = node.dataset.act;
   if (act === "back") return goBack();
+  if (S.route.page === "start" && act === "feedback") {
+    node.focus();
+    return openFeedback(routeHash("start"));
+  }
   if (S.route.page === "start" && act === "resume") return resumeMatch(node.dataset.id);
   if (S.route.page === "setup") return setupAction(act, node);
   if (S.route.page === "turnier") return tournaments.action(act, node);
@@ -587,16 +670,25 @@ document.addEventListener("input", (event) => {
   const mode = modeByForm(S.route.id);
   const setup = mode && setupFor(mode);
   if (!setup) return;
-  if (node.dataset.guest !== undefined) {
+  if (node.dataset.setStart !== undefined) {
+    setup.entries[Number(node.dataset.setStart)].dartset = node.value;
+  } else if (node.dataset.guest !== undefined) {
     const index = Number(node.dataset.guest);
     const entry = setup.entries[index];
     entry.name = node.value;
-    if (!setup.teams) updateHandicapLabel(index + 1, entryLabel(entry, S.profiles));
+    const setInput = $(`[data-set-start="${index}"]`, view);
+    if (setInput) $("span", setInput.closest("label")).textContent = `Dartset · ${entryLabel(entry, S.profiles)}`;
+    if (!setup.teams) renameHandicapRow(index + 1, entryLabel(entry, S.profiles));
   } else if (node.dataset.handicapSlot !== undefined) {
     const index = Number(node.dataset.handicapSlot) - 1;
     const value = node.validity.badInput ? "?" : node.value;
     if (setup.teams) (setup.values.teamStartScores ??= {})[index] = value;
     else setup.entries[index].startScore = value;
+  } else if (node.dataset.handicapRule) {
+    const index = Number(node.dataset.ruleSlot) - 1;
+    const { player, team } = HANDICAP_RULES.find(({ field }) => field === node.dataset.handicapRule);
+    if (setup.teams) (setup.values[team] ??= {})[index] = node.value;
+    else setup.entries[index][player] = node.value;
   } else if (node.dataset.field) {
     setup.values[node.dataset.field] = node.value;
     if (node.dataset.field === "start_score") {
@@ -611,7 +703,7 @@ document.addEventListener("input", (event) => {
     setup.teamNames[index] = node.value;
     const name = teamName(setup.teamNames, index);
     document.querySelectorAll(`select[data-team] option[value="${index}"]`).forEach((o) => { o.textContent = name; });
-    updateHandicapLabel(index + 1, name);
+    renameHandicapRow(index + 1, name);
   } else return;
   saveSetup(mode, setup);
   const problem = setupProblem(mode, setup);

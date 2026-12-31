@@ -19,7 +19,8 @@ from localdarts.game import (
     parse_segment,
 )
 from localdarts.game.config import (
-    BOT_LEVELS, MAX_GHOST_LEGS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_SIZE, lineup_limit, validate_start_scores,
+    BOT_LEVELS, MAX_GHOST_LEGS, MAX_PLAYERS, MAX_TEAMS, MAX_TEAM_SIZE, X01_RULE_OVERRIDES,
+    lineup_limit, validate_rule_overrides, validate_start_scores,
 )
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.profile_fields import DEFAULT_AVATAR, validate_profile_id
@@ -66,6 +67,19 @@ def _guest_name(name: str, slot: int) -> str:
 
 class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False, frozen=True)
+
+
+class Dartset(_Body):
+    player: Player
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def trimmed_name(cls, value):
+        name = value.strip()
+        if len(name) > 40 or not name.isprintable():
+            raise ValueError("Ungültiges Dartset")
+        return name
 
 
 class DiagnosticCaptureSetting(_Body):
@@ -173,6 +187,8 @@ class NewMatch(_Body):
     lineup: Annotated[list[LineupSlot], Field(min_length=1, max_length=MAX_PLAYERS)] | None = None
     teams: Annotated[list[NewTeam], Field(min_length=2, max_length=MAX_TEAMS)] | None = None
     start_scores: Annotated[list[int], Field(max_length=MAX_PLAYERS)] | None = None
+    in_rules: Annotated[list[str], Field(max_length=MAX_PLAYERS)] | None = None
+    out_rules: Annotated[list[str], Field(max_length=MAX_PLAYERS)] | None = None
     use_profile_prefs: bool = False
     replace_match_ids: list[Id] = Field(default_factory=list)
     bull_off_result: BullOffResult | None = None
@@ -199,9 +215,12 @@ class NewMatch(_Body):
                 raise ValueError(f"Höchstens {limit} Spieler in diesem Modus")
         elif any(ref not in refs for team in self.teams for ref in team.players):
             raise ValueError("Team enthält unbekannte Spieler oder Plätze")
+        count = len(refs) if self.teams is None else len(self.teams)
         if "start_scores" in self.model_fields_set:
-            validate_start_scores(self.rules_version, self.start_scores,
-                                  len(refs) if self.teams is None else len(self.teams))
+            validate_start_scores(self.rules_version, self.start_scores, count)
+        for name, field in X01_RULE_OVERRIDES.items():
+            if name in self.model_fields_set:
+                validate_rule_overrides(self.rules_version, field, getattr(self, name), count)
         return self
 
     @field_validator("profiles")
@@ -234,8 +253,9 @@ class NewMatch(_Body):
 
     def rule_data(self) -> dict:
         data = {"rules_version": self.rules_version, **(self.model_extra or {})}
-        if self.start_scores is not None:
-            data["start_scores"] = self.start_scores
+        for name in ("start_scores", *X01_RULE_OVERRIDES):
+            if (value := getattr(self, name)) is not None:
+                data[name] = value
         return data
 
 

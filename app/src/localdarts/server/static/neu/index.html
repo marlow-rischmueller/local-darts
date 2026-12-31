@@ -17,5 +17,22 @@
   <div id="dlg-body"></div>
   <div class="acts"><button type="button" class="btn" id="dlg-no">Abbrechen</button><button type="button" class="btn primary" id="dlg-ok">OK</button></div>
 </dialog>
+<dialog id="feedback-dialog" aria-labelledby="feedback-title">
+  <h2 id="feedback-title">Feedback</h2>
+  <form>
+    <label for="feedback-kind">Art</label>
+    <select class="input" id="feedback-kind">
+      <option value="wunsch" selected>Wunsch</option>
+      <option value="fehler">Fehler</option>
+    </select>
+    <label for="feedback-text">Text</label>
+    <textarea class="input" id="feedback-text" rows="4" autofocus></textarea>
+    <p id="feedback-error" role="alert"></p>
+    <div class="acts">
+      <button type="button" class="btn" id="feedback-cancel">Abbrechen</button>
+      <button type="submit" class="btn primary" id="feedback-send">Senden</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

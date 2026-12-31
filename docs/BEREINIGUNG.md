@@ -163,3 +163,14 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
   Korrektur E-155, nur erzwungen löschbar).
 - 12.12. HW4-N 9: Worktree hw4n9 und Branch `feature/hw4n9-aufbewahrung` nach Merge `a4d560f` entfernt.
 - 12.12. HW4-N 10: Worktree hw4n10 und Branch `feature/hw4n10-turnier-ui` nach Merge entfernt.
+- 17.12.2026 (E1–E4): Branches `feature/e1-feedback`, `feature/e3-kennzahlen`, `feature/e2-inout` nach Merge gelöscht; Worktrees e1, e3 entfernt
+  (venv-Junctions vorher gelöst), e2 abgemeldet, Ordner `.local/worktrees/e2` blieb (Permission denied, wie hw4c/hw4d) – nicht ohne Bedarf löschen.
+
+## 28.12.2026 – Streuung vermessen (E-164)
+- Paket 2a: Branch `feature/streuung-modus` gemergt und entfernt, Worktree `.local/worktrees/st2a` entfernt.
+- Paket 2b: Branch `feature/streuung-einrichtung` gemergt und entfernt; Worktree `st2b` abgemeldet (`git worktree remove --force`, Stand war
+  vollständig gemergt). Rest: Codex-Sandbox-Cache `.local/worktrees/st2b/app/.pytest_cache` ohne Zugriffsrecht (Löschen nur per Admin, E-148).
+- Paket 3: Branch `feature/streuung-rechnung` gemergt und entfernt, Worktree `st3` entfernt.
+- Paket 4: Branch `feature/streuung-ansicht` gemergt und entfernt, Worktree `st4` abgemeldet (vollständig gemergt; ggf. Sandbox-Cache-Rest wie oben).
+
+- 31.12.2026: Worktree `.local/worktrees/hw5n` und Branch `feature/hw5n` (99662ea, gemergt in f2adc90) entfernt.

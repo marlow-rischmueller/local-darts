@@ -32,8 +32,9 @@ export function timingView(timing) {
 
 /* Je Spieler Punkte mit Lage (y gespiegelt) und Anzahl Darts ohne Lage; Spieler ohne Heatmap-Eintrag entfallen. */
 export function heatmapView(stats) {
-  if (!stats?.heatmap || !Array.isArray(stats.players)) return [];
-  return stats.players.filter((name) => stats.heatmap[name]).map((name) => {
+  if (!stats?.heatmap || typeof stats.heatmap !== "object") return [];
+  const players = stats.players?.length ? stats.players : Object.keys(stats.heatmap);
+  return players.filter((name) => stats.heatmap[name]).map((name) => {
     const entry = stats.heatmap[name];
     const dots = (entry.points ?? []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => ({ x: p.x, y: -p.y }));
     return { name, dots, withoutPosition: entry.without_position ?? 0 };

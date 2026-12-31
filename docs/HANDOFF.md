@@ -3,6 +3,42 @@
 Nur der Manager ändert diese Datei. Kompakt halten (≤ ~120 Zeilen); Abgeschlossenes ins Archiv.
 Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDOFF-2026-11-07-bis-2026-11-22.md`.
 
+## Aktueller Stand (2026-12-31) – Streuung N4/N6/N7/N8 integriert, volle Suite läuft
+- Gemergt auf `feature/mvp-auto-x01`: Auswahl/Dartset/Heatmap/Abwechseln (2 Codex-Reviews + Manager-Fix) und neue Seite N4
+  (Manager-Diff, Sichtung mit DB-Kopie). Entwurf 4 vom Nutzer abgenommen. Ideen: `docs/IDEEN.md` (unverbindlich).
+- Nächstes: `tools\Test-Suite.ps1 -Bereich alle -Ausgabe .local\verify-streu` → grün: `main` mergen + Push (vom Nutzer
+  am 30.12. freigegeben) → Worktree `streu` entfernen (BEREINIGUNG).
+- Offen ohne Auftrag: N5-Folge (Erkennung bei verschmolzenen Darts), Frage S16→S8, Sichtbarkeit N2/N3 am TV.
+
+## Aktueller Stand (2026-12-30 abends) – HW5 bestanden, Nachbesserungen HW5-N laufen
+- HW5 18/18 OK (AKTUELLE_HARDWARE, STATUS). Plan freigegeben (E-165): N5 Analyse (nur messen) → N1–N3 per Codex (Worktree
+  `.local/worktrees/hw5n`) → N4 Entwurf an Nutzer, erst nach Freigabe bauen → volle Suite → Fast-Forward `main` + Push
+  (Nutzer: erst nach Nachbesserung). Server/Firefox regulär beendet.
+- N5 fertig (`analysen/hw5-erkennung.md`). Korrektur zum Plan: die Feld-10-Fälle waren vom 14.12., nicht vom 30.12.
+- N1–N3 integriert (Merge `feature/hw5n`; Node 681, Python 960 laut Codex `.local/ext/hw5n-impl-1-bericht.md`, Manager-Diff;
+  SIMULIERT, TV-Wahrnehmbarkeit offen). N4-Entwurf `.local/hw5/entwurf/streuung-entwurf.html` wartet auf Freigabe;
+  danach Bau, volle Suite, `main` + Push; Worktree `hw5n` dann entfernen.
+
+## Stand 2026-12-30 – HW5 vorbereitet (Manager Sonnet 5.6)
+- **HW5** = E1/E2 + „Streuung vermessen“ in einer Sitzung (~50 min): `docs/pakete/HW5-testsitzung.md`, Checkliste
+  `.local/hw5/checkliste.html` (18 Punkte, Erzeuger `build.py`). Ersetzt beide Einzelblätter. Plan vom Nutzer freigegeben.
+- Ohne Hardware geprüft: Sicherung `LocalDartsData\snapshots\live501-app-vor-hw5-2026-12-30` + `.sha256` (integrity ok, Original
+  unverändert), Kalibrierung `2026-12-12_184346` 40/40 SHA256, Startplan mit `--keep-captures`, Port frei, 3 USB-Kameras erkannt.
+  Gezielte Tests (SIMULIERT, `.local/verify-hw5/`): Streuung/Feedback/In-Out 183 grün inkl. Firefox, Node 679/0.
+- **Nur auf „HW5 bereit“:** `tools\Start-Live501.ps1 -Live -Hardwaretest -OpenBrowser`, neuen Aufnahmeordner auf `AUFBEWAHREN` prüfen.
+
+## Stand 2026-12-29
+- E-164 Modus „Streuung vermessen“ (Vorschau, mit Profil und Zielkarte) abgeschlossen: Pakete 1–5, lokal auf `feature/mvp-auto-x01`
+  (`a39ac1f`). Nicht in `main`, kein Push. Details unten: „Session 28.12.2026“.
+- Tests (SIMULIERT/REPLAY): Vision 4990/0, Node 679/0, App 173 Dateien (3926); 8 lastbedingt rote Dateien bei freier CPU
+  einzeln grün (92 Tests, `.local/verify-streuung-app2/calm-*.txt`). Review des Modus: FREIGABE.
+- Worktrees: registriert nur `.local/worktrees/pk18a` (geparkt, +7 Commits). Ordnerreste `st2b`, `st4` mit gesperrtem
+  `.pytest_cache` (nur per Admin löschbar, E-148).
+- Hintergrundaufgaben: keine eigenen. Uncommittet: nur die zwei unversionierten Nutzerdateien im Projektstamm.
+- Offene Nutzerpunkte: Boardtest `docs/pakete/streuung-boardtest.md` (NOT_RUN); Merge nach `main`/Push nur mit Freigabe –
+  **der nächste Push macht den übernommenen Dartlabor-Code im öffentlichen Repo sichtbar**.
+**Nächster Schritt:** Nutzer macht den Boardtest „Streuung vermessen“; Manager wartet auf Ergebnis (kein Hardwarestart ohne Bereitschaftsmeldung).
+
 ## Stand 22.11.2026 – Bereinigung und Fertigstellung (E-66), Manager Opus 5.5
 - Branch `feature/mvp-auto-x01`; Plan `docs/PLAN.md`; Pakete `docs/TASKS.md`.
 - Erledigt: E-66 (Nutzerfreigabe), E-67 (Kalibrierung nach `%USERPROFILE%\LocalDartsData\calibration\2026-11-06_abend`,
@@ -859,3 +895,48 @@ Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDO
   1 Turnier-Setup ohne vorausgewählte Spielphase, 2 Turnier ausblenden/ausgeblendete ansehen/wieder einblenden, 3 Turnierspiel
   mit Würfen (Erkennung, Turnierbaum fortgeschrieben). Server per TaskStop beendet (`/api/shutdown` von außen 403), keine Live-Prozesse.
   HW4-N 10 war schon auf `origin/main` (`937d4ad`); diese Doku gepusht.
+  Nachtrag Nutzer 14.12.: 2 Darts korrigiert, beide am Draht von Feld 10 (einmal Grenze zu 6, einmal zu 15); 1 Bull-Treffer
+  korrekt erkannt. Grenzfälle 10/6 und 10/15 für spätere Erkennungsauswertung vormerken.
+- 17.12. Nutzer (E-161): E1–E4 eigenständig, danach Stopp mit Bericht + vorbereitetem Hardwaretest (Ausführung später durch Nutzer).
+  E0 Doku `1129774`. E1 Codex Sol medium im Worktree `.local/worktrees/e1` (`feature/e1-feedback`, venv-Junction), Auftrag
+  `.local/prompts/e1-impl-1.md`, Log `.local/ext/e1-impl-1.log`.
+- 17.12. E1 gemergt `ab4847a` (Codex `01a28500…`, Manager-Diff: Revanche-ID `rematch.<hash>` wurde vom Kontextmuster abgelehnt → Fix `e378457`
+  + Test). Tests: Feedback/Server/Static 203, Firefox feedback+neu+neu2+viewport 53/2 Skip (pointer: coarse), Node 664. Worktree e1 entfernt.
+  E4 ohne Code (E-162). E3 Codex Sol medium läuft (Worktree e3, `.local/ext/e3-impl-1.log`); danach E2 (Sol high, kritisch).
+- 17.12. E3 gemergt `f35a4ed` (Codex `01a28508…` 59k; Manager-Fix `991b5d5`: Live-DB hatte nach TaskStop 14.12. 2 MB WAL → Kopie mitlesen
+  statt abbrechen). Echtlauf nur lesend (SHA DB+WAL vor/nach gleich), Berichte `.local/e3/`, Analyse `docs/analysen/erkennung-kennzahlen-2026-12.md`.
+  E2 Codex Sol high läuft (Worktree e2, `feature/e2-inout`, Log `.local/ext/e2-impl-1.log`); danach Review Sol high frische Session.
+- 17.12. E2 gemergt `f1364a0` (Codex Impl `01a2850d` Sol high 146k; Review `01a28518` Sol high 91k NACHBESSERN, 2 vorbestehende Statistikbefunde
+  → E-163, Folgepaket E5). Boardtest-Checkliste `docs/pakete/E-boardtest.md` (Feedback + In/Out, ~20 min, Termin durch Nutzer).
+  Volle Suite je Datei (`.local/verify-e1e4/`, Code `9871e96`, 18:48–20:22): Vision 4990/0 rot/11 Skip, App 3840/0 rot/7 Skip, Node 666/0.
+  **E1–E4 abgeschlossen, Stopp (E-161).** Offen: Boardtest `docs/pakete/E-boardtest.md` (Nutzer), danach Merge `main` nur mit Freigabe; E5 unbeauftragt.
+  Bericht `.local/berichte/e1-e4-bericht.html`.
+
+## Session 28.12.2026 – Streuung vermessen (E-164), Manager Sonnet 5.6
+- Plan (vom Nutzer freigegeben): `C:\Users\Darts\.claude\plans\lies-den-auftrag-c-users-darts-replicated-flask-of-36e0d514-6da2-4d8b-8660-ef280a926765.md`;
+  Regeln `docs/regeln/streuung-vermessen.md`. Ziel: Pakete 1, 2a, 2b, 3, 4, 5 lokal auf `feature/mvp-auto-x01`; kein Push/Merge nach `main`/Hardwarestart.
+- Paket 1 fertig (`7b4c3c4`).
+- Paket 2a läuft: Worktree `.local/worktrees/st2a` (`feature/streuung-modus`), Codex Sol high, Auftrag `.local/ext/st2a-impl-1.md`,
+  Log `st2a-impl-1.log`. Danach Review in frischer Session (Sol high), Merge, dann 2b/3/4.
+- Paket 2a fertig und gemergt (Codex Sol high; Review 1 NACHBESSERN, Review 2 FREIGABE). 397 Tests Modus + Vertrag, 60 neue grün.
+  Festlegung: keine doppelten Ziele; reine Lagekorrektur öffnet nicht neu. Paket 3 muss lagekorrigierte Darts ausschließen.
+- Als Nächstes 2b (`.local/ext/st2b-impl-1.md`, Worktree `st2b`), dann 3 (`st3-impl-1.md`, Sollwerte `.local/ext/st3-referenz/`), 4, 5.
+- Paket 2b fertig und gemergt (Codex Sol medium, 1.014 Tests grün, Manager-Diff + Screenshots). Paket 3 läuft: Worktree `st3`
+  (`feature/streuung-rechnung`), Auftrag `.local/ext/st3-impl-1.md`.
+- Paket 3 fertig und gemergt (Codex Sol medium; 378 Python/676 Node grün, Referenz gegen Dartlabor in Toleranz; SIMULIERT). Endpunkte
+  `/api/profiles/{id}/spread`, `/api/matches/{id}/spread`; Worker `static/spread/worker.js` (bestAim+Karte in Node 0,2–0,6 s).
+  Paket 4 läuft: Worktree `st4` (`feature/streuung-ansicht`), Auftrag `.local/ext/st4-impl-1.md`.
+- Paket 4 fertig und gemergt (Codex Sol medium; 679 Node, 193 pytest inkl. 10 Firefox grün; Manager-Diff + Screenshots; Karte bei 60 Darts
+  1,46 s in Firefox). Paket 5 läuft: volle Suite je Datei nach `.local/verify-streuung`, dann Boardtest-Checkliste.
+- Paket 5: volle Suite je Datei (`.local/verify-streuung/`, 28.12. 18:50–21:07, SIMULIERT/REPLAY): Vision 89 Dateien 4990/0 rot/11 Skip; Node 679/0;
+  App 173 Dateien 3926 Tests, 9 rot + 2 Fehler in 7 Dateien. Einzelwiederholung: 4 Dateien grün; rot bleiben `test_product_browser.py`
+  (Monster-Hunt auf `/alt` startet X01), `test_profile_statistics.py` (1,05 s statt < 1 s), `test_server_shutdown.py` (Zeitgrenzen).
+  Alle drei auf Basis `b92645a` ebenso rot → nicht durch E-164. CPU dabei 100 % (fremde Simulationen). Wiederholung bei freier CPU offen.
+- 28./29.12. bei freier CPU: `test_profile_statistics.py` 8/0, `test_server_shutdown.py` 20/0; Monster-Hunt-Test war ein Test-Wettlauf, behoben
+  (`cc4a05e`, 18/18 zweimal). Neuer App-Lauf `.local/verify-streuung-app2/`: erneut Last 100 % durch fremde Simulationen, 8 Dateien rot
+  (Firefox-Start > 10 s, Zeitgrenzen). Wiederholung der acht Dateien wartet auf freie CPU (`calm-*.txt` im selben Ordner).
+- Abschluss offen nur: diese Wiederholung. Boardtest `docs/pakete/streuung-boardtest.md` macht der Nutzer (NOT_RUN). **Nächster Push macht den
+  übernommenen Dartlabor-Code öffentlich.**
+- 29.12. 09:32 bei freier CPU: alle acht roten Dateien aus `.local/verify-streuung-app2/` einzeln grün (92 Tests, `calm-*.txt`).
+  Damit App je Datei ohne Fehler (im Gesamtlauf plus Wiederholung). Paket 5 und E-164 abgeschlossen.
+- Reste: `.local/worktrees/st2b` und `st4` enthalten gesperrte `.pytest_cache` (nur per Admin löschbar, E-148).
