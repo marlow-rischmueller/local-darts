@@ -3,13 +3,12 @@
 Nur der Manager ändert diese Datei. Kompakt halten (≤ ~120 Zeilen); Abgeschlossenes ins Archiv.
 Frühere Übergaben: `docs/archiv/HANDOFF-bis-2026-11-07.md`, `docs/archiv/HANDOFF-2026-11-07-bis-2026-11-22.md`.
 
-## Aktueller Stand (2026-12-30 nachts) – Plan „Streuung: Vergleich/Auswahl/Seite“ freigegeben (E-166)
-- Reihenfolge: Entwurf 4 an Nutzer → Brainstorming (`.local/ideen/runde.sh`, je Runde Terra+Luna, read-only, Kopie im Scratchpad)
-  → Codex-Bau N6/N7/N8 → nach Abnahme N4 → volle Suite → `main` + Push. Nutzerwunsch: Codex-/Brainstorming-Erkenntnisse in
-  `~/.claude/skills/agenten-praxis/codex.md` festhalten.
-- 31.12.: Brainstorming fertig (`.local/ideen/ideenbericht.html`, wartet auf Auswahl des Nutzers). Codex-Bau N6/N7/N8 läuft:
-  Worktree `.local/worktrees/streu` (`feature/streu`), Auftrag/Log/Bericht `.local/ext/streu-impl-1*` (`gpt-6.2-sol` high).
-  Danach: Diff, ein unabhängiges Codex-Review, Merge, hw5n-/streu-Worktree entfernen (BEREINIGUNG).
+## Aktueller Stand (2026-12-31) – Streuung N4/N6/N7/N8 integriert, volle Suite läuft
+- Gemergt auf `feature/mvp-auto-x01`: Auswahl/Dartset/Heatmap/Abwechseln (2 Codex-Reviews + Manager-Fix) und neue Seite N4
+  (Manager-Diff, Sichtung mit DB-Kopie). Entwurf 4 vom Nutzer abgenommen. Ideen: `docs/IDEEN.md` (unverbindlich).
+- Nächstes: `tools\Test-Suite.ps1 -Bereich alle -Ausgabe .local\verify-streu` → grün: `main` mergen + Push (vom Nutzer
+  am 30.12. freigegeben) → Worktree `streu` entfernen (BEREINIGUNG).
+- Offen ohne Auftrag: N5-Folge (Erkennung bei verschmolzenen Darts), Frage S16→S8, Sichtbarkeit N2/N3 am TV.
 
 ## Aktueller Stand (2026-12-30 abends) – HW5 bestanden, Nachbesserungen HW5-N laufen
 - HW5 18/18 OK (AKTUELLE_HARDWARE, STATUS). Plan freigegeben (E-165): N5 Analyse (nur messen) → N1–N3 per Codex (Worktree
