@@ -41,7 +41,7 @@ def test_normalization_and_geometry_in_board_mm():
 def test_visit_schedule_even_with_empty_and_partial_visits(players):
     from localdarts.game.modes.streuung import target_of
 
-    cfg = config(players, targets="T20,Bull,P(-12;45)", darts_per_target=6)
+    cfg = config(players, targets="T20,Bull,P(-12;45)", darts_per_target=6, alternate_targets=0)
     game = GameDriver(cfg)
     for index, player in enumerate(players * 6):
         goal = ("T20", "Bull", "P(-12;45)")[index // (2 * len(players))]
@@ -61,6 +61,44 @@ def test_visit_schedule_even_with_empty_and_partial_visits(players):
     assert game.view.presentation["draw_label"] == "Vermessung abgeschlossen"
     assert game.view.presentation["restart_label"] == "Neue Vermessung"
     assert game.view.scores == {name: 3 if name == "A" else 0 for name in players}
+
+
+def test_old_event_log_is_blockwise():
+    from localdarts.game.events import Event
+
+    game = GameDriver(config(targets="T20,Bull", darts_per_target=6, alternate_targets=0))
+    for goal in ("T20", "Bull", "Bull"):
+        game.play("S2")
+        game.advance()
+        raw = [event.to_dict() for event in game.match.events]
+        raw[0]["data"].pop("alternate_targets")
+        replay = Match.replay([Event.from_dict(row) for row in raw])
+        assert replay.state() == game.view
+        assert replay.state().presentation["goal"] == goal
+
+
+def test_alternate_after_round_and_edit_across_targets():
+    game = GameDriver(config(("A", "B"), targets="T20,Bull", darts_per_target=6))
+    for index, goal in enumerate(("T20", "Bull", "T20", "Bull")):
+        for player in ("A", "B"):
+            assert game.view.current_player == player
+            assert game.view.presentation["goal"] == goal
+            assert game.view.presentation["progress"].endswith(f"Aufnahme {index // 2 + 1} von 2")
+            dart = game.play("MISS")
+            if not index:
+                first = dart
+            game.advance()
+    assert game.view.status is MatchStatus.BEENDET
+    assert game.correct(first.dart_id, "T20").status == "ACCEPTED"
+    assert game.view.presentation["goal"] == "Bull"
+    assert Match.replay(game.match.events).state() == game.view
+    for edit in (RemoveDart, RestoreDart):
+        assert game.send(edit(game.new_id(), game._tick(), dart.dart_id, game.view.revision)).status == "ACCEPTED"
+        assert game.view.presentation["goal"] == "Bull"
+        assert Match.replay(game.match.events).state() == game.view
+    game.advance()
+    assert game.view.status is MatchStatus.BEENDET
+    assert game.view.scores == {"A": 4, "B": 4}
 
 
 def test_correction_removal_restore_and_reopening_keep_counts_and_goal():
@@ -147,7 +185,7 @@ def test_api_profile_start_stats_csv_and_rematch(client):
     assert (spec["name"], spec["form_id"], spec["status"]) == ("Streuung vermessen", "streuung-vermessen", "vorschau")
     assert (spec["max_players"], spec["teams"], spec["bots"]) == (4, False, False)
     assert {field["name"]: field["default"] for field in spec["fields"]} == {
-        "targets": "T20, D16, Bull", "darts_per_target": 30,
+        "targets": "T20, D16, Bull", "darts_per_target": 30, "alternate_targets": 1,
     }
     prefs = {"rules_version": MODE, "targets": "p(12;-45),bull", "darts_per_target": 3}
     profile = client.post("/api/profiles", headers=SAME, json={"name": "Anna", "prefs": prefs})

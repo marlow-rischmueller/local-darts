@@ -71,12 +71,21 @@ def _visits_per_target(config: MatchConfig) -> int:
     return config.darts_per_target // SLOTS_PER_VISIT * len(config.players)
 
 
+def _progress(config: MatchConfig, visit_index: int, target_count: int) -> tuple[int, int]:
+    round_index = visit_index // len(config.players)
+    if config.alternate_targets:
+        cycle, target = divmod(round_index, target_count)
+        return target, cycle
+    return divmod(round_index, config.darts_per_target // SLOTS_PER_VISIT)
+
+
 def target_of(config: MatchConfig, visit_index: int) -> Target:
     """Nullbasierter Index über alle Spieler, einschließlich leerer Aufnahmen."""
     targets = parse_targets(config.targets)
     if type(visit_index) is not int or not 0 <= visit_index < len(targets) * _visits_per_target(config):
         raise ValueError("Aufnahme außerhalb der Vermessung")
-    return targets[visit_index // _visits_per_target(config)]
+    index, _ = _progress(config, visit_index, len(targets))
+    return targets[index]
 
 
 class StreuungRules:
@@ -119,9 +128,9 @@ class StreuungRules:
         self.turn += 1
 
     def view(self, visit: Visit, *, show_hint: bool) -> RulesView:
-        index, offset = divmod(self.turn - int(self.finished), self.visits_per_target)
+        index, cycle = _progress(self.config, self.turn - int(self.finished), len(self.targets))
         target = self.targets[index]
-        number = offset // len(self.config.players) + 1
+        number = cycle + 1
         rounds = self.config.darts_per_target // SLOTS_PER_VISIT
         return RulesView(
             scores=self.scores.copy(),
@@ -160,16 +169,18 @@ SPEC = ModeSpec(
     fields=(
         TargetListField("targets", "Ziele (1–10 Felder oder Punkte, mit Kommas getrennt)", "T20, D16, Bull"),
         DartsPerTargetField("darts_per_target", "Darts je Ziel (in Dreierschritten)", 30, minimum=3, maximum=150),
+        ConfigField("alternate_targets", "Ziele abwechseln", 1, choices=((1, "An"), (0, "Aus"))),
     ),
     teams=False, bots=False, rules=StreuungRules, statistics=match_statistics, statistics_rows=statistics_rows,
     form_id="streuung-vermessen", summary=("targets", "darts_per_target"),
     help_sections=(
         ("Ablauf", "Jeder Spieler wirft pro Ziel {darts_per_target} Darts. Nach jeder Aufnahme wechselt der Spieler. "
-                   "Erst wenn alle fertig sind, folgt das nächste Ziel."),
+                   "Mit „Ziele abwechseln“ geht es nach einer Aufnahme pro Spieler zum nächsten Ziel. "
+                   "Nach dem letzten Ziel beginnt die Liste von vorn. Ohne Wechsel spielt ihr jedes Ziel am Stück."),
         ("Ziele", "Wähle S1 bis S20, D1 bis D20, T1 bis T20, Bull oder P(x;y) in ganzen Millimetern ab der Mitte. "
                   "Positive Werte zeigen nach rechts und oben."),
         ("Abschluss", "Fehlende Darts werden nicht nachgeholt. Die Vermessung endet ohne Sieger."),
     ),
-    help_example=("Bei 6 Darts je Ziel wirft jeder erst zwei Aufnahmen auf T20 und dann zwei auf Bull.",),
+    help_example=("Bei 6 Darts je Ziel und aktivem Wechsel spielt ihr T20, Bull, T20, Bull – je eine Runde.",),
     finish_example=FinishExample(((),) * 59 + (("T20",),), winner=None),
 )

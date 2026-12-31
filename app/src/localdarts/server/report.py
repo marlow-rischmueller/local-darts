@@ -12,7 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from localdarts.game import MatchConfig, EventType
-from localdarts.game.modes.base import ModeSpec
+from localdarts.game.modes.base import ModeSpec, add_heat_dart, counted_darts
 from localdarts.game.modes.registry import DEFAULT_MODE, mode_for
 from localdarts.game.events import thaw
 from localdarts.game.state import GameState
@@ -33,7 +33,14 @@ def _game_from_events(events) -> GameState:
 
 
 def _statistics(game, events) -> dict:
-    return {**match_statistics(game), "timing": match_timing(events)}
+    stats = {**match_statistics(game), "timing": match_timing(events)}
+    if "heatmap" not in stats:
+        heatmap = {name: {"points": [], "without_position": 0} for name in game.config.players}
+        for visit in game.visits:
+            for dart in counted_darts(visit):
+                add_heat_dart(heatmap[visit.player], dart, 1)
+        stats["heatmap"] = heatmap
+    return stats
 
 
 def camera_assignment_path(command: list[str] | None) -> Path | None:

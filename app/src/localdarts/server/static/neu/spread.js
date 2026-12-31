@@ -1,7 +1,82 @@
 /* Streuung vermessen: nur diese Seite startet den Rechenkern. */
 import { boardMarkup, segmentAt } from "../board.js";
 import { de1, PERIODS, periodParam, routeHash } from "./model.js";
-import { $, api, esc, head, setHTML } from "./ui.js";
+import { $, api, esc, head, setHTML, toast } from "./ui.js";
+
+export function dartsetInput(label, value, index, setup = false) {
+  const list = index == null ? "profile-sets" : `sets-${index}`;
+  return `<label class="dartset-label"><span>Dartset · ${esc(label)}</span>
+    <input class="input" placeholder="Optional" autocomplete="off" maxlength="40" list="${list}"
+      ${setup ? `data-set-start="${index}" data-focus="ds${index}"` : ""} value="${esc(value ?? "")}"></label>
+    ${index == null ? "" : `<datalist id="${list}"></datalist>`}`;
+}
+
+export function dartsetEditor(id, player, name, index) {
+  return `<form class="dartset" data-id="${esc(id)}" data-player="${esc(player)}">
+    ${dartsetInput(player, name, index)}<button class="btn" type="submit">Speichern</button>
+    <output></output></form>`;
+}
+
+function addSuggestions(list, names) {
+  const choices = new Set([...names, ...Array.from(list.options, option => option.value)].filter(Boolean));
+  setHTML(list, [...choices].map(name => `<option value="${esc(name)}"></option>`).join(""));
+}
+
+export async function suggestDartsets(input, pid) {
+  if (!pid) return;
+  const response = await api("GET", `/api/profiles/${encodeURIComponent(pid)}/dartsets`);
+  if (input.isConnected && response.code === 200) {
+    addSuggestions(input.list, response.data.names);
+  }
+}
+
+// Eine vor dem Speichern gestartete Abfrage kennt den alten Namen; sie wird dann neu geladen.
+let writes = 0;
+const writeSet = async (id, player, name) => {
+  const response = await api("POST", `/api/matches/${encodeURIComponent(id)}/dartset`, { player, name });
+  writes += 1;
+  return response;
+};
+
+export function bindDartsets(root) {
+  for (const form of root.querySelectorAll(".dartset")) {
+    const input = $("input", form);
+    const output = $("output", form);
+    input.oninput = () => { output.textContent = ""; };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const button = $("button", form);
+      if (button.disabled) return;
+      button.disabled = input.disabled = true;
+      output.textContent = "Speichere …";
+      const response = await writeSet(form.dataset.id, form.dataset.player, input.value);
+      button.disabled = input.disabled = false;
+      if (response.code === 200) {
+        if (input.isConnected) addSuggestions(input.list, [response.data.name, input.defaultValue]);
+        input.value = response.data.name;
+        input.defaultValue = input.value;
+        output.textContent = input.value ? "Gespeichert" : "Dartset entfernt";
+      } else {
+        output.textContent = response.code === 422 ? "Bitte höchstens 40 druckbare Zeichen eingeben."
+          : "Speichern fehlgeschlagen. Bitte erneut versuchen.";
+      }
+    };
+  }
+}
+
+export async function saveStartSets(id, entries) {
+  // Erst nach erfolgreichem Spielstart verbrauchen, vor der ersten asynchronen Anfrage.
+  const names = entries.map(entry => entry.dartset?.trim());
+  for (const entry of entries) delete entry.dartset;
+  if (!names.some(Boolean)) return;
+  const config = await api("GET", `/api/matches/${encodeURIComponent(id)}/config`, undefined, 2500);
+  const saved = await Promise.all(names.map(async (name, i) => {
+    if (!name) return true;
+    const player = config.data?.players?.[i];
+    return player && (await writeSet(id, player, name)).code === 200;
+  }));
+  if (!saved.every(Boolean)) toast("Dartset konnte nicht gespeichert werden. Im Ergebnis kannst du es nachtragen.");
+}
 
 export function spreadLinks(id, profiles) {
   const links = Object.entries(profiles ?? {}).filter(([, pid]) => pid)
@@ -185,14 +260,71 @@ export function createSpread(view) {
     const path = `${profile ? "/api/profiles" : "/api/matches"}/${encodeURIComponent(key)}/spread`;
     setHTML(view, `<div class="page spread">${head("Streuung")}
       <div><h2></h2><div class="seg" role="group" aria-label="${profile ? "Zeitraum" : "Spieler"}"></div></div>
-      <div id="spread-sample"></div>
+      <div id="spread-sessions"></div><div id="spread-sample"></div>
       <div role="status"></div><div id="spread-result"></div></div>`);
     const page = $(".spread", view);
     const controls = $(".seg", page);
     const sample = $("#spread-sample", page);
+    const list = $("#spread-sessions", page);
     const status = $('[role="status"]', page);
     const result = $("#spread-result", page);
     let selected = profile ? "all" : null;
+    let selection = null;
+
+    function sessions(rows) {
+      if (!rows.length) {
+        list.textContent = "Keine Messungen im Zeitraum.";
+        return;
+      }
+      const first = !$("#spread-all", list);
+      if (first) {
+        setHTML(list, `<div class="acts"><h3>Messungen</h3><button class="btn" id="spread-all">Alle auswählen</button></div>
+          <datalist id="profile-sets"></datalist>`);
+      }
+      // Das Ergebnis und die Häkchen stammen aus derselben Antwort. Offene Eingaben bleiben je Partie erhalten.
+      const existing = new Map([...list.querySelectorAll(".measurement-row")].map(node => [
+        $("[data-session]", node).dataset.session, node,
+      ]));
+      let previous = $("#profile-sets", list);
+      for (const row of rows) {
+        let node = existing.get(row.match_id);
+        if (!node) {
+          node = document.createElement("div");
+          node.className = "measurement-row";
+          setHTML(node, `<label class="spread-session"><input type="checkbox" data-session="${esc(row.match_id)}">
+            <span></span></label>${dartsetEditor(row.match_id, row.player, row.dartset)}`);
+          bindDartsets(node);
+        }
+        existing.delete(row.match_id);
+        $("[data-session]", node).checked = !selection || selection.includes(row.match_id);
+        $(".spread-session span", node).textContent =
+          `${new Date(row.at * 1000).toLocaleString("de-DE")} · ${row.targets} · ${row.used} Darts`;
+        const input = $(".dartset input", node);
+        if (!input.disabled && input.value === input.defaultValue && input.value !== row.dartset) {
+          input.value = input.defaultValue = row.dartset;
+          $("output", node).textContent = "";
+        }
+        if (previous.nextElementSibling !== node) previous.after(node);
+        previous = node;
+      }
+      for (const obsolete of existing.values()) obsolete.remove();
+      if (first) {
+        addSuggestions($("#profile-sets", list), rows.map(row => row.dartset));
+        suggestDartsets($(".dartset input", list), key);
+      }
+      const boxes = [...list.querySelectorAll("[data-session]")];
+      $("#spread-all", list).onclick = () => {
+        selection = null;
+        boxes.forEach(box => { box.checked = true; });
+        load();
+      };
+      list.onchange = event => {
+        if (!event.target.matches("[data-session]")) return;
+        selection = boxes.filter(box => box.checked).map(box => box.dataset.session);
+        if (selection.length === boxes.length) selection = null;
+        load();
+      };
+    }
 
     function choose(options) {
       setHTML(controls, options.map(({ key, label }) => `<button type="button" data-choice="${esc(key)}"
@@ -217,6 +349,10 @@ export function createSpread(view) {
       const current = () => id === job && page.isConnected;
       sample.replaceChildren();
       result.replaceChildren();
+      if (selection?.length === 0) {
+        status.textContent = "Wähle mindestens eine Messung aus.";
+        return;
+      }
       status.textContent = "Lade Messdaten …";
       if (!key || !["profil", "spiel"].includes(kind)) {
         fail("Die Adresse der Vermessung ist unvollständig.");
@@ -225,13 +361,19 @@ export function createSpread(view) {
       const problem = await cameraProblem(get);
       if (!current()) return;
       if (problem) return fail(problem);
-      const response = await get(profile ? `${path}?${periodParam(selected)}` : path);
+      const query = new URLSearchParams(periodParam(selected));
+      selection?.forEach(mid => query.append("match_ids", mid));
+      const seen = writes;
+      const response = await get(profile ? `${path}?${query}` : path);
       if (!current()) return;
+      if (seen !== writes) return load();
       if (response.code !== 200 || !response.data) {
         return fail(response.code === 404 ? "Profil oder Vermessung nicht gefunden." : "Der Server konnte die Messdaten nicht laden.");
       }
       let data = response.data;
-      if (!profile) {
+      if (profile) {
+        sessions(data.sessions);
+      } else {
         const players = data.players;
         if (!players?.length) return fail("Für dieses Spiel fehlen die Spieler.");
         if (!players.some(p => p.name === selected)) selected = players[0].name;
@@ -281,6 +423,8 @@ export function createSpread(view) {
       const button = event.target.closest("button");
       if (!button || selected === button.dataset.choice) return;
       selected = button.dataset.choice;
+      selection = null;
+      list.replaceChildren();
       for (const item of controls.children) item.setAttribute("aria-pressed", String(item === button));
       load();
     };

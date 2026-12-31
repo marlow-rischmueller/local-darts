@@ -100,6 +100,12 @@ def test_targets_portrait(page, server):
     page.click("[data-act=add-profile]")
     labels = "document.querySelector('[data-field=targets]').value"
     assert page.js(labels) == "T20, D16, Bull"
+    assert page.js("document.querySelector('[data-field=alternate_targets]').value") == "1"
+    page.js("""(() => {
+        const input = document.querySelector('[data-set-start]');
+        input.value = 'Blau';
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+    })()""")
     assert page.js("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
     assert page.js("[...document.querySelectorAll('.targets button')].every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44)")
     screenshot(page, "ziele")
@@ -166,6 +172,12 @@ def test_targets_portrait(page, server):
     assert not page.js(f"!!{NOTICE}")
     assert not page.js("!!document.querySelector('.win .kicker')")
     screenshot(page, "abschluss")
+    assert page.js("document.querySelector('.dartset input').value") == "Blau"
+    page.js("document.querySelector('.dartset input').value = 'Rot'")
+    page.click(".dartset button")
+    page.wait("document.querySelector('.dartset output').textContent.includes('Gespeichert')", "Dartset geändert")
+    assert call(server, "GET", f"/api/matches/{mid}/spread")["players"][0]["dartset"] == "Rot"
+    assert page.js("document.querySelectorAll('#endstats .heat-dot').length") == 2
     page.click(f'a[href="#/streuung/spiel/{mid}"]')
     page.wait("document.querySelector('.spread [role=status]')?.textContent.includes('60 Darts')", "Manuelle Darts")
     assert "manuell" in page.js("document.querySelector('#spread-sample').textContent")
@@ -202,6 +214,7 @@ def test_profile_targets(page, server):
     })()""")
     page.wait("!!document.querySelector('#pref-fields .targets')", "Ziele im Profil")
     page.click("[data-edit=remove]")
+    page.js("document.querySelector('[data-pref=alternate_targets]').value='0'")
     page.click("[data-kind=point]")
     page.click('[data-arrow="ArrowRight"]')
     key(page, "Enter")
@@ -214,7 +227,67 @@ def test_profile_targets(page, server):
     page.click("[data-act=target-prefs]")
     assert page.js("document.querySelector('[data-field=targets]').value") == "D16, Bull, P(1;0)"
     assert page.js(f"document.querySelector('{DARTS}').value") == "9"
+    assert page.js("document.querySelector('[data-field=alternate_targets]').value") == "0"
     assert page.js("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
+    no_errors(page)
+
+
+@pytest.mark.parametrize("changed", ["Blau", ""])
+def test_next_measurement_after_edit(page, server, changed):
+    profiles(server, "Anna")
+    open_neu(page, server, "#/setup/streuung-vermessen")
+    page.wait("!!document.querySelector('[data-act=add-profile]')", "Aufstellung")
+    page.click("[data-act=add-profile]")
+    page.js("""(() => {
+        const input = document.querySelector('[data-set-start]');
+        input.value = 'Rot';
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+    })()""")
+    page.click("[data-act=start]")
+    page.wait("!!document.querySelector('#g-board')", "Erste Messung")
+    mid = page.js("location.hash.split('/')[2]")
+    call(server, "POST", f"/api/matches/{mid}/commands", {"type": "abort", "command_id": "ende"})
+    page.js(f"location.hash='#/sieg/{mid}'")
+    page.wait("document.querySelector('.dartset input')?.value === 'Rot'", "Dartset vom Start")
+    page.js(f"document.querySelector('.dartset input').value = '{changed}'")
+    page.click(".dartset button")
+    page.wait("document.querySelector('.dartset output').textContent.includes('Gespeichert') || "
+              "document.querySelector('.dartset output').textContent.includes('entfernt')", "Änderung bestätigt")
+    page.js("location.hash='#/setup/streuung-vermessen'")
+    page.wait("!!document.querySelector('[data-set-start]')", "Wiederverwendete Aufstellung")
+    if not changed:
+        page.cdp("Page.reload")
+        page.wait("!!document.querySelector('[data-set-start]')", "Aufstellung aus Browserspeicher")
+    value = page.js("document.querySelector('[data-set-start]').value")
+    assert value in ("", changed)
+    page.click("[data-act=start]")
+    page.wait("!!document.querySelector('#g-board')", "Nächste Messung")
+    second = page.js("location.hash.split('/')[2]")
+    assert second != mid
+    assert call(server, "GET", f"/api/matches/{second}/spread")["players"][0]["dartset"] == value
+    no_errors(page)
+
+
+def test_dartset_error_still_starts(page, server):
+    pid = profiles(server, "Anna")["Anna"]
+    call(server, "POST", "/api/matches", {"match_id": "alt", "players": ["Anna"], "profiles": {"Anna": pid},
+                                         "rules_version": "streuung-vermessen-v1"})
+    call(server, "POST", "/api/matches/alt/dartset", {"player": "Anna", "name": "Silber"})
+    call(server, "POST", "/api/matches/alt/commands", {"type": "abort", "command_id": "ende"})
+    open_neu(page, server, "#/setup/streuung-vermessen")
+    page.wait("!!document.querySelector('[data-set-start]')", "Profil vom letzten Spiel")
+    page.wait("document.querySelector('[data-set-start]').list.options[0]?.value === 'Silber'", "Vorschlag")
+    page.js("""(() => {
+        const input = document.querySelector('[data-set-start]');
+        input.value = 'Blau';
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+        const original = window.fetch;
+        window.fetch = (url, opts) => url.endsWith('/dartset') ? Promise.resolve(new Response('', {status:503}))
+          : original(url, opts);
+    })()""")
+    page.click("[data-act=start]")
+    page.wait("!!document.querySelector('#g-board')", "Start trotz Fehler")
+    page.wait("document.querySelector('#toast').textContent.includes('Dartset')", "Hinweis zum Dartset")
     no_errors(page)
 
 
@@ -245,6 +318,73 @@ def measurements(server_instance):
                 game.advance()
             store.create_match(config, game.match.events)
     return pid
+
+
+def test_new_session_during_selection(page, server, server_instance):
+    pid = measurements(server_instance)
+    open_neu(page, server, f"#/streuung/profil/{pid}")
+    sample = "document.querySelector('#spread-sample')?.textContent"
+    page.wait(f"{sample}?.startsWith('150 Darts')", "Zwei Messungen")
+    page.click('[data-session="lang"]')
+    page.wait(f"{sample}?.startsWith('60 Darts')", "Nur die kurze Messung")
+    page.js("""document.querySelector('[data-id="kurz"] input').value = 'Entwurf'""")
+    with closing(EventStore(server_instance[1] / "localdarts.db")) as store:
+        config = MatchConfig("neu", ("Anna",), profiles={"Anna": pid}, rules_version="streuung-vermessen-v1",
+                             targets="Bull", darts_per_target=3)
+        game = GameDriver(config)
+        game.arm()
+        game.play_auto("S1", position=(1, 2))
+        game.advance()
+        store.create_match(config, game.match.events)
+    page.click("#spread-all")
+    page.wait(f"{sample}?.startsWith('151 Darts')", "Alle Messungen")
+    assert page.js("[...document.querySelectorAll('[data-session]:checked')].map(e=>e.dataset.session).sort()") == [
+        "kurz", "lang", "neu"]
+    assert page.js("""document.querySelector('[data-id="kurz"] input').value""") == "Entwurf"
+    page.click('[data-session="neu"]')
+    page.wait(f"{sample}?.startsWith('150 Darts')", "Neue Messung abgewählt")
+    no_errors(page)
+
+
+def test_profile_keeps_previous_dartset_suggestions(page, server, server_instance):
+    pid = measurements(server_instance)
+    for name in ("Silber", "Rot"):
+        call(server, "POST", "/api/matches/lang/dartset", {"player": "Anna", "name": name})
+    open_neu(page, server, f"#/streuung/profil/{pid}")
+    page.wait("document.querySelector('.dartset input')?.value === 'Rot'", "Aktuelles Dartset")
+    page.wait("document.querySelector('.dartset input').list.options.length === 2", "Früherer Name")
+    page.js("document.querySelector('.dartset input').value = 'Blau'")
+    page.click(".dartset button")
+    page.wait("document.querySelector('.dartset output').textContent.includes('Gespeichert')", "Dartset geändert")
+    choices = "[...document.querySelectorAll('.dartset input')].map(i=>[...i.list.options].map(o=>o.value))"
+    assert page.js(choices) == [["Blau", "Rot", "Silber"], ["Blau", "Rot", "Silber"]]
+    page.cdp("Page.reload")
+    page.wait("document.querySelector('.dartset input')?.value === 'Blau'", "Gespeichertes Set")
+    page.wait("document.querySelector('.dartset input').list.options.length === 3", "Dartset-Vorschläge")
+    assert page.js(choices) == [["Blau", "Rot", "Silber"], ["Blau", "Rot", "Silber"]]
+    no_errors(page)
+
+
+def test_saved_dartset_survives_older_list_response(page, server, server_instance):
+    pid = measurements(server_instance)
+    call(server, "POST", "/api/matches/kurz/dartset", {"player": "Anna", "name": "Rot"})
+    open_neu(page, server, f"#/streuung/profil/{pid}")
+    value = """document.querySelector('[data-id="kurz"] input').value"""
+    page.wait(f"{value} === 'Rot'", "Aktuelles Dartset")
+    # Die nächste Profilabfrage wird sofort gestellt, ihre Antwort aber zurückgehalten.
+    page.js("""(() => { const real = window.fetch; window.release = null; window.fetch = async (...args) => {
+        const response = await real(...args);
+        if (!window.release && String(args[0]).includes('/spread')) await new Promise(r => window.release = r);
+        return response; }; })()""")
+    page.click('[data-session="lang"]')
+    page.wait("!!window.release", "Antwort zurückgehalten")
+    page.js("""document.querySelector('[data-id="kurz"] input').value = 'Blau'""")
+    page.click('[data-id="kurz"] button')
+    page.wait("""document.querySelector('[data-id="kurz"] output').textContent.includes('Gespeichert')""", "Gespeichert")
+    page.js("window.release()")
+    page.wait("document.querySelector('#spread-sample')?.textContent.startsWith('60 Darts')", "Auswertung")
+    assert page.js(value) == "Blau"
+    no_errors(page)
 
 
 def wait_map(page, level):
@@ -309,6 +449,19 @@ def test_spread_portrait(page, server, server_instance):
     shift = [float(v.replace(',', '.')) for v in values[2].split() if ',' in v]
     assert shift == pytest.approx([8, 6], abs=1)
     screenshot(page, "profilkarte")
+    page.js("document.querySelector('#spread-sessions .dartset input').value = 'Training'")
+    page.click("#spread-sessions .dartset button")
+    page.wait("document.querySelector('.dartset output').textContent.includes('Gespeichert')", "Set im Profil")
+    assert "Training" in call(server, "GET", f"/api/profiles/{pid}/dartsets")["names"]
+    screenshot(page, "auswahl")
+    page.click('[data-session="lang"]')
+    wait_map(page, "vorläufig")
+    assert "60 Darts" in page.js("document.querySelector('#spread-sample').textContent")
+    page.click('[data-session="kurz"]')
+    page.wait("document.querySelector('.spread [role=status]').textContent.includes('Wähle mindestens')", "Leere Auswahl")
+    assert not page.js("!!document.querySelector('#spread-board')")
+    page.click("#spread-all")
+    wait_map(page, "belastbar")
     page.js("""document.querySelector('[data-choice="7d"]').focus()""")
     key(page, "Enter")
     page.wait("document.querySelector('#spread-sample').textContent.startsWith('0 Darts')", "Zeitraum")

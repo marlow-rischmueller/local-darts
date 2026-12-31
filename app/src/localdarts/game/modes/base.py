@@ -220,3 +220,12 @@ class ModeSpec:
 
 def counted_darts(visit: Visit) -> list:
     return [dart for dart in visit.darts if not dart.removed and not dart.voided]
+
+
+def add_heat_dart(entry: dict, dart, leg: int) -> None:
+    position = dart.corrected_position if dart.corrected_position is not None else dart.position
+    if position is None or len(position) < 2:
+        entry["without_position"] += 1
+    else:
+        entry["points"].append({"x": float(position[0]), "y": float(position[1]), "leg": leg,
+                                "segment": dart.segment.code})

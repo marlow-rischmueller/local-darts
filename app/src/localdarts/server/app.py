@@ -49,13 +49,13 @@ from .feedback import Feedback, FeedbackStore, installed_app_version
 from .milestones import MilestoneHistory
 from .exports import Exports
 from .profile_stats import profile_statistics, time_bound
-from .spread import match_spread, profile_spread
+from .spread import dartset_names, match_spread, profile_spread
 from .stats_compare import H2H_LIMIT_MAX, MAX_COMPARE, compare_statistics, head_to_head
 from .stats_extended import period_bounds
 from .report import camera_assignment_path, report_filename, statistics_csv, statistics_from_events
 from .schemas import (
     ANNOTATION, COMMAND, CalibrationActivateRequest, CalibrationCaptureRequest, CorrectDartBody, DeleteProfile,
-    DiagnosticCaptureSetting, EmptyGuestName,
+    Dartset, DiagnosticCaptureSetting, EmptyGuestName,
     NewMatch, NewProfile, ProfilePatch, ReferenceRecaptureRequest,
 )
 from .security import SecurityMiddleware
@@ -147,9 +147,11 @@ class Matches:
     def report(self, match_id: str) -> dict:
         with self._lock:
             self.view(match_id)  # Unknown match returns 404, never an empty report.
-            events = self.store.load_events(match_id)
-            capture_history = self.store.diagnostic_capture_history(match_id)
-        return self.exports.build_report(events, capture_history)
+            with self.store.read_snapshot() as reader:
+                events = reader.load_events(match_id)
+                capture_history = reader.diagnostic_capture_history(match_id)
+                dartsets = reader.dartsets(match_id)
+        return self.exports.build_report(events, capture_history, dartsets)
 
     def statistics(self, match_id: str) -> dict:
         with self._lock:
@@ -859,10 +861,17 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
         matches.view(match_id)
         return milestone_history.live(match_id)
 
+    @app.get("/api/profiles/{profile_id}/dartsets")
+    def get_dartsets(profile_id: str) -> JSONResponse:
+        return JSONResponse({"names": dartset_names(store, profile_id)}, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/profiles/{profile_id}/spread")
-    def get_profile_spread(profile_id: str, period: str = "all") -> JSONResponse:
+    def get_profile_spread(profile_id: str, period: str = "all",
+                           match_ids: list[str] | None = Query(None)) -> JSONResponse:
         lower, upper = statistics_filter("all", "", "", period)
-        data = profile_spread(store, profile_id, period, lower, upper)
+        data = profile_spread(store, profile_id, period, lower, upper, match_ids)
+        if match_ids and set(match_ids).difference(s["match_id"] for s in data["sessions"]):
+            raise HTTPException(422, "invalid_spread_selection")
         return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/matches/{match_id}/spread")
@@ -871,9 +880,23 @@ def _create_app(settings: Settings, clock: Callable[[], float], live_spawn: Call
             raise HTTPException(404, "match_not_found")
         with store.read_snapshot() as reader:
             events = reader.load_events(match_id)
+            dartsets = reader.dartsets(match_id)
         if events[0].data.get("rules_version") != SPREAD_MODE.rules_version:
             raise HTTPException(422, "invalid_spread_mode")
-        return JSONResponse(match_spread(events), headers={"Cache-Control": "no-store"})
+        return JSONResponse(match_spread(events, dartsets), headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/matches/{match_id}/dartset")
+    def save_dartset(match_id: str, body: Body) -> dict:
+        entry = _parse_body(Dartset, body)
+        if store.match_id_ignoring_case(match_id) != match_id:
+            raise HTTPException(404, "match_not_found")
+        config = matches.config(match_id)
+        if config["rules_version"] != SPREAD_MODE.rules_version or entry.player not in config["players"]:
+            raise _invalid()
+        store.add_annotation(match_id, annotation_id=f"dartset:{uuid4().hex}", kind="dartset", key=entry.player,
+                             at=clock(), data={"name": entry.name})
+        exports.request(match_id)
+        return {"name": entry.name}
 
     @app.get("/api/profiles/{profile_id}/stats")
     def get_profile_stats(profile_id: str, mode: str = "all", from_: str = Query("", alias="from"),

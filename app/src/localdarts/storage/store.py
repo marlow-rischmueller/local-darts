@@ -288,6 +288,12 @@ class _MatchReader:
             result.append(Annotation(match_id, seq, annotation_id, kind, key, at, event_seq, data))
         return tuple(result)
 
+    def dartsets(self, match_id: str) -> dict[str, str]:
+        rows = self._read("SELECT key, data_json FROM annotations WHERE match_id=? AND kind='dartset' ORDER BY seq",
+                          (match_id,))
+        latest = {player: json.loads(data)["name"] for player, data in rows}
+        return {player: name for player, name in latest.items() if name}
+
     def diagnostic_capture_history(self, match_id: str, visit_id: str | None = None) -> list[dict]:
         query = "SELECT key, event_seq, data_json FROM annotations WHERE match_id=? AND kind=?"
         args = (match_id, DIAGNOSTIC_CAPTURE_BINDING)
