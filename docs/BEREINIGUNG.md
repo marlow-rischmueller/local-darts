@@ -172,3 +172,5 @@ bleiben vorerst, da C: 75 GB frei hat (kein Nutzen, irreversibel).
   vollständig gemergt). Rest: Codex-Sandbox-Cache `.local/worktrees/st2b/app/.pytest_cache` ohne Zugriffsrecht (Löschen nur per Admin, E-148).
 - Paket 3: Branch `feature/streuung-rechnung` gemergt und entfernt, Worktree `st3` entfernt.
 - Paket 4: Branch `feature/streuung-ansicht` gemergt und entfernt, Worktree `st4` abgemeldet (vollständig gemergt; ggf. Sandbox-Cache-Rest wie oben).
+
+- 31.12.2026: Worktree `.local/worktrees/hw5n` und Branch `feature/hw5n` (99662ea, gemergt in f2adc90) entfernt.
