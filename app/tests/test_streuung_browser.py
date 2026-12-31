@@ -365,6 +365,28 @@ def test_profile_keeps_previous_dartset_suggestions(page, server, server_instanc
     no_errors(page)
 
 
+def test_saved_dartset_survives_older_list_response(page, server, server_instance):
+    pid = measurements(server_instance)
+    call(server, "POST", "/api/matches/kurz/dartset", {"player": "Anna", "name": "Rot"})
+    open_neu(page, server, f"#/streuung/profil/{pid}")
+    value = """document.querySelector('[data-id="kurz"] input').value"""
+    page.wait(f"{value} === 'Rot'", "Aktuelles Dartset")
+    # Die nächste Profilabfrage wird sofort gestellt, ihre Antwort aber zurückgehalten.
+    page.js("""(() => { const real = window.fetch; window.release = null; window.fetch = async (...args) => {
+        const response = await real(...args);
+        if (!window.release && String(args[0]).includes('/spread')) await new Promise(r => window.release = r);
+        return response; }; })()""")
+    page.click('[data-session="lang"]')
+    page.wait("!!window.release", "Antwort zurückgehalten")
+    page.js("""document.querySelector('[data-id="kurz"] input').value = 'Blau'""")
+    page.click('[data-id="kurz"] button')
+    page.wait("""document.querySelector('[data-id="kurz"] output').textContent.includes('Gespeichert')""", "Gespeichert")
+    page.js("window.release()")
+    page.wait("document.querySelector('#spread-sample')?.textContent.startsWith('60 Darts')", "Auswertung")
+    assert page.js(value) == "Blau"
+    no_errors(page)
+
+
 def wait_map(page, level):
     page.wait("!!document.querySelector('#spread-board image') || !!document.querySelector('.spread [role=status] button')",
               "Zielkarte", timeout=20)

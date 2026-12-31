@@ -30,7 +30,13 @@ export async function suggestDartsets(input, pid) {
   }
 }
 
-const writeSet = (id, player, name) => api("POST", `/api/matches/${encodeURIComponent(id)}/dartset`, { player, name });
+// Eine vor dem Speichern gestartete Abfrage kennt den alten Namen; sie wird dann neu geladen.
+let writes = 0;
+const writeSet = async (id, player, name) => {
+  const response = await api("POST", `/api/matches/${encodeURIComponent(id)}/dartset`, { player, name });
+  writes += 1;
+  return response;
+};
 
 export function bindDartsets(root) {
   for (const form of root.querySelectorAll(".dartset")) {
@@ -357,8 +363,10 @@ export function createSpread(view) {
       if (problem) return fail(problem);
       const query = new URLSearchParams(periodParam(selected));
       selection?.forEach(mid => query.append("match_ids", mid));
+      const seen = writes;
       const response = await get(profile ? `${path}?${query}` : path);
       if (!current()) return;
+      if (seen !== writes) return load();
       if (response.code !== 200 || !response.data) {
         return fail(response.code === 404 ? "Profil oder Vermessung nicht gefunden." : "Der Server konnte die Messdaten nicht laden.");
       }
