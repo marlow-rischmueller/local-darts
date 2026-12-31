@@ -588,6 +588,31 @@ details.goal > summary { display: flex; justify-content: space-between; gap: 12p
 .spread .seg button[aria-pressed="true"]::before { content: "✓ "; }
 .spread [role="status"] { font-weight: 600; color: var(--accent); }
 .spread [role="status"]:empty { display: none; }
+#spread-result, #spread-result > section, #spread-variant { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); }
+#spread-result > section { padding: clamp(12px, 3vw, 24px); scroll-margin-top: 68px; }
+#spread-result summary { cursor: pointer; min-height: 44px; font-weight: 600; color: var(--accent); }
+#spread-result table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+#spread-result th, #spread-result td { padding: var(--space-1) 4px; border-bottom: 1px solid var(--separator); text-align: right; }
+#spread-result th:first-child { width: 46%; text-align: left; }
+#spread-result tbody th { font-weight: 400; }
+#spread-result td:last-child, .spread-gain b { font-weight: 700; color: var(--accent); }
+#spread-result thead th { text-transform: none; letter-spacing: normal; }
+#spread-result .spread-pair h3 { font-size: 1rem; }
+#spread-result .spread-pair .dartboard { max-width: 24rem; }
+#spread-result .spread-gain { font-size: 1.15rem; }
+#spread-crown { color: var(--fg); }
+#spread-result .dartboard { display: block; width: 100%; height: auto; max-width: 34rem; margin-inline: auto; }
+#spread-result :is(ol, ul) { margin: 0; padding-inline-start: var(--space-3); }
+#spread-result li + li { margin-top: var(--space-1); }
+.spread-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-2); text-align: center; }
+.spread-pair h3 { margin: 0 0 var(--space-1); }
+#spread-maps .seg { display: flex; flex-wrap: wrap; }
+#spread-maps .seg button { flex: auto; }
+#spread-maps .spread-legend { padding: 0; list-style: none; }
+.spread-legend li { display: flex; align-items: center; gap: var(--space-1); }
+.spread-legend i { display: flex; border: 1px solid var(--dim); border-radius: 6px; }
+.spread-ranks li::marker { font-weight: 700; color: var(--accent); }
+#spread-fields .wires { stroke-width: .8; }
 .spread-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .spread-charts section { min-width: 0; }
 .spread-charts h3 { margin-top: var(--space-3); }
